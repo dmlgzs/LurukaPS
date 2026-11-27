@@ -10,6 +10,7 @@ import {
     validateSpawnVitals,
     initialSpawnForceModes,
     spawnAttributesForWire,
+    cloneIndependentSpawnProperties,
 } from './current-spawn-vitals.js'
 
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex'),
@@ -82,6 +83,12 @@ export function validateSharedSummons(records, requests, members) {
         )
         if (row.reported_attributes !== undefined) validateSharedBattleAttributes(row.reported_attributes)
         validateSpawnVitals(row.vitals)
+        if (row.vitals?.source === 'current-parent-property-clone')
+            ensure(
+                row.summon_type === 3 && row.vitals.parent_id === row.parent_id,
+                'Saved independent property clone has a different parent',
+                ErrorCode.GameConfig,
+            )
         if (row.vitals && typeof row.property_force_modes?.[5] === 'boolean')
             ensure(
                 row.vitals.force_active === row.property_force_modes[5],
@@ -260,6 +267,10 @@ export function createSharedSummon(ctx, c, request) {
     record.property_force_modes = initialSpawnForceModes(c.tables, info, record.reported_attributes)
     const vitals = initialSpawnVitals(c.tables, info, record.reported_attributes, record.property_force_modes)
     if (vitals) record.vitals = vitals
+    if (info.summon_type === 3) {
+        const inherited = cloneIndependentSpawnProperties(c.tables, ctx.encounter.summons[authority.id])
+        if (inherited) Object.assign(record, inherited)
+    }
     ctx.encounter.summons[id] = record
     ctx.encounter.summon_requests[requestKey] = { unit_id: id, fingerprint }
     publish(ctx, c, record)

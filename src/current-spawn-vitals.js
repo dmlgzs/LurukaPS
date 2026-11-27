@@ -98,6 +98,37 @@ export function initialSpawnVitals(tables, info, snapshot, forceModes) {
         force_active: forceActive,
     }
 }
+export function cloneIndependentSpawnProperties(tables, parent) {
+    // InitIndependentData0600e234 clones BattlePropertyData through0600b167/
+    // 0600b19b,then SetHp(parent.HP5.baseValue,true). It does not import the
+    // independent sender's attrButeInfos or copy the parent's current HP.
+    // Only a numerically sourced canonical parent is available here. Owned
+    // actors/bullets and pre-existing partial records need their own source.
+    if (!parent?.vitals || !parent.reported_attributes) return undefined
+    const snapshot = structuredClone(parent.reported_attributes),
+        forceModes = structuredClone(parent.property_force_modes ?? {}),
+        row = snapshot.find((entry) => entry.attrId === 5)
+    if (!row || typeof forceModes[5] !== 'boolean') return undefined
+    const components = new Map(row.attr_values.map((entry) => [entry.attr_type ?? 0, F(entry.value ?? 0)])),
+        base = F(F((components.get(0) ?? 0) * F(1 + (components.get(2) ?? 0))) + (components.get(1) ?? 0))
+    // SetHp preserves fractional floats,whereas the recovered damage report
+    // carries integer changes. Do not silently truncate that separate state
+    // or pretend that its numerical authority has already been recovered.
+    if (!Number.isInteger(base) || base <= 0 || base >= 0x80000000) return undefined
+    return {
+        reported_attributes: snapshot,
+        property_force_modes: forceModes,
+        vitals: {
+            version: 1,
+            source: 'current-parent-property-clone',
+            parent_id: parent.unit_id,
+            hp: base,
+            max_hp: maximum(tables, snapshot, forceModes[5]).value,
+            alive_state: 0,
+            force_active: forceModes[5],
+        },
+    }
+}
 export function refreshSpawnMaximum(tables, record, patch) {
     const modes = { ...record.property_force_modes }
     for (const row of patch)
@@ -116,7 +147,11 @@ export function validateSpawnVitals(value) {
     ensure(
         value &&
             value.version === 1 &&
-            value.source === 'current-creation-property-snapshot' &&
+            (value.source === 'current-creation-property-snapshot' ||
+                (value.source === 'current-parent-property-clone' &&
+                    typeof value.parent_id === 'string' &&
+                    /^[1-9]\d*$/.test(value.parent_id) &&
+                    BigInt(value.parent_id) < 1n << 64n)) &&
             Number.isSafeInteger(value.hp) &&
             value.hp >= 0 &&
             value.hp < 0x80000000 &&
