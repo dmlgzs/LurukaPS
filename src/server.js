@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { enqueuePeerSync } from './peer-sync-baseline.js'
 import { GachaArtwork } from './gacha-artwork.js'
 import { chatRoutingInfo, audienceAllows } from './chat-shields.js'
 import { sceneRoutingInfo, sceneAudienceAllows } from './scene-routing.js'
@@ -151,11 +152,13 @@ export async function startServer(config, logger = console) {
             connection.replay.invalidate()
             const destination = connection.session
             destination.ntfSeq = ((destination.ntfSeq ?? 0) + 1) >>> 0
-            target.write(
-                encodeFrame(
-                    { ...packet, seq: 0, pushSeq: destination.ntfSeq, flag: destination.wireKey ? 2 : 0 },
-                    packet.payload,
-                    { encryptionKey: destination.wireKey, gcmCipher: destination.gcmCipher },
+            enqueuePeerSync(protocol, destination, packet, () =>
+                target.write(
+                    encodeFrame(
+                        { ...packet, seq: 0, pushSeq: destination.ntfSeq, flag: destination.wireKey ? 2 : 0 },
+                        packet.payload,
+                        { encryptionKey: destination.wireKey, gcmCipher: destination.gcmCipher },
+                    ),
                 ),
             )
             return true
@@ -164,6 +167,26 @@ export async function startServer(config, logger = console) {
             target.destroy()
             return false
         }
+    }
+    function routePeerPacket(sourceId, packet) {
+        if (packet.recipient && packet.recipient !== sourceId) {
+            deliverTo(packet.recipient, packet)
+            return true // Offline peer data must not fall through to self.
+        }
+        if (!packet.audience) return false
+        for (const [id, target] of owners) {
+            if (id === sourceId || !sessions.get(target)?.session.entered) continue
+            const isChat = packet.id === protocol.byName.get('CSProtoChatInfoChange').id,
+                matches = isChat
+                    ? audienceAllows(chatRoutingInfo(store, id), packet.audience, true)
+                    : sceneAudienceAllows(
+                          sceneRoutingInfo(store, tables, id, game.teamV2.runs),
+                          packet.audience,
+                          packet.sceneScope,
+                      )
+            if (matches) deliverTo(id, packet)
+        }
+        return true
     }
     function scheduleEntryWorldChatNotice(session, socket) {
         if (session.entryChatNoticeTimer) clearTimeout(session.entryChatNoticeTimer)
@@ -348,25 +371,7 @@ export async function startServer(config, logger = console) {
                     }
                     const encoded = []
                     for (const packet of packets) {
-                        if (packet.recipient && packet.recipient !== session.id) {
-                            deliverTo(packet.recipient, packet)
-                            continue
-                        }
-                        if (packet.audience) {
-                            for (const [id, target] of owners) {
-                                if (id === session.id || !sessions.get(target)?.session.entered) continue
-                                const isChat = packet.id === protocol.byName.get('CSProtoChatInfoChange').id
-                                const matches = isChat
-                                    ? audienceAllows(chatRoutingInfo(store, id), packet.audience, true)
-                                    : sceneAudienceAllows(
-                                          sceneRoutingInfo(store, tables, id, game.teamV2.runs),
-                                          packet.audience,
-                                          packet.sceneScope,
-                                      )
-                                if (matches) deliverTo(id, packet)
-                            }
-                            continue
-                        }
+                        if (routePeerPacket(session.id, packet)) continue
                         // CBT3 MainChannel.OnReceiveMsg assigns pushSeq on every received message.
                         // Unsolicited pushes therefore advance the notification sequence; responses retain it.
                         session.ntfSeq ??= frame.pushSeq
@@ -627,6 +632,7 @@ export async function startServer(config, logger = console) {
         game.trackArenaTick(session, 0, packets)
         if (packets.length) replay.invalidate()
         for (const packet of packets) {
+            if (routePeerPacket(session.id, packet)) continue
             if (socket.writableLength > 8 * 1024 * 1024) {
                 socket.destroy()
                 break

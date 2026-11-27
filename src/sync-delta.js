@@ -39,15 +39,21 @@ const names = new Set([
 ])
 const nonempty = (value) => Object.keys(value).some((key) => !Array.isArray(value[key]) || value[key].length > 0)
 class Delta {
-    constructor(cache, force, taskId, forceActive) {
+    constructor(cache, force, taskId, forceActive, copyBuckets = false) {
         this.cache = cache
         this.force = force
         this.taskId = taskId
         this.forceActive = forceActive
+        this.copiedBuckets = copyBuckets ? new Set() : null
     }
     bucket(path) {
         let bucket = this.cache.get(path)
         if (!bucket) this.cache.set(path, (bucket = new Map()))
+        else if (this.copiedBuckets && !this.copiedBuckets.has(path)) {
+            bucket = new Map(bucket)
+            this.cache.set(path, bucket)
+        }
+        this.copiedBuckets?.add(path)
         return bucket
     }
     fields(path, data, keep = []) {
@@ -290,6 +296,26 @@ function sceneCommand(protocol, packet) {
         else return null
     }
     return null
+}
+// Prepare only the receiver's SENT bookkeeping. Do not optimize,re-encode or
+// replace the actual peer packet. The caller commits synchronously after
+// encoding and socket enqueue;an exception leaves the previous cache intact.
+export function prepareSentPeerCache(protocol, session, packet) {
+    const name = protocol.byId.get(packet.id)?.name
+    if (packet.error || !packet.payload || (!names.has(name) && name !== 'CSProtoWorldMapSync')) return null
+    const cache = new Map(session.syncCache ?? []),
+        delta = new Delta(cache, false, undefined, false, true),
+        scene = name === 'CSProtoWorldMapSync' && [256, 49].includes(sceneCommand(protocol, packet)),
+        input =
+            name === 'CSProtoWorldMapSync' ? null : protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload),
+        allPlay = name === 'CSProtoPlayableSync' && input.all_sync
+    if (scene || allPlay)
+        for (const key of cache.keys())
+            if (key.startsWith('playable.') || (scene && key.startsWith('battle.'))) cache.delete(key)
+    if (input) delta.apply(name, input)
+    return () => {
+        session.syncCache = cache
+    }
 }
 export function optimizeSyncPackets(protocol, session, packets, requestName = '', taskId) {
     // Called after the state transaction succeeded, in actual send order. Do
