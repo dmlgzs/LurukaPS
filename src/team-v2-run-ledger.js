@@ -22,6 +22,7 @@ import {
     requestSharedRebound,
     confirmSharedRebound,
 } from './team-v2-bullets.js'
+import { createSharedSummon, removeSharedSummon, sharedSummonAppearance } from './team-v2-summons.js'
 import { finishEnemyGroupRelations } from './handlers/world-combat.js'
 import {
     sharedEncounterBlueprint,
@@ -703,7 +704,7 @@ export class TeamV2RunLedger {
     }
     #combatActors(c, blueprint) {
         const actors = new Map()
-        this.#sceneMembers(c, undefined, (state, member) => {
+        const { run } = this.#sceneMembers(c, undefined, (state, member) => {
             const { heroes, slots } = currentMapFormation(state),
                 add = (guid, kind) => {
                     ensure(
@@ -726,6 +727,19 @@ export class TeamV2RunLedger {
             }
             return null
         })
+        for (const [guid, summon] of Object.entries(run.encounter?.summons ?? {})) {
+            ensure(
+                !actors.has(guid) && !Object.hasOwn(blueprint.entities, guid),
+                'Shared summon identity overlaps a scene actor',
+                ErrorCode.GameConfig,
+            )
+            actors.set(guid, {
+                id: summon.owner_id,
+                kind: 'summon',
+                personal: summon.personal,
+                removed: !!summon.removed,
+            })
+        }
         return actors
     }
     relationActors(c) {
@@ -752,8 +766,15 @@ export class TeamV2RunLedger {
             actor = this.#combatActors(c, blueprint).get(id)
         ensure(run.encounter, 'Shared skill encounter is not initialized', ErrorCode.TeamWaitStateSync)
         if (actor) {
+            if (actor.removed) return { inactive: true }
             ensure(actor.id === c.id, 'Shared skill actor is controlled by another player', ErrorCode.InvalidTarget)
-            return { run, blueprint, id, personal: true }
+            return {
+                run,
+                blueprint,
+                id,
+                personal: actor.personal ?? true,
+                directPersonal: actor.kind === 'hero' || actor.kind === 'pet',
+            }
         }
         const definition = blueprint.entities[id],
             enemy = run.encounter?.entities[id]
@@ -774,7 +795,7 @@ export class TeamV2RunLedger {
             'Shared skill reporter is not the current NPC controller',
             ErrorCode.InvalidTarget,
         )
-        return { run, blueprint, id, personal: false }
+        return { run, blueprint, id, personal: false, directPersonal: false }
     }
     requireSkillCaster(c, value) {
         return !this.#skillAuthority(c, value).inactive
@@ -793,12 +814,12 @@ export class TeamV2RunLedger {
         }
         const authority = this.#skillAuthority(c, request.unit_id)
         if (authority.inactive) return
-        const { run, blueprint, id, personal } = authority,
+        const { run, blueprint, id, directPersonal } = authority,
             program = sharedSkillProgram(this.teams.tables, kind, request)
         if (BigInt(u64(request.op_time)) < BigInt(run.encounter.created_at) * 1000n) return
         const result = reduceSharedSkillSync(run.encounter.skill_sync?.[id], c.id, kind, request, program)
         if (!result) return
-        if (personal)
+        if (directPersonal)
             localHandler(
                 {
                     ...c,
@@ -820,7 +841,18 @@ export class TeamV2RunLedger {
             if (member.id !== c.id)
                 c.pushTo(member.id, kind === 'start' ? 'SCProtoSkillStartSync' : 'CSProtoSkillStopSync', result.payload)
     }
-    #bulletCreator(c, value) {
+    #spawnCreator(c, value) {
+        const current = this.requireScene(c),
+            idValue = u64(value),
+            created = current.run.encounter?.summons?.[idValue] ?? current.run.encounter?.bullets?.[idValue]
+        if (created) {
+            ensure(
+                created.owner_id === c.id && created.connection_hash === digest(this.teams.connectionKey(c.id) ?? ''),
+                'Nested creation is not from the recorded controller',
+                ErrorCode.InvalidTarget,
+            )
+            return { ...current, id: idValue, personal: created.personal, directPersonal: false }
+        }
         const authority = this.#skillAuthority(c, value)
         if (!authority.inactive) return authority
         // SendCreate flushes pending HP first. A real granted NPC may already
@@ -842,7 +874,7 @@ export class TeamV2RunLedger {
             'Late bullet creation is not from its historical NPC controller',
             ErrorCode.InvalidTarget,
         )
-        return { run, blueprint, id, personal: false }
+        return { run, blueprint, id, personal: false, directPersonal: false }
     }
     #mutateBullets(c, mutate) {
         ensure(this.db.inTransaction, 'Shared bullets require an atomic transaction', ErrorCode.GameConfig)
@@ -855,19 +887,26 @@ export class TeamV2RunLedger {
         ensure(run.encounter, 'Shared bullet encounter is not initialized', ErrorCode.TeamWaitStateSync)
         const encounter = structuredClone(run.encounter),
             frames = []
-        mutate({
+        let reservedActors
+        const result = mutate({
             run,
             encounter,
             blueprint,
             teams: this.teams,
             store: this.store,
             creator: (caller, value) => this.#skillAuthority(caller, value),
-            bulletCreator: (caller, value) => this.#bulletCreator(caller, value),
+            bulletCreator: (caller, value) => this.#spawnCreator(caller, value),
+            spawnCreator: (caller, value) => this.#spawnCreator(caller, value),
+            reservedActor: (value) => {
+                reservedActors ??= this.#combatActors(c, blueprint)
+                return reservedActors.has(value) || Object.hasOwn(blueprint.entities, value)
+            },
             emit: (recipient, name, value) => frames.push({ recipient, name, value }),
         })
         validateSharedEncounter({ ...run, encounter }, blueprint)
         if (!same(encounter, run.encounter)) this.#save(run, { ...run, encounter })
         for (const frame of frames) c.pushTo(frame.recipient, frame.name, frame.value)
+        return result
     }
     createBullets(c, request, local) {
         return this.#mutateBullets(c, (ctx) => createSharedBullets(ctx, c, request, local))
@@ -879,6 +918,22 @@ export class TeamV2RunLedger {
         return this.#mutateBullets(c, (ctx) =>
             (confirmation ? confirmSharedRebound : requestSharedRebound)(ctx, c, request),
         )
+    }
+    createSummon(c, request) {
+        return this.#mutateBullets(c, (ctx) => createSharedSummon(ctx, c, request))
+    }
+    removeSummon(c, request) {
+        const id = this.#mutateBullets(c, (ctx) => removeSharedSummon(ctx, c, request))
+        if (id) this.#finishSharedRelations(c, this.requireScene(c).run, { ids: [id] })
+    }
+    replaySummons(c) {
+        const { run } = this.requireScene(c)
+        for (const summon of Object.values(run.encounter?.summons ?? {})) {
+            if (summon.removed) continue
+            const value = sharedSummonAppearance(summon, c.now)
+            if (summon.owner_id === c.id) c.push('SCProtoNormalWorldBatchObjAppearSync', { obj: [value] })
+            else c.push('SCProtoObjAppearNtf', value)
+        }
     }
     elementQuery(c, ids) {
         const { room, run } = this.requireScene(c),
@@ -925,6 +980,11 @@ export class TeamV2RunLedger {
         return { own, remote: remote.map((row) => ({ ...row, op: 1 })) }
     }
     inactiveEnemyGroup(c, id) {
+        if (BigInt(id) >> 56n === 17n) {
+            const summon = this.requireScene(c).run.encounter?.summons?.[id]
+            ensure(summon, 'Relation summon is not in this shared encounter', ErrorCode.InvalidTarget)
+            return summon.removed ? { root: id, members: [id] } : null
+        }
         if (BigInt(id) >> 56n !== 3n) return null
         const { room, run } = this.requireScene(c),
             blueprint = sharedEncounterBlueprint(
@@ -1133,7 +1193,7 @@ export class TeamV2RunLedger {
         const { room, run } = this.requireScene(c)
         ensure(this.db.inTransaction, 'Shared battle requires an atomic transaction', ErrorCode.GameConfig)
         ensure(
-            ['playing', 'complete'].includes(run.phase) && run.encounter,
+            ['loading', 'playing', 'complete'].includes(run.phase) && run.encounter,
             'Shared combat has not been started by its challenge marker',
             ErrorCode.TeamWaitStateSync,
         )

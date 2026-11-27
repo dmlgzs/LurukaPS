@@ -109,6 +109,7 @@ export function createSharedBullets(ctx, c, request, local) {
     for (const info of rows) {
         const id = u64(info.bullet_id)
         ensure(id !== '0' && !ids.has(id), 'Missing or duplicate shared bullet identity')
+        ensure(!ctx.reservedActor(id), 'Bullet identity overlaps a current scene actor', ErrorCode.InvalidTarget)
         ids.add(id)
         ensure(
             positive(info.config_id) && catalogue.has(info.config_id),
@@ -142,7 +143,7 @@ export function createSharedBullets(ctx, c, request, local) {
     }
     if (!fresh.length) return
     const payload = { unit_id: authority.id, bullet_info: structuredClone(fresh), op_time: stamp }
-    if (authority.personal) local(c, payload)
+    if (authority.directPersonal) local(c, payload)
     for (const member of ctx.run.members)
         if (member.id !== c.id) ctx.emit(member.id, 'CSProtoCreateBulletSync', payload)
 }

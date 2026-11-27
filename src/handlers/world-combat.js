@@ -343,6 +343,7 @@ export function registerWorldCombat(on) {
         return { obj_id: id }
     })
     on('CreateSummon', (c, r) => {
+        if (c.state.sharedTeamRun) return c.sharedTeamRuns.createSummon(c, r)
         const owner = u64(r.unit_id)
         if (owner !== '0') actor(c, owner)
         const info = r.summon_info
@@ -436,6 +437,7 @@ export function registerWorldCombat(on) {
         c.push('SCProtoCreateSummon', { unit_id: id, battle_index: index })
     })
     on('RemoveSummon', (c, r) => {
+        if (c.state.sharedTeamRun) return c.sharedTeamRuns.removeSummon(c, r)
         const id = u64(r.unit_id),
             battle = runtime(c),
             record = battle.summons[id]

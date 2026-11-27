@@ -23,11 +23,12 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
     encounter.damage_by_player ??= {}
     const isEnemy = (id) => Object.hasOwn(blueprint.entities, id),
         isBullet = (id) => Object.hasOwn(encounter.bullets ?? {}, id),
-        canonicalTarget = (id) => isEnemy(id) || isBullet(id),
+        isSummon = (id) => Object.hasOwn(encounter.summons ?? {}, id),
+        canonicalTarget = (id) => isEnemy(id) || isBullet(id) || isSummon(id),
         group = (id) => blueprint.groups[blueprint.entities[id]?.object_id],
         active = (id, allowDead = false) =>
-            isBullet(id)
-                ? !encounter.bullets[id].removed
+            isBullet(id) || isSummon(id)
+                ? !(encounter.bullets?.[id] ?? encounter.summons[id]).removed
                 : !isEnemy(id) ||
                   group(id).stage_index === encounter.stage_index ||
                   (allowDead && encounter.entities[id].hp === 0 && group(id).stage_index < encounter.stage_index),
@@ -59,18 +60,24 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
             target = row.hurt_info?.tar_id ?? row.element_info?.tar_id ?? row.attr_change?.uuid
         if (target !== '0') actor(target)
         if (!clockIsCurrent(event)) continue
-        if (isBullet(target)) {
+        ensure(
+            run.phase !== 'loading' || !row.hurt_info,
+            'Shared damage is not admitted before the challenge marker',
+            ErrorCode.TeamWaitStateSync,
+        )
+        if (isBullet(target) || isSummon(target)) {
             if (!active(target)) continue
             ensure(
                 !row.hurt_info,
-                'Shared bullet HP requires its current numerical state source',
+                'Shared spawned actor HP requires its current numerical state source',
                 ErrorCode.FunctionClosed,
             )
         }
         if (row.hurt_info) {
             const h = row.hurt_info
             if (h.from_id !== '0') actor(h.from_id)
-            if (!active(h.tar_id, true) || (!isBullet(h.from_id) && !active(h.from_id))) continue
+            if (!active(h.tar_id, true) || (!(isBullet(h.from_id) || isSummon(h.from_id)) && !active(h.from_id)))
+                continue
             ensure(
                 target === '0' ? h.hp_change === undefined && owner(h.from_id) === c.id : owner(target) === c.id,
                 'Shared HP reporter does not control its target',
@@ -92,7 +99,11 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
                 !e.buff.executor_id || e.buff.executor_id === target,
                 'Shared element executor does not match its target',
             )
-            if (!active(target) || (!isBullet(e.buff.attacker_id) && !active(e.buff.attacker_id))) continue
+            if (
+                !active(target) ||
+                (!(isBullet(e.buff.attacker_id) || isSummon(e.buff.attacker_id)) && !active(e.buff.attacker_id))
+            )
+                continue
             if (e.op === 10) {
                 ensure(
                     owner(e.buff.attacker_id) === c.id && owner(target) && owner(target) !== c.id,
@@ -151,9 +162,10 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
             )
         },
         attributes(value) {
-            if (isBullet(value.uuid)) {
-                const row = encounter.bullets[value.uuid]
-                encounter.bullets[value.uuid] = {
+            if (isBullet(value.uuid) || isSummon(value.uuid)) {
+                const collection = isBullet(value.uuid) ? encounter.bullets : encounter.summons,
+                    row = collection[value.uuid]
+                collection[value.uuid] = {
                     ...row,
                     reported_attributes: mergeSharedBattleAttributes(
                         c.tables,
@@ -191,7 +203,10 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
             encounter.entities[id] = value
             if (died) dead.add(id)
             const sourceBullet = encounter.bullets?.[source],
-                sourceOwner = actors.get(source)?.id ?? (sourceBullet?.personal ? sourceBullet.owner_id : undefined)
+                sourceActor = actors.get(source),
+                sourceOwner =
+                    (sourceActor?.personal !== false ? sourceActor?.id : undefined) ??
+                    (sourceBullet?.personal ? sourceBullet.owner_id : undefined)
             if (lost && sourceOwner)
                 encounter.damage_by_player[sourceOwner] = String(
                     BigInt(encounter.damage_by_player[sourceOwner] ?? '0') + BigInt(lost),
@@ -221,7 +236,8 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
         Object.entries(battle.elements).filter(
             ([, value]) =>
                 (isEnemy(value.tar_id) && encounter.entities[value.tar_id].hp > 0) ||
-                (isBullet(value.tar_id) && !encounter.bullets[value.tar_id].removed),
+                (isBullet(value.tar_id) && !encounter.bullets[value.tar_id].removed) ||
+                (isSummon(value.tar_id) && !encounter.summons[value.tar_id].removed),
         ),
     )
     battle.elements = Object.fromEntries(

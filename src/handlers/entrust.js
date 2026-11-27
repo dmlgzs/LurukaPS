@@ -626,6 +626,7 @@ export function registerEntrust(on, tables) {
             // participant. Replay only an already issued canonical grant.
             c.sharedTeamRuns.replayEncounterControl(c)
             c.sharedTeamRuns.replayPersonalChest(c)
+            c.sharedTeamRuns.replaySummons(c)
             return
         }
         if (c.state.combat?.npcDuel && c.state.multiCampaign?.map_id === c.state.world.map_id) {

@@ -6,6 +6,7 @@ import { ensure } from './handlers/common.js'
 import { validateDamageReceipt } from './combat-hurt-receipts.js'
 import { validateSharedSkillRecord } from './team-v2-skill-sync.js'
 import { validateSharedBulletRecords } from './team-v2-bullets.js'
+import { validateSharedSummons } from './team-v2-summons.js'
 
 const caches = new WeakMap(),
     uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -241,6 +242,12 @@ export function validateSharedEncounter(run, blueprint) {
         validateSharedSkillRecord(record, actor, run.members)
     }
     validateSharedBulletRecords(value.bullets, run.members)
+    validateSharedSummons(value.summons, value.summon_requests, run.members)
+    ensure(
+        Object.keys(value.summons ?? {}).every((id) => !Object.hasOwn(value.bullets ?? {}, id)),
+        'Shared summon and bullet identities overlap',
+        ErrorCode.GameConfig,
+    )
     for (const [id, receipt] of Object.entries(value.hurt_receipts ?? {})) {
         ensure(member(id), 'Shared damage receipt owner is not a participant', ErrorCode.GameConfig)
         validateDamageReceipt(receipt)
@@ -256,7 +263,8 @@ export function validateSharedEncounter(run, blueprint) {
             guid(id) &&
                 element?.uniqueId === id &&
                 (Object.hasOwn(blueprint.entities, element.tar_id) ||
-                    (Object.hasOwn(value.bullets ?? {}, element.tar_id) && !value.bullets[element.tar_id].removed)) &&
+                    (Object.hasOwn(value.bullets ?? {}, element.tar_id) && !value.bullets[element.tar_id].removed) ||
+                    (Object.hasOwn(value.summons ?? {}, element.tar_id) && !value.summons[element.tar_id].removed)) &&
                 Number.isInteger(element.op) &&
                 element.op >= 1 &&
                 element.op <= 9 &&
