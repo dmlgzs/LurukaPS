@@ -8,6 +8,7 @@ import { legacyChatBans } from './chat-shields.js'
 import { TeamV2TargetChanges } from './team-v2-target-change.js'
 import { TeamV2RunLedger } from './team-v2-run-ledger.js'
 import { TeamV2Preparation } from './team-v2-preparation.js'
+import { enterPreparedTeamV2Run } from './team-v2-entry.js'
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
 const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -56,7 +57,7 @@ export class TeamV2Service {
    CREATE TABLE IF NOT EXISTS team_v2_room_receipts(team_id INTEGER PRIMARY KEY,captain INTEGER NOT NULL,payload TEXT NOT NULL);`)
         this.changes = new TeamV2TargetChanges(this)
         this.runs = new TeamV2RunLedger(this)
-        this.preparation = new TeamV2Preparation(this)
+        this.preparation = new TeamV2Preparation(this, { enter: (c, room) => enterPreparedTeamV2Run(this, c, room) })
     }
     requireTransaction() {
         ensure(this.db.inTransaction, 'TeamV2 mutation requires an atomic transaction', ErrorCode.GameConfig)
@@ -239,7 +240,7 @@ export class TeamV2Service {
             .run(saved.revision, JSON.stringify(saved), teamId(saved.id), room.revision)
         ensure(result.changes === 1, 'TeamV2 revision changed', ErrorCode.TeamWaitStateSync)
         this.validateRoom(saved, { id: teamId(saved.id), revision: saved.revision })
-        this.publish(c, saved, reason, options)
+        if (options.publish !== false) this.publish(c, saved, reason, options)
         return saved
     }
     requireLobby(c, state = c.state) {

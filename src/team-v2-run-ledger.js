@@ -38,9 +38,9 @@ const key = (value) => typeof value === 'string' && value.length > 0
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-// Internal shared-run authority, not a public Start backend. Preparation,
-// entry packets, summon propagation and failure/exit/rejoin still
-// need their lifecycle adapter before TeamV2Service.backend may be connected.
+// Shared-run authority,not a public Start backend. Prepared entry and live
+// replication have their own adapters;exit/failure/new-connection lifecycle
+// still gates connecting TeamV2Service.backend.
 export class TeamV2RunLedger {
     constructor(teams) {
         this.teams = teams
@@ -168,7 +168,7 @@ export class TeamV2RunLedger {
         )
         return { room, run, member }
     }
-    admit(c, room, { states: preparedStates } = {}) {
+    admit(c, room, { states: preparedStates, publishRoom = true } = {}) {
         ensure(
             this.db.inTransaction && (preparedStates === undefined || preparedStates instanceof Map),
             'Shared admission requires an atomic multi-account transaction',
@@ -248,7 +248,10 @@ export class TeamV2RunLedger {
         }
         // This records an internal admission reference only. It does not set PLAY,
         // publish9510, move players or invent a ready/controller transition.
-        const saved = this.teams.commitRoom(c, { ...room, run_id: id, run_generation: generation }, 0, { states })
+        const saved = this.teams.commitRoom(c, { ...room, run_id: id, run_generation: generation }, 0, {
+            states,
+            publish: publishRoom,
+        })
         ensure(
             saved.revision === run.team_revision,
             'Shared admission room revision changed unexpectedly',

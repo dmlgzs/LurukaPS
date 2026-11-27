@@ -224,99 +224,106 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         if (clearedManager) c.push('CSProtoSyncPlayerData', { group_mgrs: [clearedManager] })
     }
     if (s.abyssRun && s.abyssRun.map_id !== w.map_id) abyssExit = clearAbyssRuntime(c)
-    const cultivationExtra = cultActivityAttrExtra(s)
-    c.push('CSProtoWorldMapPointSync', { u32s: w.points })
-    if (includeMarks) c.push('CSProtoWorldMapMarkListSync', worldMarkPayload(s))
-    if (s.sharedTeamRun && s.entrust?.run?.map_id === w.map_id) {
-        ensure(c.sharedTeamRuns, 'Shared encounter authority is unavailable', ErrorCode.GameConfig)
-        c.sharedTeamRuns.ensureEncounter(c, { states: c.sharedTeamStates })
-    }
-    const shared =
-        s.sharedTeamRun && s.entrust?.run?.map_id === w.map_id
-            ? c.sharedTeamRuns?.worldActors(c, { states: c.sharedTeamStates })
-            : null
-    ensure(
-        !s.sharedTeamRun || s.entrust?.run?.map_id !== w.map_id || shared,
-        'Shared scene reconstruction authority is unavailable',
-        ErrorCode.GameConfig,
-    )
-    const creator = shared?.creator_id ?? c.id
-    const ownObjects = Object.entries(s.worldObjects ?? {})
-        .filter(([key]) => key.startsWith(w.map_id + ':') && isCurrentSavedWorldObject(c.tables, s, key))
-        .map(([, record]) => {
-            const { claims, ...object } = record
-            return object
-        })
-    // CheckHeroData06029d39 caches by actual GUID before map actors are built;
-    // it only updates the owned config map for this receiver's own player ID.
-    if (shared) c.push('CSProtoHeroAttrInfoSync', shared.attributes)
-    c.push('CSProtoWorldMapSync', {
-        cmd,
-        creator_id: creator,
-        map_id: w.map_id,
-        player_id: c.id,
-        notify_id: c.id,
-        zone_id: 0,
-        ...(cultivationExtra ? { extra_data: cultivationExtra } : {}),
-        client_trans_data: r.client_trans_data || 0,
-        map_info: {
+    // A shared entry prepares every participant in one transaction before
+    // publishing scene data. Capture mutable state here;resolve the shared
+    // roster/encounter only when the prepared publisher actually runs.
+    const publish = () => {
+        const cultivationExtra = cultActivityAttrExtra(s)
+        c.push('CSProtoWorldMapPointSync', { u32s: w.points })
+        if (includeMarks) c.push('CSProtoWorldMapMarkListSync', worldMarkPayload(s))
+        if (s.sharedTeamRun && s.entrust?.run?.map_id === w.map_id) {
+            ensure(c.sharedTeamRuns, 'Shared encounter authority is unavailable', ErrorCode.GameConfig)
+            c.sharedTeamRuns.ensureEncounter(c, { states: c.sharedTeamStates })
+        }
+        const shared =
+            s.sharedTeamRun && s.entrust?.run?.map_id === w.map_id
+                ? c.sharedTeamRuns?.worldActors(c, { states: c.sharedTeamStates })
+                : null
+        ensure(
+            !s.sharedTeamRun || s.entrust?.run?.map_id !== w.map_id || shared,
+            'Shared scene reconstruction authority is unavailable',
+            ErrorCode.GameConfig,
+        )
+        const creator = shared?.creator_id ?? c.id
+        const ownObjects = Object.entries(s.worldObjects ?? {})
+            .filter(([key]) => key.startsWith(w.map_id + ':') && isCurrentSavedWorldObject(c.tables, s, key))
+            .map(([, record]) => {
+                const { claims, ...object } = record
+                return object
+            })
+        // CheckHeroData06029d39 caches by actual GUID before map actors are built;
+        // it only updates the owned config map for this receiver's own player ID.
+        if (shared) c.push('CSProtoHeroAttrInfoSync', shared.attributes)
+        c.push('CSProtoWorldMapSync', {
+            cmd,
             creator_id: creator,
             map_id: w.map_id,
-            exist: true,
-            area_id: w.area_id,
-            ...(s.abyssRun?.map_id === w.map_id ? { map_ele: abyssHeroMapElements(c.tables, s.abyssRun) } : {}),
-            ...(r.campaign_start ? { campaign_start: r.campaign_start } : {}),
-            objs: shared ? c.sharedTeamRuns.encounterObjects(c, ownObjects) : ownObjects,
-            players: shared?.players ?? [currentWorldPlayer(c.tables, s, c.id, c.now)],
-        },
-    })
-    if (shared) c.push('CSProtoObjBattleInfoSync', shared.battle)
-    if (!c.combatSnapshotsHandled) {
-        pushSceneMode(c)
-        // 9103 can discard the client's nonbattle EntitySyncBlock cache.
-        // Restore destination state after that packet, in the same stream.
-        const ready = { ...c, pushBefore: c.push }
-        if (shared) c.push('CSProtoObjBattleInfoSync', c.sharedTeamRuns.encounterBattleInfo(c))
-        else {
-            publishCombatEnemyActivations(ready)
-            replayCombatEnemyTerminals(ready)
+            player_id: c.id,
+            notify_id: c.id,
+            zone_id: 0,
+            ...(cultivationExtra ? { extra_data: cultivationExtra } : {}),
+            client_trans_data: r.client_trans_data || 0,
+            map_info: {
+                creator_id: creator,
+                map_id: w.map_id,
+                exist: true,
+                area_id: w.area_id,
+                ...(s.abyssRun?.map_id === w.map_id ? { map_ele: abyssHeroMapElements(c.tables, s.abyssRun) } : {}),
+                ...(r.campaign_start ? { campaign_start: r.campaign_start } : {}),
+                objs: shared ? c.sharedTeamRuns.encounterObjects(c, ownObjects) : ownObjects,
+                players: shared?.players ?? [currentWorldPlayer(c.tables, s, c.id, c.now)],
+            },
+        })
+        if (shared) c.push('CSProtoObjBattleInfoSync', shared.battle)
+        if (!c.combatSnapshotsHandled) {
+            pushSceneMode(c)
+            // 9103 can discard the client's nonbattle EntitySyncBlock cache.
+            // Restore destination state after that packet, in the same stream.
+            const ready = { ...c, pushBefore: c.push }
+            if (shared) c.push('CSProtoObjBattleInfoSync', c.sharedTeamRuns.encounterBattleInfo(c))
+            else {
+                publishCombatEnemyActivations(ready)
+                replayCombatEnemyTerminals(ready)
+            }
+        }
+        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) c.push('CSProtoWorldCheckpointSync', checkpointSnapshot(s))
+        // CutWorld creates the destination SceneProxy synchronously before its
+        // loading flow. Retain the dungeon AOI/preload protocol on reconnect;
+        // the entrust handler assigns the active group's control separately.
+        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.entrust?.run?.map_id === w.map_id) {
+            const single = c.tables.find('world_city', w.map_id)?.type === 2
+            pushSceneMode(c, { multiplayer: !single })
+            // Disposing the previous scene can clear DungeonManager's cached
+            // server info. Rebind it after CutWorld selected the destination.
+            if (single) {
+                c.push('CSProtoCampaignInfoSync', campaignSnapshot(s.entrust.run))
+                if (s.entrust.run.battle_complete) c.push('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, s))
+            }
+        }
+        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.storyCampaign?.map_id === w.map_id) {
+            pushSceneMode(c)
+            c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(s))
+        }
+        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.cultTrial?.map_id === w.map_id) {
+            pushSceneMode(c)
+            c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(s, { entering: true }))
+        }
+        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.abyssRun?.map_id === w.map_id) pushSceneMode(c)
+        if (leavingAbyss) {
+            ensure(abyssExit, 'Abyss departure synchronization plan is missing', ErrorCode.GameConfig)
+            for (const [name, value] of deferredGroups) {
+                // Early home/trial repair snapshots may still include the live
+                // copied group. Never restore those retired actors after CutWorld.
+                value.group_mgrs = value.group_mgrs.map((manager) =>
+                    manager.type === 7 ? structuredClone(abyssExit.restoredManager) : manager,
+                )
+                emit(name, value)
+            }
+            publishAbyssExit({ ...c, push: emit }, abyssExit)
         }
     }
-    if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) c.push('CSProtoWorldCheckpointSync', checkpointSnapshot(s))
-    // CutWorld creates the destination SceneProxy synchronously before its
-    // loading flow. Retain the dungeon AOI/preload protocol on reconnect;
-    // the entrust handler assigns the active group's control separately.
-    if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.entrust?.run?.map_id === w.map_id) {
-        const single = c.tables.find('world_city', w.map_id)?.type === 2
-        pushSceneMode(c, { multiplayer: !single })
-        // Disposing the previous scene can clear DungeonManager's cached
-        // server info. Rebind it after CutWorld selected the destination.
-        if (single) {
-            c.push('CSProtoCampaignInfoSync', campaignSnapshot(s.entrust.run))
-            if (s.entrust.run.battle_complete) c.push('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, s))
-        }
-    }
-    if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.storyCampaign?.map_id === w.map_id) {
-        pushSceneMode(c)
-        c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(s))
-    }
-    if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.cultTrial?.map_id === w.map_id) {
-        pushSceneMode(c)
-        c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(s, { entering: true }))
-    }
-    if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.abyssRun?.map_id === w.map_id) pushSceneMode(c)
-    if (leavingAbyss) {
-        ensure(abyssExit, 'Abyss departure synchronization plan is missing', ErrorCode.GameConfig)
-        for (const [name, value] of deferredGroups) {
-            // Early home/trial repair snapshots may still include the live
-            // copied group. Never restore those retired actors after CutWorld.
-            value.group_mgrs = value.group_mgrs.map((manager) =>
-                manager.type === 7 ? structuredClone(abyssExit.restoredManager) : manager,
-            )
-            emit(name, value)
-        }
-        publishAbyssExit({ ...c, push: emit }, abyssExit)
-    }
+    if (options.deferPublish) return publish
+    publish()
 }
 export function rememberMap(c, destination) {
     const w = c.state.world

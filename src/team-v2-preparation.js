@@ -230,7 +230,9 @@ export class TeamV2Preparation {
         this.teams.requireTransaction()
         ensure(c.id === room.captain, 'Only captain may start TeamV2 preparation', ErrorCode.IsNotMatchTeamLeader)
         ensure(typeof this.enter === 'function', 'Real shared entry adapter is unavailable', ErrorCode.FunctionClosed)
-        room = this.reconcile(c, room)
+        // The client does not send a second start at countdown zero. Keep
+        // actual handoff on the maintenance worker,not on a retrying caller.
+        room = this.reconcile(c, room, { allowEntry: false })
         if ([2, 3].includes(room.state)) {
             this.teams.notify(c, c.id, 'CSProtoTeamV2TeamUpdateNotify', {
                 reason: room.state === 2 ? reasons.begin : reasons.countdown,

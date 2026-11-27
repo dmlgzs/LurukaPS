@@ -450,7 +450,7 @@ export function exitEntrust(c) {
     return {}
 }
 
-export function startEntrust(c, id, restart = false, kind = 'entrust') {
+export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPublish = false } = {}) {
     const tables = c.tables,
         catalog = getEntrustCatalog(tables)
     const config = catalog.get(id, kind),
@@ -513,13 +513,18 @@ export function startEntrust(c, id, restart = false, kind = 'entrust') {
             if (key.startsWith(`${run.map_id}:`)) delete c.state.worldObjects[key]
     }
     ensureEntrustSceneObjects(tables, c.state, c.now)
-    c.pushBefore('CSProtoCurMultiCampaignInfoSync', { status: 1, dungeon_id: entrust.run.dungeon_id })
-    syncEntrust(c, entrust.run)
-    worldSync({ ...c, push: c.pushBefore }, {}, active ? 49 : 256, false)
+    const publishDungeon = () => {
+        c.pushBefore('CSProtoCurMultiCampaignInfoSync', { status: 1, dungeon_id: entrust.run.dungeon_id })
+        syncEntrust(c, entrust.run)
+    }
+    if (!deferPublish) publishDungeon()
+    const publishScene = worldSync({ ...c, push: c.pushBefore }, {}, active ? 49 : 256, false, { deferPublish })
     // Capture after worldSync restores an expired story/home trial formation.
     if (kind === 'repeat') entrust.run.repeat_formation = captureRepeatFormation(c.state, entrust.run, c.now)
     else entrust.run.favor_entry = captureDungeonFavorEntry(tables, c.state, entrust.run, c.now)
-    syncBattle({ ...c, push: c.pushBefore })
+    const publishBattle = () => syncBattle({ ...c, push: c.pushBefore })
+    if (deferPublish) return { publishDungeon, publishScene, publishBattle }
+    publishBattle()
     return {}
 }
 
