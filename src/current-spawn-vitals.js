@@ -102,9 +102,14 @@ export function cloneIndependentSpawnProperties(tables, parent) {
     // InitIndependentData0600e234 clones BattlePropertyData through0600b167/
     // 0600b19b,then SetHp(parent.HP5.baseValue,true). It does not import the
     // independent sender's attrButeInfos or copy the parent's current HP.
-    // Only a numerically sourced canonical parent is available here. Owned
-    // actors/bullets and pre-existing partial records need their own source.
-    if (!parent?.vitals || !parent.reported_attributes) return undefined
+    // Canonical summons need their numerical source;owned actors need the
+    // current module conversion plus this run's accumulated dynamic reports.
+    // Bullets and pre-existing partial records still need their own source.
+    if (
+        (!parent?.vitals && parent?.property_source !== 'current-owned-attribute-modules') ||
+        !parent.reported_attributes
+    )
+        return undefined
     const snapshot = structuredClone(parent.reported_attributes),
         forceModes = structuredClone(parent.property_force_modes ?? {}),
         row = snapshot.find((entry) => entry.attrId === 5)

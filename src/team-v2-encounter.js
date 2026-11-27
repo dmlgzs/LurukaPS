@@ -7,6 +7,7 @@ import { validateDamageReceipt } from './combat-hurt-receipts.js'
 import { validateSharedSkillRecord } from './team-v2-skill-sync.js'
 import { validateSharedBulletRecords } from './team-v2-bullets.js'
 import { validateSharedSummons } from './team-v2-summons.js'
+import { validateSharedBattleAttributes } from './shared-battle-attributes.js'
 
 const caches = new WeakMap(),
     uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -105,6 +106,8 @@ export function newSharedEncounter(blueprint, now) {
         created_at: now,
         stage_index: blueprint.initial_stage,
         proxy_reports: {},
+        owned_property_version: 1,
+        owned_properties: {},
         entities: Object.fromEntries(
             Object.entries(blueprint.entities).map(([id, definition]) => [
                 id,
@@ -205,6 +208,31 @@ export function validateSharedEncounter(run, blueprint) {
     const object = (v) => v && typeof v === 'object' && !Array.isArray(v),
         member = (id) => run.members.some((entry) => String(entry.id) === String(id)),
         guid = (id) => typeof id === 'string' && /^[1-9]\d*$/.test(id) && BigInt(id) < 1n << 64n
+    ensure(
+        (value.owned_property_version === undefined && value.owned_properties === undefined) ||
+            (value.owned_property_version === 1 &&
+                object(value.owned_properties) &&
+                Object.keys(value.owned_properties).length <= 256),
+        'Shared owned property tracking header is malformed',
+        ErrorCode.GameConfig,
+    )
+    for (const [id, row] of Object.entries(value.owned_properties ?? {})) {
+        ensure(
+            guid(id) &&
+                object(row) &&
+                run.members.some(
+                    (entry) => entry.id === row.owner_id && entry.admission_connection_hash === row.connection_hash,
+                ),
+            'Shared owned property controller is detached',
+            ErrorCode.GameConfig,
+        )
+        validateSharedBattleAttributes(row.reported_attributes)
+        ensure(
+            row.reported_attributes.every((attr) => attr.attr_values.every((entry) => entry.attr_type >= 3)),
+            'Shared owned property report contains static components',
+            ErrorCode.GameConfig,
+        )
+    }
     for (const name of [
         'elements',
         'hurt_receipts',

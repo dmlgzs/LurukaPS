@@ -3,7 +3,7 @@ import { compileSharedTeamTarget } from '../src/team-v2-run-target.js'
 
 // Independent current target qualification. PRE_START/PLAY are trusted
 // internal entry checkpoints,not a claimed public Ready/Start implementation.
-export function sharedSceneFixture() {
+export function sharedSceneFixture({ prepare } = {}) {
     const f = targetFixture({ count: 2 }),
         teams = f.game.teamV2,
         runs = teams.runs
@@ -32,6 +32,7 @@ export function sharedSceneFixture() {
         combatSessionId: f.sessions[who].token,
     })
     try {
+        prepare?.(f)
         f.create()
         const compiled = compileSharedTeamTarget(tables, f.room())
         transaction((c) => teams.commitRoom(c, { ...f.room(), state: 3, ready: [f.id(0), f.id(1)] }, 0))

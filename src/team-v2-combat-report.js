@@ -184,7 +184,25 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
                     refreshSpawnMaximum(c.tables, collection[value.uuid], value.attrButeInfos ?? [])
                 return true
             }
-            if (!isEnemy(value.uuid)) return false
+            if (!isEnemy(value.uuid)) {
+                const controlled = actors.get(value.uuid)
+                if (encounter.owned_property_version === 1 && ['hero', 'pet'].includes(controlled?.kind)) {
+                    encounter.owned_properties ??= {}
+                    encounter.owned_properties[value.uuid] = {
+                        owner_id: c.id,
+                        connection_hash: run.members.find((member) => member.id === c.id).admission_connection_hash,
+                        reported_attributes: mergeSharedBattleAttributes(
+                            c.tables,
+                            encounter.owned_properties[value.uuid]?.reported_attributes,
+                            (value.attrButeInfos ?? []).map((row) => ({
+                                ...row,
+                                attr_values: (row.attr_values ?? []).filter((entry) => (entry.attr_type ?? 0) >= 3),
+                            })),
+                        ),
+                    }
+                }
+                return false // Keep the existing personal projection for other consumers.
+            }
             encounter.entities[value.uuid] = {
                 ...encounter.entities[value.uuid],
                 reported_attributes: mergeSharedBattleAttributes(

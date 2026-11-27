@@ -4,6 +4,7 @@ import { ensure } from './handlers/common.js'
 import { u64, i64 } from './combat-state.js'
 import { requirePetModel } from './pet-model-eligibility.js'
 import { sharedSkillProgram } from './team-v2-skill-sync.js'
+import { currentOwnedParentProperties } from './current-owned-properties.js'
 import { mergeSharedBattleAttributes, validateSharedBattleAttributes } from './shared-battle-attributes.js'
 import {
     initialSpawnVitals,
@@ -268,7 +269,16 @@ export function createSharedSummon(ctx, c, request) {
     const vitals = initialSpawnVitals(c.tables, info, record.reported_attributes, record.property_force_modes)
     if (vitals) record.vitals = vitals
     if (info.summon_type === 3) {
-        const inherited = cloneIndependentSpawnProperties(c.tables, ctx.encounter.summons[authority.id])
+        const parent =
+                authority.directPersonal && ctx.encounter.owned_property_version === 1
+                    ? currentOwnedParentProperties(
+                          c.tables,
+                          c.state,
+                          authority.id,
+                          ctx.encounter.owned_properties?.[authority.id]?.reported_attributes,
+                      )
+                    : ctx.encounter.summons[authority.id],
+            inherited = cloneIndependentSpawnProperties(c.tables, parent)
         if (inherited) Object.assign(record, inherited)
     }
     ctx.encounter.summons[id] = record

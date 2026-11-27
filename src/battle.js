@@ -330,7 +330,10 @@ export function petModules(tables, state, pet, heroes) {
             const extraAdjustment =
                 tables.get('pet_attributeinheritance').find((x) => x.attrVal === extraId)?.adjustment || 0
             const inherited =
-                Math.floor(((display + row.adjustment + extraAdjustment) * favor.levelEffect) / 10000) * scale
+                Math.floor(((display + row.adjustment + extraAdjustment) * favor.levelEffect) / 10000) *
+                // Current PackAttrInfoValue scales by the destination ID.
+                // Primary HP5 commonly inherits into unscaled extraHP2005.
+                (specialAttributes.has(row.petAttrVal) ? 10000 : 1)
             attrs.set(row.petAttrVal, (attrs.get(row.petAttrVal) || 0) + inherited)
         }
     }
