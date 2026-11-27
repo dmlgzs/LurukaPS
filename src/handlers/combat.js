@@ -223,7 +223,7 @@ export function registerCombat(on) {
     on('RescueObj', rescueActors)
     on('RescueCancel', cancelRescue)
     on('ReviveHero', reviveFriendlyActor)
-    on('SkillStart', (c, r) => {
+    const startSkill = (c, r) => {
         if (isRetiredTrialActor(c.state, r.unit_id)) return
         const id = skillActorKey(c, r, r.skill?.skill_id)
         if (c.state.petCaptureResults?.[id]) return
@@ -265,8 +265,11 @@ export function registerCombat(on) {
             }
             recordAndSyncHandbookSkill(c, p, r)
         }
-    })
-    on('SkillStop', (c, r) => {
+    }
+    on('SkillStart', (c, r) =>
+        c.state.sharedTeamRun ? c.sharedTeamRuns.syncSkill(c, r, 'start', startSkill) : startSkill(c, r),
+    )
+    const stopSkill = (c, r) => {
         if (isRetiredTrialActor(c.state, r.unit_id)) return
         const skillId = Number(u64(r.skill_id))
         if (
@@ -288,7 +291,10 @@ export function registerCombat(on) {
         recordArenaTrainerStop(c, id, r)
         recordArenaSkillStop(c, id, r)
         if (active && String(active.skill.skill_id) === u64(r.skill_id)) delete battle.skills[id]
-    })
+    }
+    on('SkillStop', (c, r) =>
+        c.state.sharedTeamRun ? c.sharedTeamRuns.syncSkill(c, r, 'stop', stopSkill) : stopSkill(c, r),
+    )
     on('CreateBullet', (c, r) => {
         if (isRetiredTrialActor(c.state, r.unit_id)) return
         const unit = actor(c, r.unit_id),

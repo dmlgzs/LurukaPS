@@ -15,6 +15,7 @@ import { materialDungeonSnapshot } from './material-dungeons.js'
 import { materialStoryPlan } from './multiple-material-story.js'
 import { reduceSharedCombatReport } from './team-v2-combat-report.js'
 import { u64 } from './combat-state.js'
+import { sharedSkillProgram, reduceSharedSkillSync } from './team-v2-skill-sync.js'
 import { finishEnemyGroupRelations } from './handlers/world-combat.js'
 import {
     sharedEncounterBlueprint,
@@ -31,7 +32,7 @@ const digest = (value) => createHash('sha256').update(value).digest('hex')
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 // Internal shared-run authority, not a public Start backend. Preparation,
-// entry packets, skill/summon propagation and failure/exit/rejoin still
+// entry packets, summon propagation and failure/exit/rejoin still
 // need their lifecycle adapter before TeamV2Service.backend may be connected.
 export class TeamV2RunLedger {
     constructor(teams) {
@@ -730,6 +731,85 @@ export class TeamV2RunLedger {
             ...run.members.map((member) => String(member.id)),
         ])
     }
+    #skillAuthority(c, value) {
+        const { room, run } = this.requireScene(c),
+            blueprint = sharedEncounterBlueprint(
+                this.teams.tables,
+                compileSharedTeamTarget(this.teams.tables, room),
+                run.members.length,
+            ),
+            id = u64(value),
+            actor = this.#combatActors(c, blueprint).get(id)
+        ensure(run.encounter, 'Shared skill encounter is not initialized', ErrorCode.TeamWaitStateSync)
+        if (actor) {
+            ensure(actor.id === c.id, 'Shared skill actor is controlled by another player', ErrorCode.InvalidTarget)
+            return { run, blueprint, id, personal: true }
+        }
+        const definition = blueprint.entities[id],
+            enemy = run.encounter?.entities[id]
+        ensure(definition && enemy, 'Shared skill actor is not in this encounter', ErrorCode.InvalidTarget)
+        if (enemy.hp === 0) return { inactive: true }
+        const control = run.encounter.control
+        ensure(
+            run.phase === 'playing' &&
+                blueprint.groups[definition.object_id].stage_index === run.encounter.stage_index &&
+                control?.object_id === definition.object_id,
+            'Shared skill actor is not in the active wave',
+            ErrorCode.TeamWaitStateSync,
+        )
+        ensure(
+            control.player_id === c.id &&
+                this.teams.isOnline(c.id) &&
+                control.connection_hash === digest(this.teams.connectionKey(c.id) ?? ''),
+            'Shared skill reporter is not the current NPC controller',
+            ErrorCode.InvalidTarget,
+        )
+        return { run, blueprint, id, personal: false }
+    }
+    requireSkillCaster(c, value) {
+        return !this.#skillAuthority(c, value).inactive
+    }
+    syncSkill(c, request, kind, localHandler) {
+        ensure(
+            this.db.inTransaction,
+            'Shared skill synchronization requires an atomic transaction',
+            ErrorCode.GameConfig,
+        )
+        if (u64(request.unit_id) === '0') {
+            this.requireScene(c)
+            // Item/passive selfId0 has no remote physical actor. Preserve its
+            // existing configured local contract,not a fabricated main hero.
+            return localHandler(c, request)
+        }
+        const authority = this.#skillAuthority(c, request.unit_id)
+        if (authority.inactive) return
+        const { run, blueprint, id, personal } = authority,
+            program = sharedSkillProgram(this.teams.tables, kind, request)
+        if (BigInt(u64(request.op_time)) < BigInt(run.encounter.created_at) * 1000n) return
+        const result = reduceSharedSkillSync(run.encounter.skill_sync?.[id], c.id, kind, request, program)
+        if (!result) return
+        if (personal)
+            localHandler(
+                {
+                    ...c,
+                    push: (name, value) => {
+                        c.push(name, value)
+                        if (name === 'CSProtoObjBattleInfoSync')
+                            for (const member of run.members) if (member.id !== c.id) c.pushTo(member.id, name, value)
+                    },
+                },
+                request,
+            )
+        const encounter = {
+            ...run.encounter,
+            skill_sync: { ...run.encounter.skill_sync, [id]: result.next },
+        }
+        validateSharedEncounter({ ...run, encounter }, blueprint)
+        this.#save(run, { ...run, encounter })
+        for (const member of run.members)
+            if (member.id !== c.id)
+                c.pushTo(member.id, kind === 'start' ? 'SCProtoSkillStartSync' : 'CSProtoSkillStopSync', result.payload)
+    }
     elementQuery(c, ids) {
         const { room, run } = this.requireScene(c),
             blueprint = sharedEncounterBlueprint(
@@ -1005,6 +1085,11 @@ export class TeamV2RunLedger {
             encounter = result.encounter,
             previousControl = encounter.control,
             group = blueprint.groups[previousControl?.object_id]
+        for (const id of result.dead)
+            if (encounter.skill_sync?.[id]?.active) {
+                const { active, ...receipt } = encounter.skill_sync[id]
+                encounter.skill_sync[id] = receipt
+            }
         let advanced = false,
             phase = run.phase
         if (

@@ -934,6 +934,9 @@ export class Game {
         const now = this.clock(),
             arenaNowMs = this.arenaTime(now)
         if (!e) throw new GameError('Unknown message ID', ErrorCode.InvalidProtoID)
+        const atomicSharedSkill =
+            ['CSProtoSkillStart', 'CSProtoSkillStop'].includes(e.name) &&
+            !!this.teamV2.runs.routingVersion.get(session.id)?.run_id
         let r
         try {
             r = this.protocol.decode(e.req, frame.payload)
@@ -1434,6 +1437,7 @@ export class Game {
                         state,
                         tables: this.tables,
                         combatSessionId: session.token,
+                        ...(state.sharedTeamRun ? { sharedTeamRuns: this.teamV2.runs } : {}),
                         broadcast: (audience, name, value) =>
                             packets.push(
                                 this.packet(
@@ -1474,6 +1478,7 @@ export class Game {
                             if (name === 'CSProtoWorldBuffSync') preparePersonalBuffPacket(state, this.tables, value)
                             after.push(this.packet(name, value, { pushSeq: frame.pushSeq }))
                         },
+                        pushTo: (recipient, name, value) => after.push(this.packet(name, value, { recipient })),
                         broadcast: (audience, name, value) =>
                             after.push(
                                 this.packet(
@@ -1497,7 +1502,8 @@ export class Game {
                     ]
                 },
                 {
-                    defer: true,
+                    defer: !atomicSharedSkill,
+                    skipUnchanged: atomicSharedSkill,
                     fork: (base) =>
                         ['CSProtoStateUpdate', 'CSProtoWorldMapPlayerPlayerAction'].includes(e.name)
                             ? forkMovement(base)

@@ -48,6 +48,7 @@ function knownSkill(tables, id) {
     return ids.has(id)
 }
 function caster(c, id) {
+    if (c.state.sharedTeamRun) return c.sharedTeamRuns.requireSkillCaster(c, id)
     const hero = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].find(
         (row) => String(row.guid) === id,
     )
