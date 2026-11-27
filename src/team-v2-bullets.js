@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { u64 } from './combat-state.js'
 import { currentBulletCatalogue } from './current-bullet-catalogue.js'
+import { validateSharedBattleAttributes } from './shared-battle-attributes.js'
 
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex'),
     connection = (teams, id) =>
@@ -49,6 +50,14 @@ export function validateSharedBulletRecords(records, members) {
                 'Saved shared bullet actions are malformed',
                 ErrorCode.GameConfig,
             )
+        if (row.reported_attributes !== undefined) {
+            validateSharedBattleAttributes(row.reported_attributes)
+            ensure(
+                !row.removed && Number.isSafeInteger(row.attributes_updated_at) && row.attributes_updated_at > 0,
+                'Saved shared bullet property lifetime is malformed',
+                ErrorCode.GameConfig,
+            )
+        }
         if (row.rebound !== undefined)
             ensure(
                 object(row.rebound) &&
@@ -178,6 +187,11 @@ export function changeSharedBullets(ctx, c, request) {
         if (raw.action_type === 3) {
             row.removed = true
             delete row.info // Keep the identity/receipts,not a dead projectile's full DTO.
+            delete row.reported_attributes
+            delete row.attributes_updated_at
+            ctx.encounter.elements = Object.fromEntries(
+                Object.entries(ctx.encounter.elements ?? {}).filter(([, effect]) => effect.tar_id !== id),
+            )
         }
         fresh.push(raw)
     }

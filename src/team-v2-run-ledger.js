@@ -1151,7 +1151,16 @@ export class TeamV2RunLedger {
                 run.members.length,
             ),
             actors = this.#combatActors(c, blueprint)
-        const result = reduceSharedCombatReport(c, request, { run, blueprint, actors, reduce }),
+        const result = reduceSharedCombatReport(c, request, {
+                run,
+                blueprint,
+                actors,
+                reduce,
+                controllerIsCurrent: (id) =>
+                    this.teams.isOnline(id) &&
+                    digest(this.teams.connectionKey(id) ?? '') ===
+                        run.members.find((member) => member.id === id)?.admission_connection_hash,
+            }),
             encounter = result.encounter,
             previousControl = encounter.control,
             group = blueprint.groups[previousControl?.object_id]

@@ -3,11 +3,12 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { combatState, expandBattleReport, u64 } from './combat-state.js'
 import { damageReceipt } from './combat-hurt-receipts.js'
+import { mergeSharedBattleAttributes } from './shared-battle-attributes.js'
 
 // Current OnExecuteDamageElement sends op10 when its target is remote,then
 // returns without numerical HP. Only the target controller executes that
 // command through OnSCProtoBattleInfoReduceNtf -> OnAddBuffInfoSync.
-export function reduceSharedCombatReport(c, request, { run, blueprint, actors, reduce }) {
+export function reduceSharedCombatReport(c, request, { run, blueprint, actors, controllerIsCurrent, reduce }) {
     const encounter = structuredClone(run.encounter),
         rows = expandBattleReport(request),
         normal = [],
@@ -21,11 +22,15 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, r
     encounter.remote_relays ??= {}
     encounter.damage_by_player ??= {}
     const isEnemy = (id) => Object.hasOwn(blueprint.entities, id),
+        isBullet = (id) => Object.hasOwn(encounter.bullets ?? {}, id),
+        canonicalTarget = (id) => isEnemy(id) || isBullet(id),
         group = (id) => blueprint.groups[blueprint.entities[id]?.object_id],
         active = (id, allowDead = false) =>
-            !isEnemy(id) ||
-            group(id).stage_index === encounter.stage_index ||
-            (allowDead && encounter.entities[id].hp === 0 && group(id).stage_index < encounter.stage_index),
+            isBullet(id)
+                ? !encounter.bullets[id].removed
+                : !isEnemy(id) ||
+                  group(id).stage_index === encounter.stage_index ||
+                  (allowDead && encounter.entities[id].hp === 0 && group(id).stage_index < encounter.stage_index),
         actor = (value) => {
             const id = u64(value)
             ensure(
@@ -52,19 +57,20 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, r
         const row = rows[index],
             event = row.hurt_info ?? row.element_info ?? row.attr_change,
             target = row.hurt_info?.tar_id ?? row.element_info?.tar_id ?? row.attr_change?.uuid
-        if (target !== '0') {
-            actor(target)
+        if (target !== '0') actor(target)
+        if (!clockIsCurrent(event)) continue
+        if (isBullet(target)) {
+            if (!active(target)) continue
             ensure(
-                actors.has(target) || isEnemy(target),
-                'Shared bullet executor effects require their own state adapter',
+                !row.hurt_info,
+                'Shared bullet HP requires its current numerical state source',
                 ErrorCode.FunctionClosed,
             )
         }
-        if (!clockIsCurrent(event)) continue
         if (row.hurt_info) {
             const h = row.hurt_info
             if (h.from_id !== '0') actor(h.from_id)
-            if (!active(h.tar_id, true) || !active(h.from_id)) continue
+            if (!active(h.tar_id, true) || (!isBullet(h.from_id) && !active(h.from_id))) continue
             ensure(
                 target === '0' ? h.hp_change === undefined && owner(h.from_id) === c.id : owner(target) === c.id,
                 'Shared HP reporter does not control its target',
@@ -86,11 +92,16 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, r
                 !e.buff.executor_id || e.buff.executor_id === target,
                 'Shared element executor does not match its target',
             )
-            if (!active(target) || !active(e.buff.attacker_id)) continue
+            if (!active(target) || (!isBullet(e.buff.attacker_id) && !active(e.buff.attacker_id))) continue
             if (e.op === 10) {
                 ensure(
                     owner(e.buff.attacker_id) === c.id && owner(target) && owner(target) !== c.id,
                     'Remote damage effect is not from the controlled attacker to a remote target',
+                )
+                ensure(
+                    controllerIsCurrent(owner(target)),
+                    'Remote effect controller connection changed',
+                    ErrorCode.TeamTargetChanged,
                 )
                 ensure(e.uniqueId !== '0', 'Remote damage effect has no instance identity')
                 const key = `${c.id}:${e.buff.attacker_id}:${target}:${e.uniqueId}:${e.verify_info?.battle_index ?? '0'}:${e.verify_info?.op_time ?? request.base_time ?? '0'}`,
@@ -118,7 +129,7 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, r
     }
     const battle = combatState(c.state, c.now),
         personalElements = Object.fromEntries(
-            Object.entries(battle.elements).filter(([, value]) => !isEnemy(value.tar_id)),
+            Object.entries(battle.elements).filter(([, value]) => !canonicalTarget(value.tar_id)),
         )
     battle.elements = { ...personalElements, ...encounter.elements }
     const shared = {
@@ -140,10 +151,29 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, r
             )
         },
         attributes(value) {
+            if (isBullet(value.uuid)) {
+                const row = encounter.bullets[value.uuid]
+                encounter.bullets[value.uuid] = {
+                    ...row,
+                    reported_attributes: mergeSharedBattleAttributes(
+                        c.tables,
+                        row.reported_attributes,
+                        value.attrButeInfos ?? [],
+                    ),
+                    attributes_updated_at: c.now,
+                }
+                return true
+            }
+            if (!isEnemy(value.uuid)) return false
             encounter.entities[value.uuid] = {
                 ...encounter.entities[value.uuid],
-                reported_attributes: structuredClone(value.attrButeInfos ?? []),
+                reported_attributes: mergeSharedBattleAttributes(
+                    c.tables,
+                    encounter.entities[value.uuid].reported_attributes,
+                    value.attrButeInfos ?? [],
+                ),
             }
+            return true
         },
         updateEnemy(id, values, source) {
             if (values.delta === undefined) return null
@@ -189,10 +219,14 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, r
     )
     encounter.elements = Object.fromEntries(
         Object.entries(battle.elements).filter(
-            ([, value]) => isEnemy(value.tar_id) && encounter.entities[value.tar_id].hp > 0,
+            ([, value]) =>
+                (isEnemy(value.tar_id) && encounter.entities[value.tar_id].hp > 0) ||
+                (isBullet(value.tar_id) && !encounter.bullets[value.tar_id].removed),
         ),
     )
-    battle.elements = Object.fromEntries(Object.entries(battle.elements).filter(([, value]) => !isEnemy(value.tar_id)))
+    battle.elements = Object.fromEntries(
+        Object.entries(battle.elements).filter(([, value]) => !canonicalTarget(value.tar_id)),
+    )
     return {
         encounter,
         dead,

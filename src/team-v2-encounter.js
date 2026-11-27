@@ -255,12 +255,13 @@ export function validateSharedEncounter(run, blueprint) {
         ensure(
             guid(id) &&
                 element?.uniqueId === id &&
-                Object.hasOwn(blueprint.entities, element.tar_id) &&
+                (Object.hasOwn(blueprint.entities, element.tar_id) ||
+                    (Object.hasOwn(value.bullets ?? {}, element.tar_id) && !value.bullets[element.tar_id].removed)) &&
                 Number.isInteger(element.op) &&
                 element.op >= 1 &&
                 element.op <= 9 &&
                 object(element.buff),
-            'Shared NPC element record is malformed',
+            'Shared canonical element record is malformed',
             ErrorCode.GameConfig,
         )
     for (const [id, relay] of Object.entries(value.remote_relays ?? {}))

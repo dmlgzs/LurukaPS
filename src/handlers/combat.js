@@ -650,10 +650,7 @@ export function registerCombat(on) {
                 if (c.state.petCaptureResults?.[a.uuid]) continue
                 actor(c, a.uuid)
                 ensure((a.attrButeInfos ?? []).length <= 256, 'Too many attribute changes')
-                if (c.sharedBattle?.definition(a.uuid)) {
-                    c.sharedBattle.attributes(a)
-                    continue
-                }
+                if (c.sharedBattle?.attributes(a)) continue
                 recordArenaPropertyChange(c, a)
                 boundedSet(
                     battle.entities,
