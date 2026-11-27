@@ -737,7 +737,7 @@ export class TeamV2RunLedger {
                 id: summon.owner_id,
                 kind: 'summon',
                 personal: summon.personal,
-                removed: !!summon.removed,
+                removed: !!summon.removed || summon.vitals?.alive_state === 1,
             })
         }
         return actors
@@ -929,7 +929,7 @@ export class TeamV2RunLedger {
     replaySummons(c) {
         const { run } = this.requireScene(c)
         for (const summon of Object.values(run.encounter?.summons ?? {})) {
-            if (summon.removed) continue
+            if (summon.removed || summon.vitals?.alive_state === 1) continue
             const value = sharedSummonAppearance(summon, c.now)
             if (summon.owner_id === c.id) c.push('SCProtoNormalWorldBatchObjAppearSync', { obj: [value] })
             else c.push('SCProtoObjAppearNtf', value)
@@ -983,7 +983,7 @@ export class TeamV2RunLedger {
         if (BigInt(id) >> 56n === 17n) {
             const summon = this.requireScene(c).run.encounter?.summons?.[id]
             ensure(summon, 'Relation summon is not in this shared encounter', ErrorCode.InvalidTarget)
-            return summon.removed ? { root: id, members: [id] } : null
+            return summon.removed || summon.vitals?.alive_state === 1 ? { root: id, members: [id] } : null
         }
         if (BigInt(id) >> 56n !== 3n) return null
         const { room, run } = this.requireScene(c),
@@ -1229,7 +1229,7 @@ export class TeamV2RunLedger {
                 ...encounter.control_history,
                 [previousControl.object_id]: { ...previousControl },
             }
-        for (const id of result.dead)
+        for (const id of [...result.dead, ...result.spawnedDead])
             if (encounter.skill_sync?.[id]?.active) {
                 const { active, ...receipt } = encounter.skill_sync[id]
                 encounter.skill_sync[id] = receipt
@@ -1282,6 +1282,7 @@ export class TeamV2RunLedger {
             if (!same(encounter.damage_by_player, run.encounter.damage_by_player))
                 c.pushTo(member.id, 'SCProtoMultiCampaignPlayerDmgInfoSync', this.damageSnapshot(c))
         }
+        for (const id of result.spawnedDead) this.#finishSharedRelations(c, saved, { ids: [id] })
         if (advanced) {
             this.#finishSharedRelations(c, run, group)
             const states = phase === 'complete' ? this.#settlePersonalVictories(c, saved, true) : undefined

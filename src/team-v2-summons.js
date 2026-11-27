@@ -5,6 +5,12 @@ import { u64, i64 } from './combat-state.js'
 import { requirePetModel } from './pet-model-eligibility.js'
 import { sharedSkillProgram } from './team-v2-skill-sync.js'
 import { mergeSharedBattleAttributes, validateSharedBattleAttributes } from './shared-battle-attributes.js'
+import {
+    initialSpawnVitals,
+    validateSpawnVitals,
+    initialSpawnForceModes,
+    spawnAttributesForWire,
+} from './current-spawn-vitals.js'
 
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex'),
     uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff,
@@ -75,6 +81,22 @@ export function validateSharedSummons(records, requests, members) {
             ErrorCode.GameConfig,
         )
         if (row.reported_attributes !== undefined) validateSharedBattleAttributes(row.reported_attributes)
+        validateSpawnVitals(row.vitals)
+        if (row.vitals && typeof row.property_force_modes?.[5] === 'boolean')
+            ensure(
+                row.vitals.force_active === row.property_force_modes[5],
+                'Saved HP force state conflicts with its property snapshot',
+                ErrorCode.GameConfig,
+            )
+        if (row.property_force_modes !== undefined)
+            ensure(
+                object(row.property_force_modes) &&
+                    Object.entries(row.property_force_modes).every(
+                        ([key, value]) => /^\d+$/.test(key) && typeof value === 'boolean',
+                    ),
+                'Saved spawned property force flags are malformed',
+                ErrorCode.GameConfig,
+            )
     }
     for (const [key, receipt] of Object.entries(requests ?? {}))
         ensure(
@@ -108,7 +130,7 @@ export function sharedSummonAppearance(record, now) {
                     obj_index: 0,
                     cli_battle_data: {
                         unit_id: record.unit_id,
-                        attr_infos: structuredClone(record.reported_attributes ?? []),
+                        attr_infos: spawnAttributesForWire(record),
                         summon_base_data: {
                             top_unit_id: record.parent_id,
                             config_id: record.config_id,
@@ -121,13 +143,14 @@ export function sharedSummonAppearance(record, now) {
                             alive_duration_time: String(duration > 0n ? duration : 0n),
                         },
                         fobj_base_data: {
+                            ...(record.vitals && record.vitals.hp > 0 ? { hp: record.vitals.hp } : {}),
                             move_info: {
                                 pos: { x: info.pos_x ?? 0, y: info.pos_y ?? 0, z: info.pos_z ?? 0 },
                                 dir_x: info.dir_x ?? 0,
                                 dir_y: info.dir_y ?? 0,
                                 dir_z: info.dir_z ?? 0,
                             },
-                        }, // Do not send explicit hp0/sp0. Current receiver checks presence bits.
+                        }, // Unknown HP/SP remain absent;current receiver checks presence bits.
                     },
                 },
             ],
@@ -139,10 +162,10 @@ function publish(ctx, c, record) {
     // request. The following owner batch consumes its success entry;
     // peers never receive either this ack or the single-world11149 grant.
     ctx.emit(c.id, 'SCProtoCreateSummon', {
-        unit_id: record.removed ? '0' : record.unit_id,
+        unit_id: record.removed || record.vitals?.alive_state === 1 ? '0' : record.unit_id,
         battle_index: record.battle_index,
     })
-    if (!record.removed)
+    if (!record.removed && record.vitals?.alive_state !== 1)
         for (const member of ctx.run.members)
             if (member.id === c.id)
                 ctx.emit(member.id, 'SCProtoNormalWorldBatchObjAppearSync', {
@@ -177,7 +200,8 @@ export function createSharedSummon(ctx, c, request) {
     ctx.encounter.summons ??= {}
     ctx.encounter.summon_requests ??= {}
     ensure(
-        Object.values(ctx.encounter.summons).filter((row) => !row.removed).length < 256,
+        Object.values(ctx.encounter.summons).filter((row) => !row.removed && row.vitals?.alive_state !== 1).length <
+            256,
         'Too many active shared summons',
         ErrorCode.FunctionClosed,
     )
@@ -233,6 +257,9 @@ export function createSharedSummon(ctx, c, request) {
         cli_ctr_data: structuredClone(request.cli_ctr_data ?? {}),
         owner_unit_id: u64(request.owner_unit_id),
     }
+    record.property_force_modes = initialSpawnForceModes(c.tables, info, record.reported_attributes)
+    const vitals = initialSpawnVitals(c.tables, info, record.reported_attributes, record.property_force_modes)
+    if (vitals) record.vitals = vitals
     ctx.encounter.summons[id] = record
     ctx.encounter.summon_requests[requestKey] = { unit_id: id, fingerprint }
     publish(ctx, c, record)

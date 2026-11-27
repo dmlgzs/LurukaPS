@@ -435,6 +435,13 @@ export function registerCombat(on) {
         }
         const update = (id, values, source, applyHp = true) => {
             if (id === '0') return
+            if (c.sharedBattle?.spawned(id)) {
+                if (applyHp) {
+                    const value = c.sharedBattle.updateSpawned(id, values, source)
+                    if (value) changed.set(id, value)
+                }
+                return
+            }
             const abyssPet = values.delta !== undefined && updateAbyssPetHealth(c, id, values.delta)
             if (abyssPet) {
                 changed.set(id, abyssPet)
@@ -551,7 +558,7 @@ export function registerCombat(on) {
                         Number(BigInt(h.tar_id) & 0xffffffffn) === intro.materialStory.boss_id,
                     duplicate = c.sharedBattle
                         ? h.hp_change !== undefined &&
-                          (targetHero || targetDefinition) &&
+                          (targetHero || targetDefinition || c.sharedBattle.spawned(h.tar_id)?.vitals) &&
                           c.sharedBattle.duplicate(h, rows.indexOf(row))
                         : battle.npcDuel
                           ? arenaHurtIsDuplicate(c, h)
@@ -560,7 +567,7 @@ export function registerCombat(on) {
                             (targetHero || targetDefinition) &&
                             combatHurtIsDuplicate(c, h)
                 if (duplicate) {
-                    const hp = targetHero?.hp ?? entity(h.tar_id)?.hp
+                    const hp = targetHero?.hp ?? entity(h.tar_id)?.hp ?? c.sharedBattle?.spawned(h.tar_id)?.vitals?.hp
                     // The client removes its pending DamageIndex on the hurt
                     // ACK. A retry still needs authoritative HP, without a
                     // second HP/statistics/SP application.

@@ -4,6 +4,7 @@ import { ErrorCode } from './error-codes.js'
 import { combatState, expandBattleReport, u64 } from './combat-state.js'
 import { damageReceipt } from './combat-hurt-receipts.js'
 import { mergeSharedBattleAttributes } from './shared-battle-attributes.js'
+import { refreshSpawnMaximum, applySpawnHp } from './current-spawn-vitals.js'
 
 // Current OnExecuteDamageElement sends op10 when its target is remote,then
 // returns without numerical HP. Only the target controller executes that
@@ -15,6 +16,7 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
         relays = [],
         frames = [],
         dead = new Set(),
+        spawnedDead = new Set(),
         duplicateRows = new Set(),
         hurtSnapshots = new Map()
     encounter.elements ??= {}
@@ -28,7 +30,8 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
         group = (id) => blueprint.groups[blueprint.entities[id]?.object_id],
         active = (id, allowDead = false) =>
             isBullet(id) || isSummon(id)
-                ? !(encounter.bullets?.[id] ?? encounter.summons[id]).removed
+                ? !(encounter.bullets?.[id] ?? encounter.summons[id]).removed &&
+                  (allowDead || encounter.summons?.[id]?.vitals?.alive_state !== 1)
                 : !isEnemy(id) ||
                   group(id).stage_index === encounter.stage_index ||
                   (allowDead && encounter.entities[id].hp === 0 && group(id).stage_index < encounter.stage_index),
@@ -68,7 +71,9 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
         if (isBullet(target) || isSummon(target)) {
             if (!active(target)) continue
             ensure(
-                !row.hurt_info,
+                !row.hurt_info ||
+                    row.hurt_info.hp_change === undefined ||
+                    (isSummon(target) && encounter.summons[target].vitals),
                 'Shared spawned actor HP requires its current numerical state source',
                 ErrorCode.FunctionClosed,
             )
@@ -158,6 +163,7 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
             hurtSnapshots.set(
                 normal[localIndex].index,
                 encounter.entities[hurt.tar_id]?.hp ??
+                    encounter.summons?.[hurt.tar_id]?.vitals?.hp ??
                     c.state.player.heros_info.battle_infos.find((value) => value.hero_id === hurt.tar_id)?.hp,
             )
         },
@@ -174,6 +180,8 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
                     ),
                     attributes_updated_at: c.now,
                 }
+                if (isSummon(value.uuid))
+                    refreshSpawnMaximum(c.tables, collection[value.uuid], value.attrButeInfos ?? [])
                 return true
             }
             if (!isEnemy(value.uuid)) return false
@@ -186,6 +194,17 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
                 ),
             }
             return true
+        },
+        spawned: (id) => encounter.summons?.[id],
+        updateSpawned(id, values, source) {
+            const record = encounter.summons[id],
+                result = applySpawnHp(record, values.delta)
+            if (!result) return null
+            if (result.died) {
+                spawnedDead.add(id)
+                if (source !== '0') record.final_blow_guid = source
+            }
+            return { ...result.value, ...(record.final_blow_guid ? { final_blow_guid: record.final_blow_guid } : {}) }
         },
         updateEnemy(id, values, source) {
             if (values.delta === undefined) return null
@@ -246,6 +265,7 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
     return {
         encounter,
         dead,
+        spawnedDead,
         frames,
         relays,
         report(recipient) {
