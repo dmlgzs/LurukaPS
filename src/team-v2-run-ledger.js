@@ -14,6 +14,7 @@ import {
 import { materialDungeonSnapshot } from './material-dungeons.js'
 import { materialStoryPlan } from './multiple-material-story.js'
 import { reduceSharedCombatReport } from './team-v2-combat-report.js'
+import { u64 } from './combat-state.js'
 import { finishEnemyGroupRelations } from './handlers/world-combat.js'
 import {
     sharedEncounterBlueprint,
@@ -728,6 +729,50 @@ export class TeamV2RunLedger {
             ...Object.keys(blueprint.entities),
             ...run.members.map((member) => String(member.id)),
         ])
+    }
+    elementQuery(c, ids) {
+        const { room, run } = this.requireScene(c),
+            blueprint = sharedEncounterBlueprint(
+                this.teams.tables,
+                compileSharedTeamTarget(this.teams.tables, room),
+                run.members.length,
+            ),
+            actors = this.#combatActors(c, blueprint),
+            selected = new Set(ids.map(u64))
+        for (const id of selected)
+            ensure(
+                id !== '0' && (actors.has(id) || Object.hasOwn(blueprint.entities, id)),
+                'Element target is not in the current shared encounter',
+            )
+        const own = new Set([...selected].filter((id) => actors.get(id)?.id === c.id)),
+            remote = []
+        this.#sceneMembers(c, undefined, (state, member) => {
+            if (member.id === c.id) return null
+            const targets = new Set([...selected].filter((id) => actors.get(id)?.id === member.id))
+            if (!targets.size) return null
+            ensure(
+                state.combat?.map_id === run.map_id,
+                'Shared element owner is not in the current battle',
+                ErrorCode.GameConfig,
+            )
+            for (const row of Object.values(state.combat.elements ?? {}))
+                if (targets.has(row.tar_id)) remote.push(structuredClone(row))
+            return null
+        })
+        for (const row of Object.values(run.encounter?.elements ?? {})) {
+            const enemy = blueprint.entities[row.tar_id]
+            if (
+                selected.has(row.tar_id) &&
+                enemy &&
+                run.encounter.entities[row.tar_id].hp > 0 &&
+                blueprint.groups[enemy.object_id].stage_index === run.encounter.stage_index
+            )
+                remote.push(structuredClone(row))
+        }
+        // Querying a remote entity must not reexecute its local damage/grade
+        // roots. Current10706 op1 restores remote presentation with original
+        // timing/layers;op10 is reserved for the target's execution owner.
+        return { own, remote: remote.map((row) => ({ ...row, op: 1 })) }
     }
     inactiveEnemyGroup(c, id) {
         if (BigInt(id) >> 56n !== 3n) return null

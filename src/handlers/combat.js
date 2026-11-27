@@ -37,6 +37,7 @@ import { ErrorCode } from '../error-codes.js'
 import { heroModules, heroBattleLimits, heroBattleConfig, petModules, pairs } from '../battle.js'
 import { u64, expandBattleReport, combatState, boundedSet } from '../combat-state.js'
 import { refreshHeroGradeElements } from '../hero-grade-elements.js'
+import { arenaElementPacket as elementReplayPacket } from '../npc-kibo-controls.js'
 import {
     activateCombatGroup,
     combatEnemyRoot,
@@ -735,7 +736,8 @@ export function registerCombat(on) {
     on('RequestHeroElement', (c, r) => {
         const ids = r.u64s ?? []
         ensure(ids.length <= 256, 'Too many element targets')
-        const selected = new Set(ids.map((id) => actor(c, id))),
+        const shared = c.state.sharedTeamRun ? c.sharedTeamRuns.elementQuery(c, ids) : null,
+            selected = shared?.own ?? new Set(ids.map((id) => actor(c, id))),
             battle = combatState(c.state, c.now)
         refreshHeroGradeElements(c, selected, battle)
         c.push('SCProtoElementInfoSync', {
@@ -744,6 +746,7 @@ export function registerCombat(on) {
                 .map(({ updated_at, ...e }) => ({ ...e, op: 1 })),
             op_time: String(c.now * 1000),
         })
+        if (shared?.remote.length) c.push('SCProtoBattleInfoReduceNtf', elementReplayPacket(shared.remote))
     })
     on('SkillEffectDone', (c, r) => {
         const id = actor(c, r.uuid)
