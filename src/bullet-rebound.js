@@ -37,6 +37,7 @@ function sourceFor(store, c, target) {
     const matches = []
     for (const id of ids) {
         const state = id === c.id ? c.state : store.load(id).state
+        if (state.sharedTeamRun) continue // Shared sources require exact run authority,not map equality.
         const bullet = state.combat?.bullets?.[target]
         if (state.world.map_id !== c.state.world.map_id || state.combat?.map_id !== state.world.map_id || !bullet)
             continue
@@ -80,6 +81,7 @@ export function registerBulletRebounds(on, store, { isOnline = () => false, conn
         return createHash('sha256').update(key).digest('hex')
     }
     on('CSReboundBulletReq', (c, request) => {
+        if (c.state.sharedTeamRun) return c.sharedTeamRuns.reboundBullet(c, request)
         const wire = requestFields(request)
         verifyCaster(c, wire.cast_id)
         const source = sourceFor(store, c, wire.target_id)
@@ -120,6 +122,7 @@ export function registerBulletRebounds(on, store, { isOnline = () => false, conn
         c.pushTo(source.id, 'SCReboundBulletRsp', wire)
     })
     on('CSReboundBulletNtfReq', (c, request) => {
+        if (c.state.sharedTeamRun) return c.sharedTeamRuns.reboundBullet(c, request, true)
         const wire = requestFields(request)
         ensure(request.result === 0 || request.result === 1, 'Invalid rebound result')
         const battle = combatState(c.state, c.now),

@@ -934,9 +934,10 @@ export class Game {
         const now = this.clock(),
             arenaNowMs = this.arenaTime(now)
         if (!e) throw new GameError('Unknown message ID', ErrorCode.InvalidProtoID)
-        const atomicSharedSkill =
-            ['CSProtoSkillStart', 'CSProtoSkillStop'].includes(e.name) &&
-            !!this.teamV2.runs.routingVersion.get(session.id)?.run_id
+        const atomicSharedTelemetry =
+            ['CSProtoSkillStart', 'CSProtoSkillStop', 'CSProtoCreateBullet', 'CSProtoBulletActionChange'].includes(
+                e.name,
+            ) && !!this.teamV2.runs.routingVersion.get(session.id)?.run_id
         let r
         try {
             r = this.protocol.decode(e.req, frame.payload)
@@ -1502,8 +1503,8 @@ export class Game {
                     ]
                 },
                 {
-                    defer: !atomicSharedSkill,
-                    skipUnchanged: atomicSharedSkill,
+                    defer: !atomicSharedTelemetry,
+                    skipUnchanged: atomicSharedTelemetry,
                     fork: (base) =>
                         ['CSProtoStateUpdate', 'CSProtoWorldMapPlayerPlayerAction'].includes(e.name)
                             ? forkMovement(base)

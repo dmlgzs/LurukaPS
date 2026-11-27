@@ -16,6 +16,12 @@ import { materialStoryPlan } from './multiple-material-story.js'
 import { reduceSharedCombatReport } from './team-v2-combat-report.js'
 import { u64 } from './combat-state.js'
 import { sharedSkillProgram, reduceSharedSkillSync } from './team-v2-skill-sync.js'
+import {
+    createSharedBullets,
+    changeSharedBullets,
+    requestSharedRebound,
+    confirmSharedRebound,
+} from './team-v2-bullets.js'
 import { finishEnemyGroupRelations } from './handlers/world-combat.js'
 import {
     sharedEncounterBlueprint,
@@ -650,6 +656,10 @@ export class TeamV2RunLedger {
                 granted_at: c.now,
             },
         }
+        encounter.control_history = {
+            ...encounter.control_history,
+            [encounter.control.object_id]: { ...encounter.control },
+        }
         this.#save(run, { ...run, phase: 'playing', encounter })
         this.#publishStage(c, run, encounter, blueprint)
         return true
@@ -809,6 +819,66 @@ export class TeamV2RunLedger {
         for (const member of run.members)
             if (member.id !== c.id)
                 c.pushTo(member.id, kind === 'start' ? 'SCProtoSkillStartSync' : 'CSProtoSkillStopSync', result.payload)
+    }
+    #bulletCreator(c, value) {
+        const authority = this.#skillAuthority(c, value)
+        if (!authority.inactive) return authority
+        // SendCreate flushes pending HP first. A real granted NPC may already
+        // be dead,even in the previous wave,when its bullet create arrives.
+        const { room, run } = this.requireScene(c),
+            blueprint = sharedEncounterBlueprint(
+                this.teams.tables,
+                compileSharedTeamTarget(this.teams.tables, room),
+                run.members.length,
+            ),
+            id = u64(value),
+            definition = blueprint.entities[id],
+            control =
+                run.encounter.control_history?.[definition.object_id] ??
+                (run.encounter.control?.object_id === definition.object_id ? run.encounter.control : null)
+        if (!control) return { inactive: true } // Do not invent grants for an old unproven wave.
+        ensure(
+            control.player_id === c.id && control.connection_hash === digest(this.teams.connectionKey(c.id) ?? ''),
+            'Late bullet creation is not from its historical NPC controller',
+            ErrorCode.InvalidTarget,
+        )
+        return { run, blueprint, id, personal: false }
+    }
+    #mutateBullets(c, mutate) {
+        ensure(this.db.inTransaction, 'Shared bullets require an atomic transaction', ErrorCode.GameConfig)
+        const { room, run } = this.requireScene(c),
+            blueprint = sharedEncounterBlueprint(
+                this.teams.tables,
+                compileSharedTeamTarget(this.teams.tables, room),
+                run.members.length,
+            )
+        ensure(run.encounter, 'Shared bullet encounter is not initialized', ErrorCode.TeamWaitStateSync)
+        const encounter = structuredClone(run.encounter),
+            frames = []
+        mutate({
+            run,
+            encounter,
+            blueprint,
+            teams: this.teams,
+            store: this.store,
+            creator: (caller, value) => this.#skillAuthority(caller, value),
+            bulletCreator: (caller, value) => this.#bulletCreator(caller, value),
+            emit: (recipient, name, value) => frames.push({ recipient, name, value }),
+        })
+        validateSharedEncounter({ ...run, encounter }, blueprint)
+        if (!same(encounter, run.encounter)) this.#save(run, { ...run, encounter })
+        for (const frame of frames) c.pushTo(frame.recipient, frame.name, frame.value)
+    }
+    createBullets(c, request, local) {
+        return this.#mutateBullets(c, (ctx) => createSharedBullets(ctx, c, request, local))
+    }
+    changeBullets(c, request) {
+        return this.#mutateBullets(c, (ctx) => changeSharedBullets(ctx, c, request))
+    }
+    reboundBullet(c, request, confirmation = false) {
+        return this.#mutateBullets(c, (ctx) =>
+            (confirmation ? confirmSharedRebound : requestSharedRebound)(ctx, c, request),
+        )
     }
     elementQuery(c, ids) {
         const { room, run } = this.requireScene(c),
@@ -1085,6 +1155,11 @@ export class TeamV2RunLedger {
             encounter = result.encounter,
             previousControl = encounter.control,
             group = blueprint.groups[previousControl?.object_id]
+        if (previousControl)
+            encounter.control_history = {
+                ...encounter.control_history,
+                [previousControl.object_id]: { ...previousControl },
+            }
         for (const id of result.dead)
             if (encounter.skill_sync?.[id]?.active) {
                 const { active, ...receipt } = encounter.skill_sync[id]
@@ -1121,6 +1196,7 @@ export class TeamV2RunLedger {
                     epoch: encounter.control_epoch,
                     granted_at: c.now,
                 }
+                encounter.control_history[next.object_id] = { ...encounter.control }
             } else if (next.type === 30) {
                 phase = 'complete'
                 encounter.combat_end_time = c.now

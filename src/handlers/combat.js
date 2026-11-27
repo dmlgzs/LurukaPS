@@ -295,7 +295,7 @@ export function registerCombat(on) {
     on('SkillStop', (c, r) =>
         c.state.sharedTeamRun ? c.sharedTeamRuns.syncSkill(c, r, 'stop', stopSkill) : stopSkill(c, r),
     )
-    on('CreateBullet', (c, r) => {
+    const createBullets = (c, r) => {
         if (isRetiredTrialActor(c.state, r.unit_id)) return
         const unit = actor(c, r.unit_id),
             items = r.bullet_info ?? []
@@ -315,8 +315,11 @@ export function registerCombat(on) {
                 2048,
             )
         }
-    })
-    on('BulletActionChange', (c, r) => {
+    }
+    on('CreateBullet', (c, r) =>
+        c.state.sharedTeamRun ? c.sharedTeamRuns.createBullets(c, r, createBullets) : createBullets(c, r),
+    )
+    const changeBullets = (c, r) => {
         const actions = r.action_info ?? []
         ensure(actions.length <= 256, 'Too many bullet actions')
         const battle = combatState(c.state, c.now)
@@ -330,7 +333,10 @@ export function registerCombat(on) {
             bullet.action = structuredClone(action)
             bullet.updated_at = c.now
         }
-    })
+    }
+    on('BulletActionChange', (c, r) =>
+        c.state.sharedTeamRun ? c.sharedTeamRuns.changeBullets(c, r) : changeBullets(c, r),
+    )
     on('ComboStart', (c) => {
         combatState(c.state, c.now).combo = { active: true, started_at: c.now }
     })

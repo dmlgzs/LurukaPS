@@ -48,7 +48,7 @@ export function targetFixture({ count = 3, file = ':memory:' } = {}) {
         }
     }
     const call = (who, name, value = {}) => {
-        const entry = protocol.byName.get('CSProto' + name)
+        const entry = protocol.byName.get(name) ?? protocol.byName.get('CSProto' + name)
         assert(entry, name)
         const packets = game.dispatch(sessions[who], {
             id: entry.id,

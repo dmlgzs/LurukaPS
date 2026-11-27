@@ -5,6 +5,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { validateDamageReceipt } from './combat-hurt-receipts.js'
 import { validateSharedSkillRecord } from './team-v2-skill-sync.js'
+import { validateSharedBulletRecords } from './team-v2-bullets.js'
 
 const caches = new WeakMap(),
     uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -203,16 +204,43 @@ export function validateSharedEncounter(run, blueprint) {
     const object = (v) => v && typeof v === 'object' && !Array.isArray(v),
         member = (id) => run.members.some((entry) => String(entry.id) === String(id)),
         guid = (id) => typeof id === 'string' && /^[1-9]\d*$/.test(id) && BigInt(id) < 1n << 64n
-    for (const name of ['elements', 'hurt_receipts', 'remote_relays', 'damage_by_player', 'skill_sync'])
+    for (const name of [
+        'elements',
+        'hurt_receipts',
+        'remote_relays',
+        'damage_by_player',
+        'skill_sync',
+        'control_history',
+    ])
         ensure(
             value[name] === undefined || object(value[name]),
             'Shared combat records are malformed',
             ErrorCode.GameConfig,
         )
+    for (const [id, control] of Object.entries(value.control_history ?? {})) {
+        const group = blueprint.groups[id],
+            owner = run.members.find((member) => member.id === control?.player_id)
+        ensure(
+            group &&
+                control.object_id === Number(id) &&
+                group.stage_index <= value.stage_index &&
+                owner &&
+                control.generation === run.generation &&
+                control.lease === owner.lease &&
+                control.connection_hash === owner.admission_connection_hash &&
+                uint(control.epoch) &&
+                control.epoch > 0 &&
+                control.epoch <= value.control_epoch &&
+                uint(control.granted_at),
+            'Saved shared NPC control history is malformed',
+            ErrorCode.GameConfig,
+        )
+    }
     for (const [actor, record] of Object.entries(value.skill_sync ?? {})) {
         ensure(guid(actor), 'Saved shared skill actor is malformed', ErrorCode.GameConfig)
         validateSharedSkillRecord(record, actor, run.members)
     }
+    validateSharedBulletRecords(value.bullets, run.members)
     for (const [id, receipt] of Object.entries(value.hurt_receipts ?? {})) {
         ensure(member(id), 'Shared damage receipt owner is not a participant', ErrorCode.GameConfig)
         validateDamageReceipt(receipt)

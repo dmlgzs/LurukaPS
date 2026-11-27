@@ -28,11 +28,15 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, r
             (allowDead && encounter.entities[id].hp === 0 && group(id).stage_index < encounter.stage_index),
         actor = (value) => {
             const id = u64(value)
-            ensure(id !== '0' && (actors.has(id) || isEnemy(id)), 'Actor is not in the current shared encounter')
+            ensure(
+                id !== '0' && (actors.has(id) || isEnemy(id) || encounter.bullets?.[id]),
+                'Actor is not in the current shared encounter',
+            )
             return id
         },
         owner = (id) =>
             actors.get(id)?.id ??
+            encounter.bullets?.[id]?.owner_id ??
             (isEnemy(id)
                 ? group(id).object_id === encounter.control?.object_id
                     ? encounter.control.player_id
@@ -48,7 +52,14 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, r
         const row = rows[index],
             event = row.hurt_info ?? row.element_info ?? row.attr_change,
             target = row.hurt_info?.tar_id ?? row.element_info?.tar_id ?? row.attr_change?.uuid
-        if (target !== '0') actor(target)
+        if (target !== '0') {
+            actor(target)
+            ensure(
+                actors.has(target) || isEnemy(target),
+                'Shared bullet executor effects require their own state adapter',
+                ErrorCode.FunctionClosed,
+            )
+        }
         if (!clockIsCurrent(event)) continue
         if (row.hurt_info) {
             const h = row.hurt_info
@@ -65,6 +76,12 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, r
             ensure(e.buff, 'Shared element notification is missing its current client payload')
             for (const key of ['attacker_id', 'executor_id', 'source_id', 'creator_id'])
                 if (e.buff[key] && e.buff[key] !== '0') actor(e.buff[key])
+            const creatorBullet = encounter.bullets?.[e.buff.creator_id]
+            if (creatorBullet && e.buff.bullet_config_id)
+                ensure(
+                    e.buff.bullet_config_id === creatorBullet.config_id,
+                    'Reported bullet creator configuration does not match its creation',
+                )
             ensure(
                 !e.buff.executor_id || e.buff.executor_id === target,
                 'Shared element executor does not match its target',
@@ -143,7 +160,8 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, r
             }
             encounter.entities[id] = value
             if (died) dead.add(id)
-            const sourceOwner = actors.get(source)?.id
+            const sourceBullet = encounter.bullets?.[source],
+                sourceOwner = actors.get(source)?.id ?? (sourceBullet?.personal ? sourceBullet.owner_id : undefined)
             if (lost && sourceOwner)
                 encounter.damage_by_player[sourceOwner] = String(
                     BigInt(encounter.damage_by_player[sourceOwner] ?? '0') + BigInt(lost),
