@@ -289,7 +289,8 @@ import { upgradeSkillState } from './skills.js'
 import { randomBytes, randomInt } from 'node:crypto'
 import { seedPlayer } from './player.js'
 import { repairPetProfiles } from './pets.js'
-import { mountPayload, repairMountSelection } from './mounts.js'
+import { mountPayload, repairMountSelection, initializeFlightMount, mountUnlockNotices } from './mounts.js'
+import { isNormalStarterProfile } from './starter-profile.js'
 import { GameError, ensure, textValue } from './handlers/common.js'
 
 import { registerCore } from './handlers/core.js'
@@ -1098,6 +1099,10 @@ export class Game {
                 repairPetCatalog(this.tables, state)
                 repairPetModelBindings(this.tables, state)
                 repairMountSelection(this.tables, state)
+                if (state.mountFlightDefaultsVersion === undefined) {
+                    if (isNormalStarterProfile(state)) initializeFlightMount(this.tables, state)
+                    state.mountFlightDefaultsVersion = 1
+                }
                 ensureFlightUnlocked(this.tables, state, now)
                 upgradeSkillState(this.tables, state)
                 preparePetHandbook(this.tables, state, { force: true })
@@ -1545,6 +1550,9 @@ export class Game {
                 if (!battleReport)
                     requireProductionWorkModel(state, this.productionWorkPolicy, !this.productionWorkPolicy)
                 const saddlesBefore = JSON.stringify(state.mountSaddles)
+                const ownedSaddlesBefore = [
+                    ...(state.mountSaddles ?? this.tables.get('mount_saddle').map((row) => row.id)),
+                ]
                 const booksBefore = JSON.stringify(state.readingBooks ?? {})
                 const basicBefore = JSON.stringify(state.player.basic_info),
                     attrsBefore = JSON.stringify(state.player.attr_infos)
@@ -1827,6 +1835,12 @@ export class Game {
                     })
                     syncBattle({ ...context, push: context.pushBefore })
                 }
+                const mountAcquisition =
+                    !battleReport &&
+                    (JSON.stringify(state.mountSaddles) !== saddlesBefore ||
+                        ((state.petRevision ?? 0) !== petRevision &&
+                            state.pets.some((pet) => !petIdsBefore.includes(pet.guid))))
+                if (mountAcquisition) initializeFlightMount(this.tables, state)
                 if (!battleReport) preparePetHandbook(this.tables, state)
                 const handbookPayload = battleReport ? null : takePetHandbookSync(state)
                 const handbookSync = handbookPayload ? [this.packet('CSProtoPetHandbookInfoSync', handbookPayload)] : []
@@ -1933,10 +1947,14 @@ export class Game {
                 const playerSync = Object.keys(playerDelta).length
                     ? [this.packet('CSProtoSyncPlayerData', playerDelta)]
                     : []
-                const saddleSync =
-                    JSON.stringify(state.mountSaddles) !== saddlesBefore
-                        ? [this.packet('CSProtoRideMountInfo', { mount_saddlerys: state.mountSaddles })]
-                        : []
+                const saddleSync = mountAcquisition
+                    ? [
+                          this.packet('CSProtoRideMountInfo', {
+                              ...mountPayload(this.tables, state),
+                              pet_2_ids: mountUnlockNotices(this.tables, state, petIdsBefore, ownedSaddlesBefore),
+                          }),
+                      ]
+                    : []
                 const bookSync =
                     JSON.stringify(state.readingBooks ?? {}) !== booksBefore
                         ? [
@@ -1978,10 +1996,10 @@ export class Game {
                         ? [this.packet('CSProtoWorldMapPointSync', { u32s: state.world.points })]
                         : []),
                     ...playerSync,
-                    ...saddleSync,
                     ...bookSync,
                     ...handbookSync,
                     ...petSync,
+                    ...saddleSync,
                     ...before,
                     ...eggSync,
                     ...ornamentSync,

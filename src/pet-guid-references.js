@@ -109,6 +109,8 @@ export function petReferenceAllocationFloor(state, protocol) {
     }
     for (const row of values(state.roulettes)) if (row.type === 1) for (const id of rows(row.guid)) take(id)
     take(state.mountRideId)
+    take(state.mountLastFlyRideId)
+    take(state.mountLastRideId)
     take(state.world?.mount)
     if (state.world?.status === 1) take(state.world.status_arg)
     take(state.world?.mountActionLifecycle?.mount)
@@ -188,6 +190,8 @@ export function migratePetReferences(state, mapping, protocol) {
     for (const key of ['playableRuns', 'playableFinishes'])
         for (const run of values(state[key])) field(run, 'selected_pet_guid')
     field(state, 'mountRideId')
+    field(state, 'mountLastFlyRideId')
+    field(state, 'mountLastRideId')
     field(state.world, 'mount')
     if (state.world?.status === 1) field(state.world, 'status_arg')
     field(state.world?.mountActionLifecycle, 'mount')

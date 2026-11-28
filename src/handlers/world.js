@@ -26,7 +26,7 @@ import { expireTaskTrialGroup, trialPayload } from './trial-groups.js'
 import { currentTaskTransferPoint, validateTaskTransfer } from '../task-scenes.js'
 import { heroBattleLimits, heroModules, syncBattle } from '../battle.js'
 import { ensure, group, pet, syncGroupControl } from './common.js'
-import { mountPayload, clearSceneMount, ownedMount } from '../mounts.js'
+import { mountPayload, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
 import { restoreLegacyHomeFormation } from '../home-formation.js'
 import { repairMainHeroType } from '../main-hero.js'
 import { campaignSnapshot, entrustChestSnapshot } from '../entrust.js'
@@ -626,7 +626,8 @@ export function registerWorld(on) {
             beginMountActionLifecycle(c, mount)
             syncGroupControl(c)
             w.mount = mount.guid
-            if (c.state.mountRideId !== mount.guid) {
+            const recorded = r.doRecord && recordMountChoice(c.tables, c.state, mount)
+            if (c.state.mountRideId !== mount.guid || recorded) {
                 c.state.mountRideId = mount.guid
                 c.push('CSProtoRideMountInfo', mountPayload(c.tables, c.state))
             }

@@ -3,6 +3,75 @@ import { ErrorCode } from './error-codes.js'
 import { randomInt } from 'node:crypto'
 import { ensure } from './handlers/common.js'
 import { ownedVehicle } from './vehicles.js'
+import { petModelEligibility } from './pet-model-eligibility.js'
+
+const config = (tables, mount) => tables.find(mount.conf_id ? 'vehicle' : 'mount', mount.conf_id ?? mount.config_id)
+export function mountCanFly(tables, mount) {
+    return String(config(tables, mount)?.moveType ?? '')
+        .split('|')
+        .map(Number)
+        .some((type) => [2, 5, 6].includes(type))
+}
+const saddles = (tables, state) => state.mountSaddles ?? tables.get('mount_saddle').map((row) => row.id)
+function availablePetMount(tables, state, pet) {
+    const row = tables.find('mount', pet.config_id)
+    return !!(
+        row &&
+        !pet.work_status &&
+        !pet.trail &&
+        !pet.trial &&
+        !pet.is_trial &&
+        !pet.abyss &&
+        pet.type !== 2 &&
+        saddles(tables, state).includes(row.unlock) &&
+        petModelEligibility(tables, pet.config_id).eligible
+    )
+}
+
+// Current GetNextFlyableMountID requires both a remembered GUID and wheel
+// membership (or falls back to another flyable wheel member). Never evict a
+// player's occupied slot or replace a still-valid choice when granting items.
+export function initializeFlightMount(tables, state) {
+    const wheel = mountCandidates(tables, state).filter((pet) => availablePetMount(tables, state, pet))
+    const vehicles = (state.vehicles ?? []).filter((vehicle) => vehicle.roulette_pos > 0 && config(tables, vehicle))
+    const existing = [...wheel, ...vehicles].filter((mount) => mountCanFly(tables, mount))
+    if (existing.some((mount) => mount.guid === state.mountLastFlyRideId)) return false
+    let selected = existing[0]
+    if (!selected) {
+        const pet = state.pets.find((pet) => availablePetMount(tables, state, pet) && mountCanFly(tables, pet)),
+            used = new Set(state.pets.map((pet) => pet.roulette_pos)),
+            free = Array.from({ length: 8 }, (_, index) => index + 1).find((pos) => !used.has(pos))
+        if (!pet || !free) return false
+        pet.roulette_pos = free
+        state.petRevision = (state.petRevision ?? 0) + 1
+        selected = pet
+    }
+    state.mountLastFlyRideId = selected.guid
+    repairMountSelection(tables, state)
+    return true
+}
+
+export function mountUnlockNotices(tables, state, previousPets, previousSaddles) {
+    const oldPets = new Set(previousPets),
+        oldSaddles = new Set(previousSaddles),
+        byConfig = new Map()
+    for (const pet of state.pets) {
+        if (!availablePetMount(tables, state, pet)) continue
+        if (oldPets.has(pet.guid) && oldSaddles.has(tables.find('mount', pet.config_id).unlock)) continue
+        const ids = byConfig.get(pet.config_id) ?? []
+        ids.push(pet.guid)
+        byConfig.set(pet.config_id, ids)
+    }
+    return [...byConfig].map(([pet_id, pet_guids]) => ({ pet_id, pet_guids }))
+}
+
+export function recordMountChoice(tables, state, mount) {
+    const changed =
+        state.mountLastRideId !== mount.guid || (mountCanFly(tables, mount) && state.mountLastFlyRideId !== mount.guid)
+    state.mountLastRideId = mount.guid
+    if (mountCanFly(tables, mount)) state.mountLastFlyRideId = mount.guid
+    return changed
+}
 
 export function ownedMount(tables, state, id) {
     const mount = state.pets.find((entry) => entry.guid === String(id))
@@ -49,14 +118,29 @@ export function repairMountSelection(tables, state) {
             .filter((vehicle) => vehicle.roulette_pos > 0 && tables.find('vehicle', vehicle.conf_id))
             .sort((a, b) => a.roulette_pos - b.roulette_pos),
     ]
-    if (candidates.some((p) => p.guid === state.mountRideId)) return false
+    const fly =
+        candidates.find(
+            (mount) =>
+                mount.guid === state.mountLastFlyRideId &&
+                mountCanFly(tables, mount) &&
+                (mount.conf_id || availablePetMount(tables, state, mount)),
+        ) ??
+        candidates.find(
+            (mount) => mountCanFly(tables, mount) && (mount.conf_id || availablePetMount(tables, state, mount)),
+        )
+    let changed = false
+    if (state.mountLastFlyRideId !== (fly?.guid ?? '0')) {
+        state.mountLastFlyRideId = fly?.guid ?? '0'
+        changed = true
+    }
+    if (candidates.some((p) => p.guid === state.mountRideId)) return changed
     // Prefer the first ordinary mount for a short press; gliders use move type 5.
     const next =
         candidates.find(
             (p) => tables.find(p.conf_id ? 'vehicle' : 'mount', p.conf_id ?? p.config_id)?.defaultMoveType !== 5,
         ) ?? candidates[0]
     const id = next?.guid ?? '0'
-    if (state.mountRideId === id) return false
+    if (state.mountRideId === id) return changed
     state.mountRideId = id
     return true
 }
@@ -64,6 +148,8 @@ export function mountPayload(tables, state) {
     return {
         ride_id: state.mountRideId ?? '0',
         mount_saddlerys: state.mountSaddles ?? tables.get('mount_saddle').map((row) => row.id),
+        last_fly_ride_id: state.mountLastFlyRideId ?? '0',
+        last_ride_id: state.mountLastRideId ?? state.mountRideId ?? '0',
     }
 }
 
