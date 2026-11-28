@@ -84,13 +84,17 @@ export function registerProgression(on) {
             }
             if (result.level > previousLevel && !entity.trail && entity.type !== 2)
                 recordActiveProgress(c.tables, c.state, isHero ? 15000 : 15002, 1, c.now)
-            syncPlayer(c, {
+            // Current HeroManager06029b1e and petAction success callbacks run
+            // immediately. Their Store/material/property reads need these
+            // authoritative pushes before the otherwise-empty Rewards ACK.
+            const update = { ...c, push: c.pushBefore }
+            syncPlayer(update, {
                 basic_info: c.state.player.basic_info,
                 sbag_infos: { items: changed },
                 ...(isHero ? { heros_info: c.state.player.heros_info } : {}),
             })
-            if (!isHero) syncPets(c)
-            syncBattle(c)
+            if (!isHero) syncPets(update)
+            syncBattle(update)
             return { rewards: [] }
         })
 }
