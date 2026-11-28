@@ -1,5 +1,5 @@
-// Exact3217420 available parent107016 + child500024 + tracking dialogues.
-// Missing parent programs101835/101836 remain absent,not given fake tags.
+// Current3217420 parent107016 + child500024 + tracking dialogues.
+// Includes verified built-in programs101835/101836; default inputs are not Unity playback proof.
 export const currentWingsStoryProfiles = new Map([
     [101210, [0, 0, 0]],
     [101211, [0, 0, 0]],
@@ -58,4 +58,6 @@ export const currentWingsStoryProfiles = new Map([
     [10121408, [2, 0, 0]],
     [101215, [0, 0, 0]],
     [101216, [0, 0, 0]],
+    [101835, [3, 0, 0]],
+    [101836, [0, 0, 0]],
 ])
