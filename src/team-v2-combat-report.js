@@ -32,9 +32,10 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
             isBullet(id) || isSummon(id)
                 ? !(encounter.bullets?.[id] ?? encounter.summons[id]).removed &&
                   (allowDead || encounter.summons?.[id]?.vitals?.alive_state !== 1)
-                : !isEnemy(id) ||
-                  group(id).stage_index === encounter.stage_index ||
-                  (allowDead && encounter.entities[id].hp === 0 && group(id).stage_index < encounter.stage_index),
+                : !isEnemy(id)
+                  ? !actors.get(id)?.removed
+                  : group(id).stage_index === encounter.stage_index ||
+                    (allowDead && encounter.entities[id].hp === 0 && group(id).stage_index < encounter.stage_index),
         actor = (value) => {
             const id = u64(value)
             ensure(
@@ -50,7 +51,7 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
                 ? group(id).object_id === encounter.control?.object_id
                     ? encounter.control.player_id
                     : encounter.entities[id].hp === 0 && group(id).stage_index < encounter.stage_index
-                      ? run.captain
+                      ? (encounter.control_history?.[group(id).object_id]?.player_id ?? run.captain)
                       : null
                 : null),
         clockIsCurrent = (event) => {
@@ -81,7 +82,12 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
         if (row.hurt_info) {
             const h = row.hurt_info
             if (h.from_id !== '0') actor(h.from_id)
-            if (!active(h.tar_id, true) || (!(isBullet(h.from_id) || isSummon(h.from_id)) && !active(h.from_id)))
+            if (
+                !active(h.tar_id, true) ||
+                (!(isBullet(h.from_id) || isSummon(h.from_id)) &&
+                    !active(h.from_id) &&
+                    !actors.get(h.from_id)?.historical)
+            )
                 continue
             ensure(
                 target === '0' ? h.hp_change === undefined && owner(h.from_id) === c.id : owner(target) === c.id,
@@ -106,7 +112,9 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
             )
             if (
                 !active(target) ||
-                (!(isBullet(e.buff.attacker_id) || isSummon(e.buff.attacker_id)) && !active(e.buff.attacker_id))
+                (!(isBullet(e.buff.attacker_id) || isSummon(e.buff.attacker_id)) &&
+                    !active(e.buff.attacker_id) &&
+                    !actors.get(e.buff.attacker_id)?.historical)
             )
                 continue
             if (e.op === 10) {

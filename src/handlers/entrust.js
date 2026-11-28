@@ -700,11 +700,14 @@ export function registerEntrust(on, tables) {
         return {}
     })
     on('CampaignQuit', (c) => {
-        ensure(
-            !c.state.sharedTeamRun,
-            'Shared exit requires its participant lifecycle adapter',
-            ErrorCode.FunctionClosed,
+        if (c.state.sharedTeamRun) return c.sharedTeamRuns.exitScene(c, exitEntrust)
+        if (
+            !c.state.cultTrial &&
+            !c.state.storyCampaign &&
+            !c.state.entrust?.run &&
+            c.sharedTeamRuns?.repeatSceneExit(c)
         )
+            return {}
         return c.state.cultTrial ? exitCultTrial(c) : c.state.storyCampaign ? exitStoryCampaign(c) : exitEntrust(c)
     })
     on('StaminaBoxGet', (c, r) => {

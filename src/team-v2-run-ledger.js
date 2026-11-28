@@ -23,7 +23,8 @@ import {
     confirmSharedRebound,
 } from './team-v2-bullets.js'
 import { createSharedSummon, removeSharedSummon, sharedSummonAppearance } from './team-v2-summons.js'
-import { finishEnemyGroupRelations } from './handlers/world-combat.js'
+import { finishEnemyGroupRelations, clearBattleActorRelations } from './handlers/world-combat.js'
+import { activeSharedMembers, validateSharedDepartures } from './team-v2-participants.js'
 import {
     sharedEncounterBlueprint,
     newSharedEncounter,
@@ -109,6 +110,7 @@ export class TeamV2RunLedger {
             'Corrupt shared run roster',
             ErrorCode.GameConfig,
         )
+        validateSharedDepartures(run)
         if (run.player_agents !== undefined) {
             const agents = run.player_agents
             ensure(
@@ -369,6 +371,190 @@ export class TeamV2RunLedger {
         // responsible for return worlds, member departure and personal claims.
         return this.#save(run, { ...run, phase: 'closed' })
     }
+    repeatSceneExit(c) {
+        const receipt = c.state.lastSharedSceneExit
+        if (!receipt) return false
+        const run = this.read(receipt.id),
+            departure = run?.departures?.[c.id]
+        ensure(
+            receipt.version === 1 &&
+                run &&
+                receipt.generation === run.generation &&
+                departure &&
+                receipt.entry_instance_id === departure.entry_instance_id,
+            'Shared exit receipt is detached from its run',
+            ErrorCode.GameConfig,
+        )
+        return true // A repeat does not teleport again or grant rewards.
+    }
+    exitScene(c, exitPersonal) {
+        ensure(
+            this.db.inTransaction && typeof c.editPlayer === 'function',
+            'Shared exit requires an atomic participant transaction',
+            ErrorCode.GameConfig,
+        )
+        const { room, run } = this.requireScene(c),
+            selected = currentMapFormation(c.state),
+            owned = new Set(selected.heroes.map((hero) => String(hero.guid))),
+            entryId = c.state.entrust.run.instance_id,
+            encounter = structuredClone(run.encounter ?? {}),
+            outgoing = [],
+            stamp = BigInt(c.now) * 1000n
+        for (const slot of selected.slots ?? []) {
+            const pet = currentMapPet(c.state, slot)
+            if (pet) owned.add(String(pet.guid))
+        }
+        const retired = new Set(owned),
+            deletes = []
+        let bulletStamp = stamp
+        for (const [id, bullet] of Object.entries(encounter.bullets ?? {})) {
+            if (bullet.owner_id !== c.id || bullet.removed) continue
+            bullet.removed = true
+            delete bullet.info
+            delete bullet.reported_attributes
+            delete bullet.attributes_updated_at
+            retired.add(id)
+            deletes.push({ unit_id: bullet.unit_id, bullet_id: id, action_type: 3 })
+            const last = BigInt(bullet.action_time ?? bullet.create_op_time)
+            if (last > bulletStamp) bulletStamp = last
+        }
+        if (deletes.length)
+            outgoing.push(['CSProtoBulletActionChangeSync', { action_info: deletes, op_time: String(bulletStamp) }])
+        for (const [id, summon] of Object.entries(encounter.summons ?? {})) {
+            if (summon.owner_id !== c.id || summon.removed) continue
+            summon.removed = true
+            summon.removed_at = c.now
+            delete summon.info
+            delete summon.reported_attributes
+            retired.add(id)
+            outgoing.push(['SCProtoObjDisappearNtf', { agent_uid: id, is_client_create: summon.summon_type === 3 }])
+        }
+        // Effects on remaining executors may outlive the caster. Keep their
+        // existing lifetime;only a removed executor loses its runtime cache.
+        encounter.elements = Object.fromEntries(
+            Object.entries(encounter.elements ?? {}).filter(([, row]) => !retired.has(row.tar_id)),
+        )
+        for (const id of retired) {
+            delete encounter.skill_sync?.[id]
+            delete encounter.owned_properties?.[id]
+        }
+        const departures = {
+                ...run.departures,
+                [c.id]: {
+                    reason: 'quit',
+                    at: c.now,
+                    entry_instance_id: entryId,
+                    connection_hash: run.members.find((member) => member.id === c.id).admission_connection_hash,
+                    actor_ids: [...owned],
+                },
+            },
+            pending = { ...run, departures },
+            remaining = activeSharedMembers(pending),
+            controller = remaining.find(
+                (member) =>
+                    this.teams.isOnline(member.id) &&
+                    digest(this.teams.connectionKey(member.id) ?? '') === member.admission_connection_hash,
+            ),
+            oldControl = encounter.control
+        if (oldControl?.player_id === c.id) {
+            const root = ((3n << 56n) | BigInt(oldControl.object_id)).toString()
+            c.pushBefore('SCProtoControlChangeByDelNtf', { agent_uid: root })
+            encounter.control = null
+            if (controller) {
+                ensure(
+                    positive((encounter.control_epoch ?? 0) + 1),
+                    'Shared control epoch exhausted',
+                    ErrorCode.GameConfig,
+                )
+                encounter.control_epoch++
+                encounter.control = {
+                    ...oldControl,
+                    player_id: controller.id,
+                    lease: controller.lease,
+                    connection_hash: controller.admission_connection_hash,
+                    epoch: encounter.control_epoch,
+                    granted_at: c.now,
+                }
+                encounter.control_history = {
+                    ...encounter.control_history,
+                    [oldControl.object_id]: { ...encounter.control },
+                }
+                const compiled = compileSharedTeamTarget(this.teams.tables, room),
+                    blueprint = sharedEncounterBlueprint(this.teams.tables, compiled, run.members.length)
+                // Skill replay state belongs to the previous execution owner.
+                // The same NPCs/HP remain;only their control epoch changes.
+                for (const id of blueprint.groups[oldControl.object_id].ids) delete encounter.skill_sync?.[id]
+            }
+        }
+        const states = new Map([[c.id, c.state]])
+        for (const member of activeSharedMembers(run)) {
+            const state = member.id === c.id ? c.state : this.store.read(member.id, (value) => structuredClone(value)),
+                notify = (name, value) => c.pushTo(member.id, name, value)
+            const changed = clearBattleActorRelations(
+                { ...c, id: member.id, state, pushBefore: notify },
+                [...retired],
+                [String(c.id)],
+            )
+            if (member.id !== c.id && changed) {
+                const draft = c.editPlayer(member.id)
+                draft.combat.hatred = state.combat.hatred
+                states.set(member.id, draft)
+            } else states.set(member.id, state)
+        }
+        const saved = this.#save(run, {
+                ...pending,
+                phase: remaining.length ? run.phase : 'closed',
+                ...(run.encounter ? { encounter } : {}),
+            }),
+            nextRoom = {
+                ...room,
+                members: room.members.map((member) => (member.id === c.id ? { ...member, play: false } : member)),
+            }
+        if (!remaining.length) {
+            Object.assign(nextRoom, { state: 1, ready: [] })
+            for (const key of ['run_id', 'play', 'pre_start_time', 'start_time']) delete nextRoom[key]
+        }
+        const lobby = this.teams.commitRoom(c, nextRoom, 0, { states })
+        this.teams.publishMember(c, lobby, c.id, 5, { states })
+        if (!remaining.length) this.teams.publish(c, lobby, 21, { states })
+        for (const member of remaining) {
+            for (const [name, value] of outgoing) c.pushTo(member.id, name, value)
+            if (run.player_agents?.[c.id])
+                c.pushTo(member.id, 'SCProtoObjDisappearNtf', { agent_uid: run.player_agents[c.id] })
+        }
+        const live = remaining.find(
+            (member) =>
+                this.teams.isOnline(member.id) &&
+                digest(this.teams.connectionKey(member.id) ?? '') === member.admission_connection_hash,
+        )
+        if (live) {
+            const view = {
+                    ...c,
+                    id: live.id,
+                    state: states.get(live.id),
+                    combatSessionId: this.teams.connectionKey(live.id),
+                    sharedTeamStates: states,
+                },
+                base = this.baseInfo(view, { states })
+            for (const member of remaining) c.pushTo(member.id, 'CSProtoMultiCampaignBaseInfoSync', base)
+            if (oldControl?.player_id === c.id && encounter.control) {
+                const root = ((3n << 56n) | BigInt(encounter.control.object_id)).toString()
+                c.pushTo(encounter.control.player_id, 'CSProtoObjBattleInfoSync', this.encounterBattleInfo(view))
+                c.pushTo(encounter.control.player_id, 'SCProtoControlChangeByAddNtf', {
+                    agent_uid: root,
+                    cli_data: { uuid: root },
+                })
+            }
+        }
+        c.state.lastSharedSceneExit = {
+            version: 1,
+            id: saved.id,
+            generation: saved.generation,
+            entry_instance_id: entryId,
+        }
+        delete c.state.sharedTeamRun
+        return exitPersonal(c)
+    }
     diagnoseRoute(id, ref, error) {
         const identity = `${id}:${ref?.id}:${error.code}:${error.message}`
         if (this.routeDiagnostics.has(identity)) return
@@ -453,7 +639,7 @@ export class TeamV2RunLedger {
     requireScene(c) {
         const { room, run } = this.requireCurrent(c)
         ensure(
-            room.state === 4 && ['loading', 'playing', 'complete'].includes(run.phase),
+            room.state === 4 && ['loading', 'playing', 'complete'].includes(run.phase) && !run.departures?.[c.id],
             'Shared dungeon snapshot is not active',
             ErrorCode.TeamWaitStateSync,
         )
@@ -470,7 +656,7 @@ export class TeamV2RunLedger {
             'Shared snapshot draft map is malformed',
             ErrorCode.GameConfig,
         )
-        for (const member of run.members) {
+        for (const member of activeSharedMembers(run)) {
             const build = (state) => {
                 this.#requireSceneBinding(state, run, member, definition)
                 return project(state, member)
@@ -497,8 +683,8 @@ export class TeamV2RunLedger {
             dungeon_scene_id: run.map_id,
             player_list: values.map((value) => value.player),
             player_attr_list: values.map((value) => value.attr),
-            team_option_list: run.members.map((member) => ({ player_id: member.id, stay: true })),
-            player_status_list: run.members.map((member) => ({ player_id: member.id, status: 1 })),
+            team_option_list: activeSharedMembers(run).map((member) => ({ player_id: member.id, stay: true })),
+            player_status_list: activeSharedMembers(run).map((member) => ({ player_id: member.id, status: 1 })),
         }
     }
     worldActors(c, { states } = {}) {
@@ -641,7 +827,8 @@ export class TeamV2RunLedger {
         ensure(uint(c.now) && c.now > 0, 'Shared stage clock is malformed', ErrorCode.GameConfig)
         // LOCAL controller selection: one admitted captain owns the static
         // NPC group. A member clicking the marker does not become its owner.
-        const controller = run.members.find((member) => member.id === run.captain),
+        const controller =
+                activeSharedMembers(run).find((member) => member.id === run.captain) ?? activeSharedMembers(run)[0],
             next = blueprint.stages[position + 1],
             epoch = (run.encounter.control_epoch ?? 0) + 1
         ensure(positive(epoch), 'Shared control epoch exhausted', ErrorCode.GameConfig)
@@ -743,6 +930,21 @@ export class TeamV2RunLedger {
                 removed: !!summon.removed || summon.vitals?.alive_state === 1,
             })
         }
+        for (const [owner, departure] of Object.entries(run.departures ?? {}))
+            for (const guid of departure.actor_ids) {
+                ensure(
+                    !actors.has(guid) && !Object.hasOwn(blueprint.entities, guid),
+                    'Departed actor overlaps the active roster',
+                    ErrorCode.GameConfig,
+                )
+                actors.set(guid, {
+                    id: Number(owner),
+                    kind: 'retired',
+                    personal: true,
+                    removed: true,
+                    historical: true,
+                })
+            }
         return actors
     }
     relationActors(c) {
@@ -753,9 +955,9 @@ export class TeamV2RunLedger {
                 run.members.length,
             )
         return new Set([
-            ...this.#combatActors(c, blueprint).keys(),
+            ...[...this.#combatActors(c, blueprint)].filter(([, actor]) => !actor.removed).map(([id]) => id),
             ...Object.keys(blueprint.entities),
-            ...run.members.map((member) => String(member.id)),
+            ...activeSharedMembers(run).map((member) => String(member.id)),
         ])
     }
     #skillAuthority(c, value) {
@@ -829,7 +1031,8 @@ export class TeamV2RunLedger {
                     push: (name, value) => {
                         c.push(name, value)
                         if (name === 'CSProtoObjBattleInfoSync')
-                            for (const member of run.members) if (member.id !== c.id) c.pushTo(member.id, name, value)
+                            for (const member of activeSharedMembers(run))
+                                if (member.id !== c.id) c.pushTo(member.id, name, value)
                     },
                 },
                 request,
@@ -840,7 +1043,7 @@ export class TeamV2RunLedger {
         }
         validateSharedEncounter({ ...run, encounter }, blueprint)
         this.#save(run, { ...run, encounter })
-        for (const member of run.members)
+        for (const member of activeSharedMembers(run))
             if (member.id !== c.id)
                 c.pushTo(member.id, kind === 'start' ? 'SCProtoSkillStartSync' : 'CSProtoSkillStopSync', result.payload)
     }
@@ -904,7 +1107,10 @@ export class TeamV2RunLedger {
                 reservedActors ??= this.#combatActors(c, blueprint)
                 return reservedActors.has(value) || Object.hasOwn(blueprint.entities, value)
             },
-            emit: (recipient, name, value) => frames.push({ recipient, name, value }),
+            emit: (recipient, name, value) => {
+                if (activeSharedMembers(run).some((member) => member.id === recipient))
+                    frames.push({ recipient, name, value })
+            },
         })
         validateSharedEncounter({ ...run, encounter }, blueprint)
         if (!same(encounter, run.encounter)) this.#save(run, { ...run, encounter })
@@ -1027,7 +1233,7 @@ export class TeamV2RunLedger {
                     }),
                 )
             }
-        for (const member of run.members) {
+        for (const member of activeSharedMembers(run)) {
             const affected = member.id === c.id ? hasRelations(c.state) : this.store.read(member.id, hasRelations)
             if (affected) {
                 ensure(
@@ -1068,7 +1274,7 @@ export class TeamV2RunLedger {
                 typ: sharedRun.typ,
                 target: sharedRun.target,
             }).definition
-        for (const member of sharedRun.members) {
+        for (const member of activeSharedMembers(sharedRun)) {
             const alreadyWon = (state) => {
                 this.#requireSceneBinding(state, sharedRun, member, definition)
                 if (!state.entrust.run.battle_complete) return false
@@ -1278,7 +1484,7 @@ export class TeamV2RunLedger {
         validateSharedEncounter({ ...run, encounter }, blueprint)
         const saved =
             phase !== run.phase || !same(encounter, run.encounter) ? this.#save(run, { ...run, phase, encounter }) : run
-        for (const member of run.members) {
+        for (const member of activeSharedMembers(run)) {
             for (const frame of result.frames) c.pushTo(member.id, frame.name, frame.value)
             const packet = result.report(member.id)
             if (packet.battle_info.length) c.pushTo(member.id, 'SCProtoBattleInfoReduceNtf', packet)
@@ -1354,7 +1560,7 @@ export class TeamV2RunLedger {
     proxyReportStatus(c) {
         const { run } = this.requireScene(c)
         ensure(run.encounter, 'Shared encounter has not been initialized', ErrorCode.FunctionClosed)
-        const pending = run.members
+        const pending = activeSharedMembers(run)
             .filter((member) => {
                 const report = run.encounter.proxy_reports[member.id],
                     connection = this.teams.connectionKey(member.id)

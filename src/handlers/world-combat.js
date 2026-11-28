@@ -47,6 +47,9 @@ function clearHatredWithDeltas(c, battle, id, isPlayer = false) {
     return true
 }
 export function resetPlayerBattleRelations(c) {
+    return clearBattleActorRelations(c, [], [String(c.id)])
+}
+export function clearBattleActorRelations(c, objectIds = [], playerIds = []) {
     const battle = c.state.combat
     if (battle?.map_id !== c.state.world.map_id || !battle.hatred) return false
     ensure(
@@ -70,7 +73,10 @@ export function resetPlayerBattleRelations(c) {
                 ErrorCode.GameConfig,
             )
     }
-    return clearHatredWithDeltas(c, battle, String(c.id), true)
+    let changed = false
+    for (const id of objectIds) changed = clearHatredWithDeltas(c, battle, String(id)) || changed
+    for (const id of playerIds) changed = clearHatredWithDeltas(c, battle, String(id), true) || changed
+    return changed
 }
 function clearHatred(battle, id, isPlayer = false) {
     let changed = false

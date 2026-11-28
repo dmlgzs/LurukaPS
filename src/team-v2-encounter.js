@@ -8,6 +8,7 @@ import { validateSharedSkillRecord } from './team-v2-skill-sync.js'
 import { validateSharedBulletRecords } from './team-v2-bullets.js'
 import { validateSharedSummons } from './team-v2-summons.js'
 import { validateSharedBattleAttributes } from './shared-battle-attributes.js'
+import { activeSharedMembers } from './team-v2-participants.js'
 
 const caches = new WeakMap(),
     uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -180,7 +181,7 @@ export function validateSharedEncounter(run, blueprint) {
     if (value.control !== undefined && value.control !== null) {
         const control = value.control,
             group = blueprint.groups[control.object_id],
-            member = run.members.find((candidate) => candidate.id === control.player_id)
+            member = activeSharedMembers(run).find((candidate) => candidate.id === control.player_id)
         ensure(
             uint(control.object_id) &&
                 control.object_id > 0 &&
