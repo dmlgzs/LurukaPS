@@ -4,6 +4,7 @@ import { purchaseMonthly, monthlyPayload } from '../monthly-card.js'
 import { giveAllRewards } from '../give-all.js'
 import { gmRosterCatalogue, gmHeroRewards, gmPetRewards } from '../gm-roster-catalogue.js'
 import { unlockCurrentGmWorldPoints } from '../gm-world-points.js'
+import { ownedMountSaddles } from '../mounts.js'
 import { ensure, syncPlayer } from './common.js'
 import { grantRewards } from '../rewards.js'
 import { markAdminAcquisitionDraft } from '../home-currency-acquisition.js'
@@ -21,7 +22,7 @@ import {
     taskSnapshot,
 } from '../tasks.js'
 const help =
-    'help | acceptall [dev] | cleardevtasks | giveall | giveallgifts | giveallheroes (allheroes) | giveallpets (allpets) | item <id> <count> | give <type> <id> <count> | gold <count> | diamond <count> | level <level> | monthcard <count> | heal | tp <birth-point-id> | taskgoal | unlockmaps | unlockpoints (allpoints)'
+    'help | acceptall [dev] | cleardevtasks | giveall | giveallgifts | giveallheroes (allheroes) | giveallpets (allpets) | unlockallsaddles (allsaddles) | item <id> <count> | give <type> <id> <count> | gold <count> | diamond <count> | level <level> | monthcard <count> | heal | tp <birth-point-id> | taskgoal | unlockmaps | unlockpoints (allpoints)'
 const decoder = new TextDecoder('utf-8', { fatal: true })
 function string(value) {
     const bytes = Buffer.from(value ?? '', 'base64')
@@ -129,6 +130,22 @@ export function registerGM(on, { enabled = true } = {}) {
                 (heroes ? catalogue.heroes.length : catalogue.pets.length) +
                 (heroes ? ' permanent hero configurations; added ' : ' permanent pet configurations; added ') +
                 rewards.length
+        } else if (name === 'unlockallsaddles' || name === 'allsaddles') {
+            count(0)
+            const ids = c.tables.get('mount_saddle').map((row) => row.id)
+            ensure(
+                ids.length > 0 &&
+                    new Set(ids).size === ids.length &&
+                    ids.every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff),
+                'Mount saddle catalogue is unavailable or malformed',
+                ErrorCode.GameConfig,
+            )
+            const owned = new Set(ownedMountSaddles(c.tables, c.state)),
+                rewards = ids.filter((id) => !owned.has(id)).map((itemid) => ({ itemtype: 25, itemid, itemnum: 1 }))
+            if (rewards.length) grantRewards(c.tables, c.state, rewards)
+            // Game publishes the complete6565 snapshot and initial air choice
+            // after PetInfoSync, before ACK, just like a real saddle reward.
+            result = 'Ensured ' + ids.length + ' current mount saddles; added ' + rewards.length
         } else if (name === 'giveall') {
             count(0)
             const rewards = giveAllRewards(c.tables, c.state)
