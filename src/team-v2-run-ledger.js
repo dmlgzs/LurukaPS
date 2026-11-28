@@ -26,7 +26,7 @@ import { createSharedSummon, removeSharedSummon, sharedSummonAppearance } from '
 import { finishEnemyGroupRelations, clearBattleActorRelations } from './handlers/world-combat.js'
 import { activeSharedMembers, validateSharedDepartures } from './team-v2-participants.js'
 import { currentTimeoutFailure } from './current-dungeon-failure.js'
-import { syncEntrust } from './handlers/entrust.js'
+import { syncEntrust, exitEntrust } from './handlers/entrust.js'
 import {
     sharedEncounterBlueprint,
     newSharedEncounter,
@@ -163,22 +163,7 @@ export class TeamV2RunLedger {
     requireCurrent(c) {
         const room = this.teams.roomFor(c.id)
         ensure(room?.run_id, 'No shared run for current team', ErrorCode.NotInMultiCampaign)
-        const run = this.read(room.run_id)
-        ensure(
-            run &&
-                run.team_id === room.id &&
-                run.generation === room.run_generation &&
-                room.revision >= run.team_revision &&
-                room.typ === run.typ &&
-                same(room.target, run.target) &&
-                run.captain === room.captain &&
-                same(
-                    [...run.members].sort((a, b) => a.site - b.site).map((m) => [m.id, m.site, m.lease]),
-                    [...room.members].sort((a, b) => a.site - b.site).map((m) => [m.id, m.site, m.lease]),
-                ),
-            'Shared run no longer matches its authoritative team',
-            ErrorCode.TeamTargetChanged,
-        )
+        const run = this.#runForRoom(room)
         const member = run.members.find((m) => m.id === c.id),
             connection = this.teams.connectionKey(c.id)
         ensure(
@@ -190,6 +175,84 @@ export class TeamV2RunLedger {
             ErrorCode.TeamTargetChanged,
         )
         return { room, run, member }
+    }
+    #runForRoom(room) {
+        const run = this.read(room.run_id),
+            current = new Map(room.members.map((member) => [member.id, member]))
+        ensure(
+            run &&
+                run.team_id === room.id &&
+                run.generation === room.run_generation &&
+                room.revision >= run.team_revision &&
+                room.typ === run.typ &&
+                same(room.target, run.target) &&
+                run.captain === room.captain &&
+                room.members.every((member) =>
+                    run.members.some(
+                        (entry) => entry.id === member.id && entry.site === member.site && entry.lease === member.lease,
+                    ),
+                ) &&
+                activeSharedMembers(run).every(
+                    (entry) =>
+                        current.get(entry.id)?.site === entry.site && current.get(entry.id)?.lease === entry.lease,
+                ),
+            'Shared run no longer matches its authoritative team',
+            ErrorCode.TeamTargetChanged,
+        )
+        return run
+    }
+    #membershipExitAuthority(c, requester) {
+        const room = this.teams.requireRoom(requester, this.teams.roomFor(c.id)?.id, {
+                captain: requester.id !== c.id,
+            }),
+            run = this.#runForRoom(room),
+            member = run.members.find((entry) => entry.id === c.id)
+        ensure(
+            room.state === 4 && member && !run.departures?.[c.id],
+            'Membership exit has no active admitted scene',
+            ErrorCode.TeamTargetChanged,
+        )
+        const definition = compileSharedTeamTarget(this.teams.tables, room).definition
+        this.#requireSceneBinding(c.state, run, member, definition)
+        return { room, run, member }
+    }
+    exitMembers(c, room, ids, { dismiss = false } = {}) {
+        ensure(
+            this.db.inTransaction && typeof c.editPlayer === 'function',
+            'Membership scene cleanup requires an atomic transaction',
+            ErrorCode.GameConfig,
+        )
+        this.teams.requireRoom(c, room.id, { captain: dismiss || ids.some((id) => id !== c.id) })
+        const run = this.#runForRoom(room),
+            states = c.sharedTeamStates ?? new Map()
+        states.set(c.id, c.state)
+        c.sharedTeamStates = states
+        for (const id of ids) {
+            ensure(
+                room.members.some((member) => member.id === id),
+                'Membership cleanup target is unavailable',
+                ErrorCode.NotInMatchTeam,
+            )
+            if (run.departures?.[id]) continue
+            const state = id === c.id ? c.state : c.editPlayer(id),
+                emit = (name, value) => this.teams.notify(c, id, name, value)
+            states.set(id, state)
+            const target = {
+                ...c,
+                id,
+                state,
+                previousMapId: state.world.map_id,
+                sharedTeamStates: states,
+                combatSessionId: this.teams.connectionKey(id),
+                pushBefore: emit,
+                push: emit,
+                pushTo: (recipient, name, value) => this.teams.notify(c, recipient, name, value),
+            }
+            // Membership authority permits account/leader removal;it does
+            // not fabricate admission for an offline or replaced connection.
+            this.exitScene(target, exitEntrust, { membershipAuthority: c, handoff: !dismiss })
+        }
+        return this.teams.getRoom(room.id)
     }
     admit(c, room, { states: preparedStates, publishRoom = true } = {}) {
         ensure(
@@ -408,13 +471,15 @@ export class TeamV2RunLedger {
         )
         return true // A repeat does not teleport again or grant rewards.
     }
-    exitScene(c, exitPersonal) {
+    exitScene(c, exitPersonal, { membershipAuthority, handoff = true } = {}) {
         ensure(
             this.db.inTransaction && typeof c.editPlayer === 'function',
             'Shared exit requires an atomic participant transaction',
             ErrorCode.GameConfig,
         )
-        const { room, run } = this.requireScene(c),
+        const { room, run } = membershipAuthority
+                ? this.#membershipExitAuthority(c, membershipAuthority)
+                : this.requireScene(c),
             selected = currentMapFormation(c.state),
             owned = new Set(selected.heroes.map((hero) => String(hero.guid))),
             entryId = c.state.entrust.run.instance_id,
@@ -471,11 +536,13 @@ export class TeamV2RunLedger {
             },
             pending = { ...run, departures },
             remaining = activeSharedMembers(pending),
-            controller = remaining.find(
-                (member) =>
-                    this.teams.isOnline(member.id) &&
-                    digest(this.teams.connectionKey(member.id) ?? '') === member.admission_connection_hash,
-            ),
+            controller =
+                handoff &&
+                remaining.find(
+                    (member) =>
+                        this.teams.isOnline(member.id) &&
+                        digest(this.teams.connectionKey(member.id) ?? '') === member.admission_connection_hash,
+                ),
             oldControl = encounter.control
         if (oldControl?.player_id === c.id) {
             const root = ((3n << 56n) | BigInt(oldControl.object_id)).toString()
@@ -507,9 +574,13 @@ export class TeamV2RunLedger {
                 for (const id of blueprint.groups[oldControl.object_id].ids) delete encounter.skill_sync?.[id]
             }
         }
-        const states = new Map([[c.id, c.state]])
+        const states = c.sharedTeamStates ?? new Map()
+        states.set(c.id, c.state)
         for (const member of activeSharedMembers(run)) {
-            const state = member.id === c.id ? c.state : this.store.read(member.id, (value) => structuredClone(value)),
+            const state =
+                    member.id === c.id
+                        ? c.state
+                        : (states.get(member.id) ?? this.store.read(member.id, (value) => structuredClone(value))),
                 notify = (name, value) => c.pushTo(member.id, name, value)
             const changed = clearBattleActorRelations(
                 { ...c, id: member.id, state, pushBefore: notify },
@@ -535,9 +606,10 @@ export class TeamV2RunLedger {
             Object.assign(nextRoom, { state: 1, ready: [] })
             for (const key of ['run_id', 'play', 'pre_start_time', 'start_time']) delete nextRoom[key]
         }
-        const lobby = this.teams.commitRoom(c, nextRoom, 0, { states })
-        this.teams.publishMember(c, lobby, c.id, 5, { states })
-        if (!remaining.length) this.teams.publish(c, lobby, 21, { states })
+        const onlineOverride = new Map(room.members.map((member) => [member.id, this.teams.isOnline(member.id)])),
+            lobby = this.teams.commitRoom(c, nextRoom, 0, { states, onlineOverride })
+        this.teams.publishMember(c, lobby, c.id, 5, { states, onlineOverride })
+        if (!remaining.length) this.teams.publish(c, lobby, 21, { states, onlineOverride })
         for (const member of remaining) {
             for (const [name, value] of outgoing) c.pushTo(member.id, name, value)
             if (run.player_agents?.[c.id])

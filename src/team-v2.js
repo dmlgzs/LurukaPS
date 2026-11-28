@@ -538,7 +538,7 @@ export class TeamV2Service {
         this.db.prepare("UPDATE team_v2_invites SET status='accepted' WHERE recipient_id=?").run(c.id)
         return saved
     }
-    commitMembership(c, room, reason, recipientReasons) {
+    commitMembership(c, room, reason, recipientReasons, { states } = {}) {
         this.requireTransaction()
         const previous = this.getRoom(room.id)
         ensure(
@@ -556,7 +556,7 @@ export class TeamV2Service {
             .prepare('UPDATE team_v2_rooms SET revision=?,payload=? WHERE id=? AND revision=?')
             .run(saved.revision, JSON.stringify(saved), teamId(room.id), room.revision)
         this.validateRoom(saved, { id: teamId(saved.id), revision: saved.revision })
-        const team = this.snapshot(c, saved)
+        const team = this.snapshot(c, saved, { states })
         for (const m of saved.members)
             this.notify(c, m.id, 'CSProtoTeamV2TeamUpdateNotify', { reason: recipientReasons?.get(m.id) ?? 0, team })
         return saved
@@ -579,7 +579,6 @@ export class TeamV2Service {
             }
         }
         let room = this.requireRoom(c, r.team_id, { captain: kick })
-        this.requireNormal(room, { allowTargetChange: true })
         const id = kick ? r.target_player : c.id
         if (kick)
             ensure(
@@ -587,12 +586,25 @@ export class TeamV2Service {
                 'Invalid TeamV2 kick actor/target',
                 ErrorCode.ReqParamsError,
             )
+        if (kick && !room.members.some((member) => member.id === id)) {
+            const receipt = this.db
+                .prepare('SELECT reason FROM team_v2_leave_receipts WHERE team_id=? AND player_id=?')
+                .get(teamId(room.id), id)
+            ensure(receipt, 'Target is not a TeamV2 member', ErrorCode.NotInMatchTeam)
+            this.notify(c, c.id, 'CSProtoTeamV2MemberLeaveNotify', {
+                team_id: room.id,
+                player_id: id,
+                reason: receipt.reason,
+            })
+            return room
+        }
         ensure(
             room.members.some((m) => m.id === id),
             'Target is not a TeamV2 member',
             ErrorCode.NotInMatchTeam,
         )
         ensure(id !== room.captain, 'Captain uses the current dismiss operation', ErrorCode.FunctionClosed)
+        room = this.#prepareMembershipExit(c, room, [id])
         room = this.changes.cancel(c, room, id)
         const reason = kick ? TeamV2LeaveReason.KICK : TeamV2LeaveReason.LEAVE
         this.db
@@ -602,7 +614,7 @@ export class TeamV2Service {
         room.members = room.members.filter((m) => m.id !== id)
         room.ready = room.ready.filter((x) => x !== id)
         delete room.member_signatures?.[id]
-        const saved = this.commitMembership(c, room, 0)
+        const saved = this.commitMembership(c, room, 0, undefined, { states: c.sharedTeamStates })
         for (const recipient of previous)
             this.notify(c, recipient, 'CSProtoTeamV2MemberLeaveNotify', { team_id: room.id, player_id: id, reason })
         return saved
@@ -627,7 +639,12 @@ export class TeamV2Service {
             return
         }
         let room = this.requireRoom(c, r.team_id, { captain: true })
-        this.requireNormal(room, { allowTargetChange: true })
+        room = this.#prepareMembershipExit(
+            c,
+            room,
+            room.members.map((member) => member.id),
+            { dismiss: true },
+        )
         room = this.changes.cancel(c, room)
         this.db
             .prepare('INSERT INTO team_v2_room_receipts(team_id,captain,payload)VALUES(?,?,?)')
@@ -648,11 +665,47 @@ export class TeamV2Service {
         this.db.prepare('DELETE FROM team_v2_members WHERE team_id=?').run(teamId(room.id))
         this.db.prepare('DELETE FROM team_v2_rooms WHERE id=?').run(teamId(room.id))
     }
+    #prepareMembershipExit(c, room, ids, { dismiss = false } = {}) {
+        if ([2, 3].includes(room.state)) {
+            const preparation = this.preparation.get(room.id)
+            ensure(
+                preparation && ['preparing', 'countdown'].includes(preparation.status),
+                'TeamV2 preparation authority is unavailable',
+                ErrorCode.GameConfig,
+            )
+            room = this.preparation.stop(c, room, preparation, 'cancelled')
+        }
+        if (room.state === 4) {
+            room = this.runs.exitMembers(c, room, ids, { dismiss })
+            if (!dismiss && room.state === 4) return room
+        }
+        this.requireNormal(room, { allowTargetChange: true })
+        return room
+    }
     loginSnapshots(c) {
         const packets = [],
             room = this.roomFor(c.id)
         if (room)
             packets.push({ name: 'CSProtoTeamV2TeamUpdateNotify', value: { reason: 2, team: this.snapshot(c, room) } })
+        else {
+            // Notifications may have been dropped while this account was
+            // offline. Team IDs do not order leave events (an older room can
+            // be joined later),so replay own receipts without inventing dates.
+            // The client ignores nonmatching IDs and clears only its own team.
+            for (const receipt of this.db
+                .prepare('SELECT team_id,reason FROM team_v2_leave_receipts WHERE player_id=? ORDER BY team_id')
+                .all(c.id)) {
+                ensure(
+                    positive(receipt.team_id) && [1, 2, 3].includes(receipt.reason),
+                    'Saved TeamV2 leave receipt is malformed',
+                    ErrorCode.GameConfig,
+                )
+                packets.push({
+                    name: 'CSProtoTeamV2MemberLeaveNotify',
+                    value: { team_id: String(receipt.team_id), player_id: c.id, reason: receipt.reason },
+                })
+            }
+        }
         const offer = this.db
             .prepare("SELECT * FROM team_v2_invites WHERE recipient_id=? AND status='pending' AND expires_at>?")
             .get(c.id, c.now)
