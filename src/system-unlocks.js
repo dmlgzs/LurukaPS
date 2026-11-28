@@ -5,6 +5,7 @@ import { starterProfileMode } from './starter-profile.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { TaskGraphs } from './tasks.js'
 import { battleMessageCount } from './battle-message-events.js'
+import { projectCurrentHeroes } from './hero-compatibility.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
@@ -196,6 +197,7 @@ function evaluate(m, state, existing) {
 //9871 mechanism; upOneLevel must not be invented as a normal-lock prerequisite.
 export class SystemUnlocks {
     constructor(tables) {
+        this.tables = tables
         this.model = model(tables)
     }
     inspect(state) {
@@ -296,7 +298,18 @@ export class SystemUnlocks {
         projectLocks(state, plan.after)
         // Preserve existing ACK/task/push ordering. All encoded fact packets
         // still carry the old bitmap; future fullbasic snapshots use the final one.
-        return [...packets, notification]
+        const delivered = [...packets, notification]
+        // ModuleHero does not listen to the system-unlock event. Its hidden
+        // formation button is rechecked on ESyncHeroServerDataList instead.
+        // Publish this existing metadata AFTER10600, without switching teams
+        // or inventing a guide-completion receipt.
+        if (plan.ids.includes(4) && state.player.heros_info) {
+            const { heros_info } = projectCurrentHeroes(this.tables, state, {
+                heros_info: state.player.heros_info,
+            })
+            delivered.push(packet('CSProtoSyncPlayerData', { heros_info }))
+        }
+        return delivered
     }
 }
 export function systemUnlockRevision(state) {

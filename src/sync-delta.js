@@ -354,6 +354,7 @@ export function optimizeSyncPackets(protocol, session, packets, requestName = ''
             if (key.startsWith('playable.') || (scene && key.startsWith('battle.'))) cache.delete(key)
         }
     let restoreBattleCache = requestName === 'CSProtoMapLoadFinish'
+    let formationUnlockRefresh = false
     for (const packet of packets) {
         const name = protocol.byId.get(packet.id)?.name
         if (packet.audience || (packet.recipient && packet.recipient !== session.id)) {
@@ -361,6 +362,7 @@ export function optimizeSyncPackets(protocol, session, packets, requestName = ''
             continue
         }
         if (name === 'CSProtoWorldMapSync') restoreBattleCache = true
+        if (name === 'CSProtoUnLockSync' && read(packet).unlock_id?.includes(4)) formationUnlockRefresh = true
         if (['CSProtoEnterGame', 'CSProtoRenterGame', 'CSProtoCreatePlayer'].includes(name)) {
             const data = read(packet).data
             if (data) delta.player(data)
@@ -375,8 +377,11 @@ export function optimizeSyncPackets(protocol, session, packets, requestName = ''
             output = delta.apply(name, input)
         // Combat events already contain only changed UUIDs; keep their event
         // semantics while updating the cache without copying the whole map.
+        const refreshFormation = name === 'CSProtoSyncPlayerData' && formationUnlockRefresh && !!input.heros_info
+        if (refreshFormation) formationUnlockRefresh = false
         const keep =
             force ||
+            refreshFormation ||
             (name === 'CSProtoObjBattleInfoSync' && (requestName === 'CSProtoBattleInfoReduce' || restoreBattleCache))
         if (keep) result.push(packet)
         else if (nonempty(output))
