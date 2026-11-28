@@ -597,6 +597,76 @@ export function restartMaterialDungeon(c) {
     return {}
 }
 
+export function restartSingleEntrust(c) {
+    const old = c.state.entrust?.run,
+        kind = old?.kind ?? 'entrust'
+    ensure(
+        old &&
+            !c.state.storyCampaign &&
+            !c.state.sharedTeamRun &&
+            !c.state.multiCampaign &&
+            !c.state.cultTrial &&
+            !c.state.abyssRun,
+        'No independent single commission is active',
+        ErrorCode.DungeonNotIn,
+    )
+    ensure(
+        [old.entrust_id, old.dungeon_id, old.map_id].every(
+            (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff,
+        ),
+        'Saved single commission identifiers are malformed',
+        ErrorCode.GameConfig,
+    )
+    const route = getEntrustCatalog(c.tables).get(old.entrust_id, kind)
+    ensure(route.city.type === 2, '9501 is not the multiplayer restart entry', ErrorCode.DungeonNotIn)
+    ensure(
+        c.state.world.map_id === old.map_id && route.scene.id === old.map_id && route.dungeon.id === old.dungeon_id,
+        'Single commission restart scene changed',
+        ErrorCode.NotInDungeonMap,
+    )
+    if (old.status === 2 && old.restart_pending_load) {
+        const receipt = c.state.lastCampaignRestart
+        ensure(
+            receipt?.version === 1 &&
+                receipt.kind === 'entrust' &&
+                receipt.to_instance_id === old.instance_id &&
+                receipt.from_instance_id === old.restart_of,
+            'Single commission restart loading receipt is detached',
+            ErrorCode.GameConfig,
+        )
+        return {}
+    }
+    ensure(old.status === 4, 'Single commission has no failed attempt to restart', ErrorCode.DungeonNotIn)
+    const positive = (value) => Number.isSafeInteger(value) && value > 0,
+        next = c.state.entrust.nextInstanceId ?? (old.instance_id === undefined ? 1 : old.instance_id + 1)
+    ensure(
+        (old.instance_id === undefined || positive(old.instance_id)) &&
+            positive(next) &&
+            next < Number.MAX_SAFE_INTEGER &&
+            (old.instance_id === undefined || next > old.instance_id),
+        'Single commission counter is damaged or exhausted',
+        ErrorCode.GameConfig,
+    )
+    const prior = structuredClone(old)
+    c.state.entrust.nextInstanceId = next
+    const plan = startEntrust(c, old.entrust_id, true, kind, { deferPublish: true }),
+        fresh = c.state.entrust.run
+    fresh.restart_of = old.instance_id ?? null
+    fresh.restart_pending_load = true
+    c.state.lastCampaignRestart = {
+        version: 1,
+        kind: 'entrust',
+        from_instance_id: old.instance_id ?? null,
+        to_instance_id: fresh.instance_id,
+        prior,
+    }
+    restoreDungeonRestartHeroes(c)
+    plan.publishDungeon()
+    plan.publishScene()
+    plan.publishBattle()
+    return {}
+}
+
 export function registerEntrust(on, tables) {
     const catalog = getEntrustCatalog(tables)
     const sync = syncEntrust

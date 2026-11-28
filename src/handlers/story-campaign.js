@@ -19,6 +19,8 @@ import { campaignStageSatisfied } from '../campaign-stage-plan.js'
 import { teachingSceneKillReady } from '../teaching-kill-conditions.js'
 import { teachingSceneVictory } from '../teaching-scene-victory.js'
 import { syncBattle } from '../battle.js'
+import { restoreDungeonRestartHeroes } from '../actor-revival.js'
+import { restartSingleEntrust } from './entrust.js'
 import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './world-combat.js'
 import { inactiveCampaignEnemyGroup } from '../inactive-campaign-enemies.js'
 import { grantRewards, parseRewards } from '../rewards.js'
@@ -381,6 +383,7 @@ function completedCampaignRoute(run) {
 
 export function endStoryCampaignScene(c, r) {
     const run = c.state.storyCampaign
+    if (run?.status === 4 && r.result === 4 && c.state.world.map_id === run.map_id) return {}
     ensure(
         (run?.status === 2 || (run?.status === 3 && r.result === 3)) && c.state.world.map_id === run.map_id,
         'No active story dungeon',
@@ -448,6 +451,110 @@ export function exitStoryCampaign(c) {
     return {}
 }
 
+export function restartStoryCampaign(c, start) {
+    const old = c.state.storyCampaign
+    ensure(old, 'No active single campaign', ErrorCode.DungeonNotIn)
+    ensure(
+        [old.dungeon_id, old.group_id, old.difficulty, old.map_id].every(
+            (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff,
+        ),
+        'Saved single campaign identifiers are malformed',
+        ErrorCode.GameConfig,
+    )
+    ensure(
+        c.state.world.map_id === old.map_id,
+        'Single campaign restart is outside its scene',
+        ErrorCode.NotInDungeonMap,
+    )
+    ensure(
+        !c.state.entrust?.run &&
+            !c.state.multiCampaign &&
+            !c.state.cultTrial &&
+            !c.state.abyssRun &&
+            !c.state.sharedTeamRun,
+        'Single campaign restart has conflicting scene authority',
+        ErrorCode.DungeonNotIn,
+    )
+    if (old.status === 2 && old.restart_pending_load) {
+        const receipt = c.state.lastCampaignRestart
+        ensure(
+            receipt?.version === 1 &&
+                receipt.kind === 'story' &&
+                receipt.to_instance_id === old.instance_id &&
+                receipt.from_instance_id === old.restart_of,
+            'Single restart loading receipt is detached',
+            ErrorCode.GameConfig,
+        )
+        return {}
+    }
+    ensure(old.status === 4, 'Single campaign has no failed attempt to restart', ErrorCode.DungeonNotIn)
+    const config = storyCampaignConfig(c.tables, old.group_id, old.difficulty),
+        positive = (value) => Number.isSafeInteger(value) && value > 0,
+        instance = old.instance_id,
+        next = c.state.nextStoryCampaignInstanceId ?? (instance === undefined ? 1 : instance + 1)
+    ensure(
+        config.dungeon.id === old.dungeon_id &&
+            Array.isArray(old.scenes) &&
+            old.scenes.includes(old.map_id) &&
+            config.scenes.some((row) => row.scene.id === old.map_id),
+        'Saved single campaign route is inconsistent',
+        ErrorCode.GameConfig,
+    )
+    ensure(
+        (instance === undefined || positive(instance)) &&
+            positive(next) &&
+            next < Number.MAX_SAFE_INTEGER &&
+            (instance === undefined || next > instance),
+        'Single campaign instance counter is damaged or exhausted',
+        ErrorCode.GameConfig,
+    )
+    const prior = structuredClone(old),
+        exterior = structuredClone(storyCampaignReturnWorld(c.tables, c.state, old)),
+        previousMapId = c.state.world.map_id,
+        reset = resetCampaignTasks(c.tables, c.state, old)
+    c.state.nextStoryCampaignInstanceId = next
+    delete c.state.storyCampaign
+    delete c.state.combat
+    // Only this private dungeon's transient objects are reset. Exterior world
+    // progress and permanent task/reward/clear ledgers remain independent.
+    for (const key of Object.keys(c.state.worldObjects ?? {}))
+        if (old.scenes.some((map) => key.startsWith(map + ':'))) delete c.state.worldObjects[key]
+    Object.assign(c.state.world, exterior)
+    if (reset) {
+        c.pushBefore('CSProtoTaskSync', reset)
+        c.pushBefore('CSProtoTaskSync', taskSnapshot(c.tables, c.state))
+        c.pushBefore('CSProtoPlayableSync', playableSnapshot(c.state))
+    }
+    // LOCAL configured-entry reset. No official intermediate failure-checkpoint
+    // rule has been recovered;reuse the original current entry producer.
+    const context = { ...c, previousMapId, campaignRestart: true, deferCampaignPublish: true },
+        publish = start(context, prior),
+        fresh = c.state.storyCampaign
+    ensure(
+        typeof publish === 'function' &&
+            fresh?.status === 2 &&
+            fresh.instance_id === next &&
+            fresh.dungeon_id === prior.dungeon_id,
+        'Single campaign restart did not prepare a fresh entry',
+        ErrorCode.GameConfig,
+    )
+    fresh.return_world = exterior
+    fresh.restart_of = instance ?? null
+    fresh.restart_pending_load = true
+    c.state.lastCampaignRestart = {
+        version: 1,
+        kind: 'story',
+        from_instance_id: instance ?? null,
+        to_instance_id: fresh.instance_id,
+        prior,
+    }
+    // Uses the explicit local current-table retry HP policy. PrepareWorld has
+    // already reconciled any expired trial formation before publishing actors.
+    restoreDungeonRestartHeroes(context)
+    publish()
+    return {}
+}
+
 export function advanceStoryCampaignTask(c, taskId) {
     const run = c.state.storyCampaign
     if (!run?.task_ids?.includes(taskId) || run.status !== 2) return
@@ -479,8 +586,25 @@ export function advanceStoryCampaignTask(c, taskId) {
     c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
 }
 
-export function registerStoryCampaign(on, tables) {
+export function registerStoryCampaign(register, tables) {
+    const handlers = new Map(),
+        on = (name, fn) => {
+            handlers.set(name, fn)
+            register(name, fn)
+        }
     registerTeaching(on, tables)
+    on('CampaignRestart', (c) =>
+        c.state.entrust?.run
+            ? restartSingleEntrust(c)
+            : restartStoryCampaign(c, (context, old) =>
+                  old.teaching_id
+                      ? handlers.get('TeachStart')(context, {
+                            id: old.teaching_id,
+                            activity_id: old.teaching_activity ?? 0,
+                        })
+                      : handlers.get('CampaignCreate')(context, { group_id: old.group_id, difficulty: old.difficulty }),
+              ),
+    )
     on('CampaignCreate', (c, r) => {
         const config = storyCampaignConfig(tables, r.group_id, r.difficulty)
         const graphs = new TaskGraphs(tables)
@@ -576,7 +700,7 @@ export function registerStoryCampaign(on, tables) {
         ensureStoryCampaignScene(tables, c.state, c.now)
         if (run.local_playable_condition) c.pushBefore('CSProtoPlayableSync', playableSnapshot(c.state))
         c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
-        worldSync(
+        const publishScene = worldSync(
             { ...c, push: c.pushBefore },
             {
                 campaign_start: {
@@ -584,9 +708,16 @@ export function registerStoryCampaign(on, tables) {
                     difficulty: r.difficulty,
                 },
             },
-            256,
+            c.campaignRestart && c.previousMapId === c.state.world.map_id ? 49 : 256,
             false,
+            { deferPublish: !!c.deferCampaignPublish },
         )
+        if (c.deferCampaignPublish)
+            return () => {
+                publishScene()
+                syncBattle({ ...c, push: c.pushBefore })
+                syncStoryCampaignEnemies(c)
+            }
         syncBattle({ ...c, push: c.pushBefore })
         syncStoryCampaignEnemies(c)
         return {}

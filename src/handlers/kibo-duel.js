@@ -494,6 +494,7 @@ export function registerKiboDuel(on, tables, protocol) {
         if (c.state.storyCampaign) {
             ensure(c.state.storyCampaign.map_id === c.state.world.map_id, 'Story dungeon scene is not active')
             c.state.storyCampaign.loading_complete_at ??= c.now
+            delete c.state.storyCampaign.restart_pending_load
             c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
             syncStoryCampaignEnemies(c)
             return {}
@@ -503,6 +504,7 @@ export function registerKiboDuel(on, tables, protocol) {
             ensure(c.state.world.map_id === entrust.map_id, 'Entrust scene is not active')
             ensureEntrustSceneObjects(tables, c.state, c.now)
             entrust.loading_complete_at ??= c.now
+            delete entrust.restart_pending_load
             syncEntrust(c, entrust)
             return {}
         }

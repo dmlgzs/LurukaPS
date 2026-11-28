@@ -73,12 +73,19 @@ export function registerTeaching(on, tables) {
         ensureStoryCampaignScene(tables, c.state, c.now)
         c.pushBefore('CSProtoTeachInfoSync', { u32s: c.state.teachingRecords ?? [] })
         c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
-        worldSync(
+        const publishScene = worldSync(
             { ...c, push: c.pushBefore },
             { campaign_start: { group_id: run.group_id, difficulty: run.difficulty } },
-            256,
+            c.campaignRestart && c.previousMapId === c.state.world.map_id ? 49 : 256,
             false,
+            { deferPublish: !!c.deferCampaignPublish },
         )
+        if (c.deferCampaignPublish)
+            return () => {
+                publishScene()
+                syncBattle({ ...c, push: c.pushBefore })
+                syncStoryCampaignEnemies(c)
+            }
         syncBattle({ ...c, push: c.pushBefore })
         syncStoryCampaignEnemies(c)
         return {}
