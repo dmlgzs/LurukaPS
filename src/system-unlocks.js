@@ -6,6 +6,7 @@ import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { TaskGraphs } from './tasks.js'
 import { battleMessageCount } from './battle-message-events.js'
 import { projectCurrentHeroes } from './hero-compatibility.js'
+import { noticeSourceFingerprint } from './source-diagnostics.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
@@ -193,6 +194,46 @@ function evaluate(m, state, existing) {
     return [...open].sort((a, b) => a - b)
 }
 
+function readProgress(state) {
+    const row = state.systemUnlockProgress,
+        mode = starterProfileMode(state),
+        uniqueIds = (values) =>
+            Array.isArray(values) && values.every(positive) && new Set(values).size === values.length
+    valid(
+        object(row) &&
+            row.version === 1 &&
+            row.profileMode === mode &&
+            typeof row.sourceHash === 'string' &&
+            /^[a-f0-9]{64}$/.test(row.sourceHash) &&
+            uint(row.revision) &&
+            uniqueIds(row.unlocked) &&
+            uniqueIds(row.opaqueLocked) &&
+            uniqueIds(row.retiredUnlocked ?? []) &&
+            typeof row.observedSignature === 'string',
+        'Saved system unlock progress is unavailable or malformed',
+    )
+    const open = new Set(row.unlocked),
+        retired = new Set(row.retiredUnlocked ?? [])
+    valid(
+        !row.opaqueLocked.some((id) => open.has(id) || retired.has(id)) && !row.unlocked.some((id) => retired.has(id)),
+        'Saved system unlock identity sets conflict',
+    )
+    return row
+}
+function priorProjection(state, row) {
+    const locks = savedLockList(state),
+        closed = new Set(locks),
+        opaque = new Set(row.opaqueLocked)
+    valid(
+        row.opaqueLocked.every((id) => closed.has(id)) &&
+            !row.unlocked.some((id) => closed.has(id)) &&
+            !(row.retiredUnlocked ?? []).some((id) => closed.has(id)) &&
+            (row.observedSignature !== 'all-open' || locks.every((id) => opaque.has(id))),
+        'Saved system unlock projection conflicts with its prior source',
+    )
+    return locks
+}
+
 // One monotonic set owns progression. Native platform bans are a separate
 //9871 mechanism; upOneLevel must not be invented as a normal-lock prerequisite.
 export class SystemUnlocks {
@@ -201,23 +242,67 @@ export class SystemUnlocks {
         this.model = model(tables)
     }
     inspect(state) {
-        const row = state.systemUnlockProgress,
-            mode = starterProfileMode(state)
+        const row = readProgress(state)
+        valid(row.sourceHash === this.model.hash, 'System unlock source needs preparation before current access')
         valid(
-            object(row) &&
-                row.version === 1 &&
-                row.profileMode === mode &&
-                row.sourceHash === this.model.hash &&
-                uint(row.revision) &&
-                Array.isArray(row.unlocked) &&
-                row.unlocked.every((id) => this.model.byId.has(id)) &&
-                new Set(row.unlocked).size === row.unlocked.length &&
-                Array.isArray(row.opaqueLocked) &&
-                row.opaqueLocked.every((id) => positive(id) && !this.model.byId.has(id)) &&
-                new Set(row.opaqueLocked).size === row.opaqueLocked.length &&
-                typeof row.observedSignature === 'string',
-            'Saved system unlock progress is unavailable or malformed',
+            row.unlocked.every((id) => this.model.byId.has(id)) &&
+                row.opaqueLocked.every((id) => !this.model.byId.has(id)) &&
+                (row.retiredUnlocked ?? []).every((id) => !this.model.byId.has(id)),
+            'Saved system unlock directory membership is malformed',
         )
+        return row
+    }
+    migrateSource(state, original) {
+        const locks = priorProjection(state, original),
+            current = this.model.byId,
+            granted = new Set([...original.unlocked, ...(original.retiredUnlocked ?? [])]),
+            seeded = [...granted].filter((id) => current.has(id))
+        if (original.profileMode !== 'normal' && original.observedSignature === 'all-open') {
+            const explicitClosed = new Set(locks)
+            for (const id of this.model.ids) if (!explicitClosed.has(id)) seeded.push(id)
+        }
+        const unlocked = evaluate(this.model, state, [...new Set(seeded)]),
+            retiredUnlocked = [...granted].filter((id) => !current.has(id)).sort((a, b) => a - b),
+            opaqueLocked = locks.filter((id) => !current.has(id)).sort((a, b) => a - b)
+        valid(original.revision < 0xffffffff, 'System unlock revision exhausted')
+        const row = {
+            ...original,
+            sourceHash: this.model.hash,
+            unlocked,
+            retiredUnlocked,
+            opaqueLocked,
+            revision: original.revision + 1,
+            observedSignature: unlocked.length === this.model.ids.length ? 'all-open' : signature(this.model, state),
+        }
+        valid(
+            state.compatibilityDiagnostics === undefined || object(state.compatibilityDiagnostics),
+            'System unlock archive metadata is malformed',
+        )
+        const archive = state.compatibilityDiagnostics?.systemUnlockSources,
+            fingerprint = hash({ progress: original, lockSystem: locks }),
+            key = `${original.sourceHash}:${this.model.hash}:${fingerprint}`,
+            entry = {
+                schemaVersion: 1,
+                reason: 'catalogue-definition-changed',
+                sourceBefore: original.sourceHash,
+                sourceAfter: this.model.hash,
+                progress: structuredClone(original),
+                lockSystem: [...locks],
+                fingerprint,
+            }
+        valid(archive === undefined || object(archive), 'System unlock source archive is malformed')
+        valid(
+            !archive?.[key] ||
+                (object(archive[key]) &&
+                    archive[key].sourceAfter === this.model.hash &&
+                    hash({ progress: archive[key].progress, lockSystem: archive[key].lockSystem }) === fingerprint),
+            'Conflicting system unlock source archive',
+        )
+        state.compatibilityDiagnostics = {
+            ...state.compatibilityDiagnostics,
+            systemUnlockSources: { ...archive, [key]: archive?.[key] ?? entry },
+        }
+        noticeSourceFingerprint('system-unlocks:directory', original.sourceHash, this.model.hash)
         return row
     }
     locked(row) {
@@ -244,6 +329,8 @@ export class SystemUnlocks {
                 observedSignature:
                     unlocked.length === this.model.ids.length ? 'all-open' : signature(this.model, state),
             }
+        } else if (readProgress(state).sourceHash !== this.model.hash) {
+            state.systemUnlockProgress = this.migrateSource(state, state.systemUnlockProgress)
         } else {
             const row = { ...this.inspect(state) },
                 next =
@@ -262,6 +349,13 @@ export class SystemUnlocks {
         return state.player.basic_info.lock_system
     }
     observe(state) {
+        const pending = readProgress(state)
+        if (pending.sourceHash !== this.model.hash) {
+            // A new directory is prepared at the real EnterGame boundary.
+            // Pre-entry housekeeping must not emit premature10600 or mutate it.
+            priorProjection(state, pending)
+            return null
+        }
         const original = this.inspect(state),
             before = this.locked(original)
         valid(
