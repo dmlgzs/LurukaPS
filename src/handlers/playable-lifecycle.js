@@ -1,6 +1,7 @@
 import { readTable } from '../table-source.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
 import { recordPetPuzzlePlayableCompletion } from '../pet-puzzle-progress.js'
+import { observeRegionalPlayableExploration } from '../regional-playable-exploration.js'
 import {
     prepareCampaignPlayableStart,
     bindCampaignPlayableStart,
@@ -370,6 +371,8 @@ export function registerPlayableLifecycle(on, tables) {
         run.status = 3
         acceptCampaignPlayableFinish(c.state, row.id, run, finished[row.id])
         sync(c)
+        const exploration = observeRegionalPlayableExploration(c.tables, c.state, c.now)
+        if (exploration) c.pushBefore('CSProtoWorldExplorationSync', exploration)
         if (campaign) settleStoryCampaignScene(c)
         return { playId: row.id, reward: { rewards: [] }, drop_id: [], pos: c.state.world.pos }
     })
