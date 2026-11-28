@@ -2,6 +2,7 @@ import { recordPetPuzzleWorldCompletion } from '../pet-puzzle-progress.js'
 import { ErrorCode } from '../error-codes.js'
 import { activateWorldPoint, isWorldPointObject } from '../world-point-activation.js'
 import { observeWorldPointExploration } from '../world-point-exploration.js'
+import { astraxiomPickupReward } from '../astraxiom.js'
 import { petPuzzleRule } from '../pet-puzzles.js'
 import { registerWorldElevator } from './world-elevator.js'
 import { rewardSource } from '../reward-source.js'
@@ -259,7 +260,8 @@ export function registerWorldObjects(on, tables) {
             if (puzzle) record.active = record.complete ? !!row.keepOnComplete : (old.active ?? true)
             const claims = old.claims ?? {}
             let rewards = [],
-                dropIds = []
+                dropIds = [],
+                astraxiomPresentation = false
             const collecting = !drops.length ? collectingRows(catalog, spawner.id) : [],
                 stageKey = `step:${step}`,
                 pending = collecting.length
@@ -319,6 +321,28 @@ export function registerWorldObjects(on, tables) {
                             )
                         claims.complete = true
                     }
+                } else if (full && spawner.objectType === 37) {
+                    ensure(
+                        String(row.interactOptions || spawner.interactOps)
+                            .split('|')
+                            .map(Number)
+                            .includes(input.interact_id),
+                        'Astraxiom pickup action is outside its source',
+                        ErrorCode.CannotInteract,
+                    )
+                    const action = tables.find('world_interact', input.interact_id)
+                    ensure(action, 'Astraxiom pickup action configuration is missing', ErrorCode.GameConfig)
+                    ensure(
+                        action.interactAction === 10040 && (input.interact_type ?? 0) === 0,
+                        'Astraxiom pickup interaction does not match its source',
+                        ErrorCode.CannotInteract,
+                    )
+                    const item = astraxiomPickupReward(tables, c.state.world.map_id)
+                    rewards = [item]
+                    claims.astraxiom_pickup_v1 = { item_id: item.itemid, count: item.itemnum }
+                    // Native callback owns the fly message. The authoritative
+                    // bag delta precedes it;9133 must not create another drop.
+                    astraxiomPresentation = true
                 }
                 if (rewards.length) {
                     rewards = grantRewards(c.tables, c.state, rewards)
@@ -363,7 +387,10 @@ export function registerWorldObjects(on, tables) {
             output.push({
                 obj: wire,
                 pos,
-                rewards: { rewards, src: rewardSource(c.tables, 'worldObjectInteract') },
+                rewards: {
+                    rewards: astraxiomPresentation ? [] : rewards,
+                    src: rewardSource(c.tables, 'worldObjectInteract'),
+                },
                 drop_ids: dropIds,
                 interact_type: input.interact_type ?? 0,
                 tool_type: input.tool_type ?? 0,

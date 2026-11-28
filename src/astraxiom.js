@@ -68,6 +68,14 @@ function reached(region, count) {
     }
     return level
 }
+
+// PickupAstraxiomAction.PlayRewardFlymsg0602808a constructs exactly one
+// material from GetAstraxiomItem; this is separate from altar submission.
+export function astraxiomPickupReward(tables, mapId) {
+    const region = catalogue(tables).get(mapId)
+    ensure(region, 'Astraxiom pickup region is not configured', ErrorCode.GameConfig)
+    return { itemtype: 3, itemid: region.itemId, itemnum: 1 }
+}
 function saved(tables, state) {
     const config = catalogue(tables),
         root = state.astraxiom
