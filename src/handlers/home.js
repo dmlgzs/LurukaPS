@@ -21,6 +21,7 @@ import { registerHomeExchange } from './home-exchange.js'
 import { mergeHomeBuildingShortcutWriteback } from '../home-building-presentation.js'
 import { registerHomePetShow } from '../home-pet-show.js'
 import { detachDisplayedPet } from '../home-pet-show-state.js'
+import { registerHomeTotem } from './home-totem.js'
 
 function homeScenePosition(tables) {
     const homeMapId = Number(tables.get('game').find((row) => row.title === 'HOME_ID')?.value)
@@ -38,6 +39,7 @@ export function registerHome(on, tables) {
     registerRanch(on, tables)
     registerHomeExchange(on, tables)
     registerHomePetShow(on, tables)
+    registerHomeTotem(on, tables)
     on('ChangeHomeHubPos', (c, request) => {
         const hub = homePayload(tables, c.state).home_hub
         changeHomeHubPosition(c.state, request, hub)

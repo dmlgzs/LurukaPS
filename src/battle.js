@@ -12,6 +12,7 @@ import { heroGradeEffects } from './hero-grade.js'
 import { soulEssenceValue } from './soul-values.js'
 import { petHandbookAttributes, preparePetHandbook } from './pet-handbook.js'
 import { currentHeroAvailable } from './hero-compatibility.js'
+import { actorTotemAttributes, isHomeTotemRecipient } from './home-totem.js'
 // CBT3 client evidence: ui_configtpl_herotpl.lua:getHeroConfigAtt;
 // ui_store_hero_data_heroattrmoduleinfo.lua:addSub; const.lua:SpecialAttList.
 export const specialAttributes = new Set([1, 3, 5, 201, 229, 230])
@@ -178,7 +179,29 @@ export function heroModules(tables, state, hero) {
             },
         ],
     })
+    modules.push(totemModule(tables, state, hero, 'hero'))
     return { hero_guid: hero.guid, hero_conf_id: hero.conf_id, type: hero.trail ? 5 : 1, modules }
+}
+function totemModule(tables, state, actor, kind) {
+    return {
+        module_type: 12,
+        sub_modules: [
+            {
+                sub_module_id: 0,
+                attrs: {
+                    attrs: wireAttributes(
+                        new Map(
+                            [...actorTotemAttributes(tables, state, actor, kind)].map(([id, value]) => [
+                                id,
+                                value * (specialAttributes.has(id) ? 10000 : 1),
+                            ]),
+                        ),
+                    ),
+                },
+                skills: { skills: [] },
+            },
+        ],
+    }
 }
 // HeroUtility.PackAttrInfoValue divides SpecialAttList values by 10000.
 // Attribute modules retain fixed-point values; battle HP uses whole points.
@@ -320,9 +343,11 @@ export function petModules(tables, state, pet, heroes) {
         if (!favor) throw Error('Missing pet favor level')
         const heroAttrs = new Map()
         for (const m of hero.modules)
-            for (const s of m.sub_modules)
-                for (const a of s.attrs.attrs)
-                    heroAttrs.set(a.attr_id, (heroAttrs.get(a.attr_id) || 0) + Number(a.attr_val))
+            // Trial pets must not receive the owner's totem indirectly either.
+            if (m.module_type !== 12 || isHomeTotemRecipient(state, pet, 'pet'))
+                for (const s of m.sub_modules)
+                    for (const a of s.attrs.attrs)
+                        heroAttrs.set(a.attr_id, (heroAttrs.get(a.attr_id) || 0) + Number(a.attr_val))
         for (const row of tables.get('pet_attributeinheritance')) {
             const ids = groups.get(row.attrVal)
             if (ids && ids[0] !== row.attrVal) continue // Extras are combined with their base once.
@@ -377,6 +402,7 @@ export function petModules(tables, state, pet, heroes) {
                     },
                 ],
             },
+            totemModule(tables, state, pet, 'pet'),
             ...(petHandbookAttributes(tables, state, pet).size
                 ? [
                       {

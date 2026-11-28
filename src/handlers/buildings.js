@@ -4,6 +4,7 @@ import { ensure } from './common.js'
 import { allocateHomeGuid } from '../home-identities.js'
 import { ensureHomeDormitories, syncDormResidents, activeDormVisit } from '../home-dorm.js'
 import { detachDisplayedPet, displayedPetGuid } from '../home-pet-show-state.js'
+import { syncBattle } from '../battle.js'
 function inactive(build) {
     return (
         build.status === 1 &&
@@ -48,6 +49,7 @@ export function registerBuildingPlacement(on, tables) {
         ensureHomeFarmHouses(tables, c.state)
         ensureHomeDormitories(tables, c.state)
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
+        if (group.type === 65) syncBattle({ ...c, tables, push: c.pushBefore })
         return build
     }
     on('BuildLocate', placeBuild)
