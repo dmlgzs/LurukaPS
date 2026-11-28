@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { PetTrackingCatalog, recordTrackingDeath, trackPet } from '../src/pet-tracking.js'
+import { PetTrackingCatalog, currentPetTrackingSources, recordTrackingDeath, trackPet } from '../src/pet-tracking.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { fixture, tables, world, cfg } from './world-detectors-fixture.js'
@@ -14,7 +14,19 @@ import { createPets } from '../src/pets.js'
 import { addItems } from '../src/inventory.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 
-const data = JSON.parse(fs.readFileSync(new URL('../configs/pet-tracking.json', import.meta.url)))
+const source = currentPetTrackingSources(tables)
+const data = {
+    pets: [...source.pets],
+    packs: [...source.packs].map(([id, row]) => [id, row.pet, row.uncatchable, row.special]),
+    groups: tables.get('world_enemy_group').map((row) => [
+        row.id,
+        row.appearCondition,
+        String(row.enemyList ?? '')
+            .split('|')
+            .filter(Boolean)
+            .map(Number),
+    ]),
+}
 const packMap = new Map(data.packs.map((r) => [r[0], r]))
 const petMap = new Map(data.pets)
 const validPack = (id) => {
@@ -74,12 +86,13 @@ const death = (s, uid = id()) =>
 
 test('fresh table index covers all species habitats instead of first enemy/pack match', () => {
     const c = new PetTrackingCatalog(tables)
-    assert.equal(data.pets.length, 259)
-    assert.equal(data.packs.length, 1047)
-    assert.equal(c.byPet.size, 176)
+    assert.equal(data.pets.length, 258)
+    assert.equal(data.packs.length, 1271)
+    assert.equal(c.byPet.size, 173)
+    assert(c.byPet.has(500932), 'the current1.0 habitat catalogue includes its newly added species')
     assert.equal(
         [...c.byPet.values()].reduce((n, r) => n + r.length, 0),
-        2968,
+        2053,
     )
     assert([...c.byPet.values()].some((r) => new Set(r.map((x) => x.map)).size > 1))
     assert([...c.byPet.values()].flat().every((c) => c.row.cityId === c.map))
