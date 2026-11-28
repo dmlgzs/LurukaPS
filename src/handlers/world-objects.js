@@ -2,6 +2,7 @@ import { recordPetPuzzleWorldCompletion } from '../pet-puzzle-progress.js'
 import { ErrorCode } from '../error-codes.js'
 import { activateWorldPoint, isWorldPointObject } from '../world-point-activation.js'
 import { observeWorldPointExploration } from '../world-point-exploration.js'
+import { recordRegionalPuzzleCompletion, observeRegionalPuzzleExploration } from '../regional-puzzle-exploration.js'
 import { astraxiomPickupReward } from '../astraxiom.js'
 import { petPuzzleRule } from '../pet-puzzles.js'
 import { registerWorldElevator } from './world-elevator.js'
@@ -213,7 +214,8 @@ export function registerWorldObjects(on, tables) {
         const records = (c.state.worldObjects ??= {}),
             output = [],
             points = []
-        let awarded = false
+        let awarded = false,
+            regionalPuzzleChanged = false
         for (const input of requested) {
             const id = input.obj?.obj_id,
                 { row, spawner, pos } = catalog.object(c.state.world.map_id, id),
@@ -353,6 +355,14 @@ export function registerWorldObjects(on, tables) {
             }
             record.claims = claims
             records[key] = record
+            regionalPuzzleChanged =
+                recordRegionalPuzzleCompletion(
+                    c.tables,
+                    c.state,
+                    row,
+                    { complete: !!old.complete, claimed: chestClaimedBefore },
+                    record,
+                ) || regionalPuzzleChanged
             recordPetPuzzleWorldCompletion(
                 c,
                 row,
@@ -427,6 +437,10 @@ export function registerWorldObjects(on, tables) {
             if (exploration) c.pushBefore('CSProtoWorldExplorationSync', exploration)
         }
         if (awarded) syncPlayer({ ...c, push: c.pushBefore })
+        if (regionalPuzzleChanged) {
+            const exploration = observeRegionalPuzzleExploration(c.tables, c.state, c.now)
+            if (exploration) c.pushBefore('CSProtoWorldExplorationSync', exploration)
+        }
         settleStoryCampaignScene(c)
         return { objs: output }
     })

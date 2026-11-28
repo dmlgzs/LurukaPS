@@ -1,0 +1,201 @@
+import { createHash } from 'node:crypto'
+import { ErrorCode } from './error-codes.js'
+import { ensure } from './handlers/common.js'
+import { declaredWorldAreas } from './world-area-membership.js'
+import { updateExplorationCounts } from './exploration-progress.js'
+import { isNormalStarterProfile } from './starter-profile.js'
+
+const models = new WeakMap(),
+    warned = new WeakMap()
+const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
+const marker = 'regional_puzzle_source_v1'
+function warn(tables, key, reason) {
+    if (!warned.has(tables)) warned.set(tables, new Set())
+    if (warned.get(tables).has(key + ':' + reason)) return
+    warned.get(tables).add(key + ':' + reason)
+    console.warn('[regional-exploration] ' + JSON.stringify({ event: 'unresolved-puzzle-source', key, reason }))
+}
+function model(tables) {
+    if (models.has(tables)) return models.get(tables)
+    ensure(
+        tables.find('common_condition', 13125)?.name === 'RegionAreaPuzzleTimes',
+        'Regional puzzle condition changed',
+        ErrorCode.GameConfig,
+    )
+    const areas = new Map(tables.get('world_area').map((r) => [r.id, r])),
+        rules = [],
+        sources = new Map(),
+        totals = new Map()
+    for (const row of tables.get('explore')) {
+        if (!String(row.condition).startsWith('13125|')) continue
+        const p = row.condition.split('|').map(Number)
+        ensure(
+            p.length === 5 &&
+                p.every(positive) &&
+                row.regionid === p[1] &&
+                row.areaid === p[2] &&
+                areas.get(p[2])?.sceneId === p[1] &&
+                String(row.fillerspawner) === String(p[3]),
+            'Invalid regional puzzle selectors',
+            ErrorCode.GameConfig,
+        )
+        ensure(p[4] === 1, 'Regional puzzle repeated-count conditions are not implemented', ErrorCode.FunctionClosed)
+        rules.push({ id: row.id, map: p[1], area: p[2], type: p[3] })
+    }
+    for (const map of new Set(rules.map((r) => r.map))) {
+        const scopedRules = rules.filter((r) => r.map === map),
+            types = new Set(scopedRules.map((r) => r.type))
+        for (const row of tables.get('worldmap_' + map)) {
+            const spawner = tables.find('world_spawner', row.spawnerId)
+            // Native MapService060288c4 excludes story roots for every type;
+            // its playable visibility/type filters apply only to type101.
+            if (row.cityId !== map || row.isstory === 1 || !types.has(spawner?.objectType)) continue
+            const membership = declaredWorldAreas(areas, map, row.worldAreaIds),
+                matched = scopedRules.filter((r) => r.type === spawner.objectType && membership?.has(r.area))
+            if (!matched.length) continue
+            const coordinates = String(row.position).split('|').map(Number)
+            ensure(
+                positive(row.id) && coordinates.length === 3 && coordinates.every(Number.isFinite),
+                'Regional puzzle source is malformed',
+                ErrorCode.GameConfig,
+            )
+            const key = map + ':' + row.id
+            ensure(!sources.has(key), 'Duplicate regional puzzle root', ErrorCode.GameConfig)
+            const hash = createHash('sha256')
+                .update(
+                    JSON.stringify([
+                        map,
+                        row.id,
+                        spawner.id,
+                        spawner.objectType,
+                        spawner.resourceId,
+                        row.expandId,
+                        row.blueprint || spawner.blueprint,
+                        row.fsm || spawner.fsm,
+                        coordinates,
+                        [...membership].sort((a, b) => a - b),
+                    ]),
+                )
+                .digest('hex')
+            sources.set(key, {
+                map,
+                id: row.id,
+                type: spawner.objectType,
+                hash,
+                pos: coordinates.map((n) => Math.round(n * 100)),
+                areas: matched.map((r) => r.area),
+                goals: matched.map((r) => r.id),
+            })
+            for (const rule of matched) totals.set(rule.id, (totals.get(rule.id) ?? 0) + 1)
+        }
+    }
+    const result = { rules, sources, totals }
+    models.set(tables, result)
+    return result
+}
+function readLedger(state) {
+    const ledger = state.regionalPuzzleExploration
+    if (ledger === undefined) return { version: 1, entries: {} }
+    ensure(
+        ledger &&
+            ledger.version === 1 &&
+            ledger.entries &&
+            typeof ledger.entries === 'object' &&
+            !Array.isArray(ledger.entries),
+        'Saved regional puzzle ledger is malformed',
+        ErrorCode.GameConfig,
+    )
+    for (const [key, row] of Object.entries(ledger.entries))
+        ensure(
+            row &&
+                positive(row.map_id) &&
+                positive(row.obj_id) &&
+                positive(row.type) &&
+                key === row.map_id + ':' + row.obj_id &&
+                /^[a-f0-9]{64}$/.test(row.source_hash) &&
+                Array.isArray(row.areas) &&
+                row.areas.length > 0 &&
+                row.areas.every(positive) &&
+                new Set(row.areas).size === row.areas.length,
+            'Saved regional puzzle receipt is malformed',
+            ErrorCode.GameConfig,
+        )
+    return { version: 1, entries: { ...ledger.entries } }
+}
+function remember(book, key, source) {
+    if (book.entries[key]) return false
+    book.entries[key] = {
+        map_id: source.map,
+        obj_id: source.id,
+        type: source.type,
+        source_hash: source.hash,
+        areas: [...source.areas],
+    }
+    return true
+}
+// Only the accepted final root pickup can create a current-version receipt.
+// Component states/children, reset snapshots and already-claimed replays cannot.
+export function recordRegionalPuzzleCompletion(tables, state, row, before, record) {
+    if (before.complete || before.claimed || !record.complete || !record.claims?.complete) return false
+    const key = state.world.map_id + ':' + row.id,
+        source = model(tables).sources.get(key)
+    if (!source) return false
+    record.claims[marker] = source.hash
+    const book = readLedger(state),
+        changed = remember(book, key, source)
+    if (changed) state.regionalPuzzleExploration = book
+    return changed
+}
+export function observeRegionalPuzzleExploration(tables, state, now) {
+    const data = model(tables),
+        book = readLedger(state),
+        counts = new Map()
+    let changed = false
+    for (const [key, record] of Object.entries(state.worldObjects ?? {})) {
+        const source = data.sources.get(key)
+        if (!source || book.entries[key] || !record.complete || !record.claims?.complete) continue
+        const stamped = record.claims[marker]
+        // Normal starter markers are written only by the1.0.0 new-account
+        // factory. Exact server-owned position and a paid final claim qualify
+        // its pre-ledger receipts; markerless CBT3 object IDs are not evidence.
+        const currentReceipt =
+            stamped === source.hash ||
+            (stamped === undefined &&
+                isNormalStarterProfile(state) &&
+                record.obj_id === source.id &&
+                source.pos.every((n, i) => record.pos?.[['x', 'y', 'z'][i]] === n))
+        if (!currentReceipt) {
+            warn(tables, key, stamped === undefined ? 'unqualified-legacy-claim' : 'source-fingerprint-changed')
+            continue
+        }
+        changed = remember(book, key, source) || changed
+    }
+    for (const [key, receipt] of Object.entries(book.entries)) {
+        const source = data.sources.get(key)
+        if (
+            !source ||
+            source.hash !== receipt.source_hash ||
+            source.type !== receipt.type ||
+            JSON.stringify(source.areas) !== JSON.stringify(receipt.areas)
+        ) {
+            warn(tables, key, 'saved-source-no-longer-matches')
+            continue
+        }
+        for (const id of source.goals) counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+    const delta = updateExplorationCounts(
+        tables,
+        state,
+        now,
+        data.rules
+            .map((r) => {
+                const num = counts.get(r.id) ?? 0,
+                    old = state.exploration?.mission_info?.find((m) => m.exploration_id === r.id)
+                if ((old?.num ?? 0) > num) warn(tables, 'legacy:' + r.id, 'legacy-count-without-bound-source')
+                return { id: r.id, num, total: data.totals.get(r.id) ?? 0 }
+            })
+            .filter((r) => r.total > 0),
+    )
+    if (changed) state.regionalPuzzleExploration = book
+    return delta
+}
