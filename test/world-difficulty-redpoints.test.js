@@ -99,7 +99,7 @@ test('read markers for two maps survive actual SQLite reopen and merged login wi
         assert.deepEqual(f.state().worldDifficulties[100].redpoints, [1])
         assert.deepEqual(f.state().worldDifficulties[101].redpoints, [2])
         const sync = f.protocol.decode('SCWorldDifficultyInfoSync', f.entryPackets.find((p) => p.id === 11400).payload)
-        assert.equal(sync.send_type, 1)
+        assert.equal(sync.send_type, 0)
         assert.deepEqual(
             sync.infos.map((r) => r.redpoints_info),
             [[{ difficulty: 1, redpoint: true }], [{ difficulty: 2, redpoint: true }]],

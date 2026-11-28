@@ -49,10 +49,9 @@ export function worldDifficultyUnlocked(state, row) {
 export function worldDifficultySnapshot(tables, state, selection) {
     const ledger = ensureWorldDifficulties(tables, state)
     return {
-        // Available CBT3 Lua clears self.data={} for type0, then dereferences
-        // self.data.itemDic without recreating it. Send all map rows at login
-        // using the safe merge path as well; no client patch is required.
-        send_type: 1,
+        // Current worldMapLvAction recreates itemDic for type0. Login must
+        // replace stale cached rows; a selected-map notification only merges.
+        send_type: selection === undefined ? 0 : 1,
         infos: (selection ?? [...worldDifficultyCatalogue(tables).maps.keys()]).map((mapId) => ({
             map_id: mapId,
             difficulty: ledger[mapId].difficulty,

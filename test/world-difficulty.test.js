@@ -13,7 +13,7 @@ test('login initializes real per-map minima, preserving legacy choices and match
     try {
         const packet = f.entryPackets.find((p) => p.id === 11400)
         const value = f.protocol.decode('SCWorldDifficultyInfoSync', packet.payload)
-        assert.equal(value.send_type, 1) // Avoid the client type0 branch losing itemDic.
+        assert.equal(value.send_type, 0) // Current 1.0.0 recreates itemDic before full sync.
         assert.deepEqual(
             value.infos.map((v) => [v.map_id, v.difficulty]),
             [
