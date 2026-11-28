@@ -1,4 +1,5 @@
 import { currentCaptureResult } from './pet-capture-scope.js'
+import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { registerTeamV2 } from './team-v2.js'
 import { withGmBattleSession } from './gm-session-battle.js'
 import { reconcilePetChoiceReceiptGroup } from './pet-choice-receipt-group.js'
@@ -1049,6 +1050,7 @@ export class Game {
                 reconcileFormationPets(state)
                 upgradeInventory(state)
                 repairHeroAccessorySlots(this.tables, state)
+                rebaseHistoricalWorldObjects(this.tables, state, now)
                 reconcileWorldCollectionFinalDrops(this.tables, state)
                 repairSavedWorldRepairs(this.tables, state)
                 repairSavedElevatorVisibility(this.tables, state)

@@ -1,6 +1,6 @@
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { pushSceneMode } from '../scene-mode.js'
-import { isCurrentSavedWorldObject } from '../world-repairs.js'
+import { savedWorldObjectSnapshot } from '../saved-world-objects.js'
 import { beginMountActionLifecycle, endMountActionLifecycle, isExitedMountAction } from '../mount-action-lifecycle.js'
 import { recoverFallPosition, acceptFallRecoveryMovement, resetFallRecoveryScope } from '../fall-recovery.js'
 import {
@@ -250,12 +250,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
             ErrorCode.GameConfig,
         )
         const creator = shared?.creator_id ?? c.id
-        const ownObjects = Object.entries(s.worldObjects ?? {})
-            .filter(([key]) => key.startsWith(w.map_id + ':') && isCurrentSavedWorldObject(c.tables, s, key))
-            .map(([, record]) => {
-                const { claims, ...object } = record
-                return object
-            })
+        const ownObjects = savedWorldObjectSnapshot(c.tables, s, w.map_id)
         // CheckHeroData06029d39 caches by actual GUID before map actors are built;
         // it only updates the owned config map for this receiver's own player ID.
         if (shared) c.push('CSProtoHeroAttrInfoSync', shared.attributes)
