@@ -27,6 +27,23 @@ ensure(
 )
 const worlds = new Map(policy.worlds.map((r) => [`${r.map}:${r.id}`, r]))
 const playables = new Map(policy.playables.map((r) => [r.id, r]))
+// Existing accepted receipts survive a content migration. These historical
+// identities cannot authorize a new completion or create an old world object.
+ensure(
+    (!(policy.historicalWorlds?.length || policy.historicalPlayables?.length) ||
+        policy.historicalScope === 'accepted-fact-validation-only-never-new-awards-or-runtime-table-fallback') &&
+        (policy.historicalWorlds ?? []).every((r) => [r.map, r.id, r.blueprint, r.attribute].every(positive)) &&
+        (policy.historicalPlayables ?? []).every((r) => positive(r.id) && r.canReset === 0),
+    'Invalid historical pet puzzle fact identities',
+    ErrorCode.GameConfig,
+)
+const historicalWorlds = new Map()
+for (const entry of policy.historicalWorlds ?? []) {
+    const key = `${entry.map}:${entry.id}`
+    if (!historicalWorlds.has(key)) historicalWorlds.set(key, [])
+    historicalWorlds.get(key).push(entry)
+}
+const historicalPlayables = new Set((policy.historicalPlayables ?? []).map((r) => r.id))
 ensure(
     worlds.size === policy.worlds.length && playables.size === policy.playables.length,
     'Duplicate pet puzzle progress origin',
@@ -102,8 +119,14 @@ export function petPuzzleProgressFacts(tables, state) {
     const entries = Object.entries(ledger.facts)
     ensure(ledger.revision === entries.length, 'Pet puzzle progress revision mismatch', ErrorCode.GameConfig)
     for (const [key, fact] of entries) {
-        const world = fact?.kind === 'world' && worlds.get(`${fact.mapId}:${fact.objectId}`)
-        const playable = fact?.kind === 'playable' && playables.get(fact.playId)
+        const world =
+            fact?.kind === 'world' &&
+            [
+                worlds.get(`${fact.mapId}:${fact.objectId}`),
+                ...(historicalWorlds.get(`${fact.mapId}:${fact.objectId}`) ?? []),
+            ].find((r) => r && fact.blueprint === r.blueprint && fact.attribute === r.attribute)
+        const playable =
+            fact?.kind === 'playable' && (playables.has(fact.playId) || historicalPlayables.has(fact.playId))
         ensure(
             object(fact) &&
                 uuid(fact.petGuid) === fact.petGuid &&
