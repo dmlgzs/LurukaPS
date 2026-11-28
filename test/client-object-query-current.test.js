@@ -1,0 +1,119 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { configuration } from '../src/config.js'
+import { Tables } from '../src/player.js'
+import { Protocol } from '../src/protocol.js'
+import { Store } from '../src/store.js'
+import { Game } from '../src/game.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('current9170 returns complete facts for every queried object without creating actors or rewriting an unchanged profile', () => {
+    const config = configuration(),
+        tables = new Tables(config.tables),
+        protocol = new Protocol(config.base),
+        store = new Store(':memory:'),
+        session = {},
+        now = 1800000000,
+        game = new Game(protocol, store, tables, { clock: () => now })
+    let seq = 1
+    const call = (name, data) => {
+            const entry = protocol.byName.get('CSProto' + name)
+            return game.dispatch(session, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, data) })
+        },
+        query = (obj_id) => call('ClientQueryObjInfo', { obj_id }),
+        loaded = () => store.load(session.id),
+        reply = (packets) => protocol.decode('cs.SCClientQueryObjInfo', packets.find((p) => p.id === 9170).payload)
+    try {
+        call('EnterGame', { open_id: 'solo-current-object-query' })
+        const rows = tables.get('worldmap_100'),
+            other = rows.find((row) => tables.find('world_spawner', row.spawnerId)?.basicType !== 2)
+        assert.equal(tables.find('worldmap_100', 903429).initialCompleteState, 1)
+        assert(tables.find('world_spawner', 753014).basicType === 2)
+        store.transact(session.id, 0, (draft) => {
+            draft.world.map_id = 100
+            draft.tasks = []
+        })
+        const initial = reply(query([100002, 903429]))
+        assert.deepEqual(initial.data_list, [
+            { obj_id: 100002, state: 1 },
+            { obj_id: 903429, state: 2 },
+        ])
+        store.transact(session.id, 0, (draft) => {
+            draft.worldObjects ??= {}
+            draft.worldObjects['100:100002'] = {
+                obj_id: 100002,
+                active: false,
+                complete: false,
+                state_data: { step: 1, complete: true },
+            }
+            draft.worldObjects['100:100003'] = { obj_id: 100003, complete: true }
+            draft.worldObjects['100:903429'] = { obj_id: 903429, complete: false }
+            draft.worldObjects['200:100002'] = { obj_id: 100002, complete: true }
+            draft.worldObjects['100:4294967294'] = { obj_id: 4294967294, complete: true }
+            draft.worldObjects['100:10000000'] = {
+                obj_id: 10000000,
+                active: true,
+                complete: false,
+                pos: { x: 100, y: 100, z: 100 },
+                expand_data: { dynamic_obj: { spawner_id: 753014 } },
+            }
+        })
+        const ids = [100002, 100003, 903429, 10000000, 4294967294, other.id, 100002],
+            before = loaded(),
+            packets = query(ids)
+        assert.deepEqual(
+            packets.map((p) => p.id),
+            [9170],
+        )
+        assert.deepEqual(reply(packets).data_list, [
+            { obj_id: 100002, state: 1 },
+            { obj_id: 100003, state: 2 },
+            { obj_id: 903429, state: 1 },
+            { obj_id: 10000000, state: 1 },
+            { obj_id: 4294967294, state: 0 },
+            { obj_id: other.id, state: 0 },
+        ])
+        assert.deepEqual(loaded(), before, 'A status query must not create AOI/combat, mutate collection, or write SQL')
+        query(ids)
+        assert.deepEqual(loaded(), before, 'Repeated0.3s polling is unchanged and must not increment the revision')
+        const original = protocol.encode
+        try {
+            protocol.encode = function (name, value, ...args) {
+                if (name === 'cs.SCClientQueryObjInfo') throw Error('injected-object-query-codec')
+                return original.call(this, name, value, ...args)
+            }
+            assert.throws(() => query(ids), /injected-object-query-codec/)
+        } finally {
+            protocol.encode = original
+        }
+        assert.deepEqual(loaded(), before)
+        assert.throws(
+            () => query(Array(101).fill(100002)),
+            (error) => error.code === ErrorCode.InvalidArgument,
+        )
+        assert.throws(
+            () => query([0]),
+            (error) => error.code === ErrorCode.InvalidArgument,
+        )
+        assert.deepEqual(loaded(), before)
+        store.transact(session.id, 0, (draft) => {
+            draft.worldObjects['100:10000000'].complete = true
+        })
+        assert.deepEqual(reply(query([10000000])).data_list, [{ obj_id: 10000000, state: 2 }])
+        store.transact(session.id, 0, (draft) => {
+            draft.worldObjects['100:100003'].complete = 1
+        })
+        const damaged = loaded()
+        assert.throws(
+            () => query([100003]),
+            (error) => error.code === ErrorCode.GameConfig,
+        )
+        assert.deepEqual(
+            loaded(),
+            damaged,
+            'Do not coerce damaged flags into valid completion or repair them during a query',
+        )
+    } finally {
+        store.close()
+    }
+})

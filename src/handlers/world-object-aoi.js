@@ -1,6 +1,12 @@
-import { createWorldObjectAoi, deleteWorldObjectAoi, dynamicWorldObjectSnapshot } from '../world-object-aoi.js'
+import {
+    createWorldObjectAoi,
+    deleteWorldObjectAoi,
+    dynamicWorldObjectSnapshot,
+    queryWorldObjectStates,
+} from '../world-object-aoi.js'
 
 export function registerWorldObjectAoi(on, tables) {
+    on('ClientQueryObjInfo', (c, request) => queryWorldObjectStates(tables, c.state, request.obj_id ?? []))
     on('TryCreateWorldObj', createWorldObjectAoi)
     on('TryDeleteWorldObj', deleteWorldObjectAoi)
     // SC-prefixed in the current dictionary, but its actual Native sender is

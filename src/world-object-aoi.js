@@ -612,3 +612,55 @@ export function dynamicWorldObjectSnapshot(tables, state, mapId) {
     }
     return { map_id: mapId, objs }
 }
+
+// Current ServerMap.ShouldQueryObjectInfo0602893e only queues basicType2.
+// These are completion facts, not AOI presence or appearance permissions:
+// QueryObjState_Invalid0,UnComplete1,Complete2. An unsolved/solved local
+// CommonState is separate from the server WorldObj.complete collection fact.
+export function queryWorldObjectStates(tables, state, requested = []) {
+    ensure(
+        Array.isArray(requested) && requested.length <= 100 && requested.every(positive),
+        'Invalid world-object query batch',
+        ErrorCode.InvalidArgument,
+    )
+    ensure(!state.sharedTeamRun, 'Shared world-object queries are deferred', ErrorCode.FunctionClosed)
+    valid(positive(state.world.map_id), 'World-object query map is malformed')
+    valid(state.worldObjects === undefined || object(state.worldObjects), 'World-object query storage is malformed')
+    const sources = scopedTables(tables, state),
+        world = catalog(sources),
+        map = state.world.map_id
+    return {
+        data_list: [...new Set(requested)].map((id) => {
+            const record = state.worldObjects?.[map + ':' + id]
+            valid(record === undefined || object(record), 'Queried world-object record is malformed')
+            if (record) {
+                valid(record.obj_id === undefined || record.obj_id === id, 'Queried world-object identity is malformed')
+                for (const key of ['active', 'complete'])
+                    valid(
+                        record[key] === undefined || typeof record[key] === 'boolean',
+                        'Queried world-object flag is malformed',
+                    )
+                valid(
+                    record.expand_data === undefined || object(record.expand_data),
+                    'Queried world-object expansion is malformed',
+                )
+            }
+            const row = world.find('worldmap_' + map, id),
+                dynamic = record?.expand_data?.dynamic_obj
+            valid(dynamic === undefined || object(dynamic), 'Queried dynamic world-object definition is malformed')
+            // An orphan/retired saved record does not revive an absent definition.
+            // Include a typed0 entry so the client can release this batch waiter.
+            if (!row && dynamic === undefined) return { obj_id: id, state: 0 }
+            const source = worldSource(sources, state, id, true),
+                spawner = source.spawner
+            ensure(spawner, 'Queried world-object spawner is unavailable', ErrorCode.SpawnerConfIsNull)
+            valid(uint(spawner.basicType), 'Queried world-object spawner class is malformed')
+            if (spawner.basicType !== 2) return { obj_id: id, state: 0 }
+            valid(
+                dynamic !== undefined || [0, 1].includes(source.row.initialCompleteState),
+                'Queried world-object initial completion is malformed',
+            )
+            return { obj_id: id, state: (record?.complete ?? source.row.initialCompleteState === 1) ? 2 : 1 }
+        }),
+    }
+}
