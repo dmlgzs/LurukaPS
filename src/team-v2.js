@@ -178,7 +178,19 @@ export class TeamV2Service {
     readState(c, id, states) {
         return states?.get(id) ?? (id === c.id ? c.state : this.store.read(id, (s) => s))
     }
-    snapshot(c, room, { states, onlineOverride } = {}) {
+    snapshot(c, room, { recipient = c.id, ...options } = {}) {
+        return this.#recipientView(this.#snapshotData(c, room, options), room, recipient)
+    }
+    #recipientView(data, room, recipient) {
+        // Current UpdateSTeam selects loading5 solely from state4;LoadBeh
+        // starts at0 and does not send an entry request. An admitted member
+        // who already left the scene must retain a normal team-page view.
+        if (room.state !== 4 || !room.members.some((member) => member.id === recipient && member.play === false))
+            return data
+        const { play, pre_start_time, start_time, ...view } = data
+        return { ...view, state: 1, prepare: [] }
+    }
+    #snapshotData(c, room, { states, onlineOverride } = {}) {
         return {
             team_id: room.id,
             typ: room.typ,
@@ -214,11 +226,11 @@ export class TeamV2Service {
         else c.pushTo(recipient, name, value)
     }
     publish(c, room, reason, { states, recipientReasons, playerId = 0, checkList = [], onlineOverride } = {}) {
-        const team = this.snapshot(c, room, { states, onlineOverride })
+        const data = this.#snapshotData(c, room, { states, onlineOverride })
         for (const m of room.members)
             this.notify(c, m.id, 'CSProtoTeamV2TeamUpdateNotify', {
                 reason: recipientReasons?.get(m.id) ?? reason,
-                team,
+                team: this.#recipientView(data, room, m.id),
                 player_id: playerId,
                 ...(checkList.length ? { check_list: checkList } : {}),
             })
@@ -556,9 +568,12 @@ export class TeamV2Service {
             .prepare('UPDATE team_v2_rooms SET revision=?,payload=? WHERE id=? AND revision=?')
             .run(saved.revision, JSON.stringify(saved), teamId(room.id), room.revision)
         this.validateRoom(saved, { id: teamId(saved.id), revision: saved.revision })
-        const team = this.snapshot(c, saved, { states })
+        const data = this.#snapshotData(c, saved, { states })
         for (const m of saved.members)
-            this.notify(c, m.id, 'CSProtoTeamV2TeamUpdateNotify', { reason: recipientReasons?.get(m.id) ?? 0, team })
+            this.notify(c, m.id, 'CSProtoTeamV2TeamUpdateNotify', {
+                reason: recipientReasons?.get(m.id) ?? 0,
+                team: this.#recipientView(data, saved, m.id),
+            })
         return saved
     }
     leave(c, r, kick = false) {
@@ -717,8 +732,13 @@ export class TeamV2Service {
     }
     observe(c) {
         let room = this.roomFor(c.id)
-        if (!room || room.state !== 1) return false
-        room = this.changes.reconcile(c, room)
+        if (
+            !room ||
+            (room.state !== 1 &&
+                !(room.state === 4 && room.members.some((member) => member.id === c.id && member.play === false)))
+        )
+            return false
+        if (room.state === 1) room = this.changes.reconcile(c, room)
         const next = signature(this.memberData(c.state, c.id))
         if (room.member_signatures?.[c.id] === next) return false
         ;(room.member_signatures ??= {})[c.id] = next
