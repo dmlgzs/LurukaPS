@@ -36,9 +36,9 @@ function catalog(tables) {
     return catalogs.get(tables)
 }
 
-// A qualified producer supplies completion facts, never experience amounts.
-// The one shared terminal receipt prevents repeat/relogin credit across sources.
-export function completeExplorationMissions(tables, state, now, completed) {
+// Qualified producers supply facts, never experience amounts. Native one-off
+// and type7 count-based rows have different credit/terminal semantics.
+function applyExplorationProgress(tables, state, now, completed, cumulative) {
     valid(uint(now) && Array.isArray(completed), 'Invalid exploration completion input')
     const source = catalog(tables),
         previous = state.exploration ?? { map_info: [], mission_info: [] }
@@ -73,11 +73,23 @@ export function completeExplorationMissions(tables, state, now, completed) {
         )
         missions.set(row.exploration_id, row)
     }
-    for (const { id, num } of completed) {
+    for (const { id, num, total } of completed) {
         const goal = source.missions.get(id)
-        valid(goal && uint(num) && num > 0 && !observed.has(id), 'Invalid exploration completion fact')
+        const summary = goal?.exploreType === 7 && goal?.filler === 101
+        valid(!!summary === !!cumulative, 'Exploration producer uses the wrong native count semantics')
+        valid(
+            goal && uint(num) && (cumulative ? uint(total) && total > 0 : num > 0) && !observed.has(id),
+            'Invalid exploration completion fact',
+        )
         observed.add(id)
-        if (missions.get(id)?.complete) continue
+        const old = missions.get(id),
+            previousNum = old?.num ?? 0,
+            nextNum = cumulative ? Math.max(previousNum, num) : num,
+            complete = cumulative ? nextNum >= total : true
+        if (
+            cumulative ? (!old && nextNum === 0) || (old?.num === nextNum && old?.complete === complete) : old?.complete
+        )
+            continue
         const curve = source.curves.get(goal.regionid)
         valid(curve?.length, 'Exploration map curve is unavailable')
         let map = maps.get(goal.regionid)
@@ -86,8 +98,9 @@ export function completeExplorationMissions(tables, state, now, completed) {
             exploration.map_info.push(map)
             maps.set(goal.regionid, map)
         }
-        valid(map.lv <= curve.length && uint(map.exp + goal.exploreexp), 'Invalid exploration experience range')
-        map.exp += goal.exploreexp
+        const delta = goal.exploreexp * (cumulative ? nextNum - previousNum : 1)
+        valid(uint(delta) && map.lv <= curve.length && uint(map.exp + delta), 'Invalid exploration experience range')
+        map.exp += delta
         while (map.lv < curve.length && map.exp >= curve[map.lv].levelUpExp) {
             map.exp -= curve[map.lv].levelUpExp
             map.lv++
@@ -95,7 +108,7 @@ export function completeExplorationMissions(tables, state, now, completed) {
         map.time = now
         const mission = missions.get(id) ?? { exploration_id: id }
         if (!missions.has(id)) exploration.mission_info.push(mission)
-        Object.assign(mission, { num, complete: true })
+        Object.assign(mission, { num: nextNum, complete })
         missions.set(id, mission)
         changedMissions.push(mission)
         changedMaps.add(goal.regionid)
@@ -103,4 +116,14 @@ export function completeExplorationMissions(tables, state, now, completed) {
     if (!changedMissions.length) return null
     state.exploration = exploration
     return { map_info: [...changedMaps].map((id) => maps.get(id)), mission_info: changedMissions, login: false }
+}
+
+export function completeExplorationMissions(tables, state, now, completed) {
+    return applyExplorationProgress(tables, state, now, completed, false)
+}
+
+// Type7/filler101 UI multiplies the accumulated NUM by exploreexp. Its
+// completed flag must not freeze further distinct-object progress.
+export function updateExplorationCounts(tables, state, now, counts) {
+    return applyExplorationProgress(tables, state, now, counts, true)
 }

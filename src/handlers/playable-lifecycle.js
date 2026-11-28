@@ -1,7 +1,7 @@
 import { readTable } from '../table-source.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
 import { recordPetPuzzlePlayableCompletion } from '../pet-puzzle-progress.js'
-import { observeRegionalPlayableExploration } from '../regional-playable-exploration.js'
+import { observeRegionalPlayableExploration, rememberRegionalPlayableFinish } from '../regional-playable-exploration.js'
 import {
     prepareCampaignPlayableStart,
     bindCampaignPlayableStart,
@@ -198,6 +198,7 @@ export function registerPlayableLifecycle(on, tables) {
         rememberResetOrigin(c.state, row.id)
         const previous = runs[row.id]
         const finished = c.state.playableFinishes?.[row.id]
+        rememberRegionalPlayableFinish(c.tables, c.state, finished)
         if (previous?.map_id === c.state.world.map_id && previous.status !== 3) return {}
         if (finished?.map_id === c.state.world.map_id && row.canReset !== 1) return {}
         const costs = parseRewards(row.cost, true).filter((cost) => cost.itemnum > 0)
