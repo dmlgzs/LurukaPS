@@ -14,6 +14,7 @@ import { recordArenaDamageElement, arenaDamageRecord, arenaDamageElement } from 
 import { arenaNumericalConfig } from '../npc-kibo-damage-amounts.js'
 import { arenaHurtIsDuplicate } from '../npc-kibo-hurt-receipts.js'
 import { combatHurtIsDuplicate } from '../combat-hurt-receipts.js'
+import { currentServerTransform, inactivePlayerTransform, changePlayerTransformHp } from '../player-transform-vitals.js'
 import { recordArenaSkillOrigin, recordArenaBulletOrigin, recordArenaElementOrigin } from '../npc-kibo-origins.js'
 import {
     recordArenaSkillStart,
@@ -225,7 +226,7 @@ export function registerCombat(on) {
     on('RescueCancel', cancelRescue)
     on('ReviveHero', reviveFriendlyActor)
     const startSkill = (c, r) => {
-        if (isRetiredTrialActor(c.state, r.unit_id)) return
+        if (isRetiredTrialActor(c.state, r.unit_id) || inactivePlayerTransform(c.tables, c.state, r.unit_id)) return
         const id = skillActorKey(c, r, r.skill?.skill_id)
         if (currentCaptureResult(c.state, id)) return
         ensure(r.skill?.skill_id > 0, 'Missing skill')
@@ -271,7 +272,7 @@ export function registerCombat(on) {
         c.state.sharedTeamRun ? c.sharedTeamRuns.syncSkill(c, r, 'start', startSkill) : startSkill(c, r),
     )
     const stopSkill = (c, r) => {
-        if (isRetiredTrialActor(c.state, r.unit_id)) return
+        if (isRetiredTrialActor(c.state, r.unit_id) || inactivePlayerTransform(c.tables, c.state, r.unit_id)) return
         const skillId = Number(u64(r.skill_id))
         if (
             u64(r.unit_id) === '0' &&
@@ -297,7 +298,7 @@ export function registerCombat(on) {
         c.state.sharedTeamRun ? c.sharedTeamRuns.syncSkill(c, r, 'stop', stopSkill) : stopSkill(c, r),
     )
     const createBullets = (c, r) => {
-        if (isRetiredTrialActor(c.state, r.unit_id)) return
+        if (isRetiredTrialActor(c.state, r.unit_id) || inactivePlayerTransform(c.tables, c.state, r.unit_id)) return
         const unit = actor(c, r.unit_id),
             items = r.bullet_info ?? []
         if (currentCaptureResult(c.state, unit)) return
@@ -325,7 +326,11 @@ export function registerCombat(on) {
         ensure(actions.length <= 256, 'Too many bullet actions')
         const battle = combatState(c.state, c.now)
         for (const action of actions) {
-            if (isRetiredTrialActor(c.state, action.unit_id)) continue
+            if (
+                isRetiredTrialActor(c.state, action.unit_id) ||
+                inactivePlayerTransform(c.tables, c.state, action.unit_id)
+            )
+                continue
             const id = u64(action.bullet_id),
                 unit = actor(c, action.unit_id),
                 bullet = battle.bullets[id]
@@ -436,6 +441,18 @@ export function registerCombat(on) {
         }
         const update = (id, values, source, applyHp = true) => {
             if (id === '0') return
+            const transform = changePlayerTransformHp(
+                c.tables,
+                c.state,
+                battle,
+                id,
+                applyHp ? values.delta : undefined,
+                c.now,
+            )
+            if (transform) {
+                changed.set(id, transform)
+                return
+            }
             if (c.sharedBattle?.spawned(id)) {
                 if (applyHp) {
                     const value = c.sharedBattle.updateSpawned(id, values, source)
@@ -539,7 +556,12 @@ export function registerCombat(on) {
                 row.element_info?.buff?.creator_id,
                 row.attr_change?.uuid,
             ]
-            if (actors.some((id) => id && isRetiredTrialActor(c.state, id))) continue
+            if (
+                actors.some(
+                    (id) => id && (isRetiredTrialActor(c.state, id) || inactivePlayerTransform(c.tables, c.state, id)),
+                )
+            )
+                continue
             if (row.hurt_info) {
                 const h = row.hurt_info
                 const targetDefinition = prepareEnemy(h.tar_id)
@@ -556,6 +578,7 @@ export function registerCombat(on) {
                 if (h.tar_id !== '0') actor(c, h.tar_id)
                 if (h.from_id !== '0') actor(c, h.from_id)
                 const targetHero = c.state.player.heros_info.battle_infos.find((value) => value.hero_id === h.tar_id),
+                    targetTransform = currentServerTransform(c.tables, c.state, h.tar_id),
                     intro = c.state.entrust?.run,
                     introBarrier =
                         materialStoryPending(intro) &&
@@ -568,7 +591,7 @@ export function registerCombat(on) {
                           ? arenaHurtIsDuplicate(c, h)
                           : h.hp_change !== undefined &&
                             !introBarrier &&
-                            (targetHero || targetDefinition) &&
+                            (targetHero || targetDefinition || targetTransform) &&
                             combatHurtIsDuplicate(c, h)
                 if (duplicate) {
                     const hp = targetHero?.hp ?? entity(h.tar_id)?.hp ?? c.sharedBattle?.spawned(h.tar_id)?.vitals?.hp

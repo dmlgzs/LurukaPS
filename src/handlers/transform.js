@@ -2,6 +2,7 @@ import { ensure } from './common.js'
 import { activeFormationManager, temporaryHeroes } from '../trial-actors.js'
 import { combatState } from '../combat-state.js'
 import { clearSceneMount } from '../mounts.js'
+import { playerTransformMode, playerTransformMaxHp } from '../player-transform-vitals.js'
 
 function retire(state) {
     const old = state.world.transform
@@ -27,8 +28,14 @@ export function registerTransform(on, tables, store) {
             (h) => h.guid === member?.hero_id,
         )
         ensure(hero, 'No active transform owner')
+        const mode = playerTransformMode(tables, c.state, enemy.id)
         let transform = c.state.world.transform
-        if (!transform || transform.config_id !== enemy.id || transform.owner_id !== hero.guid) {
+        if (
+            !transform ||
+            transform.config_id !== enemy.id ||
+            transform.owner_id !== hero.guid ||
+            transform.mode_key !== mode.key
+        ) {
             retire(c.state)
             const sequence = store.nextSequence('transform-actor')
             ensure(sequence < 0x400000, 'Transform identity exhausted')
@@ -38,7 +45,19 @@ export function registerTransform(on, tables, store) {
             const info = c.state.player.heros_info.battle_infos.find((h) => h.hero_id === hero.guid)
             ensure(info && Number.isSafeInteger(info.hp) && info.hp >= 0, 'Transform owner battle info unavailable')
             ensure(Number.isInteger(hero.hero_lv) && hero.hero_lv > 0, 'Transform owner level unavailable')
-            transform = { guid, config_id: enemy.id, owner_id: hero.guid, level: hero.hero_lv, hp: info.hp }
+            const maxHp = mode.use_server_hp ? playerTransformMaxHp(tables, enemy.id, hero.hero_lv) : undefined
+            transform = {
+                guid,
+                config_id: enemy.id,
+                owner_id: hero.guid,
+                level: hero.hero_lv,
+                hp: maxHp ?? info.hp,
+                map_id: c.state.world.map_id,
+                mode_key: mode.key,
+                mode_source: mode.source,
+                use_server_hp: mode.use_server_hp,
+                ...(mode.use_server_hp ? { vitals_version: 1, max_hp: maxHp } : {}),
+            }
             c.state.world.transform = transform
         }
         clearSceneMount(c.state)
@@ -47,17 +66,24 @@ export function registerTransform(on, tables, store) {
             uuid: transform.guid,
             owner_id: transform.owner_id,
             hp: transform.hp,
+            ...(transform.use_server_hp ? { max_hp: transform.max_hp } : {}),
             sp: 0,
-            alive_state: 0,
+            alive_state: transform.hp > 0 ? 0 : 1,
             transformed: true,
             updated_at: c.now,
         }
-        // CBT3 OnSyncKiBoTransform consumes these three fields and dispatches
+        if (transform.use_server_hp)
+            c.pushBefore('CSProtoObjBattleInfoSync', {
+                infos: [
+                    { uuid: transform.guid, hp: transform.hp, sp: 0, alive_state: transform.hp > 0 ? 0 : 1, reason: 0 },
+                ],
+            })
+        // Current06029928 consumes these three fields and dispatches
         // the normal controllable-entity creation flow before the null ACK.
         c.pushBefore('CSProtoTransformSync', {
             cur_tran_id: transform.config_id,
             cur_level: transform.level,
-            detail_data: { hero_id: transform.guid, hp: transform.hp, sp: 0, alive_state: 0 },
+            detail_data: { hero_id: transform.guid, hp: transform.hp, sp: 0, alive_state: transform.hp > 0 ? 0 : 1 },
         })
         return {}
     })
