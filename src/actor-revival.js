@@ -4,12 +4,55 @@ import {
     takeMedicineCleanupPayload,
     reconcileMedicineContext,
     personalBuffFrames,
+    invalidateMedicineContext,
 } from './medicine-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { u64, combatState } from './combat-state.js'
 import { heroModules, heroBattleLimits, petModules } from './battle.js'
 import { temporaryHeroes, temporaryPets, isRetiredTrialActor } from './trial-actors.js'
+import { currentMapFormation } from './current-map-member.js'
+import rescuePolicy from '../configs/actor-rescue-policy.json' with { type: 'json' }
+
+export function restoreDungeonRestartHeroes(c) {
+    // LOCAL restart HP rule,configured separately from10721's actual HP value
+    // and from rescue's provisional percentage. SP is not reset by this rule.
+    const rows = c.tables.get('game').filter((row) => row.title === rescuePolicy.restartHpGameKey),
+        rate = Number(rows[0]?.value)
+    ensure(
+        rows.length === 1 && Number.isSafeInteger(rate) && rate > 0 && rate <= 10000,
+        'Dungeon restart HP policy is unavailable',
+        ErrorCode.GameConfig,
+    )
+    invalidateMedicineContext(c.state, 'dungeon-restart', c.now)
+    for (const hero of currentMapFormation(c.state).heroes) {
+        const saved = c.state.player.heros_info.battle_infos.find((row) => row.hero_id === String(hero.guid)),
+            max = heroBattleLimits(heroModules(c.tables, c.state, hero)).hp
+        ensure(
+            saved &&
+                Number.isSafeInteger(saved.hp) &&
+                saved.hp >= 0 &&
+                Number.isSafeInteger(saved.sp) &&
+                saved.sp >= 0 &&
+                Number.isInteger(saved.alive_state) &&
+                saved.alive_state >= 0 &&
+                saved.alive_state <= 2 &&
+                Number.isSafeInteger(max) &&
+                max > 0,
+            'Dungeon restart hero life is unavailable',
+            ErrorCode.GameConfig,
+        )
+        Object.assign(saved, {
+            hp: Math.max(1, Math.floor((max * rate) / 10000)),
+            alive_state: 0,
+            rescue_val: 0,
+            final_blow_guid: '0',
+        })
+        observeAcceptedHeroVitals(c.state, String(hero.guid), saved, 'accepted-11850-restart', c.now)
+    }
+    for (const cleanup of personalBuffFrames(takeMedicineCleanupPayload(c.state)))
+        c.pushBefore('CSProtoWorldBuffSync', cleanup)
+}
 
 export function prepareRevival(c, request) {
     ensure(typeof request.hero_uuid !== 'number' || Number.isSafeInteger(request.hero_uuid), 'Unsafe revival identity')

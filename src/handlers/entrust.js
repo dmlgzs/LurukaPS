@@ -29,6 +29,7 @@ import { enterCultTrialScene, exitCultTrial, endCultTrialScene } from './cult-tr
 import { startCultTrialBattle } from '../cult-trial.js'
 import { enterAbyssScene } from './abyss-challenge.js'
 import { reportNpcArenaLoadFinish } from '../npc-kibo-battle.js'
+import { restoreDungeonRestartHeroes } from '../actor-revival.js'
 import {
     getEntrustCatalog,
     entrustInfoSnapshot,
@@ -546,11 +547,10 @@ export function startMaterialDungeon(c, r) {
 }
 
 export function restartMaterialDungeon(c) {
-    ensure(
-        !c.state.sharedTeamRun,
-        'Shared restart requires its whole-party lifecycle adapter',
-        ErrorCode.FunctionClosed,
-    )
+    if (c.state.sharedTeamRun) {
+        ensure(c.sharedTeamRuns, 'Shared restart authority is unavailable', ErrorCode.GameConfig)
+        return c.sharedTeamRuns.restartScene(c)
+    }
     const run = c.state.entrust?.run
     ensure(
         run && ['material', 'weekly'].includes(run.kind),
@@ -588,6 +588,7 @@ export function restartMaterialDungeon(c) {
         ErrorCode.GameConfig,
     )
     const previous = run.instance_id ?? null
+    restoreDungeonRestartHeroes(c)
     startEntrust(c, run.entrust_id, true, run.kind)
     c.state.entrust.run.restart_of = previous
     return {}

@@ -32,7 +32,8 @@ import {
     validateSharedConnections,
 } from './team-v2-participants.js'
 import { currentTimeoutFailure, currentTimeoutDeadline } from './current-dungeon-failure.js'
-import { syncEntrust, exitEntrust } from './handlers/entrust.js'
+import { syncEntrust, exitEntrust, startEntrust } from './handlers/entrust.js'
+import { restoreDungeonRestartHeroes } from './actor-revival.js'
 import {
     sharedEncounterBlueprint,
     newSharedEncounter,
@@ -126,6 +127,30 @@ export class TeamV2RunLedger {
         )
         validateSharedDepartures(run)
         for (const member of run.members) validateSharedConnections(member)
+        for (const reference of [run.restart_of, run.restart_to])
+            ensure(
+                reference === undefined ||
+                    (typeof reference === 'string' && /^team-v2-run:[1-9]\d*$/.test(reference) && reference !== run.id),
+                'Shared restart reference is malformed',
+                ErrorCode.GameConfig,
+            )
+        if (run.restart_entries !== undefined)
+            ensure(
+                run.phase === 'closed' &&
+                    run.restart_to &&
+                    Object.keys(run.restart_entries).length === activeSharedMembers(run).length &&
+                    activeSharedMembers(run).every((member) => {
+                        const entry = run.restart_entries[member.id]
+                        return (
+                            entry &&
+                            positive(entry.instance_id) &&
+                            entry.map_id === run.map_id &&
+                            [3, 4].includes(entry.status)
+                        )
+                    }),
+                'Shared restart archive is detached from its terminal run',
+                ErrorCode.GameConfig,
+            )
         if (run.player_agents !== undefined) {
             const agents = run.player_agents
             ensure(
@@ -459,6 +484,9 @@ export class TeamV2RunLedger {
                 admission_connection_hash: digest(connection),
             })
         }
+        return this.#insertAdmission(c, room, compiled, states, members, { publishRoom })
+    }
+    #insertAdmission(c, room, compiled, states, members, { publishRoom = false, restartOf } = {}) {
         const generation = (room.run_generation ?? 0) + 1
         ensure(positive(generation) && uint(c.now), 'Shared run generation/clock exhausted', ErrorCode.GameConfig)
         const id = 'team-v2-run:' + this.store.nextSequence('team-v2-run', 0xffffffff)
@@ -477,6 +505,7 @@ export class TeamV2RunLedger {
             source_fingerprint: compiled.fingerprint,
             members,
             created_at: c.now,
+            ...(restartOf ? { restart_of: restartOf } : {}),
         }
         // This records an internal admission reference only. It does not set PLAY,
         // publish9510, move players or invent a ready/controller transition.
@@ -493,6 +522,169 @@ export class TeamV2RunLedger {
             .prepare('INSERT INTO team_v2_runs(id,team_id,generation,revision,phase,payload) VALUES(?,?,?,?,?,?)')
             .run(id, room.id, generation, run.revision, run.phase, JSON.stringify(run))
         return { run, room: saved, states, compiled }
+    }
+    restartScene(c) {
+        const { room, run } = this.requireScene(c)
+        ensure(c.id === room.captain, 'Only captain may restart a shared dungeon', ErrorCode.IsNotMatchTeamLeader)
+        if (run.phase === 'loading' && run.restart_of) {
+            const parent = this.read(run.restart_of)
+            ensure(
+                parent?.restart_to === run.id &&
+                    parent.phase === 'closed' &&
+                    parent.team_id === run.team_id &&
+                    parent.generation + 1 === run.generation,
+                'Shared restart receipt is detached from its predecessor',
+                ErrorCode.GameConfig,
+            )
+            return {} // The empty11850 has no client round field.
+        }
+        ensure(
+            run.phase !== 'complete',
+            'Shared victory repeat requires its settlement option adapter',
+            ErrorCode.FunctionClosed,
+        )
+        ensure(run.phase === 'failed', 'Shared dungeon is not at a retryable settlement', ErrorCode.DungeonNotIn)
+        ensure(
+            this.db.inTransaction && typeof c.editPlayer === 'function',
+            'Shared restart requires an atomic participant transaction',
+            ErrorCode.GameConfig,
+        )
+        const members = activeSharedMembers(run),
+            compiled = compileSharedTeamTarget(this.teams.tables, room),
+            states = new Map(),
+            entries = {}
+        ensure(
+            members.length === room.members.length &&
+                members.length >= 2 &&
+                room.members.every((member) => member.play === true),
+            'Shared restart requires the whole current team to remain in the scene',
+            ErrorCode.TeamWaitStateSync,
+        )
+        for (const member of members) {
+            ensure(this.teams.isOnline(member.id), 'Shared restart participant is offline', ErrorCode.PlayerNotOnline)
+            ensure(
+                digest(this.teams.connectionKey(member.id) ?? '') === sharedConnectionHash(member),
+                'Shared restart participant connection changed',
+                ErrorCode.TeamTargetChanged,
+            )
+            ensure(
+                this.#readyConnection(run, member),
+                'Shared restart participant has not reported its current proxy',
+                ErrorCode.TeamWaitStateSync,
+            )
+            const state = member.id === c.id ? c.state : c.editPlayer(member.id)
+            this.#requireSceneBinding(state, run, member, compiled.definition)
+            this.teams.requireTarget(c, room, member.id, state)
+            ensure(
+                state.entrust.run.status === 4 && state.entrust.run.shared_failure?.id === run.id,
+                'Shared retry has no matching personal failure',
+                ErrorCode.GameConfig,
+            )
+            entries[member.id] = structuredClone(state.entrust.run)
+            states.set(member.id, state)
+        }
+        c.sharedTeamStates = states
+        const plans = []
+        const oldObjects = [
+                ...new Set([
+                    ...Object.values(run.player_agents ?? {}),
+                    ...Object.keys(run.encounter.entities),
+                    ...Object.keys(run.encounter.summons ?? {}),
+                ]),
+            ],
+            oldBullets = Object.values(run.encounter.bullets ?? {}).filter((row) => !row.removed)
+        for (const member of members) {
+            if (oldBullets.length)
+                this.teams.notify(c, member.id, 'CSProtoBulletActionChangeSync', {
+                    action_info: oldBullets.map((row) => ({
+                        unit_id: row.unit_id,
+                        bullet_id: row.info.bullet_id,
+                        action_type: 3,
+                    })),
+                    op_time: String(
+                        oldBullets.reduce(
+                            (latest, row) => {
+                                const stamp = BigInt(row.action_time ?? row.create_op_time)
+                                return stamp > latest ? stamp : latest
+                            },
+                            BigInt(c.now) * 1000n,
+                        ),
+                    ),
+                })
+            if (oldObjects.length)
+                this.teams.notify(c, member.id, 'SCProtoBatchObjDisappearNtf', {
+                    obj: oldObjects.map((agent_uid) => ({ agent_uid })),
+                })
+        }
+        for (const member of members) {
+            const state = states.get(member.id),
+                emit = (name, value) => this.teams.notify(c, member.id, name, value),
+                context = {
+                    ...c,
+                    id: member.id,
+                    state,
+                    previousMapId: state.world.map_id,
+                    combatSessionId: this.teams.connectionKey(member.id),
+                    sharedTeamRuns: this,
+                    sharedTeamStates: states,
+                    combatSnapshotsHandled: false,
+                    pushBefore: emit,
+                    push: emit,
+                }
+            // All drafts are restored to their new identity before publishers
+            // read any shared scene. No private scene is emitted in between.
+            delete state.sharedTeamRun
+            restoreDungeonRestartHeroes(context)
+            plans.push(
+                startEntrust(context, compiled.definition.configId, true, compiled.definition.kind, {
+                    deferPublish: true,
+                }),
+            )
+            state.entrust.run.restart_of = entries[member.id].instance_id
+        }
+        const staged = this.teams.commitRoom(c, { ...room, state: 3, ready: members.map((member) => member.id) }, 0, {
+                states,
+                publish: false,
+            }),
+            admission = this.#insertAdmission(
+                c,
+                staged,
+                compiled,
+                states,
+                members.map((member) => ({
+                    id: member.id,
+                    site: member.site,
+                    lease: member.lease,
+                    admission_connection_hash: digest(this.teams.connectionKey(member.id)),
+                })),
+                { restartOf: run.id },
+            ),
+            bound = this.bindScenes(c)
+        this.#save(run, { ...run, phase: 'closed', restart_to: admission.run.id, restart_entries: entries })
+        const saved = this.teams.commitRoom(
+            c,
+            {
+                ...bound.room,
+                state: 4,
+                ready: [],
+                members: bound.room.members.map((member) => ({ ...member, play: true })),
+                play: {
+                    map_id: bound.run.map_id,
+                    line_id: entrustMultiSnapshot(states.get(c.id).entrust.run, bound.run.members.length).line_id,
+                },
+            },
+            0,
+            { states, publish: false },
+        )
+        for (const plan of plans) plan.publishDungeon()
+        this.teams.publish(c, saved, 0, { states })
+        //11850 promises a same-scene restart. Use the existing49 re-entry
+        // publisher rather than the initial reason8/loading-to-another-scene.
+        for (const plan of plans) {
+            plan.publishScene()
+            plan.publishBattle()
+        }
+        return {}
     }
     #save(run, next) {
         ensure(this.db.inTransaction, 'Shared run update requires an atomic transaction', ErrorCode.GameConfig)
