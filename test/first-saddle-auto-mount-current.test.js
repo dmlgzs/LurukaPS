@@ -10,6 +10,10 @@ test('first owned glider and saddle initialize the air wheel, preserve later cho
     const decode = (packet) => f.protocol.decode(f.protocol.byId.get(packet.id).rsp, packet.payload)
     try {
         assert.equal(f.state().starterProfile.mode, 'normal')
+        // This case covers pet-after-saddle ordering. Normal accounts now
+        // start locked; the real chest-before/after order has its own case.
+        give(25, 500022)
+        give(25, 500024)
         const ground = f.owned(500022)
         f.call('PetSetRoulettePos', { guid: ground.guid, pos: 1 })
         // A narrow ownership checkpoint: the same current 500297 from the

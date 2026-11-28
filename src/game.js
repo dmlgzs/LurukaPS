@@ -289,7 +289,13 @@ import { upgradeSkillState } from './skills.js'
 import { randomBytes, randomInt } from 'node:crypto'
 import { seedPlayer } from './player.js'
 import { repairPetProfiles } from './pets.js'
-import { mountPayload, repairMountSelection, initializeFlightMount, mountUnlockNotices } from './mounts.js'
+import {
+    mountPayload,
+    repairMountSelection,
+    initializeFlightMount,
+    mountUnlockNotices,
+    ownedMountSaddles,
+} from './mounts.js'
 import { isNormalStarterProfile } from './starter-profile.js'
 import { GameError, ensure, textValue } from './handlers/common.js'
 
@@ -1550,9 +1556,7 @@ export class Game {
                 if (!battleReport)
                     requireProductionWorkModel(state, this.productionWorkPolicy, !this.productionWorkPolicy)
                 const saddlesBefore = JSON.stringify(state.mountSaddles)
-                const ownedSaddlesBefore = [
-                    ...(state.mountSaddles ?? this.tables.get('mount_saddle').map((row) => row.id)),
-                ]
+                const ownedSaddlesBefore = [...ownedMountSaddles(this.tables, state)]
                 const booksBefore = JSON.stringify(state.readingBooks ?? {})
                 const basicBefore = JSON.stringify(state.player.basic_info),
                     attrsBefore = JSON.stringify(state.player.attr_infos)

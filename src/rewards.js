@@ -25,6 +25,7 @@ import { grantAppearanceReward } from './appearance-rewards.js'
 import { grantEntryHeroFavor } from './hero-favor-rewards.js'
 import { grantVehicle } from './vehicles.js'
 import { grantWorldPoint } from './world-point-rewards.js'
+import { ownedMountSaddles } from './mounts.js'
 export { validateRewardDefinitions } from './reward-definitions.js'
 export function parseRewards(value, allowZero = false) {
     if (!value) return []
@@ -130,7 +131,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             grantPlayerCardItem(tables, state, itemid)
         } else if (itemtype === 25) {
             ensure(tables.find('mount_saddle', itemid), 'Unknown mount saddle', ErrorCode.MountSaddleConfNotFound)
-            state.mountSaddles ??= tables.get('mount_saddle').map((r) => r.id)
+            state.mountSaddles ??= [...ownedMountSaddles(tables, state)]
             if (!state.mountSaddles.includes(itemid)) state.mountSaddles.push(itemid)
         } else if (itemtype === 41) {
             ensure(itemnum === 1, 'Vehicle reward is unique', ErrorCode.GameConfig)

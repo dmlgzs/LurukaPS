@@ -4,6 +4,7 @@ import { randomInt } from 'node:crypto'
 import { ensure } from './handlers/common.js'
 import { ownedVehicle } from './vehicles.js'
 import { petModelEligibility } from './pet-model-eligibility.js'
+import { isNormalStarterProfile } from './starter-profile.js'
 
 const config = (tables, mount) => tables.find(mount.conf_id ? 'vehicle' : 'mount', mount.conf_id ?? mount.config_id)
 export function mountCanFly(tables, mount) {
@@ -12,7 +13,11 @@ export function mountCanFly(tables, mount) {
         .map(Number)
         .some((type) => [2, 5, 6].includes(type))
 }
-const saddles = (tables, state) => state.mountSaddles ?? tables.get('mount_saddle').map((row) => row.id)
+export function ownedMountSaddles(tables, state) {
+    // New normal accounts unlock through actual rewards. Preserve explicit
+    // ownership, and the old all-open contract for unversioned/sandbox saves.
+    return state.mountSaddles ?? (isNormalStarterProfile(state) ? [] : tables.get('mount_saddle').map((row) => row.id))
+}
 function availablePetMount(tables, state, pet) {
     const row = tables.find('mount', pet.config_id)
     return !!(
@@ -23,7 +28,7 @@ function availablePetMount(tables, state, pet) {
         !pet.is_trial &&
         !pet.abyss &&
         pet.type !== 2 &&
-        saddles(tables, state).includes(row.unlock) &&
+        ownedMountSaddles(tables, state).includes(row.unlock) &&
         petModelEligibility(tables, pet.config_id).eligible
     )
 }
@@ -147,7 +152,7 @@ export function repairMountSelection(tables, state) {
 export function mountPayload(tables, state) {
     return {
         ride_id: state.mountRideId ?? '0',
-        mount_saddlerys: state.mountSaddles ?? tables.get('mount_saddle').map((row) => row.id),
+        mount_saddlerys: ownedMountSaddles(tables, state),
         last_fly_ride_id: state.mountLastFlyRideId ?? '0',
         last_ride_id: state.mountLastRideId ?? state.mountRideId ?? '0',
     }

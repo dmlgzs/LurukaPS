@@ -149,6 +149,7 @@ function installStarterHeroes(state, heroes) {
 }
 
 function seedNormalAssets(tables, state, id) {
+    state.mountSaddles = []
     const mainId = mainHeroConfigId(tables, 2)
     ensure(tables.find('hero', mainId), 'Configured starter protagonist unavailable', ErrorCode.HeroNotExist)
     const main = heroData(mainId, id, 1)
