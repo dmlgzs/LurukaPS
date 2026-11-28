@@ -224,15 +224,20 @@ export function registerCollection(on) {
         ensure(c.tables.find('mount', p.config_id), 'Pet has no mount configuration')
         for (const x of c.state.pets) if (x.roulette_pos === r.pos) x.roulette_pos = 0
         p.roulette_pos = r.pos
-        syncPets(c)
-        if (repairMountSelection(c.tables, c.state)) c.push('CSProtoRideMountInfo', mountPayload(c.tables, c.state))
+        // The current edit-page callback queries free slots immediately.
+        const update = { ...c, push: c.pushBefore }
+        syncPets(update)
+        if (repairMountSelection(c.tables, c.state))
+            update.push('CSProtoRideMountInfo', mountPayload(c.tables, c.state))
         return {}
     })
     on('PetRemoveRoulettePos', (c, r) => {
         ensure(r.u32 >= 1 && r.u32 <= 8)
         for (const p of c.state.pets) if (p.roulette_pos === r.u32) p.roulette_pos = 0
-        syncPets(c)
-        if (repairMountSelection(c.tables, c.state)) c.push('CSProtoRideMountInfo', mountPayload(c.tables, c.state))
+        const update = { ...c, push: c.pushBefore }
+        syncPets(update)
+        if (repairMountSelection(c.tables, c.state))
+            update.push('CSProtoRideMountInfo', mountPayload(c.tables, c.state))
         return {}
     })
     on('PetBoxRename', (c, r) => {

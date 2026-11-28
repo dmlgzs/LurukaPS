@@ -1,0 +1,69 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { petModelFixture, modelCommand } from './pet-model-fixture.js'
+
+test('current mount-wheel callbacks see free-slot availability and selection changes before success', () => {
+    const f = petModelFixture('solo-current-mount-wheel-callback')
+    try {
+        f.call('GMCommand', modelCommand('give', [25, 500024, 1]))
+        f.call('GMCommand', modelCommand('give', [5, 500297, 8]))
+        // A valid full-wheel checkpoint from eight real current instances;
+        // no full prologue or eight separate UI setup requests are replayed.
+        f.store.transact(f.session.id, 0, (draft) => {
+            draft.pets.forEach((pet, index) => {
+                pet.roulette_pos = index + 1
+            })
+        })
+        const connection = {},
+            login = f.call('EnterGame', { open_id: f.name }, connection),
+            decode = (packet) => f.protocol.decode(f.protocol.byId.get(packet.id).rsp, packet.payload),
+            pets = f.state().pets,
+            initialPets = decode(login.find((packet) => packet.id === 6517)),
+            initialMount = decode(login.find((packet) => packet.id === 6565)),
+            cache = new Map(initialPets.pet_infos.pets.map((pet) => [pet.guid, pet])),
+            call = (name, request) => f.call(name, request, connection)
+        let ride = initialMount.ride_id,
+            fly = initialMount.last_fly_ride_id
+        const consume = (packets, ack, free, selected) => {
+            let acknowledged = false
+            for (const packet of packets) {
+                const entry = f.protocol.byId.get(packet.id),
+                    data = f.protocol.decode(entry.rsp, packet.payload)
+                if (entry.name === 'CSProtoPetInfoSync')
+                    for (const pet of data.pet_infos?.pets ?? [])
+                        cache.set(pet.guid, { ...cache.get(pet.guid), ...pet })
+                if (entry.name === 'CSProtoRideMountInfo') {
+                    ride = data.ride_id
+                    fly = data.last_fly_ride_id
+                }
+                if (packet.id === ack) {
+                    const slots = new Set([...cache.values()].map((pet) => pet.roulette_pos)),
+                        canAdd = Array.from({ length: 8 }, (_, index) => index + 1).some((pos) => !slots.has(pos))
+                    assert.equal(canAdd, free, 'Current page callback must read the new full/available wheel state')
+                    assert.equal(ride, selected)
+                    assert.equal(fly, selected)
+                    acknowledged = true
+                }
+            }
+            assert(acknowledged)
+        }
+        consume(call('PetRemoveRoulettePos', { u32: 8 }), 6561, true, pets[0].guid)
+        consume(call('PetSetRoulettePos', { guid: pets[7].guid, pos: 8 }), 6560, false, pets[0].guid)
+
+        const before = f.state(),
+            publisher = f.game.packet
+        try {
+            f.game.packet = function (name, data, ...args) {
+                if (name === 'CSProtoRideMountInfo') throw Error('injected-mount-wheel-selection')
+                return publisher.call(this, name, data, ...args)
+            }
+            assert.throws(() => call('PetRemoveRoulettePos', { u32: 1 }), /injected-mount-wheel-selection/)
+        } finally {
+            f.game.packet = publisher
+        }
+        assert.deepEqual(f.state(), before)
+        consume(call('PetRemoveRoulettePos', { u32: 1 }), 6561, true, pets[1].guid)
+    } finally {
+        f.store.close()
+    }
+})
