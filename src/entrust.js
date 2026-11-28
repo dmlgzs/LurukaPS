@@ -358,9 +358,11 @@ export function entrustMultiSnapshot(run, participants = 1) {
                     : 2
                 : run.status === 3
                   ? 4
-                  : run.status === 5
-                    ? 6
-                    : 1,
+                  : run.status === 4
+                    ? 5
+                    : run.status === 5
+                      ? 6
+                      : 1,
         // MultiplePlayingData passes these timestamps to a millisecond timer.
         // Supplying Unix seconds made the UI display roughly 20,704 days.
         start_time: String((run.battle_start_time ?? 0) * 1000),

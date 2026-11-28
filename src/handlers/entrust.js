@@ -398,7 +398,7 @@ export function syncEntrust(c, run) {
             c.state.sharedTeamRun && run.map_id === c.state.world.map_id
                 ? c.sharedTeamRuns.multiSnapshot(c, run)
                 : entrustMultiSnapshot(run, participants)
-    const active = [2, 3].includes(run.status) && run.map_id === c.state.world.map_id
+    const active = [2, 3, 4].includes(run.status) && run.map_id === c.state.world.map_id
     if (isSingleEntrust(c)) c.pushBefore('CSProtoCampaignInfoSync', campaignSnapshot(run))
     else {
         if (active)
@@ -477,7 +477,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
             (restart &&
                 active.entrust_id === id &&
                 (active.kind ?? 'entrust') === kind &&
-                (kind === 'repeat' ? [1, 2, 3, 4] : [2, 3]).includes(active.status)),
+                (kind === 'repeat' ? [1, 2, 3, 4] : [2, 3, 4]).includes(active.status)),
         'Another entrust is active',
     )
     if (kind === 'weekly') prepareWeeklyQuota(tables, c.state, c.now)
@@ -546,6 +546,11 @@ export function startMaterialDungeon(c, r) {
 }
 
 export function restartMaterialDungeon(c) {
+    ensure(
+        !c.state.sharedTeamRun,
+        'Shared restart requires its whole-party lifecycle adapter',
+        ErrorCode.FunctionClosed,
+    )
     const run = c.state.entrust?.run
     ensure(
         run && ['material', 'weekly'].includes(run.kind),
@@ -573,7 +578,7 @@ export function restartMaterialDungeon(c) {
         ErrorCode.GameConfig,
     )
     ensure(c.state.world.map_id === run.map_id, 'Dungeon restart scene is not active', ErrorCode.NotInDungeonMap)
-    ensure([2, 3].includes(run.status), 'Dungeon restart is no longer active', ErrorCode.DungeonNotIn)
+    ensure([2, 3, 4].includes(run.status), 'Dungeon restart is no longer active', ErrorCode.DungeonNotIn)
     // A second click/retry while the freshly created encounter is still at
     // its initial marker must not allocate another instance or cut the map.
     if (run.restart_of !== undefined && run.status === 2 && !run.battle_start_time) return {}
@@ -602,7 +607,7 @@ export function registerEntrust(on, tables) {
         const run = c.state.entrust?.run
         if (c.state.sharedTeamRun) c.sharedTeamRuns.recoverPersonalVictory(c)
         ensure(
-            run && [2, 3].includes(run.status) && (!r.scene_id || r.scene_id === run.map_id),
+            run && [2, 3, 4].includes(run.status) && (!r.scene_id || r.scene_id === run.map_id),
             'Entrust scene is not active',
             ErrorCode.EntrustMapInvalid,
         )
@@ -669,8 +674,12 @@ export function registerEntrust(on, tables) {
         if (c.state.storyCampaign) return endStoryCampaignScene(c, r)
         const entrust = c.state.entrust,
             run = entrust?.run
-        ensure(run && [2, 3].includes(run.status), 'No active entrust', ErrorCode.EntrustNotInEntrust)
+        ensure(run && [2, 3, 4].includes(run.status), 'No active entrust', ErrorCode.EntrustNotInEntrust)
         if (c.state.sharedTeamRun) {
+            if (r.result === 4 && !run.battle_complete) {
+                c.sharedTeamRuns.timeoutFailure(c, { required: true })
+                return {}
+            }
             ensure(
                 r.result === 3 || run.battle_complete,
                 'Shared failure settlement is not implemented',
@@ -682,6 +691,10 @@ export function registerEntrust(on, tables) {
         }
         if (run.status === 3) {
             claimRepeatFirstPass(c)
+            return {}
+        }
+        if (run.status === 4) {
+            ensure(r.result === 4, 'Failed dungeon cannot accept a different settlement', ErrorCode.DungeonNotIn)
             return {}
         }
         ensure([1, 3, 4].includes(r.result), 'Invalid entrust result')

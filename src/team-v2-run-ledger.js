@@ -25,6 +25,8 @@ import {
 import { createSharedSummon, removeSharedSummon, sharedSummonAppearance } from './team-v2-summons.js'
 import { finishEnemyGroupRelations, clearBattleActorRelations } from './handlers/world-combat.js'
 import { activeSharedMembers, validateSharedDepartures } from './team-v2-participants.js'
+import { currentTimeoutFailure } from './current-dungeon-failure.js'
+import { syncEntrust } from './handlers/entrust.js'
 import {
     sharedEncounterBlueprint,
     newSharedEncounter,
@@ -86,7 +88,7 @@ export class TeamV2RunLedger {
                 run.phase === stored.phase &&
                 positive(run.generation) &&
                 positive(run.revision) &&
-                ['admitting', 'loading', 'playing', 'complete', 'closed'].includes(run.phase) &&
+                ['admitting', 'loading', 'playing', 'complete', 'failed', 'closed'].includes(run.phase) &&
                 positive(run.captain) &&
                 positive(run.map_id) &&
                 Array.isArray(run.members) &&
@@ -135,6 +137,25 @@ export class TeamV2RunLedger {
             'Shared run configuration changed',
             ErrorCode.GameConfig,
         )
+        if (run.failure !== undefined) {
+            const failure = run.failure
+            ensure(
+                failure?.version === 1 &&
+                    failure.reason === 'timeout' &&
+                    failure.result === 4 &&
+                    ['failed', 'closed'].includes(run.phase) &&
+                    failure.expression === compiled.route.dungeon.failCondition &&
+                    failure.started_at === run.encounter?.battle_start_time &&
+                    uint(failure.at) &&
+                    run.encounter?.failed_at === failure.at &&
+                    !run.encounter.control &&
+                    currentTimeoutFailure(this.teams.tables, compiled.route.dungeon, failure.started_at, failure.at)
+                        .met === true,
+                'Saved shared failure has no current timeout proof',
+                ErrorCode.GameConfig,
+            )
+        }
+        ensure(run.phase !== 'failed' || run.failure, 'Failed shared run has no failure receipt', ErrorCode.GameConfig)
         if (run.encounter)
             validateSharedEncounter(run, sharedEncounterBlueprint(this.teams.tables, compiled, run.members.length))
         return run
@@ -625,13 +646,14 @@ export class TeamV2RunLedger {
                 ref.generation === run.generation &&
                 ref.lease === member.lease &&
                 ref.entry_instance_id === entry?.instance_id &&
-                ['loading', 'playing', 'complete'].includes(run.phase) &&
+                ['loading', 'playing', 'complete', 'failed'].includes(run.phase) &&
                 state.world.map_id === run.map_id &&
                 entry?.map_id === run.map_id &&
                 entry.entrust_id === definition.configId &&
                 entry.dungeon_id === definition.dungeonId &&
                 entry.kind === definition.kind &&
-                [2, 3].includes(entry.status),
+                [2, 3, 4].includes(entry.status) &&
+                (entry.status !== 4 || run.phase === 'failed'),
             'Shared scene membership, entry or generation changed',
             ErrorCode.TeamTargetChanged,
         )
@@ -639,7 +661,9 @@ export class TeamV2RunLedger {
     requireScene(c) {
         const { room, run } = this.requireCurrent(c)
         ensure(
-            room.state === 4 && ['loading', 'playing', 'complete'].includes(run.phase) && !run.departures?.[c.id],
+            room.state === 4 &&
+                ['loading', 'playing', 'complete', 'failed'].includes(run.phase) &&
+                !run.departures?.[c.id],
             'Shared dungeon snapshot is not active',
             ErrorCode.TeamWaitStateSync,
         )
@@ -783,6 +807,7 @@ export class TeamV2RunLedger {
             encounter = run.encounter,
             position = blueprint.stages.findIndex((stage) => stage.object_id === objectId),
             stage = blueprint.stages[position]
+        ensure(run.phase !== 'failed', 'Shared challenge has already failed', ErrorCode.TeamWaitStateSync)
         ensure(encounter, 'Shared encounter has not been initialized', ErrorCode.FunctionClosed)
         if (stage?.type === 30) {
             this.requirePersonalVictory(c)
@@ -970,6 +995,7 @@ export class TeamV2RunLedger {
             id = u64(value),
             actor = this.#combatActors(c, blueprint).get(id)
         ensure(run.encounter, 'Shared skill encounter is not initialized', ErrorCode.TeamWaitStateSync)
+        if (run.phase === 'failed') return { inactive: true }
         if (actor) {
             if (actor.removed) return { inactive: true }
             ensure(actor.id === c.id, 'Shared skill actor is controlled by another player', ErrorCode.InvalidTarget)
@@ -1012,7 +1038,7 @@ export class TeamV2RunLedger {
             ErrorCode.GameConfig,
         )
         if (u64(request.unit_id) === '0') {
-            this.requireScene(c)
+            if (this.requireScene(c).run.phase === 'failed') return
             // Item/passive selfId0 has no remote physical actor. Preserve its
             // existing configured local contract,not a fabricated main hero.
             return localHandler(c, request)
@@ -1118,10 +1144,20 @@ export class TeamV2RunLedger {
         return result
     }
     createBullets(c, request, local) {
-        return this.#mutateBullets(c, (ctx) => createSharedBullets(ctx, c, request, local))
+        return this.#mutateBullets(c, (ctx) => {
+            if (ctx.run.phase !== 'failed') createSharedBullets(ctx, c, request, local)
+        })
     }
     changeBullets(c, request) {
-        return this.#mutateBullets(c, (ctx) => changeSharedBullets(ctx, c, request))
+        return this.#mutateBullets(c, (ctx) =>
+            changeSharedBullets(
+                ctx,
+                c,
+                ctx.run.phase === 'failed'
+                    ? { ...request, action_info: (request.action_info ?? []).filter((row) => row.action_type === 3) }
+                    : request,
+            ),
+        )
     }
     reboundBullet(c, request, confirmation = false) {
         return this.#mutateBullets(c, (ctx) =>
@@ -1129,7 +1165,14 @@ export class TeamV2RunLedger {
         )
     }
     createSummon(c, request) {
-        return this.#mutateBullets(c, (ctx) => createSharedSummon(ctx, c, request))
+        return this.#mutateBullets(c, (ctx) => {
+            if (ctx.run.phase === 'failed')
+                ctx.emit(c.id, 'SCProtoCreateSummon', {
+                    unit_id: '0',
+                    battle_index: u64(request.verify_info?.battle_index),
+                })
+            else createSharedSummon(ctx, c, request)
+        })
     }
     removeSummon(c, request) {
         const id = this.#mutateBullets(c, (ctx) => removeSharedSummon(ctx, c, request))
@@ -1337,6 +1380,100 @@ export class TeamV2RunLedger {
         this.#validatePersonalVictory(c.state, run)
         return run
     }
+    timeoutFailure(c, { required = false } = {}) {
+        const { room, run } = this.requireScene(c)
+        if (run.phase === 'failed') return true
+        if (run.phase === 'complete') return false // A late failure cannot revoke an accepted win.
+        if (run.phase !== 'playing' || !run.encounter?.battle_start_time) {
+            ensure(!required, 'Shared battle has not started', ErrorCode.TeamWaitStateSync)
+            return false
+        }
+        const compiled = compileSharedTeamTarget(this.teams.tables, room),
+            proof = currentTimeoutFailure(
+                this.teams.tables,
+                compiled.route.dungeon,
+                run.encounter.battle_start_time,
+                c.now,
+                { diagnostics: required },
+            )
+        if (proof.met !== true) {
+            ensure(
+                !required,
+                'Shared failure has no current satisfied timeout proof',
+                proof.met === null ? ErrorCode.FunctionClosed : ErrorCode.TeamWaitStateSync,
+            )
+            return false
+        }
+        ensure(
+            this.db.inTransaction && typeof c.editPlayer === 'function',
+            'Shared failure requires an atomic participant transaction',
+            ErrorCode.GameConfig,
+        )
+        const blueprint = sharedEncounterBlueprint(this.teams.tables, compiled, run.members.length),
+            actors = [...this.#combatActors(c, blueprint).keys(), ...Object.keys(blueprint.entities)],
+            failure = {
+                version: 1,
+                reason: 'timeout',
+                result: 4,
+                started_at: run.encounter.battle_start_time,
+                at: c.now,
+                expression: proof.expression,
+            },
+            previousControl = run.encounter.control,
+            encounter = structuredClone(run.encounter)
+        encounter.control = null
+        encounter.failed_at = c.now
+        for (const skill of Object.values(encounter.skill_sync ?? {})) delete skill.active
+        const saved = this.#save(run, { ...run, phase: 'failed', failure, encounter }),
+            states = new Map()
+        for (const member of activeSharedMembers(saved)) {
+            const state = member.id === c.id ? c.state : c.editPlayer(member.id)
+            this.#requireSceneBinding(state, saved, member, compiled.definition)
+            ensure(
+                !state.entrust.run.battle_complete,
+                'Failure cannot overwrite a personal victory',
+                ErrorCode.GameConfig,
+            )
+            Object.assign(state.entrust.run, {
+                status: 4,
+                end_time: failure.at,
+                shared_failure: {
+                    id: saved.id,
+                    generation: saved.generation,
+                    entry_instance_id: state.entrust.run.instance_id,
+                    at: failure.at,
+                },
+            })
+            const emit = (name, value) => this.teams.notify(c, member.id, name, value)
+            clearBattleActorRelations(
+                { ...c, id: member.id, state, pushBefore: emit },
+                actors,
+                run.members.map((row) => String(row.id)),
+            )
+            states.set(member.id, state)
+        }
+        c.sharedTeamStates = states
+        if (previousControl)
+            this.teams.notify(c, previousControl.player_id, 'SCProtoControlChangeByDelNtf', {
+                agent_uid: ((3n << 56n) | BigInt(previousControl.object_id)).toString(),
+            })
+        for (const member of activeSharedMembers(saved)) {
+            const emit = (name, value) => this.teams.notify(c, member.id, name, value)
+            syncEntrust(
+                {
+                    ...c,
+                    id: member.id,
+                    state: states.get(member.id),
+                    combatSessionId: this.teams.connectionKey(member.id),
+                    sharedTeamStates: states,
+                    pushBefore: emit,
+                    push: emit,
+                },
+                states.get(member.id).entrust.run,
+            )
+        }
+        return true
+    }
     recoverPersonalVictory(c) {
         const { room, run } = this.requireScene(c)
         if (run.phase !== 'complete') return false
@@ -1401,6 +1538,7 @@ export class TeamV2RunLedger {
     reduceBattle(c, request, reduce) {
         const { room, run } = this.requireScene(c)
         ensure(this.db.inTransaction, 'Shared battle requires an atomic transaction', ErrorCode.GameConfig)
+        if (run.phase === 'failed' || this.timeoutFailure(c)) return
         ensure(
             ['loading', 'playing', 'complete'].includes(run.phase) && run.encounter,
             'Shared combat has not been started by its challenge marker',

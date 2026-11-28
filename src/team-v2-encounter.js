@@ -178,6 +178,12 @@ export function validateSharedEncounter(run, blueprint) {
             'Shared battle start clock is malformed',
             ErrorCode.GameConfig,
         )
+    if (value.failed_at !== undefined)
+        ensure(
+            uint(value.failed_at) && value.failed_at > 0 && !value.control && run.failure?.at === value.failed_at,
+            'Shared failure stop has no matching failure receipt',
+            ErrorCode.GameConfig,
+        )
     if (value.control !== undefined && value.control !== null) {
         const control = value.control,
             group = blueprint.groups[control.object_id],
