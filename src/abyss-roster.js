@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { heroModules, heroBattleLimits, petModules } from './battle.js'
 import { requirePetModel } from './pet-model-eligibility.js'
+import { withoutGmBattleBoost } from './gm-session-battle.js'
 const LOW56 = (1n << 56n) - 1n
 export const abyssHeroGuid = (id) => ((30n << 56n) | (BigInt(id) & LOW56)).toString()
 export const abyssPetGuid = (id) => ((31n << 56n) | (BigInt(id) & LOW56)).toString()
@@ -140,7 +141,7 @@ export function abyssChallengeRoster(tables, state, level, request) {
                     abyss: true,
                     pet_id: sourcePet === '0' ? '0' : abyssPetGuid(sourcePet),
                 },
-                attributes = heroModules(tables, state, original),
+                attributes = withoutGmBattleBoost(heroModules(tables, state, original)),
                 limits = heroBattleLimits(attributes)
             attributes.hero_guid = guid
             attributes.type = 30
@@ -162,7 +163,7 @@ export function abyssChallengeRoster(tables, state, level, request) {
                         abyss: true,
                     },
                     sourceView = { ...originalPet, hero_id: guid },
-                    mods = petModules(tables, state, sourceView, [attributes])
+                    mods = withoutGmBattleBoost(petModules(tables, state, sourceView, [attributes]))
                 mods.hero_guid = petGuid
                 mods.type = 31
                 petAttrs[petGuid] = mods

@@ -1,4 +1,5 @@
 import { registerTeamV2 } from './team-v2.js'
+import { withGmBattleSession } from './gm-session-battle.js'
 import { reconcilePetChoiceReceiptGroup } from './pet-choice-receipt-group.js'
 import { sceneAudienceMetadata } from './scene-routing.js'
 import { SystemUnlocks, systemUnlockPersistence, systemUnlockPlayerPacket } from './system-unlocks.js'
@@ -928,7 +929,7 @@ export class Game {
         }
     }
     dispatch(session, frame) {
-        const packets = this.dispatchRaw(session, frame)
+        const packets = withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame))
         const entry = this.protocol.byId.get(frame.id)
         if (session.entered && ['CSProtoEnterGame', 'CSProtoRenterGame'].includes(entry?.name))
             this.abyssTickOwners.set(session.id, session)

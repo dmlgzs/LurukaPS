@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { releaseGmBattleSession } from './gm-session-battle.js'
 import { enqueuePeerSync } from './peer-sync-baseline.js'
 import { GachaArtwork } from './gacha-artwork.js'
 import { chatRoutingInfo, audienceAllows } from './chat-shields.js'
@@ -254,6 +255,7 @@ export async function startServer(config, logger = console) {
         sessions.set(socket, { session, replay })
         socket.on('error', (err) => logger.warn(`Socket: ${err.code || err.message}`))
         socket.on('close', () => {
+            releaseGmBattleSession(tables, session)
             session.gcmCipher?.dispose()
             session.wireKey?.fill(0)
             sockets.delete(socket)

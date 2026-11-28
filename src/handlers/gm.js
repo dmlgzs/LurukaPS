@@ -9,6 +9,7 @@ import { ensure, syncPlayer } from './common.js'
 import { grantRewards } from '../rewards.js'
 import { markAdminAcquisitionDraft } from '../home-currency-acquisition.js'
 import { heroModules, heroBattleLimits, syncBattle } from '../battle.js'
+import { setGmBattleBoost } from '../gm-session-battle.js'
 import { rememberMap, worldSync } from './world.js'
 import { deliveryKey } from '../task-delivery.js'
 import {
@@ -22,7 +23,7 @@ import {
     taskSnapshot,
 } from '../tasks.js'
 const help =
-    'help | acceptall [dev] | cleardevtasks | giveall | giveallgifts | giveallheroes (allheroes) | giveallpets (allpets) | unlockallsaddles (allsaddles) | item <id> <count> | give <type> <id> <count> | gold <count> | diamond <count> | level <level> | monthcard <count> | heal | tp <birth-point-id> | taskgoal | unlockmaps | unlockpoints (allpoints)'
+    'help | acceptall [dev] | cleardevtasks | giveall | giveallgifts | giveallheroes (allheroes) | giveallpets (allpets) | unlockallsaddles (allsaddles) | item <id> <count> | give <type> <id> <count> | gold <count> | diamond <count> | level <level> | monthcard <count> | statboost [on|off] | heal | tp <birth-point-id> | taskgoal | unlockmaps | unlockpoints (allpoints)'
 const decoder = new TextDecoder('utf-8', { fatal: true })
 function string(value) {
     const bytes = Buffer.from(value ?? '', 'base64')
@@ -193,6 +194,14 @@ export function registerGM(on, { enabled = true } = {}) {
             c.state.player.basic_info.exp = 0
             syncPlayer({ ...c, push: c.pushBefore }, { basic_info: c.state.player.basic_info })
             result = `Player level ${level}`
+        } else if (name === 'statboost') {
+            ensure(args.length <= 1 && (!args.length || ['on', 'off'].includes(args[0])), 'Usage: statboost [on|off]')
+            const enabled = args[0] !== 'off'
+            setGmBattleBoost(c, enabled)
+            syncBattle({ ...c, push: c.pushBefore })
+            result = enabled
+                ? 'Session ATK/DEF/max HP +10000 for active heroes and pets (no stacking; current connection only)'
+                : 'Session stat boost disabled'
         } else if (name === 'heal') {
             count(0)
             for (const hero of c.state.player.heros_info.heros) {
