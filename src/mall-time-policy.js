@@ -2,7 +2,7 @@ import policy from '../configs/mall-schedule-policy.json' with { type: 'json' }
 import { tableExportManifest } from './table-source.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
-import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
+import { observeArtifactSource, noticePackageVersions } from './source-diagnostics.js'
 
 const sources = ['mall_shop', 'mall_goods', 'mall_pay_goods', 'mall_shop_recommend']
 
@@ -24,10 +24,10 @@ export function mallLocalTimeIds(tables, configured = policy) {
     const manifest = tableExportManifest(tables)
     if (!manifest) return undefined
     observeArtifactSource('mall-time-policy', { packageVersion: configured.resourceVersion })
-    noticeSourceFingerprint(
+    noticePackageVersions(
         'mall-time:packages',
         configured.resourceVersion,
-        Object.values(manifest.packageVersions ?? {}).join('|'),
+        Object.values(manifest.packageVersions ?? {}),
     )
     const ids = new Set()
     for (const name of sources) {

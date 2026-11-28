@@ -75,3 +75,11 @@ export function noticeSourceFingerprint(component, expected, actual) {
     notices.add(key)
     ;(context?.logger ?? console).warn?.('[source-version] ' + key)
 }
+
+// Several manifests may share a package revision. Their multiplicity and
+// enumeration order are not a source change; preserve distinct revisions.
+export function noticePackageVersions(component, expected, versions) {
+    const labels = (values) =>
+        [...new Set(values.flatMap((value) => String(value ?? '').split('|')).filter(Boolean))].sort().join('|')
+    noticeSourceFingerprint(component, labels([expected]), labels(versions))
+}

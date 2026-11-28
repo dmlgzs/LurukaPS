@@ -3,7 +3,7 @@ import { ensure } from './handlers/common.js'
 import configuredPolicy from '../configs/task-condition-event-policy.json' with { type: 'json' }
 import { taskOverrideNodeIds } from './task-action-data.js'
 import { tableExportManifest } from './table-source.js'
-import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
+import { observeArtifactSource, noticePackageVersions } from './source-diagnostics.js'
 
 const f = Math.fround
 const vector = (value) => value && ['x', 'y', 'z'].every((axis) => Number.isFinite(value[axis]))
@@ -45,11 +45,7 @@ function validateNpcRangeAuthority(c, task, data, context, policy, alreadyAccept
         'Task NPC authority requires a complete table source',
         ErrorCode.GameConfig,
     )
-    noticeSourceFingerprint(
-        'task-npc-range:packages',
-        policy.package_version,
-        Object.values(manifest.packageVersions).join('|'),
-    )
+    noticePackageVersions('task-npc-range:packages', policy.package_version, Object.values(manifest.packageVersions))
     const { graph, node } = acknowledgedRangeNode(task, context)
     const matches = graph.npcs.filter((npc) => npc.createNpcId === data.listenObject)
     ensure(
