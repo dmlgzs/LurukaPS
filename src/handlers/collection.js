@@ -8,6 +8,7 @@ import { ensure, textValue, hero, pet, manager, group, syncPlayer, syncPets, syn
 import { ErrorCode } from '../error-codes.js'
 import { isHomeMap } from '../home-formation.js'
 import { requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
+import { prepareFormationPet } from '../formation-pet-transfer.js'
 export function registerCollection(on) {
     const checkNormalPets = (c, formation, type) => {
         if (manager(c.state, type).type === 1 && formation.id !== 0)
@@ -76,6 +77,7 @@ export function registerCollection(on) {
             else ensure(!info.pet_guid || info.pet_guid === '0', 'Pet assigned to empty slot')
             if (info.pet_guid && info.pet_guid !== '0') requirePetModel(c.tables, pet(c.state, info.pet_guid))
         }
+        for (const id of petIds) prepareFormationPet(c, pet(c.state, id))
         // Clear all selected assignments first so simultaneous pet swaps cannot
         // detach a pet that was already moved earlier in the same batch.
         for (const h of c.state.player.heros_info.heros)
@@ -147,13 +149,15 @@ export function registerCollection(on) {
         const h = hero(c.state, r.hero_guid)
         const p = r.pet_guid && r.pet_guid !== '0' ? pet(c.state, r.pet_guid) : null
         if (p) requirePetModel(c.tables, p)
+        if (p) prepareFormationPet(c, p)
         for (const x of c.state.pets) if (x.hero_id === h.guid) x.hero_id = '0'
         for (const x of c.state.player.heros_info.heros) if (p && x.pet_id === p.guid) x.pet_id = '0'
         h.pet_id = p?.guid || '0'
         if (p) p.hero_id = h.guid
         reconcileFormationPets(c.state)
-        syncEquipment(c)
-        syncPlayer(c, { group_mgrs: c.state.player.group_mgrs })
+        const update = { ...c, push: c.pushBefore }
+        syncEquipment(update)
+        syncFormation(update, { group_mgrs: c.state.player.group_mgrs })
         return {}
     })
     on('MoveSoulEssence', (c, r) => {
