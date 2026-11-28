@@ -6,6 +6,7 @@ import { WorldObjectCatalog } from './world-objects.js'
 import { TaskGraphs, nodeConditions } from './tasks.js'
 import { taskPackageEligible } from './task-package-scope.js'
 import { enemyDefinition } from './enemy-state.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     positive = (n) => uint(n) && n > 0,
@@ -14,8 +15,7 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     models = new WeakMap()
 ensure(
     source.schemaVersion === 1 &&
-        source.clientVersion === '1.0.0' &&
-        source.packageVersion === '3217420' &&
+        observeArtifactSource('battle-message-events.js:source', () => source) &&
         source.origin === 'CURRENT_CLIENT_STATIC' &&
         source.authority === 'LOCAL-published-current-world-task-battle' &&
         source.conditionId === 61009 &&

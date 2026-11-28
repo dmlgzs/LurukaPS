@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { configuration } from './config.js'
 
 // This reader never infers or installs a marker on an
 // existing save, and never changes ownership, unlocks, progress or balances.
@@ -18,7 +19,10 @@ export function starterProfileMode(state) {
             Object.keys(marker).length === 3 &&
             Object.keys(marker).every((key) => ['schemaVersion', 'mode', 'clientVersion'].includes(key)) &&
             marker.schemaVersion === 1 &&
-            marker.clientVersion === '1.0.0' &&
+            typeof marker.clientVersion === 'string' &&
+            marker.clientVersion.length > 0 &&
+            marker.clientVersion.length <= 128 &&
+            !marker.clientVersion.includes('\0') &&
             ['normal', 'sandbox'].includes(marker.mode),
         'Starter profile marker is unavailable or unsupported',
         ErrorCode.GameConfig,
@@ -30,7 +34,13 @@ export function starterProfileMode(state) {
 // client-supplied mode. No open_id/name/test heuristic is accepted here.
 export function newStarterProfile(mode) {
     ensure(['normal', 'sandbox'].includes(mode), 'Unknown new-account starter mode', ErrorCode.GameConfig)
-    return { schemaVersion: 1, mode, clientVersion: '1.0.0' }
+    const version = configuration().version
+    return {
+        schemaVersion: 1,
+        mode,
+        clientVersion:
+            typeof version === 'string' && version ? (version.match(/^\d+\.\d+\.\d+/)?.[0] ?? version) : 'unknown',
+    }
 }
 
 export function isNormalStarterProfile(state) {

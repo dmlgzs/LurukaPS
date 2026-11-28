@@ -9,6 +9,7 @@ import { TeamV2TargetChanges } from './team-v2-target-change.js'
 import { TeamV2RunLedger } from './team-v2-run-ledger.js'
 import { TeamV2Preparation } from './team-v2-preparation.js'
 import { enterPreparedTeamV2Run } from './team-v2-entry.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
 const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -34,8 +35,7 @@ export class TeamV2Service {
         ensure(
             policy.schema_version === 1 &&
                 policy.origin === 'LOCAL' &&
-                policy.target_version === '1.0.0' &&
-                policy.package_version === '3217420' &&
+                observeArtifactSource('team-v2.js:policy', () => policy) &&
                 policy.member_limit === 3 &&
                 policy.room_id_namespace === 'team_v2_room' &&
                 policy.invitation_permission === 'normal_lobby_members' &&

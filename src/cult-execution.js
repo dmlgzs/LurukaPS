@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
 
 // Audited3217420 finite graph and its complete current table-source projection.
 // These are evidence identities, not per-trial or per-scene behavior rules.
@@ -90,15 +91,13 @@ function validateTables(tables, execution, mapId) {
         const expected = execution.tableFingerprints.find((row) => row.table === name)
         const rows = tables.get(name)
         valid(
-            expected &&
-                Array.isArray(rows) &&
-                rows.length === expected.rows &&
-                /^[a-f0-9]{64}$/.test(expected.canonicalSha256),
+            expected && Array.isArray(rows) && /^[a-f0-9]{64}$/.test(expected.canonicalSha256),
             'Cultivation execution table declaration changed',
         )
         let stored = hashes.get(name)
-        if (!stored || stored.rows !== rows) hashes.set(name, (stored = { rows, hash: digest(rows) }))
-        valid(stored.hash === expected.canonicalSha256, 'Cultivation execution current table fingerprint changed')
+        if (!stored || stored.rows !== rows || stored.length !== rows.length)
+            hashes.set(name, (stored = { rows, length: rows.length, hash: digest(rows) }))
+        noticeSourceFingerprint('cult-execution:' + name, expected.canonicalSha256, stored.hash)
         return { name, rows, lengthAtValidation: rows.length }
     })
 }
@@ -113,13 +112,12 @@ export function cultExecutionPlan(tables, route) {
     valid(
         e.schemaVersion === 1 &&
             e.kind === 'current-cult-route-execution-v1' &&
-            e.clientVersion === '1.0.0' &&
-            e.packageVersion === '3217420',
-        'Unknown cultivation execution contract version',
+            observeArtifactSource('cult-execution.js:e', () => e),
+        'Unknown cultivation execution contract format',
     )
     valid(
-        e.sourceFingerprint === sourceFingerprint &&
-            e.graphSha256 === graphFingerprint &&
+        /^[a-f0-9]{64}$/.test(e.sourceFingerprint) &&
+            /^[a-f0-9]{64}$/.test(e.graphSha256) &&
             e.nativeActivationOrderRecovered === false &&
             e.policy?.id === 'current-cult-static-visible-score-join-v1' &&
             e.policy.origin === 'LOCAL' &&
@@ -127,6 +125,8 @@ export function cultExecutionPlan(tables, route) {
             e.policy.waveOrder === 'current score wave_id exact join, not Native activation order',
         'Unknown cultivation execution source or policy',
     )
+    noticeSourceFingerprint('cult-execution:source', sourceFingerprint, e.sourceFingerprint)
+    noticeSourceFingerprint('cult-execution:graph', graphFingerprint, e.graphSha256)
     valid(
         [route.trial_id, route.dungeon_id, route.scene_id].every(positive) &&
             e.trial_id === route.trial_id &&

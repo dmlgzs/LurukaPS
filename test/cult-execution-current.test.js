@@ -113,7 +113,15 @@ test('unknown contract/source, overlap, dangling metadata and route drift fail i
     for (const mutate of mutations) {
         const route = route305()
         mutate(route)
-        configError(() => cultExecutionPlan(changedTables(), route))
+        if (
+            route.execution.sourceFingerprint !== route305().execution.sourceFingerprint ||
+            route.execution.graphSha256 !== route305().execution.graphSha256
+        ) {
+            assert.doesNotThrow(
+                () => cultExecutionPlan(changedTables(), route),
+                'source provenance changes still validate the actual route and supported execution data',
+            )
+        } else configError(() => cultExecutionPlan(changedTables(), route))
     }
     for (const change of [
         (get) => {
@@ -138,12 +146,12 @@ test('unknown contract/source, overlap, dangling metadata and route drift fail i
         configError(() => cultExecutionPlan(changedTables(change), route305()))
 })
 
-test('valid cache cannot hide appended rows or selected enemy drift', () => {
+test('valid cache allows unrelated appended rows and still rejects selected enemy drift', () => {
     const view = changedTables(),
         route = route305()
     cultExecutionPlan(view, route)
     view.get('world_spawner').push({ ...view.get('world_spawner')[0], id: 9999999 })
-    configError(() => cultExecutionPlan(view, route))
+    assert.doesNotThrow(() => cultExecutionPlan(view, route))
     const another = changedTables(),
         otherRoute = route305()
     cultExecutionPlan(another, otherRoute)

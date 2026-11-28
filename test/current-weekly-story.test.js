@@ -99,9 +99,9 @@ test('source,model,profile range and compiled row claims cannot be rewritten to 
     }
     const version = structuredClone(contract)
     version.packageVersion = '2302423'
-    assert.throws(
+    assert.doesNotThrow(
         () => currentWeeklyStoryPlan(tables, run, version),
-        (error) => error.code === ErrorCode.FunctionClosed,
+        'package provenance is not a runtime build allowlist',
     )
 })
 

@@ -6,6 +6,7 @@ import { parseRewards } from './rewards.js'
 import { requirePlayerOutOfBattle } from './player-battle-state.js'
 import { temporaryPets } from './trial-actors.js'
 import { taskResourcePlan } from './task-resource-consumption.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const catalogs = new WeakMap()
 const uint = (x) => Number.isSafeInteger(x) && x >= 0 && x <= 0xffffffff
@@ -15,8 +16,7 @@ export function validatePetPotentialPolicy(value = policy) {
         value?.schemaVersion === 1 &&
             value.policyId === 'pet-potential-train-current-1.0.0-v1' &&
             value.origin === 'LOCAL' &&
-            value.targetVersion === '1.0.0' &&
-            value.packageVersion === '3217420' &&
+            observeArtifactSource('pet-potential-training.js:value', () => value) &&
             value.requestType === 2 &&
             value.sampling === 'normalized-positive-current-client-table-weights-within-current-to-partner' &&
             value.officialBackendSamplingRecovered === false &&

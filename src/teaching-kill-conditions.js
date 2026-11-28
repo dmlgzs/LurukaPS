@@ -10,6 +10,7 @@ import {
     currentTeachingIntentReady,
     currentTeachingReceipt,
 } from './current-teaching-proof.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 function currentData(filename) {
     const file = new URL('../configs/battle-config/' + filename, import.meta.url)
     if (!fs.existsSync(file)) return null
@@ -20,7 +21,7 @@ function currentData(filename) {
         ensure(false, 'Current teaching data file is malformed: ' + filename, ErrorCode.GameConfig)
     }
     ensure(
-        value && value.schemaVersion === 1 && value.targetVersion === '1.0.0' && value.packageVersion === '3217420',
+        value && value.schemaVersion === 1 && observeArtifactSource('teaching-kill-conditions.js:value', () => value),
         'Current teaching data version is malformed: ' + filename,
         ErrorCode.GameConfig,
     )

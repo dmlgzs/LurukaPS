@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { releaseGmBattleSession } from './gm-session-battle.js'
 import { enqueuePeerSync } from './peer-sync-baseline.js'
 import { GachaArtwork } from './gacha-artwork.js'
+import { configureSourceDiagnostics } from './source-diagnostics.js'
 import { chatRoutingInfo, audienceAllows } from './chat-shields.js'
 import { sceneRoutingInfo, sceneAudienceAllows } from './scene-routing.js'
 import { announcementHttpData, announcementBody } from './announcements.js'
@@ -78,6 +79,7 @@ function readGateHello(protocol, session, frame) {
 }
 
 export async function startServer(config, logger = console) {
+    configureSourceDiagnostics(config, logger)
     validateProductionWorkPolicy(config.productionWorkPolicy)
     const gachaArtwork = new GachaArtwork()
     const runtime = {

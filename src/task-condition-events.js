@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import configuredPolicy from '../configs/task-condition-event-policy.json' with { type: 'json' }
 import { taskOverrideNodeIds } from './task-action-data.js'
 import { tableExportManifest } from './table-source.js'
+import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
 
 const f = Math.fround
 const vector = (value) => value && ['x', 'y', 'z'].every((axis) => Number.isFinite(value[axis]))
@@ -11,8 +12,7 @@ export function validateTaskConditionEventPolicy(policy) {
     ensure(
         policy?.schema_version === 1 &&
             policy.origin === 'LOCAL' &&
-            policy.target_version === '1.0.0' &&
-            policy.package_version === '3217420' &&
+            observeArtifactSource('task-condition-events.js:policy', () => policy) &&
             typeof policy.npc_range_enabled === 'boolean' &&
             policy.npc_range_authority === 'traced-before-configured-client-report' &&
             Number.isFinite(policy.player_position_tolerance_meters) &&
@@ -41,11 +41,14 @@ function validateNpcRangeAuthority(c, task, data, context, policy, alreadyAccept
     ensure(task.client_trace === true, 'Task range is not the traced task', ErrorCode.InvalidArgument)
     const manifest = tableExportManifest(c.tables)
     ensure(
-        manifest &&
-            Object.values(manifest.packageVersions ?? {}).length > 0 &&
-            Object.values(manifest.packageVersions).every((version) => version === policy.package_version),
-        'Task NPC authority requires the current versioned table source',
+        manifest && Object.values(manifest.packageVersions ?? {}).length > 0,
+        'Task NPC authority requires a complete table source',
         ErrorCode.GameConfig,
+    )
+    noticeSourceFingerprint(
+        'task-npc-range:packages',
+        policy.package_version,
+        Object.values(manifest.packageVersions).join('|'),
     )
     const { graph, node } = acknowledgedRangeNode(task, context)
     const matches = graph.npcs.filter((npc) => npc.createNpcId === data.listenObject)

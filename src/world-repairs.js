@@ -1,18 +1,27 @@
 import { WorldObjectCatalog } from './world-objects.js'
 import { createHash } from 'node:crypto'
+import { noticeSourceFingerprint } from './source-diagnostics.js'
+import { ensure } from './handlers/common.js'
+import { ErrorCode } from './error-codes.js'
 
 function unavailableSavedRepair(tables, map, id, record) {
     // This 1.0.0 export retains recipe 10121, but removed world object
-    // 2610017. Match the complete current map ID export before treating its
-    // absence as legacy content; arbitrary missing current rows still fail.
+    // 2610017. Only this proven historical identity is retired; unrelated
+    // current map additions/removals cannot invalidate its saved receipt.
     if (map !== 100 || id !== 2610017 || record.claims?.repair?.id !== 10121) return false
     const rows = tables.get('worldmap_100')
-    return (
-        !rows.some((row) => row.id === id) &&
-        createHash('sha256')
-            .update(JSON.stringify(rows.map((row) => row.id).sort((a, b) => a - b)))
-            .digest('hex') === '7a8c24c143a5e4675957e0e290d8412215e06cf1c650400c6663d23b619d2881'
+    const ids = rows.map((row) => row.id).sort((a, b) => a - b)
+    ensure(
+        ids.length > 0 && ids.every((n) => Number.isSafeInteger(n) && n > 0) && new Set(ids).size === ids.length,
+        'Current repair map identity catalogue is malformed',
+        ErrorCode.GameConfig,
     )
+    noticeSourceFingerprint(
+        'world-repairs:identities',
+        '7a8c24c143a5e4675957e0e290d8412215e06cf1c650400c6663d23b619d2881',
+        createHash('sha256').update(JSON.stringify(ids)).digest('hex'),
+    )
+    return !ids.includes(id)
 }
 
 export function isCurrentSavedWorldObject(tables, state, key) {

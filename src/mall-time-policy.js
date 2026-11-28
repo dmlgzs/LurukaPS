@@ -2,9 +2,9 @@ import policy from '../configs/mall-schedule-policy.json' with { type: 'json' }
 import { tableExportManifest } from './table-source.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
 
 const sources = ['mall_shop', 'mall_goods', 'mall_pay_goods', 'mall_shop_recommend']
-const packages = ['raw_base_package', 'raw_nostreaming_package', 'raw_streaming_package']
 
 export function mallLocalTimeIds(tables, configured = policy) {
     ensure(
@@ -17,18 +17,18 @@ export function mallLocalTimeIds(tables, configured = policy) {
         configured.localStrategy === 'known-current-mall-no-expiry' &&
             configured.userApproved === true &&
             configured.notOfficial === true &&
-            typeof configured.resourceVersion === 'string' &&
-            /^\d+$/.test(configured.resourceVersion),
+            typeof configured.resourceVersion === 'string',
         'Unapproved local mall time policy',
         ErrorCode.GameConfig,
     )
     const manifest = tableExportManifest(tables)
-    if (
-        !manifest ||
-        !packages.every((name) => manifest.packageVersions?.[name] === configured.resourceVersion) ||
-        !Object.values(manifest.packageVersions).every((version) => version === configured.resourceVersion)
+    if (!manifest) return undefined
+    observeArtifactSource('mall-time-policy', { packageVersion: configured.resourceVersion })
+    noticeSourceFingerprint(
+        'mall-time:packages',
+        configured.resourceVersion,
+        Object.values(manifest.packageVersions ?? {}).join('|'),
     )
-        return undefined
     const ids = new Set()
     for (const name of sources) {
         ensure(manifest.names.has(name), 'Missing current mall policy source', ErrorCode.GameConfig)

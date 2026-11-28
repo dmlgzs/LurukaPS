@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { weeklyDungeonPolicy } from './weekly-dungeons.js'
+import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
 
 // Explicit LOCAL capability binding to the audited current3217420 compiler
 // output; it is not a Native resource-alias transformation or a zeroGuard model.
@@ -59,10 +60,10 @@ function validateTables(tables, profile) {
             'Weekly table fingerprint is damaged',
         )
         const rows = tables.get(name)
-        valid(Array.isArray(rows) && rows.length === expected.rows, 'Current weekly table cardinality changed')
+        valid(Array.isArray(rows), 'Current weekly table is unavailable')
         const old = cache.get(name)
         if (!old || old.rows !== rows || old.length !== rows.length || old.hash !== expected.canonicalSha256) {
-            valid(digest(rows) === expected.canonicalSha256, 'Current weekly table fingerprint changed')
+            noticeSourceFingerprint('weekly-story:' + name, expected.canonicalSha256, digest(rows))
             const identities = new Set()
             for (const row of rows) {
                 valid(
@@ -95,7 +96,16 @@ function validateTables(tables, profile) {
         )
         seen.add(binding.table + ':' + binding.id)
         const matches = rows.filter((row) => row.id === binding.id)
-        valid(matches.length === 1 && digest(matches[0]) === binding.rowSha256, 'Current weekly source row changed')
+        valid(matches.length === 1, 'Current weekly source row is missing or ambiguous')
+        noticeSourceFingerprint(
+            'weekly-story:row:' + binding.table + ':' + binding.id,
+            binding.rowSha256,
+            digest(matches[0]),
+        )
+        valid(
+            digest(matches[0]) === binding.rowSha256,
+            'Referenced weekly source row changed; regenerate its execution contract',
+        )
     }
 }
 
@@ -268,18 +278,19 @@ export function currentWeeklyStoryPlan(tables, run, contract = currentContract()
     ensure(
         contract.schemaVersion === 1 &&
             contract.kind === 'current-weekly-intro-contracts-v1' &&
-            contract.clientVersion === '1.0.0' &&
-            contract.packageVersion === '3217420',
-        'Current weekly intro contract version is unsupported',
+            observeArtifactSource('current-weekly-story.js:contract', () => contract),
+        'Current weekly intro contract format is unsupported',
         ErrorCode.FunctionClosed,
     )
     valid(
-        contract.sourceFingerprint === SOURCE_FINGERPRINT &&
-            digest(contract.source) === SOURCE_FINGERPRINT &&
+        digest(contract.source) === contract.sourceFingerprint &&
             digest(contract.model) === MODEL_FINGERPRINT &&
-            digest(contract.profiles) === PROFILES_FINGERPRINT,
+            Array.isArray(contract.profiles),
         'Current weekly intro source or capability model changed',
     )
+    noticeSourceFingerprint('weekly-intro:source', SOURCE_FINGERPRINT, contract.sourceFingerprint)
+    noticeSourceFingerprint('weekly-intro:model', MODEL_FINGERPRINT, digest(contract.model))
+    noticeSourceFingerprint('weekly-intro:profiles', PROFILES_FINGERPRINT, digest(contract.profiles))
     valid(
         contract.policy?.origin === 'LOCAL' &&
             contract.policy.id === 'current-weekly-server-boss-intro-v1' &&
@@ -288,7 +299,7 @@ export function currentWeeklyStoryPlan(tables, run, contract = currentContract()
         'Current weekly intro LOCAL policy changed',
     )
     valid(
-        Array.isArray(contract.profiles) && contract.profiles.length === 18,
+        Array.isArray(contract.profiles) && contract.profiles.length > 0,
         'Current weekly intro profile catalogue is invalid',
     )
     const matches = contract.profiles.filter(

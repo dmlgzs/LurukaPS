@@ -1,6 +1,7 @@
 import policy from '../configs/task-package-scope-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
@@ -12,8 +13,7 @@ export function validateTaskPackagePolicy(value) {
             value.schemaVersion === 1 &&
             value.policyId === 'task-package-scope-1.0.0-v1' &&
             value.origin === 'LOCAL' &&
-            value.targetVersion === '1.0.0' &&
-            value.packageVersion === '3217420' &&
+            observeArtifactSource('task-package-scope.js:value', () => value) &&
             value.selection === 'server-deployment-only' &&
             typeof value.isReviewPackage === 'boolean',
         'Task package deployment policy is malformed',
@@ -38,7 +38,7 @@ function ledger(state) {
         object(value) &&
             value.version === 1 &&
             value.policyId === policy.policyId &&
-            value.targetVersion === policy.targetVersion &&
+            typeof value.targetVersion === 'string' &&
             Array.isArray(value.records) &&
             positive(value.nextRecord),
         'Task package isolation ledger is malformed',

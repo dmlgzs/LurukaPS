@@ -6,6 +6,7 @@ import { productionMaterialRows } from './production-materials.js'
 import { homeCondition } from './home-grid.js'
 import { TaskGraphs } from './tasks.js'
 import policy from '../configs/home-wishlist-identity-policy.json' with { type: 'json' }
+import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
 
 const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
@@ -17,8 +18,7 @@ valid(
     policy.version === 1 &&
         policy.origin === 'LOCAL' &&
         policy.policyId === 'home-wishlist-uid-1.0.0-v1' &&
-        policy.targetVersion === '1.0.0' &&
-        policy.packageVersion === '3217420' &&
+        observeArtifactSource('home-wishlist.js:policy', () => policy) &&
         digest(policy.source.retiredProductIds) === policy.source.retiredProductIdsSha256,
     'Wishlist migration policy is malformed',
 )
@@ -300,10 +300,7 @@ export function bootstrapHomeWishlistIdentity(tables, state) {
     })
     const ledger = { version: 1, policyId: policy.policyId }
     if (reasons.length) {
-        valid(
-            data.idsSha256 === policy.target.productIdsSha256,
-            'Wishlist migration requires the verified current product identity catalog',
-        )
+        noticeSourceFingerprint('home-wishlist:products', policy.target.productIdsSha256, data.idsSha256)
         ledger.archive = {
             rows: structuredClone(rows),
             nextWishUid: next,

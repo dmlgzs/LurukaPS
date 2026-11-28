@@ -2,6 +2,7 @@ import policy from '../configs/home-production-clock-migration-policy.json' with
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { collectionDropIds } from './collection-drop.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -20,8 +21,7 @@ ensure(
         policy.origin === 'LOCAL' &&
         policy.userApproved === true &&
         policy.migrationOnly === true &&
-        policy.targetVersion === '1.0.0' &&
-        policy.packageVersion === '3217420' &&
+        observeArtifactSource('home-production-clock.js:policy', () => policy) &&
         object(policy.legacyCollectionAssets) &&
         policy.rules.overdue === 'archive-no-backpay-restart-now' &&
         policy.rules.future === 'proven-asset-progress-fraction' &&

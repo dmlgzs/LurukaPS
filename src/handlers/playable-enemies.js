@@ -3,14 +3,15 @@ import fs from 'node:fs'
 import { ensure } from './common.js'
 import { WorldObjectCatalog } from '../world-objects.js'
 import { syncAIHeroBeforeCreate } from './ai-heroes.js'
+import { observeArtifactSource } from '../source-diagnostics.js'
 export function registerPlayableEnemies(on, tables, store) {
     const file = new URL('../../configs/playable-enemies.json', import.meta.url),
         source = JSON.parse(fs.readFileSync(file)),
         assets = new Map(source.playables.map((p) => [p.id, p])),
         world = new WorldObjectCatalog(tables)
     ensure(
-        source.version === '3217420' && source.clientVersion === '1.0.0',
-        'Playable enemy source is not current 1.0.0/3217420',
+        observeArtifactSource('handlers/playable-enemies.js:source', () => source),
+        'Playable enemy source metadata is malformed',
         ErrorCode.GameConfig,
     )
     on('WorldObjEnemyInfo', (c, r) => {

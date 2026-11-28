@@ -1,0 +1,77 @@
+// Build/package labels are provenance, not a supported-version allowlist.
+// Actual schema, field, identity and payload-integrity checks stay at callers.
+const sources = new Map(),
+    notices = new Set()
+let context
+const client = (value) => (typeof value === 'string' ? (value.match(/^\d+\.\d+\.\d+/)?.[0] ?? value) : undefined)
+function metadata(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+    return {
+        client: client(value.clientVersion ?? value.client_version ?? value.targetVersion ?? value.target_version),
+        package:
+            String(
+                value.packageVersion ??
+                    value.package_version ??
+                    value.asset_version ??
+                    value.table_version ??
+                    (typeof value.version === 'string' && /^\d{5,}$/.test(value.version) ? value.version : ''),
+            ) || undefined,
+    }
+}
+function check(component, actual) {
+    if (!context) return
+    const mismatch =
+        (!actual.client && !actual.package && (context.client || context.packages.size)) ||
+        (actual.client && context.client && actual.client !== context.client) ||
+        (actual.package && context.packages.size && !context.packages.has(actual.package))
+    if (!mismatch) return
+    const record = {
+            event: 'source-version-differs',
+            component,
+            actual,
+            expected: { client: context.client, packages: [...context.packages] },
+            action: 'continue-with-structural-validation',
+        },
+        key = JSON.stringify(record)
+    if (notices.has(key)) return
+    notices.add(key)
+    context.logger?.warn?.('[source-version] ' + key)
+}
+export function observeArtifactSource(component, getSource) {
+    let source
+    try {
+        source = typeof getSource === 'function' ? getSource() : getSource
+    } catch {
+        source = undefined
+    }
+    const actual = metadata(source)
+    sources.set(component, actual)
+    check(component, actual)
+    return !!source && typeof source === 'object' && !Array.isArray(source)
+}
+export function configureSourceDiagnostics(config, logger = console) {
+    context = {
+        client: client(config.version),
+        packages: new Set(
+            String(config.hotRevision ?? '')
+                .split('.')
+                .filter((s) => /^\d{5,}$/.test(s)),
+        ),
+        logger,
+    }
+    for (const [component, source] of sources) check(component, source)
+}
+export function noticeSourceFingerprint(component, expected, actual) {
+    if (expected === actual) return
+    const record = {
+            event: 'source-catalogue-changed',
+            component,
+            expected,
+            actual,
+            action: 'validate-referenced-data',
+        },
+        key = JSON.stringify(record)
+    if (notices.has(key)) return
+    notices.add(key)
+    ;(context?.logger ?? console).warn?.('[source-version] ' + key)
+}

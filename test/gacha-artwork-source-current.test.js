@@ -66,9 +66,11 @@ test('current1.0 UP detail URLs serve every verified current portrait without a 
     const old = structuredClone(images)
     old.source.table_version = '2451868'
     old.source.asset_version = '2302423'
+    assert.equal(new GachaArtwork(old).images.size, art.images.size, 'source version labels cannot block valid images')
+    old.images[0].sha256 = '0'.repeat(64)
     assert.throws(
         () => new GachaArtwork(old),
         (e) => e.code === ErrorCode.GameConfig,
-        'mixed or legacy artifacts cannot silently enter the current image endpoint',
+        'PNG integrity remains mandatory',
     )
 })

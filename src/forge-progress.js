@@ -62,12 +62,7 @@ function recipeDefinition(recipe) {
 }
 function currentDefinition(tables, recipe) {
     const versions = Object.values(tableExportManifest(tables)?.packageVersions ?? {})
-    if (
-        !versions.length ||
-        versions.some((v) => typeof v !== 'string' || !/^[1-9]\d*$/.test(v)) ||
-        new Set(versions).size !== 1
-    )
-        return null
+    if (!versions.length || versions.some((v) => typeof v !== 'string' || !v || v.includes('\0'))) return null
     const row = tables.find('accessory_product', recipe.id)
     if (!row) return null
     const definition = recipeDefinition(row),
@@ -77,9 +72,9 @@ function currentDefinition(tables, recipe) {
         version: 2,
         catalogue: policy.currentCatalogue,
         namespace: policy.namespace,
-        resourceVersion: versions[0],
+        resourceVersion: [...new Set(versions)].sort().join('|'),
         recipe: definition,
-        recipeFingerprint: hash(versions[0], definition),
+        recipeFingerprint: hash([...new Set(versions)].sort().join('|'), definition),
     }
 }
 function validCurrentSource(source) {
@@ -89,7 +84,8 @@ function validCurrentSource(source) {
         source.catalogue !== policy.currentCatalogue ||
         source.namespace !== policy.namespace ||
         typeof source.resourceVersion !== 'string' ||
-        !/^[1-9]\d*$/.test(source.resourceVersion) ||
+        !source.resourceVersion ||
+        source.resourceVersion.includes('\0') ||
         !/^[a-f0-9]{64}$/.test(source.recipeFingerprint ?? '') ||
         !object(source.recipe)
     )

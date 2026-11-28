@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { taskPackageEligible } from './task-package-scope.js'
+import { noticeSourceFingerprint } from './source-diagnostics.js'
 
 // Identity-only source boundary, never a source of graph/action/reward data.
 // Historical CBT3 task export:146 IDs, sorted-ID SHA256
@@ -108,6 +109,23 @@ const historicalIds = new Set([
     996002,
 ])
 const currentSignature = 'fd3e2324d13e44db130c6309091538ce26d00728209eb20041678ba1eb2acf0c'
+// Proven retired members of the historical catalogue above. An unrelated
+// current addition/removal does not change these identities; arbitrary missing
+// current tasks must not acquire retirement permission from a changed hash.
+const retiredIds = new Set([
+    ...Array.from({ length: 48 }, (_, index) => 100000 + index),
+    206037,
+    206038,
+    206044,
+    206045,
+    206046,
+    213004,
+    214002,
+    214004,
+    400111,
+    990201,
+    996002,
+])
 export function currentTaskAvailable(tables, id) {
     ensure(Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff, 'Invalid saved task identity', ErrorCode.GameConfig)
     if (tables.find('task', id)) return true
@@ -116,9 +134,18 @@ export function currentTaskAvailable(tables, id) {
         .map((row) => row.id)
         .sort((a, b) => a - b)
     ensure(
-        historicalIds.has(id) && createHash('sha256').update(JSON.stringify(ids)).digest('hex') === currentSignature,
+        ids.length > 0 &&
+            ids.every((n) => Number.isSafeInteger(n) && n > 0) &&
+            new Set(ids).size === ids.length &&
+            historicalIds.has(id) &&
+            retiredIds.has(id),
         `Unknown saved task ${id}`,
         ErrorCode.TaskConfFail,
+    )
+    noticeSourceFingerprint(
+        'task-compatibility:identities',
+        currentSignature,
+        createHash('sha256').update(JSON.stringify(ids)).digest('hex'),
     )
     return false
 }

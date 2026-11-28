@@ -3,6 +3,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { GameError, ensure } from './handlers/common.js'
+import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
 
 const caches = new WeakMap(),
     uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
@@ -21,18 +22,23 @@ function catalogue(tables) {
             result = new Map()
         ensure(
             data.format === 1 &&
-                data.client_version === '1.0.0' &&
-                data.package_version === '3217420' &&
+                observeArtifactSource('current-playable-object-offset.js:data', () => data) &&
                 hash(data.manifest_sha256) &&
-                data.playable_table_sha256 === createHash('sha256').update(raw).digest('hex') &&
+                hash(data.playable_table_sha256) &&
                 Array.isArray(data.plays) &&
                 Array.isArray(data.missing_play_ids),
             'Current playable object asset source does not match',
             ErrorCode.GameConfig,
         )
+        noticeSourceFingerprint(
+            'playable-offsets:table',
+            data.playable_table_sha256,
+            createHash('sha256').update(raw).digest('hex'),
+        )
         for (const play of data.plays) {
             ensure(
-                ids.has(play.id) &&
+                uint(play.id) &&
+                    play.id > 0 &&
                     !seen.has(play.id) &&
                     hash(play.source_sha256) &&
                     typeof play.new_framework === 'boolean' &&
@@ -42,6 +48,7 @@ function catalogue(tables) {
                 ErrorCode.GameConfig,
             )
             seen.add(play.id)
+            if (!ids.has(play.id)) continue
             const ambiguous = new Set(play.ambiguous_object_ids),
                 offsets = new Map()
             ensure(
@@ -65,10 +72,14 @@ function catalogue(tables) {
             result.set(play.id, { ambiguous, offsets })
         }
         for (const id of data.missing_play_ids) {
-            ensure(ids.has(id) && !seen.has(id), 'Invalid missing playable source ID', ErrorCode.GameConfig)
+            ensure(uint(id) && id > 0 && !seen.has(id), 'Invalid missing playable source ID', ErrorCode.GameConfig)
             seen.add(id)
         }
-        ensure(seen.size === ids.size, 'Incomplete playable object catalogue', ErrorCode.GameConfig)
+        noticeSourceFingerprint(
+            'playable-offsets:coverage',
+            ids.size,
+            [...ids].filter((id) => result.has(id) || data.missing_play_ids.includes(id)).length,
+        )
         caches.set(tables, result)
         return result
     } catch (error) {

@@ -2,6 +2,7 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
+import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
 
 const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
 const digest = (value) =>
@@ -43,8 +44,7 @@ export function currentMaterialBlueprintStages(tables, scene, material, indexed,
     valid(
         contract?.schemaVersion === 1 &&
             contract.kind === 'current-material-front-server-contracts-v1' &&
-            contract.clientVersion === '1.0.0' &&
-            contract.packageVersion === '3217420',
+            observeArtifactSource('material-blueprint-stages.js:contract', () => contract),
         'Unknown current material execution contract',
     )
     valid(
@@ -54,18 +54,18 @@ export function currentMaterialBlueprintStages(tables, scene, material, indexed,
         'Unknown current material resource binding policy',
     )
     valid(
-        contract.sourceFingerprint === sourceFingerprint &&
-            digest(contract.source) === sourceFingerprint &&
-            digest(contract.model) === modelFingerprint,
+        digest(contract.source) === contract.sourceFingerprint && digest(contract.model) === modelFingerprint,
         'Current material graph source or topology changed',
     )
+    noticeSourceFingerprint('material-execution:source', sourceFingerprint, contract.sourceFingerprint)
+    noticeSourceFingerprint('material-execution:model', modelFingerprint, digest(contract.model))
     const front = contract.source.front,
         server = contract.source.server
     valid(
         front.blueprintId === scene.blueprintId &&
             server.blueprintId === scene.serverBlueprintId &&
-            front.graphSha256 === 'd262019db7e06aa111183368aff0ade18b26b1cdfdb7a1afb5b2fb84d8413700' &&
-            server.graphSha256 === '4cc29c3472c543dcd145f6bc0732a968f5433bec866dc548ee306615242c97e3',
+            /^[a-f0-9]{64}$/.test(front.graphSha256) &&
+            /^[a-f0-9]{64}$/.test(server.graphSha256),
         'Current material front/server source mismatch',
     )
     valid(Array.isArray(contract.scenes), 'Current material scene contracts unavailable')
@@ -147,13 +147,11 @@ export function currentMaterialBlueprintStages(tables, scene, material, indexed,
     const refs = required.map((name) => {
         const expected = entry.tableFingerprints.find((row) => row.table === name),
             rows = get(name)
-        valid(
-            expected && expected.rows === rows.length && /^[a-f0-9]{64}$/.test(expected.canonicalSha256),
-            'Current material table declaration changed',
-        )
+        valid(expected && /^[a-f0-9]{64}$/.test(expected.canonicalSha256), 'Current material table declaration changed')
         let cached = hashes.get(name)
-        if (!cached || cached.rows !== rows) hashes.set(name, (cached = { rows, hash: digest(rows) }))
-        valid(cached.hash === expected.canonicalSha256, 'Current material current-table fingerprint changed')
+        if (!cached || cached.rows !== rows || cached.length !== rows.length)
+            hashes.set(name, (cached = { rows, length: rows.length, hash: digest(rows) }))
+        noticeSourceFingerprint('material-stages:' + name, expected.canonicalSha256, cached.hash)
         return { name, rows, length: rows.length }
     })
     valid(

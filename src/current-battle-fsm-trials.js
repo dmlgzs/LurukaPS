@@ -6,6 +6,7 @@ import { WorldObjectCatalog } from './world-objects.js'
 import { enemyDefinition } from './enemy-state.js'
 import { TaskGraphs, nodeConditions } from './tasks.js'
 import { taskPackageEligible } from './task-package-scope.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff,
     positive = (value) => uint(value) && value > 0,
@@ -14,8 +15,7 @@ const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0x
 export function validateBattleFsmTrialIndex(source = index) {
     ensure(
         source?.schemaVersion === 1 &&
-            source.clientVersion === '1.0.0' &&
-            source.packageVersion === '3217420' &&
+            observeArtifactSource('current-battle-fsm-trials.js:source', () => source) &&
             source.origin === 'CURRENT_CLIENT_STATIC' &&
             hash(source.provenance?.globalAssetSha256) &&
             hash(source.provenance?.manifestSha256) &&

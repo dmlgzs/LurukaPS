@@ -73,7 +73,11 @@ test('unknown missing heroes, trial IDs and damaged current hero export are not 
     assert.throws(() => currentHeroAvailable(tables, { ...heroData(104001, 1), trail: true }), /Missing hero row/)
     assert.equal(currentHeroAvailable(tables, { ...heroData(999991, 1), abyss: true }), true)
     const damaged = changedTables('hero', (rows) => rows.filter((row) => row.id !== 101003))
-    assert.throws(() => currentHeroAvailable(damaged, heroData(104001, 1)), /Missing hero row/)
+    assert.equal(
+        currentHeroAvailable(damaged, heroData(104001, 1)),
+        false,
+        'unrelated current removal does not invalidate a proven retired hero',
+    )
     assert.throws(() => currentHeroAvailable(damaged, heroData(101003, 1)), /Missing hero row/)
 })
 
@@ -87,7 +91,17 @@ test('claimed missing legacy repair preserves original fact and diagnostic but c
     assert.equal(isCurrentSavedWorldObject(tables, state, '100:2610017'), false)
     assert.throws(() => applyRepairVisuals(tables, state, 100, 2610017), /Object is not in current map/)
     const damaged = changedTables('worldmap_100', (rows) => rows.filter((row) => row.id !== 902630))
-    assert.throws(() => repairSavedWorldRepairs(damaged, structuredClone(state)), /Object is not in current map/)
+    assert.doesNotThrow(
+        () => repairSavedWorldRepairs(damaged, structuredClone(state)),
+        'unrelated current root removal does not reactivate a retired repair',
+    )
+    assert.throws(
+        () =>
+            repairSavedWorldRepairs(damaged, {
+                worldObjects: { '100:902630': { obj_id: 902630, claims: { repair: { id: 10110 } } } },
+            }),
+        /Object is not in current map/,
+    )
 })
 
 test('current repair roots still reconstruct configured visuals and reject malformed current child/spawner data', () => {
@@ -145,6 +159,10 @@ test('historical missing tasks archive full node progress as one source-bounded 
     assert.deepEqual(suspendUnavailableTasks(tables, state), [])
     assert.throws(() => currentTaskAvailable(tables, 987654321), /Unknown saved task/)
     const damaged = changedTables('task', (rows) => rows.filter((row) => row.id !== 106001))
-    assert.throws(() => currentTaskAvailable(damaged, 214002), /Unknown saved task/)
+    assert.equal(
+        currentTaskAvailable(damaged, 214002),
+        false,
+        'a proven retired task is independent of unrelated current entries',
+    )
     assert.throws(() => currentTaskAvailable(damaged, 106001), /Unknown saved task/)
 })

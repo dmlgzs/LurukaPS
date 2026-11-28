@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import policy from '../configs/player-report-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const dictionary = (value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -52,8 +53,7 @@ export function playerReportPolicy(value = policy) {
         dictionary(value) &&
             value.version === 1 &&
             value.origin === 'LOCAL' &&
-            value.clientVersion === '1.0.0' &&
-            value.packageVersion === 3217420 &&
+            observeArtifactSource('player-reports.js:value', () => value) &&
             value.mode === 'persistent-local-receipt' &&
             value.forwarding === 'none' &&
             value.automaticPenalties === 'none' &&

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import policy from '../configs/home-building-compatibility.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
@@ -49,8 +50,7 @@ export function validateHomeBuildingCompatibilityPolicy(value) {
         'Retired home-building source identity fingerprint changed',
     )
     valid(
-        value.target?.clientVersion === '1.0.0' &&
-            value.target?.packageVersion === '3217420' &&
+        observeArtifactSource('home-building-availability.js:value.target', () => value.target) &&
             /^[a-f0-9]{64}$/.test(value.target.buildingIdsSha256),
         'Retired home-building target identity policy is damaged',
     )
@@ -101,11 +101,6 @@ export function homeBuildingAvailability(tables, id) {
     }
     const identity = retired.get(id)
     ensure(identity, 'Unknown missing home-building configuration', ErrorCode.BuildConfNotFound)
-    // Only a real retired identity needs the complete verified target gate.
-    // New valid definitions and unowned bad models cannot block ordinary bags.
-    valid(
-        data.idsSha256 === policy.target.buildingIdsSha256,
-        'Retired home-building presentation requires the verified current identity catalog',
-    )
+    noticeSourceFingerprint('home-buildings:identities', policy.target.buildingIdsSha256, data.idsSha256)
     return { available: false, identity, reason: 'retired-current-catalog' }
 }

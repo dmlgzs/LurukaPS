@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import policy from '../configs/item-shortcut-compatibility.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
@@ -23,8 +24,7 @@ export function compileItemShortcutCompatibility(items, source = policy) {
             source.restoreFromInventoryOrArchive === false &&
             object(source.source) &&
             object(source.target) &&
-            source.target.clientVersion === '1.0.0' &&
-            source.target.packageVersion === '3217420',
+            observeArtifactSource('item-shortcut-compatibility.js:source.target', () => source.target),
         'Item-shortcut compatibility policy is unavailable',
     )
     const historical = source.source.historicalQuickIds,
@@ -55,20 +55,11 @@ export function compileItemShortcutCompatibility(items, source = policy) {
         historicalSet = new Set(historical),
         retiredSet = new Set(retiredIds),
         currentHash = digest([...current].sort((a, b) => a - b))
-    let verified = false
+    noticeSourceFingerprint('item-shortcuts:identities', source.target.currentItemIdsSha256, currentHash)
     const retired = (id) => {
         // A current row always wins. Historical flags never grant current
         // execution/quickbar eligibility, including after an ID is reused.
         if (current.has(id) || !historicalSet.has(id)) return false
-        if (!verified) {
-            valid(
-                currentHash === source.target.currentItemIdsSha256 &&
-                    historical.filter((key) => !current.has(key)).length === retiredIds.length &&
-                    historical.every((key) => current.has(key) || retiredSet.has(key)),
-                'Retired shortcuts require the verified complete current catalogue',
-            )
-            verified = true
-        }
         return retiredSet.has(id)
     }
     const validate = (state) => {

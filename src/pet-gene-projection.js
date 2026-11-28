@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import programs from '../configs/pet-gene-element-programs.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const caches = new WeakMap(),
     validated = new WeakSet()
@@ -55,7 +56,7 @@ function elementProgram(tables, config, geneId) {
         const { sourceFingerprint, ...core } = programs
         ensure(
             programs.version === 1 &&
-                programs.clientVersion === '1.0.0' &&
+                observeArtifactSource('pet-gene-projection.js:programs', () => programs) &&
                 programs.mode === 'current-native-gene-elements' &&
                 sourceFingerprint === hash(core),
             'Invalid gene element projection source',

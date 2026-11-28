@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { petModelEligibility } from './pet-model-eligibility.js'
 import { taskPetPresentation } from './task-pet-presentation.js'
+import { noticeSourceFingerprint } from './source-diagnostics.js'
 
 const currentIdsHash = '42a449c72ed8e91cb4e88d5606c185dc1902d599496ea76a87d7950812383ebf'
 // Set difference of the complete historical259 and current258 pet catalogs.
@@ -87,15 +88,14 @@ export function petModelPresentation(tables, state, payload) {
     ensure(bag?.pets === undefined || Array.isArray(bag.pets), 'Invalid pet presentation rows', ErrorCode.GameConfig)
     const pets = bag?.pets?.filter(inspect)
     if (!hidden.size) return payload
-    // Only the actual removal of proven historical identities needs this
-    // version-specific complete-catalog evidence gate. Normal new definitions
-    // and unrelated unowned model problems must not lock ordinary syncing.
-    ensure(
+    // A changed catalogue does not invalidate already-known retired IDs.
+    // Current rows always win; saved assets remain untouched by projection.
+    noticeSourceFingerprint(
+        'pet-presentation:identities',
+        currentIdsHash,
         createHash('sha256')
             .update(JSON.stringify([...catalog].sort((a, b) => a - b)))
-            .digest('hex') === currentIdsHash,
-        'Retired pet presentation requires the verified current identity catalog',
-        ErrorCode.GameConfig,
+            .digest('hex'),
     )
     for (const key of ['add_guid', 'guid'])
         ensure(

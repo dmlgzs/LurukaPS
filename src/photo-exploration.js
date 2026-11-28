@@ -4,6 +4,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { completeExplorationMissions } from './exploration-progress.js'
 import { worldInteractionRange } from './world-interaction-range.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     positive = (n) => uint(n) && n > 0,
@@ -20,7 +21,7 @@ function model(tables) {
     if (models.has(tables)) return models.get(tables)
     ensure(
         source.schemaVersion === 1 &&
-            source.clientVersion === '1.0.0' &&
+            observeArtifactSource('photo-exploration.js:source', () => source) &&
             source.origin === 'CURRENT_CLIENT_STATIC' &&
             source.conditionId === 13059 &&
             hash(source.manifestSha256) &&
