@@ -198,6 +198,7 @@ static int resolve_site(size_t index) {
     return 1;
 }
 static int site_enabled(size_t i) {
+    if (!capture_messages && (i==SITE_CapturePack || i==SITE_CaptureUnpack)) return 0;
     if (!redirect_api && (i==SITE_RequestUrl || i==SITE_RequestUrlTT2 || i==SITE_HttpGetJson ||
         (i>=SITE_UriCtor && i<=SITE_UnityUrl))) return 0;
     if (!local_account && (i==SITE_InfoEnableSdk || i==SITE_AppEnableSdk || i==SITE_SdkTrigger ||
@@ -210,6 +211,7 @@ static int site_enabled(size_t i) {
     return 1;
 }
 static int bootstrap_required(size_t i) {
+    if (i==SITE_CapturePack || i==SITE_CaptureUnpack) return 0;
     return i==SITE_Start || i==SITE_LaunchOptionStart || i==SITE_InfoEnableSdk ||
         i==SITE_AppEnableSdk || i==SITE_InfoLogUrl || i==SITE_AppLogUrl ||
         i==SITE_InfoTLS || i==SITE_InfoKcp || i==SITE_SdkTrigger || i>=SITE_LoadOriginal;

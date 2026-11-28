@@ -6,7 +6,8 @@ enum { SITE_Start,SITE_LaunchOptionStart,SITE_InfoEnableSdk,SITE_AppEnableSdk,
     SITE_SdkTrigger,SITE_LuaStart,SITE_LuaDoString,SITE_LoadOriginal,SITE_LoadDhao,SITE_LoadMeta,SITE_SdkFactory,SITE_SdkInitialize,SITE_SdkInit,SITE_SdkLogin,SITE_SdkLogout,
     SITE_SdkRegister,SITE_SdkGetData,SITE_SdkSetData,SITE_SdkRegion,
     SITE_UriCtor,SITE_UriAbsolute,SITE_UriIsAbsolute,SITE_BestGetUri,SITE_BestSetUri,SITE_BestSend,
-    SITE_HttpGetUri,SITE_HttpSetUri,SITE_HttpSend,SITE_UnityUrl,SITE_PersistentPath,SITE_RestartFullPath,SITE_COUNT };
+    SITE_HttpGetUri,SITE_HttpSetUri,SITE_HttpSend,SITE_UnityUrl,SITE_PersistentPath,SITE_RestartFullPath,
+    SITE_CapturePack,SITE_CaptureUnpack,SITE_COUNT };
 static Site sites[SITE_COUNT];
 static BYTE site_installed[SITE_COUNT];
 static int32_t hybrid_load_ok;
@@ -128,5 +129,9 @@ static const MethodSpec method_specs[SITE_COUNT]={
         {"System.Net.Http.HttpRequestMessage","System.Net.Http.HttpCompletionOption","System.Threading.CancellationToken"}},
     {"UnityWebRequest.InternalSetUrl","UnityEngine.Networking","UnityWebRequest","InternalSetUrl","System.Void",0,1,{"System.String"}},
     {"Application.persistentDataPath","UnityEngine","Application","get_persistentDataPath","System.String",1,0,{0}},
-    {"Path.GetFullPath","System.IO","Path","GetFullPath","System.String",1,1,{"System.String"}}
+    {"Path.GetFullPath","System.IO","Path","GetFullPath","System.String",1,1,{"System.String"}},
+    {"Translator.Pack","Azur.Gameplay.Core.Net","Translator","Pack","System.Void",0,3,
+        {"Azur.Gameplay.Core.Net.INetMsg","System.Int32&","System.Byte[]&"}},
+    {"Translator.UnPackPacket","Azur.Gameplay.Core.Net","Translator","UnPackPacket","System.Boolean",0,2,
+        {"Azur.Gameplay.Core.Net.INetMsg","Lens.Framework.Managers.MessageFlag"}}
 };

@@ -1,6 +1,6 @@
 /* Native launch settings: embedded JPEG, GDI paint, standard keyboard-accessible
  * controls. No web runtime, worker thread or animation loop. */
-enum { UI_API=110,UI_URL,UI_LOCAL,UI_ACCOUNT,UI_DATA,UI_REGISTRY,UI_FADE,UI_TCP,UI_ADVANCED };
+enum { UI_API=110,UI_URL,UI_LOCAL,UI_ACCOUNT,UI_DATA,UI_REGISTRY,UI_FADE,UI_TCP,UI_ADVANCED,UI_CAPTURE };
 typedef struct {
     const wchar_t *config;
     double scale;
@@ -105,7 +105,8 @@ static const LauncherControl launcher_controls[]={
     {UI_REGISTRY,L"BUTTON",L"注册表重定向",BS_AUTOCHECKBOX,276,487,214,24,1},
     {UI_FADE,L"BUTTON",L"反虚化",BS_AUTOCHECKBOX,510,487,212,24,1},
     {UI_ADVANCED,L"BUTTON",L"高级设置",BS_OWNERDRAW,48,548,668,28,2},
-    {UI_TCP,L"BUTTON",L"仅使用 TCP",BS_AUTOCHECKBOX,42,582,480,24,1},
+    {UI_TCP,L"BUTTON",L"仅使用 TCP",BS_AUTOCHECKBOX,42,582,214,24,1},
+    {UI_CAPTURE,L"BUTTON",L"抓取协议消息",BS_AUTOCHECKBOX,276,582,214,24,1},
     {IDCANCEL,L"BUTTON",L"取消",BS_OWNERDRAW,490,633,100,34,0},
     {IDOK,L"BUTTON",L"启动游戏",BS_OWNERDRAW,604,633,132,34,0}
 };
@@ -169,6 +170,7 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         CheckDlgButton(dialog,UI_REGISTRY,redirect_registry?BST_CHECKED:BST_UNCHECKED);
         CheckDlgButton(dialog,UI_FADE,camera_fade?BST_CHECKED:BST_UNCHECKED);
         CheckDlgButton(dialog,UI_TCP,tcp_only?BST_CHECKED:BST_UNCHECKED);
+        CheckDlgButton(dialog,UI_CAPTURE,capture_messages?BST_CHECKED:BST_UNCHECKED);
         SetDlgItemTextW(dialog,UI_URL,api_url); SetDlgItemTextW(dialog,UI_ACCOUNT,selected_open_id);
         SendDlgItemMessageW(dialog,UI_URL,EM_SETLIMITTEXT,1023,0);
         SendDlgItemMessageW(dialog,UI_ACCOUNT,EM_SETLIMITTEXT,128,0);
@@ -177,6 +179,7 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         SendMessageW(dialog,WM_SETICON,ICON_BIG,(LPARAM)LoadImageW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(1),IMAGE_ICON,0,0,LR_DEFAULTSIZE|LR_SHARED));
         SendMessageW(dialog,WM_SETICON,ICON_SMALL,(LPARAM)LoadImageW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(1),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
         ui_layout(dialog,ui); ui_enable_fields(dialog); ShowWindow(GetDlgItem(dialog,UI_TCP),SW_HIDE);
+        ShowWindow(GetDlgItem(dialog,UI_CAPTURE),SW_HIDE);
         SendMessageW(dialog,DM_SETDEFID,IDOK,0); SetFocus(GetDlgItem(dialog,UI_URL));
 #ifdef SHELL_SELF_TEST
         if (account_dialog_smoke) { SetDlgItemTextW(dialog,UI_ACCOUNT,L"ui-smoke-account"); SetTimer(dialog,1,250,NULL); }
@@ -215,12 +218,12 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
     }
 #ifdef SHELL_SELF_TEST
     if (message==WM_TIMER && account_dialog_smoke) {
-        static const int switches[]={UI_API,UI_LOCAL,UI_DATA,UI_REGISTRY,UI_FADE,UI_TCP}; size_t i; RECT a,b,c;
+        static const int switches[]={UI_API,UI_LOCAL,UI_DATA,UI_REGISTRY,UI_FADE,UI_TCP,UI_CAPTURE}; size_t i; RECT a,b,c;
         KillTimer(dialog,1); SetActiveWindow(dialog);
         GetWindowRect(GetDlgItem(dialog,UI_API),&a); GetWindowRect(GetDlgItem(dialog,UI_LOCAL),&b); GetWindowRect(GetDlgItem(dialog,UI_FADE),&c);
         if (a.left!=b.left || b.left!=c.left) { EndDialog(dialog,-1); return TRUE; }
         SendDlgItemMessageW(dialog,UI_ADVANCED,BM_CLICK,0,0);
-        if (!IsWindowVisible(GetDlgItem(dialog,UI_TCP))) { EndDialog(dialog,-1); return TRUE; }
+        if (!IsWindowVisible(GetDlgItem(dialog,UI_TCP)) || !IsWindowVisible(GetDlgItem(dialog,UI_CAPTURE))) { EndDialog(dialog,-1); return TRUE; }
         for (i=0;i<sizeof(switches)/sizeof(switches[0]);++i) SendDlgItemMessageW(dialog,switches[i],BM_CLICK,0,0);
         if (IsWindowEnabled(GetDlgItem(dialog,UI_URL)) || IsWindowEnabled(GetDlgItem(dialog,UI_ACCOUNT))) { EndDialog(dialog,-1); return TRUE; }
         SendMessageW(dialog,WM_COMMAND,IDOK,0); return TRUE;
@@ -231,12 +234,14 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         if (id==UI_API || id==UI_LOCAL) { ui_enable_fields(dialog); return TRUE; }
         if (id==UI_ADVANCED) {
             ui->expanded=!ui->expanded; ShowWindow(GetDlgItem(dialog,UI_TCP),ui->expanded?SW_SHOW:SW_HIDE);
+            ShowWindow(GetDlgItem(dialog,UI_CAPTURE),ui->expanded?SW_SHOW:SW_HIDE);
             InvalidateRect(dialog,NULL,FALSE); return TRUE;
         }
         if (id==IDOK) {
             redirect_api=ui_checked(dialog,UI_API); local_account=ui_checked(dialog,UI_LOCAL);
             redirect_appdata=ui_checked(dialog,UI_DATA); redirect_registry=ui_checked(dialog,UI_REGISTRY);
             camera_fade=ui_checked(dialog,UI_FADE); tcp_only=ui_checked(dialog,UI_TCP);
+            capture_messages=ui_checked(dialog,UI_CAPTURE);
             GetDlgItemTextW(dialog,UI_URL,api_url,1024); GetDlgItemTextW(dialog,UI_ACCOUNT,selected_open_id,129);
             if (redirect_api && !normalize_api_url()) {
                 MessageBoxW(dialog,L"请输入有效的 HTTP 或 HTTPS 地址，地址中不能包含空白。",L"服务器地址",MB_OK|MB_ICONINFORMATION);

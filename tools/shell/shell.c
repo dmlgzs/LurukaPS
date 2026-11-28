@@ -65,13 +65,15 @@ static FieldOffsetFn field_offset;
 static ClassNameFn class_name,class_namespace;
 static RequestFn request_original,request_tt2_original;
 static GetJsonFn get_json_original;
-static BYTE *hook_pages[24];
+static BYTE *hook_pages[25];
 static wchar_t selected_open_id[129];
 static FILE *log_file;
 static wchar_t api_url[1024] = L"http://127.0.0.1:20001";
 static wchar_t log_url[1024] = L"";
 static int tcp_only = 1, camera_fade = 1, check_mode = 0;
 static int redirect_api=1,local_account=1,redirect_appdata=1,redirect_registry=1;
+static int capture_messages=0;
+static SYSTEMTIME launch_time;
 static SRWLOCK log_lock=SRWLOCK_INIT;
 
 static void log_line(const char *fmt, ...) {
@@ -472,8 +474,11 @@ static int prepare_hook(BYTE *base,size_t site,const void *callback,size_t index
 #include "unity_registry.h"
 #include "runtime_impl.h"
 #include "restart_routing.h"
+#include "protocol_capture.h"
 static int install_patches(HMODULE game) {
     BYTE *base=(BYTE *)game,staged[SITE_COUNT]={0}; Patch patches[SITE_COUNT]; size_t n=0,i;
+    if (capture_messages && sites[SITE_CapturePack].address && sites[SITE_CaptureUnpack].address &&
+        !capture_settings_root && !setup_protocol_capture()) return 0;
     for (i=0;i<SITE_COUNT;++i) {
         int hook=-1; const void *callback=NULL; void *original_slot=NULL;
         if (!site_enabled(i) || site_installed[i] || !sites[i].address) continue;
@@ -523,6 +528,8 @@ static int install_patches(HMODULE game) {
         case SITE_RestartFullPath:
             if (!prepare_restart_paths()) return 0;
             hook=22; callback=(const void *)restart_full_path; original_slot=&restart_full_path_original; break;
+        case SITE_CapturePack: hook=23; callback=(const void *)capture_pack; original_slot=&capture_pack_original; break;
+        case SITE_CaptureUnpack: hook=24; callback=(const void *)capture_unpack; original_slot=&capture_unpack_original; break;
         default: return 0;
         }
         if (hook>=0) {
@@ -642,6 +649,7 @@ static int read_config(const wchar_t *path) {
     for (i=0; log_url[i]; ++i) if (log_url[i]<=32) return 0;
     tcp_only=read_boolean(path,L"tcp_only",1);
     camera_fade=read_boolean(path,L"disable_camera_fade",1);
+    capture_messages=read_boolean(path,L"capture_messages",0);
     /* One extra character distinguishes a valid 128-character identity from
      * truncated input. A bad prefill must not prevent correcting it in the UI. */
     n=GetPrivateProfileStringW(L"shell",L"open_id",L"",prefill,130,path);
@@ -649,7 +657,7 @@ static int read_config(const wchar_t *path) {
     if (n>=129 || (n && !valid_open_id(prefill)))
         log_line("Ignoring invalid prefilled open_id; enter an account in the dialog (value not logged)");
     else wcscpy(selected_open_id,prefill);
-    return tcp_only>=0 && camera_fade>=0 && redirect_api>=0 && local_account>=0 && redirect_appdata>=0 && redirect_registry>=0;
+    return capture_messages>=0 && tcp_only>=0 && camera_fade>=0 && redirect_api>=0 && local_account>=0 && redirect_appdata>=0 && redirect_registry>=0;
 }
 static int save_config(const wchar_t *path) {
     wchar_t legacy[32768];
@@ -658,7 +666,7 @@ static int save_config(const wchar_t *path) {
     struct { const wchar_t *key; int value; } flags[]={
         {L"redirect_api",redirect_api},{L"local_account",local_account},
         {L"redirect_appdata",redirect_appdata},{L"redirect_registry",redirect_registry},
-        {L"disable_camera_fade",camera_fade},{L"tcp_only",tcp_only}};
+        {L"disable_camera_fade",camera_fade},{L"tcp_only",tcp_only},{L"capture_messages",capture_messages}};
     size_t i;
     if (!WritePrivateProfileStringW(L"shell",L"api_url",api_url,path) ||
         !WritePrivateProfileStringW(L"shell",L"open_id",selected_open_id,path)) return 0;
@@ -692,7 +700,7 @@ static int log_timestamp_test(void) {
 static int client_config_name_test(void) {
     wchar_t directory[MAX_PATH],root[MAX_PATH],current[MAX_PATH],legacy[MAX_PATH],value[128];
     wchar_t saved_api[1024],saved_log[1024],saved_account[129];
-    int flags[]={redirect_api,local_account,redirect_appdata,redirect_registry,camera_fade,tcp_only};
+    int flags[]={redirect_api,local_account,redirect_appdata,redirect_registry,camera_fade,tcp_only,capture_messages};
     DWORD n; int ok=0;
     wcscpy(saved_api,api_url); wcscpy(saved_log,log_url); wcscpy(saved_account,selected_open_id);
     n=GetTempPathW(MAX_PATH,directory);
@@ -702,7 +710,7 @@ static int client_config_name_test(void) {
         !WritePrivateProfileStringW(L"shell",L"open_id",L"legacy-account",legacy) ||
         !WritePrivateProfileStringW(L"shell",L"log_url",L"https://log.test/client",legacy) ||
         !WritePrivateProfileStringW(L"shell",L"custom_key",L"preserve-me",legacy)) goto done;
-    if (!read_config(current) || wcscmp(api_url,L"http://127.0.0.1:20123") || wcscmp(selected_open_id,L"legacy-account") ||
+    if (!read_config(current) || capture_messages || wcscmp(api_url,L"http://127.0.0.1:20123") || wcscmp(selected_open_id,L"legacy-account") ||
         GetFileAttributesW(current)!=INVALID_FILE_ATTRIBUTES || !save_config(current)) goto done;
     GetPrivateProfileStringW(L"shell",L"custom_key",L"",value,128,current);
     if (wcscmp(value,L"preserve-me")) goto done;
@@ -715,7 +723,7 @@ static int client_config_name_test(void) {
 done:
     DeleteFileW(current); DeleteFileW(legacy); RemoveDirectoryW(root);
     wcscpy(api_url,saved_api); wcscpy(log_url,saved_log); wcscpy(selected_open_id,saved_account);
-    redirect_api=flags[0]; local_account=flags[1]; redirect_appdata=flags[2]; redirect_registry=flags[3]; camera_fade=flags[4]; tcp_only=flags[5];
+    redirect_api=flags[0]; local_account=flags[1]; redirect_appdata=flags[2]; redirect_registry=flags[3]; camera_fade=flags[4]; tcp_only=flags[5]; capture_messages=flags[6];
     log_line("Client config names: legacy read-only fallback, new-file priority and lossless migration: %s",ok?"PASS":"FAIL");
     return ok;
 }
@@ -850,6 +858,7 @@ static int identity_self_test(void) {
 #include "portable_paths_tests.h"
 #include "unity_registry_tests.h"
 #include "restart_routing_tests.h"
+#include "protocol_capture_tests.h"
 static int self_test(void) {
     BYTE *page=VirtualAlloc(NULL,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
     Patch patches[2]; DWORD previous; MEMORY_BASIC_INFORMATION info; int ok;
@@ -908,6 +917,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     Image image={INVALID_HANDLE_VALUE,NULL,NULL,0}, metadata={INVALID_HANDLE_VALUE,NULL,NULL,0};
     HMODULE unity=NULL,game=NULL; FARPROC procedure;
     UnityMainFn unity_main=NULL; (void)previous;
+    GetLocalTime(&launch_time);
     argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if (!argv) return error("Cannot parse arguments");
     for (i=1;i<argc;++i) if (!wcscmp(argv[i],L"--check") || !wcscmp(argv[i],L"--self-test") || !wcscmp(argv[i],L"--help") || !wcscmp(argv[i],L"--ui-smoke-test") || !wcscmp(argv[i],L"--portable-test") || !wcscmp(argv[i],L"--registry-test") || !wcscmp(argv[i],L"--dpi-check")) check_mode=1;
@@ -940,7 +950,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             shown=show_settings_dialog(instance,fixture);
             GetPrivateProfileStringW(L"shell",L"open_id",L"",saved,129,fixture);
             rc=shown==1 && !wcscmp(selected_open_id,L"ui-smoke-account")?0:1;
-            if (wcscmp(saved,L"ui-smoke-account") || !read_config(fixture) || redirect_api || local_account ||
+            if (wcscmp(saved,L"ui-smoke-account") || !read_config(fixture) || !capture_messages || redirect_api || local_account ||
                 redirect_appdata || redirect_registry || camera_fade || tcp_only) rc=1;
             DeleteFileW(fixture);
             log_line("Native account dialog smoke test: %s",rc?"FAIL":"PASS"); goto done;
@@ -950,6 +960,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             rc=show_settings_dialog(instance,argv[i+1])>=0?0:1; goto done;
         }
         if (!wcscmp(argv[i],L"--self-test")) { rc=self_test(); goto done; }
+        if (!wcscmp(argv[i],L"--capture-test")) {
+            rc=i+1<argc && protocol_capture_test(argv[i+1])?0:1; goto done;
+        }
         if (!wcscmp(argv[i],L"--portable-test")) {
             if (i+1<argc) { log_file=_wfopen(argv[i+1],L"wb"); if (!log_file) goto done; }
             log_line("Portable test Sandboxie module: %s",GetModuleHandleW(L"SbieDll.dll")?"present":"absent");
@@ -961,7 +974,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             rc=unity_registry_test()?0:1; goto done;
         }
 #else
-        if (!wcscmp(argv[i],L"--self-test") || !wcscmp(argv[i],L"--ui-smoke-test") || !wcscmp(argv[i],L"--ui-preview") || !wcscmp(argv[i],L"--portable-test") || !wcscmp(argv[i],L"--registry-test") || !wcscmp(argv[i],L"--restart-test") || !wcscmp(argv[i],L"--restart-marker-check") || !wcscmp(argv[i],L"--log-test")) {
+        if (!wcscmp(argv[i],L"--self-test") || !wcscmp(argv[i],L"--capture-test") || !wcscmp(argv[i],L"--ui-smoke-test") || !wcscmp(argv[i],L"--ui-preview") || !wcscmp(argv[i],L"--portable-test") || !wcscmp(argv[i],L"--registry-test") || !wcscmp(argv[i],L"--restart-test") || !wcscmp(argv[i],L"--restart-marker-check") || !wcscmp(argv[i],L"--log-test")) {
             log_line("Self-tests are not included in this build; use build.ps1 -SelfTest"); goto done;
         }
 #endif
@@ -1008,6 +1021,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
         int shown=show_settings_dialog(instance,path);
         if (shown<=0) { if (shown<0) error("Cannot open account input dialog"); else rc=0; goto done; }
     }
+    if (!open_protocol_capture(dir,&launch_time)) { error("Cannot open protocol capture JSONL"); goto done; }
     if (!SetCurrentDirectoryW(dir) || !SetDllDirectoryW(dir)) { error("Cannot set game directory"); goto done; }
     if (redirect_appdata && !install_portable_paths()) { error("Cannot install process-local AppData redirection"); goto done; }
     if (!join_path(path,32768,dir,L"UnityPlayer.dll")) goto done;
@@ -1039,6 +1053,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     if (!InterlockedCompareExchange(&patches_ready,0,0)) { error("Unity returned without completing runtime patch initialization"); rc=1; }
     log_line("UnityMain returned %d",rc);
 done:
+    close_protocol_capture();
     close_image(&image);
     close_image(&metadata);
     /* Let process termination unload Unity; plugins/threads may still own DLLs. */

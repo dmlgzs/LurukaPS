@@ -1,7 +1,8 @@
 /* Synthetic metadata changes addresses/layouts without using fixed client RVAs. */
 static int launch_switches_test(void) {
     int api=redirect_api,account=local_account,data=redirect_appdata,tcp=tcp_only,fade=camera_fade;
-    int sdk=local_sdk_enabled,restart=restart_routing_enabled,ok;
+    int sdk=local_sdk_enabled,restart=restart_routing_enabled,capture=capture_messages,ok;
+    capture_messages=0;
     redirect_api=local_account=redirect_appdata=tcp_only=camera_fade=0;
     local_sdk_enabled=restart_routing_enabled=1;
     ok=!site_enabled(SITE_RequestUrl) && !site_enabled(SITE_RequestUrlTT2) && !site_enabled(SITE_HttpGetJson) &&
@@ -10,6 +11,11 @@ static int launch_switches_test(void) {
         !site_enabled(SITE_SdkFactory) && !site_enabled(SITE_SdkRegion) && !site_enabled(SITE_PersistentPath) &&
         site_enabled(SITE_RestartFullPath) && !site_enabled(SITE_NetKcp) && !site_enabled(SITE_CameraFade);
     ok=ok && setup_local_sdk() && !local_sdk_enabled;
+    ok=ok && !site_enabled(SITE_CapturePack) && !site_enabled(SITE_CaptureUnpack);
+    capture_messages=1;
+    ok=ok && site_enabled(SITE_CapturePack) && site_enabled(SITE_CaptureUnpack) &&
+        !bootstrap_required(SITE_CapturePack) && !bootstrap_required(SITE_CaptureUnpack);
+    capture_messages=capture;
     redirect_api=api; local_account=account; redirect_appdata=data; tcp_only=tcp; camera_fade=fade;
     local_sdk_enabled=sdk; restart_routing_enabled=restart;
     log_line("Launcher switches: routing, original SDK, data path, camera and TCP hook gates: %s",ok?"PASS":"FAIL");
