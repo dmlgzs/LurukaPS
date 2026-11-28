@@ -19,7 +19,8 @@ ensure(
         policy.contextType === 1 &&
         policy.unit === 'first-accepted-explicit-kibo-puzzle-root-completion' &&
         policy.worlds.every(
-            (r) => [r.map, r.id, r.spawner, r.blueprint, r.attribute].every(positive) && [161, 162].includes(r.type),
+            (r) =>
+                [r.map, r.id, r.spawner, r.blueprint, r.attribute].every(positive) && [18, 161, 162].includes(r.type),
         ) &&
         policy.playables.every((r) => positive(r.id) && r.canReset === 0),
     'Invalid pet puzzle progress policy',

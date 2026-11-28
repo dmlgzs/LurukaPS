@@ -120,6 +120,38 @@
         },
         {
             "map": 100,
+            "id": 400240,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 100,
+            "id": 400241,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 100,
+            "id": 400242,
+            "spawner": 999008,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
+            "map": 100,
+            "id": 400243,
+            "spawner": 999008,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
+            "map": 100,
             "id": 400244,
             "spawner": 6020270,
             "type": 161,
@@ -269,6 +301,38 @@
             "type": 161,
             "blueprint": 300024,
             "attribute": 6
+        },
+        {
+            "map": 100,
+            "id": 400282,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 100,
+            "id": 400283,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 100,
+            "id": 400284,
+            "spawner": 999008,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
+            "map": 100,
+            "id": 400285,
+            "spawner": 999008,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
         },
         {
             "map": 100,
@@ -432,6 +496,14 @@
         },
         {
             "map": 100,
+            "id": 1300843,
+            "spawner": 999004,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
+            "map": 100,
             "id": 1300844,
             "spawner": 6020290,
             "type": 161,
@@ -440,11 +512,27 @@
         },
         {
             "map": 100,
+            "id": 1300845,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 100,
             "id": 1300846,
             "spawner": 6020270,
             "type": 161,
             "blueprint": 300002,
             "attribute": 1
+        },
+        {
+            "map": 100,
+            "id": 1300847,
+            "spawner": 999004,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
         },
         {
             "map": 100,
@@ -528,6 +616,22 @@
         },
         {
             "map": 100,
+            "id": 2610139,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 100,
+            "id": 2610141,
+            "spawner": 999004,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
+            "map": 100,
             "id": 2610142,
             "spawner": 6020270,
             "type": 161,
@@ -584,6 +688,14 @@
         },
         {
             "map": 100,
+            "id": 3600088,
+            "spawner": 999004,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
+            "map": 100,
             "id": 3600089,
             "spawner": 6020270,
             "type": 161,
@@ -608,6 +720,14 @@
         },
         {
             "map": 100,
+            "id": 3600092,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 100,
             "id": 3600093,
             "spawner": 6020270,
             "type": 161,
@@ -621,6 +741,22 @@
             "type": 161,
             "blueprint": 300046,
             "attribute": 7
+        },
+        {
+            "map": 100,
+            "id": 3600095,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 100,
+            "id": 3600098,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
         },
         {
             "map": 100,
@@ -664,6 +800,14 @@
         },
         {
             "map": 100,
+            "id": 3600774,
+            "spawner": 999008,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
+            "map": 100,
             "id": 5400019,
             "spawner": 6021090,
             "type": 161,
@@ -688,6 +832,30 @@
         },
         {
             "map": 101,
+            "id": 400788,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 101,
+            "id": 400789,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 101,
+            "id": 400790,
+            "spawner": 999008,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
+            "map": 101,
             "id": 400791,
             "spawner": 6021110,
             "type": 161,
@@ -701,6 +869,14 @@
             "type": 161,
             "blueprint": 300024,
             "attribute": 6
+        },
+        {
+            "map": 101,
+            "id": 400793,
+            "spawner": 999008,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
         },
         {
             "map": 101,
@@ -789,6 +965,14 @@
             "type": 161,
             "blueprint": 300002,
             "attribute": 1
+        },
+        {
+            "map": 101,
+            "id": 400805,
+            "spawner": 999008,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
         },
         {
             "map": 101,
@@ -936,6 +1120,38 @@
         },
         {
             "map": 101,
+            "id": 1301576,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 101,
+            "id": 1301577,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 101,
+            "id": 1301578,
+            "spawner": 999004,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
+            "map": 101,
+            "id": 1301579,
+            "spawner": 999004,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
+            "map": 101,
             "id": 1301580,
             "spawner": 6021110,
             "type": 161,
@@ -957,6 +1173,14 @@
             "type": 161,
             "blueprint": 300031,
             "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 1301583,
+            "spawner": 999004,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
         },
         {
             "map": 101,
@@ -1088,6 +1312,14 @@
         },
         {
             "map": 101,
+            "id": 2500162,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 101,
             "id": 2500163,
             "spawner": 6021000,
             "type": 161,
@@ -1117,6 +1349,14 @@
             "type": 161,
             "blueprint": 300031,
             "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 2500167,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
         },
         {
             "map": 101,
@@ -1213,6 +1453,14 @@
             "type": 161,
             "blueprint": 300004,
             "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 5901052,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
         },
         {
             "map": 101,
@@ -1463,6 +1711,14 @@
             "attribute": 6
         },
         {
+            "map": 932,
+            "id": 1200006,
+            "spawner": 999004,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
             "map": 940,
             "id": 1300052,
             "spawner": 6021060,
@@ -1477,6 +1733,14 @@
             "type": 161,
             "blueprint": 300091,
             "attribute": 5
+        },
+        {
+            "map": 940,
+            "id": 1300054,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
         },
         {
             "map": 944,
@@ -1653,6 +1917,38 @@
             "type": 161,
             "blueprint": 300004,
             "attribute": 4
+        },
+        {
+            "map": 945,
+            "id": 400489,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 945,
+            "id": 400490,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 945,
+            "id": 400491,
+            "spawner": 999008,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
+            "map": 945,
+            "id": 400492,
+            "spawner": 999008,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
         },
         {
             "map": 945,
@@ -1840,6 +2136,30 @@
         },
         {
             "map": 945,
+            "id": 2600417,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 945,
+            "id": 2600418,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
+        },
+        {
+            "map": 945,
+            "id": 2600428,
+            "spawner": 999004,
+            "type": 18,
+            "blueprint": 362040,
+            "attribute": 3
+        },
+        {
+            "map": 945,
             "id": 2600591,
             "spawner": 6020270,
             "type": 161,
@@ -1853,6 +2173,14 @@
             "type": 161,
             "blueprint": 363050,
             "attribute": 4
+        },
+        {
+            "map": 996,
+            "id": 2400004,
+            "spawner": 999006,
+            "type": 18,
+            "blueprint": 300093,
+            "attribute": 2
         }
     ],
     "playables": [
@@ -4758,6 +5086,1238 @@
             "type": 161,
             "blueprint": 363050,
             "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 400244,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 100,
+            "id": 400245,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 100,
+            "id": 400246,
+            "spawner": 6020280,
+            "type": 161,
+            "blueprint": 300003,
+            "attribute": 6
+        },
+        {
+            "map": 100,
+            "id": 400247,
+            "spawner": 6020280,
+            "type": 161,
+            "blueprint": 300003,
+            "attribute": 6
+        },
+        {
+            "map": 100,
+            "id": 400248,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 400249,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 400250,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 400251,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 400252,
+            "spawner": 6021030,
+            "type": 161,
+            "blueprint": 300044,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 400253,
+            "spawner": 6021060,
+            "type": 161,
+            "blueprint": 300092,
+            "attribute": 9
+        },
+        {
+            "map": 100,
+            "id": 400254,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 100,
+            "id": 400255,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 100,
+            "id": 400256,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 100,
+            "id": 400257,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 100,
+            "id": 400258,
+            "spawner": 6021120,
+            "type": 161,
+            "blueprint": 300045,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 400259,
+            "spawner": 6021170,
+            "type": 162,
+            "blueprint": 300028,
+            "attribute": 3
+        },
+        {
+            "map": 100,
+            "id": 400260,
+            "spawner": 6021190,
+            "type": 162,
+            "blueprint": 300039,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 400280,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 100,
+            "id": 400281,
+            "spawner": 6021020,
+            "type": 161,
+            "blueprint": 300024,
+            "attribute": 6
+        },
+        {
+            "map": 100,
+            "id": 400286,
+            "spawner": 6021170,
+            "type": 162,
+            "blueprint": 300028,
+            "attribute": 3
+        },
+        {
+            "map": 100,
+            "id": 400287,
+            "spawner": 6021190,
+            "type": 162,
+            "blueprint": 300039,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 400288,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 400289,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 400290,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 400291,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 100,
+            "id": 400292,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 100,
+            "id": 400293,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 100,
+            "id": 400294,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 100,
+            "id": 400295,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 100,
+            "id": 400297,
+            "spawner": 6021020,
+            "type": 161,
+            "blueprint": 300024,
+            "attribute": 6
+        },
+        {
+            "map": 100,
+            "id": 400298,
+            "spawner": 6021060,
+            "type": 161,
+            "blueprint": 300092,
+            "attribute": 9
+        },
+        {
+            "map": 100,
+            "id": 400299,
+            "spawner": 6021120,
+            "type": 161,
+            "blueprint": 300045,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 1300837,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 100,
+            "id": 1300838,
+            "spawner": 6020280,
+            "type": 161,
+            "blueprint": 300003,
+            "attribute": 6
+        },
+        {
+            "map": 100,
+            "id": 1300839,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 100,
+            "id": 1300840,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 1300842,
+            "spawner": 6021030,
+            "type": 161,
+            "blueprint": 300044,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 1300844,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 1300846,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 100,
+            "id": 1300848,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 2610098,
+            "spawner": 6021060,
+            "type": 161,
+            "blueprint": 300092,
+            "attribute": 9
+        },
+        {
+            "map": 100,
+            "id": 2610099,
+            "spawner": 6021060,
+            "type": 161,
+            "blueprint": 300092,
+            "attribute": 9
+        },
+        {
+            "map": 100,
+            "id": 2610133,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 2610135,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 2610136,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 2610137,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 100,
+            "id": 2610138,
+            "spawner": 6021030,
+            "type": 161,
+            "blueprint": 300044,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 2610142,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 100,
+            "id": 2610146,
+            "spawner": 6021030,
+            "type": 161,
+            "blueprint": 300044,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 3600081,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 100,
+            "id": 3600082,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 100,
+            "id": 3600085,
+            "spawner": 6021190,
+            "type": 162,
+            "blueprint": 300039,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 3600086,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 3600087,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 3600089,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 100,
+            "id": 3600090,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 100,
+            "id": 3600091,
+            "spawner": 6021030,
+            "type": 161,
+            "blueprint": 300044,
+            "attribute": 8
+        },
+        {
+            "map": 100,
+            "id": 3600093,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 100,
+            "id": 3600094,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 100,
+            "id": 3600099,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 100,
+            "id": 3600100,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 100,
+            "id": 3600101,
+            "spawner": 6020280,
+            "type": 161,
+            "blueprint": 300003,
+            "attribute": 6
+        },
+        {
+            "map": 100,
+            "id": 3600102,
+            "spawner": 6021190,
+            "type": 162,
+            "blueprint": 300039,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 3600113,
+            "spawner": 6021120,
+            "type": 161,
+            "blueprint": 300045,
+            "attribute": 4
+        },
+        {
+            "map": 100,
+            "id": 5400019,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 101,
+            "id": 400786,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 101,
+            "id": 400787,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 400791,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 101,
+            "id": 400792,
+            "spawner": 6021020,
+            "type": 161,
+            "blueprint": 300024,
+            "attribute": 6
+        },
+        {
+            "map": 101,
+            "id": 400794,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 101,
+            "id": 400795,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 101,
+            "id": 400796,
+            "spawner": 6021020,
+            "type": 161,
+            "blueprint": 300024,
+            "attribute": 6
+        },
+        {
+            "map": 101,
+            "id": 400797,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 101,
+            "id": 400798,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 400799,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 400800,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 400801,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 400802,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 400803,
+            "spawner": 6021020,
+            "type": 161,
+            "blueprint": 300024,
+            "attribute": 6
+        },
+        {
+            "map": 101,
+            "id": 400804,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 101,
+            "id": 400806,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 400807,
+            "spawner": 6021190,
+            "type": 162,
+            "blueprint": 300039,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 400808,
+            "spawner": 8001300,
+            "type": 161,
+            "blueprint": 363050,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 400809,
+            "spawner": 8001300,
+            "type": 161,
+            "blueprint": 363050,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 400810,
+            "spawner": 6021120,
+            "type": 161,
+            "blueprint": 300045,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 400811,
+            "spawner": 6021170,
+            "type": 162,
+            "blueprint": 300028,
+            "attribute": 3
+        },
+        {
+            "map": 101,
+            "id": 400812,
+            "spawner": 6021170,
+            "type": 162,
+            "blueprint": 300028,
+            "attribute": 3
+        },
+        {
+            "map": 101,
+            "id": 1301299,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 101,
+            "id": 1301300,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 101,
+            "id": 1301307,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 1301568,
+            "spawner": 6020280,
+            "type": 161,
+            "blueprint": 300003,
+            "attribute": 6
+        },
+        {
+            "map": 101,
+            "id": 1301571,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 101,
+            "id": 1301573,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 101,
+            "id": 1301574,
+            "spawner": 6021020,
+            "type": 161,
+            "blueprint": 300024,
+            "attribute": 6
+        },
+        {
+            "map": 101,
+            "id": 1301575,
+            "spawner": 6021030,
+            "type": 161,
+            "blueprint": 300044,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 1301580,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 101,
+            "id": 1301581,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 101,
+            "id": 1301582,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 1301821,
+            "spawner": 6021120,
+            "type": 161,
+            "blueprint": 300045,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 2200044,
+            "spawner": 40300,
+            "type": 161,
+            "blueprint": 300089,
+            "attribute": 2
+        },
+        {
+            "map": 101,
+            "id": 2500109,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 101,
+            "id": 2500113,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 101,
+            "id": 2500149,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 2500157,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 2500158,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 101,
+            "id": 2500159,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 2500161,
+            "spawner": 6021020,
+            "type": 161,
+            "blueprint": 300024,
+            "attribute": 6
+        },
+        {
+            "map": 101,
+            "id": 2500163,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 2500164,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 2500165,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 2500166,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 5100014,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 5900273,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 5900274,
+            "spawner": 6021030,
+            "type": 161,
+            "blueprint": 300044,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 5900275,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 101,
+            "id": 5900276,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 101,
+            "id": 5900277,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 101,
+            "id": 5900278,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 101,
+            "id": 5900279,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 101,
+            "id": 5900280,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 101,
+            "id": 5900281,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 5900774,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 101,
+            "id": 5900788,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 101,
+            "id": 5901492,
+            "spawner": 6021030,
+            "type": 161,
+            "blueprint": 300044,
+            "attribute": 8
+        },
+        {
+            "map": 200,
+            "id": 400102,
+            "spawner": 6021190,
+            "type": 162,
+            "blueprint": 300039,
+            "attribute": 4
+        },
+        {
+            "map": 200,
+            "id": 400154,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 200,
+            "id": 400171,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 921,
+            "id": 300031,
+            "spawner": 6021060,
+            "type": 161,
+            "blueprint": 300092,
+            "attribute": 9
+        },
+        {
+            "map": 940,
+            "id": 1300052,
+            "spawner": 6021060,
+            "type": 161,
+            "blueprint": 300092,
+            "attribute": 9
+        },
+        {
+            "map": 940,
+            "id": 1300053,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 945,
+            "id": 400493,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 945,
+            "id": 400494,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
+        },
+        {
+            "map": 945,
+            "id": 400495,
+            "spawner": 6020280,
+            "type": 161,
+            "blueprint": 300003,
+            "attribute": 6
+        },
+        {
+            "map": 945,
+            "id": 400496,
+            "spawner": 6020280,
+            "type": 161,
+            "blueprint": 300003,
+            "attribute": 6
+        },
+        {
+            "map": 945,
+            "id": 400497,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 945,
+            "id": 400498,
+            "spawner": 6020290,
+            "type": 161,
+            "blueprint": 300004,
+            "attribute": 4
+        },
+        {
+            "map": 945,
+            "id": 400499,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 945,
+            "id": 400500,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 945,
+            "id": 400501,
+            "spawner": 6021030,
+            "type": 161,
+            "blueprint": 300044,
+            "attribute": 8
+        },
+        {
+            "map": 945,
+            "id": 400502,
+            "spawner": 6021060,
+            "type": 161,
+            "blueprint": 300092,
+            "attribute": 9
+        },
+        {
+            "map": 945,
+            "id": 400503,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 945,
+            "id": 400504,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 945,
+            "id": 400505,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 945,
+            "id": 400506,
+            "spawner": 6021110,
+            "type": 161,
+            "blueprint": 300091,
+            "attribute": 5
+        },
+        {
+            "map": 945,
+            "id": 400507,
+            "spawner": 6021120,
+            "type": 161,
+            "blueprint": 300045,
+            "attribute": 4
+        },
+        {
+            "map": 945,
+            "id": 400508,
+            "spawner": 6021170,
+            "type": 162,
+            "blueprint": 300028,
+            "attribute": 3
+        },
+        {
+            "map": 945,
+            "id": 400509,
+            "spawner": 6021190,
+            "type": 162,
+            "blueprint": 300039,
+            "attribute": 4
+        },
+        {
+            "map": 945,
+            "id": 2600406,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 945,
+            "id": 2600407,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 945,
+            "id": 2600409,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 945,
+            "id": 2600410,
+            "spawner": 6021000,
+            "type": 161,
+            "blueprint": 300031,
+            "attribute": 8
+        },
+        {
+            "map": 945,
+            "id": 2600412,
+            "spawner": 6021090,
+            "type": 161,
+            "blueprint": 300046,
+            "attribute": 7
+        },
+        {
+            "map": 945,
+            "id": 2600413,
+            "spawner": 6021030,
+            "type": 161,
+            "blueprint": 300044,
+            "attribute": 8
+        },
+        {
+            "map": 945,
+            "id": 2600591,
+            "spawner": 6020270,
+            "type": 161,
+            "blueprint": 300002,
+            "attribute": 1
         }
     ],
     "historicalPlayables": [

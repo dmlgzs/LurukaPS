@@ -1,10 +1,19 @@
 {
     "version": 1,
+    "source": {
+        "clientVersion": "1.0.0",
+        "packageVersion": "3217420",
+        "blueprintTableSha256": "69111650ccfccf4c21869aba4306f810d141d2fab441caedb1d9bcde0f58cd27",
+        "vstringSha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+        "scope": "exact-current-pet-puzzle-blueprints-only-not-generic-elevators"
+    },
     "blueprints": [
         {
             "path": "Config/World/Graph/Blueprint/ast_level_pet_puzzle_chest_double_02.asset",
             "target_steps": [1],
-            "asset_sha256": "2abba44872a61c17a437cbd53e631228cc13c9263969b29b2d76d7a67b104a8b"
+            "asset_sha256": "7facff6f1994cd07abb41a1ea8e20078d4b45fb4b38b844b364eb19a8b089717",
+            "graph_file_sha256": "0431bbd1d1ff28942cf275d446063f54bb5a460e1523ec95888a5fa23252efda",
+            "nodes": ["59"]
         }
     ]
 }
