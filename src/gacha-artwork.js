@@ -12,6 +12,16 @@ export class GachaArtwork {
             'Invalid gacha artwork configuration',
             ErrorCode.GameConfig,
         )
+        ensure(
+            config.source?.client_version === '1.0.0' &&
+                config.source.table_version === '3217420' &&
+                config.source.asset_version === '3217420' &&
+                config.source.asset_package === 'default_package' &&
+                /^[0-9a-f]{64}$/.test(config.source.manifest_sha256) &&
+                /^[0-9a-f]{64}$/.test(config.source.vstring_sha256),
+            'Gacha artwork does not match the current client source',
+            ErrorCode.GameConfig,
+        )
         this.images = new Map()
         this.files = new Map()
         for (const row of config.images) {

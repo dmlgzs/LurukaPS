@@ -24,8 +24,9 @@ test('all actual local artwork has matching identity, PNG dimensions and source 
         '9:10175',
         '9:10200',
     ])
-    assert.equal(configImages.source.table_version, '2451868')
-    assert.equal(configImages.source.asset_version, '2302423')
+    assert.equal(configImages.source.client_version, '1.0.0')
+    assert.equal(configImages.source.table_version, '3217420')
+    assert.equal(configImages.source.asset_version, '3217420')
     for (const row of configImages.images) {
         const bytes = art.files.get(new URL(urls[row.key]).pathname).bytes
         assert.equal(digest(bytes), row.sha256)
