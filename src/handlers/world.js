@@ -9,6 +9,7 @@ import {
     replayCombatEnemyTerminals,
 } from './world-combat.js'
 import { ErrorCode } from '../error-codes.js'
+import { currentPlayerTransform } from '../player-transform-vitals.js'
 import { currentWorldPlayer } from '../current-world-player.js'
 import { currentDefaultTransferPoint } from '../world-point-access.js'
 import { checkpointSnapshot } from '../world-checkpoints.js'
@@ -566,13 +567,17 @@ export function registerWorld(on) {
         ensure(m.map_id === w.map_id, 'Wrong map')
         const g = group(c.state),
             trainer = c.state.combat?.npcDuel?.map_id === w.map_id ? c.state.combat.npcDuel.trainer_guid : undefined,
-            activeMount = w.status === 1 ? w.mount : null,
+            transform = trainer ? null : currentPlayerTransform(c.tables, c.state),
+            activeControl = transform?.guid ?? trainer ?? g.control,
+            activeMount = !transform && w.status === 1 ? w.mount : null,
             mounted = activeMount && activeMount !== '0'
         ensure((m.move ?? []).length <= 256, 'Too many movement records')
-        let heroMove, mountMove
+        let controlMove, mountMove
         for (const item of m.move ?? []) {
             if (recordNpcArenaMovement(c, item)) continue
-            if (item.uuid !== (trainer ?? g.control) && (!mounted || item.uuid !== activeMount)) continue
+            // Current06029c4c accepts only the active form UUID while its
+            // main-control type is KiBoTransform; hidden hero samples are old.
+            if (item.uuid !== activeControl && (!mounted || item.uuid !== activeMount)) continue
             const i = item.info
             ensure(i?.pos, 'Missing movement position')
             const pos = Object.fromEntries(['x', 'y', 'z'].map((k) => [k, i.pos[k] ?? 0]))
@@ -582,9 +587,9 @@ export function registerWorld(on) {
             )
             const confirmed = { uuid: item.uuid, info: { ...i, pos, angle: i.angle ?? 0 } }
             if (mounted && item.uuid === activeMount) mountMove = confirmed
-            else heroMove = confirmed
+            else controlMove = confirmed
         }
-        const confirmed = mountMove ?? heroMove
+        const confirmed = mountMove ?? controlMove
         if (!confirmed) return
         if (!acceptFallRecoveryMovement(c, confirmed)) return
         endSceneTransition(c.state)

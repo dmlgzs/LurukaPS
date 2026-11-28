@@ -113,6 +113,13 @@ function ownTransformNamespace(state, id) {
         index = Number((n >> 32n) & 0xffffffn)
     return n >> 56n === 17n && (n & 0xffffffffn) === BigInt(owner) && index > 0x400000 && index < 0x800000
 }
+export function currentPlayerTransform(tables, state) {
+    const transform = state.world.transform
+    if (!transform || transform.map_id !== state.world.map_id || !ownTransformNamespace(state, transform.guid))
+        return null
+    if (transform.use_server_hp === true) return currentServerTransform(tables, state, transform.guid)
+    return transform.use_server_hp === false && transform.mode_key === 'local:' + state.world.map_id ? transform : null
+}
 export function inactivePlayerTransform(tables, state, id) {
     // Namespace recognition only suppresses stale input; it grants no actor
     // authority. Every applied HP update requires the exact active receipt.
