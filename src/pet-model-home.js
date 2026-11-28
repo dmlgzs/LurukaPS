@@ -1,6 +1,7 @@
 import { farmWorkSlots } from './farm-work-context.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { clearPetShowBindings } from './home-pet-show-state.js'
 
 const warned = new Set()
 function diagnose(pet, reason) {
@@ -48,6 +49,10 @@ export function repairIdleHomePetModelBindings(tables, state, isEligible) {
     for (const pet of unavailable) {
         const guid = String(pet.guid),
             stationed = station.some((id) => String(id) === guid)
+        if (clearPetShowBindings(state, [guid]).changed) {
+            state.homeRevision = (state.homeRevision ?? 0) + 1
+            changed = true
+        }
         if (!stationed && !pet.work_status) continue
         if (![0, 7].includes(pet.work_status ?? 0) || hasJobReference(home, guid)) {
             diagnose(pet, 'active-or-unproven-job-reference')

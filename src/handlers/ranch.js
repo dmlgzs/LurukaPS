@@ -23,6 +23,7 @@ import { rewardSource } from '../reward-source.js'
 import { playerIsInBattle } from '../player-battle-state.js'
 import { homeHubStationPets } from '../home-hub.js'
 import { createHash } from 'node:crypto'
+import { detachDisplayedPet } from '../home-pet-show-state.js'
 
 function workReceipt(c, request) {
     if (!c.requestKey) return { repeated: false, commit() {} }
@@ -228,6 +229,7 @@ export function registerRanch(on, tables) {
         }
         if (chosen) {
             clearFarmPetSlots(c.state, chosen.guid)
+            detachDisplayedPet(c, chosen.guid)
             clearProductionPetSlots(c.state, chosen.guid, c.now)
             clearRanchPetSlots(c.state, chosen.guid)
             if (producer)

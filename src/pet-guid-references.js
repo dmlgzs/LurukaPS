@@ -93,6 +93,7 @@ export function petReferenceAllocationFloor(state, protocol) {
     }
     const home = state.home
     for (const id of rows(home?.stationPets)) take(id)
+    for (const build of [...rows(home?.builds), ...rows(home?.storedBuilds)]) take(build.pet_show_info?.pet_guid)
     for (const build of rows(home?.builds)) {
         take(build.station_pet_guid)
         take(build.collect_build_data?.pet_guid)
@@ -196,6 +197,7 @@ export function migratePetReferences(state, mapping, protocol) {
     const home = state.home
     if (home) {
         ids(home, 'stationPets')
+        for (const build of [...rows(home.builds), ...rows(home.storedBuilds)]) field(build.pet_show_info, 'pet_guid')
         for (const build of rows(home.builds)) {
             field(build, 'station_pet_guid')
             for (const key of ['plant_pet', 'water_pet', 'harvest_pet']) field(build.auto_info, key)

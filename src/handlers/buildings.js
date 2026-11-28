@@ -3,6 +3,7 @@ import { validatePlacement } from '../home-grid.js'
 import { ensure } from './common.js'
 import { allocateHomeGuid } from '../home-identities.js'
 import { ensureHomeDormitories, syncDormResidents, activeDormVisit } from '../home-dorm.js'
+import { detachDisplayedPet, displayedPetGuid } from '../home-pet-show-state.js'
 function inactive(build) {
     return (
         build.status === 1 &&
@@ -62,6 +63,10 @@ export function registerBuildingPlacement(on, tables) {
         ensure(activeDormVisit(tables, c.state)?.build_guid !== build.guid, 'Cannot store the dormitory being visited')
         const inventory = home.inventory.find((x) => x.build_id === build.build_id)
         ensure(inventory && inventory.used_num > 0, 'Invalid building inventory')
+        // LOCAL storage cleanup: keep the pet, clear the scene-only display
+        // relationship. Official stored-showcase retention remains unverified.
+        const shown = displayedPetGuid(build)
+        if (shown !== '0' && detachDisplayedPet(c, shown)) c.state.petRevision = (c.state.petRevision ?? 0) + 1
         inventory.used_num--
         refreshAutoBuildShortcut(home, build.build_id)
         home.builds = home.builds.filter((b) => b.guid !== r.guid)

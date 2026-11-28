@@ -19,6 +19,8 @@ import { registerRanch } from './ranch.js'
 import { clearRanchPetSlots, ranchWorkerLimit } from '../ranch.js'
 import { registerHomeExchange } from './home-exchange.js'
 import { mergeHomeBuildingShortcutWriteback } from '../home-building-presentation.js'
+import { registerHomePetShow } from '../home-pet-show.js'
+import { detachDisplayedPet } from '../home-pet-show-state.js'
 
 function homeScenePosition(tables) {
     const homeMapId = Number(tables.get('game').find((row) => row.title === 'HOME_ID')?.value)
@@ -35,6 +37,7 @@ export function registerHome(on, tables) {
     tables = productionTables(tables)
     registerRanch(on, tables)
     registerHomeExchange(on, tables)
+    registerHomePetShow(on, tables)
     on('ChangeHomeHubPos', (c, request) => {
         const hub = homePayload(tables, c.state).home_hub
         changeHomeHubPosition(c.state, request, hub)
@@ -85,6 +88,7 @@ export function registerHome(on, tables) {
             const unlocked = ranchWorkerLimit(tables, c.state, 'worker_max')
             ensure(station.length < unlocked, 'Home-hub pet slots are full', ErrorCode.HomeHubFull)
             ensure(!p.work_status || [6, 7].includes(p.work_status), 'Pet is working elsewhere')
+            detachDisplayedPet(c, p.guid)
             if (p.work_status === 6) clearRanchPetSlots(c.state, p.guid)
             const bound = c.state.player.heros_info.heros.filter((hero) => hero.pet_id === p.guid)
             for (const hero of bound) hero.pet_id = '0'

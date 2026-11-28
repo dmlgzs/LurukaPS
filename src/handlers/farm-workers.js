@@ -7,6 +7,7 @@ import { reconcileFormationPets } from '../formation-pets.js'
 import { repairMountSelection, mountPayload } from '../mounts.js'
 import { ensure } from './common.js'
 import { clearRanchPetSlots, ranchWorkerLimit } from '../ranch.js'
+import { detachDisplayedPet } from '../home-pet-show-state.js'
 
 export { farmWorkSlots }
 
@@ -88,6 +89,7 @@ export function registerFarmWorkers(on, tables) {
                 ensure(stationed.length - freed < limit, 'Home-hub pet slots are full', ErrorCode.HomeHubFull)
             }
             clearFarmPetSlots(c.state, chosen.guid)
+            detachDisplayedPet(c, chosen.guid)
             clearRanchPetSlots(c.state, chosen.guid)
         }
         if (oldId !== '0' && oldId !== chosen?.guid) {

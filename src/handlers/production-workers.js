@@ -9,6 +9,7 @@ import { ensure, pet } from './common.js'
 import { clearRanchPetSlots, ranchWorkerLimit } from '../ranch.js'
 import { collectionStation, stopCollection } from '../home-collection.js'
 import { playerIsInBattle } from '../player-battle-state.js'
+import { detachDisplayedPet } from '../home-pet-show-state.js'
 
 export function clearProductionPetSlots(state, guid, now) {
     for (const build of state.home?.builds ?? [])
@@ -99,6 +100,7 @@ export function registerProductionWorkers(on, tables) {
         build.station_pet_guid = chosen?.guid ?? '0'
         if (chosen) {
             clearProductionPetSlots(c.state, chosen.guid, c.now)
+            detachDisplayedPet(c, chosen.guid)
             clearRanchPetSlots(c.state, chosen.guid)
             clearFarmPetSlots(c.state, chosen.guid)
             build.station_pet_guid = chosen.guid

@@ -7,6 +7,7 @@ import { petReleaseRewards, releaseBonus } from '../pet-release.js'
 import { releaseLedger } from '../release-ledger.js'
 import { initializePetStarSoulProgress } from '../pet-star-soul-progress.js'
 import { cancelRemovedMutationPet } from '../pet-mutation-state.js'
+import { detachDisplayedPet } from '../home-pet-show-state.js'
 function unique(ids) {
     ensure(ids.length > 0 && new Set(ids.map(String)).size === ids.length, 'Invalid release selection')
 }
@@ -51,6 +52,7 @@ export function registerRelease(on, tables) {
         initializePetStarSoulProgress(tables, c.state)
         const granted = grantRewards(tables, c.state, rewards)
         const ids = new Set(r.pet_list)
+        for (const id of ids) if (detachDisplayedPet(c, id)) c.state.homeRevision = (c.state.homeRevision ?? 0) + 1
         c.state.pets = c.state.pets.filter((p) => !ids.has(p.guid))
         for (const id of ids) cancelRemovedMutationPet(c.state, String(id), c.now)
         c.state.petRevision = (c.state.petRevision || 0) + 1
