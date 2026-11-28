@@ -1,3 +1,4 @@
+import { currentCaptureResult, clearSupersededCaptureTombstone } from './pet-capture-scope.js'
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -272,8 +273,7 @@ function describe(c, id, deleting = false) {
         )
         ensure(
             deleting ||
-                (!inactiveCampaignEnemyGroup(c.tables, c.state, id.guid) &&
-                    c.state.petCaptureResults?.[id.guid]?.map_id !== c.state.world.map_id),
+                (!inactiveCampaignEnemyGroup(c.tables, c.state, id.guid) && !currentCaptureResult(c.state, id.guid)),
             'World enemy is not currently available',
             ErrorCode.InvalidTarget,
         )
@@ -423,6 +423,12 @@ function describeCreation(c, id) {
         return describe(c, id)
     } catch (error) {
         if (error.code !== ErrorCode.InvalidTarget || id.kind !== 3) throw error
+        if (currentCaptureResult(c.state, id.guid)) {
+            // A retry for this already collected incarnation has no actor to
+            // admit. Validate its declared roster, then drain the native batch.
+            describe(c, id, true)
+            return null
+        }
         const tables = scopedTables(c.tables, c.state),
             row = catalog(tables).find('worldmap_' + c.state.world.map_id, id.objectId)
         if (!row?.disappearCond || activeTaskWorldBattleSource(tables, c.state, row)) throw error
@@ -450,12 +456,13 @@ function describeCreation(c, id) {
 }
 
 export function createWorldObjectAoi(c, request) {
-    const descriptors = requestIds(request.objs)
-        .map((id) => describeCreation(c, id))
-        .filter(Boolean)
+    // Establish the authoritative runtime before checking capture tombstones.
+    const battle = combatState(c.state, c.now)
+    const ids = requestIds(request.objs)
+    for (const id of ids) clearSupersededCaptureTombstone(c.state, id.guid)
+    const descriptors = ids.map((id) => describeCreation(c, id)).filter(Boolean)
     if (!descriptors.length) return { objs: [] }
-    const battle = combatState(c.state, c.now),
-        leases = ledger(c, battle),
+    const leases = ledger(c, battle),
         objs = []
     for (const descriptor of descriptors) {
         const id = descriptor.guid,

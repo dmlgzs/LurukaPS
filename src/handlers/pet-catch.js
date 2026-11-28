@@ -7,6 +7,7 @@ import { createPetFromSpecimen, customizedPetData, customizedPetRewardDefinition
 import { addItems, spend } from '../inventory.js'
 import { retireCapturedEnemy } from './world-combat.js'
 import { catchCardDefinition, petCatchOutcome } from '../pet-catch-policy.js'
+import { captureSpawnScope, currentCaptureResult } from '../pet-capture-scope.js'
 
 // A disconnected client cannot finish its thrown-card animation. Restore any
 // unconsumed reservations before sending the next login inventory snapshot.
@@ -45,6 +46,7 @@ function target(c, value, preview = false, probabilityQuery = false) {
         'Target is not a catchable pet in the current map',
         probabilityQuery ? ErrorCode.InvalidTarget : ErrorCode.InvalidArgument,
     )
+    if (preview && currentCaptureResult(c.state, id)) return null
     const config = c.tables.find('enemy', enemy.config_id),
         pack = c.tables.find('enemy_pack', enemy.pack_id),
         petId = config?.petId
@@ -149,11 +151,23 @@ export function registerPetCatch(on) {
         return {}
     })
     on('CatchPet', (c, r) => {
-        const resolved = target(c, r.tar_id),
-            { id, petId, enemy } = resolved,
-            outcome = petCatchOutcome()
+        const id = String(r.tar_id ?? '0'),
+            outcome = petCatchOutcome(),
+            card = c.state.petCatchCards?.[r.catch_key]
         catchCardDefinition(c.tables, r.item_id)
-        const past = c.state.petCaptureResults?.[id]
+        if (card?.state === 'used') {
+            ensure(
+                card.target_id === id && card.item_id === r.item_id,
+                'Catch card replay target differs',
+                ErrorCode.CatchParamErr,
+            )
+            const guid = card.result_guid ?? c.state.petCaptureResults?.[id]?.guid
+            ensure(guid, 'Successful catch receipt is unavailable', ErrorCode.GameConfig)
+            return { tar_id: id, success: outcome.success, guid, rand_rate: outcome.randRate, rewards: { rewards: [] } }
+        }
+        const resolved = target(c, r.tar_id),
+            { petId, enemy } = resolved
+        const past = currentCaptureResult(c.state, id)
         if (past) {
             ensure(past.item_id === r.item_id, 'Catch card mismatch')
             return {
@@ -164,7 +178,6 @@ export function registerPetCatch(on) {
                 rewards: { rewards: [] },
             }
         }
-        const card = c.state.petCatchCards?.[r.catch_key]
         ensure(card?.state === 'reserved' && card.item_id === r.item_id, 'Catch card reservation unavailable')
         if (r.position)
             ensure(
@@ -177,18 +190,34 @@ export function registerPetCatch(on) {
         if (c.state.petCatchPreviews) delete c.state.petCatchPreviews[id]
         card.state = 'used'
         card.target_id = id
+        card.result_guid = pet.guid
         recordNoviceCounter(c.state, 'captures', 1)
         if ([1, 2].includes(c.tables.find('enemy', enemy.config_id)?.enemyType))
             recordActiveProgress(c.tables, c.state, 15014, 1, c.now)
         c.state.petCaptureResults ??= {}
+        const previous = c.state.petCaptureResults[id]
+        if (previous) {
+            // Keep historical catches in a non-actor namespace. Existing
+            // value-based lifetime counters/catalogs retain every real success.
+            c.state.petCaptureResults['history:' + previous.guid] = { ...previous, target_id: id }
+            for (const oldCard of Object.values(c.state.petCatchCards ?? {}))
+                if (
+                    oldCard.state === 'used' &&
+                    oldCard.target_id === id &&
+                    oldCard.item_id === previous.item_id &&
+                    !oldCard.result_guid
+                )
+                    oldCard.result_guid = previous.guid
+        }
+        retireCapturedEnemy(c, id)
         c.state.petCaptureResults[id] = {
             guid: pet.guid,
             item_id: r.item_id,
             pet_id: petId,
             map_id: c.state.world.map_id,
             time: c.now,
+            capture_scope: captureSpawnScope(c.state, id),
         }
-        retireCapturedEnemy(c, id)
         // The SCCatchPet success response drives CBT3's local catch result state
         // (SingleReceivePetCatch / OnRealTimeCatchResult). Single-player has no
         // server AOI despawn; SCProtoObjDisappearNtf is MultiTeam-only.

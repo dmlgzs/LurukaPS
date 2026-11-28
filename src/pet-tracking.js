@@ -1,3 +1,4 @@
+import { currentCaptureResult } from './pet-capture-scope.js'
 import fs from 'node:fs'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -170,7 +171,7 @@ export class PetTrackingCatalog {
                 // The current catch resolver decodes normal-world type3 IDs.
                 // Do not advertise an actual snapshot with an unsupported identity.
                 if (id !== uuid(row.id, slot)) continue
-                if (state.petCaptureResults?.[id]) continue
+                if (currentCaptureResult(state, id)) continue
                 const death = state.petTrackingDeaths?.[map]?.[id]
                 const runtime = state.combat?.map_id === map ? state.combat.entities?.[id] : null
                 if (
@@ -233,7 +234,7 @@ export function recordTrackingDeath(tables, state, value, now) {
         !maps.has(state.world.map_id) ||
         Number(BigInt(value.uuid) >> 56n) !== 3 ||
         !catchable(packs.get(value.pack_id)) ||
-        state.petCaptureResults?.[value.uuid] ||
+        currentCaptureResult(state, value.uuid) ||
         value.captured
     )
         return false

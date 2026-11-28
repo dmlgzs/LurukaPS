@@ -1,3 +1,4 @@
+import { currentCaptureResult } from './pet-capture-scope.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { temporaryHeroes, temporaryPets, isRetiredTrialActor } from './trial-actors.js'
@@ -93,7 +94,7 @@ function caster(c, id) {
 // so an active cast record is not required by this packet's actual contract.
 export function syncSkillTimelinePosition(c, request) {
     const id = identity(request.uuid)
-    if (isRetiredTrialActor(c.state, id) || c.state.petCaptureResults?.[id]) return
+    if (isRetiredTrialActor(c.state, id) || currentCaptureResult(c.state, id)) return
     ensure(positive(request.skill_id), 'Invalid skill timeline program', ErrorCode.InvalidArgument)
     ensure(knownSkill(c.tables, request.skill_id), 'Unknown skill timeline program', ErrorCode.InvalidArgument)
     if (caster(c, id) === false) return

@@ -1,3 +1,4 @@
+import { currentCaptureResult } from './pet-capture-scope.js'
 import { registerTeamV2 } from './team-v2.js'
 import { withGmBattleSession } from './gm-session-battle.js'
 import { reconcilePetChoiceReceiptGroup } from './pet-choice-receipt-group.js'
@@ -1141,8 +1142,8 @@ export class Game {
                 retimeRanches(this.tables, state, now)
                 retimeCollections(this.tables, state, now)
                 if (!this.productionWorkPolicy) refreshProduction(state, now)
-                for (const [id, capture] of Object.entries(state.petCaptureResults ?? {}))
-                    if (capture.map_id === state.world.map_id && state.combat?.entities?.[id]?.captured !== true)
+                for (const id of Object.keys(state.petCaptureResults ?? {}))
+                    if (currentCaptureResult(state, id) && state.combat?.entities?.[id]?.captured !== true)
                         retireCapturedEnemy({ state, now, pushBefore: () => {} }, id)
                 const battle = []
                 recoverBossFirstClears(this.tables, state, now)

@@ -1,3 +1,4 @@
+import { currentCaptureResult } from '../pet-capture-scope.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { worldSearchVisible as visible } from '../world-search-visible.js'
@@ -17,7 +18,7 @@ function specialPet(tables, state, record, row, spawner) {
     const slot = group.special_index ?? 0
     if (group.world_indexes && !group.world_indexes.includes(slot)) return null
     const monster = group.monsters?.find((entry, index) => (entry.obj_key?.obj_index ?? index) === slot)
-    if (!monster?.uid || state.petCaptureResults?.[monster.uid]) return null
+    if (!monster?.uid || currentCaptureResult(state, monster.uid)) return null
     const runtime = state.combat?.map_id === state.world.map_id ? state.combat.entities?.[monster.uid] : null
     if (
         runtime?.captured ||

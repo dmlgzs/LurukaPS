@@ -1,3 +1,4 @@
+import { currentCaptureResult } from '../pet-capture-scope.js'
 import { ensure } from './common.js'
 import { ErrorCode } from '../error-codes.js'
 import { actor } from './combat.js'
@@ -209,7 +210,7 @@ export function publishCombatEnemyActivations(c) {
             continue
         const definition = enemyDefinition(c.tables, c.state, id)
         if (!definition || definition.npc_duel) continue
-        if (c.state.petCaptureResults?.[id]?.map_id === battle.map_id) continue
+        if (currentCaptureResult(c.state, id)) continue
         const object = c.state.worldObjects?.[`${battle.map_id}:${definition.object_id}`]
         if (object?.complete || object?.state_data?.complete || object?.active === false) continue
         const cached = states[id]
@@ -286,10 +287,10 @@ export function registerWorldCombat(on) {
                 targets = r.info.target_obj_ids ?? [],
                 players = r.info.player_obj_ids ?? []
             ensure(targets.length <= 256 && players.length <= 64, 'Hatred list too large')
-            if (c.state.petCaptureResults?.[id])
+            if (currentCaptureResult(c.state, id))
                 return { inc: !!r.inc, info: { id, target_obj_ids: [], player_obj_ids: [] } }
             const targetIds = [...new Set(targets.map((id) => relationActor(id)))].filter(
-                    (id) => !c.state.petCaptureResults?.[id],
+                    (id) => !currentCaptureResult(c.state, id),
                 ),
                 playerIds = [...new Set(players)]
             ensure(
@@ -461,7 +462,7 @@ export function registerWorldCombat(on) {
         battle.breakValues ??= {}
         for (const info of infos) {
             const id = actor(c, info.tarId)
-            if (c.state.petCaptureResults?.[id]) continue
+            if (currentCaptureResult(c.state, id)) continue
             ensure(info.val && Number.isInteger(info.val.val), 'Missing break value')
             boundedSet(battle.breakValues, id, { ...info.val, updated_at: c.now }, 512)
         }

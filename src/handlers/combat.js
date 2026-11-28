@@ -1,3 +1,4 @@
+import { currentCaptureResult } from '../pet-capture-scope.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { materialStoryPending } from '../multiple-material-story.js'
 import { ornamentSkills } from '../hero-equipment.js'
@@ -226,7 +227,7 @@ export function registerCombat(on) {
     const startSkill = (c, r) => {
         if (isRetiredTrialActor(c.state, r.unit_id)) return
         const id = skillActorKey(c, r, r.skill?.skill_id)
-        if (c.state.petCaptureResults?.[id]) return
+        if (currentCaptureResult(c.state, id)) return
         ensure(r.skill?.skill_id > 0, 'Missing skill')
         const battle = combatState(c.state, c.now)
         recordArenaTrainerSkill(c, id, r)
@@ -299,7 +300,7 @@ export function registerCombat(on) {
         if (isRetiredTrialActor(c.state, r.unit_id)) return
         const unit = actor(c, r.unit_id),
             items = r.bullet_info ?? []
-        if (c.state.petCaptureResults?.[unit]) return
+        if (currentCaptureResult(c.state, unit)) return
         ensure(items.length <= 256, 'Too many bullets')
         const battle = combatState(c.state, c.now)
         for (const bullet of items) {
@@ -551,7 +552,7 @@ export function registerCombat(on) {
                           combatEnemyReportIsCurrent(c.state, h.from_id, eventTime))
                 )
                     continue
-                if (c.state.petCaptureResults?.[h.from_id] || c.state.petCaptureResults?.[h.tar_id]) continue
+                if (currentCaptureResult(c.state, h.from_id) || currentCaptureResult(c.state, h.tar_id)) continue
                 if (h.tar_id !== '0') actor(c, h.tar_id)
                 if (h.from_id !== '0') actor(c, h.from_id)
                 const targetHero = c.state.player.heros_info.battle_infos.find((value) => value.hero_id === h.tar_id),
@@ -657,7 +658,7 @@ export function registerCombat(on) {
             }
             if (row.attr_change) {
                 const a = row.attr_change
-                if (c.state.petCaptureResults?.[a.uuid]) continue
+                if (currentCaptureResult(c.state, a.uuid)) continue
                 actor(c, a.uuid)
                 ensure((a.attrButeInfos ?? []).length <= 256, 'Too many attribute changes')
                 if (c.sharedBattle?.attributes(a)) continue
@@ -676,7 +677,8 @@ export function registerCombat(on) {
             }
             if (row.element_info) {
                 const e = row.element_info
-                if (c.state.petCaptureResults?.[e.tar_id] || c.state.petCaptureResults?.[e.buff?.creator_id]) continue
+                if (currentCaptureResult(c.state, e.tar_id) || currentCaptureResult(c.state, e.buff?.creator_id))
+                    continue
                 if (e.tar_id !== '0') actor(c, e.tar_id)
                 // Current1.0 BuffService emits1..9 plus AddRemoteElement10.
                 // BornElement11/RemoteDel12 have no recovered sender or receiver

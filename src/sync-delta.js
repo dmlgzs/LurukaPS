@@ -18,6 +18,7 @@ const forceRequests = new Set([
     'CSProtoTrialGroupChange',
     'CSWorldObjAIHeroInfo',
     'CSProtoWorldObjEnemyInfo',
+    'CSProtoTryCreateWorldObj',
     'CSProtoWorldMapPlayerRevive',
     'CSProtoReviveHero',
     'CSProtoTaskClientBefore',
