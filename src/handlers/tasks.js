@@ -142,6 +142,41 @@ export function registerTasks(register, tables) {
         sync(c, r.is_trace ? { trace_id: r.task_id } : { del_trace_list: [r.task_id] })
         return {}
     })
+    on('TaskNodeTargetWayPointId', (c, r) => {
+        const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
+        ensure(positive(r.task_id) && positive(r.node_id), 'Invalid task waypoint owner', ErrorCode.ReqParamsError)
+        ensure(positive(r.waypoint_id), 'Invalid task target waypoint', ErrorCode.TaskWayPointInvalid)
+        ensure(tables.find('task', r.task_id), 'Task waypoint configuration unavailable', ErrorCode.TaskConfFail)
+        const graph = graphs.get(r.task_id),
+            config = graph.nodes.get(r.node_id)
+        ensure(config, 'Task waypoint node does not exist', ErrorCode.TaskNoNodeId)
+        const configured = nodeConditions(config).some((condition) =>
+            asList(condition.__type_TaskConditionBaseData?.mapData?.waypoints).some(
+                (point) => point?.waypointId === r.waypoint_id,
+            ),
+        )
+        ensure(configured, 'Waypoint is not configured on this task node', ErrorCode.TaskWayPointInvalid)
+        const task = c.state.tasks.find((value) => value.task_id === r.task_id)
+        if (!task) {
+            const receipt = `${r.task_id}:${c.state.taskEpochs?.[r.task_id] ?? 0}`
+            ensure(
+                Object.hasOwn(c.state.taskFinishReceipts ?? {}, receipt),
+                'Task waypoint owner is not active',
+                ErrorCode.PlayerTaskNotFound,
+            )
+            return {} // A verified completed attempt cannot be resurrected by a late navigation report.
+        }
+        const node = task.nodes.find((value) => value.node_id === r.node_id)
+        if (!node && task.finish_nodes.includes(r.node_id)) return {}
+        ensure(node, 'Task waypoint node is not active', ErrorCode.TaskNoNodeId)
+        node.target_waypoint_id = r.waypoint_id
+        // Task.RefreshTaskData replaces the active node-id list. Send the
+        // complete affected task,not a one-node patch or unrelated next tasks.
+        // The success callback immediately reads the store,so cache data must
+        // precede9884's empty response,including a repeated valid selection.
+        if (c.state.pendingTaskStorySync?.task_id !== r.task_id) c.pushBefore('CSProtoTaskSync', { tasks: [task] })
+        return {}
+    })
     for (const [name, conditionId, parameterError] of [
         ['TaskSubmitItem', 2501, ErrorCode.SubItemParamError],
         ['TaskSubmitItemType', 2513, ErrorCode.SubmitItemTypeParamError],
