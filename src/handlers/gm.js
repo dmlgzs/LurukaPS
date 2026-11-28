@@ -123,8 +123,13 @@ export function registerGM(on, { enabled = true } = {}) {
             const rewards = heroes ? gmHeroRewards(c.tables, c.state) : gmPetRewards(c.tables, c.state)
             if (rewards.length) {
                 grantRewards(c.tables, c.state, rewards)
-                if (heroes) syncBattle({ ...c, push: c.pushBefore })
-                syncPlayer({ ...c, push: c.pushBefore })
+                const update = { ...c, push: c.pushBefore }
+                if (heroes) {
+                    // Match new-hero gacha: base identities before attributes,
+                    // without unrelated full-player currency callbacks.
+                    syncPlayer(update, { heros_info: c.state.player.heros_info })
+                    syncBattle(update)
+                } else syncPlayer(update)
             }
             result =
                 'Ensured ' +

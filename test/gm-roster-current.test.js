@@ -150,7 +150,14 @@ test('current GM catalogue selects exact usable definitions, excludes missing mo
 test('giveallheroes/allheroes grant permanent current heroes once with real attributes, preserving existing upgrades and relogin', () => {
     const f = fixture('gm-roster-heroes')
     try {
+        f.store.transact(f.id(), 0, (state) => {
+            const hero = state.player.heros_info.heros[0],
+                battle = state.player.heros_info.battle_infos.find((row) => row.hero_id === hero.guid)
+            battle.hp = Math.max(1, battle.hp - 1)
+            battle.sp = 0
+        })
         const original = f.state().player.heros_info.heros[0],
+            originalBattle = f.state().player.heros_info.battle_infos.find((row) => row.hero_id === original.guid),
             request = f.frame('GMCommand', command('giveallheroes'))
         const packets = f.dispatch(request),
             owned = f.owned(),
@@ -159,6 +166,11 @@ test('giveallheroes/allheroes grant permanent current heroes once with real attr
         assert.deepEqual(
             heroes.find((hero) => hero.guid === original.guid),
             original,
+        )
+        assert.deepEqual(
+            f.state().player.heros_info.battle_infos.find((row) => row.hero_id === original.guid),
+            originalBattle,
+            "New hero initialization preserves the existing hero's wounded HP and spent SP",
         )
         assert(heroes.every((hero) => !hero.trail && !hero.abyss && BigInt(hero.guid) >> 56n === 1n))
         const attr = f.protocol.byName.get('CSProtoHeroAttrInfoSync')
@@ -169,13 +181,56 @@ test('giveallheroes/allheroes grant permanent current heroes once with real attr
                 packet.id === metadata.id &&
                 f.protocol.decode(metadata.rsp, packet.payload).heros_info?.heros?.length === 23,
         )
-        assert(attrIndex >= 0 && metadataIndex > attrIndex)
+        assert(metadataIndex >= 0 && attrIndex > metadataIndex, 'Base hero identities must precede attribute caches')
+        assert.deepEqual(
+            Object.keys(f.protocol.decode(metadata.rsp, packets[metadataIndex].payload)),
+            ['group_mgrs', 'heros_info'],
+            'Roster acquisition must not invoke unrelated full-player currency callbacks',
+        )
+        // Current HeroStore.CheckHeroData can allocate an empty HeroData from
+        // attrs, but only HeroItemInfo.Populate sets its configId. Model those
+        // specific callbacks so an attribute-first empty cache fails here.
+        const clientHeroes = new Map([[original.guid, original.conf_id]])
+        const receive = (messages) => {
+            for (const packet of messages) {
+                if (packet.id === metadata.id) {
+                    const data = f.protocol.decode(metadata.rsp, packet.payload)
+                    for (const hero of data.heros_info?.heros ?? []) {
+                        assert(f.tables.find('hero', hero.conf_id))
+                        clientHeroes.set(hero.guid, hero.conf_id)
+                    }
+                } else if (packet.id === attr.id) {
+                    const data = f.protocol.decode(attr.rsp, packet.payload)
+                    for (const hero of data.heros.filter((hero) => hero.type === 1))
+                        assert(
+                            f.tables.find('hero', clientHeroes.get(hero.hero_guid) ?? 0),
+                            'Attribute refresh must not expose a configId=0 hero to the current UI',
+                        )
+                }
+            }
+        }
+        receive(packets)
         assert(
             f.protocol.decode(attr.rsp, packets[attrIndex].payload).heros.filter((hero) => hero.type === 1).length ===
                 23,
         )
         f.dispatch(request)
-        f.call('GMCommand', command('allheroes'))
+        // Like gacha without a new hero, an already-complete roster must not
+        // publish base/attribute/HP snapshots or reset existing combat values.
+        for (const messages of [
+            f.call('GMCommand', command('allheroes')),
+            f.call('GMCommands', { cmds: [command('giveallheroes')] }),
+        ]) {
+            assert(!messages.some((packet) => packet.id === attr.id || packet.id === 10009))
+            for (const packet of messages.filter((packet) => packet.id === metadata.id))
+                assert(!f.protocol.decode(metadata.rsp, packet.payload).heros_info)
+            receive(messages)
+        }
+        assert(heroes.every((hero) => clientHeroes.get(hero.guid) === hero.conf_id))
+        assert.deepEqual(
+            f.state().player.heros_info.battle_infos.find((row) => row.hero_id === original.guid),
+            originalBattle,
+        )
         assert.deepEqual(f.owned(), owned)
         f.login()
         f.call('GMCommand', command('giveallheroes'))
