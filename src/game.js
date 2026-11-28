@@ -94,6 +94,7 @@ import { selectedArenaGroup } from './npc-kibo-duel.js'
 import { arenaTrainer } from './npc-kibo-trainer.js'
 import { ensureFlightUnlocked, explorationSnapshot } from './flight-unlock.js'
 import { observeWorldPointExploration } from './world-point-exploration.js'
+import { observePetExploration } from './pet-exploration.js'
 import { repairSavedWorldPointVisibility } from './world-point-activation.js'
 import { astraxiomSnapshot } from './astraxiom.js'
 import { registerNoviceTasks } from './handlers/novice-tasks.js'
@@ -1115,6 +1116,7 @@ export class Game {
                 }
                 ensureFlightUnlocked(this.tables, state, now)
                 observeWorldPointExploration(this.tables, state, now)
+                observePetExploration(this.tables, state, now)
                 upgradeSkillState(this.tables, state)
                 preparePetHandbook(this.tables, state, { force: true })
                 takePetHandbookSync(state)
@@ -1850,6 +1852,8 @@ export class Game {
                         ((state.petRevision ?? 0) !== petRevision &&
                             state.pets.some((pet) => !petIdsBefore.includes(pet.guid))))
                 if (mountAcquisition) initializeFlightMount(this.tables, state)
+                const petExploration =
+                    (state.petRevision ?? 0) !== petRevision ? observePetExploration(this.tables, state, now) : null
                 if (!battleReport) preparePetHandbook(this.tables, state)
                 const handbookPayload = battleReport ? null : takePetHandbookSync(state)
                 const handbookSync = handbookPayload ? [this.packet('CSProtoPetHandbookInfoSync', handbookPayload)] : []
@@ -2008,6 +2012,7 @@ export class Game {
                     ...bookSync,
                     ...handbookSync,
                     ...petSync,
+                    ...(petExploration ? [this.packet('CSProtoWorldExplorationSync', petExploration)] : []),
                     ...saddleSync,
                     ...before,
                     ...eggSync,
