@@ -766,6 +766,7 @@ export class TeamV2Service {
                     pushTo: (recipient, name, value) => packets.push(this.encodeNotice(name, value, recipient)),
                 }
                 room = this.changes.reconcile(c, room)
+                this.runs.onPresence(c, room, online)
                 if (this.backend?.onPresence) this.backend.onPresence(c, room, online)
                 const current = this.roomFor(id)
                 if (!current) return packets

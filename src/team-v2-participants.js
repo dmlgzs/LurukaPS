@@ -6,6 +6,29 @@ import { ensure } from './handlers/common.js'
 export function activeSharedMembers(run) {
     return run.members.filter((member) => !Object.hasOwn(run.departures ?? {}, member.id))
 }
+export function sharedConnectionHash(member) {
+    return member?.connection_hashes?.at(-1) ?? member?.admission_connection_hash
+}
+export function knownSharedConnection(member, value) {
+    return (
+        !!member && (value === member.admission_connection_hash || member.connection_hashes?.includes(value) === true)
+    )
+}
+export function validateSharedConnections(member) {
+    const hashes = member.connection_hashes
+    // LOCAL resource bound,not an official reconnect limit.
+    ensure(
+        hashes === undefined ||
+            (Array.isArray(hashes) &&
+                hashes.length > 0 &&
+                hashes.length <= 1024 &&
+                hashes[0] === member.admission_connection_hash &&
+                new Set(hashes).size === hashes.length &&
+                hashes.every((hash) => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash))),
+        'Shared connection history is malformed',
+        ErrorCode.GameConfig,
+    )
+}
 export function validateSharedDepartures(run) {
     const rows = run.departures
     ensure(

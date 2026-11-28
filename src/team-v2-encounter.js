@@ -8,7 +8,7 @@ import { validateSharedSkillRecord } from './team-v2-skill-sync.js'
 import { validateSharedBulletRecords } from './team-v2-bullets.js'
 import { validateSharedSummons } from './team-v2-summons.js'
 import { validateSharedBattleAttributes } from './shared-battle-attributes.js'
-import { activeSharedMembers } from './team-v2-participants.js'
+import { activeSharedMembers, sharedConnectionHash, knownSharedConnection } from './team-v2-participants.js'
 
 const caches = new WeakMap(),
     uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -166,7 +166,7 @@ export function validateSharedEncounter(run, blueprint) {
             member &&
                 report?.generation === run.generation &&
                 report.lease === member.lease &&
-                report.connection_hash === member.admission_connection_hash &&
+                knownSharedConnection(member, report.connection_hash) &&
                 uint(report.at),
             'Shared proxy report is malformed or detached',
             ErrorCode.GameConfig,
@@ -184,6 +184,16 @@ export function validateSharedEncounter(run, blueprint) {
             'Shared failure stop has no matching failure receipt',
             ErrorCode.GameConfig,
         )
+    if (value.pending_control !== undefined)
+        ensure(
+            run.phase === 'playing' &&
+                !value.control &&
+                uint(value.pending_control) &&
+                blueprint.groups[value.pending_control]?.stage_index === value.stage_index &&
+                value.control_history?.[value.pending_control],
+            'Pending shared control has no current group admission',
+            ErrorCode.GameConfig,
+        )
     if (value.control !== undefined && value.control !== null) {
         const control = value.control,
             group = blueprint.groups[control.object_id],
@@ -196,7 +206,7 @@ export function validateSharedEncounter(run, blueprint) {
                 member &&
                 control.generation === run.generation &&
                 control.lease === member.lease &&
-                control.connection_hash === member.admission_connection_hash &&
+                control.connection_hash === sharedConnectionHash(member) &&
                 uint(control.granted_at) &&
                 uint(control.epoch) &&
                 control.epoch > 0 &&
@@ -228,7 +238,7 @@ export function validateSharedEncounter(run, blueprint) {
             guid(id) &&
                 object(row) &&
                 run.members.some(
-                    (entry) => entry.id === row.owner_id && entry.admission_connection_hash === row.connection_hash,
+                    (entry) => entry.id === row.owner_id && knownSharedConnection(entry, row.connection_hash),
                 ),
             'Shared owned property controller is detached',
             ErrorCode.GameConfig,
@@ -263,7 +273,7 @@ export function validateSharedEncounter(run, blueprint) {
                 owner &&
                 control.generation === run.generation &&
                 control.lease === owner.lease &&
-                control.connection_hash === owner.admission_connection_hash &&
+                knownSharedConnection(owner, control.connection_hash) &&
                 uint(control.epoch) &&
                 control.epoch > 0 &&
                 control.epoch <= value.control_epoch &&

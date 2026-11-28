@@ -5,6 +5,7 @@ import { u64, i64 } from './combat-state.js'
 import { requirePetModel } from './pet-model-eligibility.js'
 import { sharedSkillProgram } from './team-v2-skill-sync.js'
 import { currentOwnedParentProperties } from './current-owned-properties.js'
+import { knownSharedConnection, sharedConnectionHash } from './team-v2-participants.js'
 import { mergeSharedBattleAttributes, validateSharedBattleAttributes } from './shared-battle-attributes.js'
 import {
     initialSpawnVitals,
@@ -61,7 +62,7 @@ export function validateSharedSummons(records, requests, members) {
                 row.unit_id === id &&
                 guid(row.parent_id) &&
                 members.some(
-                    (member) => member.id === row.owner_id && member.admission_connection_hash === row.connection_hash,
+                    (member) => member.id === row.owner_id && knownSharedConnection(member, row.connection_hash),
                 ) &&
                 typeof row.personal === 'boolean' &&
                 /^[0-9a-f]{64}$/.test(row.fingerprint) &&
@@ -250,7 +251,7 @@ export function createSharedSummon(ctx, c, request) {
         unit_id: id,
         parent_id: authority.id,
         owner_id: c.id,
-        connection_hash: ctx.run.members.find((member) => member.id === c.id).admission_connection_hash,
+        connection_hash: sharedConnectionHash(ctx.run.members.find((member) => member.id === c.id)),
         personal: authority.personal,
         battle_index: index,
         request_key: requestKey,
@@ -291,7 +292,10 @@ export function removeSharedSummon(ctx, c, request) {
     if (!record) return null
     ensure(
         record.owner_id === c.id &&
-            record.connection_hash === ctx.run.members.find((member) => member.id === c.id).admission_connection_hash,
+            knownSharedConnection(
+                ctx.run.members.find((member) => member.id === c.id),
+                record.connection_hash,
+            ),
         'Shared summon removal is not from its controller',
         ErrorCode.InvalidTarget,
     )

@@ -24,7 +24,13 @@ import {
 } from './team-v2-bullets.js'
 import { createSharedSummon, removeSharedSummon, sharedSummonAppearance } from './team-v2-summons.js'
 import { finishEnemyGroupRelations, clearBattleActorRelations } from './handlers/world-combat.js'
-import { activeSharedMembers, validateSharedDepartures } from './team-v2-participants.js'
+import {
+    activeSharedMembers,
+    validateSharedDepartures,
+    sharedConnectionHash,
+    knownSharedConnection,
+    validateSharedConnections,
+} from './team-v2-participants.js'
 import { currentTimeoutFailure } from './current-dungeon-failure.js'
 import { syncEntrust, exitEntrust } from './handlers/entrust.js'
 import {
@@ -60,6 +66,7 @@ export class TeamV2RunLedger {
           LEFT JOIN team_v2_runs v ON v.id=json_extract(r.payload,'$.run_id')
           WHERE m.player_id=?`)
         this.routeDiagnostics = new Set()
+        this.pendingEntries = new Map()
     }
     read(id) {
         ensure(
@@ -113,6 +120,7 @@ export class TeamV2RunLedger {
             ErrorCode.GameConfig,
         )
         validateSharedDepartures(run)
+        for (const member of run.members) validateSharedConnections(member)
         if (run.player_agents !== undefined) {
             const agents = run.player_agents
             ensure(
@@ -165,18 +173,19 @@ export class TeamV2RunLedger {
         ensure(room?.run_id, 'No shared run for current team', ErrorCode.NotInMultiCampaign)
         const run = this.#runForRoom(room)
         const member = run.members.find((m) => m.id === c.id),
-            connection = this.teams.connectionKey(c.id)
+            connection = this.pendingEntries.get(c.id) ?? this.teams.connectionKey(c.id)
         ensure(
             member &&
                 key(c.combatSessionId) &&
                 c.combatSessionId === connection &&
-                member.admission_connection_hash === digest(connection),
+                sharedConnectionHash(member) === digest(connection),
             'Shared run connection admission changed',
             ErrorCode.TeamTargetChanged,
         )
         return { room, run, member }
     }
     #runForRoom(room) {
+        ensure(room?.run_id, 'Shared run room is unavailable', ErrorCode.NotInMultiCampaign)
         const run = this.read(room.run_id),
             current = new Map(room.members.map((member) => [member.id, member]))
         ensure(
@@ -253,6 +262,138 @@ export class TeamV2RunLedger {
             this.exitScene(target, exitEntrust, { membershipAuthority: c, handoff: !dismiss })
         }
         return this.teams.getRoom(room.id)
+    }
+    #visible(member) {
+        return this.teams.isOnline(member.id) || this.pendingEntries.has(member.id)
+    }
+    #readyConnection(run, member) {
+        const report = run.encounter?.proxy_reports?.[member.id]
+        return (
+            this.teams.isOnline(member.id) &&
+            digest(this.teams.connectionKey(member.id) ?? '') === sharedConnectionHash(member) &&
+            report?.connection_hash === sharedConnectionHash(member)
+        )
+    }
+    #suspendControl(run, id, encounter, now) {
+        const previous = encounter.control
+        if (!previous || previous.player_id !== id) return null
+        encounter.control_history = { ...encounter.control_history, [previous.object_id]: { ...previous } }
+        const next = activeSharedMembers(run).find((member) => member.id !== id && this.#readyConnection(run, member))
+        encounter.control = null
+        if (next) {
+            ensure(positive((encounter.control_epoch ?? 0) + 1), 'Shared control epoch exhausted', ErrorCode.GameConfig)
+            encounter.control_epoch++
+            encounter.control = {
+                ...previous,
+                player_id: next.id,
+                lease: next.lease,
+                connection_hash: sharedConnectionHash(next),
+                epoch: encounter.control_epoch,
+                granted_at: now,
+            }
+            encounter.control_history[previous.object_id] = { ...encounter.control }
+            delete encounter.pending_control
+        } else encounter.pending_control = previous.object_id
+        return previous
+    }
+    #notifyControl(c, encounter, previous) {
+        if (!previous) return
+        const root = ((3n << 56n) | BigInt(previous.object_id)).toString()
+        this.teams.notify(c, previous.player_id, 'SCProtoControlChangeByDelNtf', { agent_uid: root })
+        if (encounter.control) {
+            this.teams.notify(c, encounter.control.player_id, 'CSProtoObjBattleInfoSync', {
+                infos: Object.values(encounter.entities).map((row) => ({
+                    uuid: row.uuid,
+                    hp: row.hp,
+                    sp: row.sp,
+                    alive_state: row.alive_state,
+                    final_blow_guid: row.final_blow_guid ?? '0',
+                    reason: 1,
+                })),
+            })
+            this.teams.notify(c, encounter.control.player_id, 'SCProtoControlChangeByAddNtf', {
+                agent_uid: root,
+                cli_data: { uuid: root },
+            })
+        }
+    }
+    withSessionEntry(c, build) {
+        const ref = c.state.sharedTeamRun
+        if (!ref) return build()
+        ensure(
+            this.db.inTransaction && key(c.combatSessionId) && !this.pendingEntries.has(c.id),
+            'Shared session entry requires one authenticated transaction',
+            ErrorCode.GameConfig,
+        )
+        const room = this.teams.roomFor(c.id),
+            run = this.#runForRoom(room),
+            member = run.members.find((row) => row.id === c.id),
+            definition = compileSharedTeamTarget(this.teams.tables, room).definition
+        ensure(
+            member && !run.departures?.[c.id],
+            'Departed participant cannot silently rejoin',
+            ErrorCode.TeamTargetChanged,
+        )
+        this.#requireSceneBinding(c.state, run, member, definition)
+        const hash = digest(c.combatSessionId),
+            current = sharedConnectionHash(member)
+        ensure(
+            hash === current || !knownSharedConnection(member, hash),
+            'Expired connection cannot be re-admitted',
+            ErrorCode.TeamTargetChanged,
+        )
+        this.pendingEntries.set(c.id, c.combatSessionId)
+        try {
+            if (hash !== current) {
+                ensure(run.encounter, 'Shared reconnect encounter is unavailable', ErrorCode.GameConfig)
+                const hashes = [...(member.connection_hashes ?? [member.admission_connection_hash]), hash]
+                ensure(hashes.length <= 1024, 'Shared connection history capacity exceeded', ErrorCode.FunctionClosed)
+                const members = run.members.map((row) =>
+                        row.id === c.id ? { ...row, connection_hashes: hashes } : row,
+                    ),
+                    encounter = structuredClone(run.encounter),
+                    next = { ...run, members }
+                delete encounter.proxy_reports[c.id]
+                for (const row of Object.values(encounter.skill_sync ?? {}))
+                    if (row.controller_id === c.id) delete row.active
+                for (const row of Object.values(encounter.bullets ?? {}))
+                    if (row.rebound?.status === 'pending' && (row.owner_id === c.id || row.rebound.requester === c.id))
+                        row.rebound.status = 'cancelled'
+                const control = encounter.control,
+                    staleController =
+                        control &&
+                        (!this.teams.isOnline(control.player_id) ||
+                            digest(this.teams.connectionKey(control.player_id) ?? '') !== control.connection_hash),
+                    previous = this.#suspendControl(next, staleController ? control.player_id : c.id, encounter, c.now)
+                // A process restart has no old socket-close callback. An absent
+                // controller is suspended even when another member logs in first.
+                if (previous)
+                    for (const row of Object.values(encounter.skill_sync ?? {}))
+                        if (row.controller_id === previous.player_id) delete row.active
+                this.#save(run, { ...next, encounter })
+                this.#notifyControl(c, encounter, previous)
+            }
+            return build()
+        } finally {
+            this.pendingEntries.delete(c.id)
+        }
+    }
+    onPresence(c, room, online) {
+        if (online || !room.run_id || !c.state.sharedTeamRun) return
+        ensure(!this.teams.isOnline(c.id), 'Shared offline event is not current', ErrorCode.GameConfig)
+        const run = this.#runForRoom(room),
+            member = run.members.find((row) => row.id === c.id)
+        if (!member || run.departures?.[c.id] || !run.encounter) return
+        this.#requireSceneBinding(c.state, run, member, compileSharedTeamTarget(this.teams.tables, room).definition)
+        const encounter = structuredClone(run.encounter)
+        delete encounter.proxy_reports[c.id]
+        for (const row of Object.values(encounter.skill_sync ?? {})) if (row.controller_id === c.id) delete row.active
+        const previous = this.#suspendControl(run, c.id, encounter, c.now)
+        this.#save(run, { ...run, encounter })
+        for (const other of activeSharedMembers(run))
+            if (other.id !== c.id && this.teams.isOnline(other.id) && run.player_agents?.[c.id])
+                this.teams.notify(c, other.id, 'SCProtoObjDisappearNtf', { agent_uid: run.player_agents[c.id] })
+        this.#notifyControl(c, encounter, previous)
     }
     admit(c, room, { states: preparedStates, publishRoom = true } = {}) {
         ensure(
@@ -401,7 +542,7 @@ export class TeamV2RunLedger {
             ensure(
                 this.teams.isOnline(member.id) &&
                     key(connection) &&
-                    digest(connection) === member.admission_connection_hash,
+                    digest(connection) === sharedConnectionHash(member),
                 'Shared entry participant connection changed',
                 ErrorCode.TeamTargetChanged,
             )
@@ -453,7 +594,9 @@ export class TeamV2RunLedger {
         if (run.phase === 'closed') return run
         // This revokes delivery authority only. The entry/exit adapter remains
         // responsible for return worlds, member departure and personal claims.
-        return this.#save(run, { ...run, phase: 'closed' })
+        const encounter = structuredClone(run.encounter)
+        if (encounter) delete encounter.pending_control
+        return this.#save(run, { ...run, phase: 'closed', ...(encounter ? { encounter } : {}) })
     }
     repeatSceneExit(c) {
         const receipt = c.state.lastSharedSceneExit
@@ -541,7 +684,7 @@ export class TeamV2RunLedger {
                 remaining.find(
                     (member) =>
                         this.teams.isOnline(member.id) &&
-                        digest(this.teams.connectionKey(member.id) ?? '') === member.admission_connection_hash,
+                        digest(this.teams.connectionKey(member.id) ?? '') === sharedConnectionHash(member),
                 ),
             oldControl = encounter.control
         if (oldControl?.player_id === c.id) {
@@ -559,7 +702,7 @@ export class TeamV2RunLedger {
                     ...oldControl,
                     player_id: controller.id,
                     lease: controller.lease,
-                    connection_hash: controller.admission_connection_hash,
+                    connection_hash: sharedConnectionHash(controller),
                     epoch: encounter.control_epoch,
                     granted_at: c.now,
                 }
@@ -593,6 +736,7 @@ export class TeamV2RunLedger {
                 states.set(member.id, draft)
             } else states.set(member.id, state)
         }
+        if (!remaining.length) delete encounter.pending_control
         const saved = this.#save(run, {
                 ...pending,
                 phase: remaining.length ? run.phase : 'closed',
@@ -618,7 +762,7 @@ export class TeamV2RunLedger {
         const live = remaining.find(
             (member) =>
                 this.teams.isOnline(member.id) &&
-                digest(this.teams.connectionKey(member.id) ?? '') === member.admission_connection_hash,
+                digest(this.teams.connectionKey(member.id) ?? '') === sharedConnectionHash(member),
         )
         if (live) {
             const view = {
@@ -784,10 +928,15 @@ export class TeamV2RunLedger {
         }
     }
     worldActors(c, { states } = {}) {
-        const { run, values } = this.#sceneMembers(c, states, (state, member) => ({
-            player: currentWorldPlayer(this.teams.tables, state, member.id, c.now),
-            actors: currentWorldActorInfo(this.teams.tables, state),
-        }))
+        const { run, values: all } = this.#sceneMembers(c, states, (state, member) =>
+                this.#visible(member)
+                    ? {
+                          player: currentWorldPlayer(this.teams.tables, state, member.id, c.now),
+                          actors: currentWorldActorInfo(this.teams.tables, state),
+                      }
+                    : null,
+            ),
+            values = all.filter(Boolean)
         const heros = values.flatMap((value) => value.actors.attributes.heros)
         ensure(
             new Set(heros.map((value) => String(value.hero_guid))).size === heros.length,
@@ -805,7 +954,7 @@ export class TeamV2RunLedger {
     }
     playerAppearances(c, { states } = {}) {
         const { run, values } = this.#sceneMembers(c, states, (state, member) =>
-            member.id === c.id
+            member.id === c.id || !this.#visible(member)
                 ? null
                 : {
                       id: member.id,
@@ -939,7 +1088,7 @@ export class TeamV2RunLedger {
                 player_id: controller.id,
                 generation: run.generation,
                 lease: controller.lease,
-                connection_hash: controller.admission_connection_hash,
+                connection_hash: sharedConnectionHash(controller),
                 epoch,
                 granted_at: c.now,
             },
@@ -1151,7 +1300,11 @@ export class TeamV2RunLedger {
             created = current.run.encounter?.summons?.[idValue] ?? current.run.encounter?.bullets?.[idValue]
         if (created) {
             ensure(
-                created.owner_id === c.id && created.connection_hash === digest(this.teams.connectionKey(c.id) ?? ''),
+                created.owner_id === c.id &&
+                    knownSharedConnection(
+                        current.run.members.find((member) => member.id === c.id),
+                        created.connection_hash,
+                    ),
                 'Nested creation is not from the recorded controller',
                 ErrorCode.InvalidTarget,
             )
@@ -1174,7 +1327,11 @@ export class TeamV2RunLedger {
                 (run.encounter.control?.object_id === definition.object_id ? run.encounter.control : null)
         if (!control) return { inactive: true } // Do not invent grants for an old unproven wave.
         ensure(
-            control.player_id === c.id && control.connection_hash === digest(this.teams.connectionKey(c.id) ?? ''),
+            control.player_id === c.id &&
+                knownSharedConnection(
+                    run.members.find((member) => member.id === c.id),
+                    control.connection_hash,
+                ),
             'Late bullet creation is not from its historical NPC controller',
             ErrorCode.InvalidTarget,
         )
@@ -1494,6 +1651,7 @@ export class TeamV2RunLedger {
             previousControl = run.encounter.control,
             encounter = structuredClone(run.encounter)
         encounter.control = null
+        delete encounter.pending_control
         encounter.failed_at = c.now
         for (const skill of Object.values(encounter.skill_sync ?? {})) delete skill.active
         const saved = this.#save(run, { ...run, phase: 'failed', failure, encounter }),
@@ -1638,7 +1796,7 @@ export class TeamV2RunLedger {
                 controllerIsCurrent: (id) =>
                     this.teams.isOnline(id) &&
                     digest(this.teams.connectionKey(id) ?? '') ===
-                        run.members.find((member) => member.id === id)?.admission_connection_hash,
+                        sharedConnectionHash(run.members.find((member) => member.id === id)),
             }),
             encounter = result.encounter,
             previousControl = encounter.control,
@@ -1726,6 +1884,10 @@ export class TeamV2RunLedger {
         const { room, run } = this.requireScene(c),
             control = run.encounter?.control
         if (!control) return
+        if (control.player_id !== c.id)
+            c.pushTo(c.id, 'SCProtoControlChangeByDelNtf', {
+                agent_uid: ((3n << 56n) | BigInt(control.object_id)).toString(),
+            })
         ensure(
             this.teams.isOnline(control.player_id) &&
                 digest(this.teams.connectionKey(control.player_id) ?? '') === control.connection_hash,
@@ -1749,21 +1911,55 @@ export class TeamV2RunLedger {
             member = run.members.find((value) => value.id === c.id)
         if (!run.encounter.proxy_reports[c.id]) {
             ensure(uint(c.now), 'Shared proxy report clock is malformed', ErrorCode.GameConfig)
-            this.#save(run, {
-                ...run,
-                encounter: {
-                    ...run.encounter,
-                    proxy_reports: {
-                        ...run.encounter.proxy_reports,
-                        [c.id]: {
-                            generation: run.generation,
-                            lease: member.lease,
-                            connection_hash: member.admission_connection_hash,
-                            at: c.now,
-                        },
+            const encounter = {
+                ...run.encounter,
+                proxy_reports: {
+                    ...run.encounter.proxy_reports,
+                    [c.id]: {
+                        generation: run.generation,
+                        lease: member.lease,
+                        connection_hash: sharedConnectionHash(member),
+                        at: c.now,
                     },
                 },
-            })
+            }
+            if (encounter.pending_control !== undefined) {
+                ensure(
+                    run.phase === 'playing' && !encounter.control,
+                    'Pending shared control is inconsistent',
+                    ErrorCode.GameConfig,
+                )
+                ensure(
+                    positive((encounter.control_epoch ?? 0) + 1),
+                    'Shared control epoch exhausted',
+                    ErrorCode.GameConfig,
+                )
+                encounter.control_epoch++
+                encounter.control = {
+                    ...encounter.control_history[encounter.pending_control],
+                    player_id: c.id,
+                    lease: member.lease,
+                    connection_hash: sharedConnectionHash(member),
+                    epoch: encounter.control_epoch,
+                    granted_at: c.now,
+                }
+                encounter.control_history = {
+                    ...encounter.control_history,
+                    [encounter.pending_control]: { ...encounter.control },
+                }
+                delete encounter.pending_control
+            }
+            this.#save(run, { ...run, encounter })
+            if (member.connection_hashes?.length > 1) {
+                const appearance = {
+                    agent_uid: run.player_agents[c.id],
+                    agent_type: 1,
+                    player: currentOtherPlayerInfo(this.teams.tables, c.state, c.id, c.now),
+                }
+                for (const other of activeSharedMembers(run))
+                    if (other.id !== c.id && this.#readyConnection(run, other))
+                        c.pushTo(other.id, 'SCProtoObjAppearNtf', appearance)
+            }
         }
         return this.proxyReportStatus(c)
     }

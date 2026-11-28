@@ -4,6 +4,7 @@ import { ensure } from './handlers/common.js'
 import { u64 } from './combat-state.js'
 import { currentBulletCatalogue } from './current-bullet-catalogue.js'
 import { validateSharedBattleAttributes } from './shared-battle-attributes.js'
+import { knownSharedConnection, sharedConnectionHash } from './team-v2-participants.js'
 
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex'),
     connection = (teams, id) =>
@@ -23,7 +24,7 @@ export function validateSharedBulletRecords(records, members) {
                 object(row) &&
                 guid(row.unit_id) &&
                 members.some(
-                    (member) => member.id === row.owner_id && member.admission_connection_hash === row.connection_hash,
+                    (member) => member.id === row.owner_id && knownSharedConnection(member, row.connection_hash),
                 ) &&
                 /^[0-9a-f]{64}$/.test(row.create_fingerprint) &&
                 typeof row.personal === 'boolean' &&
@@ -66,13 +67,16 @@ export function validateSharedBulletRecords(records, members) {
                     row.rebound.target_id === id &&
                     guid(row.rebound.cast_id) &&
                     positive(row.rebound.skill_id) &&
-                    row.rebound.owner_connection === row.connection_hash &&
+                    members.some(
+                        (member) =>
+                            member.id === row.owner_id && knownSharedConnection(member, row.rebound.owner_connection),
+                    ) &&
                     Number.isSafeInteger(row.rebound.started_at) &&
                     row.rebound.started_at > 0 &&
                     members.some(
                         (member) =>
                             member.id === row.rebound.requester &&
-                            member.admission_connection_hash === row.rebound.requester_connection,
+                            knownSharedConnection(member, row.rebound.requester_connection),
                     ) &&
                     (row.rebound.status !== 'confirmed' ||
                         ([0, 1].includes(row.rebound.result) && clock(row.rebound.confirmation_op_time))),
@@ -87,9 +91,14 @@ function time(ctx, request) {
     return BigInt(value) < BigInt(ctx.encounter.created_at) * 1000n ? null : value
 }
 function owned(ctx, c, id) {
-    const row = ctx.encounter.bullets?.[id]
+    const row = ctx.encounter.bullets?.[id],
+        member = ctx.run.members.find((entry) => entry.id === c.id)
     ensure(
-        row && row.owner_id === c.id && row.connection_hash === connection(ctx.teams, c.id),
+        row &&
+            row.owner_id === c.id &&
+            member &&
+            knownSharedConnection(member, row.connection_hash) &&
+            sharedConnectionHash(member) === connection(ctx.teams, c.id),
         'Bullet is not controlled by this admitted connection',
         ErrorCode.InvalidTarget,
     )

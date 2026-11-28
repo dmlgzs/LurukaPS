@@ -975,7 +975,7 @@ export class Game {
                 session.entered = false
                 return [reply({ open_id: r.open_id, pid: a.id, guid: a.id, server_token: session.token })]
             }
-            const packets = this.store.transact(session.id, e.id, (state) => {
+            const packets = this.store.transact(session.id, e.id, (state, transaction) => {
                 requireProductionWorkModel(state, this.productionWorkPolicy)
                 migratePetGuidIdentity(this.tables, state, this.protocol)
                 bootstrapStoryClearProofs(this.tables, state)
@@ -1121,14 +1121,26 @@ export class Game {
                 // Main entry packets and the source fact commit in this transaction.
                 if (e.name === 'CSProtoEnterGame') recordLoginDay(this.tables, state, now)
                 technologyPoints(this.tables, state)
-                return [
+                const entryPushes = [],
+                    entryContext = {
+                        id: session.id,
+                        state,
+                        now,
+                        tables: this.tables,
+                        combatSessionId: session.token,
+                        editPlayer: transaction.editPlayer,
+                        pushBefore: (name, value) => entryPushes.push(this.packet(name, value)),
+                        pushTo: (recipient, name, value) => entryPushes.push(this.packet(name, value, { recipient })),
+                    }
+                return this.teamV2.runs.withSessionEntry(entryContext, () => [
                     ...this.loginPackets(state, session, r, frame, e.id),
                     ...battle,
                     this.packet('SCProtoMedicineInfo', medicineCooldownPayload(state, now)),
                     ...personalBuffFrames(medicineDeliveryPayload({ state, now, tables: this.tables })).map((value) =>
                         this.packet('CSProtoWorldBuffSync', value),
                     ),
-                ]
+                    ...entryPushes,
+                ])
             })
             session.entered = true
             const activeState = this.store.load(session.id).state,

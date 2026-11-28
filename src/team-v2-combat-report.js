@@ -5,6 +5,7 @@ import { combatState, expandBattleReport, u64 } from './combat-state.js'
 import { damageReceipt } from './combat-hurt-receipts.js'
 import { mergeSharedBattleAttributes } from './shared-battle-attributes.js'
 import { refreshSpawnMaximum, applySpawnHp } from './current-spawn-vitals.js'
+import { sharedConnectionHash } from './team-v2-participants.js'
 
 // Current OnExecuteDamageElement sends op10 when its target is remote,then
 // returns without numerical HP. Only the target controller executes that
@@ -198,7 +199,7 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
                     encounter.owned_properties ??= {}
                     encounter.owned_properties[value.uuid] = {
                         owner_id: c.id,
-                        connection_hash: run.members.find((member) => member.id === c.id).admission_connection_hash,
+                        connection_hash: sharedConnectionHash(run.members.find((member) => member.id === c.id)),
                         reported_attributes: mergeSharedBattleAttributes(
                             c.tables,
                             encounter.owned_properties[value.uuid]?.reported_attributes,
