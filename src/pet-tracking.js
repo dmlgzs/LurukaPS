@@ -5,6 +5,7 @@ import { WorldObjectCatalog } from './world-objects.js'
 import { worldCondition } from './handlers/world-objects.js'
 import { trackingConditionResult } from './pet-tracking-conditions.js'
 import { tableExportManifest } from './table-source.js'
+import { trackingSpawnIdentity, supersedesTrackingDeath, trackingDeathBlocks } from './pet-tracking-scope.js'
 
 const models = new WeakMap()
 const sources = new WeakMap()
@@ -222,7 +223,6 @@ export class PetTrackingCatalog {
                 const scopedState =
                     map === state.world.map_id ? state : { ...state, world: { ...state.world, map_id: map } }
                 if (currentCaptureResult(scopedState, id)) continue
-                const death = state.petTrackingDeaths?.[map]?.[id]
                 const runtime = state.combat?.map_id === map ? state.combat.entities?.[id] : null
                 if (
                     runtime?.captured ||
@@ -230,10 +230,7 @@ export class PetTrackingCatalog {
                     (runtime?.alive_state ?? monster?.alive_state ?? 0) !== 0
                 )
                     continue
-                // TODO: a real refresh producer must supply an explicit generation.
-                // Neither next_time, generic record.time, nor rebuilt template HP
-                // proves that this UUID has respawned. Death evidence wins today.
-                if (death) continue
+                if (trackingDeathBlocks(state, map, id, monster?.enemy_pack ?? definition.slots[slot])) continue
                 const moving =
                     String(row.expandParams ?? '').includes('specialRandomBornPos') ||
                     String(spawner.expandParams ?? '').includes('specialRandomBornPos')
@@ -291,15 +288,22 @@ export function recordTrackingDeath(tables, state, value, now) {
     )
         return false
     const map = state.world.map_id,
-        previous = state.petTrackingDeaths?.[map]?.[value.uuid]
-    if (previous) return false
+        previous = state.petTrackingDeaths?.[map]?.[value.uuid],
+        identity = trackingSpawnIdentity(state, value.uuid, value.pack_id)
+    if (previous && !supersedesTrackingDeath(previous, identity)) return false
     // Deferred combat drafts borrow unmodified player branches: clone both levels
     // only on actual death, keeping parent state intact if packet encoding fails.
     state.petTrackingDeaths = {
         ...state.petTrackingDeaths,
         [map]: {
             ...state.petTrackingDeaths?.[map],
-            [value.uuid]: { time: now, object_id: value.object_id, slot: value.slot, pack_id: value.pack_id },
+            [value.uuid]: {
+                time: now,
+                object_id: value.object_id,
+                slot: value.slot,
+                pack_id: value.pack_id,
+                ...(identity ? { spawn_scope: identity.scope } : {}),
+            },
         },
     }
     return true
