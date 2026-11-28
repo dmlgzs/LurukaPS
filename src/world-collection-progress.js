@@ -44,7 +44,7 @@ export function worldCollectionProgressRule(tables, tokens) {
         count > 0
     )
 }
-function repairedCounts(tables, state) {
+export function repairedWorldCollectionFacts(tables, state) {
     ensure(
         policy.version === 1 &&
             policy.counting === 'distinct-repaired-world-collection' &&
@@ -54,7 +54,7 @@ function repairedCounts(tables, state) {
     )
     const entries = state.home?.worldCollections ?? {},
         data = model(tables),
-        counts = new Map([[0, 0]]),
+        repaired = [],
         guids = new Set()
     ensure(record(entries), 'Malformed world collection repair state', ErrorCode.GameConfig)
     for (const [key, entry] of Object.entries(entries)) {
@@ -82,8 +82,21 @@ function repairedCounts(tables, state) {
             ErrorCode.GameConfig,
         )
         guids.add(entry.guid)
+        repaired.push({
+            worldId: world.id,
+            sceneId: world.sceneId,
+            areaId: world.areaID,
+            collectionType: world.collectionType,
+            type: world.type,
+        })
+    }
+    return repaired
+}
+function repairedCounts(tables, state) {
+    const counts = new Map([[0, 0]])
+    for (const row of repairedWorldCollectionFacts(tables, state)) {
         counts.set(0, counts.get(0) + 1)
-        counts.set(world.sceneId, (counts.get(world.sceneId) ?? 0) + 1)
+        counts.set(row.sceneId, (counts.get(row.sceneId) ?? 0) + 1)
     }
     return counts
 }
