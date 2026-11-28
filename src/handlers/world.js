@@ -15,6 +15,7 @@ import { checkpointSnapshot } from '../world-checkpoints.js'
 import { clearAbyssRuntime, publishAbyssExit } from '../abyss-flow.js'
 import { abyssHeroMapElements } from '../abyss-buffs.js'
 import { registerExplorationRewards } from './exploration-rewards.js'
+import { registerAstraxiom } from '../astraxiom.js'
 import { recordNpcArenaMovement } from '../npc-kibo-battle.js'
 import { expireArenaTrialTrainer } from '../npc-kibo-trainer.js'
 import { repairSavedPetPuzzleVisibility } from '../pet-puzzles.js'
@@ -338,6 +339,7 @@ export function rememberMap(c, destination) {
 }
 export function registerWorld(on) {
     registerExplorationRewards(on)
+    registerAstraxiom(on)
     on('QuitPhotoGraphScene', (c) => {
         // LeaveScenario sends 9811 without a callback. SceneService only calls
         // EnterScene/CutWorld for cmd 49/256; a bare ACK cannot dismiss the UI.

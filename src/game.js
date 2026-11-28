@@ -92,6 +92,7 @@ import { npcArenaOutcome } from './npc-kibo-result.js'
 import { selectedArenaGroup } from './npc-kibo-duel.js'
 import { arenaTrainer } from './npc-kibo-trainer.js'
 import { ensureFlightUnlocked, explorationSnapshot } from './flight-unlock.js'
+import { astraxiomSnapshot } from './astraxiom.js'
 import { registerNoviceTasks } from './handlers/novice-tasks.js'
 import { registerPetEvolution } from './handlers/pet-evolution.js'
 import { playerCardSnapshot } from './player-card-items.js'
@@ -2466,6 +2467,7 @@ export class Game {
             this.packet('CSProtoPetSkinInfoSync', petSkinsSnapshot(this.tables, state)),
             this.packet('CSProtoKiboDuelGroupInfoSync', kiboDuelSnapshot(state, this.tables)),
             this.packet('CSProtoWorldExplorationSync', explorationSnapshot(state)),
+            this.packet('SCProtoOculusSync', astraxiomSnapshot(this.tables, state)),
             this.packet('CSProtoWorldBossChestInfoSync', bossFirstChestInfo(this.tables, state)),
             ...(this.noviceTasks ? [this.packet('CSProtoNoviceTaskInfoSync', this.noviceTasks.initial(state))] : []),
             this.packet('CSProtoAchievementSync', achievementSnapshot(this.tables, state, now)),
