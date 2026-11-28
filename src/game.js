@@ -96,6 +96,7 @@ import { ensureFlightUnlocked, explorationSnapshot } from './flight-unlock.js'
 import { observeWorldPointExploration } from './world-point-exploration.js'
 import { observePetExploration } from './pet-exploration.js'
 import { observeCollectionExploration } from './world-collection-exploration.js'
+import { killExplorationSnapshot } from './kill-exploration.js'
 import { repairSavedWorldPointVisibility } from './world-point-activation.js'
 import { astraxiomSnapshot } from './astraxiom.js'
 import { registerNoviceTasks } from './handlers/novice-tasks.js'
@@ -1648,6 +1649,7 @@ export class Game {
                 const petSkinRevision = state.petSkinRevision ?? 0
                 const vehicleRevision = state.vehicleRevision ?? 0
                 const worldPointRewardRevision = state.worldPointRewardRevision ?? 0
+                const explorationKillRevision = state.explorationKillRevision ?? 0
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = state.petHandbookBonuses
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
@@ -2029,6 +2031,9 @@ export class Game {
                         : []),
                     ...packets,
                     ...pushes,
+                    ...((state.explorationKillRevision ?? 0) !== explorationKillRevision
+                        ? [this.packet('CSProtoWorldExplorationSync', killExplorationSnapshot(this.tables, state))]
+                        : []),
                 ]
                 const delivered = this.systemUnlocks.deliver(state, systemPackets, systemPlan, (name, value) =>
                     this.packet(name, value),
@@ -2055,6 +2060,7 @@ export class Game {
                               (draft.materialClearRevision ?? 0) !== (base.materialClearRevision ?? 0) ||
                               (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||
                               (draft.repeatClearRevision ?? 0) !== (base.repeatClearRevision ?? 0) ||
+                              (draft.explorationKillRevision ?? 0) !== (base.explorationKillRevision ?? 0) ||
                               (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0)
                         : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
                           ? (draft, base) => {

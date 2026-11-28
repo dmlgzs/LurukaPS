@@ -4,6 +4,7 @@ import { guidedKillRule } from './guided-conditions.js'
 import { deliveryKey } from './task-delivery.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { taskEnemyGroups } from './task-enemy-groups.js'
+import { recordExplorationKill } from './kill-exploration.js'
 const catalogs = new WeakMap()
 function catalog(tables) {
     let value = catalogs.get(tables)
@@ -68,6 +69,7 @@ function eachKillGoal(tables, state, fn) {
 export function recordGuidedKill(tables, state, entity, now) {
     let activityChanged = false
     if (now !== undefined) {
+        recordExplorationKill(tables, state, entity, now)
         activityChanged = recordActiveProgress(tables, state, 12002, 1, now)
         if ([1, 2].includes(tables.find('enemy', entity.config_id)?.enemyType))
             activityChanged = recordActiveProgress(tables, state, 15014, 1, now) || activityChanged
