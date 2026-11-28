@@ -114,12 +114,27 @@ export function registerCollection(on) {
         return {}
     })
     on('SwitchWorldGroup', (c, r) => {
-        const m = manager(c.state, r.type)
-        checkNormalPets(c, group(c.state, r.type, r.group_id), r.type)
+        const m = manager(c.state, r.type),
+            target = group(c.state, r.type, r.group_id),
+            normal = m.type === 1 && target.id !== 0
+        checkNormalPets(c, target, r.type)
+        if (normal) {
+            // The current enable-team page confirms leaving home work before
+            // 5982. Old saved bindings can still retain that work reference.
+            const ids = new Set()
+            for (const slot of target.heros ?? []) {
+                const owner = c.state.player.heros_info.heros.find((entry) => entry.guid === slot.hero_id)
+                for (const id of [slot.pet_id, owner?.pet_id]) if (id && id !== '0') ids.add(id)
+            }
+            for (const id of ids) prepareFormationPet(c, pet(c.state, id))
+        }
         m.last_group = m.cur_group
         m.cur_group = r.group_id
         reconcileMedicineContext(c.state, c.now)
-        syncGroups(c)
+        const update = normal ? { ...c, push: c.pushBefore } : c
+        // Deliver role changes before publishing the team that activates pets.
+        if (normal) syncPets(update)
+        syncGroups(update)
         return {}
     })
     on('SwitchWorldGroupControl', (c, r) => {
