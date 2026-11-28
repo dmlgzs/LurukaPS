@@ -3,6 +3,7 @@ import { isPreviousTrialActor } from './trial-groups.js'
 import { ensure, group } from './common.js'
 import { recordTaskBehaviour } from '../task-events.js'
 import { recordBattleMessage } from '../battle-message-events.js'
+import { recordPhotoExploration } from '../photo-exploration.js'
 import { storyCampaignSnapshot, traceStoryCampaignTask } from '../story-campaign.js'
 import { endSceneTransition } from '../scene-transition.js'
 import { startCultTrialBattle } from '../cult-trial.js'
@@ -75,6 +76,7 @@ export function registerClientState(on, store) {
     }))
     on('ClientBehaviourRecord', (c, r) => {
         ensure((r.args ?? []).length <= 64, 'Too many telemetry arguments')
+        if (recordPhotoExploration(c, r)) return {}
         if (recordBattleMessage(c, r)) return {}
         if (recordLocalCampaignStory(c, r) || recordTaskBehaviour(c, r)) return {}
         const records = (c.state.clientBehaviour ??= [])

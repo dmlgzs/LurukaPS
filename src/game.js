@@ -100,6 +100,7 @@ import { observeCollectionExploration } from './world-collection-exploration.js'
 import { killExplorationSnapshot } from './kill-exploration.js'
 import { observeRegionalPlayableExploration } from './regional-playable-exploration.js'
 import { observeRegionalPuzzleExploration } from './regional-puzzle-exploration.js'
+import { observePhotoExploration } from './photo-exploration.js'
 import { repairSavedWorldPointVisibility } from './world-point-activation.js'
 import { astraxiomSnapshot } from './astraxiom.js'
 import { registerNoviceTasks } from './handlers/novice-tasks.js'
@@ -1125,6 +1126,7 @@ export class Game {
                 observeCollectionExploration(this.tables, state, now)
                 observeRegionalPlayableExploration(this.tables, state, now)
                 observeRegionalPuzzleExploration(this.tables, state, now)
+                observePhotoExploration(this.tables, state, now)
                 upgradeSkillState(this.tables, state)
                 preparePetHandbook(this.tables, state, { force: true })
                 takePetHandbookSync(state)
