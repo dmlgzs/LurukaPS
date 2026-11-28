@@ -41,7 +41,10 @@ export function ensureRanches(tables, state) {
     const data = ranchCatalog(tables)
     let copied = false
     for (const block of data.blocks) {
-        if (!homeCondition(block.unlockCondi, state) || home.ranches?.[block.id]) continue
+        // Current PageHomeCenter indexes the first ranch block unconditionally,
+        // including below its level gate. Provide empty server metadata at login;
+        // ranchAt still enforces unlockCondi before any ranch operation.
+        if (home.ranches?.[block.id]) continue
         if (!copied) {
             state.home = { ...home, ranches: { ...home.ranches } }
             home = state.home
