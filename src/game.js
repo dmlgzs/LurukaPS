@@ -935,9 +935,14 @@ export class Game {
             arenaNowMs = this.arenaTime(now)
         if (!e) throw new GameError('Unknown message ID', ErrorCode.InvalidProtoID)
         const atomicSharedTelemetry =
-            ['CSProtoSkillStart', 'CSProtoSkillStop', 'CSProtoCreateBullet', 'CSProtoBulletActionChange'].includes(
-                e.name,
-            ) && !!this.teamV2.runs.routingVersion.get(session.id)?.run_id
+            [
+                'CSProtoSkillStart',
+                'CSProtoSkillStop',
+                'CSProtoCreateBullet',
+                'CSProtoBulletActionChange',
+                'CSProtoRescueObj',
+                'CSProtoRescueCancel',
+            ].includes(e.name) && !!this.teamV2.runs.routingVersion.get(session.id)?.run_id
         let r
         try {
             r = this.protocol.decode(e.req, frame.payload)
@@ -1468,11 +1473,12 @@ export class Game {
             return this.store.transact(
                 session.id,
                 e.id,
-                (state) => {
+                (state, transaction) => {
                     const before = [],
                         after = []
                     const context = {
                         id: session.id,
+                        editPlayer: transaction?.editPlayer,
                         connectionKey: session.token,
                         ...(state.sharedTeamRun
                             ? { combatSessionId: session.token, sharedTeamRuns: this.teamV2.runs }
@@ -1497,7 +1503,7 @@ export class Game {
                                 this.packet(
                                     name,
                                     value,
-                                    sceneAudienceMetadata(this.tables, state, session.id, audience),
+                                    sceneAudienceMetadata(this.tables, state, session.id, audience, this.teamV2.runs),
                                 ),
                             ),
                     }

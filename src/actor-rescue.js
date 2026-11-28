@@ -5,11 +5,38 @@ import { ensure } from './handlers/common.js'
 import { u64, combatState } from './combat-state.js'
 import { activeFormationManager, temporaryHeroes } from './trial-actors.js'
 import { heroBattleLimits, heroModules } from './battle.js'
+import { currentMapFormation } from './current-map-member.js'
 
 // These are protocol AliveStateType values, not local EEntityAliveState values.
 const ALIVE = 0,
     OVER_HURT = 2,
     COMPLETE = 10000
+
+// LOCAL trigger policy:the client proves AST2 and a per-player downed member,
+// but not the official server's choice of which lethal hit enters AST2.
+export function sharedHeroAliveState(c, id, saved, previousHp) {
+    if (saved.hp > 0) return ALIVE
+    if (saved.alive_state === OVER_HURT) return OVER_HURT
+    if (previousHp === 0) return saved.alive_state
+    ensure(
+        policy.sharedDownedTrigger === 'last-controlled-hero',
+        'Unsupported shared downed policy',
+        ErrorCode.FunctionClosed,
+    )
+    const selected = currentMapFormation(c.state)
+    if (String(selected.control.guid) !== id) return 1
+    return selected.heroes.every((hero) => {
+        const row = c.state.player.heros_info.battle_infos.find((value) => value.hero_id === String(hero.guid))
+        ensure(
+            row && Number.isSafeInteger(row.hp) && row.hp >= 0,
+            'Shared formation life is malformed',
+            ErrorCode.GameConfig,
+        )
+        return row.hp === 0
+    })
+        ? OVER_HURT
+        : 1
+}
 
 function ownedHero(c, value) {
     ensure(typeof value !== 'number' || Number.isSafeInteger(value), 'Unsafe rescue actor identity')
@@ -44,6 +71,10 @@ function gameNumber(c, key) {
 }
 
 export function rescueActors(c, request) {
+    if (c.state.sharedTeamRun && !c.sharedRescue) {
+        ensure(c.sharedTeamRuns, 'Shared rescue authority is unavailable', ErrorCode.GameConfig)
+        return c.sharedTeamRuns.rescueActors(c, request, rescueActors)
+    }
     const rows = request.rescue_infos ?? []
     ensure(Array.isArray(rows) && rows.length > 0 && rows.length <= 16, 'Invalid rescue batch')
     const battle = combatState(c.state, c.now)
@@ -53,7 +84,8 @@ export function rescueActors(c, request) {
     for (const row of rows) {
         ensure(Number.isSafeInteger(row.val) && row.val > 0 && row.val <= 0xffffffff, 'Invalid rescue increment')
         const source = ownedHero(c, row.from_uuid),
-            target = ownedHero(c, row.tar_uuid)
+            targetContext = c.sharedRescue?.target(row.tar_uuid) ?? c,
+            target = ownedHero(targetContext, row.tar_uuid)
         const self = source.id === target.id
         ensure(
             self || source.formation.control === source.id,
@@ -77,7 +109,7 @@ export function rescueActors(c, request) {
         )
         if (!self) {
             const sourcePos = battle.entities[source.id]?.pos ?? c.state.world.pos
-            const targetPos = battle.entities[target.id]?.pos ?? c.state.world.pos
+            const targetPos = targetContext.state.combat?.entities?.[target.id]?.pos ?? targetContext.state.world.pos
             ensure(
                 [sourcePos, targetPos].every((p) => p && ['x', 'y', 'z'].every((k) => Number.isFinite(p[k]))),
                 'Malformed rescue actor position',
@@ -105,15 +137,16 @@ export function rescueActors(c, request) {
             // local policy outside the handler rather than inventing a percentage.
             const rate = gameNumber(c, policy.completionHpGameKey)
             ensure(rate <= COMPLETE, 'Invalid rescue HP policy', ErrorCode.GameConfig)
-            const maxHp = heroBattleLimits(heroModules(c.tables, c.state, target.hero)).hp
+            const maxHp = heroBattleLimits(heroModules(c.tables, targetContext.state, target.hero)).hp
             ensure(Number.isSafeInteger(maxHp) && maxHp > 0, 'Invalid rescue maximum HP', ErrorCode.GameConfig)
             target.saved.hp = Math.max(1, Math.floor((maxHp * rate) / COMPLETE))
             target.saved.alive_state = ALIVE
-            observeAcceptedHeroVitals(c.state, target.id, target.saved, 'accepted-10738-rescue', c.now)
+            observeAcceptedHeroVitals(targetContext.state, target.id, target.saved, 'accepted-10738-rescue', c.now)
             target.saved.rescue_val = 0
             delete target.saved.final_blow_guid
             for (const [from, to] of Object.entries(battle.rescueSources))
                 if (to === target.id) delete battle.rescueSources[from]
+            c.sharedRescue?.completed(target.id)
         }
         const value = {
             uuid: target.id,
@@ -124,9 +157,10 @@ export function rescueActors(c, request) {
         }
         if (total === COMPLETE) value.final_blow_guid = '0'
         changed.set(target.id, value)
-        if (battle.entities[target.id])
-            battle.entities[target.id] = {
-                ...battle.entities[target.id],
+        const targetBattle = targetContext.state.combat
+        if (targetBattle?.entities?.[target.id])
+            targetBattle.entities[target.id] = {
+                ...targetBattle.entities[target.id],
                 ...value,
                 updated_at: c.now,
             }
@@ -144,12 +178,16 @@ export function rescueActors(c, request) {
 }
 
 export function cancelRescue(c) {
+    if (c.state.sharedTeamRun) {
+        ensure(c.sharedTeamRuns, 'Shared rescue authority is unavailable', ErrorCode.GameConfig)
+        c.sharedTeamRuns.requireScene(c)
+    }
     const battle = c.state.combat
     // The packet has no actor/target field. Only this account's current map
     // rescue associations are local to this transaction; earned target progress
     // belongs to the target and must survive a rescuer releasing the button.
     if (battle?.map_id === c.state.world.map_id && battle.rescueSources) battle.rescueSources = {}
-    // Current CBT3 OnRescueCanceBC ignores the uint32 payload. Account ID is an
+    // Current1.0.0 OnRescueCanceBC ignores the uint32 payload. Account ID is an
     // explicit local sender convention, not a recovered official field meaning.
     const notice = { u32: c.id }
     c.push('CSProtoRescueCancelBC', notice)

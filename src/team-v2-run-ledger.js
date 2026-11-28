@@ -1866,6 +1866,68 @@ export class TeamV2RunLedger {
             this.#publishStage(c, run, encounter, blueprint, previousControl, states)
         }
     }
+    rescueActors(c, request, reduce) {
+        const { run } = this.requireScene(c)
+        ensure(
+            run.phase === 'playing' || run.phase === 'complete',
+            'Shared rescue is not available in this phase',
+            ErrorCode.TeamWaitStateSync,
+        )
+        ensure(
+            this.db.inTransaction && typeof c.editPlayer === 'function',
+            'Shared rescue requires an atomic participant transaction',
+            ErrorCode.GameConfig,
+        )
+        const contexts = new Map([[c.id, c]]),
+            states = new Map([[c.id, c.state]])
+        const stateOf = (id) => {
+                if (!states.has(id))
+                    states.set(
+                        id,
+                        this.store.read(id, (value) => structuredClone(value)),
+                    )
+                return states.get(id)
+            },
+            target = (value) => {
+                const id = u64(value),
+                    owners = activeSharedMembers(run).filter((member) =>
+                        currentMapFormation(stateOf(member.id)).heroes.some((hero) => String(hero.guid) === id),
+                    )
+                ensure(owners.length === 1, 'Shared rescue target is not an admitted hero', ErrorCode.InvalidTarget)
+                const owner = owners[0]
+                ensure(
+                    this.#readyConnection(run, owner),
+                    'Shared rescue target connection is not ready',
+                    ErrorCode.TeamTargetChanged,
+                )
+                if (!contexts.has(owner.id)) {
+                    const state = c.editPlayer(owner.id),
+                        context = { ...c, id: owner.id, state, combatSessionId: this.teams.connectionKey(owner.id) }
+                    const bound = this.requireScene(context)
+                    ensure(
+                        bound.run.id === run.id && bound.run.generation === run.generation,
+                        'Rescue target left the shared scene',
+                        ErrorCode.TeamTargetChanged,
+                    )
+                    contexts.set(owner.id, context)
+                    states.set(owner.id, state)
+                }
+                return contexts.get(owner.id)
+            },
+            completed = (id) => {
+                for (const member of activeSharedMembers(run)) {
+                    const links = stateOf(member.id).combat?.rescueSources
+                    if (!links || !Object.values(links).includes(id)) continue
+                    const state =
+                        member.id === c.id ? c.state : (contexts.get(member.id)?.state ?? c.editPlayer(member.id))
+                    state.combat.rescueSources = Object.fromEntries(Object.entries(links).filter(([, to]) => to !== id))
+                    states.set(member.id, state)
+                }
+            }
+        const caller = run.members.find((member) => member.id === c.id)
+        ensure(this.#readyConnection(run, caller), 'Rescuer connection is not ready', ErrorCode.TeamWaitStateSync)
+        return reduce({ ...c, sharedRescue: { target, completed } }, request)
+    }
     #publishControl(c, recipient, encounter, blueprint) {
         const control = encounter.control
         if (!control) return

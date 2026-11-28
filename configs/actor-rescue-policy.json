@@ -1,4 +1,6 @@
 {
-  "completionHpGameKey": "WORLD_HERO_REBORN_HP",
-  "note": "Local provisional rescue HP policy. The client proves progress and alive-state transitions, but the official server's post-rescue HP rule is not recovered. TODO: verify rescue completion HP; do not describe this mapping as official."
+    "completionHpGameKey": "WORLD_HERO_REBORN_HP",
+    "sharedDownedTrigger": "last-controlled-hero",
+    "sharedDownedNote": "Local provisional trigger: only the controlled hero's lethal HP transition when all deployed own heroes have zero HP enters AST2. Current client proves AST2 consumption and rescue, not the official server lethal-trigger rule. TODO: verify with official behavior; do not turn every zero-HP actor into a rescue target.",
+    "note": "Local provisional rescue HP policy. The client proves progress and alive-state transitions, but the official server's post-rescue HP rule is not recovered. TODO: verify rescue completion HP; do not describe this mapping as official."
 }

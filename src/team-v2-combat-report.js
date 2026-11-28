@@ -6,6 +6,7 @@ import { damageReceipt } from './combat-hurt-receipts.js'
 import { mergeSharedBattleAttributes } from './shared-battle-attributes.js'
 import { refreshSpawnMaximum, applySpawnHp } from './current-spawn-vitals.js'
 import { sharedConnectionHash } from './team-v2-participants.js'
+import { sharedHeroAliveState } from './actor-rescue.js'
 
 // Current OnExecuteDamageElement sends op10 when its target is remote,then
 // returns without numerical HP. Only the target controller executes that
@@ -159,6 +160,7 @@ export function reduceSharedCombatReport(c, request, { run, blueprint, actors, c
     battle.elements = { ...personalElements, ...encounter.elements }
     const shared = {
         actor,
+        heroAliveState: (id, saved, previousHp) => sharedHeroAliveState(c, id, saved, previousHp),
         definition: (id) => blueprint.entities[id] ?? null,
         enemy: (id) => encounter.entities[id],
         isCurrent: () => true, // Rows already passed current run/target/clock admission.

@@ -463,8 +463,11 @@ export function registerCombat(on) {
                 const previousHp = saved.hp
                 if (!maximums.has(id)) maximums.set(id, limits(c, id))
                 const max = maximums.get(id)
-                if (values.delta !== undefined) saved.hp = Math.max(0, Math.min(max.hp, saved.hp + values.delta))
-                saved.alive_state = saved.hp > 0 ? 0 : 1
+                // Shared zero-HP heroes need an actual rescue/revival channel;
+                // a late ordinary heal must not bypass the downed contract.
+                if (values.delta !== undefined && !(c.sharedBattle && previousHp === 0))
+                    saved.hp = Math.max(0, Math.min(max.hp, saved.hp + values.delta))
+                saved.alive_state = c.sharedBattle?.heroAliveState(id, saved, previousHp) ?? (saved.hp > 0 ? 0 : 1)
                 observeAcceptedHeroVitals(c.state, id, saved, 'accepted-10705-row', c.now)
                 if (entrustRun && entrustRun.hero_deaths !== undefined && previousHp > 0 && saved.hp === 0)
                     entrustRun.hero_deaths++
