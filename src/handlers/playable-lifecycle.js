@@ -16,6 +16,7 @@ import { rewardSource } from '../reward-source.js'
 import { WorldObjectCatalog } from '../world-objects.js'
 import { TaskGraphs, nodeConditions } from '../tasks.js'
 import { grantRewards, parseRewards } from '../rewards.js'
+import { registerPlayableResetPosition } from '../playable-reset-position.js'
 const configs = new Map(readTable('playable').map((r) => [r.id, r]))
 // Only confirmed empty rewards are listed here. Unknown missing drops still
 // fail; if the original table later supplies a group, its real rewards win.
@@ -77,6 +78,7 @@ export function recoverInterruptedFlyTravel(tables, state) {
 export function registerPlayableLifecycle(on, tables) {
     const world = new WorldObjectCatalog(tables),
         graphs = new TaskGraphs(tables)
+    const rememberResetOrigin = registerPlayableResetPosition(on, tables, { world, graphs })
     const config = (id) => {
         const row = configs.get(id)
         ensure(row, 'Unknown playable')
@@ -192,6 +194,7 @@ export function registerPlayableLifecycle(on, tables) {
             'Playable is not in current map',
         )
         const campaign = prepareCampaignPlayableStart(c.state, row.id)
+        rememberResetOrigin(c.state, row.id)
         const previous = runs[row.id]
         const finished = c.state.playableFinishes?.[row.id]
         if (previous?.map_id === c.state.world.map_id && previous.status !== 3) return {}

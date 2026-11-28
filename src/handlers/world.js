@@ -181,6 +181,9 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
     const s = c.state,
         w = s.world
     if ([WORLD_MAP_CMD_ENTER, 49, 19].includes(cmd)) {
+        // A full rebuild invalidates scene-local playable reset admissions.
+        // The9410 pose-only publisher deliberately does not call worldSync.
+        if (!options.replay) delete s.playableResetOrigins
         if (!options.fallRecovery) resetFallRecoveryScope(s)
         if (!options.replay) {
             beginSceneTransition(s, c.previousMapId, c.now, cmd)

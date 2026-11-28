@@ -1575,10 +1575,14 @@ export class Game {
                     return this.packet(name, value, meta)
                 }
                 const emit = (target, name, value, meta) => {
-                    const p = statePacket(name, value, meta)
+                    // Same-scene pose deltas do not replay mode or encounters.
+                    // Keep this publishing option out of the delivery envelope.
+                    const { worldPoseOnly, ...packetMeta } = meta ?? {}
+                    const p = statePacket(name, value, packetMeta)
                     if (p) target.push(p)
                     if (
                         name === 'CSProtoWorldMapSync' &&
+                        !worldPoseOnly &&
                         !meta?.audience &&
                         (!meta?.recipient || meta.recipient === session.id) &&
                         Number(value.map_id || value.map_info?.map_id || state.world.map_id) === state.world.map_id
@@ -1676,6 +1680,7 @@ export class Game {
                     pushBefore: Object.assign((name, value) => emit(before, name, value), {
                         combatSnapshotStream: before,
                     }),
+                    pushWorldPosition: (value) => emit(before, 'CSProtoWorldMapSync', value, { worldPoseOnly: true }),
                     push: Object.assign((name, value) => emit(pushes, name, value, { pushSeq: frame.pushSeq }), {
                         combatSnapshotStream: pushes,
                     }),
