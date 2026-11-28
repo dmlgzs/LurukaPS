@@ -93,6 +93,8 @@ import { npcArenaOutcome } from './npc-kibo-result.js'
 import { selectedArenaGroup } from './npc-kibo-duel.js'
 import { arenaTrainer } from './npc-kibo-trainer.js'
 import { ensureFlightUnlocked, explorationSnapshot } from './flight-unlock.js'
+import { observeWorldPointExploration } from './world-point-exploration.js'
+import { repairSavedWorldPointVisibility } from './world-point-activation.js'
 import { astraxiomSnapshot } from './astraxiom.js'
 import { registerNoviceTasks } from './handlers/novice-tasks.js'
 import { registerPetEvolution } from './handlers/pet-evolution.js'
@@ -1044,6 +1046,7 @@ export class Game {
                 repairSavedWorldRepairs(this.tables, state)
                 repairSavedElevatorVisibility(this.tables, state)
                 repairSavedPetPuzzleVisibility(this.tables, state)
+                repairSavedWorldPointVisibility(this.tables, state)
                 repairLegacyMountState(state, this.tables)
                 this.recoverFailedPetChoice(state, session.id, now)
                 this.recoverClosedPetPageAfterChoice(state, session.id)
@@ -1111,6 +1114,7 @@ export class Game {
                     state.mountFlightDefaultsVersion = 1
                 }
                 ensureFlightUnlocked(this.tables, state, now)
+                observeWorldPointExploration(this.tables, state, now)
                 upgradeSkillState(this.tables, state)
                 preparePetHandbook(this.tables, state, { force: true })
                 takePetHandbookSync(state)

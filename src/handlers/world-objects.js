@@ -1,6 +1,7 @@
 import { recordPetPuzzleWorldCompletion } from '../pet-puzzle-progress.js'
 import { ErrorCode } from '../error-codes.js'
-import { activateWorldPoint } from '../world-point-activation.js'
+import { activateWorldPoint, isWorldPointObject } from '../world-point-activation.js'
+import { observeWorldPointExploration } from '../world-point-exploration.js'
 import { petPuzzleRule } from '../pet-puzzles.js'
 import { registerWorldElevator } from './world-elevator.js'
 import { rewardSource } from '../reward-source.js'
@@ -209,7 +210,8 @@ export function registerWorldObjects(on, tables) {
         const requested = r.objs ?? []
         ensure(requested.length <= 64, 'Too many object interactions')
         const records = (c.state.worldObjects ??= {}),
-            output = []
+            output = [],
+            points = []
         let awarded = false
         for (const input of requested) {
             const id = input.obj?.obj_id,
@@ -369,11 +371,33 @@ export function registerWorldObjects(on, tables) {
             const entrustRewards = completeEntrustObject(c, id, claim)
             beginMaterialStoryInteraction(c, id)
             const { claims: currentClaims, ...currentWire } = records[key]
+            if (isWorldPointObject(spawner) && currentWire.complete && currentClaims?.complete) {
+                records[key].active = true
+                currentWire.active = true
+                points.push(currentWire)
+            }
             output[output.length - 1].obj = currentWire
             if (entrustRewards.length) {
                 output[output.length - 1].rewards.rewards.push(...entrustRewards)
                 awarded = true
             }
+        }
+        if (points.length) {
+            //9133 is consumed by DropItemManager for rewards only.9103 updates
+            //ServerMap and MapObjSyncComponent.SetStateComplete in the scene.
+            c.pushBefore('CSProtoWorldMapSync', {
+                cmd: 2,
+                map_id: c.state.world.map_id,
+                map_info: {
+                    creator_id: c.id,
+                    map_id: c.state.world.map_id,
+                    exist: true,
+                    area_id: c.state.world.area_id,
+                    objs: points,
+                },
+            })
+            const exploration = observeWorldPointExploration(c.tables, c.state, c.now)
+            if (exploration) c.pushBefore('CSProtoWorldExplorationSync', exploration)
         }
         if (awarded) syncPlayer({ ...c, push: c.pushBefore })
         settleStoryCampaignScene(c)

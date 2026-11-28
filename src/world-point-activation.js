@@ -10,6 +10,7 @@ const kinds = new Map([
     [21, { marker: 2, action: 13 }],
     [22, { marker: 44, action: 136 }],
 ])
+export const isWorldPointObject = (spawner) => kinds.has(spawner?.objectType)
 const uint = (value) => Number.isInteger(value) && value > 0 && value <= 0xffffffff
 function rows(tables, name) {
     const values = tables.get(name)
@@ -161,4 +162,24 @@ export function activateWorldPoint(tables, state, object, spawner, input) {
         ErrorCode.GameConfig,
     )
     return { ...activation, added: grantWorldPoint(tables, state, activation.pointId) }
+}
+
+// An unlocked point alone (GM, initial birth or a task reward) is not proof of
+// natural activation. Only repair an existing completed interaction receipt.
+export function repairSavedWorldPointVisibility(tables, state) {
+    for (const mark of tables.get('world_filter_mark')) {
+        const key = `${mark.worldId}:${mark.worldmapId}`,
+            saved = state.worldObjects?.[key]
+        if (saved?.complete !== true || saved.claims?.complete !== true) continue
+        if (!state.world.points?.includes(mark.posId)) continue
+        const object = tables.find(`worldmap_${mark.worldId}`, mark.worldmapId)
+        const spawner = object && tables.find('world_spawner', object.spawnerId)
+        if (
+            isWorldPointObject(spawner) &&
+            object.expandId === mark.posId &&
+            object.filterMark === mark.id &&
+            kinds.get(spawner.objectType).marker === mark.markType
+        )
+            saved.active = true
+    }
 }
