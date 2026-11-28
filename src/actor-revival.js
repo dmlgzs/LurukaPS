@@ -46,8 +46,8 @@ export function restoreDungeonRestartHeroes(c) {
             hp: Math.max(1, Math.floor((max * rate) / 10000)),
             alive_state: 0,
             rescue_val: 0,
-            final_blow_guid: '0',
         })
+        delete saved.final_blow_guid // GroupHero has no killer field;ObjBattleInfo owns it.
         observeAcceptedHeroVitals(c.state, String(hero.guid), saved, 'accepted-11850-restart', c.now)
     }
     for (const cleanup of personalBuffFrames(takeMedicineCleanupPayload(c.state)))

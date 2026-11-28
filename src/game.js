@@ -313,6 +313,7 @@ import { registerAppearancePresets, clothesPresetsSnapshot } from './appearance-
 import { publishCombatEnemyActivations, replayCombatEnemyTerminals } from './handlers/world-combat.js'
 import { registerGiftCodes } from './gift-codes.js'
 const unchangedReadQueries = new Set([
+    'CSProtoMultiCampaignSetTeamOptionReq',
     'CSProtoPlayerInfo',
     'CSProtoGetMailboxSummary',
     'CSProtoListMails',
@@ -2597,6 +2598,11 @@ export class Game {
             ...this.teamV2
                 .loginSnapshots({ id: session.id, state, now, tables: this.tables })
                 .map(({ name, value }) => this.packet(name, value)),
+            ...(state.sharedTeamRun
+                ? this.teamV2.runs
+                      .settlementSnapshots({ id: session.id, state, now, combatSessionId: session.token })
+                      .map((value) => this.packet('CSProtoMultiCampaignSetTeamOptionSync', value))
+                : []),
         ]
     }
 }

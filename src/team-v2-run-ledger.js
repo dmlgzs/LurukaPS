@@ -10,6 +10,7 @@ import {
     settleEntrustVictory,
     refreshSharedEntrustChest,
     entrustChestSnapshot,
+    entrustChestGivenUp,
 } from './entrust.js'
 import { materialDungeonSnapshot } from './material-dungeons.js'
 import { materialStoryPlan } from './multiple-material-story.js'
@@ -127,6 +128,31 @@ export class TeamV2RunLedger {
         )
         validateSharedDepartures(run)
         for (const member of run.members) validateSharedConnections(member)
+        if (run.settlement_options !== undefined) {
+            ensure(
+                run.settlement_options &&
+                    typeof run.settlement_options === 'object' &&
+                    !Array.isArray(run.settlement_options) &&
+                    Object.keys(run.settlement_options).length <= run.members.length,
+                'Shared settlement options are malformed',
+                ErrorCode.GameConfig,
+            )
+            for (const [id, row] of Object.entries(run.settlement_options)) {
+                const member = run.members.find((value) => String(value.id) === id)
+                ensure(
+                    member &&
+                        row &&
+                        typeof row.stay === 'boolean' &&
+                        uint(row.at) &&
+                        row.at >= run.created_at &&
+                        positive(row.entry_instance_id) &&
+                        knownSharedConnection(member, row.connection_hash) &&
+                        (!run.departures?.[id] || run.departures[id].entry_instance_id === row.entry_instance_id),
+                    'Shared settlement option is detached from its participant',
+                    ErrorCode.GameConfig,
+                )
+            }
+        }
         for (const reference of [run.restart_of, run.restart_to])
             ensure(
                 reference === undefined ||
@@ -539,11 +565,15 @@ export class TeamV2RunLedger {
             return {} // The empty11850 has no client round field.
         }
         ensure(
-            run.phase !== 'complete',
-            'Shared victory repeat requires its settlement option adapter',
-            ErrorCode.FunctionClosed,
+            ['failed', 'complete'].includes(run.phase),
+            'Shared dungeon is not at a retryable settlement',
+            ErrorCode.DungeonNotIn,
         )
-        ensure(run.phase === 'failed', 'Shared dungeon is not at a retryable settlement', ErrorCode.DungeonNotIn)
+        ensure(
+            !Object.keys(run.settlement_options ?? {}).length,
+            'Settlement exit has already been selected;regroup in the lobby before another round',
+            ErrorCode.TeamWaitStateSync,
+        )
         ensure(
             this.db.inTransaction && typeof c.editPlayer === 'function',
             'Shared restart requires an atomic participant transaction',
@@ -575,11 +605,24 @@ export class TeamV2RunLedger {
             const state = member.id === c.id ? c.state : c.editPlayer(member.id)
             this.#requireSceneBinding(state, run, member, compiled.definition)
             this.teams.requireTarget(c, room, member.id, state)
-            ensure(
-                state.entrust.run.status === 4 && state.entrust.run.shared_failure?.id === run.id,
-                'Shared retry has no matching personal failure',
-                ErrorCode.GameConfig,
-            )
+            if (run.phase === 'complete') {
+                this.#validatePersonalVictory(state, run)
+                const own = state.entrust.run,
+                    chest = compiled.route.chest,
+                    start = own.chest_ready_time ?? own.end_time
+                ensure(
+                    own.chest_claimed ||
+                        entrustChestGivenUp(this.teams.tables, own) ||
+                        (uint(start) && positive(chest.time) && c.now >= start + chest.time),
+                    'A participant still has an unresolved stamina chest',
+                    ErrorCode.TeamWaitStateSync,
+                )
+            } else
+                ensure(
+                    state.entrust.run.status === 4 && state.entrust.run.shared_failure?.id === run.id,
+                    'Shared retry has no matching personal failure',
+                    ErrorCode.GameConfig,
+                )
             entries[member.id] = structuredClone(state.entrust.run)
             states.set(member.id, state)
         }
@@ -685,6 +728,57 @@ export class TeamV2RunLedger {
             plan.publishBattle()
         }
         return {}
+    }
+    setSettlementOption(c, stay) {
+        const { run } = this.requireScene(c)
+        ensure(
+            uint(c.now) && c.now >= run.created_at,
+            'Shared settlement choice clock is malformed',
+            ErrorCode.GameConfig,
+        )
+        ensure(
+            !stay || ['complete', 'failed'].includes(run.phase),
+            'Stay selection requires a settlement',
+            ErrorCode.TeamWaitStateSync,
+        )
+        if (run.phase === 'complete') this.#validatePersonalVictory(c.state, run)
+        const previous = run.settlement_options?.[c.id],
+            instance = c.state.entrust.run.instance_id
+        ensure(
+            !previous || previous.entry_instance_id === instance,
+            'Saved settlement choice has a different instance',
+            ErrorCode.GameConfig,
+        )
+        const choice =
+            previous?.stay === stay
+                ? previous
+                : {
+                      stay,
+                      at: c.now,
+                      entry_instance_id: instance,
+                      connection_hash: sharedConnectionHash(run.members.find((member) => member.id === c.id)),
+                  }
+        if (choice !== previous)
+            this.#save(run, { ...run, settlement_options: { ...run.settlement_options, [c.id]: choice } })
+        c.state.lastDungeonTeamOption = {
+            version: 1,
+            stay,
+            instance_id: instance,
+            shared_run_id: run.id,
+            generation: run.generation,
+        }
+        for (const member of activeSharedMembers(run))
+            if (this.#readyConnection(run, member))
+                this.teams.notify(c, member.id, 'CSProtoMultiCampaignSetTeamOptionSync', { player_id: c.id, stay })
+    }
+    settlementSnapshots(c) {
+        const { run } = this.requireScene(c)
+        return run.members
+            .filter((member) => run.settlement_options?.[member.id])
+            .map((member) => ({
+                player_id: member.id,
+                stay: run.settlement_options[member.id].stay,
+            }))
     }
     #save(run, next) {
         ensure(this.db.inTransaction, 'Shared run update requires an atomic transaction', ErrorCode.GameConfig)
@@ -1072,7 +1166,11 @@ export class TeamV2RunLedger {
                     sharedTeamStates: states,
                 },
                 base = this.baseInfo(view, { states })
-            for (const member of remaining) c.pushTo(member.id, 'CSProtoMultiCampaignBaseInfoSync', base)
+            for (const member of remaining) {
+                c.pushTo(member.id, 'CSProtoMultiCampaignBaseInfoSync', base)
+                for (const option of this.settlementSnapshots(view))
+                    c.pushTo(member.id, 'CSProtoMultiCampaignSetTeamOptionSync', option)
+            }
             if (oldControl?.player_id === c.id && encounter.control) {
                 const root = ((3n << 56n) | BigInt(encounter.control.object_id)).toString()
                 c.pushTo(encounter.control.player_id, 'CSProtoObjBattleInfoSync', this.encounterBattleInfo(view))
@@ -1222,7 +1320,9 @@ export class TeamV2RunLedger {
             dungeon_scene_id: run.map_id,
             player_list: values.map((value) => value.player),
             player_attr_list: values.map((value) => value.attr),
-            team_option_list: activeSharedMembers(run).map((member) => ({ player_id: member.id, stay: true })),
+            team_option_list: activeSharedMembers(run)
+                .filter((member) => run.settlement_options?.[member.id])
+                .map((member) => ({ player_id: member.id, stay: run.settlement_options[member.id].stay })),
             player_status_list: activeSharedMembers(run).map((member) => ({ player_id: member.id, status: 1 })),
         }
     }

@@ -428,6 +428,9 @@ export function syncEntrust(c, run) {
         else if (run.kind !== 'weekly') c.pushBefore('CSProtoEntrustInfoSync', entrustInfoSnapshot(c.state))
         c.pushBefore('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state))
     }
+    if (c.state.sharedTeamRun && run.map_id === c.state.world.map_id)
+        for (const option of c.sharedTeamRuns.settlementSnapshots(c))
+            c.pushBefore('CSProtoMultiCampaignSetTeamOptionSync', option)
 }
 
 export function exitEntrust(c) {
@@ -598,6 +601,53 @@ export function registerEntrust(on, tables) {
     const catalog = getEntrustCatalog(tables)
     const sync = syncEntrust
     const start = (c, id, restart = false) => startEntrust(c, id, restart)
+
+    on('MultiCampaignSetTeamOptionReq', (c, r) => {
+        const stay = r.stay ?? false
+        ensure(typeof stay === 'boolean', 'Invalid settlement stay choice', ErrorCode.ReqParamsError)
+        if (c.state.sharedTeamRun) {
+            ensure(c.sharedTeamRuns, 'Shared settlement authority is unavailable', ErrorCode.GameConfig)
+            return c.sharedTeamRuns.setSettlementOption(c, stay)
+        }
+        const run = c.state.entrust?.run
+        if (!run) {
+            const last = c.state.lastDungeonTeamOption
+            ensure(
+                !c.state.multiCampaign && last?.version === 1 && last.stay === stay,
+                'No matching completed settlement option',
+                ErrorCode.NotInMultiCampaign,
+            )
+            ensure(
+                Number.isSafeInteger(last.instance_id) && last.instance_id > 0,
+                'Saved settlement option instance is malformed',
+                ErrorCode.GameConfig,
+            )
+            if (last.shared_run_id) {
+                ensure(c.sharedTeamRuns, 'Shared settlement history authority is unavailable', ErrorCode.GameConfig)
+                ensure(
+                    c.sharedTeamRuns.repeatSceneExit(c) &&
+                        c.state.lastSharedSceneExit.id === last.shared_run_id &&
+                        c.state.lastSharedSceneExit.generation === last.generation &&
+                        c.state.lastSharedSceneExit.entry_instance_id === last.instance_id,
+                    'Settlement repeat has no matching scene departure',
+                    ErrorCode.TeamWaitStateSync,
+                )
+            }
+            return // No old unscoped9576 may overwrite a later team's cache.
+        }
+        ensure(
+            run.map_id === c.state.world.map_id && [2, 3, 4].includes(run.status),
+            'Settlement scene is not active',
+            ErrorCode.NotInDungeonMap,
+        )
+        ensure(
+            !stay || [3, 4].includes(run.status),
+            'Stay selection requires a settlement',
+            ErrorCode.TeamWaitStateSync,
+        )
+        c.state.lastDungeonTeamOption = { version: 1, instance_id: run.instance_id, stay }
+        c.push('CSProtoMultiCampaignSetTeamOptionSync', { player_id: c.id, stay })
+    })
 
     on('EnterEntrust', (c, r) => start(c, r.entrust_id))
     on('ReEnterEntrust', (c, r) => start(c, r.entrust_id, true))

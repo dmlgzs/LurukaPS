@@ -223,7 +223,7 @@ export function refreshBattleState(tables, state) {
             old && !state.battleHpUnitsVersion && old.hp > maxhp ? Math.max(1, Math.floor(old.hp / 10000)) : old?.hp
         const hp = old ? Math.min(oldHp, maxhp) : maxhp,
             sp = old ? Math.min(old.sp, maxsp) : maxsp
-        return {
+        const result = {
             ...old,
             hero_id: h.hero_guid,
             hp,
@@ -231,6 +231,10 @@ export function refreshBattleState(tables, state) {
             alive_state: hp > 0 ? 0 : old?.alive_state === 2 ? 2 : 1,
             ...(old && Object.hasOwn(old, 'rescue_val') ? { rescue_val: hp > 0 ? 0 : old.rescue_val } : {}),
         }
+        // Repair the old retry helper's unsupported GroupHero field. Killer
+        // data belongs in the entity/ObjBattleInfo stream,not the player DTO.
+        delete result.final_blow_guid
+        return result
     })
     state.battleHpUnitsVersion = 1
     if (oldTracked) {
