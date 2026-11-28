@@ -161,8 +161,9 @@ export class TeamV2Preparation {
         delete next.start_time
         // Reasons5/16 are partial consumers. Install the empty canonical
         // preparation first,then the outcome,as with current target changes.
-        const saved = this.teams.commitRoom(c, next, 0)
-        this.teams.publish(c, saved, reason)
+        const onlineOverride = new Map(room.members.map((member) => [member.id, this.teams.isOnline(member.id)])),
+            saved = this.teams.commitRoom(c, next, 0, { onlineOverride })
+        this.teams.publish(c, saved, reason, { onlineOverride })
         return saved
     }
     reconcile(c, room, { allowEntry = true } = {}) {
@@ -311,8 +312,10 @@ export class TeamV2Preparation {
     }
     maintenance(now) {
         const rows = this.db
-                .prepare("SELECT team_id FROM team_v2_preparations WHERE status IN ('preparing','countdown')")
-                .all(),
+                .prepare(
+                    "SELECT team_id FROM team_v2_preparations WHERE status IN ('preparing','countdown') AND deadline_ms<=?",
+                )
+                .all(ms(now)),
             packets = []
         for (const row of rows) {
             const room = this.teams.getRoom(row.team_id)

@@ -5,6 +5,31 @@ import { ensure } from './handlers/common.js'
 const warned = new WeakMap(),
     uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 
+// Earliest deadline which alone proves the complete expression. Unknown AND
+// branches cannot be scheduled as a timeout;an OR with a proven timer can.
+export function currentTimeoutDeadline(tables, dungeon, startedAt) {
+    ensure(uint(startedAt), 'Shared battle start clock is malformed', ErrorCode.GameConfig)
+    const tree = parseConditionExpression(dungeon.failCondition ?? ''),
+        candidates = new Set()
+    const visit = (node) => {
+        if (!node) return
+        if (node.type === 'leaf') {
+            const [kind, seconds, ...rest] = node.tokens
+            if (kind === 2901 && seconds > 0 && !rest.length && uint(startedAt + seconds))
+                candidates.add(startedAt + seconds)
+        } else {
+            visit(node.left)
+            visit(node.right)
+        }
+    }
+    visit(tree)
+    return (
+        [...candidates]
+            .sort((a, b) => a - b)
+            .find((at) => currentTimeoutFailure(tables, dungeon, startedAt, at).met === true) ?? null
+    )
+}
+
 // Same bounded tuple/&&/||/parentheses syntax;achievement progress evaluation
 // is not used here. Unknown leaves are indeterminate,never invented false.
 export function currentTimeoutFailure(tables, dungeon, startedAt, now, { diagnostics = false } = {}) {

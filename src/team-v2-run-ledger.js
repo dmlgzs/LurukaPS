@@ -31,7 +31,7 @@ import {
     knownSharedConnection,
     validateSharedConnections,
 } from './team-v2-participants.js'
-import { currentTimeoutFailure } from './current-dungeon-failure.js'
+import { currentTimeoutFailure, currentTimeoutDeadline } from './current-dungeon-failure.js'
 import { syncEntrust, exitEntrust } from './handlers/entrust.js'
 import {
     sharedEncounterBlueprint,
@@ -59,7 +59,10 @@ export class TeamV2RunLedger {
     id TEXT PRIMARY KEY, team_id INTEGER NOT NULL, generation INTEGER NOT NULL,
     revision INTEGER NOT NULL, phase TEXT NOT NULL, payload TEXT NOT NULL,
     UNIQUE(team_id,generation)
-  ); CREATE INDEX IF NOT EXISTS team_v2_runs_team ON team_v2_runs(team_id);`)
+  ); CREATE INDEX IF NOT EXISTS team_v2_runs_team ON team_v2_runs(team_id);
+  CREATE INDEX IF NOT EXISTS team_v2_runs_phase ON team_v2_runs(phase);
+  CREATE TABLE IF NOT EXISTS team_v2_run_timers(run_id TEXT PRIMARY KEY,due_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS team_v2_run_timers_due ON team_v2_run_timers(due_at);`)
         this.routingVersion = this.db.prepare(`SELECT r.id,r.revision,
           v.id AS run_id,v.revision AS run_revision,v.phase
           FROM team_v2_members m JOIN team_v2_rooms r ON r.id=m.team_id
@@ -67,6 +70,8 @@ export class TeamV2RunLedger {
           WHERE m.player_id=?`)
         this.routeDiagnostics = new Set()
         this.pendingEntries = new Map()
+        this.timersInitialized = false
+        this.timerDiagnostics = new Set()
     }
     read(id) {
         ensure(
@@ -497,7 +502,109 @@ export class TeamV2RunLedger {
             .prepare('UPDATE team_v2_runs SET revision=?,phase=?,payload=? WHERE id=? AND revision=?')
             .run(saved.revision, saved.phase, JSON.stringify(saved), run.id, run.revision)
         ensure(result.changes === 1, 'Shared run revision changed', ErrorCode.TeamWaitStateSync)
+        if (saved.phase !== run.phase || saved.encounter?.battle_start_time !== run.encounter?.battle_start_time)
+            this.#armTimeout(saved)
         return saved
+    }
+    #armTimeout(run) {
+        const compiled = compileSharedTeamTarget(this.teams.tables, { typ: run.typ, target: run.target }),
+            due =
+                run.phase === 'playing' && run.encounter?.battle_start_time !== undefined
+                    ? currentTimeoutDeadline(this.teams.tables, compiled.route.dungeon, run.encounter.battle_start_time)
+                    : null
+        if (due === null) this.db.prepare('DELETE FROM team_v2_run_timers WHERE run_id=?').run(run.id)
+        else
+            this.db
+                .prepare(
+                    'INSERT INTO team_v2_run_timers(run_id,due_at) VALUES (?,?) ON CONFLICT(run_id) DO UPDATE SET due_at=excluded.due_at',
+                )
+                .run(run.id, due)
+    }
+    #timerError(id, error) {
+        if (this.timerDiagnostics.has(id) || this.timerDiagnostics.size >= 64) return
+        this.timerDiagnostics.add(id)
+        console.warn(
+            '[team-v2-run]',
+            JSON.stringify({
+                event: 'timeout-maintenance-error',
+                run_id: id,
+                code: error.code ?? ErrorCode.GameConfig,
+                message: error.message,
+            }),
+        )
+    }
+    maintenance(now) {
+        ensure(
+            uint(now) && !this.db.inTransaction,
+            'Shared maintenance requires an independent clock transaction',
+            ErrorCode.GameConfig,
+        )
+        if (!this.timersInitialized) {
+            // One startup reconciliation of pre-worker runs. Repeated idle ticks
+            // query only the indexed deadline table,not every profile/encounter.
+            for (const row of this.db.prepare("SELECT id FROM team_v2_runs WHERE phase='playing'").all())
+                try {
+                    this.#armTimeout(this.read(row.id))
+                } catch (error) {
+                    this.#timerError(row.id, error)
+                }
+            this.timersInitialized = true
+        }
+        const packets = []
+        for (const timer of this.db
+            .prepare('SELECT run_id,due_at FROM team_v2_run_timers WHERE due_at<=? ORDER BY due_at,run_id')
+            .all(now)) {
+            try {
+                const initial = this.read(timer.run_id)
+                if (!initial || initial.phase !== 'playing') {
+                    this.db.prepare('DELETE FROM team_v2_run_timers WHERE run_id=?').run(timer.run_id)
+                    continue
+                }
+                const member = activeSharedMembers(initial)[0]
+                ensure(member, 'Shared timer has no active participant', ErrorCode.GameConfig)
+                const batch = this.store.transact(
+                    member.id,
+                    0,
+                    (state, tx) => {
+                        const room = this.teams.getRoom(initial.team_id),
+                            run = this.#runForRoom(room),
+                            compiled = compileSharedTeamTarget(this.teams.tables, room),
+                            output = [],
+                            c = {
+                                id: member.id,
+                                state,
+                                now,
+                                tables: this.teams.tables,
+                                editPlayer: tx.editPlayer,
+                                sharedTeamRuns: this,
+                                pushBefore: (name, value) =>
+                                    output.push(this.teams.encodeNotice(name, value, member.id)),
+                                pushTo: (id, name, value) => output.push(this.teams.encodeNotice(name, value, id)),
+                            }
+                        ensure(
+                            run.id === timer.run_id &&
+                                currentTimeoutDeadline(
+                                    this.teams.tables,
+                                    compiled.route.dungeon,
+                                    run.encounter.battle_start_time,
+                                ) === timer.due_at,
+                            'Shared timeout deadline is detached from its run',
+                            ErrorCode.GameConfig,
+                        )
+                        // System maintenance can close a verified scene offline;
+                        // it cannot issue a battle grant or impersonate a socket.
+                        this.#requireSceneBinding(state, run, member, compiled.definition)
+                        this.#timeoutFailure(c, room, run, false)
+                        return output
+                    },
+                    { skipUnchanged: true },
+                )
+                packets.push(...batch)
+            } catch (error) {
+                this.#timerError(timer.run_id, error)
+            }
+        }
+        return packets
     }
     #allocatePlayerAgents(run) {
         ensure(this.db.inTransaction, 'Shared player-agent allocation requires a transaction', ErrorCode.GameConfig)
@@ -1611,6 +1718,9 @@ export class TeamV2RunLedger {
     }
     timeoutFailure(c, { required = false } = {}) {
         const { room, run } = this.requireScene(c)
+        return this.#timeoutFailure(c, room, run, required)
+    }
+    #timeoutFailure(c, room, run, required) {
         if (run.phase === 'failed') return true
         if (run.phase === 'complete') return false // A late failure cannot revoke an accepted win.
         if (run.phase !== 'playing' || !run.encounter?.battle_start_time) {
@@ -1639,7 +1749,13 @@ export class TeamV2RunLedger {
             ErrorCode.GameConfig,
         )
         const blueprint = sharedEncounterBlueprint(this.teams.tables, compiled, run.members.length),
-            actors = [...this.#combatActors(c, blueprint).keys(), ...Object.keys(blueprint.entities)],
+            states = new Map(),
+            actors = new Set([
+                ...Object.keys(blueprint.entities),
+                ...Object.keys(run.encounter.summons ?? {}),
+                ...Object.keys(run.encounter.bullets ?? {}),
+                ...Object.values(run.departures ?? {}).flatMap((row) => row.actor_ids),
+            ]),
             failure = {
                 version: 1,
                 reason: 'timeout',
@@ -1654,11 +1770,16 @@ export class TeamV2RunLedger {
         delete encounter.pending_control
         encounter.failed_at = c.now
         for (const skill of Object.values(encounter.skill_sync ?? {})) delete skill.active
-        const saved = this.#save(run, { ...run, phase: 'failed', failure, encounter }),
-            states = new Map()
+        const saved = this.#save(run, { ...run, phase: 'failed', failure, encounter })
         for (const member of activeSharedMembers(saved)) {
             const state = member.id === c.id ? c.state : c.editPlayer(member.id)
             this.#requireSceneBinding(state, saved, member, compiled.definition)
+            const selected = currentMapFormation(state)
+            for (const hero of selected.heroes) actors.add(String(hero.guid))
+            for (const slot of selected.slots ?? []) {
+                const pet = currentMapPet(state, slot)
+                if (pet) actors.add(String(pet.guid))
+            }
             ensure(
                 !state.entrust.run.battle_complete,
                 'Failure cannot overwrite a personal victory',
@@ -1674,13 +1795,16 @@ export class TeamV2RunLedger {
                     at: failure.at,
                 },
             })
-            const emit = (name, value) => this.teams.notify(c, member.id, name, value)
+            states.set(member.id, state)
+        }
+        for (const member of activeSharedMembers(saved)) {
+            const state = states.get(member.id),
+                emit = (name, value) => this.teams.notify(c, member.id, name, value)
             clearBattleActorRelations(
                 { ...c, id: member.id, state, pushBefore: emit },
-                actors,
+                [...actors],
                 run.members.map((row) => String(row.id)),
             )
-            states.set(member.id, state)
         }
         c.sharedTeamStates = states
         if (previousControl)
@@ -1688,6 +1812,11 @@ export class TeamV2RunLedger {
                 agent_uid: ((3n << 56n) | BigInt(previousControl.object_id)).toString(),
             })
         for (const member of activeSharedMembers(saved)) {
+            if (
+                !this.teams.isOnline(member.id) ||
+                digest(this.teams.connectionKey(member.id) ?? '') !== sharedConnectionHash(member)
+            )
+                continue
             const emit = (name, value) => this.teams.notify(c, member.id, name, value)
             syncEntrust(
                 {

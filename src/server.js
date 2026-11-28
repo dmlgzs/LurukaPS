@@ -668,9 +668,18 @@ export async function startServer(config, logger = console) {
         }
     }, 1000)
     productionTimer.unref()
-    // Only due proposals enter a transaction. No per-player snapshot/write is
-    // needed while idle, and timeout does not depend on another gameplay RPC.
+    // Preparation,run and proposal deadlines advance without a gameplay RPC.
+    // Each ledger selects due rows before reading/writing player profiles.
     const teamChangeTimer = setInterval(() => {
+        for (const [label, worker] of [
+            ['preparation', game.teamV2.preparation],
+            ['run', game.teamV2.runs],
+        ])
+            try {
+                for (const packet of worker.maintenance(game.clock())) deliverTo(packet.recipient, packet)
+            } catch (error) {
+                logger.warn('TeamV2 ' + label + ' maintenance: ' + error.message)
+            }
         try {
             for (const packet of game.teamV2.changes.maintenance(game.clock())) deliverTo(packet.recipient, packet)
         } catch (error) {
