@@ -4,8 +4,8 @@ const effects = readTable('hero_grade_effect')
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
-// 2451868 differs from the old external export in 46 nonzero mainAttr rows.
-// Keep the source CRC/SHA alongside this narrowly scoped runtime override.
+// Read the current external grade/effect tables. Resource admission is a
+// separate current-MMap projection; historical table overrides are not used.
 export function heroGradeRows(heroId) {
     return rows.filter((row) => row.heroId === heroId).sort((a, b) => a.grade - b.grade)
 }

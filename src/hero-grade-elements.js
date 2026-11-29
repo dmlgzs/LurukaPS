@@ -2,9 +2,12 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { heroGradeEffects, heroGradeElementIds } from './hero-grade.js'
 import { temporaryHeroes } from './trial-actors.js'
-import { arenaElementMetadata } from './npc-kibo-elements.js'
 import { arenaElementPacket as battleElementPacket } from './npc-kibo-controls.js'
 import policy from '../configs/hero-grade-element-policy.json' with { type: 'json' }
+import resources from '../configs/hero-grade-elements.json' with { type: 'json' }
+import { observeArtifactSource } from './source-diagnostics.js'
+
+observeArtifactSource('hero-grade-elements', resources)
 
 ensure(
     policy.version === 1 &&
@@ -77,6 +80,27 @@ function oldRows(c, bindings, id) {
 function deleteRow(actor, uid) {
     return { op: 2, tar_id: actor, uniqueId: uid, buff: { executor_id: actor, attacker_id: actor } }
 }
+function requireCurrentRoot(id) {
+    ensure(
+        resources.schema === 1 && object(resources.elements),
+        'Malformed hero grade resource catalogue',
+        ErrorCode.GameConfig,
+    )
+    const row = resources.elements[id]
+    ensure(row, 'Hero grade element resource metadata unavailable', ErrorCode.FunctionClosed)
+    ensure(
+        object(row) &&
+            row.id === id &&
+            row.local_id === '0' &&
+            row.asset === `Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_${id}.asset` &&
+            typeof row.type === 'string' &&
+            row.type.startsWith('Azur.Core.MMap.Config') &&
+            typeof row.snapshot === 'boolean' &&
+            typeof row.isLasting === 'boolean',
+        'Malformed hero grade resource identity',
+        ErrorCode.GameConfig,
+    )
+}
 
 // The current caller is HeroEntity.Initialize, not a per-frame effect tick.
 // A refresh replaces only this selected actor's authored grade roots. Native
@@ -113,12 +137,7 @@ export function refreshHeroGradeElements(c, selected, battle) {
             previous = oldRows(c, saved, id),
             roots = new Set(previous.map((row) => row.uid))
         ensure(configs.length <= 64, 'Hero grade element binding capacity exceeded', ErrorCode.FunctionClosed)
-        for (const config of configs)
-            ensure(
-                arenaElementMetadata(config).status === 'resolved',
-                'Hero grade element resource metadata unavailable',
-                ErrorCode.FunctionClosed,
-            )
+        for (const config of configs) requireCurrentRoot(config)
         // Recognize only an observed native grade source with a matching
         // authored root, not an arbitrary same-config skill/weapon effect.
         for (const [uid, row] of Object.entries(battle.elements))
