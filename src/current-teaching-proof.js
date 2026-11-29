@@ -10,6 +10,40 @@ export const currentTeachingShape = 'current-teaching-sequence-v1'
 const uint = (n) => Number.isSafeInteger(n) && n >= 0
 const positive = (n) => uint(n) && n > 0
 
+function elementProducerAvailable(op) {
+    const contract = op.elementContract
+    if (
+        !contract ||
+        !positive(contract.elementType) ||
+        !uint(contract.combineType) ||
+        !contract.sourceHashes ||
+        !Object.values(contract.sourceHashes).length ||
+        !Object.values(contract.sourceHashes).every((hash) => /^[0-9a-f]{64}$/.test(hash))
+    )
+        return false
+    const operations = JSON.stringify(op.networkOperations)
+    if (contract.shape === 'current-lasting-initial-local-add-v1')
+        return contract.runtimeIsLasting === true && operations === '[1]'
+    if (contract.shape === 'current-instant-local-damage-add-v1')
+        return (
+            contract.runtimeIsLasting === false &&
+            contract.elementType === 1 &&
+            contract.sourceType === 'Azur.Core.MMap.ConfigTDamageElementParams' &&
+            operations === '[1]'
+        )
+    // OnExecuteNormalElement sends the incoming instance (ldarg.1), with its
+    // own UID, before old.Combine(incoming). This is distinct from op3 layers
+    // on the existing instance and op10 remote snapshots. matches still needs
+    // a fresh UID and the current run, executor and authored sequence.
+    return (
+        contract.shape === 'current-lasting-incoming-local-add-v1' &&
+        contract.runtimeIsLasting === true &&
+        contract.elementType === 8 &&
+        contract.sourceType === 'Azur.Core.MMap.ConfigTBuffElementParams' &&
+        operations === '[1,7]'
+    )
+}
+
 export function currentTeachingReceipt(rule, actor, event) {
     validate(rule)
     if (event.kind !== 'skill') return `e:${event.element?.uniqueId}`
@@ -109,15 +143,7 @@ function validate(rule) {
             )
             if (rule.ops.some((candidate) => candidate?.kind === 'skill' || candidate?.kind === 'any-of'))
                 ensure(
-                    Array.isArray(op.networkOperations) &&
-                        op.networkOperations.length === 1 &&
-                        op.networkOperations[0] === 1 &&
-                        op.elementContract?.runtimeIsLasting === true &&
-                        positive(op.elementContract.elementType) &&
-                        uint(op.elementContract.combineType) &&
-                        op.elementContract.sourceHashes &&
-                        Object.values(op.elementContract.sourceHashes).length > 0 &&
-                        Object.values(op.elementContract.sourceHashes).every((hash) => /^[0-9a-f]{64}$/.test(hash)),
+                    elementProducerAvailable(op),
                     'Current teaching element producer contract is unavailable',
                     ErrorCode.GameConfig,
                 )
