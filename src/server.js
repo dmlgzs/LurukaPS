@@ -458,7 +458,7 @@ export async function startServer(config, logger = console) {
             res.end(
                 JSON.stringify({
                     status: 'ok',
-                    target: 'CBT3',
+                    target: protocol.clientVersion ?? config.version,
                     runtime,
                     databaseSchema: store.db.pragma('user_version', { simple: true }),
                     diagnosticsEnabled: !diagnostics.disabled,

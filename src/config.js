@@ -70,7 +70,7 @@ export function configuration() {
             environment('AZUR_SERVER_NAME') || (discovery.channel ? `${discovery.channel}_LurukaPS` : 'LurukaPS'),
         serverTag: environment('AZUR_SERVER_TAG') || '2001',
         serverId: integer('AZUR_SERVER_ID', 320229),
-        serverDescription: environment('AZUR_SERVER_DESC') || 'LurukaPS CBT3 local server',
+        serverDescription: environment('AZUR_SERVER_DESC') || 'LurukaPS server',
         clientLogUrl: environment('AZUR_CLIENT_LOG') || '',
         maxConnections: 64,
         idleTimeout: 120000,

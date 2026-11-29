@@ -2,7 +2,7 @@
 
 ![LurukaPS](images/LurukaPS.webp)
 
-LurukaPS is a server emulator for the Azur Promilia CBT3 client. It implements networking and gameplay logic in Node.js and uses SQLite to persist accounts, characters, and game state.
+LurukaPS is a server emulator for Azur Promilia. It implements networking and gameplay logic in Node.js and uses SQLite to persist accounts, characters, and game state.
 
 The project is under active development.
 
@@ -28,15 +28,7 @@ AzurJS was the project's former internal name.
 
 ## Game Data
 
-Download the external dataset from [PackageInstaller/DataTable — Azur Promilia](https://github.com/PackageInstaller/DataTable/tree/game/AzurPromilia).
-
-To clone only the game's snapshot branch, run this from the parent directory of LurukaPS:
-
-```powershell
-git clone --branch game/AzurPromilia --single-branch --depth 1 https://github.com/PackageInstaller/DataTable.git DataTable
-```
-
-LurukaPS includes its internal static configuration in `configs/`, but still requires external tables and task graphs. Arrange the downloaded data in the following layout, or configure a custom table path:
+Use a complete external data export matching the Azur Promilia 1.0.0 client. Place the exported `Tables/` directory beside `LurukaPS/` and keep its contents together. LurukaPS includes its internal static configuration in `configs/`, but requires the external game tables, task graphs, decoded configuration resources, and export manifests.
 
 ```text
 workspace/
@@ -44,15 +36,21 @@ workspace/
 │   ├── src/                         # Server source
 │   ├── test/                        # Automated tests
 │   ├── proto/lua/proto/             # Runtime .proto schemas
-│   ├── configs/                     # Internal tables, protocol map, and wire key
+│   ├── configs/                     # Local policies, protocol map, and wire key
 │   └── data/                        # Runtime databases and logs
-└── DataTable/
-    └── MasterData/
-        ├── Tables/                  # Full game tables
-        └── Config/Task/             # task_client_<id>.json task graphs
+└── Tables/                          # Complete external 1.0.0 export
+    ├── Tables/                      # Full game table JSON files
+    ├── Config/                      # Decoded configuration resources and indexes
+    │   └── Task/                    # ast_task_client_<id>.json task graphs
+    ├── BehaviorTree/
+    ├── Lua/
+    ├── Schemas/
+    ├── tables_index.json
+    ├── decoded-sources.json
+    └── source-manifests.json
 ```
 
-`LURUKAPS_TABLES` can point to a custom `Tables/` directory. Task graphs are resolved relative to that directory at `../Config/Task`. Both tables and task graphs must match the target client version.
+The default table path is `../Tables/Tables`, resolved relative to the LurukaPS project directory. `LURUKAPS_TABLES` can point to the inner `Tables/` directory of a custom export. Task graphs are resolved relative to that directory at `../Config/Task`; keep the sibling resources and manifests in place.
 
 ## Quick Start
 
@@ -68,7 +66,7 @@ By default, the server listens on `127.0.0.1`, using TCP port **20002** for the 
 To use a custom dataset and ports:
 
 ```powershell
-$env:LURUKAPS_TABLES = 'D:\GameData\MasterData\Tables'
+$env:LURUKAPS_TABLES = 'D:\GameData\Tables\Tables'
 $env:LURUKAPS_GAME_PORT = '20002'
 $env:LURUKAPS_HTTP_PORT = '20001'
 npm start
@@ -114,11 +112,11 @@ The default `api_url=http://127.0.0.1:20001` is suitable when the server and gam
 | `LURUKAPS_PUBLIC_HOST` | `127.0.0.1` | Connection address advertised to the client |
 | `LURUKAPS_GAME_PORT` | `20002` | Game TCP port |
 | `LURUKAPS_HTTP_PORT` | `20001` | HTTP port |
-| `LURUKAPS_TABLES` | `../DataTable/MasterData/Tables` | External game table directory |
+| `LURUKAPS_TABLES` | `../Tables/Tables` | External game table directory |
 | `LURUKAPS_DB` | `data/azur.sqlite` | SQLite file; the existing path preserves saved state |
 | `LURUKAPS_DIAGNOSTICS_FILE` | `data/protocol-errors.jsonl` | Protocol diagnostics; an empty string disables logging |
-| `LURUKAPS_SERVER_NAME` | `LurukaPS` | Server name |
-| `LURUKAPS_SERVER_DESC` | `LurukaPS CBT3 local server` | Server description |
+| `LURUKAPS_SERVER_NAME` | `ob1.0_LurukaPS` | Server name; derived from the discovery channel |
+| `LURUKAPS_SERVER_DESC` | `LurukaPS server` | Server description |
 | `LURUKAPS_ENABLE_GM` | Enabled | Set to `0` to disable GM commands |
 | `LURUKAPS_OFFLINE_PAYMENTS` | Enabled | Set to `0` to disable locally simulated orders |
 | `LURUKAPS_STRONG_ENCRYPTION` | Disabled | Set to `1` to enable optional strong encryption negotiation |
