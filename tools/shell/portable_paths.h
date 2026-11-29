@@ -1,4 +1,4 @@
-/* Process-local file namespace mapping. No environment, registry or disk patches.
+/* Process-local file namespace mapping. No system environment, registry or disk patches.
  * Redirect KernelBase file imports, preserving any Sandboxie/AV interception.
  * Existing handles keep the filesystem's normal I/O semantics; no syscall code is changed.
  */
@@ -183,6 +183,17 @@ static int configure_portable_paths(const wchar_t *source,const wchar_t *target)
     }
     return 1;
 }
+/* Give native consumers and unhooked children the physical temporary pathname.
+ * Native image/font loading can bypass KernelBase's NT imports. Redirecting
+ * writes alone leaves those consumers a nonexistent name.
+ * SetEnvironmentVariable changes this process and its future children only.
+ */
+static int configure_portable_temp(void) {
+    wchar_t path[PORTABLE_CAPACITY];
+    if (!join_path(path,PORTABLE_CAPACITY,portable_target,L"Local\\Temp") ||
+        !SetEnvironmentVariableW(L"TMP",path) || !SetEnvironmentVariableW(L"TEMP",path)) return 0;
+    return 1;
+}
 static int install_portable_paths(void) {
     wchar_t *paths=HeapAlloc(GetProcessHeap(),0,3*PORTABLE_CAPACITY*sizeof(wchar_t));
     wchar_t *source,*target,*child; DWORD n; size_t i; int ok=0;
@@ -198,9 +209,10 @@ static int install_portable_paths(void) {
         !configure_portable_paths(source,target) || !portable_directory(target)) goto done;
     for (i=0;i<sizeof(children)/sizeof(children[0]);++i)
         if (!join_path(child,PORTABLE_CAPACITY,target,children[i]) || !portable_directory(child)) goto done;
-    if (!portable_bind_imports() || !portable_update_imports(1)) goto done;
+    if (!configure_portable_temp() || !portable_bind_imports() || !portable_update_imports(1)) goto done;
     portable_active=1;
     log_line("Process-local AppData redirection installed through KernelBase imports (existing hooks preserved): EXE directory/LuruksPSData (Local/LocalLow/Roaming); original AppData unchanged");
+    log_line("Process-local TEMP/TMP set to EXE directory/LuruksPSData/Local/Temp before Unity loads; native consumers and children receive physical temporary paths");
     ok=1;
 done:
     HeapFree(GetProcessHeap(),0,paths); return ok;

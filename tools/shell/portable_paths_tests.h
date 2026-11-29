@@ -13,6 +13,60 @@ static int portable_test_read(const wchar_t *path,const char *value) {
     ok=ReadFile(file,text,sizeof(text)-1,&read,NULL) && !strcmp(text,value);
     CloseHandle(file); return ok;
 }
+/* One temporary file is handed to User32 and an unhooked child. Neither may
+ * depend on KernelBase's logical-path mapping to find the physical file. */
+static int portable_temp_consumers_test(void) {
+    static const BYTE cursor_data[70]={
+        0,0,2,0,1,0,1,1,0,0,0,0,0,0,48,0,0,0,22,0,0,0,
+        40,0,0,0,1,0,0,0,2,0,0,0,1,0,32,0,0,0,0,0,4,0,0,0,
+        0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,255,255,255,0,0,0,0
+    };
+    wchar_t tmp_before[PORTABLE_CAPACITY],temp_before[PORTABLE_CAPACITY],path[PORTABLE_CAPACITY]={0};
+    wchar_t directory[PORTABLE_CAPACITY],exe[PORTABLE_CAPACITY],command[PORTABLE_CAPACITY],cursor_path[PORTABLE_CAPACITY]={0};
+    DWORD tmp_length,temp_length,n,written=0,exit_code=1; int had_tmp,had_temp,ok=0,environment_changed=0;
+    HANDLE file=INVALID_HANDLE_VALUE; HCURSOR cursor=NULL;
+    PROCESS_INFORMATION process; STARTUPINFOW startup={0};
+    SetLastError(ERROR_SUCCESS); tmp_length=GetEnvironmentVariableW(L"TMP",tmp_before,PORTABLE_CAPACITY);
+    had_tmp=tmp_length!=0 || GetLastError()!=ERROR_ENVVAR_NOT_FOUND;
+    SetLastError(ERROR_SUCCESS); temp_length=GetEnvironmentVariableW(L"TEMP",temp_before,PORTABLE_CAPACITY);
+    had_temp=temp_length!=0 || GetLastError()!=ERROR_ENVVAR_NOT_FOUND;
+    if (tmp_length>=PORTABLE_CAPACITY || temp_length>=PORTABLE_CAPACITY) goto done;
+    if (!tmp_length) tmp_before[0]=0;
+    if (!temp_length) temp_before[0]=0;
+    if (!join_path(directory,PORTABLE_CAPACITY,portable_target,L"Local\\Temp") || !portable_directory(directory)) goto done;
+    environment_changed=1;
+    if (!configure_portable_temp()) goto done;
+    n=GetTempPathW(PORTABLE_CAPACITY,path);
+    if (!n || n>=PORTABLE_CAPACITY || !portable_prefix(path,directory)) goto done;
+    n=GetEnvironmentVariableW(L"TEMP",path,PORTABLE_CAPACITY);
+    if (!n || n>=PORTABLE_CAPACITY || wcscmp(path,directory)) goto done;
+    if (!GetTempFileNameW(directory,L"cur",0,cursor_path)) goto done;
+    file=CreateFileW(cursor_path,GENERIC_WRITE,FILE_SHARE_READ,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+    if (file==INVALID_HANDLE_VALUE || !WriteFile(file,cursor_data,sizeof(cursor_data),&written,NULL) || written!=sizeof(cursor_data)) goto done;
+    CloseHandle(file); file=INVALID_HANDLE_VALUE;
+    cursor=(HCURSOR)LoadImageW(NULL,cursor_path,IMAGE_CURSOR,0,0,LR_LOADFROMFILE);
+    if (!cursor) goto done;
+    DestroyCursor(cursor); cursor=NULL;
+    n=GetModuleFileNameW(NULL,exe,PORTABLE_CAPACITY);
+    if (!n || n>=PORTABLE_CAPACITY ||
+        swprintf(command,PORTABLE_CAPACITY,L"\"%ls\" --restart-marker-check \"%ls\"",exe,cursor_path)<0) goto done;
+    startup.cb=sizeof(startup);
+    if (!CreateProcessW(exe,command,NULL,NULL,FALSE,CREATE_NO_WINDOW,NULL,NULL,&startup,&process)) goto done;
+    if (WaitForSingleObject(process.hProcess,5000)!=WAIT_OBJECT_0) TerminateProcess(process.hProcess,1);
+    else GetExitCodeProcess(process.hProcess,&exit_code);
+    CloseHandle(process.hThread); CloseHandle(process.hProcess);
+    ok=exit_code==0;
+done:
+    if (cursor) DestroyCursor(cursor);
+    if (file!=INVALID_HANDLE_VALUE) CloseHandle(file);
+    if (cursor_path[0]) DeleteFileW(cursor_path);
+    if (environment_changed) {
+        if (!SetEnvironmentVariableW(L"TMP",had_tmp?tmp_before:NULL) ||
+            !SetEnvironmentVariableW(L"TEMP",had_temp?temp_before:NULL)) ExitProcess(1);
+    }
+    log_line("Portable temporary consumers: physical GetTempPath, User32 cursor and unhooked child visibility: %s",ok?"PASS":"FAIL");
+    return ok;
+}
 static int portable_paths_test(void) {
     wchar_t temp[MAX_PATH],root[MAX_PATH],source[MAX_PATH]={0},target[MAX_PATH]={0},path[MAX_PATH],other[MAX_PATH];
     wchar_t *mapped=NULL;
@@ -72,6 +126,7 @@ static int portable_paths_test(void) {
     if (!DeleteFileW(other) || GetFileAttributesW(other)!=INVALID_FILE_ATTRIBUTES) goto cleanup;
     join_path(path,MAX_PATH,source,L"Local\\\x50cf\x7d20 \x6570\x636e.dat");
     if (!portable_test_write(path,"unicode") || !portable_test_read(path,"unicode") || !DeleteFileW(path)) goto cleanup;
+    if (!portable_temp_consumers_test()) goto cleanup;
     ok=1;
 cleanup:
     if (file!=INVALID_HANDLE_VALUE) CloseHandle(file);
@@ -84,6 +139,8 @@ cleanup:
     join_path(path,MAX_PATH,target,L"Local\\sentinel.dat"); DeleteFileW(path);
     join_path(path,MAX_PATH,target,L"Local\\moved.dat"); DeleteFileW(path);
     join_path(path,MAX_PATH,target,L"Local\\\x50cf\x7d20 \x6570\x636e.dat"); DeleteFileW(path);
+    join_path(path,MAX_PATH,target,L"Local\\Temp");
+    RemoveDirectoryW(path);
     join_path(path,MAX_PATH,root,L"outside.txt"); DeleteFileW(path);
     join_path(path,MAX_PATH,source,L"Local"); RemoveDirectoryW(path);
     join_path(path,MAX_PATH,target,L"Local"); RemoveDirectoryW(path);
