@@ -1,8 +1,82 @@
 {
   "format": 1,
   "packageVersion": "3217420",
-  "admissionPolicy": "LOCAL: an active server-started playable may return to its constant current-scene graph points; graph-node execution is not server-attested",
+  "admissionPolicy": "LOCAL: a server-started playable retained in the current scene may return to its constant graph points; graph-node execution is not server-attested",
   "profiles": [
+    {
+      "playId": 62111,
+      "blueprintId": 363014,
+      "blueprintPath": "Config/World/Graph/Blueprint/ast_level_puzzle_karmana_base_underground_river_process.asset",
+      "playableSourceSha256": "2fc8efea813397576501d35b5c6db504a2329d0cc90098ee7762e1d80e0a30ac",
+      "graphSha256": "54fe8db8bab062303e58e5094974701d48b2e7805198f6d82357c91b32ecbd01",
+      "transfers": [
+        {
+          "node": "24",
+          "pointId": 623104,
+          "mapId": 6231,
+          "keepPlayable": true,
+          "showType": 1,
+          "placements": [
+            {
+              "mapId": 6231,
+              "objectId": 2500001,
+              "spawnerId": 6040000
+            }
+          ]
+        },
+        {
+          "node": "25",
+          "pointId": 623103,
+          "mapId": 6231,
+          "keepPlayable": true,
+          "showType": 1,
+          "placements": [
+            {
+              "mapId": 6231,
+              "objectId": 2500001,
+              "spawnerId": 6040000
+            }
+          ]
+        },
+        {
+          "node": "26",
+          "pointId": 623105,
+          "mapId": 6231,
+          "keepPlayable": true,
+          "showType": 1,
+          "placements": [
+            {
+              "mapId": 6231,
+              "objectId": 2500001,
+              "spawnerId": 6040000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "playId": 62112,
+      "blueprintId": 363015,
+      "blueprintPath": "Config/World/Graph/Blueprint/ast_level_puzzle_karmana_base_ruin_open_process.asset",
+      "playableSourceSha256": "fbb7391cb775186cc62da80a5da8c02d66016f2fa10d20edf16b791133d2f4df",
+      "graphSha256": "2bba25b58d48a0e7016b441d7ab45b348feef1302d8474bb1caf1f17a6817b98",
+      "transfers": [
+        {
+          "node": "112",
+          "pointId": 623106,
+          "mapId": 6231,
+          "keepPlayable": true,
+          "showType": 1,
+          "placements": [
+            {
+              "mapId": 6231,
+              "objectId": 2500002,
+              "spawnerId": 6040000
+            }
+          ]
+        }
+      ]
+    },
     {
       "playId": 62113,
       "blueprintId": 363016,
@@ -39,6 +113,83 @@
           ]
         }
       ]
+    },
+    {
+      "playId": 62115,
+      "blueprintId": 363018,
+      "blueprintPath": "Config/World/Graph/Blueprint/ast_level_puzzle_karmana_base_energy_center_process.asset",
+      "playableSourceSha256": "656dff43cfb2c23591f6b5b03760b268df7646f506ab0607427d352d57da4191",
+      "graphSha256": "7592cbea5fcbb324567fdeeaa701b7432bea12e6a36aac71a83fe3f003e4e46f",
+      "transfers": [
+        {
+          "node": "935",
+          "pointId": 623305,
+          "mapId": 6233,
+          "keepPlayable": true,
+          "showType": 1,
+          "placements": [
+            {
+              "mapId": 6233,
+              "objectId": 2500001,
+              "spawnerId": 6040000
+            }
+          ]
+        },
+        {
+          "node": "936",
+          "pointId": 623304,
+          "mapId": 6233,
+          "keepPlayable": true,
+          "showType": 1,
+          "placements": [
+            {
+              "mapId": 6233,
+              "objectId": 2500001,
+              "spawnerId": 6040000
+            }
+          ]
+        },
+        {
+          "node": "941",
+          "pointId": 623303,
+          "mapId": 6233,
+          "keepPlayable": true,
+          "showType": 1,
+          "placements": [
+            {
+              "mapId": 6233,
+              "objectId": 2500001,
+              "spawnerId": 6040000
+            }
+          ]
+        },
+        {
+          "node": "946",
+          "pointId": 623306,
+          "mapId": 6233,
+          "keepPlayable": true,
+          "showType": 1,
+          "placements": [
+            {
+              "mapId": 6233,
+              "objectId": 2500001,
+              "spawnerId": 6040000
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unavailable": [
+    {
+      "playId": 62114,
+      "blueprintId": 363017,
+      "reason": "no-transfer-player-node"
+    },
+    {
+      "playId": 62116,
+      "blueprintId": 363019,
+      "reason": "no-transfer-player-node"
     }
   ]
 }

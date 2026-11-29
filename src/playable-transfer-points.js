@@ -19,7 +19,18 @@ export function currentPlayableTransferPoint(tables, state, point, request) {
     )
     for (const profile of source.profiles) {
         const run = state.playableRuns?.[profile.playId]
-        if (!run || run.map_id !== point.cityId || ![1, 2].includes(run.status)) continue
+        if (!run || run.map_id !== point.cityId) continue
+        // Current restartable playable objects also remain after completion
+        // (06008abd/06008ac5). Their return triggers do not award another clear.
+        const finish = state.playableFinishes?.[profile.playId],
+            completed =
+                run.status === 3 &&
+                tables.find('playable', profile.playId)?.canRestart === 1 &&
+                finish?.play_id === profile.playId &&
+                finish.map_id === run.map_id &&
+                Number.isSafeInteger(finish.finished_at) &&
+                finish.finished_at >= run.time
+        if (![1, 2].includes(run.status) && !completed) continue
         ensure(
             positive(profile.playId) &&
                 positive(profile.blueprintId) &&
