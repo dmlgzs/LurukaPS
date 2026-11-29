@@ -1,5 +1,6 @@
 {
-    "schema": 1,
+    "schema": 2,
+    "model": "current-full-health-revival",
     "medicines": {
         "2020001": {
             "targetType": 1,
@@ -34,33 +35,32 @@
         "601400111": {
             "kind": "revive",
             "elementType": 29,
+            "elementClass": "Azur.Core.MMap.ConfigTReviveElementParams",
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_601400111.asset",
             "formulaId": 108,
             "functionParams": [10000, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-            "formulaSha256": "1373123b6b124cb97a9a6618d2b37b0c829b634881019a63fb6d19bbb6346009",
-            "decodedAssetSha256": "dadededfda99cca46a08d7b79473f8cfdb1b5eaa8f841978133e95355cc86221",
+            "formulaOutput": "(target.MAXHP[0]*A)/10000",
+            "formulaSha256": "fe6e0d3346e65804bdaad380cde2784f68fd4d571ab597ded926b8093b630853",
             "assetIsLasting": false
         }
     },
-    "provenance": {
-        "generator": "azurjs/scripts/export-medicine-effects.mjs",
-        "generatorSha256": "f2fd1ec508fa05b749f6615dad48c40b8829a18900c3a3cb587a5a1374c77a77",
-        "sources": {
-            "commonItems": {
-                "sha256": "327b2a819394d594e6d7c31ebcc1e5ebe31db0a9b478f19a2208511d7a222b9e"
-            },
-            "medicines": {
-                "sha256": "32dfae6a0bbc1907ef294ce5b9f609ae0ce5e3e823bf1b1d4fa8fff75c4f5976"
-            },
-            "worldBuffs": {
-                "sha256": "19538dfd2d71946db45c5c640772931cae06b646081e5897edd7596921c8d3eb"
-            },
-            "assets": {
-                "sha256": "f830098e8dda5dae68fc9516d843be6e456e11088f067b5425c487b8538fa293"
-            },
-            "formulas": {
-                "sha256": "791fb3d72246848914481de226df705f514b9cab7e0aaa495b7190208f2195f4"
-            }
+    "clientVersion": "1.0.0",
+    "source": {
+        "azurconfig": {
+            "packageVersion": "3217420",
+            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
         },
-        "policyIncluded": false
+        "vstring": {
+            "packageVersion": "3217420",
+            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+        },
+        "schemaSha256": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+        "assemblySha256": "7caa834e06c6b4bdc6a2d0300f20cc88314102895a9abbfd5342c339b3d74ae0",
+        "tables": {
+            "common_item": "b02d6ba7f13341ae2341a6b270e6159e7fdc05757418b345ceb169cf7ca96b4a",
+            "medicine": "a6cad985e40b76876977c3d30d5c856e18c6d436092b523fd84ac01af445d969",
+            "world_buff": "34c8ab4739fe12bbf7c3980185e473c34d1352d9b780fb9733350b9da01e9029",
+            "element_formula": "ec408badff819683081404f3fea959f909854242ff9cc579d2edc0596b67ac37"
+        }
     }
 }

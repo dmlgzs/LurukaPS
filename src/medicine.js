@@ -1,8 +1,7 @@
 import catalog from '../configs/medicine-effect-catalog.json' with { type: 'json' }
 import policy from '../configs/medicine-policy.json' with { type: 'json' }
-import formulas from '../configs/npc-arena-formulas.json' with { type: 'json' }
-import elements from '../configs/npc-arena-elements.json' with { type: 'json' }
 import { createHash } from 'node:crypto'
+import { observeArtifactSource } from './source-diagnostics.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure, syncPlayer } from './handlers/common.js'
 import { spend } from './inventory.js'
@@ -23,6 +22,8 @@ import {
     requireMedicineEnvelope,
     currentMedicineTarget,
 } from './medicine-state.js'
+
+observeArtifactSource('medicine-effects', catalog)
 
 function knownCooldownTypes() {
     return [...new Set(Object.values(catalog.medicines).map((row) => row.cooldownType))]
@@ -163,7 +164,9 @@ export function useMedicine(c, request, store) {
     const worldBuff = c.tables.find('world_buff', row.buffId),
         effect = catalog.effects[worldBuff?.buffElementId]
     ensure(
-        row.medicineTarget === compiled.targetType &&
+        catalog.schema === 2 &&
+            catalog.model === 'current-full-health-revival' &&
+            row.medicineTarget === compiled.targetType &&
             row.buffType === compiled.cooldownType &&
             row.coolDown === compiled.cooldownSeconds &&
             row.buffId === compiled.worldBuffId &&
@@ -173,14 +176,27 @@ export function useMedicine(c, request, store) {
         'Medicine catalog differs from current tables',
         ErrorCode.GameConfig,
     )
+    const formula = c.tables.find('element_formula', effect.formulaId)
     ensure(
         worldBuff.duration_type === compiled.worldBuff.durationType &&
             worldBuff.duration === compiled.worldBuff.duration &&
             worldBuff.group === compiled.worldBuff.group &&
             worldBuff.priority === compiled.worldBuff.priority &&
-            elements.elements?.[compiled.elementConfigId]?.config.type === 'ConfigTReviveElementParams' &&
-            createHash('sha256').update(JSON.stringify(formulas.formulas[effect.formulaId])).digest('hex') ===
-                effect.formulaSha256,
+            effect.elementType === 29 &&
+            effect.elementClass === 'Azur.Core.MMap.ConfigTReviveElementParams' &&
+            effect.asset ===
+                `Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_${compiled.elementConfigId}.asset` &&
+            effect.assetIsLasting === false &&
+            Array.isArray(effect.functionParams) &&
+            effect.functionParams.every(Number.isFinite) &&
+            effect.functionParams[0] === 10000 &&
+            typeof effect.formulaOutput === 'string' &&
+            typeof formula?.functionOutput === 'string' &&
+            formula.functionOutput.replace(/\s/g, '') === effect.formulaOutput.replace(/\s/g, '') &&
+            effect.formulaOutput.replace(/\s/g, '') === '(target.MAXHP[0]*A)/10000' &&
+            createHash('sha256')
+                .update(JSON.stringify({ id: formula.id, functionOutput: formula.functionOutput.replace(/\s/g, '') }))
+                .digest('hex') === effect.formulaSha256,
         'Medicine effect resources differ from compiled contract',
         ErrorCode.GameConfig,
     )
