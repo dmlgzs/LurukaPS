@@ -172,7 +172,7 @@ static int discover_method_layout(void) {
     return 1;
 }
 static int binding_only_site(size_t i) {
-    return i==SITE_LaunchOptionStart || i==SITE_LuaDoString || i==SITE_SdkRegister ||
+    return i==SITE_LaunchOptionStart || i==SITE_LuaDoString || i==SITE_SdkRegister || i==SITE_CameraClear ||
         (i>=SITE_UriCtor && i<=SITE_HttpSetUri && i!=SITE_BestSend);
 }
 static int resolve_site(size_t index) {
@@ -198,20 +198,20 @@ static int resolve_site(size_t index) {
     return 1;
 }
 static int site_enabled(size_t i) {
-    if (!capture_messages && (i==SITE_CapturePack || i==SITE_CaptureUnpack)) return 0;
-    if (!redirect_api && (i==SITE_RequestUrl || i==SITE_RequestUrlTT2 || i==SITE_HttpGetJson ||
+    if (!setting_enabled(&capture_messages) && !runtime_controls_enabled && (i==SITE_CapturePack || i==SITE_CaptureUnpack)) return 0;
+    if (!setting_enabled(&redirect_api) && !runtime_controls_enabled && (i==SITE_RequestUrl || i==SITE_RequestUrlTT2 || i==SITE_HttpGetJson ||
         (i>=SITE_UriCtor && i<=SITE_UnityUrl))) return 0;
     if (!local_account && (i==SITE_InfoEnableSdk || i==SITE_AppEnableSdk || i==SITE_SdkTrigger ||
         (i>=SITE_SdkFactory && i<=SITE_SdkRegion))) return 0;
     if (!redirect_appdata && i==SITE_PersistentPath) return 0;
     if ((i==SITE_PersistentPath || i==SITE_RestartFullPath) && !restart_routing_enabled) return 0;
     if (i>=SITE_SdkFactory && i<=SITE_SdkRegion && !local_sdk_enabled) return 0;
-    if (!tcp_only && (i==SITE_InfoTLS || i==SITE_InfoKcp || i==SITE_NetKcp || i==SITE_NetSsl)) return 0;
-    if (!camera_fade && (i==SITE_CameraFade || i==SITE_NpcFade)) return 0;
+    if (!setting_enabled(&tcp_only) && !runtime_controls_enabled && (i==SITE_InfoTLS || i==SITE_InfoKcp || i==SITE_NetKcp || i==SITE_NetSsl)) return 0;
+    if (!setting_enabled(&camera_fade) && !runtime_controls_enabled && (i==SITE_CameraFade || i==SITE_NpcFade || i==SITE_CameraClear)) return 0;
     return 1;
 }
 static int bootstrap_required(size_t i) {
-    if (i==SITE_CapturePack || i==SITE_CaptureUnpack) return 0;
+    if (i==SITE_CapturePack || i==SITE_CaptureUnpack || i==SITE_CameraClear) return 0;
     return i==SITE_Start || i==SITE_LaunchOptionStart || i==SITE_InfoEnableSdk ||
         i==SITE_AppEnableSdk || i==SITE_InfoLogUrl || i==SITE_AppLogUrl ||
         i==SITE_InfoTLS || i==SITE_InfoKcp || i==SITE_SdkTrigger || i>=SITE_LoadOriginal;

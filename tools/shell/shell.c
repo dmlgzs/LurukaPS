@@ -65,14 +65,17 @@ static FieldOffsetFn field_offset;
 static ClassNameFn class_name,class_namespace;
 static RequestFn request_original,request_tt2_original;
 static GetJsonFn get_json_original;
-static BYTE *hook_pages[25];
+static BYTE *hook_pages[31];
 static wchar_t selected_open_id[129];
 static FILE *log_file;
 static wchar_t api_url[1024] = L"http://127.0.0.1:20001";
 static wchar_t log_url[1024] = L"";
-static int tcp_only = 1, camera_fade = 1, check_mode = 0;
-static int redirect_api=1,local_account=1,redirect_appdata=1,redirect_registry=1;
-static int capture_messages=0;
+static volatile LONG tcp_only=1,camera_fade=1,redirect_api=1,capture_messages=0;
+static int check_mode=0,local_account=1,redirect_appdata=1,redirect_registry=1;
+static int runtime_controls_enabled;
+static volatile LONG live_settings_ready;
+static SRWLOCK settings_lock=SRWLOCK_INIT;
+static int setting_enabled(volatile LONG *value) { return InterlockedCompareExchange(value,0,0)!=0; }
 static SYSTEMTIME launch_time;
 static SRWLOCK log_lock=SRWLOCK_INIT;
 
@@ -240,7 +243,7 @@ static int rewrite_discovery(const wchar_t *url,size_t length,wchar_t *out,size_
         L"/version/client/v1_0/patch",L"/version/client/v1_0/getcdn",
         L"/version/client/v1_0/predownloadconf",L"/version/client/v1_0/getaccount"};
     size_t start,i,path,path_end,endpoint,base_length=wcslen(api_url);
-    if (!redirect_api) return 0;
+    if (!setting_enabled(&redirect_api)) return 0;
     if (length>=7 && !wmemcmp(url,L"http://",7)) start=7;
     else if (length>=8 && !wmemcmp(url,L"https://",8)) start=8;
     else return 0;
@@ -304,7 +307,9 @@ static void *checked_field(void *object,const char *type,const char *field,const
     return valid?info:NULL;
 }
 static int fill_login_identity(void *data) {
-    void *user=NULL,*identity,*field; size_t offset,size;
+    void *user=NULL,*identity,*field; size_t offset,size; wchar_t open_id[129];
+    AcquireSRWLockShared(&settings_lock); wcscpy(open_id,selected_open_id); ReleaseSRWLockShared(&settings_lock);
+    if (!valid_open_id(open_id)) return 0;
     field=checked_field(data,"MJSDKLoginData","userInfo","MJUnionSDK.MJSDKUserInfo");
     if (!field) return 0;
     rt.field_value(data,field,&user);
@@ -312,7 +317,7 @@ static int fill_login_identity(void *data) {
     if (!field) return 0;
     offset=field_offset(field); size=rt.object_size(user);
     if (offset>size || sizeof(void *)>size-offset) return 0;
-    identity=string_new((const uint16_t *)selected_open_id,(int32_t)wcslen(selected_open_id));
+    identity=string_new((const uint16_t *)open_id,(int32_t)wcslen(open_id));
     if (!identity) return 0;
     write_barrier(user,(void **)((BYTE *)user+offset),identity);
     return 1;
@@ -326,7 +331,7 @@ static void trigger_replacement(void *handler,int32_t type,void *data,void *meth
         }
         rt.field_value(data,code_field,&code);
         if (!code) {
-            if (!valid_open_id(selected_open_id) || !fill_login_identity(data)) {
+            if (!fill_login_identity(data)) {
                 log_line("Failed to populate local login identity; Unity login stopped"); ExitProcess(1);
             }
             log_line("Local login identity assigned before callback dispatch (value not logged)");
@@ -444,17 +449,29 @@ static size_t prologue_instruction(const BYTE *code) {
     return pos+displacement;
 }
 static int prepare_hook_at(BYTE *entry,const Site *site,const void *callback,size_t index,Patch *patch) {
-    BYTE *page; DWORD previous; int64_t relative; size_t length=0,instruction;
+    BYTE *page; DWORD previous; int64_t relative; size_t length=0,instruction,position;
     if (memcmp(entry,site->expected,16)) return 0;
     while (length<5) {
-        instruction=prologue_instruction(entry+length);
+        /* Current static transport getters start with sub rsp,28 followed by
+         * cmp byte ptr [rip+disp32],imm8. Relocate this exact instruction. */
+        instruction=entry[length]==0x80 && entry[length+1]==0x3d?7:prologue_instruction(entry+length);
         if (!instruction || length+instruction>16) { log_line("Unsupported relocatable prologue: %s",site->name); return 0; }
         length+=instruction;
     }
     if (!native_function_span(entry,length)) return 0;
     page=allocate_near(entry);
     if (!page) return 0;
-    memcpy(page,entry,length); absolute_jump(page+length,entry+length);
+    memcpy(page,entry,length);
+    for (position=0;position<length;position+=instruction) {
+        if (entry[position]==0x80 && entry[position+1]==0x3d) {
+            int32_t displacement,replacement;
+            instruction=7; memcpy(&displacement,entry+position+2,4);
+            relative=(int64_t)(uintptr_t)(entry+position+7)+displacement-(int64_t)(uintptr_t)(page+position+7);
+            if (relative<INT32_MIN || relative>INT32_MAX) { VirtualFree(page,0,MEM_RELEASE); return 0; }
+            replacement=(int32_t)relative; memcpy(page+position+2,&replacement,4);
+        } else instruction=prologue_instruction(entry+position);
+    }
+    absolute_jump(page+length,entry+length);
     absolute_jump(page+64,callback);
     if (!VirtualProtect(page,4096,PAGE_EXECUTE_READ,&previous) ||
         !FlushInstructionCache(GetCurrentProcess(),page,4096)) { VirtualFree(page,0,MEM_RELEASE); return 0; }
@@ -475,9 +492,10 @@ static int prepare_hook(BYTE *base,size_t site,const void *callback,size_t index
 #include "runtime_impl.h"
 #include "restart_routing.h"
 #include "protocol_capture.h"
+#include "live_hooks.h"
 static int install_patches(HMODULE game) {
     BYTE *base=(BYTE *)game,staged[SITE_COUNT]={0}; Patch patches[SITE_COUNT]; size_t n=0,i;
-    if (capture_messages && sites[SITE_CapturePack].address && sites[SITE_CaptureUnpack].address &&
+    if ((setting_enabled(&capture_messages) || runtime_controls_enabled) && sites[SITE_CapturePack].address && sites[SITE_CaptureUnpack].address &&
         !capture_settings_root && !setup_protocol_capture()) return 0;
     for (i=0;i<SITE_COUNT;++i) {
         int hook=-1; const void *callback=NULL; void *original_slot=NULL;
@@ -486,6 +504,7 @@ static int install_patches(HMODULE game) {
         staged[i]=1;
         switch (i) {
         case SITE_LaunchOptionStart: continue;
+        case SITE_CameraClear: memcpy(&live_camera_clear,&sites[i].address,sizeof(live_camera_clear)); continue;
         case SITE_UriCtor: memcpy(&transport_uri_ctor,&sites[i].address,sizeof(transport_uri_ctor)); continue;
         case SITE_UriAbsolute: memcpy(&transport_uri_absolute,&sites[i].address,sizeof(transport_uri_absolute)); continue;
         case SITE_UriIsAbsolute: memcpy(&transport_uri_is_absolute,&sites[i].address,sizeof(transport_uri_is_absolute)); continue;
@@ -498,10 +517,14 @@ static int install_patches(HMODULE game) {
         case SITE_LuaDoString:
             memcpy(&lua_do_string,&sites[i].address,sizeof(lua_do_string)); continue;
         case SITE_Start: patches[n]=make_patch(base,i,3,(const void *)start_replacement); break;
-        case SITE_InfoEnableSdk: case SITE_AppEnableSdk: case SITE_InfoTLS: case SITE_InfoKcp:
-        case SITE_NetKcp: case SITE_NetSsl: patches[n]=make_patch(base,i,0,NULL); break;
+        case SITE_InfoEnableSdk: case SITE_AppEnableSdk: patches[n]=make_patch(base,i,0,NULL); break;
+        case SITE_InfoTLS: hook=25; callback=(const void *)live_info_tls; original_slot=&live_info_tls_original; break;
+        case SITE_InfoKcp: hook=26; callback=(const void *)live_info_kcp; original_slot=&live_info_kcp_original; break;
+        case SITE_NetKcp: hook=27; callback=(const void *)live_net_kcp; original_slot=&live_net_kcp_original; break;
+        case SITE_NetSsl: hook=28; callback=(const void *)live_net_ssl; original_slot=&live_net_ssl_original; break;
         case SITE_InfoLogUrl: case SITE_AppLogUrl: patches[n]=make_patch(base,i,3,(const void *)log_replacement); break;
-        case SITE_CameraFade: case SITE_NpcFade: patches[n]=make_patch(base,i,1,NULL); break;
+        case SITE_CameraFade: hook=29; callback=(const void *)live_camera_fade; original_slot=&live_camera_fade_original; break;
+        case SITE_NpcFade: hook=30; callback=(const void *)live_npc_fade; original_slot=&live_npc_fade_original; break;
         case SITE_RequestUrl: hook=0; callback=(const void *)request_replacement; original_slot=&request_original; break;
         case SITE_RequestUrlTT2: hook=1; callback=(const void *)request_tt2_replacement; original_slot=&request_tt2_original; break;
         case SITE_HttpGetJson: hook=2; callback=(const void *)get_json_replacement; original_slot=&get_json_original; break;
@@ -558,6 +581,7 @@ static void refresh_runtime_patches(const char *stage,int require_complete) {
     if (valid) log_line("Runtime patch stage complete; pending=%llu",(unsigned long long)pending);
     ReleaseSRWLockExclusive(&runtime_patch_lock);
     if (!valid) { error("Runtime staged method/signature/prologue mismatch; game startup stopped"); ExitProcess(1); }
+    if (require_complete && runtime_controls_enabled) InterlockedExchange(&live_settings_ready,1);
 }
 static void finish_initialization(void) {
     LONG previous=InterlockedCompareExchange(&patches_ready,-1,0);
@@ -616,13 +640,14 @@ static int read_boolean(const wchar_t *path, const wchar_t *key, int fallback) {
     if (!wcscmp(value,L"1")) return 1;
     return -1;
 }
-static int normalize_api_url(void) {
+static int normalize_api_url_text(wchar_t *text) {
     size_t i;
-    if (wcsncmp(api_url,L"http://",7) && wcsncmp(api_url,L"https://",8)) return 0;
-    for (i=0;api_url[i];++i) if (api_url[i]<=32) return 0;
-    while (i && api_url[i-1]==L'/') api_url[--i]=0;
-    return i>(!wcsncmp(api_url,L"https://",8)?8u:7u);
+    if (wcsncmp(text,L"http://",7) && wcsncmp(text,L"https://",8)) return 0;
+    for (i=0;text[i];++i) if (text[i]<=32) return 0;
+    while (i && text[i-1]==L'/') text[--i]=0;
+    return i>(!wcsncmp(text,L"https://",8)?8u:7u);
 }
+static int normalize_api_url(void) { return normalize_api_url_text(api_url); }
 /* Old INI is a read-only fallback. Only Start Game creates the new filename. */
 static int legacy_config_path(const wchar_t *path,wchar_t *legacy,size_t capacity) {
     const wchar_t *name=wcsrchr(path,L'\\'); size_t prefix;
@@ -643,7 +668,7 @@ static int read_config(const wchar_t *path) {
     redirect_appdata=read_boolean(path,L"redirect_appdata",1);
     redirect_registry=read_boolean(path,L"redirect_registry",1);
     n=GetPrivateProfileStringW(L"shell",L"api_url",L"http://127.0.0.1:20001",api_url,1024,path);
-    if (n==1023 || (redirect_api && !normalize_api_url())) return 0;
+    if (n==1023 || (!normalize_api_url() && redirect_api)) return 0;
     n=GetPrivateProfileStringW(L"shell",L"log_url",L"",log_url,1024,path);
     if (n==1023 || (n && wcsncmp(log_url,L"http://",7) && wcsncmp(log_url,L"https://",8))) return 0;
     for (i=0; log_url[i]; ++i) if (log_url[i]<=32) return 0;
@@ -659,21 +684,7 @@ static int read_config(const wchar_t *path) {
     else wcscpy(selected_open_id,prefill);
     return capture_messages>=0 && tcp_only>=0 && camera_fade>=0 && redirect_api>=0 && local_account>=0 && redirect_appdata>=0 && redirect_registry>=0;
 }
-static int save_config(const wchar_t *path) {
-    wchar_t legacy[32768];
-    if (GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES && legacy_config_path(path,legacy,32768) &&
-        GetFileAttributesW(legacy)!=INVALID_FILE_ATTRIBUTES && !CopyFileW(legacy,path,TRUE)) return 0;
-    struct { const wchar_t *key; int value; } flags[]={
-        {L"redirect_api",redirect_api},{L"local_account",local_account},
-        {L"redirect_appdata",redirect_appdata},{L"redirect_registry",redirect_registry},
-        {L"disable_camera_fade",camera_fade},{L"tcp_only",tcp_only},{L"capture_messages",capture_messages}};
-    size_t i;
-    if (!WritePrivateProfileStringW(L"shell",L"api_url",api_url,path) ||
-        !WritePrivateProfileStringW(L"shell",L"open_id",selected_open_id,path)) return 0;
-    for (i=0;i<sizeof(flags)/sizeof(flags[0]);++i)
-        if (!WritePrivateProfileStringW(L"shell",flags[i].key,flags[i].value?L"1":L"0",path)) return 0;
-    return 1;
-}
+#include "live_settings.h"
 #include "launcher_ui.h"
 #ifdef SHELL_SELF_TEST
 static DWORD WINAPI log_test_worker(void *value) {
@@ -859,6 +870,7 @@ static int identity_self_test(void) {
 #include "unity_registry_tests.h"
 #include "restart_routing_tests.h"
 #include "protocol_capture_tests.h"
+#include "live_settings_tests.h"
 static int self_test(void) {
     BYTE *page=VirtualAlloc(NULL,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
     Patch patches[2]; DWORD previous; MEMORY_BASIC_INFORMATION info; int ok;
@@ -930,6 +942,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     for (i=1;i<argc;++i) {
         if (!wcscmp(argv[i],L"--dpi-check")) { rc=report_dpi_awareness()?0:1; goto done; }
 #ifdef SHELL_SELF_TEST
+        if (!wcscmp(argv[i],L"--live-settings-test")) { rc=i+1<argc && live_settings_test(argv[i+1])?0:1; goto done; }
+        if (!wcscmp(argv[i],L"--live-ui-smoke-test")) { rc=i+1<argc && live_ui_smoke_test(argv[i+1])?0:1; goto done; }
+        if (!wcscmp(argv[i],L"--live-ui-preview")) {
+            if (i+1>=argc || !read_config(argv[i+1])) goto done;
+            runtime_controls_enabled=1; InterlockedExchange(&live_settings_ready,1);
+            rc=show_settings_dialog_mode(instance,argv[i+1],1)>=0?0:1; goto done;
+        }
         if (!wcscmp(argv[i],L"--log-test")) {
             if (i+1>=argc || !(log_file=_wfopen(argv[i+1],L"wb"))) goto done;
             rc=log_timestamp_test()?0:1; goto done;
@@ -974,7 +993,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             rc=unity_registry_test()?0:1; goto done;
         }
 #else
-        if (!wcscmp(argv[i],L"--self-test") || !wcscmp(argv[i],L"--capture-test") || !wcscmp(argv[i],L"--ui-smoke-test") || !wcscmp(argv[i],L"--ui-preview") || !wcscmp(argv[i],L"--portable-test") || !wcscmp(argv[i],L"--registry-test") || !wcscmp(argv[i],L"--restart-test") || !wcscmp(argv[i],L"--restart-marker-check") || !wcscmp(argv[i],L"--log-test")) {
+        if (!wcscmp(argv[i],L"--self-test") || !wcscmp(argv[i],L"--capture-test") || !wcscmp(argv[i],L"--ui-smoke-test") || !wcscmp(argv[i],L"--ui-preview") || !wcscmp(argv[i],L"--portable-test") || !wcscmp(argv[i],L"--registry-test") || !wcscmp(argv[i],L"--restart-test") || !wcscmp(argv[i],L"--restart-marker-check") || !wcscmp(argv[i],L"--log-test") || !wcscmp(argv[i],L"--live-settings-test") || !wcscmp(argv[i],L"--live-ui-smoke-test") || !wcscmp(argv[i],L"--live-ui-preview")) {
             log_line("Self-tests are not included in this build; use build.ps1 -SelfTest"); goto done;
         }
 #endif
@@ -1021,6 +1040,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
         int shown=show_settings_dialog(instance,path);
         if (shown<=0) { if (shown<0) error("Cannot open account input dialog"); else rc=0; goto done; }
     }
+    runtime_controls_enabled=1;
     if (!open_protocol_capture(dir,&launch_time)) { error("Cannot open protocol capture JSONL"); goto done; }
     if (!SetCurrentDirectoryW(dir) || !SetDllDirectoryW(dir)) { error("Cannot set game directory"); goto done; }
     if (redirect_appdata && !install_portable_paths()) { error("Cannot install process-local AppData redirection"); goto done; }
@@ -1048,11 +1068,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     runtime_module=game;
     if (!string_new || !bind_runtime_api(game) || !install_bootstrap(game)) { error("Native patch validation/installation failed; Unity will not start"); goto done; }
     log_line("Initialization hook installed; UnityMain will initialize metadata, then resolve/install semantic patches.");
+    if (!join_path(path,32768,dir,L"LurukaPS-client.ini") || !start_runtime_settings_window(path)) {
+        error("Cannot open runtime settings window"); goto done;
+    }
     if (!join_path(path,32768,dir,L"AzurPromilia_Data")) goto done;
     rc=unity_main(instance,path,command,show);
     if (!InterlockedCompareExchange(&patches_ready,0,0)) { error("Unity returned without completing runtime patch initialization"); rc=1; }
     log_line("UnityMain returned %d",rc);
 done:
+    stop_runtime_settings_window();
     close_protocol_capture();
     close_image(&image);
     close_image(&metadata);

@@ -127,7 +127,7 @@ static int32_t staged_load_meta(void *a,void *b,void *c,void *d,void *method) {
     return staged_load_result;
 }
 static int staged_loading_test(BYTE *code) {
-    const BYTE body[16]={0xb8,1,0,0,0,0xc3}; size_t i; int ok,queries;
+    const BYTE body[32]={0x40,0x53,0x48,0x83,0xec,0x20,0xb8,1,0,0,0,0x48,0x83,0xc4,0x20,0x5b,0xc3}; size_t i; int ok,queries;
     typedef int (*Getter)(void);
     Getter getter; void *saved_start;
     for (i=0;i<SITE_COUNT;++i) {
@@ -155,6 +155,7 @@ static int staged_loading_test(BYTE *code) {
     for (i=0;i<5;++i) ok=ok && staged_load_arguments[i]==(void *)(i+1);
     queries=staged_queries;
     ok=ok && load_meta_callback((void *)1,(void *)2,(void *)3,(void *)4,(void *)5)==7 && staged_queries==queries && getter()==0;
+    if (hook_pages[27]) { VirtualFree(hook_pages[27],0,MEM_RELEASE); hook_pages[27]=NULL; }
     memset(sites,0,sizeof(sites)); memset(site_installed,0,sizeof(site_installed));
     log_line("Deferred HybridCLR types, incompatible signatures, synchronous installation and loader ABI/results: %s",ok?"PASS":"FAIL");
     return ok;

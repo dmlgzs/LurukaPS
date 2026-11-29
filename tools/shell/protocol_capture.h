@@ -8,6 +8,7 @@ static CapturePackFn capture_pack_original;
 static CaptureUnpackFn capture_unpack_original;
 static HANDLE capture_file=INVALID_HANDLE_VALUE;
 static SRWLOCK capture_lock=SRWLOCK_INIT;
+static SRWLOCK capture_session_lock=SRWLOCK_INIT;
 static LONG capture_failed;
 static _Thread_local int capture_busy;
 static uint32_t capture_settings_root;
@@ -164,7 +165,11 @@ static int capture_write(const CaptureText *line) {
 static void capture_message(void *message,const char *direction,int success) {
     DWORD saved_error=GetLastError(); SYSTEMTIME now; CaptureText line={0}; char prefix[160];
     uint32_t message_root=0,serializer=0; void *args[1]; int ok=0;
-    if (!capture_messages || capture_busy || InterlockedCompareExchange(&capture_failed,0,0)) return;
+    if (capture_busy) return;
+    AcquireSRWLockShared(&capture_session_lock);
+    if (!setting_enabled(&capture_messages) || InterlockedCompareExchange(&capture_failed,0,0)) {
+        ReleaseSRWLockShared(&capture_session_lock); SetLastError(saved_error); return;
+    }
     capture_busy=1; GetLocalTime(&now);
     if (message) {
         void *klass; uint16_t msgid=0;
@@ -188,7 +193,7 @@ done:
         log_line("ERROR: Protocol capture serialization/write failed; capture stopped, original network calls continue");
     if (serializer) rt.gc_free(serializer);
     if (message_root) rt.gc_free(message_root);
-    free(line.text); capture_busy=0; SetLastError(saved_error);
+    free(line.text); capture_busy=0; ReleaseSRWLockShared(&capture_session_lock); SetLastError(saved_error);
 }
 static void capture_pack(void *self,void *message,int32_t *length,void **data,const void *method) {
     capture_message(message,"send",-1);
@@ -205,22 +210,33 @@ static int capture_directory(const wchar_t *path) {
     attributes=GetFileAttributesW(path);
     return attributes!=INVALID_FILE_ATTRIBUTES && (attributes&FILE_ATTRIBUTE_DIRECTORY);
 }
-static int open_protocol_capture(const wchar_t *directory,const SYSTEMTIME *started) {
-    wchar_t root[32768],folder[32768],path[32768],name[32];
-    if (!capture_messages) return 1;
+static HANDLE create_protocol_capture_file(const wchar_t *directory,const SYSTEMTIME *started) {
+    wchar_t root[32768],folder[32768],path[32768],name[32]; HANDLE file;
     if (!join_path(root,32768,directory,L"LuruksPSData") || !capture_directory(root) ||
-        !join_path(folder,32768,root,L"capture") || !capture_directory(folder)) return 0;
+        !join_path(folder,32768,root,L"capture") || !capture_directory(folder)) return INVALID_HANDLE_VALUE;
     _snwprintf(name,32,L"%04u%02u%02u%02u%02u%02u.jsonl",started->wYear,started->wMonth,started->wDay,
         started->wHour,started->wMinute,started->wSecond);
-    if (!join_path(path,32768,folder,name)) return 0;
-    capture_file=CreateFileW(path,FILE_APPEND_DATA,FILE_SHARE_READ,NULL,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
-    if (capture_file==INVALID_HANDLE_VALUE) return 0;
+    if (!join_path(path,32768,folder,name)) return INVALID_HANDLE_VALUE;
+    file=CreateFileW(path,FILE_APPEND_DATA,FILE_SHARE_READ,NULL,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+    if (file!=INVALID_HANDLE_VALUE) log_line("Protocol capture file opened: EXE directory/LuruksPSData/capture/%ls",name);
+    return file;
+}
+static int open_protocol_capture(const wchar_t *directory,const SYSTEMTIME *started) {
+    HANDLE file;
+    if (!setting_enabled(&capture_messages)) return 1;
+    file=create_protocol_capture_file(directory,started);
+    if (file==INVALID_HANDLE_VALUE) return 0;
+    AcquireSRWLockExclusive(&capture_session_lock);
+    capture_file=file;
     InterlockedExchange(&capture_failed,0);
-    log_line("Protocol capture enabled: EXE directory/LuruksPSData/capture/%ls",name); return 1;
+    ReleaseSRWLockExclusive(&capture_session_lock);
+    return 1;
 }
 static void close_protocol_capture(void) {
+    AcquireSRWLockExclusive(&capture_session_lock);
     AcquireSRWLockExclusive(&capture_lock);
     InterlockedExchange(&capture_failed,1); /* In-flight snapshots must not log after shutdown. */
     if (capture_file!=INVALID_HANDLE_VALUE) { CloseHandle(capture_file); capture_file=INVALID_HANDLE_VALUE; }
     ReleaseSRWLockExclusive(&capture_lock);
+    ReleaseSRWLockExclusive(&capture_session_lock);
 }
