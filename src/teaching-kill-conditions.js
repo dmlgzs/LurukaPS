@@ -11,6 +11,7 @@ import {
     currentTeachingReceipt,
 } from './current-teaching-proof.js'
 import { observeArtifactSource } from './source-diagnostics.js'
+import currentKills from '../configs/battle-config/story-kill-rules.json' with { type: 'json' }
 function currentData(filename) {
     const file = new URL('../configs/battle-config/' + filename, import.meta.url)
     if (!fs.existsSync(file)) return null
@@ -64,6 +65,32 @@ const currentRules = new Map(
         { ...rule, damageElements: currentDamage?.elements },
     ]),
 )
+// Current authored terminal actions identify which teaching rooms require a
+// client-condition proof. The old handpicked legacy rule set is not complete.
+ensure(
+    currentKills?.schemaVersion === 1 &&
+        currentKills.origin === 'CURRENT_CLIENT_STATIC' &&
+        Array.isArray(currentKills.profiles) &&
+        currentKills.profiles.every(
+            (profile) =>
+                profile &&
+                Number.isSafeInteger(profile.battleFsmType) &&
+                profile.battleFsmType > 0 &&
+                Array.isArray(profile.rules) &&
+                profile.rules.every((rule) => rule && ['story', 'client-condition'].includes(rule.validation)),
+        ),
+    'Current teaching terminal catalogue is malformed',
+    ErrorCode.GameConfig,
+)
+const currentScriptedConditions = new Map(
+    currentKills.profiles
+        .filter(
+            (profile) =>
+                profile.rules.some((rule) => rule.validation === 'client-condition') &&
+                !profile.rules.some((rule) => rule.validation === 'story'),
+        )
+        .map((profile) => [profile.battleFsmType, profile]),
+)
 export function currentTeachingProofCapability(battleFsmType) {
     const rule = currentRules.get(battleFsmType)
     if (rule?.ops?.some((op) => op.kind === 'attack-hit') && !currentDamage)
@@ -103,8 +130,24 @@ export function assertCurrentTeachingProofCapabilities(tables, config) {
         const [kind, spawner, , target] = String(scene.victoryCondition).split('#').map(Number)
         if (kind !== 2500) continue
         for (const row of tables.get('worldmap_' + scene.id))
-            if (row.spawnerId === spawner && (!target || row.id === target))
-                selectedCurrentRule(tables.find('world_enemy_group', row.expandId))
+            if (row.spawnerId === spawner && (!target || row.id === target)) {
+                const group = tables.find('world_enemy_group', row.expandId),
+                    required = group?.canForceKill === 1 && currentScriptedConditions.get(group.battleFsmType)
+                if (required) {
+                    const capability = currentTeachingProofCapability(group.battleFsmType)
+                    ensure(
+                        capability.available,
+                        'Current teaching condition proof is not implemented',
+                        ErrorCode.FunctionClosed,
+                    )
+                    ensure(
+                        capability.source === required.sourceGraphSha256,
+                        'Current teaching proof differs from its authored terminal graph',
+                        ErrorCode.GameConfig,
+                    )
+                }
+                selectedCurrentRule(group)
+            }
     }
 }
 function targets(tables, state) {
