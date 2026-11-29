@@ -56,7 +56,7 @@ static void *live_test_invoke(const void *method,void *self,void **args,void **e
 static DWORD WINAPI live_test_capture_worker(void *unused) {
     CaptureTestMessage message={L"777"}; (void)unused; capture_message(&message,"send",-1); return 0;
 }
-typedef struct { const wchar_t *path,*directory; LiveSettings next; const wchar_t *failure; } LiveTestCommit;
+typedef struct { const wchar_t *path,*directory; LiveSettings next; TextId failure; } LiveTestCommit;
 static DWORD WINAPI live_test_commit_worker(void *value) {
     LiveTestCommit *commit=value; SetEvent(live_test_commit_started);
     commit->failure=apply_live_settings(commit->path,commit->directory,&commit->next); return commit->failure?1:0;
@@ -101,7 +101,7 @@ static int live_settings_test(const wchar_t *directory) {
     live_test_pause=1; snapshot_thread=CreateThread(NULL,0,live_test_capture_worker,NULL,0,NULL);
     if (!snapshot_thread || WaitForSingleObject(live_test_entered,3000)!=WAIT_OBJECT_0) goto done;
     next.tcp=next.api=next.fade=next.capture=0; wcscpy(next.open_id,L"live-next-login");
-    commit=(LiveTestCommit){config,directory,next,NULL}; commit_thread=CreateThread(NULL,0,live_test_commit_worker,&commit,0,NULL);
+    commit=(LiveTestCommit){config,directory,next,TXT_NONE}; commit_thread=CreateThread(NULL,0,live_test_commit_worker,&commit,0,NULL);
     if (!commit_thread || WaitForSingleObject(live_test_commit_started,3000)!=WAIT_OBJECT_0 ||
         WaitForSingleObject(commit_thread,50)!=WAIT_TIMEOUT) goto done;
     SetEvent(live_test_release);

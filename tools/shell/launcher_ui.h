@@ -1,6 +1,7 @@
 /* Native launch settings: embedded JPEG, GDI paint, standard keyboard-accessible
  * controls. The independent runtime dialog owns its own native message thread. */
-enum { UI_API=110,UI_URL,UI_LOCAL,UI_ACCOUNT,UI_DATA,UI_REGISTRY,UI_FADE,UI_TCP,UI_ADVANCED,UI_CAPTURE };
+enum { UI_API=110,UI_URL,UI_LOCAL,UI_ACCOUNT,UI_DATA,UI_REGISTRY,UI_FADE,UI_TCP,UI_ADVANCED,UI_CAPTURE,
+    UI_LANGUAGE_ZH=130,UI_LANGUAGE_EN };
 enum { UI_LAUNCH,UI_RUNTIME_PREVIEW,UI_RUNTIME_BACKGROUND };
 typedef struct {
     const wchar_t *config;
@@ -10,6 +11,7 @@ typedef struct {
     HBITMAP banner;
     UINT banner_width,banner_height;
     int expanded,runtime,was_ready,capture_error_seen,dialog_result;
+    TextId status_id,language_error_status;
     wchar_t status[256];
 } LauncherDialog;
 static HANDLE runtime_window_thread,runtime_window_stop,runtime_window_started;
@@ -17,15 +19,30 @@ static PVOID volatile runtime_window;
 static wchar_t runtime_window_config[32768];
 enum { UI_STOP_RUNTIME=WM_APP+41 };
 #ifdef SHELL_SELF_TEST
-static int account_dialog_smoke,runtime_dialog_smoke;
+static int account_dialog_smoke,runtime_dialog_smoke,localization_dialog_smoke;
 static HANDLE runtime_window_created,runtime_smoke_continue,runtime_smoke_complete;
+static int localization_dialog_test(HWND dialog,LauncherDialog *ui);
+static int localization_focus_cues(HWND dialog);
 #endif
 static void ui_finish_dialog(HWND dialog,LauncherDialog *ui,int result) {
     if (ui->runtime==UI_RUNTIME_BACKGROUND) { ui->dialog_result=result; DestroyWindow(dialog); }
     else EndDialog(dialog,result);
 }
-static void ui_status(HWND dialog,LauncherDialog *ui,const wchar_t *text) {
-    wcsncpy(ui->status,text,255); ui->status[255]=0; InvalidateRect(dialog,NULL,FALSE);
+static void ui_status(HWND dialog,LauncherDialog *ui,TextId id) {
+    ui->status_id=id; wcsncpy(ui->status,ui_tr(id),255); ui->status[255]=0; InvalidateRect(dialog,NULL,FALSE);
+}
+/* Retain normal focus/activation; only change whether Windows exposes cues. */
+static LRESULT CALLBACK ui_input_subclass(HWND control,UINT message,WPARAM wparam,LPARAM lparam,UINT_PTR id,DWORD_PTR reference) {
+    HWND dialog=(HWND)reference;
+    if (message==WM_LBUTTONDOWN || message==WM_RBUTTONDOWN || message==WM_MBUTTONDOWN)
+        SendMessageW(dialog,WM_CHANGEUISTATE,MAKEWPARAM(UIS_SET,UISF_HIDEFOCUS),0);
+    if (message==WM_GETDLGCODE && lparam) {
+        const MSG *input=(const MSG *)lparam;
+        if (input->message==WM_KEYDOWN && input->wParam==VK_TAB)
+            SendMessageW(dialog,WM_CHANGEUISTATE,MAKEWPARAM(UIS_CLEAR,UISF_HIDEFOCUS),0);
+    }
+    if (message==WM_NCDESTROY) RemoveWindowSubclass(control,ui_input_subclass,id);
+    return DefSubclassProc(control,message,wparam,lparam);
 }
 static int ui_px(LauncherDialog *ui,int value) { return (int)(value*ui->scale+0.5); }
 static HBITMAP ui_load_banner(UINT *width,UINT *height) {
@@ -90,10 +107,10 @@ static void ui_paint(HWND dialog,LauncherDialog *ui) {
     ui_round(dc,ui,36,346,3,17,RGB(83,155,180),RGB(83,155,180),3);
     ui_round(dc,ui,36,460,3,17,RGB(83,155,180),RGB(83,155,180),3);
     ui_round(dc,ui,36,554,3,17,RGB(83,155,180),RGB(83,155,180),3);
-    ui_text(dc,ui,L"服务器重定向",48,246,270,28,2,RGB(38,62,82),DT_LEFT);
-    ui_text(dc,ui,L"本地账号",48,340,240,28,2,RGB(38,62,82),DT_LEFT);
-    ui_text(dc,ui,L"其他设置",48,454,240,28,2,RGB(38,62,82),DT_LEFT);
-    ui_text(dc,ui,ui->runtime?L"保存后用于下次本地登录，当前会话账号不会切换":L"同一账号对应同一份存档；关闭后使用游戏 SDK 登录",144,407,562,18,3,RGB(117,132,149),DT_LEFT);
+    ui_text(dc,ui,ui_tr(TXT_SERVER_SECTION),48,246,270,28,2,RGB(38,62,82),DT_LEFT);
+    ui_text(dc,ui,ui_tr(TXT_ACCOUNT_SECTION),48,340,240,28,2,RGB(38,62,82),DT_LEFT);
+    ui_text(dc,ui,ui_tr(TXT_OTHER_SECTION),48,454,240,28,2,RGB(38,62,82),DT_LEFT);
+    ui_text(dc,ui,ui_tr(ui->runtime?TXT_RUNTIME_ACCOUNT_HINT:TXT_ACCOUNT_HINT),144,407,562,18,3,RGB(117,132,149),DT_LEFT);
     {
         int enabled=IsWindowEnabled(GetDlgItem(dialog,UI_URL)); COLORREF fill=enabled?RGB(255,255,255):RGB(242,245,248);
         ui_round(dc,ui,144,278,568,30,fill,RGB(207,221,231),10);
@@ -103,8 +120,9 @@ static void ui_paint(HWND dialog,LauncherDialog *ui) {
     {
         RECT footer={0,ui_px(ui,620),client.right,client.bottom};
         FillRect(dc,&footer,ui->footer);
+        ui_text(dc,ui,L"/",388,633,12,34,1,RGB(151,164,177),DT_CENTER);
         if (ui->status[0]) {
-            RECT status={ui_px(ui,24),0,ui_px(ui,478),0},measured=status,button;
+            RECT status={ui_px(ui,24),0,ui_px(ui,326),0},measured=status,button;
             HGDIOBJ font=SelectObject(dc,ui->fonts[3]);
             SetBkMode(dc,TRANSPARENT); SetTextColor(dc,RGB(65,91,112));
             DrawTextW(dc,ui->status,-1,&measured,DT_LEFT|DT_WORDBREAK|DT_CALCRECT);
@@ -119,22 +137,24 @@ static void ui_paint(HWND dialog,LauncherDialog *ui) {
     BitBlt(screen,0,0,client.right,client.bottom,dc,0,0,SRCCOPY);
     SelectObject(dc,previous); DeleteObject(back); DeleteDC(dc); EndPaint(dialog,&paint);
 }
-typedef struct { int id; const wchar_t *klass,*text; DWORD style; int x,y,w,h,font; } LauncherControl;
+typedef struct { int id; const wchar_t *klass; TextId text; DWORD style; int x,y,w,h,font; } LauncherControl;
 static const LauncherControl launcher_controls[]={
-    {UI_API,L"BUTTON",L"启用替换",BS_AUTOCHECKBOX,510,248,212,24,1},
-    {120,L"STATIC",L"API URL",0,42,282,90,24,0},
-    {UI_URL,L"EDIT",L"",ES_AUTOHSCROLL,154,283,548,22,0},
-    {UI_LOCAL,L"BUTTON",L"使用本地账号（关闭 SDK）",BS_AUTOCHECKBOX,510,342,212,24,1},
-    {121,L"STATIC",L"账号",0,42,379,90,24,0},
-    {UI_ACCOUNT,L"EDIT",L"",ES_AUTOHSCROLL,154,380,548,22,0},
-    {UI_DATA,L"BUTTON",L"游戏数据重定向",BS_AUTOCHECKBOX,42,487,214,24,1},
-    {UI_REGISTRY,L"BUTTON",L"注册表重定向",BS_AUTOCHECKBOX,276,487,214,24,1},
-    {UI_FADE,L"BUTTON",L"反虚化",BS_AUTOCHECKBOX,510,487,212,24,1},
-    {UI_ADVANCED,L"BUTTON",L"高级设置",BS_OWNERDRAW,48,548,668,28,2},
-    {UI_TCP,L"BUTTON",L"仅使用 TCP",BS_AUTOCHECKBOX,42,582,214,24,1},
-    {UI_CAPTURE,L"BUTTON",L"抓取协议消息",BS_AUTOCHECKBOX,276,582,214,24,1},
-    {IDCANCEL,L"BUTTON",L"取消",BS_OWNERDRAW,490,633,100,34,0},
-    {IDOK,L"BUTTON",L"启动游戏",BS_OWNERDRAW,604,633,132,34,0}
+    {UI_LANGUAGE_ZH,L"BUTTON",TXT_NONE,BS_OWNERDRAW,342,633,46,34,1},
+    {UI_LANGUAGE_EN,L"BUTTON",TXT_NONE,BS_OWNERDRAW,400,633,74,34,1},
+    {UI_API,L"BUTTON",TXT_API_TOGGLE,BS_AUTOCHECKBOX,510,248,212,24,1},
+    {120,L"STATIC",TXT_API_LABEL,0,42,282,90,24,0},
+    {UI_URL,L"EDIT",TXT_NONE,ES_AUTOHSCROLL,154,283,548,22,0},
+    {UI_LOCAL,L"BUTTON",TXT_LOCAL_TOGGLE,BS_AUTOCHECKBOX,510,342,212,24,1},
+    {121,L"STATIC",TXT_ACCOUNT_LABEL,0,42,379,90,24,0},
+    {UI_ACCOUNT,L"EDIT",TXT_NONE,ES_AUTOHSCROLL,154,380,548,22,0},
+    {UI_DATA,L"BUTTON",TXT_DATA_TOGGLE,BS_AUTOCHECKBOX,42,487,214,24,1},
+    {UI_REGISTRY,L"BUTTON",TXT_REGISTRY_TOGGLE,BS_AUTOCHECKBOX,276,487,214,24,1},
+    {UI_FADE,L"BUTTON",TXT_FADE_TOGGLE,BS_AUTOCHECKBOX,510,487,212,24,1},
+    {UI_ADVANCED,L"BUTTON",TXT_ADVANCED,BS_OWNERDRAW,48,548,668,28,2},
+    {UI_TCP,L"BUTTON",TXT_TCP_TOGGLE,BS_AUTOCHECKBOX,42,582,214,24,1},
+    {UI_CAPTURE,L"BUTTON",TXT_CAPTURE_TOGGLE,BS_AUTOCHECKBOX,276,582,214,24,1},
+    {IDCANCEL,L"BUTTON",TXT_CANCEL,BS_OWNERDRAW,490,633,100,34,0},
+    {IDOK,L"BUTTON",TXT_START,BS_OWNERDRAW,604,633,132,34,0}
 };
 static void ui_layout(HWND dialog,LauncherDialog *ui) {
     typedef UINT (WINAPI *GetDpiFn)(HWND);
@@ -176,6 +196,19 @@ static void ui_enable_fields(HWND dialog) {
     EnableWindow(GetDlgItem(dialog,UI_ACCOUNT),ui_checked(dialog,UI_LOCAL));
     InvalidateRect(dialog,NULL,FALSE);
 }
+static void ui_refresh_language(HWND dialog,LauncherDialog *ui) {
+    size_t i;
+    for (i=0;i<sizeof(launcher_controls)/sizeof(launcher_controls[0]);++i) {
+        const LauncherControl *control=launcher_controls+i;
+        if (control->text!=TXT_NONE) SetDlgItemTextW(dialog,control->id,ui_tr(control->text));
+    }
+    SetWindowTextW(dialog,ui_tr(ui->runtime?TXT_RUNTIME_TITLE:TXT_LAUNCH_TITLE));
+    SetDlgItemTextW(dialog,IDOK,ui_tr(ui->runtime?TXT_APPLY:TXT_START));
+    SetDlgItemTextW(dialog,IDCANCEL,ui_tr(ui->runtime?TXT_MINIMIZE:TXT_CANCEL));
+    SendDlgItemMessageW(dialog,UI_ACCOUNT,EM_SETCUEBANNER,0,(LPARAM)ui_tr(TXT_ACCOUNT_CUE));
+    ui_status(dialog,ui,ui->status_id);
+    RedrawWindow(dialog,NULL,NULL,RDW_INVALIDATE|RDW_ALLCHILDREN);
+}
 static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wparam,LPARAM lparam) {
     LauncherDialog *ui=(LauncherDialog *)GetWindowLongPtrW(dialog,DWLP_USER);
     if (message==WM_INITDIALOG) {
@@ -185,12 +218,19 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         ui->banner=ui_load_banner(&ui->banner_width,&ui->banner_height);
         if (!ui->banner) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
         for (i=0;i<sizeof(launcher_controls)/sizeof(launcher_controls[0]);++i) {
-            const LauncherControl *c=&launcher_controls[i]; HWND control=CreateWindowExW(0,c->klass,c->text,
+            const LauncherControl *c=&launcher_controls[i]; HWND control=CreateWindowExW(0,c->klass,ui_tr(c->text),
                 WS_CHILD|WS_VISIBLE|(wcscmp(c->klass,L"STATIC")?WS_TABSTOP:0)|c->style,
                 0,0,1,1,dialog,(HMENU)(INT_PTR)c->id,GetModuleHandleW(NULL),NULL);
             if (!control) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
+            if (wcscmp(c->klass,L"STATIC") && !SetWindowSubclass(control,ui_input_subclass,1,(DWORD_PTR)dialog)) {
+                ui_finish_dialog(dialog,ui,-1); return TRUE;
+            }
             if (!wcscmp(c->klass,L"BUTTON")) SetWindowTheme(control,L"Explorer",NULL);
         }
+        SendMessageW(dialog,WM_CHANGEUISTATE,MAKEWPARAM(UIS_SET,UISF_HIDEFOCUS),0);
+        SetDlgItemTextW(dialog,UI_LANGUAGE_ZH,L"中文");
+        SetDlgItemTextW(dialog,UI_LANGUAGE_EN,L"English");
+        ui_refresh_language(dialog,ui);
         CheckDlgButton(dialog,UI_API,redirect_api?BST_CHECKED:BST_UNCHECKED);
         CheckDlgButton(dialog,UI_LOCAL,local_account?BST_CHECKED:BST_UNCHECKED);
         CheckDlgButton(dialog,UI_DATA,redirect_appdata?BST_CHECKED:BST_UNCHECKED);
@@ -202,17 +242,15 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         SendDlgItemMessageW(dialog,UI_URL,EM_SETLIMITTEXT,1023,0);
         SendDlgItemMessageW(dialog,UI_ACCOUNT,EM_SETLIMITTEXT,128,0);
         SendDlgItemMessageW(dialog,UI_URL,EM_SETCUEBANNER,0,(LPARAM)L"http://127.0.0.1:20001");
-        SendDlgItemMessageW(dialog,UI_ACCOUNT,EM_SETCUEBANNER,0,(LPARAM)L"输入本地账号 open_id");
         SendMessageW(dialog,WM_SETICON,ICON_BIG,(LPARAM)LoadImageW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(1),IMAGE_ICON,0,0,LR_DEFAULTSIZE|LR_SHARED));
         SendMessageW(dialog,WM_SETICON,ICON_SMALL,(LPARAM)LoadImageW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(1),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
         if (ui->runtime) {
-            ui->expanded=1; SetWindowTextW(dialog,L"LurukaPS · 运行设置");
-            SetDlgItemTextW(dialog,IDOK,L"保存并生效"); SetDlgItemTextW(dialog,IDCANCEL,L"最小化");
+            ui->expanded=1;
             EnableWindow(GetDlgItem(dialog,UI_LOCAL),FALSE); EnableWindow(GetDlgItem(dialog,UI_DATA),FALSE);
             EnableWindow(GetDlgItem(dialog,UI_REGISTRY),FALSE); EnableWindow(GetDlgItem(dialog,IDOK),FALSE);
-            ui_status(dialog,ui,L"等待客户端初始化，完成后可保存设置。\n服务器地址、登录方式和存储路径为启动设置。");
+            ui_status(dialog,ui,TXT_STATUS_WAITING);
             SetTimer(dialog,2,200,NULL);
-        } else ui_status(dialog,ui,L"启动后，可从任务栏打开“运行设置”。");
+        } else ui_status(dialog,ui,TXT_STATUS_STARTUP);
         ui_layout(dialog,ui); ui_enable_fields(dialog); ShowWindow(GetDlgItem(dialog,UI_TCP),ui->runtime?SW_SHOW:SW_HIDE);
         ShowWindow(GetDlgItem(dialog,UI_CAPTURE),ui->runtime?SW_SHOW:SW_HIDE);
         SendMessageW(dialog,DM_SETDEFID,IDOK,0);
@@ -220,6 +258,7 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
 #ifdef SHELL_SELF_TEST
         if (account_dialog_smoke && !ui->runtime) { SetDlgItemTextW(dialog,UI_ACCOUNT,L"ui-smoke-account"); SetTimer(dialog,1,250,NULL); }
         if (runtime_dialog_smoke && ui->runtime) SetTimer(dialog,1,350,NULL);
+        if (localization_dialog_smoke) SetTimer(dialog,3,300,NULL);
 #endif
         return FALSE;
     }
@@ -227,6 +266,12 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
     if (message==WM_ERASEBKGND) return TRUE;
     if (message==WM_PAINT) { ui_paint(dialog,ui); return TRUE; }
     if (message==WM_DPICHANGED) { ui_layout(dialog,ui); return TRUE; }
+    if (message==WM_LBUTTONDOWN || message==WM_RBUTTONDOWN || message==WM_MBUTTONDOWN || message==WM_NCLBUTTONDOWN)
+        SendMessageW(dialog,WM_CHANGEUISTATE,MAKEWPARAM(UIS_SET,UISF_HIDEFOCUS),0);
+    if (message==WM_SETCURSOR && LOWORD(lparam)==HTCLIENT) {
+        int id=GetDlgCtrlID((HWND)wparam);
+        if (id==UI_LANGUAGE_ZH || id==UI_LANGUAGE_EN) { SetCursor(LoadCursorW(NULL,IDC_HAND)); return TRUE; }
+    }
     if (message==WM_CTLCOLORSTATIC || message==WM_CTLCOLORBTN || message==WM_CTLCOLOREDIT) {
         HDC dc=(HDC)wparam; HWND control=(HWND)lparam; wchar_t klass[16];
         int enabled=IsWindowEnabled(control),tinted;
@@ -238,12 +283,30 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
     if (message==WM_DRAWITEM) {
         DRAWITEMSTRUCT *item=(DRAWITEMSTRUCT *)lparam; RECT r=item->rcItem; HDC dc=item->hDC;
         HBRUSH brush; HPEN pen; HGDIOBJ old_brush,old_pen,old_font; int primary=item->CtlID==IDOK;
+        int show_focus=(item->itemState&ODS_FOCUS) && !(item->itemState&ODS_NOFOCUSRECT);
         COLORREF fill=primary?RGB(52,126,155):RGB(249,252,254),border=primary?RGB(52,126,155):RGB(187,207,221);
+        if (item->CtlID==UI_LANGUAGE_ZH || item->CtlID==UI_LANGUAGE_EN) {
+            int active=ui_language_current()==(item->CtlID==UI_LANGUAGE_EN?UI_LANG_EN_US:UI_LANG_ZH_CN);
+            wchar_t text[16]; SIZE size;
+            FillRect(dc,&r,ui->footer); old_font=SelectObject(dc,ui->fonts[1]);
+            SetBkMode(dc,TRANSPARENT); SetTextColor(dc,active?RGB(52,126,155):RGB(117,132,149));
+            GetWindowTextW(item->hwndItem,text,16);
+            DrawTextW(dc,text,-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+            if (active) {
+                int x,y=r.bottom-ui_px(ui,5);
+                GetTextExtentPoint32W(dc,text,(int)wcslen(text),&size); x=(r.left+r.right-size.cx)/2;
+                pen=CreatePen(PS_SOLID,ui_px(ui,1),RGB(83,155,180)); old_pen=SelectObject(dc,pen);
+                MoveToEx(dc,x,y,NULL); LineTo(dc,x+size.cx,y); SelectObject(dc,old_pen); DeleteObject(pen);
+            }
+            if (show_focus) { RECT focus=r; InflateRect(&focus,-ui_px(ui,3),-ui_px(ui,4)); DrawFocusRect(dc,&focus); }
+            SelectObject(dc,old_font); return TRUE;
+        }
         if (item->CtlID==UI_ADVANCED) {
             FillRect(dc,&r,ui->white); old_font=SelectObject(dc,ui->fonts[2]); SetBkMode(dc,TRANSPARENT); SetTextColor(dc,RGB(38,62,82));
-            DrawTextW(dc,L"高级设置",-1,&r,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+            DrawTextW(dc,ui_tr(TXT_ADVANCED),-1,&r,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
             SelectObject(dc,ui->fonts[1]); SetTextColor(dc,RGB(112,131,148));
             DrawTextW(dc,ui->expanded?L"▾":L"▸",-1,&r,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
+            if (show_focus) { RECT focus=r; InflateRect(&focus,-ui_px(ui,3),-ui_px(ui,4)); DrawFocusRect(dc,&focus); }
             SelectObject(dc,old_font); return TRUE;
         }
         FillRect(dc,&r,ui->footer);
@@ -256,10 +319,13 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
             wchar_t text[32]; GetWindowTextW(item->hwndItem,text,32);
             DrawTextW(dc,text,-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
         }
-        if (item->itemState&ODS_FOCUS) { InflateRect(&r,-4,-4); DrawFocusRect(dc,&r); }
+        if (show_focus) { InflateRect(&r,-4,-4); DrawFocusRect(dc,&r); }
         SelectObject(dc,old_font); SelectObject(dc,old_pen); SelectObject(dc,old_brush); DeleteObject(pen); DeleteObject(brush); return TRUE;
     }
 #ifdef SHELL_SELF_TEST
+    if (message==WM_TIMER && wparam==3 && localization_dialog_smoke) {
+        KillTimer(dialog,3); ui_finish_dialog(dialog,ui,localization_dialog_test(dialog,ui)?IDOK:-1); return TRUE;
+    }
     if (message==WM_TIMER && wparam==1 && runtime_dialog_smoke && ui->runtime) {
         if (runtime_smoke_continue && WaitForSingleObject(runtime_smoke_continue,0)!=WAIT_OBJECT_0) return TRUE;
         if (!ui->was_ready) {
@@ -270,6 +336,7 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         if (ui->runtime==UI_RUNTIME_BACKGROUND) {
             if (!IsIconic(dialog)) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
             ShowWindow(dialog,SW_RESTORE); SetActiveWindow(dialog);
+            if (!localization_focus_cues(dialog)) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
         }
         if (IsWindowEnabled(GetDlgItem(dialog,UI_URL)) || IsWindowEnabled(GetDlgItem(dialog,UI_LOCAL)) ||
             IsWindowEnabled(GetDlgItem(dialog,UI_DATA)) || IsWindowEnabled(GetDlgItem(dialog,UI_REGISTRY)) ||
@@ -280,7 +347,7 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         SetDlgItemTextW(dialog,UI_ACCOUNT,L"live-ui-test"); SendMessageW(dialog,WM_COMMAND,IDOK,0);
         if (setting_enabled(&redirect_api) || setting_enabled(&camera_fade) || setting_enabled(&tcp_only) ||
             !setting_enabled(&capture_messages) || wcscmp(selected_open_id,L"live-ui-test") ||
-            !wcsstr(ui->status,L"已保存并生效")) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
+            !wcsstr(ui->status,ui_language_current()==UI_LANG_EN_US?L"Settings saved and applied.":L"已保存并生效")) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
         SendMessageW(dialog,WM_CLOSE,0,0);
         if (!IsIconic(dialog)) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
         ShowWindow(dialog,SW_RESTORE);
@@ -306,24 +373,36 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         if (runtime_window_stop && WaitForSingleObject(runtime_window_stop,0)==WAIT_OBJECT_0) { ui_finish_dialog(dialog,ui,IDOK); return TRUE; }
         EnableWindow(GetDlgItem(dialog,IDOK),ready);
         if (ready && !ui->was_ready) {
-            ui->was_ready=1; ui_status(dialog,ui,L"可修改运行设置，点击“保存并生效”应用。\n仅 TCP 用于下次连接；账号用于下次本地登录。");
+            ui->was_ready=1; ui_status(dialog,ui,TXT_STATUS_READY);
         }
         {
             int failed=ready && setting_enabled(&capture_messages) && setting_enabled(&capture_failed);
-            if (failed && !ui->capture_error_seen) ui_status(dialog,ui,L"抓包已因错误停止，请查看客户端日志。\n点击“保存并生效”重试，或关闭抓包。");
+            if (failed && !ui->capture_error_seen) ui_status(dialog,ui,TXT_STATUS_CAPTURE_ERROR);
             ui->capture_error_seen=failed;
         }
         return TRUE;
     }
     if (message==WM_COMMAND) {
         int id=LOWORD(wparam);
+        if ((id==UI_LANGUAGE_ZH || id==UI_LANGUAGE_EN) && HIWORD(wparam)==BN_CLICKED) {
+            int language=id==UI_LANGUAGE_EN?UI_LANG_EN_US:UI_LANG_ZH_CN;
+            if (language==ui_language_current()) return TRUE;
+            if (!save_language_preference(ui->config,language)) {
+                if (ui->status_id!=TXT_ERROR_LANGUAGE_SAVE) ui->language_error_status=ui->status_id;
+                ui_status(dialog,ui,TXT_ERROR_LANGUAGE_SAVE);
+            } else {
+                if (ui->status_id==TXT_ERROR_LANGUAGE_SAVE) ui->status_id=ui->language_error_status;
+                ui_refresh_language(dialog,ui);
+            }
+            return TRUE;
+        }
         if (id==UI_API || id==UI_LOCAL) {
             ui_enable_fields(dialog);
-            if (ui->runtime) ui_status(dialog,ui,L"修改尚未保存。\n仅 TCP 用于下次连接；账号用于下次本地登录。");
+            if (ui->runtime) ui_status(dialog,ui,TXT_STATUS_UNSAVED);
             return TRUE;
         }
         if (ui->runtime && (id==UI_FADE || id==UI_TCP || id==UI_CAPTURE || (id==UI_ACCOUNT && HIWORD(wparam)==EN_CHANGE)))
-            ui_status(dialog,ui,L"修改尚未保存。\n仅 TCP 用于下次连接；账号用于下次本地登录。");
+            ui_status(dialog,ui,TXT_STATUS_UNSAVED);
         if (id==UI_ADVANCED) {
             ui->expanded=!ui->expanded; ShowWindow(GetDlgItem(dialog,UI_TCP),ui->expanded?SW_SHOW:SW_HIDE);
             ShowWindow(GetDlgItem(dialog,UI_CAPTURE),ui->expanded?SW_SHOW:SW_HIDE);
@@ -331,15 +410,15 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         }
         if (id==IDOK) {
             if (ui->runtime) {
-                LiveSettings next; wchar_t directory[32768],*slash; const wchar_t *failure;
+                LiveSettings next; wchar_t directory[32768],*slash; TextId failure;
                 snapshot_live_settings(&next);
                 next.api=ui_checked(dialog,UI_API); next.fade=ui_checked(dialog,UI_FADE);
                 next.tcp=ui_checked(dialog,UI_TCP); next.capture=ui_checked(dialog,UI_CAPTURE);
                 GetDlgItemTextW(dialog,UI_ACCOUNT,next.open_id,129);
                 wcscpy(directory,ui->config); slash=wcsrchr(directory,L'\\');
                 if (slash) *slash=0;
-                failure=slash?apply_live_settings(ui->config,directory,&next):L"无法确定游戏目录，设置未生效。";
-                ui_status(dialog,ui,failure?failure:L"已保存并生效。\n仅 TCP 用于下次连接；账号用于下次本地登录。");
+                failure=slash?apply_live_settings(ui->config,directory,&next):TXT_ERROR_DIRECTORY;
+                ui_status(dialog,ui,failure?failure:TXT_STATUS_SAVED);
                 return TRUE;
             }
             redirect_api=ui_checked(dialog,UI_API); local_account=ui_checked(dialog,UI_LOCAL);
@@ -348,14 +427,14 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
             capture_messages=ui_checked(dialog,UI_CAPTURE);
             GetDlgItemTextW(dialog,UI_URL,api_url,1024); GetDlgItemTextW(dialog,UI_ACCOUNT,selected_open_id,129);
             if (redirect_api && !normalize_api_url()) {
-                MessageBoxW(dialog,L"请输入有效的 HTTP 或 HTTPS 地址，地址中不能包含空白。",L"服务器地址",MB_OK|MB_ICONINFORMATION);
+                MessageBoxW(dialog,ui_tr(TXT_ERROR_URL_INPUT),ui_tr(TXT_URL_TITLE),MB_OK|MB_ICONINFORMATION);
                 SetFocus(GetDlgItem(dialog,UI_URL)); return TRUE;
             }
             if (local_account && !valid_open_id(selected_open_id)) {
-                MessageBoxW(dialog,L"请输入本地账号：1～128 个 UTF-8 字节，首尾不要空白。",L"本地账号",MB_OK|MB_ICONINFORMATION);
+                MessageBoxW(dialog,ui_tr(TXT_ERROR_ACCOUNT_INPUT),ui_tr(TXT_ACCOUNT_SECTION),MB_OK|MB_ICONINFORMATION);
                 SetFocus(GetDlgItem(dialog,UI_ACCOUNT)); return TRUE;
             }
-            if (!save_config(ui->config)) { MessageBoxW(dialog,L"无法保存设置，请检查 INI 所在目录的写入权限。",L"保存失败",MB_OK|MB_ICONERROR); return TRUE; }
+            if (!save_config(ui->config)) { MessageBoxW(dialog,ui_tr(TXT_ERROR_SAVE_INPUT),ui_tr(TXT_ERROR_SAVE_TITLE),MB_OK|MB_ICONERROR); return TRUE; }
             ui_finish_dialog(dialog,ui,IDOK); return TRUE;
         }
         if (id==IDCANCEL) { if (ui->runtime) ShowWindow(dialog,SW_MINIMIZE); else ui_finish_dialog(dialog,ui,IDCANCEL); return TRUE; }

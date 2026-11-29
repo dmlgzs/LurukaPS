@@ -48,13 +48,10 @@ static void snapshot_live_settings(LiveSettings *value) {
 }
 /* Stage beside the INI and replace only after every write succeeds. Preserve
  * unknown sections/keys and legacy migration; a failed save changes no policy. */
-static int save_config_values(const wchar_t *path,const LiveSettings *value) {
+static int save_config_update(const wchar_t *path,const LiveSettings *value,int language) {
     wchar_t temporary[32768],legacy[32768]; const wchar_t *slash=wcsrchr(path,L'\\'),*source=path;
     HANDLE file=INVALID_HANDLE_VALUE; DWORD failure=ERROR_INVALID_NAME; size_t prefix,i; int attempt,ok=0; const char *stage="copy source";
-    struct { const wchar_t *key; int value; } flags[]={
-        {L"redirect_api",value->api},{L"local_account",local_account},
-        {L"redirect_appdata",redirect_appdata},{L"redirect_registry",redirect_registry},
-        {L"disable_camera_fade",value->fade},{L"tcp_only",value->tcp},{L"capture_messages",value->capture}};
+    if (!ui_language_valid(language)) { SetLastError(ERROR_INVALID_PARAMETER); return 0; }
     if (!slash) { SetLastError(failure); return 0; }
     prefix=(size_t)(slash-path)+1;
     if (prefix>32768-80) { SetLastError(ERROR_FILENAME_EXCED_RANGE); return 0; }
@@ -77,12 +74,20 @@ static int save_config_values(const wchar_t *path,const LiveSettings *value) {
         }
     }
     if (!stage_config_text(source,temporary)) goto done;
-    stage="write identity and URL";
-    if (!WritePrivateProfileStringW(L"shell",L"api_url",api_url,temporary) ||
-        !WritePrivateProfileStringW(L"shell",L"open_id",value->open_id,temporary)) goto done;
-    stage="write switches";
-    for (i=0;i<sizeof(flags)/sizeof(flags[0]);++i)
-        if (!WritePrivateProfileStringW(L"shell",flags[i].key,flags[i].value?L"1":L"0",temporary)) goto done;
+    if (value) {
+        struct { const wchar_t *key; int value; } flags[]={
+            {L"redirect_api",value->api},{L"local_account",local_account},
+            {L"redirect_appdata",redirect_appdata},{L"redirect_registry",redirect_registry},
+            {L"disable_camera_fade",value->fade},{L"tcp_only",value->tcp},{L"capture_messages",value->capture}};
+        stage="write identity and URL";
+        if (!WritePrivateProfileStringW(L"shell",L"api_url",api_url,temporary) ||
+            !WritePrivateProfileStringW(L"shell",L"open_id",value->open_id,temporary)) goto done;
+        stage="write switches";
+        for (i=0;i<sizeof(flags)/sizeof(flags[0]);++i)
+            if (!WritePrivateProfileStringW(L"shell",flags[i].key,flags[i].value?L"1":L"0",temporary)) goto done;
+    }
+    stage="write language";
+    if (!WritePrivateProfileStringW(L"shell",L"language",ui_language_name(language),temporary)) goto done;
     stage="flush staged profile";
     /* This API returns zero for a successful cache flush as documented. */
     (void)WritePrivateProfileStringW(NULL,NULL,NULL,temporary);
@@ -98,29 +103,41 @@ done:
     if (!ok) { log_line("Configuration save failed at %s: Win32=%lu",stage,(unsigned long)failure); DeleteFileW(temporary); }
     SetLastError(failure); return ok;
 }
+static int save_config_values(const wchar_t *path,const LiveSettings *value) {
+    return save_config_update(path,value,ui_language_current());
+}
+/* Language changes are independent of pending feature edits and managed init. */
+static int save_language_preference(const wchar_t *path,int language) {
+    int ok;
+    AcquireSRWLockExclusive(&live_commit_lock);
+    ok=save_config_update(path,NULL,language);
+    if (ok) InterlockedExchange(&ui_language,language);
+    ReleaseSRWLockExclusive(&live_commit_lock);
+    return ok;
+}
 static int save_config(const wchar_t *path) {
     LiveSettings value; snapshot_live_settings(&value); return save_config_values(path,&value);
 }
 /* Called only by the native settings thread. All managed work remains in the
  * original game callbacks; file preparation/save precede policy publication. */
-static const wchar_t *apply_live_settings(const wchar_t *path,const wchar_t *directory,const LiveSettings *next) {
-    HANDLE prepared=INVALID_HANDLE_VALUE; const wchar_t *failure=NULL; LiveSettings before; wchar_t checked_url[1024];
+static TextId apply_live_settings(const wchar_t *path,const wchar_t *directory,const LiveSettings *next) {
+    HANDLE prepared=INVALID_HANDLE_VALUE; TextId failure=TXT_NONE; LiveSettings before; wchar_t checked_url[1024];
     AcquireSRWLockExclusive(&live_commit_lock);
     snapshot_live_settings(&before);
-    if (!InterlockedCompareExchange(&live_settings_ready,0,0)) { failure=L"客户端正在初始化，请稍候。"; goto done; }
+    if (!InterlockedCompareExchange(&live_settings_ready,0,0)) { failure=TXT_ERROR_INITIALIZING; goto done; }
     if ((unsigned)next->tcp>1 || (unsigned)next->capture>1 || (unsigned)next->api>1 || (unsigned)next->fade>1) {
-        failure=L"开关值无效，设置未生效。"; goto done;
+        failure=TXT_ERROR_SWITCH; goto done;
     }
     if ((local_account && !valid_open_id(next->open_id)) || (!local_account && wcscmp(before.open_id,next->open_id))) {
-        failure=local_account?L"账号须为 1～128 个 UTF-8 字节，首尾不能有空白。":L"当前未使用本地登录，不能修改账号。"; goto done;
+        failure=local_account?TXT_ERROR_ACCOUNT:TXT_ERROR_LOCAL_DISABLED; goto done;
     }
     wcscpy(checked_url,api_url);
-    if (next->api && !normalize_api_url_text(checked_url)) { failure=L"服务器地址无效，请重启后修改。"; goto done; }
+    if (next->api && !normalize_api_url_text(checked_url)) { failure=TXT_ERROR_SERVER; goto done; }
     if (next->capture && capture_file==INVALID_HANDLE_VALUE) {
         prepared=create_protocol_capture_file(directory,&launch_time);
-        if (prepared==INVALID_HANDLE_VALUE) { failure=L"无法打开抓包文件，设置未保存或生效。"; goto done; }
+        if (prepared==INVALID_HANDLE_VALUE) { failure=TXT_ERROR_CAPTURE_OPEN; goto done; }
     }
-    if (!save_config_values(path,next)) { failure=L"配置文件保存失败，设置未生效。"; goto done; }
+    if (!save_config_values(path,next)) { failure=TXT_ERROR_SAVE; goto done; }
     /* Wait for complete in-flight snapshots before closing a handle or enabling
      * another interval. Old snapshots cannot spill into a resumed capture. */
     AcquireSRWLockExclusive(&capture_session_lock);

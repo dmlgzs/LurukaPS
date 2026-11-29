@@ -38,6 +38,7 @@ __declspec(dllexport) DWORD NvOptimusEnablement = 1;
 __declspec(dllexport) DWORD AmdPowerXpressRequestHighPerformance = 1;
 
 #include "runtime.h"
+#include "localization.h"
 #include "build/watermark_script.h"
 
 typedef struct { HANDLE file, mapping; const BYTE *bytes; size_t size; } Image;
@@ -648,7 +649,7 @@ static int normalize_api_url_text(wchar_t *text) {
     return i>(!wcsncmp(text,L"https://",8)?8u:7u);
 }
 static int normalize_api_url(void) { return normalize_api_url_text(api_url); }
-/* Old INI is a read-only fallback. Only Start Game creates the new filename. */
+/* Old INI is a read-only fallback. Explicit settings actions save the new filename. */
 static int legacy_config_path(const wchar_t *path,wchar_t *legacy,size_t capacity) {
     const wchar_t *name=wcsrchr(path,L'\\'); size_t prefix;
     if (!name || _wcsicmp(name+1,L"LurukaPS-client.ini")) return 0;
@@ -658,11 +659,15 @@ static int legacy_config_path(const wchar_t *path,wchar_t *legacy,size_t capacit
     return 1;
 }
 static int read_config(const wchar_t *path) {
-    DWORD n; size_t i; wchar_t prefill[130],legacy[32768];
+    DWORD n; size_t i; wchar_t prefill[130],legacy[32768],language_name[32]; int language;
     if (GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES && legacy_config_path(path,legacy,32768) &&
         GetFileAttributesW(legacy)!=INVALID_FILE_ATTRIBUTES) {
-        path=legacy; log_line("Using legacy client configuration; Start Game will save LurukaPS-client.ini");
+        path=legacy; log_line("Using legacy client configuration; explicit settings actions save LurukaPS-client.ini");
     }
+    GetPrivateProfileStringW(L"shell",L"language",L"zh-CN",language_name,32,path);
+    language=ui_language_parse(language_name);
+    if (!ui_language_valid(language)) { language=UI_LANG_ZH_CN; log_line("Unknown UI language; using zh-CN"); }
+    InterlockedExchange(&ui_language,language);
     redirect_api=read_boolean(path,L"redirect_api",1);
     local_account=read_boolean(path,L"local_account",1);
     redirect_appdata=read_boolean(path,L"redirect_appdata",1);
@@ -871,6 +876,7 @@ static int identity_self_test(void) {
 #include "restart_routing_tests.h"
 #include "protocol_capture_tests.h"
 #include "live_settings_tests.h"
+#include "localization_tests.h"
 static int self_test(void) {
     BYTE *page=VirtualAlloc(NULL,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
     Patch patches[2]; DWORD previous; MEMORY_BASIC_INFORMATION info; int ok;
@@ -942,6 +948,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     for (i=1;i<argc;++i) {
         if (!wcscmp(argv[i],L"--dpi-check")) { rc=report_dpi_awareness()?0:1; goto done; }
 #ifdef SHELL_SELF_TEST
+        if (!wcscmp(argv[i],L"--localization-test")) { rc=i+1<argc && localization_test(argv[i+1])?0:1; goto done; }
         if (!wcscmp(argv[i],L"--live-settings-test")) { rc=i+1<argc && live_settings_test(argv[i+1])?0:1; goto done; }
         if (!wcscmp(argv[i],L"--live-ui-smoke-test")) { rc=i+1<argc && live_ui_smoke_test(argv[i+1])?0:1; goto done; }
         if (!wcscmp(argv[i],L"--live-ui-preview")) {
@@ -993,7 +1000,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             rc=unity_registry_test()?0:1; goto done;
         }
 #else
-        if (!wcscmp(argv[i],L"--self-test") || !wcscmp(argv[i],L"--capture-test") || !wcscmp(argv[i],L"--ui-smoke-test") || !wcscmp(argv[i],L"--ui-preview") || !wcscmp(argv[i],L"--portable-test") || !wcscmp(argv[i],L"--registry-test") || !wcscmp(argv[i],L"--restart-test") || !wcscmp(argv[i],L"--restart-marker-check") || !wcscmp(argv[i],L"--log-test") || !wcscmp(argv[i],L"--live-settings-test") || !wcscmp(argv[i],L"--live-ui-smoke-test") || !wcscmp(argv[i],L"--live-ui-preview")) {
+        if (!wcscmp(argv[i],L"--self-test") || !wcscmp(argv[i],L"--capture-test") || !wcscmp(argv[i],L"--ui-smoke-test") || !wcscmp(argv[i],L"--ui-preview") || !wcscmp(argv[i],L"--portable-test") || !wcscmp(argv[i],L"--registry-test") || !wcscmp(argv[i],L"--restart-test") || !wcscmp(argv[i],L"--restart-marker-check") || !wcscmp(argv[i],L"--log-test") || !wcscmp(argv[i],L"--live-settings-test") || !wcscmp(argv[i],L"--live-ui-smoke-test") || !wcscmp(argv[i],L"--live-ui-preview") || !wcscmp(argv[i],L"--localization-test")) {
             log_line("Self-tests are not included in this build; use build.ps1 -SelfTest"); goto done;
         }
 #endif
