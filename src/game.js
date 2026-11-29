@@ -1,4 +1,5 @@
 import { currentCaptureResult } from './pet-capture-scope.js'
+import { serverBreakDue, tickServerBreaks } from './combat-break.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { registerTeamV2 } from './team-v2.js'
 import { withGmBattleSession } from './gm-session-battle.js'
@@ -2164,6 +2165,7 @@ export class Game {
             current = this.store.load(id).state
         requireProductionWorkModel(current, this.productionWorkPolicy)
         const medicineReady = medicineDue(current, now)
+        const breakReady = serverBreakDue(current, arenaNowMs)
         const homeDue =
                 productionDue(current, now) ||
                 (this.productionWorkPolicy && productionWorkDue(this.tables, current, now, this.productionWorkPolicy)),
@@ -2208,7 +2210,8 @@ export class Game {
             !dailyActiveDue &&
             !weeklyReady &&
             !arenaDue &&
-            !abyssDue
+            !abyssDue &&
+            !breakReady
         )
             return []
         return this.store.transact(
@@ -2219,6 +2222,13 @@ export class Game {
                     eggRevision = state.eggRevision || 0,
                     petRevision = state.petRevision || 0,
                     handbookBonusesBefore = state.petHandbookBonuses
+                if (breakReady)
+                    tickServerBreaks({
+                        state,
+                        now,
+                        arena_now_ms: arenaNowMs,
+                        push: (name, value) => packets.push(this.packet(name, value)),
+                    })
                 if (cultPreparationReady)
                     reconcileCultTrialPreparation({
                         id,

@@ -35,6 +35,7 @@ import { advanceCultTrialCombat } from '../cult-trial.js'
 import { advanceAbyssCombat, updateAbyssPetHealth } from '../abyss-battle.js'
 import { isRetiredTrialActor, temporaryHeroes, temporaryPets, activeFormationManager } from '../trial-actors.js'
 import { ensure } from './common.js'
+import { observeServerBreakElement } from '../combat-break.js'
 import { ErrorCode } from '../error-codes.js'
 import { heroModules, heroBattleLimits, heroBattleConfig, petModules, pairs } from '../battle.js'
 import { u64, expandBattleReport, combatState, boundedSet } from '../combat-state.js'
@@ -732,6 +733,7 @@ export function registerCombat(on) {
                 recordArenaElementOrigin(c, e)
                 recordArenaDamageElement(c, e)
                 observeTeachingElement(c, e, priorTeachingElement)
+                observeServerBreakElement(c, e)
             }
         }
         battle.report_count++

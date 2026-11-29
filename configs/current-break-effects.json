@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "sources": {
+    "azurconfig": {
+      "packageVersion": "3217420",
+      "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+    },
+    "vstring": {
+      "packageVersion": "3217420",
+      "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+    }
+  },
+  "coverage": "Guaranteed immediate self-injected max-point drain; ordinary damage and multiplayer dynamic toughness remain TODO.",
+  "effects": [
+    {
+      "elementId": 400064441,
+      "skillId": 400064407,
+      "behaviorId": 1891707679,
+      "startFrame": 248,
+      "fps": 60,
+      "formulaId": 10003,
+      "coefficient": -10000,
+      "locks": [
+        {
+          "elementId": 400064010,
+          "percent": 10000
+        }
+      ],
+      "elementPath": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400064441.asset",
+      "injectionPath": "Assets/Program/Battle/Character/Config/Enemy/400064/SubSkill/ast_17537853392510000.asset"
+    }
+  ]
+}
