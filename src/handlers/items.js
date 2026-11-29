@@ -8,6 +8,8 @@ import { grantRewards, parseRewards } from '../rewards.js'
 import { detectorTarget, consumeDetector } from '../world-detectors.js'
 import { isGiftItem, itemGiftRewards } from '../item-gifts.js'
 import { rewardSource } from '../reward-source.js'
+import { grantCustomHeroGift } from '../custom-hero-gift.js'
+import { syncBattle } from '../battle.js'
 function safeProduct(a, b) {
     const n = a * b
     ensure(Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff, 'Item count overflow')
@@ -36,7 +38,6 @@ export function registerItems(on, store) {
         ensure(gain <= Math.ceil((cap - Number(current)) / unit) * unit, 'Too many stamina items selected')
         spend(c.state, costs, 0, c.now)
         const rewards = grantRewards(c.tables, c.state, [{ itemtype: 10, itemid: 3, itemnum: gain }])
-        syncPlayer(c)
         return { rewards }
     }
     const use = (c, items) => {
@@ -107,8 +108,21 @@ export function registerItems(on, store) {
         const giftPlans = gifts.map(({ item, request }) => itemGiftRewards(c.tables, item, request, c.randomInt))
         const customSoulGift = gifts.some(({ item }) => item.useType === 28)
         if (customSoulGift) requireCustomSoulGiftCapacity(c.tables, c.state, giftPlans.flat())
-        for (const plan of giftPlans) rewards.push(...grantRewards(c.tables, c.state, plan))
-        if (gifts.length || pointItems.length) syncPlayer(customSoulGift ? { ...c, push: c.pushBefore } : c)
+        const customHeroGift = gifts.some(({ item }) => item.useType === 29)
+        let newHero = false
+        for (let index = 0; index < giftPlans.length; index++) {
+            const plan = giftPlans[index]
+            if (gifts[index].item.useType === 29) {
+                const granted = grantCustomHeroGift(c.tables, c.state, plan)
+                rewards.push(...granted.rewards)
+                newHero ||= granted.newHero
+            } else rewards.push(...grantRewards(c.tables, c.state, plan))
+        }
+        const early = customSoulGift || customHeroGift ? { ...c, push: c.pushBefore } : c
+        // Snapshot after every entry has settled. A stamina entry must not
+        // enqueue an older full-player snapshot behind a new unique reward.
+        if (gifts.length || pointItems.length || staminaItems.length) syncPlayer(early)
+        if (newHero) syncBattle({ ...c, push: c.pushBefore })
         return { rewards, src: rewardSource(c.tables, 'commonItemUse') }
     }
     on('UseItem', (c, r) => {
