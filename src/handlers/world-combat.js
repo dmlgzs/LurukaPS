@@ -412,6 +412,12 @@ export function registerWorldCombat(on) {
         const record = {
             unit_id: id,
             owner_id: owner,
+            ...(c.state.storyCampaign?.status === 2 &&
+            c.state.storyCampaign.map_id === c.state.world.map_id &&
+            Number.isSafeInteger(c.state.storyCampaign.instance_id) &&
+            c.state.storyCampaign.instance_id > 0
+                ? { campaign_instance: c.state.storyCampaign.instance_id }
+                : {}),
             ...(battle.npcDuel?.map_id === c.state.world.map_id
                 ? {
                       native_owner: arenaNativeSummonOwner(c, owner),

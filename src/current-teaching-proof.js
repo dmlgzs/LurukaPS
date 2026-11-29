@@ -10,6 +10,68 @@ export const currentTeachingShape = 'current-teaching-sequence-v1'
 const uint = (n) => Number.isSafeInteger(n) && n >= 0
 const positive = (n) => uint(n) && n > 0
 
+function itemSkillProducerAvailable(op) {
+    const producer = op.skillProducer,
+        binding = producer?.sourceBinding
+    return (
+        producer?.shape === 'current-local-and-owned-item-skill-v1' &&
+        binding?.kind === 'battlefield-item-skill' &&
+        [binding.itemId, binding.slot, binding.skillId].every(positive) &&
+        binding.skillId === op.id &&
+        [1, 11].includes(binding.itemType ?? 1) &&
+        producer.sourceHashes &&
+        Object.values(producer.sourceHashes).length > 0 &&
+        Object.values(producer.sourceHashes).every((hash) => /^[0-9a-f]{64}$/.test(hash))
+    )
+}
+
+function itemSkillMatches(c, actorId, event, op) {
+    const binding = op.skillProducer.sourceBinding
+    if (event.unitId === '0') {
+        const match = /^local-item:([1-9]\d{0,19})$/.exec(actorId)
+        return (
+            !!match &&
+            match[1] === event.verificationIndex &&
+            BigInt(match[1]) <= 0xffffffffffffffffn &&
+            Number.isInteger(event.sourceType) &&
+            event.sourceType >= 0 &&
+            event.sourceType <= 12
+        )
+    }
+    if (event.unitId !== actorId || !/^[1-9]\d{0,19}$/.test(actorId) || BigInt(actorId) >> 56n !== 17n) return false
+    const battle = c.state.combat,
+        record = battle?.summons?.[actorId]
+    if (
+        (c.combatSessionId && battle.summonSession !== c.combatSessionId) ||
+        record?.unit_id !== actorId ||
+        record.campaign_instance !== c.state.storyCampaign.instance_id ||
+        record.summon_type !== 2 ||
+        record.config_id !== binding.itemId ||
+        record.removed ||
+        !positive(record.created_at) ||
+        record.created_at < c.state.storyCampaign.start_time
+    )
+        return false
+    const visited = new Set([actorId])
+    let parent = record.owner_id
+    while (parent && !visited.has(parent)) {
+        if (currentTeachingActor(c.tables, c.state, parent)?.entityType === 1) return true
+        visited.add(parent)
+        const owner = battle.summons[parent]
+        if (
+            !owner ||
+            owner.unit_id !== parent ||
+            owner.campaign_instance !== c.state.storyCampaign.instance_id ||
+            owner.removed ||
+            !positive(owner.created_at) ||
+            owner.created_at < c.state.storyCampaign.start_time
+        )
+            return false
+        parent = owner.owner_id
+    }
+    return false
+}
+
 function elementProducerAvailable(op) {
     const contract = op.elementContract
     if (
@@ -107,6 +169,20 @@ function validate(rule) {
         'Current teaching proof rule is malformed',
         ErrorCode.GameConfig,
     )
+    if (rule.requiredItemSkills !== undefined) {
+        const skillOps = rule.ops.flatMap((op) => (op.kind === 'any-of' ? op.children : [op]))
+        ensure(
+            Array.isArray(rule.requiredItemSkills) &&
+                rule.requiredItemSkills.length > 0 &&
+                rule.requiredItemSkills.every(positive) &&
+                new Set(rule.requiredItemSkills).size === rule.requiredItemSkills.length &&
+                rule.requiredItemSkills.every((id) =>
+                    skillOps.some((op) => op.kind === 'skill' && op.id === id && itemSkillProducerAvailable(op)),
+                ),
+            'Current teaching required item skill producer is unavailable',
+            ErrorCode.GameConfig,
+        )
+    }
     for (const op of rule.ops) {
         ensure(op && typeof op === 'object', 'Current teaching trigger is malformed', ErrorCode.GameConfig)
         if (op.kind === 'wait') {
@@ -114,9 +190,15 @@ function validate(rule) {
             continue
         }
         ensure(positive(op.count), 'Current teaching trigger count is malformed', ErrorCode.GameConfig)
-        if (op.kind === 'skill')
+        if (op.kind === 'skill') {
             ensure(positive(op.id) && uint(op.index), 'Current teaching exact skill is malformed', ErrorCode.GameConfig)
-        else if (op.kind === 'any-of')
+            if (op.skillProducer !== undefined)
+                ensure(
+                    itemSkillProducerAvailable(op),
+                    'Current teaching skill producer is unavailable',
+                    ErrorCode.GameConfig,
+                )
+        } else if (op.kind === 'any-of')
             ensure(
                 op.count === 1 &&
                     Array.isArray(op.children) &&
@@ -124,7 +206,11 @@ function validate(rule) {
                     op.children.length <= 16 &&
                     op.children.every(
                         (child) =>
-                            child?.kind === 'skill' && positive(child.id) && uint(child.index) && child.count === 1,
+                            child?.kind === 'skill' &&
+                            positive(child.id) &&
+                            uint(child.index) &&
+                            child.count === 1 &&
+                            (child.skillProducer === undefined || itemSkillProducerAvailable(child)),
                     ) &&
                     new Set(op.children.map((child) => `${child.id}:${child.index}`)).size === op.children.length,
                 'Current teaching alternative skill contract is malformed',
@@ -212,11 +298,12 @@ function proof(state, row, rule) {
     return p.formation === team.key ? p : null
 }
 
-function matches(c, actor, event, op, rule) {
-    if (op.kind === 'any-of') return op.children.some((child) => matches(c, actor, event, child, rule))
+function matches(c, actor, event, op, rule, actorId) {
+    if (op.kind === 'any-of') return op.children.some((child) => matches(c, actor, event, child, rule, actorId))
     if (op.kind === 'skill') {
-        if (event.kind !== 'skill' || actor?.entityType !== 1 || event.id !== op.id || event.index !== op.index)
-            return false
+        if (event.kind !== 'skill' || event.id !== op.id || event.index !== op.index) return false
+        if (op.skillProducer) return itemSkillMatches(c, actorId, event, op)
+        if (actor?.entityType !== 1) return false
         const hero = formation(c.state).heroes.find((h) => h.guid === actor.id)
         return heroModules(c.tables, c.state, hero).modules.some((module) =>
             module.sub_modules.some((sub) => sub.skills?.skills.some((skill) => skill.skill_id === event.id)),
@@ -340,7 +427,7 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
         return
     if (prior?.blocked || (prior && ms < prior.last_event_ms)) return
     const actor = currentTeachingActor(c.tables, c.state, actorId)
-    if (!rule.ops.some((op) => matches(c, actor, event, op, rule))) return
+    if (!rule.ops.some((op) => matches(c, actor, event, op, rule, actorId))) return
     // Injection UID and cast identity are bounded receipts. A previously
     // observed future-stage event stays consumed when that stage later opens.
     if (prior?.receipts.includes(key)) return
@@ -364,7 +451,7 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
     let op = prior?.op ?? 0
     let count = prior?.count ?? 0
     let deadline = prior?.not_before_ms ?? ms
-    if (ms >= deadline && matches(c, actor, event, rule.ops[op] ?? {}, rule)) {
+    if (ms >= deadline && matches(c, actor, event, rule.ops[op] ?? {}, rule, actorId)) {
         count++
         if (count === rule.ops[op].count) {
             count = 0

@@ -93,6 +93,15 @@ const currentScriptedConditions = new Map(
 )
 export function currentTeachingProofCapability(battleFsmType) {
     const rule = currentRules.get(battleFsmType)
+    if (
+        rule?.requiredItemSkills?.some(
+            (id) =>
+                !rule.ops
+                    .flatMap((op) => (op.kind === 'any-of' ? op.children : [op]))
+                    .some((op) => op.id === id && op.skillProducer),
+        )
+    )
+        return { available: false, reason: 'current-teaching-item-skill-producer-unavailable' }
     if (rule?.ops?.some((op) => op.kind === 'attack-hit') && !currentDamage)
         return { available: false, reason: 'current-teaching-damage-predicate-unavailable' }
     if (
@@ -110,8 +119,8 @@ const rules = new Map(
     ).rules.map((r) => [r.battleFsmType, r]),
 )
 function assertCurrentProducerBindings(tables, rule) {
-    for (const op of rule.ops) {
-        const binding = op.elementContract?.sourceBinding
+    for (const op of rule.ops.flatMap((op) => (op.kind === 'any-of' ? op.children : [op]))) {
+        const binding = op.skillProducer?.sourceBinding ?? op.elementContract?.sourceBinding
         if (!binding) continue
         ensure(
             binding && typeof binding === 'object',
@@ -130,7 +139,11 @@ function assertCurrentProducerBindings(tables, rule) {
         )
         const item = tables.find('battlefield_item', binding.itemId)
         ensure(item, 'Current teaching item configuration is unavailable', ErrorCode.GameConfig)
-        ensure(item.itemType === 1, 'Current teaching item model is not implemented', ErrorCode.FunctionClosed)
+        ensure(
+            [1, 11].includes(binding.itemType ?? 1) && item.itemType === (binding.itemType ?? 1),
+            'Current teaching item model is not implemented',
+            ErrorCode.FunctionClosed,
+        )
         ensure(
             typeof item.skillList === 'string' && /^\d+#\d+(?:\|\d+#\d+)*$/.test(item.skillList),
             'Current teaching item skill list is malformed',
@@ -434,7 +447,17 @@ export function observeTeachingSkill(c, id, r) {
     observe(
         c,
         id,
-        { kind: 'skill', id: r.skill.skill_id, index: r.skill.index ?? 0, slot: r.skill.slot, cast, stamp: r.op_time },
+        {
+            kind: 'skill',
+            id: r.skill.skill_id,
+            index: r.skill.index ?? 0,
+            slot: r.skill.slot,
+            cast,
+            stamp: r.op_time,
+            unitId: String(r.unit_id ?? '0'),
+            verificationIndex: String(r.verify_info?.battle_index ?? '0'),
+            sourceType: r.verify_info?.source_type ?? 0,
+        },
         `s:${id}:${r.skill.skill_id}:${r.skill.index ?? 0}:${cast}`,
     )
 }

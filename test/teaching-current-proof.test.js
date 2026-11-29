@@ -5,6 +5,7 @@ import { configuration } from '../src/config.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import currentTeaching from '../configs/battle-config/teaching-current-proof-ir.json' with { type: 'json' }
 import {
     currentTeachingActor,
     currentTeachingProofReady,
@@ -79,6 +80,45 @@ function inject(f, r, cfg, executor, uid, attacker = executor, overrides = {}) {
     observeCurrentTeachingProof(f.c, executor, { kind: 'element', element, fresh: true }, 'e:' + uid, f.row, r)
 }
 const ready = (f, r) => currentTeachingProofReady(f.c.state, f.row, r, f.c.arena_now_ms)
+
+test('current item skill proof scopes zero-unit reports to accepted local identities and retains exact retry protection', () => {
+    const missingProducer = structuredClone(
+        currentTeaching.profiles.find((profile) => profile.battleFsmType === 1070011),
+    )
+    assert.deepEqual(missingProducer.requiredItemSkills, [48005603])
+    delete missingProducer.ops.find((op) => op.id === 48005603).skillProducer
+    assert.throws(
+        () => currentTeachingReceipt(missingProducer, '1', { kind: 'skill' }),
+        /required item skill producer is unavailable/,
+    )
+    const f = fixture(201),
+        op = structuredClone(
+            currentTeaching.profiles
+                .find((profile) => profile.battleFsmType === 1070011)
+                .ops.find((op) => op.id === 48005603),
+        ),
+        r = rule([op]),
+        actor = 'local-item:9007199254740997',
+        event = {
+            kind: 'skill',
+            id: 48005603,
+            index: 0,
+            unitId: '0',
+            verificationIndex: '9007199254740997',
+            sourceType: 1,
+            cast: String(f.c.arena_now_ms),
+            stamp: String(f.c.arena_now_ms),
+        },
+        fire = (e) => observeCurrentTeachingProof(f.c, actor, e, currentTeachingReceipt(r, actor, e), f.row, r)
+    fire({ ...event, verificationIndex: '9007199254740998' })
+    fire({ ...event, sourceType: 13 })
+    assert.equal(f.c.state.combat.teachingProof, undefined)
+    fire(event)
+    assert.equal(ready(f, r), true)
+    const accepted = structuredClone(f.c.state.combat.teachingProof)
+    fire(event)
+    assert.deepEqual(f.c.state.combat.teachingProof, accepted)
+})
 
 test('current slot proof checks published skill, consumes cast retries and enforces the local server wait', () => {
     const f = fixture(201),
