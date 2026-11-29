@@ -35,7 +35,7 @@ test('11451 materializes the actual first abyss scene and isolated FO30/31 snaps
         assert.equal(f.decode(packets, 'SCProtoAbyssDungeonInfoSync').dungeon_id, 34760)
         const map = f.decode(packets, 'CSProtoWorldMapSync')
         assert.equal(map.map_id, 6805)
-        assert.equal(f.decode(packets, 'CSProtoOnlineModeChange').mode, 5)
+        assert.equal(f.decode(packets, 'CSProtoSceneModeChange').mode, 16)
         const monsters = Object.values(s.combat.entities)
         assert.equal(monsters.length, 8)
         assert(monsters.every((x) => x.level === 40 && x.hp === x.max_hp && x.hp > 0))

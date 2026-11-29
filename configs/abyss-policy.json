@@ -1,5 +1,7 @@
 {
-  "equivalentScenes": "canonical",
-  "expiredRotation": "activity_policy",
-  "notes": "Local compatibility: only fully equivalent candidate scenes may use the canonical smallest map ID. Set closed to reject all inferred equivalent choices. This is not an official route foreign key or a reward/unlock override."
+    "equivalentScenes": "canonical",
+    "expiredRotation": "activity_policy",
+    "randomSceneLayouts": "canonical_compatible",
+    "victoryContract": "current_scene_groups",
+    "notes": "Local policies, not official server foreign keys: preserve compatible existing scene choices; choose the smallest compatible random-layout scene when combat semantics match. Set equivalentScenes or randomSceneLayouts to closed to reject those inferred choices. victoryContract=current_scene_groups requires every configured scene battle group and the complete dungeon roster to be defeated when generic and scene counters differ; closed rejects such a difference. No reward or unlock override."
 }

@@ -1,5 +1,5 @@
 import { abyssTables } from './abyss-catalog.js'
-import { arenaElementMetadata } from './npc-kibo-elements.js'
+import { requireAbyssElement } from './abyss-elements.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -17,12 +17,7 @@ export function abyssBuffPlan(external, run) {
             'Abyss buff binding is malformed',
             ErrorCode.GameConfig,
         )
-        for (const value of [row.buffid, row.monsterbuffid].filter(Boolean))
-            ensure(
-                arenaElementMetadata(value).status === 'resolved',
-                'Abyss buff element resource is unavailable',
-                ErrorCode.GameConfig,
-            )
+        for (const value of [row.buffid, row.monsterbuffid].filter(Boolean)) requireAbyssElement(value)
         if (row.monsterbuffid) monster.add(row.monsterbuffid)
         // These are runtime element configurations, not learned skill IDs or
         // static attribute bonuses. AliveElementSystem executes map hero elements.

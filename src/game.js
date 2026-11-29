@@ -79,6 +79,7 @@ import { recordLoginDay } from './login-day-progress.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
 import { registerAbyssChallenge } from './handlers/abyss-challenge.js'
 import { ensureAbyssScene } from './abyss-scene.js'
+import { recoverRetiredAbyssRun } from './abyss-source-recovery.js'
 import { abyssTimeoutDue, expireAbyssTimeout } from './abyss-battle.js'
 import { installAbyssFormation, abyssDungeonInfo, abyssActorInfo } from './abyss-run.js'
 import { homeExchangeDue, prepareHomeExchange, homeExchangeLoginData } from './home-exchange.js'
@@ -1090,6 +1091,7 @@ export class Game {
                     pushBefore: () => {},
                 })
                 ensureAppearance(this.tables, state)
+                recoverRetiredAbyssRun(this.tables, state, now)
                 prepareTaskScenes(this.tables, state, { login: true })
                 ensureEntrustSceneObjects(this.tables, state, now)
                 ensureStoryCampaignScene(this.tables, state, now)

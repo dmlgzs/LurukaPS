@@ -1,471 +1,626 @@
 {
-  "version": "2451868",
-  "routes": [
-    {
-      "map_id": 6805,
-      "point_id": 680501,
-      "object_ids": [
-        1500006,
-        1500008
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34760,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
+    "version": "3217420",
+    "clientVersion": "1.0.0",
+    "source": {
+        "files": {
+            "world_city": "de4c03d2c8907f0827395c870ad54edd966331be29a44e6cba19f97a94c6bed7",
+            "dungeon_scene": "f1a245020764c0fb6d14ae9a22edc319eba27fbf7e7ba722113acbc3ba406a89",
+            "world_borthpos": "e4cfdecf8915199a73b5facd7673dd9c79396964623694ed5327fa1515b99442",
+            "dungeon": "fd940e82709a9b000f70b69b0f7e693a3b29e9fdafbdb4ba3aaa95b5b8624564",
+            "world_enemy_group": "bc91245ed99b92a5b7116fa3106b2788ff3e4dd05c3469d5e1b4352fedf06142",
+            "enemy_pack": "5feb50b06ef052d7279caddce2a8ca0a3562970b68c056216b26248482a45e1c",
+            "world_spawner": "18a03b14bebf8da37fa95322ab9c4bfa3e44a1b17119bd84a72d5ddb24d0ea12",
+            "world_blueprint": "69111650ccfccf4c21869aba4306f810d141d2fab441caedb1d9bcde0f58cd27",
+            "abbys_level": "ff150d462761e7de4238ca50e4bcb0a97b52ddc727c1a5fe0943d78488de2dd2",
+            "abbys_mode": "0a84de33eaf469bbedadbb4461ec7bf5b595a1385870a08cefaf0f55d03f1125",
+            "abbys_time": "df31e9d151eda0b4a75becb2cfe311bfda97ced908db608f264b6f863ccb5f13",
+            "worldmap_6800": "e0b6b2520d96dbf7ac422a1b4bdb773f8f13955d028d93e00b8832d11625bf0d",
+            "worldmap_6801": "948d7990576b0c2a46bf798172dc2e3ccf16f8f02bc004d40e37570f41ded174",
+            "worldmap_6802": "e10808bb21d52476d23dadb95e7eee35cffea46324022e2969f45622ffa20a51",
+            "worldmap_6803": "dc7eb7af120e80a853cada358b349d222beda164c48d67c950c5eb2e5e14ec48",
+            "worldmap_6804": "733b570d86b6728523871d2c14a237733f6f89a239fd19432f1136d7b1f39ce1",
+            "worldmap_6805": "41c405628cfb4c8d480f1e5ede2c1b569df9c8fb8a8a0d524619b5dbc55c50da",
+            "worldmap_6806": "22cc3cd7050bab4877cb79501ee1b8333e29e55c6798755cc5b023735d9535ce",
+            "worldmap_6807": "4380a2a6352890e3df15adbf38953efb4d3660d9532cf8ef717162306aa8137b",
+            "worldmap_6808": "7cc0f94769b9a5375966f0d14786705b6552c06b4e552359169d4a6b5010fa71",
+            "worldmap_6809": "b9e83fdf7d75a78d06534fa5fa561f4fa042aab391651f5540ae4e25bfaf3a13",
+            "worldmap_6810": "8cc760183c49c89c418c0776306897b722cfd5d50f3af2cae811d9f1d875cfe8",
+            "worldmap_6811": "dbf1b4acbe6ecd731c95fa12cb1525364ca6143f8cd27c71eb643a5605ab2934",
+            "worldmap_6812": "9f4870b5bd7367acb74c35dfbaf0c88af9e66aa865913738d38288e87ac6de0d",
+            "worldmap_6813": "b9f3e744d705e65b57e633032c4fd0e0f52d2af2b03061324a1c4c5f13cfb175",
+            "worldmap_6814": "a9dade80dc7eb02d94a660113a94c198b15ed84c52e2478282bdcfae47630361",
+            "worldmap_6815": "f1b578305225ea3d02806ec1aa5d394398616794bf840c1ef3fe32ee39d9dd71",
+            "worldmap_6816": "ba5f0f789df1f85949181271ff66fadb852dd7db5bbad2cf10a8fd073bd5129d",
+            "worldmap_6817": "832ddf07c8bc51a7e34fcdb57a56a0651d243b45627581a07910f4bcbd31fc51",
+            "worldmap_6818": "8b8449fe3a9476aa9f267375013b39ac1dc8294eb45b557de1b3cd57e5d3b5bd",
+            "worldmap_6819": "9d6a625f24128dfb2629e78384af12151d98da460e9d810646226ab1ca7976a9",
+            "worldmap_6820": "f5374c98c2067c3e75f335f0936a58ea66a4d73ce6458d2bd29feee8dd8c14c0",
+            "worldmap_6821": "94630912b556833bdfd2e7d0661aea04c883e0cc3a90bb0c4700ab1fc79cc0bb",
+            "worldmap_6822": "1408a6eb7d279631715fbcfc6b7a00dbc243ac8bf25b7e5da38085219c77e3d5",
+            "worldmap_6823": "29abc9c5ae6b6a2f7965594e11057ea8863355508361d9d217cef955361e0ee0",
+            "worldmap_6824": "509fba2f44dc9bf9dd959f27e8ce130a6ce6b595e64a001d804b74e69b2eab91",
+            "worldmap_6825": "4125177f73ac992733d30038424cb0d98fd37ae8fd7a031e95ce716ade0b06de",
+            "worldmap_6826": "0bdecfc89854f9a1a82e62b946de3957f439a2b8bea7d3f51164aa7385cca3a9",
+            "worldmap_6827": "b83b822967f49e22b88c2887b094208bb2907df1434614759b366d4836211dd4",
+            "worldmap_6828": "2ba6a361f55981a04bd360cac0955d02ee218e5cb6d7a2d474495d5f211060ba",
+            "worldmap_6829": "968aba52283ec870352e3a69b0f1d39652bb30d824ec165bd569640f73b17e77",
+            "worldmap_6830": "d66b4d5c46b251297dbdac2a0204ba80839f9238c74d574f71003d39a9ad7f68",
+            "worldmap_6831": "d84005771a0f5918aadf07b3db22776cd3c2c09e1a145bea7056b219c5d46318",
+            "worldmap_6832": "2222992170f78e0818e067ca239b03505a5c0c87a183d530fc359eaadd470e86",
+            "worldmap_6833": "daf2aa182e2843d8e84252fd9c761b2d0ed87ee05d4a1de84be73e4ad3f75b3a",
+            "worldmap_6834": "715b5d5d2158ae75a2a4a70269f21d337dbe2f5d822185e03d2fab26bf7c55e4",
+            "worldmap_6835": "d08c540af59beb16eda362956c1fc470799ad942900753dd120eb271f864cd05",
+            "worldmap_6836": "459b5d07abc86a148111911e934c57a1a50f66d8e92db1fbfcdf30fd7282da00",
+            "worldmap_6837": "5ca3723f3f6a147207cde66d97dc82a4a374c2fa9a3a4e3af0060a0e2e56c2a4",
+            "worldmap_6838": "761ce996b28394757838029721a19a64105b4f4ab54e86726596e613eba5e2db",
+            "worldmap_6839": "d59739a456d78aa403e6fba0462f280d87928b4a2e68bb7ee2314b166edceef7",
+            "worldmap_6840": "80f22bdf95b724b9a83c927236432c7f4c6af339c196bc680a3c9e95607e89b5",
+            "worldmap_6841": "f0af2d714ea84637c1605a64abe0dff0e2db4152a6a63bdd7804493dd03115a3",
+            "worldmap_6842": "f96a77e7bb9f3be949ecdbee0d608f0e5a5b26f78243b5f85fa0f1c2b977f83f",
+            "worldmap_6843": "d7ea301ad304c1f98e86583b1758f0c9feefe1a4ca4b850e9aa6d3760933d323",
+            "worldmap_6844": "ba857204fea83b665388ca910daede85cccc04541202a1f43d2912dec7d1fabd",
+            "worldmap_6845": "5f2e60e57ec752a711a0e0b82b7088b745ba2ece13851962142e84e8dc3404e8",
+            "worldmap_6846": "a7a3b6a59d881ed262dbb93beac015d37b43fc51b4cadb9c8ee061e772f4222f",
+            "worldmap_6847": "f5c114d9dd9f4a17731261f590564a2656ac4e800f906383b376d3d9ed653704",
+            "worldmap_6848": "a68c509dcff60a2c15f74a9e7d03aa029b3ad833b3648264ec3fa8c09b1d5a4a",
+            "worldmap_6849": "3dd93ccf3725b84ec4544c19e201167c5cdd46d74157367b5cc0923c94bab4c4",
+            "worldmap_6850": "8348d83cbca2f5b71b09fcaa65669eb8a14094a3a4e44380538996fa70321954",
+            "worldmap_6851": "264f2c7fac84bd90470345513ea16c64aa085fa76b7bf6931d49897a69ff6fb4",
+            "worldmap_6852": "7547e8bc4b114825ea3dc185dafbb44ebde5d1f2f11fe918652e0ef29f7d6ee3",
+            "worldmap_6853": "e3836ac8acf6757dee989cc77bb6ad2421aa30aec4f94d366979624c598b9b3b",
+            "worldmap_6854": "f22fd2c046cf8cfb312de00ed569f974f1732d7596f2585fde4c4e1b986449b8",
+            "worldmap_6855": "8169c75feeca411223dd892a8225521f3bd239a78cdd6d54e4379c8900fb4d30",
+            "worldmap_6856": "46ea40f32c29c1b7d61a0a1705a7635a3cb670f97a4a7c0169979e7cb9f162f5",
+            "worldmap_6857": "76b97899a937200f6fd9c44c1f2b6a571b378baf31eb06e6688110f203a8d07f",
+            "worldmap_6858": "65933d2ae24a57381b975e4949d95b3712c88caf71664cda70ff7493dd558904",
+            "worldmap_6859": "d5dee21b30aa20b2b4bf72626b5b34ebbedc1b956a58beb592709dbe3a6f1abc",
+            "worldmap_6860": "436918e11dc51cffbdc596bc7f61a30ad8a51984e922b51a47b0ed141da00a72",
+            "worldmap_6861": "2e94ec2a5bd64d186b7f26eb31e66326de2b7702ca01418be25e66bc391cd3c6",
+            "worldmap_6862": "4c3de6c95a256c6eec40ed109830c48998a01f7751e1433f51e8100685527f51",
+            "worldmap_6863": "f85ff660360a16e679490be825b4d52d6881e53364e2b6af0d0d0bdaa25b303e",
+            "worldmap_6864": "ac48780a92c096f8a0ec85d4d1b5da4a364cb12ae860e7a64522a172f6996cd4",
+            "worldmap_6865": "8126839e00c97d0f372052e10be758d73e95a6ff8d645c94dcc96c696e5e77c4",
+            "worldmap_6866": "e9c4b9dc79e7a010a76e9046d8f3587d2fa3a30f9601f45ddc6491bcd12afefc",
+            "worldmap_6867": "4a4e7b92d9951eadc96b5ce27277bafaabda04b4f5701889eba87f9be3107368",
+            "worldmap_6868": "036e1ecb200ce6ef22070a99e3559aec08050255ef78928ed3563e5fd227e3d5",
+            "worldmap_6869": "b9656b97a6a83b71f151648a3093656c8ee04ae2f98423fe544ebb2572aedfec",
+            "worldmap_6870": "8115bd489f6d144bf4ae89729b44f88c5f80a866ea1d211c10f7c24d947a9d73",
+            "worldmap_6871": "77b7d95b6bd40d0b22b16b0559cd0ae5fe9ff3e99274e05d97992a58c0b429c7",
+            "worldmap_6872": "5e31b30f94f1d1b238cf11d49cd833851d4a04116c74cb54d7d086a1dd228fc2",
+            "worldmap_6873": "b1c488845ed0b3e874eb2a3500b1559107f9fe339d709467e82fcbe3238d8f6a",
+            "worldmap_6874": "364942a41f770da3e15b31b213841a72c36926b3e9984100b94c4863446c4378",
+            "worldmap_6875": "1ea7bc46c4e54667ec2c4c20a9207c558b9b430df79b1af39737cea09d2cbb5d",
+            "worldmap_6876": "fd165b94029b3c9c6ad78d2b8eb4eeb5169e9f100a60cc19393de85b380e00bf",
+            "worldmap_6877": "1121636674c57710cf6203835a1a38b3746eb6b7802d6d5f9bb32598f6ce83c7",
+            "worldmap_6878": "b0ad2d5242df60bd88d2f5ba2e6c8b59b412c32dac22161d54b576ff18bcc70f",
+            "worldmap_6879": "861d98634599bbf88652a06af17baeaad17ce8ca4cd6f0546e57899e652172ba",
+            "worldmap_6880": "a1a79b3c9898da441dd928f01eaadb94df4eb76fef1e34dabc8de162cdb2ee91",
+            "worldmap_6881": "b4cae069b179955c3811da3380bce20b0368664bd045559fcad98d5ef37a855f",
+            "worldmap_6882": "a6f9a918b2b1da0700e605abdd68b4aaa84712eae0808dd9e46aa06311b8f9a1",
+            "worldmap_6883": "57699d3b4ec9ac21baf2f97279d8d8bfe13296a3b7aea8b8fe123178e03a84c1",
+            "worldmap_6884": "6e42df8dc1a418a079e900a21db7cfd73f796ee7433019510f81fa4aac10ebd3",
+            "worldmap_6885": "c42ccf393fe47f91971f0acdd322d1379161f0d3531b889d2296b69443c596ff",
+            "worldmap_6886": "6e38da43da4c8ec9f79cf356525dc4182ef41c807d33b77be8a669cc7e54bedc",
+            "worldmap_6887": "bba109a4b7304ac095f97cabec2dedd24788d7991dd5abdf6d2858f79f61f555",
+            "worldmap_6888": "02bc2af3474c6812552fc802c5f450b86673bbfa39810b906b039c330c77746d",
+            "worldmap_6889": "ca243de498650fa4b6189072e00ff801e393f78dac57c547f11ed076661fd4cf",
+            "worldmap_6890": "9314bc96ecc7f8c0674125227c51e18c92522b27c51b9c51126b314bbf77cf58",
+            "worldmap_6891": "2299f68259bc21487c5616a389ac0e3ff344bffbbf06af7a28c77e0e64d3fba6",
+            "worldmap_6892": "2bf0cd1ceead9b12529a854842a172cd4a6dc9f24adac73ae65e581a9d602515",
+            "worldmap_6893": "92a5378414e522b46b7cc306363f49672ef46bf1e710a72e408a6e0c444969ee",
+            "worldmap_6894": "feb4a978f4fe9a48d75c8f31aa233970861f295f4c429c1f81871a81e718bad2",
+            "worldmap_6895": "be7012275d2749a7b868611557865e889921ae23ff1fcd81daff1ed7561caafe",
+            "worldmap_6896": "d7c839d003c27a8bc3293179bc605b88e00d924a9ad63a08eedb9f3720e3b71d",
+            "worldmap_6897": "5265fd5a2eb6573f09ff1d3d819277ed766c3d938eb34f908fb8bbd55b42819f",
+            "worldmap_6898": "b3969c7e606b841ba19c8a2fa7195a82e0a5a26812d67e7d83ed8d4d3b1528d8",
+            "worldmap_6899": "f616d6e1345f7cf1bc8118acf50742791e5d2a1fcd5bd95bfc19aa46c6a49585"
+        },
+        "graphPath": "Config/World/Graph/Blueprint/ast_abyss_ai_common.asset",
+        "graphSha256": "9fcac3b1400d308e9abbe657ced3b3e29b3b5119186ffa80023f97a4748d9ca9",
+        "scope": "current-entry-table-inference-explicit-local-layout-policy",
+        "previousRoutingPolicySha256": "04b8b962ebb418955841063283631b6e357e11a7a8fcc2bca49b4b72b2ca2a72"
     },
-    {
-      "map_id": 6806,
-      "point_id": 680601,
-      "object_ids": [
-        1500006,
-        1500008
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34770,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6807,
-      "point_id": 680701,
-      "object_ids": [
-        1500006,
-        1500008
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34780,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6808,
-      "point_id": 680801,
-      "object_ids": [
-        1500009,
-        1500010
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34790,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6809,
-      "point_id": 680901,
-      "object_ids": [
-        1500009,
-        1500011
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34800,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6810,
-      "point_id": 681001,
-      "object_ids": [
-        1500009,
-        1500010
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34810,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6811,
-      "point_id": 681101,
-      "object_ids": [
-        1500006,
-        1500008
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34820,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6812,
-      "point_id": 681201,
-      "object_ids": [
-        1500009,
-        1500010
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34830,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6813,
-      "point_id": 681301,
-      "object_ids": [
-        1500006,
-        1500008
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34840,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6814,
-      "point_id": 681401,
-      "object_ids": [
-        1500006
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34850,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6815,
-      "point_id": 681501,
-      "object_ids": [
-        1500006
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34860,
-      "basis": "Exact roster/victory/object matches with fully equivalent scene/position/expanded-group gameplay fields; canonical smallest scene is explicit local compatibility",
-      "policy": "canonical_equivalent_scene",
-      "equivalent_alternatives": [
-        6815,
-        6823
-      ],
-      "todo": "Equivalent identity choice is local, verify official CBT3 route"
-    },
-    {
-      "map_id": 6816,
-      "point_id": 681601,
-      "object_ids": [
-        1500011,
-        1500012
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34870,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6817,
-      "point_id": 681701,
-      "object_ids": [
-        1500009,
-        1500010
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34880,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6818,
-      "point_id": 681801,
-      "object_ids": [
-        1500009,
-        1500010
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34890,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6819,
-      "point_id": 681901,
-      "object_ids": [
-        1500009,
-        1500011
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34900,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6820,
-      "point_id": 682001,
-      "object_ids": [
-        1500012,
-        1500013
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34910,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6821,
-      "point_id": 682101,
-      "object_ids": [
-        1500014,
-        1500015
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34920,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6822,
-      "point_id": 682201,
-      "object_ids": [
-        1500006
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34930,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6815,
-      "point_id": 681501,
-      "object_ids": [
-        1500006
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34940,
-      "basis": "Exact roster/victory/object matches with fully equivalent scene/position/expanded-group gameplay fields; canonical smallest scene is explicit local compatibility",
-      "policy": "canonical_equivalent_scene",
-      "equivalent_alternatives": [
-        6815,
-        6823
-      ],
-      "todo": "Equivalent identity choice is local, verify official CBT3 route"
-    },
-    {
-      "map_id": 6824,
-      "point_id": 682401,
-      "object_ids": [
-        1500008
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34950,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6825,
-      "point_id": 682501,
-      "object_ids": [
-        1500009
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34960,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6826,
-      "point_id": 682601,
-      "object_ids": [
-        1500009,
-        1500011
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34970,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6827,
-      "point_id": 682701,
-      "object_ids": [
-        1500009,
-        1500011
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34980,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6828,
-      "point_id": 682801,
-      "object_ids": [
-        1500009,
-        1500011
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 34990,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6829,
-      "point_id": 682901,
-      "object_ids": [
-        1500010
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 35000,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6830,
-      "point_id": 683001,
-      "object_ids": [
-        1500009,
-        1500010
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 35010,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6831,
-      "point_id": 683101,
-      "object_ids": [
-        1500011
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 35020,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6832,
-      "point_id": 683201,
-      "object_ids": [
-        1500011,
-        1500012
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 35030,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6833,
-      "point_id": 683301,
-      "object_ids": [
-        1500010
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 35040,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6834,
-      "point_id": 683401,
-      "object_ids": [
-        1500011,
-        1500012
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 35050,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6835,
-      "point_id": 683501,
-      "object_ids": [
-        1500009
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 35060,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6836,
-      "point_id": 683601,
-      "object_ids": [
-        1500013,
-        1500016,
-        1500017
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 35070,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6837,
-      "point_id": 683701,
-      "object_ids": [
-        1500009
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 35080,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6838,
-      "point_id": 683801,
-      "object_ids": [
-        1500011
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 35090,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6839,
-      "point_id": 683901,
-      "object_ids": [
-        1500016,
-        1500017,
-        1500018
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 35100,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    },
-    {
-      "map_id": 6840,
-      "point_id": 684001,
-      "object_ids": [
-        1500009
-      ],
-      "blueprint": 300307,
-      "dungeon_id": 35110,
-      "basis": "Unique exact victory and enemyId/count roster plus configured difficultIndex object IDs",
-      "policy": "table_inference",
-      "todo": "Verify official CBT3 dungeon-to-scene route"
-    }
-  ],
-  "ambiguous": []
+    "routes": [
+        {
+            "dungeon_id": 34760,
+            "map_id": 6805,
+            "point_id": 680501,
+            "object_ids": [1500006, 1500008],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34770,
+            "map_id": 6806,
+            "point_id": 680601,
+            "object_ids": [1500006, 1500008],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34780,
+            "map_id": 6807,
+            "point_id": 680701,
+            "object_ids": [1500006, 1500008],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34790,
+            "map_id": 6808,
+            "point_id": 680801,
+            "object_ids": [1500009, 1500010],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34800,
+            "map_id": 6809,
+            "point_id": 680901,
+            "object_ids": [1500009, 1500011],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34810,
+            "map_id": 6810,
+            "point_id": 681001,
+            "object_ids": [1500009, 1500010],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34820,
+            "map_id": 6811,
+            "point_id": 681101,
+            "object_ids": [1500006, 1500008],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34830,
+            "map_id": 6812,
+            "point_id": 681201,
+            "object_ids": [1500009, 1500010],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34840,
+            "map_id": 6813,
+            "point_id": 681301,
+            "object_ids": [1500006, 1500008],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34850,
+            "map_id": 6814,
+            "point_id": 681401,
+            "object_ids": [1500006],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34860,
+            "map_id": 6815,
+            "point_id": 681501,
+            "object_ids": [1500006],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34870,
+            "map_id": 6816,
+            "point_id": 681601,
+            "object_ids": [1500011, 1500012],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34880,
+            "map_id": 6817,
+            "point_id": 681701,
+            "object_ids": [1500009, 1500010],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34890,
+            "map_id": 6818,
+            "point_id": 681801,
+            "object_ids": [1500009, 1500010],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34900,
+            "map_id": 6819,
+            "point_id": 681901,
+            "object_ids": [1500009, 1500011],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34910,
+            "map_id": 6820,
+            "point_id": 682001,
+            "object_ids": [1500012, 1500013],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34920,
+            "map_id": 6821,
+            "point_id": 682101,
+            "object_ids": [1500014, 1500015],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34930,
+            "map_id": 6822,
+            "point_id": 682201,
+            "object_ids": [1500006],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34940,
+            "map_id": 6823,
+            "point_id": 682301,
+            "object_ids": [1500006, 1500008],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34950,
+            "map_id": 6824,
+            "point_id": 682401,
+            "object_ids": [1500008, 1500009],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 34960,
+            "map_id": 6825,
+            "point_id": 682501,
+            "object_ids": [1500009],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "retained_compatible_scene",
+            "equivalent_alternatives": [6825, 6835],
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35120,
+            "map_id": 6841,
+            "point_id": 684101,
+            "object_ids": [5, 6],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35130,
+            "map_id": 6842,
+            "point_id": 684201,
+            "object_ids": [5, 6],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35140,
+            "map_id": 6843,
+            "point_id": 684301,
+            "object_ids": [5, 6],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35150,
+            "map_id": 6844,
+            "point_id": 684401,
+            "object_ids": [5, 6],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35160,
+            "map_id": 6845,
+            "point_id": 684501,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35170,
+            "map_id": 6846,
+            "point_id": 684601,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35180,
+            "map_id": 6847,
+            "point_id": 684701,
+            "object_ids": [5, 6],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35190,
+            "map_id": 6848,
+            "point_id": 684801,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35200,
+            "map_id": 6849,
+            "point_id": 684901,
+            "object_ids": [5, 7],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "victory_policy": "current_scene_groups",
+            "generic_victory": "2500#99016#0#0#3",
+            "scene_victory": "2500#99016#0#0#2",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35210,
+            "map_id": 6850,
+            "point_id": 685001,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35220,
+            "map_id": 6851,
+            "point_id": 685101,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35230,
+            "map_id": 6852,
+            "point_id": 685201,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "canonical_compatible_random_layout",
+            "equivalent_alternatives": [6852, 6869],
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35240,
+            "map_id": 6853,
+            "point_id": 685301,
+            "object_ids": [5, 6],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35250,
+            "map_id": 6854,
+            "point_id": 685401,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35270,
+            "map_id": 6856,
+            "point_id": 685601,
+            "object_ids": [5, 6],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35280,
+            "map_id": 6857,
+            "point_id": 685701,
+            "object_ids": [5, 6],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35290,
+            "map_id": 6858,
+            "point_id": 685801,
+            "object_ids": [5, 6],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35300,
+            "map_id": 6859,
+            "point_id": 685901,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35310,
+            "map_id": 6860,
+            "point_id": 686001,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35320,
+            "map_id": 6861,
+            "point_id": 686101,
+            "object_ids": [5, 6],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35330,
+            "map_id": 6862,
+            "point_id": 686201,
+            "object_ids": [5, 6],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35340,
+            "map_id": 6863,
+            "point_id": 686301,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35350,
+            "map_id": 6864,
+            "point_id": 686401,
+            "object_ids": [5, 7],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "victory_policy": "current_scene_groups",
+            "generic_victory": "2500#99016#0#0#3",
+            "scene_victory": "2500#99016#0#0#2",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35360,
+            "map_id": 6865,
+            "point_id": 686501,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "canonical_compatible_random_layout",
+            "equivalent_alternatives": [6865, 6870],
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35370,
+            "map_id": 6866,
+            "point_id": 686601,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35380,
+            "map_id": 6855,
+            "point_id": 685501,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "canonical_compatible_random_layout",
+            "equivalent_alternatives": [6855, 6867],
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35390,
+            "map_id": 6868,
+            "point_id": 686801,
+            "object_ids": [5, 6],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "table_inference",
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        },
+        {
+            "dungeon_id": 35400,
+            "map_id": 6852,
+            "point_id": 685201,
+            "object_ids": [5],
+            "blueprint": 300307,
+            "basis": "Current scene victory and complete dungeon roster match; scaling overrides constrain matching object IDs. Scene choice follows explicit local layout policy.",
+            "policy": "canonical_compatible_random_layout",
+            "equivalent_alternatives": [6852, 6869],
+            "todo": "Dungeon-to-scene foreign key and generic/scene counter precedence are server-owned. Routing/layout and current-scene counter normalization are local policies, not recovered official rules."
+        }
+    ]
 }

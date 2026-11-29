@@ -7,7 +7,7 @@ import { visibleEnemySlots } from './enemy-group-visibility.js'
 import { combatEntityStates } from './combat-enemy-lifecycle.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
 
-// CBT3 AbyssGraphComponent.OnGraphInitSuccess (0602b4df) sends empty9509
+// Current AbyssGraphComponent.OnGraphInitSuccess06031b2f sends empty9509
 // after graph initialization. It confirms the admitted room, not battle start.
 export function acknowledgeAbyssSceneLoaded(external, state) {
     const run = state.abyssRun,

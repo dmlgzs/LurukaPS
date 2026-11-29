@@ -88,11 +88,11 @@ export function saveAbyssCheckpoint(state) {
     record.challenge_list = structuredClone(challenges)
     return checkpoint
 }
-export function clearAbyssRuntime(c) {
+export function clearAbyssRuntime(c, { checkpoint = true } = {}) {
     const s = c.state,
         run = s.abyssRun
     if (!run) return false
-    saveAbyssCheckpoint(s)
+    if (checkpoint) saveAbyssCheckpoint(s)
     // Clear the map cache early; the formation tombstone must wait until the
     // real destination WorldMapSync has selected the ordinary client proxy.
     publishAbyssHeroMapElements(c, true)

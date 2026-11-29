@@ -1,0 +1,252 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { petModelFixture, modelCommand } from './pet-model-fixture.js'
+import { configTime } from '../src/shops.js'
+import { SystemUnlocks } from '../src/system-unlocks.js'
+import { abyssRoute } from '../src/abyss-catalog.js'
+import { abyssBattlePlan } from '../src/abyss-battle-config.js'
+import { recoverRetiredAbyssRun } from '../src/abyss-source-recovery.js'
+import { ErrorCode } from '../src/error-codes.js'
+import { parseRewards } from '../src/rewards.js'
+
+function fixture(name, levelId = 101001) {
+    const f = petModelFixture(name),
+        season = f.tables.get('abbys_time')[0],
+        time = { now: configTime(season.startTime) + 60 },
+        level = f.tables.find('abbys_level', levelId)
+    f.game.clock = () => time.now
+    for (const id of [101010, 107002]) f.call('GMCommand', modelCommand('give', [1, id, 1]))
+    f.owned(500001)
+    f.store.transact(f.session.id, 0, (s) => {
+        s.tasks = []
+        s.taskRecords = [{ task_id: 107016, count: 1 }]
+        Object.assign(s.world, f.tables.position(f.tables.find('world_borthpos', 20005)))
+        // Qualify the entry only. These predecessor fixtures are not simulated
+        // victories and are never claimed as earned rewards by this test.
+        s.abyss = { modes: { 1: { levels: { 10007: { passed: true } } }, 2: { levels: { 20007: { passed: true } } } } }
+        const predecessor = Number(level.condition.split('#')[1])
+        if (predecessor) s.abyss.rotation = { id: season.id, levels: { [predecessor]: { passed: true } } }
+        new SystemUnlocks(f.tables).prepare(s)
+    })
+    const heroes = [101010, 107002].map((id) => f.state().player.heros_info.heros.find((h) => h.conf_id === id)),
+        pet = f.state().pets.find((p) => p.config_id === 500001),
+        request = {
+            mode: level.mode,
+            abyss_level: levelId,
+            challenge_list: level.dungeonId.split('|').map((id, index) => ({
+                dungeon_id: Number(id),
+                buff_id: Number(
+                    f.tables
+                        .find('abbys_buff_group', Number(level.buffGroupid.split('|')[index]))
+                        .buffList.split('|')[0],
+                ),
+                control: heroes[index].guid,
+                heros: [0, 1, 2].map((slot) => ({
+                    index: slot,
+                    hero: {
+                        hero_guid: slot === 0 ? heroes[index].guid : '0',
+                        pet_guid: slot === 0 && index === 0 ? pet.guid : '0',
+                    },
+                })),
+            })),
+        },
+        decode = (packets, name) => {
+            const entry = f.protocol.byName.get(name),
+                packet = packets.find((p) => p.id === entry.id)
+            assert(packet, name + ' packet missing')
+            return f.protocol.decode(entry.rsp, packet.payload)
+        }
+    return { ...f, time, request, level, decode }
+}
+function start(f) {
+    f.call('MultiCampaignPlayerLoaded')
+    f.call('StartDungeonClientOk')
+    assert.equal(f.state().abyssRun.phase, 'ready')
+    f.call('AbyssChallengeRealStart')
+}
+function completeRoom(f, pet = false) {
+    let ends = []
+    for (let iteration = 0; iteration < 5; iteration++) {
+        let state = f.state(),
+            run = state.abyssRun
+        if (run.phase === 'won') return ends
+        if (run.phase === 'intro') f.call('AbyssBossIntroDone', { stage_id: run.intro.stage_id })
+        state = f.state()
+        run = state.abyssRun
+        assert.equal(run.phase, 'running')
+        const enemies = Object.values(state.combat.entities).filter(
+            (e) => run.wave_objects.includes(e.object_id) && e.hp > 0,
+        )
+        assert(enemies.length, 'actual active wave has enemies')
+        for (const enemy of enemies) {
+            f.time.now++
+            const source = pet ? run.pets[0].guid : run.challenges[run.part_index].control
+            ends = f.call('BattleInfoReduce', {
+                base_time: String(f.time.now * 1000),
+                uint64_dic: [source, enemy.uuid],
+                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -enemy.hp } }],
+            })
+            assert.equal(f.state().combat.entities[enemy.uuid].hp, 0)
+        }
+    }
+    assert.fail('current room did not settle after all actual groups died')
+}
+function amount(s, id) {
+    if (id === 2) return s.player.basic_info.gold
+    return Number(s.player.attr_infos.attrs.find((a) => a.attr_id === id)?.attr_val ?? 0)
+}
+
+test('current season enters both configured rooms and settles real deaths, one-time table rewards and ordinary formation restoration', () => {
+    const f = fixture('abyss-current-season')
+    try {
+        const before = structuredClone(f.state()),
+            packets = f.call('AbyssChallenge', f.request),
+            run = f.state().abyssRun,
+            expected = abyssRoute(f.tables, f.request.challenge_list[0].dungeon_id).route
+        assert.equal(run.map_id, expected.map_id)
+        assert.equal(run.dungeon_id, 35120)
+        assert.equal(f.decode(packets, 'SCProtoAbyssDungeonInfoSync').dungeon_id, 35120)
+        assert(f.decode(packets, 'CSProtoSceneModeChange').mode > 0)
+        assert(
+            packets.findIndex((p) => p.id === 11460) <
+                packets.findIndex(
+                    (p) => p.id === 9103 && f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).cmd === 256,
+                ),
+        )
+        assert(run.heroes.every((h) => BigInt(h.guid) >> 56n === 30n))
+        assert(run.pets.every((p) => BigInt(p.guid) >> 56n === 31n))
+        const selected = f.tables.find('abbys_buff', f.request.challenge_list[0].buff_id)
+        assert.deepEqual(run.map_hero_element_ids, [selected.buffid])
+        assert.deepEqual(f.state().player.heros_info.heros, before.player.heros_info.heros)
+        assert.deepEqual(f.state().pets, before.pets)
+        start(f)
+        const first = completeRoom(f, true)
+        assert.equal(f.decode(first, 'CSProtoAbyssDungeonEndSync').last_dungeon, false)
+        assert.equal(f.state().abyss.rotation.levels[f.level.id].passed, false)
+        f.call('AbyssChallengeNext')
+        assert.equal(f.state().abyssRun.dungeon_id, 35130)
+        start(f)
+        const last = completeRoom(f)
+        assert.equal(f.decode(last, 'CSProtoAbyssDungeonEndSync').last_dungeon, true)
+        const won = structuredClone(f.state())
+        assert.equal(won.abyss.rotation.levels[f.level.id].passed, true)
+        const claimed = f.decode(f.call('AbyssGetPassReward', { mode: 3 }), 'CSProtoAbyssGetPassReward')
+        assert.deepEqual(
+            claimed.level_info.map((x) => x.cur_level),
+            [f.level.id],
+        )
+        for (const reward of parseRewards(f.level.levelReward))
+            assert.equal(amount(f.state(), reward.itemid) - amount(won, reward.itemid), reward.itemnum)
+        const paid = structuredClone(f.state())
+        assert.throws(
+            () => f.call('AbyssGetPassReward', { mode: 3 }),
+            (e) => e.code === ErrorCode.AbyssPassedRewardAlready,
+        )
+        assert.deepEqual(f.state(), paid)
+        f.call('AbyssChallengeQuit')
+        assert.equal(f.state().abyssRun, undefined)
+        assert.equal(f.state().world.map_id, before.world.map_id)
+        assert.deepEqual(
+            f.state().player.group_mgrs.find((g) => g.type === 1),
+            before.player.group_mgrs.find((g) => g.type === 1),
+        )
+    } finally {
+        f.store.close()
+    }
+})
+
+test('current scene with generic counter three requires both real scene groups and nine monsters before winning', () => {
+    const f = fixture('abyss-current-scene-counter', 101005)
+    try {
+        const plan = abyssBattlePlan(f.tables, 35200)
+        assert.deepEqual(plan.object_ids, [5, 7])
+        assert.equal(
+            [...plan.slots.values()].reduce((n, slots) => n + slots.length, 0),
+            9,
+        )
+        assert.equal(f.tables.find('dungeon', 35200).victoryCondition, '2500#99016#0#0#3')
+        assert.equal(f.tables.find('dungeon_scene', 6849).victoryCondition, '2500#99016#0#0#2')
+        f.call('AbyssChallenge', f.request)
+        assert.equal(f.state().world.map_id, 6849)
+        start(f)
+        assert.equal(f.state().abyssRun.phase, 'running')
+        const ended = completeRoom(f, true),
+            run = f.state().abyssRun
+        assert.equal(f.decode(ended, 'CSProtoAbyssDungeonEndSync').state, 3)
+        assert.deepEqual(run.completed_objects, [5, 7])
+        for (const id of plan.object_ids) {
+            const record = f.state().worldObjects['6849:' + id]
+            assert.equal(record.active, false)
+            assert.deepEqual(record.expand_data.battle_group.world_indexes, [])
+        }
+        assert.equal(f.state().abyss.rotation.levels[f.level.id].passed, false, 'second half still required')
+    } finally {
+        f.store.close()
+    }
+})
+
+test('cold login archives a retired abyss attempt atomically and restores its entrance without touching permanent assets or earned receipts', () => {
+    const f = fixture('abyss-current-legacy-recovery')
+    try {
+        f.call('AbyssChallenge', f.request)
+        assert.equal(
+            recoverRetiredAbyssRun(f.tables, structuredClone(f.state()), f.time.now),
+            false,
+            'valid current entry is retained',
+        )
+        f.store.transact(f.session.id, 0, (s) => {
+            // Deliberate old-save input, not a claimed gameplay result. Its
+            // obsolete level/room identities are never used as live tables.
+            const run = s.abyssRun
+            Object.assign(run, {
+                level_id: 30005,
+                dungeon_id: 35050,
+                map_id: 6834,
+                rooms: [{ dungeon_id: 35050, map_id: 6834, point_id: 683401, object_ids: [5, 7] }],
+            })
+            s.world.map_id = 6834
+            s.abyss.rotation.levels[30005] = { passed: true, star_num: 3, pass_level_reward_flag: true }
+            // Isolate cold-login recovery from automatic main-story entry.
+            // This test neither plays nor awards those task fixtures.
+            s.tasks = []
+            s.taskRecords = f.tables.get('task').map((row) => ({ task_id: row.id, count: 1 }))
+            // Match ordinary cold-login defaults on newly granted heroes so
+            // the full-record equality below isolates recovery's asset effect.
+            for (const hero of s.player.heros_info.heros) {
+                hero.daily_gift_num ??= 0
+                hero.dorm_id ??= 0
+            }
+            new SystemUnlocks(f.tables).prepare(s)
+        })
+        const coldSession = {},
+            old = structuredClone(f.state()),
+            encode = f.protocol.encode.bind(f.protocol),
+            loginType = f.protocol.byId.get(5001).rsp
+        try {
+            f.protocol.encode = (type, data) => {
+                if (type === loginType) throw Error('abyss recovery codec')
+                return encode(type, data)
+            }
+            assert.throws(() => f.call('EnterGame', { open_id: f.name }, coldSession), /abyss recovery codec/)
+            assert.deepEqual(f.state(), old)
+        } finally {
+            f.protocol.encode = encode
+        }
+        const packets = f.call('EnterGame', { open_id: f.name }, coldSession),
+            s = f.state()
+        assert(packets.some((p) => p.id === 5001))
+        assert.equal(s.abyssRun, undefined)
+        assert.equal(s.world.map_id, old.abyssRun.return_world.map_id)
+        assert.deepEqual(s.player.heros_info.heros, old.player.heros_info.heros)
+        assert.deepEqual(s.pets, old.pets)
+        assert.deepEqual(s.abyss.rotation.levels[30005], old.abyss.rotation.levels[30005])
+        const records = Object.values(s.compatibilityDiagnostics.abyssSources)
+        assert.equal(records.length, 1)
+        assert.equal(records[0].reason, 'retired-level-entry')
+        assert.deepEqual(records[0].run, old.abyssRun)
+        assert.deepEqual(records[0].progress, old.abyss.rotation.levels[30005])
+        assert(!s.player.group_mgrs.some((m) => m.type === 7))
+    } finally {
+        f.store.close()
+    }
+})

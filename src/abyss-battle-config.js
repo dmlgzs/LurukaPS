@@ -1,4 +1,4 @@
-import { abyssTables, abyssRoute } from './abyss-catalog.js'
+import { abyssTables, abyssRoute, abyssVictoryPolicy } from './abyss-catalog.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 const catalogues = new WeakMap()
@@ -11,7 +11,8 @@ export function abyssBattlePlan(external, dungeonId) {
         scene = tables.find('dungeon_scene', route.map_id),
         rows = tables.get('worldmap_' + route.map_id),
         battle = route.object_ids.map((id) => rows.find((x) => x.id === id)),
-        victory = String(dungeon.victoryCondition).split('#').map(Number),
+        generic = String(dungeon.victoryCondition).split('#').map(Number),
+        victory = String(scene?.victoryCondition).split('#').map(Number),
         markers = rows.filter((x) => x.spawnerId === 6021401)
     ensure(
         scene?.blueprintId === 300307 &&
@@ -21,16 +22,32 @@ export function abyssBattlePlan(external, dungeonId) {
             victory[1] === 99016 &&
             victory[2] === 0 &&
             victory[3] === 0 &&
-            victory[4] === battle.length,
+            victory[4] === battle.length &&
+            generic.length === 5 &&
+            generic.slice(0, 4).every((value, i) => value === victory[i]) &&
+            Number.isSafeInteger(generic[4]) &&
+            generic[4] > 0 &&
+            (generic[4] === victory[4] ||
+                (abyssVictoryPolicy === 'current_scene_groups' && route.victory_policy === 'current_scene_groups')) &&
+            battle.length > 0 &&
+            new Set(route.object_ids).size === battle.length,
         'Unsupported abyss scene battle contract',
         ErrorCode.GameConfig,
     )
     const waves = new Map(),
         scales = new Map(),
-        slots = new Map()
+        slots = new Map(),
+        roster = new Map()
     for (const row of battle) {
         const tags = String(row?.commonTag).split('|').map(Number)
-        ensure(tags.length === 1 && [2, 3, 4].includes(tags[0]), 'Unsupported abyss wave tags', ErrorCode.GameConfig)
+        ensure(
+            row?.cityId === route.map_id &&
+                tables.find('world_spawner', row.spawnerId)?.objectType === 50 &&
+                tags.length === 1 &&
+                [2, 3, 4].includes(tags[0]),
+            'Unsupported abyss wave tags',
+            ErrorCode.GameConfig,
+        )
         if (!waves.has(tags[0])) waves.set(tags[0], [])
         waves.get(tags[0]).push(row.id)
         const packs = String(tables.find('world_enemy_group', row.expandId)?.enemyList ?? '')
@@ -38,6 +55,11 @@ export function abyssBattlePlan(external, dungeonId) {
             .filter(Boolean)
             .map(Number)
         ensure(packs.length > 0 && packs.length <= 256, 'Invalid abyss group slots', ErrorCode.NoEnemyConf)
+        for (const id of packs) {
+            const pack = tables.find('enemy_pack', id)
+            ensure(pack?.enemyId > 0, 'Missing abyss enemy pack', ErrorCode.NoEnemyConf)
+            roster.set(pack.enemyId, (roster.get(pack.enemyId) ?? 0) + 1)
+        }
         slots.set(
             row.id,
             packs.map((pack, slot) => ({
@@ -46,11 +68,29 @@ export function abyssBattlePlan(external, dungeonId) {
             })),
         )
     }
+    const expected = new Map()
+    for (const part of String(dungeon.enemy).split('|').filter(Boolean)) {
+        const [id, count, ...extra] = part.split('#').map(Number)
+        ensure(
+            !extra.length && Number.isSafeInteger(id) && id > 0 && Number.isSafeInteger(count) && count > 0,
+            'Invalid abyss dungeon roster',
+            ErrorCode.GameConfig,
+        )
+        expected.set(id, (expected.get(id) ?? 0) + count)
+    }
+    ensure(
+        expected.size === roster.size && [...expected].every(([id, count]) => roster.get(id) === count),
+        'Abyss scene differs from the complete dungeon roster',
+        ErrorCode.GameConfig,
+    )
     for (const text of String(dungeon.difficultIndex).split('|').filter(Boolean)) {
         const [id, ...values] = text.split('#').map(Number),
             attrs = new Map()
         ensure(
-            id > 0 && values.length % 2 === 0 && values.every(Number.isSafeInteger),
+            route.object_ids.includes(id) &&
+                !scales.has(id) &&
+                values.length % 2 === 0 &&
+                values.every(Number.isSafeInteger),
             'Invalid abyss dungeon scaling',
             ErrorCode.GameConfig,
         )
