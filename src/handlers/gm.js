@@ -7,6 +7,7 @@ import { unlockCurrentGmWorldPoints } from '../gm-world-points.js'
 import { ownedMountSaddles } from '../mounts.js'
 import { ensure, syncPlayer } from './common.js'
 import { grantRewards } from '../rewards.js'
+import { syncLinkPower } from '../currency.js'
 import { markAdminAcquisitionDraft } from '../home-currency-acquisition.js'
 import { heroModules, heroBattleLimits, syncBattle } from '../battle.js'
 import { setGmBattleBoost } from '../gm-session-battle.js'
@@ -199,7 +200,11 @@ export function registerGM(on, { enabled = true } = {}) {
             ensure(c.tables.find('player_level', level), 'Unknown player level')
             c.state.player.basic_info.lv = level
             c.state.player.basic_info.exp = 0
-            syncPlayer({ ...c, push: c.pushBefore }, { basic_info: c.state.player.basic_info })
+            syncLinkPower(c.tables, c.state)
+            syncPlayer(
+                { ...c, push: c.pushBefore },
+                { basic_info: c.state.player.basic_info, attr_infos: c.state.player.attr_infos },
+            )
             result = `Player level ${level}`
         } else if (name === 'statboost') {
             ensure(args.length <= 1 && (!args.length || ['on', 'off'].includes(args[0])), 'Usage: statboost [on|off]')

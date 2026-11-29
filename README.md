@@ -145,7 +145,7 @@ GM commands are enabled by default. Set `LURUKAPS_ENABLE_GM=0` to disable them, 
 | `/giveallheroes` | `/allheroes` | Add each missing eligible permanent hero from the current tables. |
 | `/giveallpets` | `/allpets` | Add each missing eligible permanent pet; enough free slots in unlocked pet boxes are required. |
 | `/unlockallsaddles` | `/allsaddles` | Add each missing mount saddle from the current tables. |
-| `/level <level>` | — | Set the player level and reset current experience to zero. The level must exist in `player_level`. |
+| `/level <level>` | — | Set the player level and reset current experience to zero. Recalculate level-derived link power while preserving technology bonuses and other acquired credits. The level must exist in `player_level`. |
 | `/monthcard <count>` | — | Simulate purchasing the configured monthly card `count` times, subject to its normal purchase limits. |
 | `/statboost [on\|off]` | — | Add 10000 ATK, DEF, and maximum HP to heroes and pets in the active formation for the current connection. Defaults to `on`; repeated use does not stack, and reconnecting clears it. |
 | `/heal` | — | Restore owned heroes' HP and SP and clear their dead state. |

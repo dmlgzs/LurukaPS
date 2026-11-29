@@ -8,9 +8,8 @@ export function restoreMissingStamina(tables, state) {
     attrs.push({ attr_id: 3, attr_val: String(initial) })
     return true
 }
-// CBT3 MyPlayerData.GetCurrencyNum06025a45 reads attribute values for both
-// ordinary coins (1,2) and paid/bonus stars (901,902). Keep the legacy basic
-// wallet fields and resource attributes in lockstep for old saves and UI.
+// Current MyPlayerData.GetCurrencyNum06029d82 reads resource attributes.
+// Keep legacy wallet fields and resource attributes in sync for old saves and UI.
 export function syncCurrencyMirrors(player) {
     if (!player.attr_infos?.attrs) return false
     const attrs = player.attr_infos.attrs,
@@ -34,4 +33,157 @@ export function syncCurrencyMirrors(player) {
         }
     }
     return changed
+}
+
+const linkPowerSchedules = new WeakMap()
+export function playerLevelLinkPower(tables, level) {
+    ensure(Number.isSafeInteger(level) && level > 0, 'Invalid player level', ErrorCode.GameConfig)
+    const rows = tables.get('player_level')
+    let schedule = linkPowerSchedules.get(rows)
+    if (!schedule) {
+        schedule = new Map()
+        let total = 0
+        const sorted = [...rows].sort((a, b) => a.id - b.id)
+        for (const [index, row] of sorted.entries()) {
+            ensure(row.id === index + 1, 'Invalid player level schedule', ErrorCode.GameConfig)
+            for (const token of String(row.reward ?? '')
+                .split('|')
+                .filter(Boolean)) {
+                const [type, id, amount, ...rest] = token.split('#').map(Number)
+                if (type !== 10 || id !== 22) continue
+                ensure(
+                    !rest.length && Number.isSafeInteger(amount) && amount > 0 && amount <= 0xffffffff,
+                    'Invalid level link-power configuration',
+                    ErrorCode.GameConfig,
+                )
+                total += amount
+                ensure(Number.isSafeInteger(total), 'Level link-power overflow', ErrorCode.GameConfig)
+            }
+            schedule.set(row.id, String(total))
+        }
+        linkPowerSchedules.set(rows, schedule)
+    }
+    ensure(schedule.has(level), 'Player level configuration unavailable', ErrorCode.GameConfig)
+    return schedule.get(level)
+}
+
+const linkPowerTechnologies = new WeakMap()
+export function technologyLinkPower(tables, state) {
+    const rows = tables.get('home_technology')
+    let definitions = linkPowerTechnologies.get(rows)
+    if (!definitions) {
+        definitions = new Map()
+        for (const row of rows) {
+            const ids = String(row.buffId ?? '')
+                .split('|')
+                .map(Number)
+            if (!ids.includes(5024)) continue
+            const buff = tables.find('home_buff', 5024),
+                params = String(row.buffParams ?? '').split('|')
+            ensure(
+                buff?.type === 1 &&
+                    buff.algorithmType === 3 &&
+                    buff.isTechnologyBuff === 1 &&
+                    !row.buffCondition &&
+                    params.length === ids.length,
+                'Unsupported technology link-power buff',
+                ErrorCode.GameConfig,
+            )
+            let amount = 0
+            for (const [index, id] of ids.entries()) {
+                if (id !== 5024) continue
+                ensure(/^\d+$/.test(params[index]), 'Invalid technology link power', ErrorCode.GameConfig)
+                amount += Number(params[index])
+            }
+            ensure(
+                Number.isSafeInteger(amount) &&
+                    amount >= 0 &&
+                    Number.isSafeInteger(row.type) &&
+                    row.type > 0 &&
+                    Number.isSafeInteger(row.level) &&
+                    row.level > 0,
+                'Invalid technology link-power configuration',
+                ErrorCode.GameConfig,
+            )
+            if (!definitions.has(row.type)) definitions.set(row.type, new Map())
+            const levels = definitions.get(row.type)
+            ensure(!levels.has(row.level), 'Duplicate link-power technology level', ErrorCode.GameConfig)
+            levels.set(row.level, amount)
+        }
+        linkPowerTechnologies.set(rows, definitions)
+    }
+    let total = 0
+    for (const [type, levels] of definitions) {
+        const level = state.home?.technology?.levels?.[type]?.level ?? 0
+        ensure(Number.isSafeInteger(level) && level >= 0, 'Invalid learned link-power technology', ErrorCode.GameConfig)
+        if (!level) continue
+        ensure(levels.has(level), 'Learned link-power technology unavailable', ErrorCode.GameConfig)
+        total += levels.get(level)
+    }
+    ensure(Number.isSafeInteger(total), 'Technology link-power overflow', ErrorCode.GameConfig)
+    return total
+}
+
+const LINK_POWER_MAX = 0xffffffffffffffffn
+function linkPowerValue(value) {
+    ensure(
+        typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value),
+        'Invalid link-power balance',
+        ErrorCode.GameConfig,
+    )
+    const result = BigInt(value)
+    ensure(result <= LINK_POWER_MAX, 'Link-power overflow', ErrorCode.GameConfig)
+    return result
+}
+
+// LOCAL ledger separates replaceable table-derived totals from independently
+// acquired credits. Recalculating a level/technology never absorbs those credits.
+export function syncLinkPower(tables, state) {
+    const levelTotal = playerLevelLinkPower(tables, state.player.basic_info.lv),
+        technologyTotal = String(technologyLinkPower(tables, state)),
+        base = BigInt(levelTotal) + BigInt(technologyTotal),
+        attrs = state.player.attr_infos.attrs,
+        matches = attrs.filter((row) => row.attr_id === 22)
+    ensure(matches.length <= 1, 'Duplicate link-power attribute', ErrorCode.GameConfig)
+    const attr = matches[0],
+        oldBalance = linkPowerValue(attr?.attr_val ?? '0'),
+        old = state.linkPowerLedger
+    let extraTotal, legacyBalance
+    if (old === undefined) {
+        // A legacy mixed balance has no source history. Preserve its surplus
+        // once and retain the observed value rather than inventing past grants.
+        extraTotal = oldBalance > base ? oldBalance - base : 0n
+        legacyBalance = String(oldBalance)
+    } else {
+        ensure(old?.version === 1, 'Unsupported link-power ledger', ErrorCode.GameConfig)
+        extraTotal = linkPowerValue(old.extraTotal)
+        legacyBalance = old.legacyBalance
+        linkPowerValue(legacyBalance)
+        const previous = linkPowerValue(old.levelTotal) + linkPowerValue(old.technologyTotal) + extraTotal
+        ensure(
+            previous <= LINK_POWER_MAX && attr && oldBalance === previous,
+            'Link-power mirror mismatch',
+            ErrorCode.GameConfig,
+        )
+    }
+    const total = base + extraTotal
+    ensure(total <= LINK_POWER_MAX, 'Link-power overflow', ErrorCode.GameConfig)
+    const value = String(total),
+        changed =
+            !old || old.levelTotal !== levelTotal || old.technologyTotal !== technologyTotal || attr?.attr_val !== value
+    state.linkPowerLedger = { version: 1, levelTotal, technologyTotal, extraTotal: String(extraTotal), legacyBalance }
+    if (attr) attr.attr_val = value
+    else attrs.push({ attr_id: 22, attr_val: value })
+    return changed
+}
+
+export function creditLinkPower(tables, state, amount) {
+    ensure(Number.isSafeInteger(amount) && amount > 0, 'Invalid link-power credit', ErrorCode.GameConfig)
+    syncLinkPower(tables, state)
+    const ledger = state.linkPowerLedger,
+        extraTotal = linkPowerValue(ledger.extraTotal) + BigInt(amount),
+        total = linkPowerValue(ledger.levelTotal) + linkPowerValue(ledger.technologyTotal) + extraTotal
+    ensure(total <= LINK_POWER_MAX, 'Link-power overflow', ErrorCode.GameConfig)
+    ledger.extraTotal = String(extraTotal)
+    state.player.attr_infos.attrs.find((row) => row.attr_id === 22).attr_val = String(total)
 }

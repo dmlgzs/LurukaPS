@@ -155,7 +155,7 @@ import { refundPendingCatchCards } from './handlers/pet-catch.js'
 import { repairCharacterCreationMarker } from './character-creation.js'
 import { reconcileFormationPets } from './formation-pets.js'
 import { repairPetModelBindings } from './pet-model-eligibility.js'
-import { syncCurrencyMirrors, restoreMissingStamina } from './currency.js'
+import { syncCurrencyMirrors, restoreMissingStamina, syncLinkPower } from './currency.js'
 import { registerGacha } from './handlers/gacha.js'
 import {
     registerTrialGroups,
@@ -1116,6 +1116,7 @@ export class Game {
                 repairSoulEssenceStars(state)
                 refundPendingCatchCards(state)
                 syncCurrencyMirrors(state.player)
+                syncLinkPower(this.tables, state)
                 restoreMissingStamina(this.tables, state)
                 repairPetProfiles(this.tables, state, now)
                 repairPetCatalog(this.tables, state)
@@ -1582,6 +1583,9 @@ export class Game {
                 const booksBefore = JSON.stringify(state.readingBooks ?? {})
                 const basicBefore = JSON.stringify(state.player.basic_info),
                     attrsBefore = JSON.stringify(state.player.attr_infos)
+                // Repair a stale level-derived link power before pet validators
+                // consume it; the existing attribute delta publishes the change.
+                syncLinkPower(this.tables, state)
                 const essenceBefore = JSON.stringify(state.player.soulessence_infos)
                 repairSoulEssenceStars(state)
                 const bagBefore = JSON.stringify(state.player.sbag_infos)
@@ -1801,6 +1805,7 @@ export class Game {
                 if ((state.taskItemRevision ?? 0) !== taskItemRevision)
                     context.pushBefore('CSProtoTaskSync', taskItemSnapshot(state))
                 syncCurrencyMirrors(state.player)
+                syncLinkPower(this.tables, state)
                 const updatedTasks = refreshTaskProgress(this.tables, state)
                 const visibleUpdates = (
                     (state.taskWorkFoodWitnessRevision ?? 0) !== workTaskRevision ? state.tasks : updatedTasks

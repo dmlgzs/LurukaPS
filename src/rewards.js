@@ -13,7 +13,7 @@ import { ensure } from './handlers/common.js'
 import { addItems } from './inventory.js'
 import { createEggs } from './eggs.js'
 import { createCustomOrnaments } from './ornaments.js'
-import { syncCurrencyMirrors } from './currency.js'
+import { syncCurrencyMirrors, syncLinkPower, creditLinkPower } from './currency.js'
 import { heroData } from './player.js'
 import { mainHeroConfigId } from './main-hero.js'
 import { changeTaskItem } from './task-items.js'
@@ -165,7 +165,13 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             continue
         } else if (itemtype === 10) {
             const basic = state.player.basic_info
-            if (itemid === 1 || itemid === 2) {
+            if (itemid === 22) {
+                // Non-level sources remain independent credits. Level-up22
+                // entries are filtered below; none produce an empty item card.
+                creditLinkPower(tables, state, itemnum)
+                recordBattlePassAcquisition(tables, state, itemtype, itemid, itemnum)
+                continue
+            } else if (itemid === 1 || itemid === 2) {
                 const key = itemid === 1 ? 'diamond' : 'gold'
                 ensure(basic[key] + itemnum <= 0x7fffffff, 'Currency overflow')
                 basic[key] += itemnum
@@ -196,6 +202,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
                 // Migrate the pre-level credit before changing the derived total.
                 ensureHome(tables, state)
                 reconcileTechnologyPoints(tables, state)
+                syncLinkPower(tables, state)
                 basic.exp += itemnum
                 const rows = tables.get('player_level'),
                     max = Math.max(...rows.map((x) => x.id))
@@ -209,9 +216,11 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
                     if (basic.exp < row.exp) break
                     basic.exp -= row.exp
                     basic.lv++
-                    const next = tables.find('player_level', basic.lv)
-                    granted.push(...grantRewards(tables, state, parseRewards(next.reward), depth + 1, context))
+                    const next = tables.find('player_level', basic.lv),
+                        rewards = parseRewards(next.reward).filter((r) => !(r.itemtype === 10 && r.itemid === 22))
+                    if (rewards.length) granted.push(...grantRewards(tables, state, rewards, depth + 1, context))
                 }
+                syncLinkPower(tables, state)
                 reconcileTechnologyPoints(tables, state)
             } else {
                 if (itemid === 4) {
