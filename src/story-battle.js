@@ -15,7 +15,7 @@ import { taskOverrideNodeIds } from './task-action-data.js'
 import { settleStoryCampaignScene, endStoryCampaignScene } from './handlers/story-campaign.js'
 import { observeArtifactSource } from './source-diagnostics.js'
 import currentFsms from '../configs/current-battle-fsm-trials.json' with { type: 'json' }
-function activeStoryGroup(tables, state, def, world, graphs) {
+export function activeStoryGroup(tables, state, def, world, graphs) {
     for (const task of state.tasks)
         for (const node of task.nodes) {
             if (!node.client_before) continue
