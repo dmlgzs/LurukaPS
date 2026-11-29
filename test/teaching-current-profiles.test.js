@@ -315,15 +315,10 @@ for (const profile of profiles)
                         )
                         rejectEarlyKill(f)
                     }
-                    if (step.anyOf) {
-                        const changedIndex = f.skillFrame(step.id, step.index === 0 ? 1 : 0)
-                        f.dispatch(changedIndex)
-                        assert.deepEqual(
-                            f.proof(),
-                            accepted,
-                            'another child on the same cast cannot cross a loop boundary',
-                        )
-                    }
+                    // Another exact subskill index is a distinct current
+                    // trigger, not a retry of packet. The focused any-of test
+                    // covers that boundary; this wire flow retains exact retry
+                    // and reconnect assertions without injecting extra casts.
                     if (first && [1010101, 1020011, 1120021].includes(profile.fsm)) {
                         f.reconnect()
                         f.dispatch(packet)

@@ -293,7 +293,7 @@ test('current exact skills distinguish legitimate id/index reports without chang
     assert.equal(currentTeachingReceipt(slot, actor, event(0)), `s:${actor}:${cast}`)
 })
 
-test('current bounded any-of advances one alternative per cast across mechanically expanded rounds', () => {
+test('current bounded any-of consumes distinct exact skill observations across mechanically expanded rounds', () => {
     const f = fixture(201),
         actor = f.hero(107001)
     const choice = () => ({
@@ -321,11 +321,15 @@ test('current bounded any-of advances one alternative per cast across mechanical
     fire(0)
     assert.equal(
         f.c.state.combat.teachingProof[f.row.id].op,
-        1,
-        'same cast cannot become another alternative in the next round',
+        2,
+        'a distinct index is another current OnSkillStart observation, even with the same millisecond timestamp',
     )
-    f.c.arena_now_ms++
-    fire(0)
+    fire(1)
+    assert.equal(
+        f.c.state.combat.teachingProof[f.row.id].op,
+        2,
+        'an already consumed exact observation remains a retry',
+    )
     f.c.arena_now_ms++
     fire(1)
     assert.equal(ready(f, r), true)
@@ -334,6 +338,33 @@ test('current bounded any-of advances one alternative per cast across mechanical
             () => currentTeachingReceipt(rule([{ kind: 'any-of', count: 1, children: bad }]), actor, event(0)),
             /alternative skill contract is malformed/,
         )
+})
+
+test('persisted any-of receipts keep their old index-collapsed replay barrier without rewriting saved facts', () => {
+    const f = fixture(201),
+        actor = f.hero(107001),
+        choice = () => ({
+            kind: 'any-of',
+            count: 1,
+            children: [
+                { kind: 'skill', id: 10700121, index: 0, count: 1 },
+                { kind: 'skill', id: 10700121, index: 1, count: 1 },
+            ],
+        }),
+        r = rule([choice(), choice()]),
+        stamp = String(f.c.arena_now_ms),
+        event = (index, time = stamp) => ({ kind: 'skill', id: 10700121, index, cast: time, stamp: time }),
+        fire = (e) => observeCurrentTeachingProof(f.c, actor, e, currentTeachingReceipt(r, actor, e), f.row, r)
+    fire(event(0))
+    const oldKey = `s:${actor}:10700121:${stamp}`,
+        p = f.c.state.combat.teachingProof[f.row.id]
+    p.receipts = [oldKey] // Actual schema3 receipt shape used before this fix.
+    const saved = structuredClone(p)
+    fire(event(1))
+    assert.deepEqual(f.c.state.combat.teachingProof[f.row.id], saved)
+    fire(event(1, String(++f.c.arena_now_ms)))
+    assert.equal(ready(f, r), true)
+    assert.equal(f.c.state.combat.teachingProof[f.row.id].receipts[0], oldKey)
 })
 
 test('current exact-trigger programs require the current lasting producer contract and a fresh local add', () => {

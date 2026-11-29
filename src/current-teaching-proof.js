@@ -49,10 +49,10 @@ export function currentTeachingReceipt(rule, actor, event) {
     if (event.kind !== 'skill') return `e:${event.element?.uniqueId}`
     // Keep the persisted identities of the three original profiles unchanged.
     if (rule.ops.some((op) => op.kind === 'skill-slot')) return `s:${actor}:${event.cast}`
-    const alternative = rule.ops.some(
-        (op) => op.kind === 'any-of' && op.children.some((child) => child.id === event.id),
-    )
-    return alternative ? `s:${actor}:${event.id}:${event.cast}` : `s:${actor}:${event.id}:${event.index}:${event.cast}`
+    // WaitReleaseSkill compares both skillId and subSkillIndex. SendSkillStart
+    // timestamps each report, rather than providing a parent-cast identity.
+    // Distinct predicates remain distinct even within the same millisecond.
+    return `s:${actor}:${event.id}:${event.index}:${event.cast}`
 }
 
 function formation(state) {
@@ -125,8 +125,7 @@ function validate(rule) {
                         (child) =>
                             child?.kind === 'skill' && positive(child.id) && uint(child.index) && child.count === 1,
                     ) &&
-                    new Set(op.children.map((child) => child.id)).size === 1 &&
-                    new Set(op.children.map((child) => child.index)).size === op.children.length,
+                    new Set(op.children.map((child) => `${child.id}:${child.index}`)).size === op.children.length,
                 'Current teaching alternative skill contract is malformed',
                 ErrorCode.GameConfig,
             )
@@ -340,6 +339,15 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
     // Injection UID and cast identity are bounded receipts. A previously
     // observed future-stage event stays consumed when that stage later opens.
     if (prior?.receipts.includes(key)) return
+    // Old any-of proofs collapsed all indices into this four-part identity.
+    // Preserve those saved facts without rewriting provenance or counting a
+    // replay of that old report as a new index-specific observation.
+    if (
+        event.kind === 'skill' &&
+        rule.ops.some((op) => op.kind === 'any-of' && op.children.some((child) => child.id === event.id)) &&
+        prior?.receipts.includes(`s:${actorId}:${event.id}:${event.cast}`)
+    )
+        return
     const receipts = [...(prior?.receipts ?? []), key]
     if (receipts.length > policy.maxReceipts) {
         c.state.combat.teachingProof = {
