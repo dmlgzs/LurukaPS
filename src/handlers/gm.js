@@ -10,6 +10,8 @@ import { grantRewards } from '../rewards.js'
 import { markAdminAcquisitionDraft } from '../home-currency-acquisition.js'
 import { heroModules, heroBattleLimits, syncBattle } from '../battle.js'
 import { setGmBattleBoost } from '../gm-session-battle.js'
+import { gmHelpMessages, gmHelpText } from '../gm-help.js'
+import { serverChatNotice } from '../server-chat.js'
 import { rememberMap, worldSync } from './world.js'
 import { deliveryKey } from '../task-delivery.js'
 import {
@@ -64,7 +66,7 @@ export function registerGM(on, { enabled = true } = {}) {
         const count = (n) => ensure(args.length === n, 'Usage: ' + help)
         if (name === 'help') {
             count(0)
-            result = help
+            result = gmHelpText
         } else if (name === 'acceptall') {
             ensure(args.length <= 1 && (!args.length || args[0].toLowerCase() === 'dev'), 'Usage: acceptall [dev]')
             graphs ??= new TaskGraphs(c.tables)
@@ -284,5 +286,14 @@ export function registerGM(on, { enabled = true } = {}) {
     }
     on('GMCommand', (c, r) => run(c, [r]))
     on('GMCommands', (c, r) => run(c, r.cmds ?? []))
-    return (c, text) => run(c, [{ command: Buffer.from(text).toString('base64') }])
+    return (c, text) => {
+        const result = run(c, [{ command: Buffer.from(text).toString('base64') }])
+        if (text.trim().toLowerCase() === 'help')
+            for (const message of gmHelpMessages)
+                c.push(
+                    'CSProtoChatInfoChange',
+                    serverChatNotice(c.tables, c.state, Buffer.from(message).toString('base64'), c.now),
+                )
+        return result
+    }
 }

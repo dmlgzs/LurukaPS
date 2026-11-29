@@ -127,9 +127,36 @@ Additional discovery settings include `LURUKAPS_VERSION`, `LURUKAPS_HOT_REVISION
 
 The corresponding legacy `AZUR_*` variables remain supported. When both namespaces are configured, `LURUKAPS_*` takes precedence.
 
-## GM Command
+## GM Commands
 
-TODO: Document GM commands and usage.
+Send GM commands in **world chat**, starting with `/`. For example, `/item 300000 10` grants ten units of softwood. `/help` displays the command guide as four numbered chat messages covering items and currency, characters and combat, tasks and maps, and parameters and examples. They use the same sender as the automatic anti-scam notice. Only the requesting player receives these messages; commands and help replies are not stored in server chat history or broadcast to other players.
+
+GM commands are enabled by default. Set `LURUKAPS_ENABLE_GM=0` to disable them, including `/help`. Command names are case-insensitive. Separate arguments with spaces; `<...>` denotes a required argument and `[...]` an optional one. Do not type these brackets.
+
+| Command | Aliases | Effect |
+| --- | --- | --- |
+| `/help` | — | Show the command guide. |
+| `/item <id> <count>` | `/additem` | Grant a common item from `common_item`. |
+| `/give <type> <id> <count>` | — | Grant a reward through the normal reward handler; its type, ID, and quantity must be supported. |
+| `/gold <count>` | — | Add 尤尼 (currency ID 2). |
+| `/diamond <count>` | — | Add 秘虹晶 (currency ID 1). |
+| `/giveall` | — | Grant 999 of each stackable common item, ensure one of each single-instance common item, and add each missing soul essence. Existing soul essences are preserved. |
+| `/giveallgifts` | — | Grant 999 of each configured hero gift and hero-linked dorm furniture item. |
+| `/giveallheroes` | `/allheroes` | Add each missing eligible permanent hero from the current tables. |
+| `/giveallpets` | `/allpets` | Add each missing eligible permanent pet; enough free slots in unlocked pet boxes are required. |
+| `/unlockallsaddles` | `/allsaddles` | Add each missing mount saddle from the current tables. |
+| `/level <level>` | — | Set the player level and reset current experience to zero. The level must exist in `player_level`. |
+| `/monthcard <count>` | — | Simulate purchasing the configured monthly card `count` times, subject to its normal purchase limits. |
+| `/statboost [on\|off]` | — | Add 10000 ATK, DEF, and maximum HP to heroes and pets in the active formation for the current connection. Defaults to `on`; repeated use does not stack, and reconnecting clears it. |
+| `/heal` | — | Restore owned heroes' HP and SP and clear their dead state. |
+| `/tp <birth-point-id>` | `/teleport` | Teleport to a configured `world_borthpos` entry. This takes a birth-point ID, not a map ID or coordinates. |
+| `/acceptall [dev]` | — | Accept currently available unfinished non-main tasks; `dev` also includes development/test tasks. |
+| `/cleardevtasks` | — | Remove active development/test tasks. |
+| `/taskgoal` | — | Complete the first incomplete objective in the current task's first active flow. Prefer the tracked main task, then another main task, then the tracked task, then the first active task. This does not complete the entire task chain. |
+| `/unlockpoints` | `/allpoints` | Unlock currently supported transfer points while retaining existing point records. |
+| `/unlockmaps` | — | Mark all world maps unlocked and unlock currently supported transfer points. |
+
+Counts and monthly-card quantities must be integers from 1 to 1000000. IDs must be valid positive uint32 values; reward types must be from 1 to 255 and supported by the reward handler. Unique rewards generally require a count of 1, and inventory, currency, and other gameplay limits still apply. Common reward types for `/give` are `1` (hero), `3` (common item), `5` (pet), `9` (soul essence), `10` (currency), and `25` (mount saddle).
 
 ## Saved Data
 

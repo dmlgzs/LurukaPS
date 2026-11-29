@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { releaseGmBattleSession } from './gm-session-battle.js'
+import { serverChatNotice } from './server-chat.js'
 import { enqueuePeerSync } from './peer-sync-baseline.js'
 import { GachaArtwork } from './gacha-artwork.js'
 import { configureSourceDiagnostics } from './source-diagnostics.js'
@@ -33,8 +34,6 @@ import { createGateServerHandshake } from './wire-ecdh.js'
 const ENTRY_WORLD_CHAT_DELAY_MS = 15_000
 const ENTRY_WORLD_CHAT_TEXT_BASE64 =
     'THVydWthUFMg5piv55So5LqO5a2m5Lmg56CU56m25Y2P6K6u5a6e546w55qE5YWN6LS55byA5rqQ6L2v5Lu244CC5aaC5p6c5L2g5piv5LuY6LS56LSt5Lmw55qE77yM6YKj5L2g5bey57uP6KKr6aqX5LqG44CCTHVydWthUFMgaXMgZnJlZSBhbmQgb3Blbi1zb3VyY2Ugc29mdHdhcmUgaW50ZW5kZWQgZm9yIGxlYXJuaW5nIGFuZCBwcm90b2NvbCByZXNlYXJjaC4gSWYgeW91IHBhaWQgZm9yIGl0LCB5b3UgaGF2ZSBiZWVuIHNjYW1tZWQuIEdpdEh1YjogaHR0cHM6Ly9naXRodWIuY29tL2RtbGd6cy9MdXJ1a2FQUw=='
-const LURUKAPS_CHAT_PROFILE_HEAD_ID = 10114 // CBT3 playercard_dress entry for Luluka
-const LURUKAPS_CHAT_PROFILE_FRAME_ID = 10231 // CBT3 playercard_dress: Kibo Duel Legend frame
 
 async function readJsonBody(req, maxBytes = 1024 * 1024) {
     const chunks = []
@@ -207,33 +206,10 @@ export async function startServer(config, logger = console) {
             try {
                 const state = store.load(session.id).state,
                     now = Math.floor(Date.now() / 1000),
-                    room = Number.isInteger(state.chatWorldRoom) && state.chatWorldRoom > 0 ? state.chatWorldRoom : 1,
-                    basicInfo = state.player.basic_info,
-                    packet = game.packet('CSProtoChatInfoChange', {
-                        target: { tid: String(room), chat_type: 2 },
-                        chat: {
-                            msg: ENTRY_WORLD_CHAT_TEXT_BASE64,
-                            time: now,
-                            type: 0,
-                            player_id: 0,
-                            order: now,
-                            basic_info: {
-                                id: 0,
-                                zone_id: basicInfo.zone_id ?? 1,
-                                name: 'RGltb2xl',
-                                sex: 2,
-                                birth: 0,
-                                lv: 80,
-                                stand_plates: {
-                                    profile: LURUKAPS_CHAT_PROFILE_HEAD_ID,
-                                    profile_frame: LURUKAPS_CHAT_PROFILE_FRAME_ID,
-                                },
-                            },
-                            extra_info: '',
-                            bubbleId: 0,
-                            language: basicInfo.language ?? 1,
-                        },
-                    })
+                    packet = game.packet(
+                        'CSProtoChatInfoChange',
+                        serverChatNotice(tables, state, ENTRY_WORLD_CHAT_TEXT_BASE64, now),
+                    )
                 if (deliverTo(session.id, packet)) logger.info(`Entry world chat: delivered 9932 to ${session.id}`)
                 else logger.warn(`Entry world chat: delivery rejected for ${session.id}`)
             } catch (err) {
