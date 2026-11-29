@@ -10,11 +10,15 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { mailQuestionLink } from '../src/mail-question-links.js'
-import source from '../configs/mail-question-links.json' with { type: 'json' }
+import source from './fixtures/mail-question-links-cbt3.json' with { type: 'json' }
 
 const config = configuration(),
     protocol = new Protocol(config.base),
     tables = new Tables(config.tables)
+// Frozen historical contract input, never a runtime fallback. Current
+// templates and absence of old survey links have their own directed test.
+const templateRows = (cfg) => cfg.templates.map((row) => row && { ...row, jumpType: row.jump_type })
+tables.cache.set('mail', templateRows(source))
 const entry = protocol.byName.get('CSProtoGetQuestionLink'),
     instant = 1800000000
 const ids = ['9007199254740993', '9007199254740994', '9007199254740995', '9007199254740996', '18446744073709551615']
@@ -68,10 +72,15 @@ function error(code) {
     }
 }
 function check(row, override = {}, cfg = source) {
-    return mailQuestionLink({ state: { mail: [row] }, now: instant, ...override }, { u64: row.guid }, cfg)
+    const input = { get: () => templateRows(cfg) }
+    return mailQuestionLink(
+        { state: { mail: [row] }, now: instant, tables: input, ...override },
+        { u64: row.guid },
+        cfg,
+    )
 }
 
-test('10770 opens all five actual template links using complete uint64 GUIDs without writes or unrelated refresh', () => {
+test('10770 preserves the historical five-link contract fixture using complete uint64 GUIDs without writes or unrelated refresh', () => {
     const f = fixture()
     try {
         inject(f)

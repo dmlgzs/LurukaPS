@@ -39,18 +39,17 @@ export function mailQuestionLink(c, request, source = config) {
     }
     ensure(u32(mail.template_id) && mail.template_id > 0, 'Saved mail template is missing', ErrorCode.MailConfigError)
     ensure(
-        source?.schema_version === 1 &&
-            source.mode === 'public-template-link' &&
-            Array.isArray(source.templates) &&
-            Array.isArray(source.allowed_origins),
+        source?.schema_version === 1 && source.mode === 'public-template-link' && Array.isArray(source.allowed_origins),
         'Mail link configuration is malformed',
         ErrorCode.MailConfigError,
     )
-    const templates = source.templates.filter((row) => row?.id === mail.template_id)
+    const rows = c.tables.get('mail')
+    ensure(Array.isArray(rows), 'Current mail templates are malformed', ErrorCode.MailConfigError)
+    const templates = rows.filter((row) => row?.id === mail.template_id)
     ensure(templates.length === 1, 'Mail template is missing or duplicated', ErrorCode.MailConfigError)
     const template = templates[0]
-    ensure(Number.isInteger(template.jump_type), 'Mail jump type is malformed', ErrorCode.MailConfigError)
-    ensure(template.jump_type === 3, 'Mail has no question link', ErrorCode.MailUrlNotFound)
+    ensure(Number.isInteger(template.jumpType), 'Mail jump type is malformed', ErrorCode.MailConfigError)
+    ensure(template.jumpType === 3, 'Mail has no question link', ErrorCode.MailUrlNotFound)
     ensure(
         typeof template.link === 'string' && template.link.length > 0,
         'Mail question link is missing',
