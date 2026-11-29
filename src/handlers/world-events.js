@@ -2,8 +2,8 @@ import { ErrorCode } from '../error-codes.js'
 import { ensure, syncPlayer } from './common.js'
 import { WorldObjectCatalog } from '../world-objects.js'
 import { grantRewards } from '../rewards.js'
-import { u64, combatState, boundedSet } from '../combat-state.js'
-import { enemyDefinition } from '../enemy-state.js'
+import { combatState, boundedSet } from '../combat-state.js'
+import { monsterSceneChangeUpdates } from '../monster-scene-change.js'
 import { admitWorldEvent, checkWorldEventConditions, worldEventAdmitted } from '../world-event-runtime.js'
 function wire(record) {
     return {
@@ -225,41 +225,11 @@ export function registerWorldEvents(on, tables) {
         return { rewards }
     })
     on('MonsterSceneChange', (c, r) => {
-        const infos = r.infos ?? []
-        ensure(Array.isArray(infos) && infos.length <= 256, 'Invalid monster scene batch')
-        if (!infos.length) return
+        const updates = monsterSceneChangeUpdates(tables, c.state, r)
+        if (!updates.length) return
         const battle = combatState(c.state, c.now)
         battle.monsterScenes ??= {}
-        const objects = new Map(tables.get(`worldmap_${c.state.world.map_id}`).map((row) => [row.id, row]))
-        const playableMonsters = new Set(
-            Object.entries(c.state.playableEnemies ?? {})
-                .filter(([key]) => key.startsWith(`${c.state.world.map_id}:`))
-                .flatMap(([, entry]) => entry.entities.map((entity) => entity.uuid)),
-        )
-        const eventTargets = new Set()
-        for (const [key, event] of Object.entries(c.state.worldEvents ?? {})) {
-            if (!key.startsWith(`${c.state.world.map_id}:`) || event.expired) continue
-            const row = tables.find('world_event', event.cfg_id)
-            for (const value of String(row?.targetParamList ?? '').split('|')) {
-                const id = Number(value.split('#')[0])
-                if (Number.isInteger(id) && id > 0) eventTargets.add(id)
-            }
-        }
-        for (const info of infos) {
-            const id = u64(info.tar_id),
-                value = BigInt(id),
-                kind = Number(value >> 56n),
-                objectId = Number(value & 0xffffffffn),
-                scene = info.scene ?? 0,
-                worldObject = objects.get(objectId),
-                spawner = worldObject && tables.find('world_spawner', worldObject.spawnerId)
-            ensure([0, 1, 2, 3].includes(scene), 'Invalid monster scene')
-            ensure(
-                (kind === 3 && (spawner?.objectType === 50 || eventTargets.has(objectId))) ||
-                    (kind === 7 && playableMonsters.has(id)) ||
-                    (kind === 4 && !!enemyDefinition(tables, c.state, id)),
-                'Unknown scene monster',
-            )
+        for (const { id, scene } of updates) {
             boundedSet(battle.monsterScenes, id, { scene, updated_at: c.now }, 512)
         }
     })

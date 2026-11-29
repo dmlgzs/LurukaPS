@@ -227,6 +227,7 @@ import { registerSceneShowcase } from './handlers/scene-showcase.js'
 import { registerWorldObjects, reconcileWorldCollectionFinalDrops } from './handlers/world-objects.js'
 import { registerWorldObjectAoi } from './handlers/world-object-aoi.js'
 import { resetWorldObjectAoiSession } from './world-object-aoi.js'
+import { monsterSceneChangeUpdates } from './monster-scene-change.js'
 import { registerTransform } from './handlers/transform.js'
 import { registerWorldCombat } from './handlers/world-combat.js'
 import { registerWorldSearch } from './handlers/world-search.js'
@@ -1426,11 +1427,11 @@ export class Game {
             )
             return []
         }
-        if (e.name === 'CSProtoMonsterSceneChange' && !(r.infos ?? []).length)
-            return this.store.read(session.id, (state) => {
-                handler({ state, tables: this.tables, now }, r)
-                return []
-            })
+        if (
+            e.name === 'CSProtoMonsterSceneChange' &&
+            this.store.read(session.id, (state) => monsterSceneChangeUpdates(this.tables, state, r).length === 0)
+        )
+            return []
         if (e.name === 'CSProtoShortcutKeySet')
             return this.store.transact(
                 session.id,
