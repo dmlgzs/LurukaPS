@@ -1,485 +1,608 @@
 {
-  "profiles": [
-    {
-      "battleFsmType": 102,
-      "sourceGraph": "ast_fsm_prologue_boss",
-      "sourceSha256": "acf47412b6e114d5ce0752989389061b1b9b3a7bd8a493e18521776179bc93f9",
-      "rules": [
-        {
-          "fsmNode": "24",
-          "stories": [
-            100603
-          ],
-          "validation": "story"
-        }
-      ]
+    "schemaVersion": 1,
+    "clientVersion": "1.0.0",
+    "packageVersion": "3217420",
+    "origin": "CURRENT_CLIENT_STATIC",
+    "source": {
+        "globalAssetSha256": "7291a007a741fb5aff1867de6d67979cd4d25df7fcb374c63a750e1eacfd9b0c",
+        "fsmCatalogueSha256": "3f8958f41e5e5ea17f11a777924606fbc527f819d20b3de5b57ab7dcce9a26d8",
+        "vstringSha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+        "worldEnemyGroupSha256": "bc91245ed99b92a5b7116fa3106b2788ff3e4dd05c3469d5e1b4352fedf06142",
+        "storyTableSha256": "0d33232a39f4f890f658ca36fb01dd5460a205cec77550b83fa7790d99851f2a"
     },
-    {
-      "battleFsmType": 1001,
-      "sourceGraph": "ast_fsm_battle_teach_1001",
-      "sourceSha256": "5f5447a11f4bdc9e7025f38517768ad1795a328de1cc78032fa54ae40b77d909",
-      "rules": [
+    "profiles": [
         {
-          "fsmNode": "5",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1002,
-      "sourceGraph": "ast_fsm_battle_teach_1002",
-      "sourceSha256": "1a40bda8ec082b3def25c0b674749a9dc73ab79ac72cfef5e09dade318b5d571",
-      "rules": [
-        {
-          "fsmNode": "5",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1003,
-      "sourceGraph": "ast_fsm_battle_teach_1003",
-      "sourceSha256": "6cf2ce44f5bdc1284d020b764280e2dcacb6a8b62758b83d6e4ab9e0718714e5",
-      "rules": [
-        {
-          "fsmNode": "4",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 2001,
-      "sourceGraph": "ast_fsm_battle_teach_2001",
-      "sourceSha256": "b724d2d5090994594be741672ebbcd9d3186e70c014985deb96d5986b507c0f2",
-      "rules": [
-        {
-          "fsmNode": "2",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 2002,
-      "sourceGraph": "ast_fsm_battle_teach_2002",
-      "sourceSha256": "dbe68f52ad4930d7afd11fb71fe640990e30bae6f729ab9a9a99a711c7111dd3",
-      "rules": [
-        {
-          "fsmNode": "2",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 3001,
-      "sourceGraph": "ast_fsm_battle_teach_3001",
-      "sourceSha256": "9055f3cfe81580265d9a42b65cfe08e0f43ff5b80a4dac37949f352e411d6556",
-      "rules": [
-        {
-          "fsmNode": "3",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 3002,
-      "sourceGraph": "ast_fsm_battle_teach_3002",
-      "sourceSha256": "f01f564f8ad7aa955627c6052aff60f3f44e04974a9d537b8ac84067749df5c8",
-      "rules": [
-        {
-          "fsmNode": "3",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 4001,
-      "sourceGraph": "ast_fsm_battle_teach_4001",
-      "sourceSha256": "bc69f36743fcd5c7f0180d3ea608af1e0e6aa5d3e96a006865a7406777b38f3f",
-      "rules": [
-        {
-          "fsmNode": "3",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 5001,
-      "sourceGraph": "ast_fsm_battle_teach_5001",
-      "sourceSha256": "4af8c2bb0206059ec9f0f0e3da16de442ce5dbef2dae2a773f633c19d9409cce",
-      "rules": [
-        {
-          "fsmNode": "11",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 101524,
-      "sourceGraph": "ast_fsm_story_101524",
-      "sourceSha256": "e70e44124a5a289eefc5b9610c785b32f938aa2c69b1a8825b1bfa70fd271f08",
-      "rules": [
-        {
-          "fsmNode": "5",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1010031,
-      "sourceGraph": "ast_fsm_battle_teach_1010031",
-      "sourceSha256": "2186cf2c8b9c80016f89f08bfc662d3b190b22608b1e680dfaa6878a6028c961",
-      "rules": [
-        {
-          "fsmNode": "5",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1010041,
-      "sourceGraph": "ast_fsm_battle_teach_1010041",
-      "sourceSha256": "d41bf807fa47e37c4d78340f058b95618147c3b0ae313d6df4f60f7aa03c5837",
-      "rules": [
-        {
-          "fsmNode": "9",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1010061,
-      "sourceGraph": "ast_fsm_battle_teach_1010061",
-      "sourceSha256": "477ea85986304b6719bd96372e1391b384d93a81aa6b91772bb2eb89cdbb9c92",
-      "rules": [
-        {
-          "fsmNode": "8",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1010071,
-      "sourceGraph": "ast_fsm_battle_teach_1010071",
-      "sourceSha256": "edf2a8541c1d7ded686dec3805132f649794261986a6680f3e7a66330ffa0bcd",
-      "rules": [
-        {
-          "fsmNode": "2",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1010081,
-      "sourceGraph": "ast_fsm_battle_teach_1010081",
-      "sourceSha256": "b395fa5045ed009a701f3b09494fa2be3fc34a938d7999196bd7481f864962c0",
-      "rules": [
-        {
-          "fsmNode": "8",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1010101,
-      "sourceGraph": "ast_fsm_battle_teach_1010101",
-      "sourceSha256": "5d4084ce972120a3151df6dbf67c9c85c1f79541c803555149ff7a7fc430725d",
-      "rules": [
-        {
-          "fsmNode": "7",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1010141,
-      "sourceGraph": "ast_fsm_battle_teach_1010141",
-      "sourceSha256": "53c4525a7713359b52b723bd5872bba776097d0fb4a07d6b4fd0c059cdf8aa5a",
-      "rules": [
-        {
-          "fsmNode": "4",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1020011,
-      "sourceGraph": "ast_fsm_battle_teach_1020011",
-      "sourceSha256": "0fc82b1586e10188efb0e6077f6e87431e1d4f951e69640122edc6910e626a13",
-      "rules": [
-        {
-          "fsmNode": "6",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1030021,
-      "sourceGraph": "ast_fsm_battle_teach_1030021",
-      "sourceSha256": "1b846d98886827b2f0f20ad7c99be1140fb097460c8c17ee854bd93aca33bf9f",
-      "rules": [
-        {
-          "fsmNode": "8",
-          "stories": [],
-          "validation": "client-condition"
+            "battleFsmType": 102,
+            "sourceGraph": "ast_fsm_prologue_boss",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_prologue_boss.asset",
+            "sourceSha256": "3fcbd098d2c0b6f9000b5724ad5a6054e1dd769337d8d09a356cd3fa22402265",
+            "sourceGraphSha256": "a747cba77ca927cd97a492e73d61d3275ed9a407c6085be8febfd04d8fb0029c",
+            "rules": [
+                {
+                    "fsmNode": "24",
+                    "stories": [100603],
+                    "validation": "story"
+                }
+            ]
         },
         {
-          "fsmNode": "17",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1070011,
-      "sourceGraph": "ast_fsm_battle_teach_1070011",
-      "sourceSha256": "6a41fbf1fb02576ea25ac8a244cfd54eeb1d1765cc1a7355aeaadfcd63b6c0f9",
-      "rules": [
+            "battleFsmType": 1001,
+            "sourceGraph": "ast_fsm_battle_teach_1001",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1001.asset",
+            "sourceSha256": "f37f1dc1838ececedfbc8a5d175f90eddd98abaa449118f8f3709692e5194da3",
+            "sourceGraphSha256": "4958ae6f692bb0df9913b384947be9f31234c8a4d59cb177bdaa6e8dc4ae3d01",
+            "rules": [
+                {
+                    "fsmNode": "5",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "8",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1070021,
-      "sourceGraph": "ast_fsm_battle_teach_1070021",
-      "sourceSha256": "138841907571e559c401a314f5612d9906992f9d3876e4b26df4c544911981ad",
-      "rules": [
+            "battleFsmType": 1002,
+            "sourceGraph": "ast_fsm_battle_teach_1002",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1002.asset",
+            "sourceSha256": "4b3ac4f28e42152173e0fd6cf5a2ad659f09557e35ff6e4af4312a12684bca25",
+            "sourceGraphSha256": "a3578e97c7cb2fcfa068e0d7110af9a81451c6b4628f48609c3e7d581a1f6bcf",
+            "rules": [
+                {
+                    "fsmNode": "5",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "3",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1070031,
-      "sourceGraph": "ast_fsm_battle_teach_1070031",
-      "sourceSha256": "6b06cf7c2fa56a756ce06a42a152c724bbf995f09930f4503e98beb3f542f553",
-      "rules": [
+            "battleFsmType": 1003,
+            "sourceGraph": "ast_fsm_battle_teach_1003",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1003.asset",
+            "sourceSha256": "fd7e60d15fef09611d112aff2f3d17954486f750584a1d17fb4e4afe89b0809c",
+            "sourceGraphSha256": "3f6f26936065ef18f1b22de68df7ea95551f06c91289c708991944e231873d76",
+            "rules": [
+                {
+                    "fsmNode": "4",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "3",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1080011,
-      "sourceGraph": "ast_fsm_battle_teach_1080011",
-      "sourceSha256": "00439d82849496e46bd76598cbfd1303f6efb71baaef7bb2ea2762ed9a93eacd",
-      "rules": [
+            "battleFsmType": 2001,
+            "sourceGraph": "ast_fsm_battle_teach_2001",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_2001.asset",
+            "sourceSha256": "4178e60bebee1cb76b277e6cb54bab96876c9c6c5a343a59a09a3450a6886d78",
+            "sourceGraphSha256": "e97a9dda27055dadd828a0f9519fa273b98f85d57baca390660b6739905a187e",
+            "rules": [
+                {
+                    "fsmNode": "2",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "11",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1080021,
-      "sourceGraph": "ast_fsm_battle_teach_1080021",
-      "sourceSha256": "41211e283894454fbeaa854843723d5d26f1b067126e15a4adf9e4ad258771db",
-      "rules": [
+            "battleFsmType": 2002,
+            "sourceGraph": "ast_fsm_battle_teach_2002",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_2002.asset",
+            "sourceSha256": "2b1874ffe68556236b78449ac19ff2f05ce5d3e2e88c0d78367dc6e5b6e87300",
+            "sourceGraphSha256": "d78c78415f59df595e8c261ecaac4dd2235fec1a0706ef9c9224313a9c40375d",
+            "rules": [
+                {
+                    "fsmNode": "2",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "4",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1080031,
-      "sourceGraph": "ast_fsm_battle_teach_1080031",
-      "sourceSha256": "aa273cedcfa36e23ae2712ad0068a178c09e886c6c56b9340f30b006bb8b4a50",
-      "rules": [
+            "battleFsmType": 3001,
+            "sourceGraph": "ast_fsm_battle_teach_3001",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_3001.asset",
+            "sourceSha256": "4408ff5d7876a3f94fd7f7e36c9f5e268679fedfc5c83724d475e8bd4f815ed3",
+            "sourceGraphSha256": "ed2baad795bf9a4c3e01329df674e76ca1948481e1ad4d33bd18666ccbeae71c",
+            "rules": [
+                {
+                    "fsmNode": "3",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "7",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1080051,
-      "sourceGraph": "ast_fsm_battle_teach_1080051",
-      "sourceSha256": "d3a1c5fb0d8f1423b81ff3ec977a5e2f1cd344ce204da85903caecb60c4d88f3",
-      "rules": [
+            "battleFsmType": 3002,
+            "sourceGraph": "ast_fsm_battle_teach_3002",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_3002.asset",
+            "sourceSha256": "f05e424fdee643d2f9d13ba69a4a68bbf3802fce9882a8dc4ea81d1225c36494",
+            "sourceGraphSha256": "30e3dfc666881ae369df57696e59dfe00043027887db12bf463fbdb3473aefd9",
+            "rules": [
+                {
+                    "fsmNode": "3",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "2",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1090011,
-      "sourceGraph": "ast_fsm_battle_teach_1090011",
-      "sourceSha256": "2860513bdc6dd8d92bc3aa17305f1de3a924d46a276055df3ab3d3794e78a2c3",
-      "rules": [
+            "battleFsmType": 4001,
+            "sourceGraph": "ast_fsm_battle_teach_4001",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_4001.asset",
+            "sourceSha256": "4c4a342caaaea989697c8101928a0ff21066c3cd37c0a226697eec7a1af8764a",
+            "sourceGraphSha256": "fbd4fe96550105003a8792a003874e49e2e24ab1704e5561a2bfdd8307103c5a",
+            "rules": [
+                {
+                    "fsmNode": "3",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "4",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1090021,
-      "sourceGraph": "ast_fsm_battle_teach_1090021",
-      "sourceSha256": "4c799022f38d000794d5b4fc4ce7a9c64de31a623d510a62b00c46b16c1878c4",
-      "rules": [
+            "battleFsmType": 5001,
+            "sourceGraph": "ast_fsm_battle_teach_5001",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_5001.asset",
+            "sourceSha256": "cc451422fefc5e630ab30b8823ca2db0698998f1ae5eed92213561b3d1bafbfe",
+            "sourceGraphSha256": "314d6b97e44614bc278eb287db7c50f1b19ffa18acfaabae5387090aa2679d09",
+            "rules": [
+                {
+                    "fsmNode": "11",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "6",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1110011,
-      "sourceGraph": "ast_fsm_battle_teach_1110011",
-      "sourceSha256": "61ef4188d4e277c064a6c9b75396a67b180a13b02d56f60b080da871307651ba",
-      "rules": [
+            "battleFsmType": 101524,
+            "sourceGraph": "ast_fsm_story_101524",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_story_101524.asset",
+            "sourceSha256": "ad4e5c61fbe75fa9d5bdd9a438b8d83a3fd7f68846fe1dab150e21c9608d5f0e",
+            "sourceGraphSha256": "ad65f7cedad22ab999da627793b6aa78238293a80c983da6a8ee56065cce8de5",
+            "rules": [
+                {
+                    "fsmNode": "5",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "5",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1120011,
-      "sourceGraph": "ast_fsm_battle_teach_1120011",
-      "sourceSha256": "046d8d46336f9899f32434b233f12e6b463f5b06624b10134b659c884f299215",
-      "rules": [
+            "battleFsmType": 1010031,
+            "sourceGraph": "ast_fsm_battle_teach_1010031",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1010031.asset",
+            "sourceSha256": "d96afebd105b4d30b05be1123c2865b8f0e09ff686da24ea260a8ac893840e10",
+            "sourceGraphSha256": "b341e67bed3c8a43aa4e45e44e57e3be5bb9379b7234f2179f2eac8577b6ab7e",
+            "rules": [
+                {
+                    "fsmNode": "5",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "6",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1120021,
-      "sourceGraph": "ast_fsm_battle_teach_1120021",
-      "sourceSha256": "ca542e30e6d8179b17c6f6311cb59ca05947f02cfbf39c18f0ac861d0992e43e",
-      "rules": [
+            "battleFsmType": 1010041,
+            "sourceGraph": "ast_fsm_battle_teach_1010041",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1010041.asset",
+            "sourceSha256": "3e16a6623526c14ed495bc5c42b12eb4c451204f6e24452355870cfcc88d9d1a",
+            "sourceGraphSha256": "25a08c6bc6227c006a4b9733b0dfefdb91edbac8aed51d334b83c66a54f08151",
+            "rules": [
+                {
+                    "fsmNode": "9",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "3",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1990011,
-      "sourceGraph": "ast_fsm_battle_teach_1990011",
-      "sourceSha256": "889b414d70c4e710d8fb451bdbaf99d5eca123c3bf6432f8a2790561b6f6ab37",
-      "rules": [
+            "battleFsmType": 1010061,
+            "sourceGraph": "ast_fsm_battle_teach_1010061",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1010061.asset",
+            "sourceSha256": "216fca0a4dc9f3b21f45f696ee00bcebddeb77548038ecc2f488fab707dcaa5a",
+            "sourceGraphSha256": "ff51d85a83de3dd39b0e08862f423d59818b4f4a485788d5cee78c9004f9a763",
+            "rules": [
+                {
+                    "fsmNode": "8",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "8",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1990021,
-      "sourceGraph": "ast_fsm_battle_teach_1990021",
-      "sourceSha256": "5096325e32c64bc7270a852e3c60ccc207f76519c8178a080b193f886e241e11",
-      "rules": [
+            "battleFsmType": 1010071,
+            "sourceGraph": "ast_fsm_battle_teach_1010071",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1010071.asset",
+            "sourceSha256": "c250aeabe1a57b21bd225470b25ea4edfbaac4e050ea44bcc08865996ab58d33",
+            "sourceGraphSha256": "1e63917f1ab0aedc5d95e54ad39594526ed02f51bd377a2a2ef0d9681e243854",
+            "rules": [
+                {
+                    "fsmNode": "2",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "8",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1990031,
-      "sourceGraph": "ast_fsm_battle_teach_1990031",
-      "sourceSha256": "64a0dab268b83db2c7d07b01fc78c4e48d4296534f46668df8ed93e84f71eb63",
-      "rules": [
+            "battleFsmType": 1010081,
+            "sourceGraph": "ast_fsm_battle_teach_1010081",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1010081.asset",
+            "sourceSha256": "9a42ddde98fd0a6928d1070d1e7dcadc0115f11aa6f3b80b2f2ad81bb664319c",
+            "sourceGraphSha256": "6320b0a6fd037addc44153dc7cfd2286de8b4cee79391be64fdc197331a93d88",
+            "rules": [
+                {
+                    "fsmNode": "8",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "4",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 1990081,
-      "sourceGraph": "ast_fsm_battle_teach_1990081",
-      "sourceSha256": "fbe3c0f806b5dc5b2a249e394496e45818ad199f6dbccb2005f2210c3593b368",
-      "rules": [
+            "battleFsmType": 1010101,
+            "sourceGraph": "ast_fsm_battle_teach_1010101",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1010101.asset",
+            "sourceSha256": "d7639bffffd32d163b536dd5e60ee51b4b247ae127acd752cf381e24b9b5087f",
+            "sourceGraphSha256": "baed990c614f6afd8a87c5b08c320a749aed3ddb519b61561d34e97ab12d8ae5",
+            "rules": [
+                {
+                    "fsmNode": "7",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "6",
-          "stories": [],
-          "validation": "client-condition"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 40007601,
-      "sourceGraph": "ast_fsm_battle_boss_400076",
-      "sourceSha256": "b700d3d536bda94e96920266f143426986a6fa5b021195441d21037f4503588b",
-      "rules": [
+            "battleFsmType": 1010141,
+            "sourceGraph": "ast_fsm_battle_teach_1010141",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1010141.asset",
+            "sourceSha256": "5202d0a72dde200d091ae72ba40d4857e554708948a5355a66a21a2682ddb035",
+            "sourceGraphSha256": "d645979ba5f99e7bf4ca5838c6c244b0f2b77f3e7f888b9307d2bc4d2fc34eb3",
+            "rules": [
+                {
+                    "fsmNode": "4",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "9",
-          "stories": [
-            101230
-          ],
-          "validation": "story"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 40008001,
-      "sourceGraph": "ast_fsm_battle_boss_400080",
-      "sourceSha256": "4f6c492c3542fa14e747d7e9d0d9f1c9be25d49a55ab55ccb453971cb55c8155",
-      "rules": [
+            "battleFsmType": 1020011,
+            "sourceGraph": "ast_fsm_battle_teach_1020011",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1020011.asset",
+            "sourceSha256": "7f7278a2f9fd279921685e3aa9d27fada579c6584964347ae98ca0beebd758eb",
+            "sourceGraphSha256": "d0a7190f0e93232a357bc5c41f20a02e0c096900e917ba8acb1d70c98b2ad9d6",
+            "rules": [
+                {
+                    "fsmNode": "4",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "8",
-          "stories": [
-            101511
-          ],
-          "validation": "story"
-        }
-      ]
-    },
-    {
-      "battleFsmType": 40008401,
-      "sourceGraph": "ast_fsm_battle_boss_400084",
-      "sourceSha256": "ea77518ff76d9d750e5bff02ae6e6a1db66971ca40ab83f8a8a2d1f331405ddf",
-      "rules": [
+            "battleFsmType": 1030021,
+            "sourceGraph": "ast_fsm_battle_teach_1030021",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1030021.asset",
+            "sourceSha256": "2fd4931fdbf05f853978fd0b17724901bd757067b938ba8d78f0ab00fca15f0f",
+            "sourceGraphSha256": "0b6670b20d2ffa89fd972dfbd57333caa4462525d11b2551cffc4143dd865ab7",
+            "rules": [
+                {
+                    "fsmNode": "8",
+                    "stories": [],
+                    "validation": "client-condition"
+                },
+                {
+                    "fsmNode": "17",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
         {
-          "fsmNode": "8",
-          "stories": [
-            101266
-          ],
-          "validation": "story"
+            "battleFsmType": 1040011,
+            "sourceGraph": "ast_fsm_battle_teach_1040011",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1040011.asset",
+            "sourceSha256": "2a0413c818d0d1640892e4491ee090c626e5f70184db89bb51fecffd8691024c",
+            "sourceGraphSha256": "706cd08435638ede81d4df87193a3a07f30ef4f3aa68e2354121c8465ea06704",
+            "rules": [
+                {
+                    "fsmNode": "11",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1070011,
+            "sourceGraph": "ast_fsm_battle_teach_1070011",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1070011.asset",
+            "sourceSha256": "36d5209dbe1b9acf76ceb78a2980e20dd5a2e9d1faf18c1fdbd19b4b11f0d2ee",
+            "sourceGraphSha256": "a4838e32a01a0a9618040652a14d79ecae6ca1c3ffc9bca55177014dd40566ec",
+            "rules": [
+                {
+                    "fsmNode": "8",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1070021,
+            "sourceGraph": "ast_fsm_battle_teach_1070021",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1070021.asset",
+            "sourceSha256": "fda9005095841da47cfe21f65c8ec1991adaa77bebe536eeb4c25b63cac4bc42",
+            "sourceGraphSha256": "416049775c607b482401318ba19637b1d459873f03088633bef7ba5ed4a4364a",
+            "rules": [
+                {
+                    "fsmNode": "3",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1070031,
+            "sourceGraph": "ast_fsm_battle_teach_1070031",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1070031.asset",
+            "sourceSha256": "087b01a396de02cffdb849e35adbec9de1bf37210ec05714a9ee87fc4f5f9359",
+            "sourceGraphSha256": "2f22cb516475a54ff3841239f8e4485defaf2e1e35df7ce79c4d8e5746c780b2",
+            "rules": [
+                {
+                    "fsmNode": "3",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1080011,
+            "sourceGraph": "ast_fsm_battle_teach_1080011",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1080011.asset",
+            "sourceSha256": "f2ab3a2b67f2655a42bb9cf8008a9ca4c2687c32f37a786d9e957043e16b738c",
+            "sourceGraphSha256": "4147911bddd3227ece162f370f7ad6cfb8a685cf5f1941ec60f2c36635792708",
+            "rules": [
+                {
+                    "fsmNode": "11",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1080021,
+            "sourceGraph": "ast_fsm_battle_teach_1080021",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1080021.asset",
+            "sourceSha256": "c478d8f6d51f1ea154ca0bfb24429d73517dfcf391ca4ff4a0e33d6d64615955",
+            "sourceGraphSha256": "61027386e57550a986a8b8578337562444c019f8273830b6ae46ee89b31a8c06",
+            "rules": [
+                {
+                    "fsmNode": "4",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1080031,
+            "sourceGraph": "ast_fsm_battle_teach_1080031",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1080031.asset",
+            "sourceSha256": "4f5e9cf2904ac9c9e8cbb783b0ea4dffbd328743d30b89682597d62857f2f458",
+            "sourceGraphSha256": "0cee50b7f515d1c2e418ebb64a96776c6d573a27b9c33a0dd9f36939249f60e1",
+            "rules": [
+                {
+                    "fsmNode": "7",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1080051,
+            "sourceGraph": "ast_fsm_battle_teach_1080051",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1080051.asset",
+            "sourceSha256": "51055c29088f9fa04fb2271fc6bc085436cca2ba15cb4e7de36f2a07418f8c1c",
+            "sourceGraphSha256": "1e13294567d3815807655ecdbacc2a399135c97b605096213400c972a27253d6",
+            "rules": [
+                {
+                    "fsmNode": "2",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1090011,
+            "sourceGraph": "ast_fsm_battle_teach_1090011",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1090011.asset",
+            "sourceSha256": "fb6a722307aeb9bbbd1eea35bc0fc8ea9460f05b6239d79760c0ee2e00c85a5a",
+            "sourceGraphSha256": "636014d85d1e3073bad60de79d32955482fdf41929bf8351142dc611aaa620ee",
+            "rules": [
+                {
+                    "fsmNode": "4",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1090021,
+            "sourceGraph": "ast_fsm_battle_teach_1090021",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1090021.asset",
+            "sourceSha256": "04bf08b09e51d5d2f115fc4c1266c50479e5fc8757fab3e80c8d9edbf669abcd",
+            "sourceGraphSha256": "90c14b4023d06f124cb59e24ea47ba3d7523f1982775fa7d2f2b793a0245cda5",
+            "rules": [
+                {
+                    "fsmNode": "6",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1110011,
+            "sourceGraph": "ast_fsm_battle_teach_1110011",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1110011.asset",
+            "sourceSha256": "a1ccdd4bf667a34c7972f62925ba7c26023aa00effc262ea1104acf78346ac79",
+            "sourceGraphSha256": "ba3d19d3ef1764dbf52a526ed3230a345aae9b65b5d177409ca53a1260696d7a",
+            "rules": [
+                {
+                    "fsmNode": "5",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1120011,
+            "sourceGraph": "ast_fsm_battle_teach_1120011",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1120011.asset",
+            "sourceSha256": "572c5f331c3cf00f94a1b2974bf79d84be3f5e4ca35244f76d279f5f52630572",
+            "sourceGraphSha256": "b72ce103de75378c6dd2a6440263a87ad4a6fcb1b71f54e73b96cb0a02236420",
+            "rules": [
+                {
+                    "fsmNode": "6",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1120021,
+            "sourceGraph": "ast_fsm_battle_teach_1120021",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1120021.asset",
+            "sourceSha256": "32dee2f2e62aa5b6f27bcea54ef2847c58820db0728fb830229b070738188b2d",
+            "sourceGraphSha256": "5b757a55295f7a2546102d99c8bebcf0f41ef679027d7b7708d81eef33f51a0c",
+            "rules": [
+                {
+                    "fsmNode": "3",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1990011,
+            "sourceGraph": "ast_fsm_battle_teach_1990011",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1990011.asset",
+            "sourceSha256": "fd58373780e755a5c0ca7455205b7ffbf3ee433d9b963a8d438aa1aa8c3b8e75",
+            "sourceGraphSha256": "453e475fec3ba30a55bf41ba30e3b3ab815e8c1e5122407345d32588d86c36be",
+            "rules": [
+                {
+                    "fsmNode": "8",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1990021,
+            "sourceGraph": "ast_fsm_battle_teach_1990021",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1990021.asset",
+            "sourceSha256": "e03dad8282e80ccce5c3148186a9f036ecd37b64865dcf00c2203e7315db8e86",
+            "sourceGraphSha256": "7765e5409bb43f534bcb3d29cc4c369857142e6b50fa188487ca6e344aba2025",
+            "rules": [
+                {
+                    "fsmNode": "8",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1990031,
+            "sourceGraph": "ast_fsm_battle_teach_1990031",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1990031.asset",
+            "sourceSha256": "65f24c8431153dc8b9aca799a59d169177ca148d2e48feaae817c074fad8c33d",
+            "sourceGraphSha256": "172568c9a51e84149fa485ee0d709eaa8e0b9e0909d1e44c40082dc936eeb6a1",
+            "rules": [
+                {
+                    "fsmNode": "4",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 1990081,
+            "sourceGraph": "ast_fsm_battle_teach_1990081",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_teach_1990081.asset",
+            "sourceSha256": "7dd55fefe33ad476d836550ae3a16d507547537049eff65aed68afc3824c87ff",
+            "sourceGraphSha256": "149fd29ab69bb1295966bcb48e1a75c9242bed0cd30b2183a29a99266086cbb7",
+            "rules": [
+                {
+                    "fsmNode": "6",
+                    "stories": [],
+                    "validation": "client-condition"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 31100501,
+            "sourceGraph": "ast_fsm_battle_boss_311005",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_boss_311005.asset",
+            "sourceSha256": "bc4dafd16c3d4c941741acaf41324b1d4df22c65eae66c578a1214836a09fe59",
+            "sourceGraphSha256": "dc108743149501e893669fc4255314353cfc553144401adad7000ff3153f6349",
+            "rules": [
+                {
+                    "fsmNode": "5",
+                    "stories": [401111],
+                    "validation": "story"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 40007601,
+            "sourceGraph": "ast_fsm_battle_boss_400076",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_boss_400076.asset",
+            "sourceSha256": "ed67fd00c8c1fd4f4d7372c869302893071e05391d348e9b42aec65544bc7360",
+            "sourceGraphSha256": "d2b487344ff6df0540460daad047af8bbedd7fad10b2ce82655a8c4c5231e159",
+            "rules": [
+                {
+                    "fsmNode": "9",
+                    "stories": [101230],
+                    "validation": "story"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 40008001,
+            "sourceGraph": "ast_fsm_battle_boss_400080",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_boss_400080.asset",
+            "sourceSha256": "0594708d2ff6d91c22fd2f719c1d5b6975083cc8d03e40a09ba05e20f5a6f0ce",
+            "sourceGraphSha256": "4110abb8d02ef05194506451a1da8a3f81258a6fe0a6b5efbefe7f1b1a82843b",
+            "rules": [
+                {
+                    "fsmNode": "8",
+                    "stories": [101511],
+                    "validation": "story"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 40008401,
+            "sourceGraph": "ast_fsm_battle_boss_400084",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_boss_400084.asset",
+            "sourceSha256": "d44d17dbf6a6d8e591196d2638333e5c8027ad2e3e3e61f3af9354cfa361494e",
+            "sourceGraphSha256": "5fc84aed7ced801bdccdd0a73521db9d0f2871edb28405db7be472138dadddf7",
+            "rules": [
+                {
+                    "fsmNode": "8",
+                    "stories": [101266],
+                    "validation": "story"
+                }
+            ]
+        },
+        {
+            "battleFsmType": 40009301,
+            "sourceGraph": "ast_fsm_battle_boss_400093",
+            "sourcePath": "Config/Battle/NCFsm/ast_fsm_battle_boss_400093.asset",
+            "sourceSha256": "257f447280618202e951338adb596afaae11f4064268e4189b36ef19356d1d46",
+            "sourceGraphSha256": "1e2694c1cf9b888f848a922e4222cc9c351f91f6ac774b8a4fa1c93736838895",
+            "rules": [
+                {
+                    "fsmNode": "22",
+                    "stories": [440441],
+                    "validation": "story"
+                }
+            ]
         }
-      ]
-    }
-  ]
+    ]
 }

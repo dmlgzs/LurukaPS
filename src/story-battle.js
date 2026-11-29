@@ -13,6 +13,8 @@ import { recordCombatEnemyDeath } from './combat-enemy-lifecycle.js'
 import { teachingKillReady } from './teaching-kill-conditions.js'
 import { taskOverrideNodeIds } from './task-action-data.js'
 import { settleStoryCampaignScene, endStoryCampaignScene } from './handlers/story-campaign.js'
+import { observeArtifactSource } from './source-diagnostics.js'
+import currentFsms from '../configs/current-battle-fsm-trials.json' with { type: 'json' }
 function activeStoryGroup(tables, state, def, world, graphs) {
     for (const task of state.tasks)
         for (const node of task.nodes) {
@@ -69,9 +71,43 @@ function activeStoryGroup(tables, state, def, world, graphs) {
         }
     return null
 }
-const profiles = JSON.parse(
-    fs.readFileSync(new URL('../configs/battle-config/story-kill-rules.json', import.meta.url)),
-).profiles
+const source = JSON.parse(fs.readFileSync(new URL('../configs/battle-config/story-kill-rules.json', import.meta.url)))
+const positive = (id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff
+ensure(
+    source &&
+        typeof source === 'object' &&
+        !Array.isArray(source) &&
+        source.schemaVersion === 1 &&
+        source.origin === 'CURRENT_CLIENT_STATIC' &&
+        observeArtifactSource('story-kill-rules', source) &&
+        Array.isArray(source.profiles) &&
+        source.profiles.length > 0 &&
+        new Set(source.profiles.map((row) => row?.battleFsmType)).size === source.profiles.length &&
+        source.profiles.every(
+            (row) =>
+                row &&
+                positive(row.battleFsmType) &&
+                typeof row.sourcePath === 'string' &&
+                row.sourcePath.endsWith('.asset') &&
+                /^[a-f0-9]{64}$/.test(row.sourceSha256) &&
+                /^[a-f0-9]{64}$/.test(row.sourceGraphSha256) &&
+                Array.isArray(row.rules) &&
+                row.rules.length > 0 &&
+                row.rules.every(
+                    (rule) =>
+                        rule &&
+                        typeof rule.fsmNode === 'string' &&
+                        ['story', 'client-condition'].includes(rule.validation) &&
+                        Array.isArray(rule.stories) &&
+                        rule.stories.every(positive) &&
+                        new Set(rule.stories).size === rule.stories.length &&
+                        (rule.validation !== 'story' || rule.stories.length > 0),
+                ),
+        ),
+    'Current story-kill source catalogue is malformed',
+    ErrorCode.GameConfig,
+)
+const profiles = source.profiles
 export function registerStoryBattle(on, tables) {
     const world = new WorldObjectCatalog(tables),
         graphs = new TaskGraphs(tables)
@@ -102,13 +138,30 @@ export function registerStoryBattle(on, tables) {
                 group = target?.group
             const profile = profiles.find((p) => p.battleFsmType === group?.battleFsmType)
             ensure(group?.canForceKill === 1 && profile, 'Enemy group has no configured story kill')
+            const binding = currentFsms.fsms.find((row) => row.id === profile.battleFsmType)
+            // Only the used graph is bound. Unrelated catalogue additions and
+            // application/package labels must not invalidate a known rule.
+            ensure(
+                binding?.status === 'parsed' &&
+                    binding.path === profile.sourcePath &&
+                    binding.assetSha256 === profile.sourceSha256 &&
+                    binding.graphSha256 === profile.sourceGraphSha256,
+                'Story-kill graph differs from the current source catalogue; regenerate its rule',
+                ErrorCode.GameConfig,
+            )
             const rules = profile.rules.filter((rule) => !rule.validation || rule.validation === 'story')
             ensure(
                 teaching || rules.length > 0,
                 'Story-kill client-condition validation is not implemented',
                 ErrorCode.FunctionClosed,
             )
-            const matchedRule = rules.find(
+            const available = rules.filter((rule) => rule.stories.every((id) => tables.find('story', id)))
+            ensure(
+                teaching || available.length > 0,
+                'Story-kill prerequisite configuration is unavailable',
+                ErrorCode.StoryConfNotExist,
+            )
+            const matchedRule = available.find(
                 (rule) => rule.stories.length && rule.stories.every((id) => c.state.storyIds?.includes(id)),
             )
             ensure(teaching || matchedRule, 'Required battle story has not played')
