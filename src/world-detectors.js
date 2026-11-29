@@ -5,8 +5,9 @@ import { worldSearchVisible } from './world-search-visible.js'
 import { spend } from './inventory.js'
 
 const models = new WeakMap()
-// WorldFilterMarkByTypeMarkTypes::.cctor (060213f0), not arbitrary item IDs.
-const byType = new Set([22, 23, 25, 5, 26, 90])
+// Current WorldFilterMarkByTypeMarkTypes::.cctor06024a59. Filter membership
+// selects playable_track object types; item IDs do not define that mapping.
+const byType = new Set([22, 23, 25, 5, 26, 28, 90, 91])
 class WorldDetectors {
     constructor(tables) {
         this.tables = tables

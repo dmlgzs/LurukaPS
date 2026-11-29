@@ -18,8 +18,10 @@ import { completeEntrustObject, validateEntrustObjectInteraction, beginMaterialS
 import { taskNodeCompleted } from '../tasks.js'
 import { recordWorldChestOpen } from '../world-chest-progress.js'
 import { worldInteractionRange } from '../world-interaction-range.js'
-// World resource prefabs do not expose their drop ID in worldmap/world_spawner.
-// These IDs match the shipped resource variants and their configured drop pools.
+// Retained LOCAL resource-to-drop bindings, not recovered official foreign keys.
+// Current107 resource bindings/103 prefab containers did not yield the final
+// drop selector. Do not infer new bindings from similar IDs or item names;
+// see WORLD-RESOURCE-DROP-SOURCES-1.0.0.md for evidence and the remaining gap.
 const collectionFinalDrops = new Map([
     [650010, 44001],
     [650020, 44003],
