@@ -145,52 +145,32 @@ done:
     return ok;
 }
 static int live_ui_smoke_test(const wchar_t *directory) {
-    wchar_t config[32768]; int ok=0; HWND game=NULL,unrelated=NULL,settings;
-    WNDCLASSW klass={0}; HINSTANCE instance=GetModuleHandleW(NULL); ATOM registered=0;
+    wchar_t config[32768]; int ok=0; HWND settings;
     if (!capture_directory(directory) || !join_path(config,32768,directory,L"LurukaPS-client.ini") || !read_config(config)) return 0;
     wcscpy(selected_open_id,L"live-ui-before");
     if (!save_config(config)) return 0;
     runtime_controls_enabled=1; runtime_dialog_smoke=1; InterlockedExchange(&live_settings_ready,0);
-    runtime_gate_checked=CreateEventW(NULL,FALSE,FALSE,NULL); runtime_smoke_continue=CreateEventW(NULL,TRUE,FALSE,NULL);
+    runtime_smoke_continue=CreateEventW(NULL,TRUE,FALSE,NULL);
     runtime_smoke_complete=CreateEventW(NULL,TRUE,FALSE,NULL);
-    if (!runtime_gate_checked || !runtime_smoke_continue || !runtime_smoke_complete) goto done;
-    /* Thread startup must return without waiting for UnityMain to create its
-     * window; stopping before that happens must not create a settings window. */
+    if (!runtime_smoke_continue || !runtime_smoke_complete) goto done;
+    /* No Unity window exists and the managed hooks are not initialized. The
+     * settings must still appear minimized, with Save disabled until ready. */
     if (!start_runtime_settings_window(config)) goto done;
-    if (WaitForSingleObject(runtime_gate_checked,2000)!=WAIT_OBJECT_0 ||
-        WaitForSingleObject(runtime_window_created,0)!=WAIT_TIMEOUT || runtime_window) goto done;
-    stop_runtime_settings_window();
-    klass.lpfnWndProc=DefWindowProcW; klass.hInstance=instance; klass.lpszClassName=L"UnityWndClass";
-    registered=RegisterClassW(&klass); if (!registered) goto done;
-    game=CreateWindowExW(0,L"UnityWndClass",L"Synthetic render window",WS_OVERLAPPEDWINDOW,0,0,200,120,NULL,NULL,instance,NULL);
-    unrelated=CreateWindowExW(0,L"STATIC",L"Unrelated shell window",WS_OVERLAPPEDWINDOW,0,0,200,120,NULL,NULL,instance,NULL);
-    if (!game || !unrelated) goto done;
-    ShowWindow(unrelated,SW_SHOWNOACTIVATE); ShowWindow(game,SW_SHOWNOACTIVATE);
-    ResetEvent(runtime_gate_checked);
-    if (!start_runtime_settings_window(config) || WaitForSingleObject(runtime_gate_checked,2000)!=WAIT_OBJECT_0 ||
-        WaitForSingleObject(runtime_window_created,0)!=WAIT_TIMEOUT) goto done; /* Visible render window, not initialized. */
-    ShowWindow(game,SW_HIDE); InterlockedExchange(&live_settings_ready,1); ResetEvent(runtime_gate_checked);
-    if (WaitForSingleObject(runtime_gate_checked,2000)!=WAIT_OBJECT_0 ||
-        WaitForSingleObject(runtime_window_created,0)!=WAIT_TIMEOUT) goto done; /* Initialized, only unrelated window visible. */
-    ShowWindow(game,SW_SHOWNOACTIVATE);
     if (WaitForSingleObject(runtime_window_created,5000)!=WAIT_OBJECT_0) goto done;
     settings=(HWND)InterlockedCompareExchangePointer(&runtime_window,NULL,NULL);
     if (!settings || !IsWindowVisible(settings) || !IsIconic(settings) || GetForegroundWindow()==settings ||
-        GetWindow(settings,GW_OWNER) || !(GetWindowLongPtrW(settings,GWL_EXSTYLE)&WS_EX_APPWINDOW)) goto done;
+        GetWindow(settings,GW_OWNER) || !(GetWindowLongPtrW(settings,GWL_EXSTYLE)&WS_EX_APPWINDOW) ||
+        InterlockedCompareExchange(&live_settings_ready,0,0) || IsWindowEnabled(GetDlgItem(settings,IDOK))) goto done;
     SetEvent(runtime_smoke_continue);
     if (WaitForSingleObject(runtime_smoke_complete,5000)!=WAIT_OBJECT_0 || !IsWindow(settings)) goto done;
     stop_runtime_settings_window();
     ok=!IsWindow(settings) && !runtime_window;
 done:
     stop_runtime_settings_window(); close_protocol_capture();
-    if (game) DestroyWindow(game);
-    if (unrelated) DestroyWindow(unrelated);
-    if (registered) UnregisterClassW(L"UnityWndClass",instance);
-    if (runtime_gate_checked) CloseHandle(runtime_gate_checked);
     if (runtime_smoke_continue) CloseHandle(runtime_smoke_continue);
     if (runtime_smoke_complete) CloseHandle(runtime_smoke_complete);
-    runtime_gate_checked=runtime_smoke_continue=runtime_smoke_complete=NULL;
-    log_line("Runtime settings startup: asynchronous wait, early-stop cleanup, visible Unity window plus initialization, minimized without activation: %s",ok?"PASS":"FAIL");
+    runtime_smoke_continue=runtime_smoke_complete=NULL;
+    log_line("Runtime settings startup: immediate minimized dialog before client initialization, without activation; shutdown cleanup: %s",ok?"PASS":"FAIL");
     log_line("Live settings UI: independent thread, initialization gate, locked launch-only controls, five edits, save confirmation and minimize/restore: %s",ok?"PASS":"FAIL");
     return ok;
 }

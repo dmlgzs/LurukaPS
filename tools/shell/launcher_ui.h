@@ -12,13 +12,13 @@ typedef struct {
     int expanded,runtime,was_ready,capture_error_seen,dialog_result;
     wchar_t status[256];
 } LauncherDialog;
-static HANDLE runtime_window_thread,runtime_window_stop,runtime_window_started,runtime_window_created;
+static HANDLE runtime_window_thread,runtime_window_stop,runtime_window_started;
 static PVOID volatile runtime_window;
 static wchar_t runtime_window_config[32768];
 enum { UI_STOP_RUNTIME=WM_APP+41 };
 #ifdef SHELL_SELF_TEST
 static int account_dialog_smoke,runtime_dialog_smoke;
-static HANDLE runtime_gate_checked,runtime_smoke_continue,runtime_smoke_complete;
+static HANDLE runtime_window_created,runtime_smoke_continue,runtime_smoke_complete;
 #endif
 static void ui_finish_dialog(HWND dialog,LauncherDialog *ui,int result) {
     if (ui->runtime==UI_RUNTIME_BACKGROUND) { ui->dialog_result=result; DestroyWindow(dialog); }
@@ -212,7 +212,7 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
             EnableWindow(GetDlgItem(dialog,UI_REGISTRY),FALSE); EnableWindow(GetDlgItem(dialog,IDOK),FALSE);
             ui_status(dialog,ui,L"等待客户端初始化，完成后可保存设置。\n服务器地址、登录方式和存储路径为启动设置。");
             SetTimer(dialog,2,200,NULL);
-        } else ui_status(dialog,ui,L"游戏就绪后，可从任务栏打开“运行设置”。");
+        } else ui_status(dialog,ui,L"启动后，可从任务栏打开“运行设置”。");
         ui_layout(dialog,ui); ui_enable_fields(dialog); ShowWindow(GetDlgItem(dialog,UI_TCP),ui->runtime?SW_SHOW:SW_HIDE);
         ShowWindow(GetDlgItem(dialog,UI_CAPTURE),ui->runtime?SW_SHOW:SW_HIDE);
         SendMessageW(dialog,DM_SETDEFID,IDOK,0);
@@ -379,8 +379,11 @@ static int show_settings_dialog_mode(HINSTANCE instance,const wchar_t *config,in
             if (WaitForSingleObject(runtime_window_stop,0)==WAIT_OBJECT_0) ui_finish_dialog(dialog,&ui,IDOK);
             else {
                 ShowWindow(dialog,SW_SHOWMINNOACTIVE);
-                log_line("Runtime settings available in taskbar after client/window readiness (minimized, no activation)");
-                InterlockedExchangePointer(&runtime_window,dialog); SetEvent(runtime_window_created);
+                log_line("Runtime settings available in taskbar immediately (minimized, no activation; no game/client readiness wait)");
+                InterlockedExchangePointer(&runtime_window,dialog);
+#ifdef SHELL_SELF_TEST
+                SetEvent(runtime_window_created);
+#endif
             }
             while (IsWindow(dialog)) {
                 int received=GetMessageW(&message,NULL,0,0);
@@ -398,37 +401,14 @@ static int show_settings_dialog_mode(HINSTANCE instance,const wchar_t *config,in
     return result==IDOK?1:result==IDCANCEL?0:-1;
 }
 static int show_settings_dialog(HINSTANCE instance,const wchar_t *config) { return show_settings_dialog_mode(instance,config,UI_LAUNCH); }
-/* Match the current Unity player's top-level render window, not the settings
- * dialog, an SDK window, another game process or a still-hidden/minimized window. */
-static BOOL CALLBACK runtime_game_window_callback(HWND window,LPARAM parameter) {
-    DWORD process=0; wchar_t klass[64]; RECT rectangle;
-    GetWindowThreadProcessId(window,&process);
-    if (process!=GetCurrentProcessId() || GetWindow(window,GW_OWNER) || !IsWindowVisible(window) || IsIconic(window) ||
-        !GetClassNameW(window,klass,64) || wcscmp(klass,L"UnityWndClass") ||
-        !GetClientRect(window,&rectangle) || rectangle.right<=0 || rectangle.bottom<=0) return TRUE;
-    *(int *)parameter=1; return FALSE;
-}
-static int runtime_game_window_visible(void) {
-    int visible=0; EnumWindows(runtime_game_window_callback,(LPARAM)&visible); return visible;
-}
 static DWORD WINAPI runtime_settings_thread(void *unused) {
     int result; (void)unused;
-    /* Signal thread readiness immediately so UnityMain is never waiting on its
-     * own future render window. No settings HWND exists during this wait. */
+    /* Create the minimized settings independently of game/network progress.
+     * Only the Save button waits for the managed hooks to become ready. */
     SetEvent(runtime_window_started);
-    for (;;) {
-        DWORD stopped=WaitForSingleObject(runtime_window_stop,200);
-        int ready;
-        if (stopped==WAIT_OBJECT_0) return 0;
-        if (stopped!=WAIT_TIMEOUT) return 1;
-        ready=InterlockedCompareExchange(&live_settings_ready,0,0)!=0 && runtime_game_window_visible();
-#ifdef SHELL_SELF_TEST
-        if (runtime_gate_checked) SetEvent(runtime_gate_checked);
-#endif
-        if (ready) break;
-    }
+    if (WaitForSingleObject(runtime_window_stop,0)==WAIT_OBJECT_0) return 0;
     result=show_settings_dialog_mode(GetModuleHandleW(NULL),runtime_window_config,UI_RUNTIME_BACKGROUND);
-    if (result<0) log_line("Cannot create runtime settings after client/window readiness; game remains running");
+    if (result<0) log_line("Cannot create runtime settings window; game remains running");
     InterlockedExchangePointer(&runtime_window,NULL);
     return result<0?1:0;
 }
@@ -440,14 +420,20 @@ static void stop_runtime_settings_window(void) {
     if (WaitForSingleObject(runtime_window_thread,5000)!=WAIT_OBJECT_0) {
         log_line("Runtime settings thread did not stop before process shutdown"); ExitProcess(1);
     }
-    CloseHandle(runtime_window_thread); CloseHandle(runtime_window_stop); CloseHandle(runtime_window_started); CloseHandle(runtime_window_created);
-    runtime_window_thread=runtime_window_stop=runtime_window_started=runtime_window_created=NULL;
+    CloseHandle(runtime_window_thread); CloseHandle(runtime_window_stop); CloseHandle(runtime_window_started);
+    runtime_window_thread=runtime_window_stop=runtime_window_started=NULL;
+#ifdef SHELL_SELF_TEST
+    CloseHandle(runtime_window_created); runtime_window_created=NULL;
+#endif
 }
 static int start_runtime_settings_window(const wchar_t *config) {
     wcscpy(runtime_window_config,config);
     runtime_window_stop=CreateEventW(NULL,TRUE,FALSE,NULL); runtime_window_started=CreateEventW(NULL,TRUE,FALSE,NULL);
+    if (!runtime_window_stop || !runtime_window_started) goto fail;
+#ifdef SHELL_SELF_TEST
     runtime_window_created=CreateEventW(NULL,TRUE,FALSE,NULL);
-    if (!runtime_window_stop || !runtime_window_started || !runtime_window_created) goto fail;
+    if (!runtime_window_created) goto fail;
+#endif
     runtime_window_thread=CreateThread(NULL,0,runtime_settings_thread,NULL,0,NULL);
     if (!runtime_window_thread) goto fail;
     if (WaitForSingleObject(runtime_window_started,5000)!=WAIT_OBJECT_0) { stop_runtime_settings_window(); return 0; }
@@ -455,6 +441,9 @@ static int start_runtime_settings_window(const wchar_t *config) {
 fail:
     if (runtime_window_stop) CloseHandle(runtime_window_stop);
     if (runtime_window_started) CloseHandle(runtime_window_started);
+#ifdef SHELL_SELF_TEST
     if (runtime_window_created) CloseHandle(runtime_window_created);
-    runtime_window_stop=runtime_window_started=runtime_window_created=NULL; return 0;
+    runtime_window_created=NULL;
+#endif
+    runtime_window_stop=runtime_window_started=NULL; return 0;
 }
