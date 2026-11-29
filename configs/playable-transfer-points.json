@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "packageVersion": "3217420",
+  "admissionPolicy": "LOCAL: an active server-started playable may return to its constant current-scene graph points; graph-node execution is not server-attested",
+  "profiles": [
+    {
+      "playId": 62113,
+      "blueprintId": 363016,
+      "blueprintPath": "Config/World/Graph/Blueprint/ast_level_puzzle_karmana_base_three_in_one_repair_process.asset",
+      "playableSourceSha256": "4e1d3eb10e6ec31e253328d6b8ada16403f3fa93891d4e8bd07e0e6ee658d67e",
+      "graphSha256": "6140530f4ff24e30eaddc22285e8b55ef8c528ce7b7804c042bc88a185ade77d",
+      "transfers": [
+        {
+          "node": "351",
+          "pointId": 623202,
+          "mapId": 6232,
+          "keepPlayable": true,
+          "showType": 2,
+          "placements": [
+            {
+              "mapId": 6232,
+              "objectId": 2500001,
+              "spawnerId": 6040000
+            }
+          ]
+        },
+        {
+          "node": "437",
+          "pointId": 623202,
+          "mapId": 6232,
+          "keepPlayable": true,
+          "showType": 1,
+          "placements": [
+            {
+              "mapId": 6232,
+              "objectId": 2500001,
+              "spawnerId": 6040000
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -43,6 +43,7 @@ import { taskSnapshot } from '../tasks.js'
 import { beginSceneTransition, isPreviousSceneMovement, endSceneTransition } from '../scene-transition.js'
 import { clearWorldEventRuntime, pruneWorldEventRuntime } from '../world-event-runtime.js'
 import { playableSnapshot } from './playable-lifecycle.js'
+import { currentPlayableTransferPoint } from '../playable-transfer-points.js'
 import { cultTrialSnapshot } from '../cult-trial.js'
 import { exitCultTrial } from './cult-trial.js'
 import { clearCultFormation } from '../cult-formation.js'
@@ -452,7 +453,8 @@ export function registerWorld(on) {
             p &&
                 (c.state.world.points.includes(p.id) ||
                     currentDefaultTransferPoint(c.tables, c.state, p) ||
-                    currentTaskTransferPoint(c.tables, c.state, p)),
+                    currentTaskTransferPoint(c.tables, c.state, p) ||
+                    currentPlayableTransferPoint(c.tables, c.state, p, r)),
             'Point is not unlocked',
         )
         rememberMap(c, p.cityId)

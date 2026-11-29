@@ -431,6 +431,23 @@ function describeCreation(c, id) {
         }
         const tables = scopedTables(c.tables, c.state),
             row = catalog(tables).find('worldmap_' + c.state.world.map_id, id.objectId)
+        const campaign = c.state.storyCampaign,
+            record = c.state.worldObjects?.[c.state.world.map_id + ':' + id.objectId]
+        if (
+            campaign?.status === 2 &&
+            campaign.map_id === c.state.world.map_id &&
+            campaign.task_ids?.length &&
+            record?.active === false &&
+            row?.initStatus === 1 &&
+            inactiveCampaignEnemyGroup(tables, c.state, id.guid)
+        ) {
+            // Native AOI batches can still contain dormant static groups in a
+            // task scene. A successful empty entry grants no actor/agent and
+            // leaves the task-owned group and its later activation untouched.
+            // Validate the exact current source and slot before draining it.
+            describe(c, id, true)
+            return null
+        }
         if (!row?.disappearCond || activeTaskWorldBattleSource(tables, c.state, row)) throw error
         let retired
         try {
