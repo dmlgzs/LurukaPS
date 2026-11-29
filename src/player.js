@@ -8,6 +8,7 @@ import { mainHeroConfigId } from './main-hero.js'
 import { planPetGuidAllocation, commitPetGuidAllocation } from './pet-guid.js'
 import { HERO_ACCESSORY_SLOT_COUNT } from './hero-accessory-slots.js'
 import { ensurePlayerCardStandPlates } from './player-card-items.js'
+import { starterWelcomeMail } from './starter-mail.js'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -134,7 +135,7 @@ function emptyStarterPlayer(tables, id, openId, mode) {
         petCatalogVersion: 2,
         petBoxes: [],
         world: { ...tables.position(birth), weather: 1, mount: '0', points: [] },
-        mail: [],
+        mail: [starterWelcomeMail(tables, id)],
         tasks: [],
         claims: [],
         flags: {},
