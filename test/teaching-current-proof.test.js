@@ -367,7 +367,7 @@ test('persisted any-of receipts keep their old index-collapsed replay barrier wi
     assert.equal(f.c.state.combat.teachingProof[f.row.id].receipts[0], oldKey)
 })
 
-test('current exact-trigger programs require the current lasting producer contract and a fresh local add', () => {
+test('current lasting exact-trigger programs require their typed producer contract and a fresh local add', () => {
     const f = fixture(201),
         actor = f.hero(107001)
     const element = {
@@ -377,6 +377,8 @@ test('current exact-trigger programs require the current lasting producer contra
         count: 1,
         networkOperations: [1],
         elementContract: {
+            shape: 'current-lasting-initial-local-add-v1',
+            sourceType: 'Azur.Core.MMap.ConfigTBuffElementParams',
             runtimeIsLasting: true,
             serializedIsLasting: false,
             elementType: 8,

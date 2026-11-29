@@ -98,6 +98,7 @@ export function currentTeachingActor(tables, state, uuid) {
 function validate(rule) {
     ensure(
         rule.sourceShape === currentTeachingShape &&
+            (rule.producerContractsRequired === undefined || rule.producerContractsRequired === true) &&
             rule.proofPolicy === policy.id &&
             /^[0-9a-f]{64}$/.test(rule.sourceSha256) &&
             Array.isArray(rule.ops) &&
@@ -140,7 +141,11 @@ function validate(rule) {
                 'Current teaching executor predicate is malformed',
                 ErrorCode.GameConfig,
             )
-            if (rule.ops.some((candidate) => candidate?.kind === 'skill' || candidate?.kind === 'any-of'))
+            if (
+                rule.producerContractsRequired ||
+                op.elementContract ||
+                rule.ops.some((candidate) => candidate?.kind === 'skill' || candidate?.kind === 'any-of')
+            )
                 ensure(
                     elementProducerAvailable(op),
                     'Current teaching element producer contract is unavailable',

@@ -96,7 +96,7 @@ export function currentTeachingProofCapability(battleFsmType) {
     if (rule?.ops?.some((op) => op.kind === 'attack-hit') && !currentDamage)
         return { available: false, reason: 'current-teaching-damage-predicate-unavailable' }
     if (
-        rule?.ops?.some((op) => op?.kind === 'skill' || op?.kind === 'any-of') &&
+        (rule?.producerContractsRequired || rule?.ops?.some((op) => op?.kind === 'skill' || op?.kind === 'any-of')) &&
         rule.ops.some((op) => op?.kind === 'element' && (!op.elementContract || !op.networkOperations))
     )
         return { available: false, reason: 'current-teaching-element-contract-unavailable' }
@@ -109,7 +109,45 @@ const rules = new Map(
         fs.readFileSync(new URL('../configs/battle-config/teaching-kill-conditions.json', import.meta.url)),
     ).rules.map((r) => [r.battleFsmType, r]),
 )
-function selectedCurrentRule(group) {
+function assertCurrentProducerBindings(tables, rule) {
+    for (const op of rule.ops) {
+        const binding = op.elementContract?.sourceBinding
+        if (!binding) continue
+        ensure(
+            binding && typeof binding === 'object',
+            'Current teaching producer binding is malformed',
+            ErrorCode.GameConfig,
+        )
+        ensure(
+            binding.kind === 'battlefield-item-skill',
+            'Current teaching producer binding is not implemented',
+            ErrorCode.FunctionClosed,
+        )
+        ensure(
+            [binding.itemId, binding.skillId, binding.slot].every((id) => Number.isSafeInteger(id) && id > 0),
+            'Current teaching item identity is malformed',
+            ErrorCode.GameConfig,
+        )
+        const item = tables.find('battlefield_item', binding.itemId)
+        ensure(item, 'Current teaching item configuration is unavailable', ErrorCode.GameConfig)
+        ensure(item.itemType === 1, 'Current teaching item model is not implemented', ErrorCode.FunctionClosed)
+        ensure(
+            typeof item.skillList === 'string' && /^\d+#\d+(?:\|\d+#\d+)*$/.test(item.skillList),
+            'Current teaching item skill list is malformed',
+            ErrorCode.GameConfig,
+        )
+        const entries = item.skillList
+            .split('|')
+            .map((pair) => pair.split('#').map(Number))
+            .filter(([slot]) => slot === binding.slot)
+        ensure(
+            entries.length === 1 && entries[0][1] === binding.skillId,
+            'Current teaching item skill binding changed',
+            ErrorCode.FunctionClosed,
+        )
+    }
+}
+function selectedCurrentRule(tables, group) {
     if (group?.canForceKill !== 1) return null
     const rule = currentRules.get(group.battleFsmType)
     ensure(
@@ -117,12 +155,14 @@ function selectedCurrentRule(group) {
         'Current teaching proof capability is unavailable',
         ErrorCode.FunctionClosed,
     )
-    if (rule)
+    if (rule) {
         ensure(
             currentTeachingProofCapability(group.battleFsmType).available,
             'Current teaching proof producer capability is unavailable',
             ErrorCode.FunctionClosed,
         )
+        assertCurrentProducerBindings(tables, rule)
+    }
     return rule
 }
 export function assertCurrentTeachingProofCapabilities(tables, config) {
@@ -146,7 +186,7 @@ export function assertCurrentTeachingProofCapabilities(tables, config) {
                         ErrorCode.GameConfig,
                     )
                 }
-                selectedCurrentRule(group)
+                selectedCurrentRule(tables, group)
             }
     }
 }
@@ -171,7 +211,7 @@ function targets(tables, state) {
         .filter((row) => row.spawnerId === spawner && (!target || row.id === target))
         .flatMap((row) => {
             const group = tables.find('world_enemy_group', row.expandId),
-                rule = selectedCurrentRule(group)
+                rule = selectedCurrentRule(tables, group)
             return group?.canForceKill === 1 && rule ? [{ row, group, rule }] : []
         })
 }
