@@ -138,7 +138,31 @@ test('current self-break effect interrupts via native break sync, recovers on se
             0,
             'same cast cannot execute the same behavior twice',
         )
-        assert(!call('SetStoryId', request).some((p) => p.id === 11103), 'story completion no longer forces a stop')
+        const beforeStory = state()
+        protocol.encode = (type, value) => {
+            if (type === protocol.byId.get(11103).rsp) throw Error('compat-stop-codec-failure')
+            return encode(type, value)
+        }
+        assert.throws(() => call('SetStoryId', request), /compat-stop-codec-failure/)
+        assert.deepEqual(state(), beforeStory)
+        protocol.encode = encode
+        const storyPackets = call('SetStoryId', request),
+            stop = storyPackets.find((p) => p.id === 11103)
+        assert(stop, 'retain the scoped compatibility notice until Break is complete and verified')
+        assert.equal(protocol.decode(protocol.byId.get(11103).rsp, stop.payload).unit_id, boss)
+        assert.equal(protocol.decode(protocol.byId.get(11103).rsp, stop.payload).skill_id, 400064407)
+        assert(storyPackets.findIndex((p) => p.id === 6060) < storyPackets.findIndex((p) => p.id === 11103))
+        assert.equal(
+            state().combat.skills[boss].skill.skill_id,
+            400064407,
+            'compatibility must not clear actual cast authority',
+        )
+        assert.deepEqual(state().combat.serverBreaks, beforeStory.combat.serverBreaks)
+        assert.deepEqual(state().combat.serverBreakReceipts, beforeStory.combat.serverBreakReceipts)
+        assert(
+            !call('SetStoryId', request).some((p) => p.id === 11103),
+            'do not resend compatibility on repeated completion',
+        )
         const record = state().combat.serverBreaks[boss]
         assert.equal(record.breakMs, 19000)
         assert.equal(record.endMs, 1000)
@@ -169,6 +193,10 @@ test('current self-break effect interrupts via native break sync, recovers on se
             'a later phase skill does not admit this effect',
         )
         assert.equal(state().combat.skills[boss].skill.skill_id, 400064211)
+        assert(
+            !call('SetStoryId', request).some((p) => p.id === 11103),
+            'compatibility must not target a later phase skill',
+        )
         call('SkillStart', { unit_id: boss, skill: { skill_id: 400064407 }, op_time: String(ms) })
         assert.equal(
             sync(call('BattleInfoReduce', effect(107, { time: ms - 1000 }))).length,

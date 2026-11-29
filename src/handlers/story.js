@@ -3,6 +3,7 @@ import { settleStoryCampaignStory } from './story-campaign.js'
 import { ensure } from './common.js'
 import { registerStoryBattle } from '../story-battle.js'
 import { flushTaskSyncAfterStories } from '../tasks.js'
+import { reconcileCompletedPhaseLoop } from '../battle-phase-loop-exits.js'
 export function registerStory(on, tables) {
     registerStoryBattle(on, tables)
     on('SetStoryId', (c, r) => {
@@ -28,6 +29,7 @@ export function registerStory(on, tables) {
         }
         recordStoryCampaignStoryReceipt(c, r)
         c.push('CSProtoStorySync', { infos: { infos: [r.story_id] } })
+        reconcileCompletedPhaseLoop(c, r)
         flushTaskSyncAfterStories(c.tables, c.state, (snapshot) => c.push('CSProtoTaskSync', snapshot))
         settleStoryCampaignStory(c)
         return { u32: r.story_id }
