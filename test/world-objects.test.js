@@ -86,6 +86,47 @@ test('actual CBT3 collection object grants once and re-entry sync preserves comp
         f.store.close()
     }
 })
+test('current home weathered dust stone awards the mapped drop immediately and clears the mine grid', () => {
+    const f = fixture()
+    try {
+        const object = catalog.object(701, 400098),
+            request = {
+                objs: [
+                    {
+                        obj: { obj_id: 400098, complete: true, state_data: { children: [] }, pos: object.pos },
+                        pos: object.pos,
+                        interact_type: 1,
+                        tool_type: 1,
+                        tool_cfg_id: 1,
+                    },
+                ],
+            }
+        f.store.transact(f.session.id, 0, (s) => {
+            s.world.map_id = 701
+            s.world.pos = object.pos
+        })
+        const packets = f.call('WorldObjInteract', request),
+            response = packets.at(-1).data.objs[0],
+            stateSync = packets.find((packet) => packet.id === 9103)
+        assert.equal(response.obj.complete, true)
+        assert.equal(response.obj.active, false)
+        assert.deepEqual(response.drop_ids, [42091])
+        assert.deepEqual(
+            response.rewards.rewards.map(({ itemtype, itemid, itemnum }) => ({ itemtype, itemid, itemnum })),
+            [{ itemtype: 3, itemid: 301000, itemnum: 4 }],
+        )
+        assert(stateSync)
+        assert(
+            stateSync.data.map_info.objs.some(
+                (entry) => entry.obj_id === 400098 && entry.complete && entry.active === false,
+            ),
+        )
+        assert.deepEqual(f.state().worldObjectRewardTrace.at(-1).drop_ids, [42091])
+        assert.deepEqual(f.call('WorldObjInteract', request).at(-1).data.objs[0].rewards.rewards, [])
+    } finally {
+        f.store.close()
+    }
+})
 test('configured chest status drops expand nested pools and are claimed only once', () => {
     const f = fixture()
     try {

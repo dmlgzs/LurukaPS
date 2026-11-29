@@ -101,7 +101,7 @@ export function reconcileWorldCollectionFinalDrops(tables, state) {
     const catalog = new WorldObjectCatalog(tables)
     let changed = false
     for (const [key, record] of Object.entries(state.worldObjects ?? {})) {
-        if (!record.complete || !record.claims?.complete) continue
+        if (!record.complete) continue
         const [map, id] = key.split(':').map(Number)
         if (!Number.isInteger(map) || !Number.isInteger(id)) continue
         let row
@@ -112,7 +112,12 @@ export function reconcileWorldCollectionFinalDrops(tables, state) {
             throw error
         }
         const spawner = row && catalog.find('world_spawner', row.spawnerId)
-        if (!spawner || row.statusReward) continue
+        if (!spawner) continue
+        if (spawner.objectType === 12 && row.keepOnComplete === 0 && record.active !== false) {
+            record.active = false
+            changed = true
+        }
+        if (!record.claims?.complete || row.statusReward) continue
         const collecting = collectingRows(catalog, spawner.id)
         const { dropId } = collectionReward(catalog, spawner, collecting)
         if (!dropId) continue
@@ -215,7 +220,8 @@ export function registerWorldObjects(on, tables) {
         ensure(requested.length <= 64, 'Too many object interactions')
         const records = (c.state.worldObjects ??= {}),
             output = [],
-            points = []
+            points = [],
+            completedBreakables = []
         let awarded = false,
             regionalPuzzleChanged = false
         for (const input of requested) {
@@ -262,16 +268,19 @@ export function registerWorldObjects(on, tables) {
                 complete: old.complete || full,
             }
             if (puzzle) record.active = record.complete ? !!row.keepOnComplete : (old.active ?? true)
+            if (spawner.objectType === 12 && row.keepOnComplete === 0 && record.complete) record.active = false
             const claims = old.claims ?? {}
             let rewards = [],
                 dropIds = [],
                 astraxiomPresentation = false
             const collecting = !drops.length ? collectingRows(catalog, spawner.id) : [],
+                collection = !drops.length ? collectionReward(catalog, spawner, collecting) : {},
+                collectionMode = !!collection.dropId || collecting.length > 0,
                 stageKey = `step:${step}`,
-                pending = collecting.length
+                pending = collectionMode
                     ? (!full && (stage || stageAdvanced) && !claims[stageKey]) || (full && !claims.complete)
                     : !claims[full ? 'complete' : stageKey]
-            if ((claim || (collecting.length && stageAdvanced)) && !old.complete && pending) {
+            if ((claim || (collectionMode && stageAdvanced)) && !old.complete && pending) {
                 const delta = ['x', 'y', 'z'].reduce((n, axis) => n + (c.state.world.pos[axis] - pos[axis]) ** 2, 0)
                 const nearObject = (value) =>
                     value &&
@@ -301,8 +310,8 @@ export function registerWorldObjects(on, tables) {
                         rewards = catalog.drops(drops[index], c.randomInt)
                         claims[`drop:${index}`] = true
                     }
-                } else if (collecting.length) {
-                    const { dropId, ordinary } = collectionReward(catalog, spawner, collecting)
+                } else if (collectionMode) {
+                    const { dropId, ordinary } = collection
                     if (!full && (stage || stageAdvanced) && !claims[stageKey]) {
                         if (dropId) {
                             rewards.push(...catalog.drops(dropId, c.randomInt))
@@ -352,7 +361,7 @@ export function registerWorldObjects(on, tables) {
                     rewards = grantRewards(c.tables, c.state, rewards)
                     awarded = true
                 }
-                if (!collecting.length) claims[full ? 'complete' : stageKey] = true
+                if (!collectionMode) claims[full ? 'complete' : stageKey] = true
                 record.last_reward_step = Math.max(old.last_reward_step ?? 0, step)
             }
             record.claims = claims
@@ -415,13 +424,22 @@ export function registerWorldObjects(on, tables) {
                 currentWire.active = true
                 points.push(currentWire)
             }
+            if (
+                spawner.objectType === 12 &&
+                row.keepOnComplete === 0 &&
+                currentWire.complete &&
+                currentWire.active === false &&
+                old.active !== false
+            )
+                completedBreakables.push(currentWire)
             output[output.length - 1].obj = currentWire
             if (entrustRewards.length) {
                 output[output.length - 1].rewards.rewards.push(...entrustRewards)
                 awarded = true
             }
         }
-        if (points.length) {
+        const worldStateObjects = [...points, ...completedBreakables]
+        if (worldStateObjects.length) {
             //9133 is consumed by DropItemManager for rewards only.9103 updates
             //ServerMap and MapObjSyncComponent.SetStateComplete in the scene.
             c.pushBefore('CSProtoWorldMapSync', {
@@ -432,9 +450,11 @@ export function registerWorldObjects(on, tables) {
                     map_id: c.state.world.map_id,
                     exist: true,
                     area_id: c.state.world.area_id,
-                    objs: points,
+                    objs: worldStateObjects,
                 },
             })
+        }
+        if (points.length) {
             const exploration = observeWorldPointExploration(c.tables, c.state, c.now)
             if (exploration) c.pushBefore('CSProtoWorldExplorationSync', exploration)
         }
