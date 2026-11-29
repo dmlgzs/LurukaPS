@@ -10,6 +10,48 @@ import { publicProfile } from '../src/public-profile.js'
 const fixture = (name, file) => chatShieldFixture('player-card-' + name, file)
 const stand = (f, who = f.a) => f.state(who).player.basic_info.stand_plates
 
+test('fresh accounts initialize table defaults in basic info and the standee bag', () => {
+    const f = fixture('fresh')
+    try {
+        const packets = f.call({}, 'EnterGame', { open_id: 'player-card-fresh-extra' })
+        const basic = f.protocol.decode(f.protocol.byId.get(5001).rsp, packets.find((p) => p.id === 5001).payload).data
+            .basic_info
+        assert.deepEqual(basic.stand_plates, {
+            backboard: 20201,
+            baseboard: 20101,
+            pet_accessory: 20401,
+            role: { config: 20305, url: '' },
+            profile: 10101,
+            profile_frame: 10201,
+        })
+        assert.deepEqual(stand(f), basic.stand_plates)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('login repairs missing standee slots without replacing an existing selection', () => {
+    const f = fixture('migration')
+    try {
+        f.store.transact(f.a.id, 0, (state) => {
+            state.player.basic_info.stand_plates = { profile: 10114, role: { config: 20301, url: 'saved-key' } }
+        })
+        const packets = f.call({}, 'EnterGame', { open_id: 'shield-player-card-migration-a' })
+        const basic = f.protocol.decode(f.protocol.byId.get(5001).rsp, packets.find((p) => p.id === 5001).payload).data
+            .basic_info
+        assert.deepEqual(basic.stand_plates, {
+            backboard: 20201,
+            baseboard: 20101,
+            pet_accessory: 20401,
+            role: { config: 20301, url: 'saved-key' },
+            profile: 10114,
+            profile_frame: 10201,
+        })
+    } finally {
+        f.store.close()
+    }
+})
+
 test('6141 accepts table defaults, publishes sync before null ACK, and preserves omitted slots/counts', () => {
     const f = fixture('partial')
     try {
@@ -52,7 +94,14 @@ test('6141 accepts table defaults, publishes sync before null ACK, and preserves
             profile_frame: 10201,
         })
         assert.deepEqual(publicProfile(f.state(f.a).player.basic_info).stand_plates, stand(f))
-        assert.equal(stand(f, f.b), undefined)
+        assert.deepEqual(stand(f, f.b), {
+            backboard: 20201,
+            baseboard: 20101,
+            pet_accessory: 20401,
+            role: { config: 20305, url: '' },
+            profile: 10101,
+            profile_frame: 10201,
+        })
     } finally {
         f.store.close()
     }

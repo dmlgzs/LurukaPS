@@ -107,7 +107,7 @@ import { repairSavedWorldPointVisibility } from './world-point-activation.js'
 import { astraxiomSnapshot } from './astraxiom.js'
 import { registerNoviceTasks } from './handlers/novice-tasks.js'
 import { registerPetEvolution } from './handlers/pet-evolution.js'
-import { playerCardSnapshot } from './player-card-items.js'
+import { ensurePlayerCardStandPlates, playerCardSnapshot } from './player-card-items.js'
 import { registerActivities } from './handlers/activities.js'
 import { registerFirstShare, firstShareSnapshot } from './activity-first-share.js'
 import { registerCultRank } from './handlers/cult-rank.js'
@@ -1005,6 +1005,7 @@ export class Game {
             }
             const packets = this.store.transact(session.id, e.id, (state, transaction) => {
                 requireProductionWorkModel(state, this.productionWorkPolicy)
+                ensurePlayerCardStandPlates(this.tables, state)
                 migratePetGuidIdentity(this.tables, state, this.protocol)
                 bootstrapStoryClearProofs(this.tables, state)
                 bootstrapHomeWishlistIdentity(this.tables, state)

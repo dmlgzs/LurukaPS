@@ -7,6 +7,7 @@ import { petModelEligibility } from './pet-model-eligibility.js'
 import { mainHeroConfigId } from './main-hero.js'
 import { planPetGuidAllocation, commitPetGuidAllocation } from './pet-guid.js'
 import { HERO_ACCESSORY_SLOT_COUNT } from './hero-accessory-slots.js'
+import { ensurePlayerCardStandPlates } from './player-card-items.js'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -223,6 +224,7 @@ export function seedPlayer(tables, id, openId, options = {}) {
         ErrorCode.GameConfig,
     )
     const state = emptyStarterPlayer(tables, id, openId, mode)
+    ensurePlayerCardStandPlates(tables, state)
     if (mode === 'normal') seedNormalAssets(tables, state, id)
     else seedSandboxAssets(tables, state, id)
     return state

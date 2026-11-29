@@ -30,7 +30,14 @@ test('6142 saves real client object keys to only table-defined custom slots and 
             { config: 20301, url },
         )
         assert.deepEqual(f.protocol.decode('ProtoNullRsp', out.find((p) => p.id === 6142).payload), {})
-        assert.equal(f.state(f.a).player.basic_info.stand_plates, undefined)
+        assert.deepEqual(f.state(f.a).player.basic_info.stand_plates, {
+            backboard: 20201,
+            baseboard: 20101,
+            pet_accessory: 20401,
+            role: { config: 20305, url: '' },
+            profile: 10101,
+            profile_frame: 10201,
+        })
         f.call(f.a, 'ChangeStandPlates', { role: { config: 20301, url } })
         const next = key(f, 20301, 1800000001)
         f.call(f.a, 'SetStandPlatesRole', { config: 20301, url: next })
