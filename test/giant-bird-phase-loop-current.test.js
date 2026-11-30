@@ -146,25 +146,30 @@ test('current self-break effect interrupts via native break sync, recovers on se
             if (type === protocol.byId.get(11103).rsp) throw Error('compat-stop-codec-failure')
             return encode(type, value)
         }
-        assert.throws(() => call('SetStoryId', request), /compat-stop-codec-failure/)
-        assert.deepEqual(state(), beforeStory)
+        let storyPackets
+        assert.doesNotThrow(() => {
+            storyPackets = call('SetStoryId', request)
+        }, 'story completion must not invoke the removed11103 encoder')
         protocol.encode = encode
-        const storyPackets = call('SetStoryId', request),
-            stop = storyPackets.find((p) => p.id === 11103)
-        assert(stop, 'retain the scoped compatibility notice until Break is complete and verified')
-        assert.equal(protocol.decode(protocol.byId.get(11103).rsp, stop.payload).unit_id, boss)
-        assert.equal(protocol.decode(protocol.byId.get(11103).rsp, stop.payload).skill_id, 400064407)
-        assert(storyPackets.findIndex((p) => p.id === 6060) < storyPackets.findIndex((p) => p.id === 11103))
+        assert(
+            storyPackets.some((p) => p.id === 6060),
+            'the native story acknowledgment is retained',
+        )
+        assert(
+            !storyPackets.some((p) => p.id === 11103),
+            'story completion must not send the retired phase-stop compatibility notice',
+        )
         assert.equal(
             state().combat.skills[boss].skill.skill_id,
             400064407,
-            'compatibility must not clear actual cast authority',
+            'story completion must not clear actual cast authority',
         )
         assert.deepEqual(state().combat.serverBreaks, beforeStory.combat.serverBreaks)
         assert.deepEqual(state().combat.serverBreakReceipts, beforeStory.combat.serverBreakReceipts)
+        assert.deepEqual(state().combat.phaseLoopExits, beforeStory.combat.phaseLoopExits)
         assert(
             !call('SetStoryId', request).some((p) => p.id === 11103),
-            'do not resend compatibility on repeated completion',
+            'repeated completion must not restore the retired notification',
         )
         const record = state().combat.serverBreaks[boss]
         assert.equal(record.breakMs, 19000)
