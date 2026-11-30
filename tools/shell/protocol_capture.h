@@ -211,13 +211,21 @@ static int capture_directory(const wchar_t *path) {
     return attributes!=INVALID_FILE_ATTRIBUTES && (attributes&FILE_ATTRIBUTE_DIRECTORY);
 }
 static HANDLE create_protocol_capture_file(const wchar_t *directory,const SYSTEMTIME *started) {
-    wchar_t root[32768],folder[32768],path[32768],name[32]; HANDLE file;
+    wchar_t root[32768],folder[32768],path[32768],name[32],stamp[15]; HANDLE file; SYSTEMTIME now; DWORD suffix=0;
     if (!join_path(root,32768,directory,L"LuruksPSData") || !capture_directory(root) ||
         !join_path(folder,32768,root,L"capture") || !capture_directory(folder)) return INVALID_HANDLE_VALUE;
-    _snwprintf(name,32,L"%04u%02u%02u%02u%02u%02u.jsonl",started->wYear,started->wMonth,started->wDay,
+    /* Production callers timestamp each new interval; fixtures may supply a clock. */
+    if (!started) { GetLocalTime(&now); started=&now; }
+    _snwprintf(stamp,15,L"%04u%02u%02u%02u%02u%02u",started->wYear,started->wMonth,started->wDay,
         started->wHour,started->wMinute,started->wSecond);
-    if (!join_path(path,32768,folder,name)) return INVALID_HANDLE_VALUE;
-    file=CreateFileW(path,FILE_APPEND_DATA,FILE_SHARE_READ,NULL,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+    for (;;) {
+        if (suffix) _snwprintf(name,32,L"%ls_%lu.jsonl",stamp,(unsigned long)suffix);
+        else _snwprintf(name,32,L"%ls.jsonl",stamp);
+        if (!join_path(path,32768,folder,name)) return INVALID_HANDLE_VALUE;
+        file=CreateFileW(path,FILE_APPEND_DATA,FILE_SHARE_READ,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
+        if (file!=INVALID_HANDLE_VALUE || (GetLastError()!=ERROR_FILE_EXISTS && GetLastError()!=ERROR_ALREADY_EXISTS) || suffix==MAXDWORD) break;
+        ++suffix;
+    }
     if (file!=INVALID_HANDLE_VALUE) log_line("Protocol capture file opened: EXE directory/LuruksPSData/capture/%ls",name);
     return file;
 }

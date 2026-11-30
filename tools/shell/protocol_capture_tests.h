@@ -135,11 +135,18 @@ static int protocol_capture_test(const wchar_t *directory) {
     close_protocol_capture();
     if (!join_path(folder,32768,directory,L"LuruksPSData\\capture") ||
         !join_path(path,32768,folder,L"20261128010203.jsonl") || GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES) goto done;
+    /* Identical timestamps must create another file, preserving the first interval. */
+    { HANDLE collision=create_protocol_capture_file(directory,&started); WIN32_FILE_ATTRIBUTE_DATA attributes;
+      if (collision==INVALID_HANDLE_VALUE) goto done;
+      CloseHandle(collision);
+      if (!join_path(path,32768,folder,L"20261128010203_1.jsonl") ||
+          !GetFileAttributesExW(path,GetFileExInfoStandard,&attributes) || attributes.nFileSizeHigh || attributes.nFileSizeLow) goto done; }
     rt.gc_free(capture_settings_root); capture_settings_root=0;
     for (i=1;i<256;++i) if (capture_test_roots[i]) goto done;
     ok=!capture_test_errors;
 done:
     close_protocol_capture(); capture_settings_root=0; rt=saved; object_class=saved_class; capture_messages=saved_enabled;
+    log_line("Protocol capture filename collision: separate empty file at identical timestamp, original records preserved: %s",ok?"PASS":"FAIL");
     log_line("Protocol capture: disabled default, INI roundtrip, pre/post snapshots, 503/504 excluded before serialization in both directions, all instance fields except callback, forwarding/return/LastError, concurrent JSONL and GC roots: %s",ok?"PASS":"FAIL");
     return ok;
 }

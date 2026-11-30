@@ -64,8 +64,20 @@ static DWORD WINAPI live_test_commit_worker(void *value) {
 static int live_values_equal(const LiveSettings *a,const LiveSettings *b) {
     return a->tcp==b->tcp && a->capture==b->capture && a->api==b->api && a->fade==b->fade && !wcscmp(a->open_id,b->open_id);
 }
+static int live_test_capture_name(wchar_t name[32],const SYSTEMTIME *before,const SYSTEMTIME *after) {
+    wchar_t path[32768],lower[15],upper[15]; const wchar_t *base; DWORD length;
+    length=GetFinalPathNameByHandleW(capture_file,path,32768,FILE_NAME_NORMALIZED);
+    if (!length || length>=32768 || !(base=wcsrchr(path,L'\\')) || wcslen(++base)>=32) return 0;
+    _snwprintf(lower,15,L"%04u%02u%02u%02u%02u%02u",before->wYear,before->wMonth,before->wDay,
+        before->wHour,before->wMinute,before->wSecond);
+    _snwprintf(upper,15,L"%04u%02u%02u%02u%02u%02u",after->wYear,after->wMonth,after->wDay,
+        after->wHour,after->wMinute,after->wSecond);
+    if (wcsncmp(base,lower,14)<0 || wcsncmp(base,upper,14)>0) return 0;
+    wcscpy(name,base); return 1;
+}
 static int live_settings_test(const wchar_t *directory) {
     wchar_t config[32768]={0},saved[129],routed[4096]; LiveSettings before,next,after; size_t i;
+    wchar_t first_capture[32],second_capture[32]; SYSTEMTIME enabled_before,enabled_after;
     const wchar_t *url=L"https://example.test/version/client/v1_0/patch";
     HANDLE snapshot_thread=NULL,commit_thread=NULL; DWORD code=1; LiveTestCommit commit; int ok=0;
     BYTE login[96]={0},user[48]={0}; void *klass=(void *)1,*user_pointer=user;
@@ -79,7 +91,12 @@ static int live_settings_test(const wchar_t *directory) {
     if (!apply_live_settings(config,directory,&next)) goto done; /* Initializing: no save/publication. */
     snapshot_live_settings(&after); if (!live_values_equal(&before,&after)) goto done;
     InterlockedExchange(&live_settings_ready,1);
+    GetLocalTime(&enabled_before);
     if (apply_live_settings(config,directory,&next) || rewrite_discovery(url,wcslen(url),routed,4096)!=1) goto done;
+    GetLocalTime(&enabled_after);
+    if (!live_test_capture_name(first_capture,&enabled_before,&enabled_after)) goto done;
+    { HANDLE active=capture_file;
+      if (apply_live_settings(config,directory,&next) || capture_file!=active) goto done; }
     GetPrivateProfileStringW(L"custom",L"keep",L"",saved,129,config); if (wcscmp(saved,L"unchanged")) goto done;
     GetPrivateProfileStringW(L"shell",L"open_id",L"",saved,129,config); if (wcscmp(saved,L"live-after")) goto done;
     /* The next login callback obtains the published identity, with GC field assignment. */
@@ -110,7 +127,10 @@ static int live_settings_test(const wchar_t *directory) {
     live_test_pause=0;
     if (rewrite_discovery(url,wcslen(url),routed,4096)!=0) goto done;
     next.capture=1;
+    GetLocalTime(&enabled_before);
     if (apply_live_settings(config,directory,&next)) goto done;
+    GetLocalTime(&enabled_after);
+    if (!live_test_capture_name(second_capture,&enabled_before,&enabled_after) || !wcscmp(first_capture,second_capture)) goto done;
     { CaptureTestMessage message={L"778"}; capture_message(&message,"send",-1); }
     if (capture_failed || capture_test_errors) goto done;
     next.capture=0; if (apply_live_settings(config,directory,&next)) goto done;
@@ -141,6 +161,7 @@ done:
     close_protocol_capture();
     if (capture_settings_root) rt.gc_free(capture_settings_root);
     capture_settings_root=0;
+    log_line("Live capture filenames: enable-time timestamps, separate intervals and unchanged active file on save: %s",ok?"PASS":"FAIL");
     log_line("Live settings: initially-off hooks, INI preservation, URL toggle, next-login identity, capture close during snapshot/resume, failed-save/open rollback and original-SDK account lock: %s",ok?"PASS":"FAIL");
     return ok;
 }

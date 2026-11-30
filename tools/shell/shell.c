@@ -77,7 +77,6 @@ static int runtime_controls_enabled;
 static volatile LONG live_settings_ready;
 static SRWLOCK settings_lock=SRWLOCK_INIT;
 static int setting_enabled(volatile LONG *value) { return InterlockedCompareExchange(value,0,0)!=0; }
-static SYSTEMTIME launch_time;
 static SRWLOCK log_lock=SRWLOCK_INIT;
 
 static void log_line(const char *fmt, ...) {
@@ -936,7 +935,6 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     Image image={INVALID_HANDLE_VALUE,NULL,NULL,0}, metadata={INVALID_HANDLE_VALUE,NULL,NULL,0};
     HMODULE unity=NULL,game=NULL; FARPROC procedure;
     UnityMainFn unity_main=NULL; (void)previous;
-    GetLocalTime(&launch_time);
     argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if (!argv) return error("Cannot parse arguments");
     for (i=1;i<argc;++i) if (!wcscmp(argv[i],L"--check") || !wcscmp(argv[i],L"--self-test") || !wcscmp(argv[i],L"--help") || !wcscmp(argv[i],L"--ui-smoke-test") || !wcscmp(argv[i],L"--portable-test") || !wcscmp(argv[i],L"--registry-test") || !wcscmp(argv[i],L"--dpi-check")) check_mode=1;
@@ -1049,7 +1047,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
         if (shown<=0) { if (shown<0) error("Cannot open account input dialog"); else rc=0; goto done; }
     }
     runtime_controls_enabled=1;
-    if (!open_protocol_capture(dir,&launch_time)) { error("Cannot open protocol capture JSONL"); goto done; }
+    if (!open_protocol_capture(dir,NULL)) { error("Cannot open protocol capture JSONL"); goto done; }
     if (!SetCurrentDirectoryW(dir) || !SetDllDirectoryW(dir)) { error("Cannot set game directory"); goto done; }
     if (redirect_appdata && !install_portable_paths()) { error("Cannot install process-local AppData redirection"); goto done; }
     if (!join_path(path,32768,dir,L"UnityPlayer.dll")) goto done;

@@ -134,7 +134,7 @@ static TextId apply_live_settings(const wchar_t *path,const wchar_t *directory,c
     wcscpy(checked_url,api_url);
     if (next->api && !normalize_api_url_text(checked_url)) { failure=TXT_ERROR_SERVER; goto done; }
     if (next->capture && capture_file==INVALID_HANDLE_VALUE) {
-        prepared=create_protocol_capture_file(directory,&launch_time);
+        prepared=create_protocol_capture_file(directory,NULL);
         if (prepared==INVALID_HANDLE_VALUE) { failure=TXT_ERROR_CAPTURE_OPEN; goto done; }
     }
     if (!save_config_values(path,next)) { failure=TXT_ERROR_SAVE; goto done; }
