@@ -79,6 +79,7 @@ import { journeySnapshot, observeJourney, notifyJourney } from './journey.js'
 import { achievementSnapshot, notifyAchievements } from './achievements.js'
 import { recordLoginDay } from './login-day-progress.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
+import { abyssDataSnapshot } from './abyss-data.js'
 import { registerAbyssChallenge } from './handlers/abyss-challenge.js'
 import { ensureAbyssScene } from './abyss-scene.js'
 import { recoverRetiredAbyssRun } from './abyss-source-recovery.js'
@@ -2507,6 +2508,10 @@ export class Game {
                 },
                 { seq: frame.seq, pushSeq: frame.pushSeq },
             ),
+            // PageAbbysMain.OnPreOpen reads mode lists immediately after its
+            // asynchronous11449 request. Prime the registered11450 consumer
+            // after player entry, including reconnects, before the first page.
+            this.packet('SCProtoAbyssData', abyssDataSnapshot(this.tables, state, now)),
             this.packet('SCProtoWorldDifficultyInfo', worldDifficultySnapshot(this.tables, state)),
             this.packet('SCProtoShopGoodsTipSync', this.shopGoodsTips.snapshot(state)),
             ...(state.trialGroup ||
