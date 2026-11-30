@@ -11,7 +11,11 @@ import {
 import { ErrorCode } from '../error-codes.js'
 import { currentPlayerTransform } from '../player-transform-vitals.js'
 import { currentWorldPlayer } from '../current-world-player.js'
-import { currentDefaultTransferPoint, currentCampaignTaskTransferPoint } from '../world-point-access.js'
+import {
+    currentDefaultTransferPoint,
+    currentCampaignTaskTransferPoint,
+    currentAbyssEntranceTransferPoint,
+} from '../world-point-access.js'
 import { checkpointSnapshot } from '../world-checkpoints.js'
 import { clearAbyssRuntime, publishAbyssExit } from '../abyss-flow.js'
 import { abyssHeroMapElements } from '../abyss-buffs.js'
@@ -455,7 +459,8 @@ export function registerWorld(on) {
                     currentDefaultTransferPoint(c.tables, c.state, p) ||
                     currentTaskTransferPoint(c.tables, c.state, p) ||
                     currentPlayableTransferPoint(c.tables, c.state, p, r) ||
-                    currentCampaignTaskTransferPoint(c.tables, c.state, p)),
+                    currentCampaignTaskTransferPoint(c.tables, c.state, p) ||
+                    currentAbyssEntranceTransferPoint(c.tables, c.state, p)),
             'Point is not unlocked',
         )
         rememberMap(c, p.cityId)

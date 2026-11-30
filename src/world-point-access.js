@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { preparedSystemAccess } from './system-access.js'
 
 const positive = (value) => Number.isInteger(value) && value > 0 && value <= 0xffffffff
 const transferKinds = new Map([
@@ -71,6 +72,42 @@ export function currentDefaultTransferPoint(tables, state, point) {
     }
     ensure(candidates.length <= 1, 'Default world point has ambiguous current source bindings', ErrorCode.GameConfig)
     return candidates[0] ?? null
+}
+
+// Current GetAllAbbysNode/MapAbbysNode use system1700 and markType201;
+// PageBigMap.ExecuteNodeFunction transports to the marker's configured posId.
+// This is a read-only entrance admission, not an activated waypoint grant.
+export function currentAbyssEntranceTransferPoint(tables, state, point) {
+    const map = state.world?.map_id
+    if (!point || point.cityId !== map || point.type !== 2 || point.lockPoint !== 0) return null
+    const marks = rows(tables, 'world_filter_mark').filter(
+        (mark) => mark?.markType === 201 && mark.worldId === map && mark.posId === point.id,
+    )
+    ensure(marks.length <= 1, 'Abyss entrance point has ambiguous map markers', ErrorCode.GameConfig)
+    if (!marks.length) return null
+    const mark = marks[0]
+    ensure(
+        positive(map) && positive(point.id) && positive(mark.id) && positive(mark.worldmapId),
+        'Abyss entrance point source is malformed',
+        ErrorCode.GameConfig,
+    )
+    one(tables, 'world_filter_mark', mark.id)
+    one(tables, 'world_city', map, ErrorCode.NoWorldCityConf)
+    const current = one(tables, 'world_borthpos', point.id, ErrorCode.NotFoundBirthPoint),
+        object = one(tables, 'worldmap_' + map, mark.worldmapId)
+    ensure(
+        current.cityId === map &&
+            current.type === point.type &&
+            current.lockPoint === point.lockPoint &&
+            object.cityId === map &&
+            object.filterMark === mark.id,
+        'Abyss entrance marker/entity/destination binding differs',
+        ErrorCode.GameConfig,
+    )
+    const access = preparedSystemAccess(tables, state, 1700)
+    ensure(access !== undefined, 'Abyss system authority has not been initialized', ErrorCode.GameConfig)
+    ensure(access, 'Abyss system is locked', ErrorCode.AbyssSysLock)
+    return { pointId: current.id, mapId: map, markerId: mark.id, objectId: object.id }
 }
 
 // dungeon_task pairs taskIds with taskTeleportIds by index (current native
