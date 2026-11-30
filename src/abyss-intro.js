@@ -1,6 +1,8 @@
 import { abyssTables } from './abyss-catalog.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { abyssRoomElapsed, publishAbyssClock } from './abyss-clock.js'
+import { publishAbyssEnemyPresence } from './abyss-presence.js'
 
 export function abyssIntroPlan(external, run) {
     const tables = abyssTables(external),
@@ -38,7 +40,7 @@ export function beginAbyssIntro(c) {
         part_index: run.part_index,
         wave_index: run.wave_index,
         instance_id: run.instance_id,
-        elapsed_before: Math.max(0, c.now - run.real_start_time),
+        elapsed_before: abyssRoomElapsed(run, c.now),
     }
     run.phase = 'intro'
     return true
@@ -75,5 +77,9 @@ export function finishAbyssIntro(c, request) {
     intro.status = 'done'
     run.phase = 'running'
     run.real_start_time = c.now - intro.elapsed_before
+    if (c.state.world.pause?.operate) run.clock_paused_at = c.now
+    else delete run.clock_paused_at
+    publishAbyssClock(c)
+    publishAbyssEnemyPresence(c)
     return {}
 }

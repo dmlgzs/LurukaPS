@@ -3,10 +3,12 @@ import assert from 'node:assert/strict'
 import { abyssFixture } from './abyss-fixture.js'
 import { abyssBattlePlan } from '../src/abyss-battle-config.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { abyssRunTime, abyssTimeoutDue } from '../src/abyss-battle.js'
 
-function fixture(name) {
+function fixture(name, now = 1800000000) {
     const f = abyssFixture(name)
-    f.call('AbyssChallenge', f.request())
+    f.time.now = now
+    const entryPackets = f.call('AbyssChallenge', f.request())
     f.call('MultiCampaignPlayerLoaded')
     f.call('StartDungeonClientOk')
     const run = f.state().abyssRun,
@@ -41,12 +43,16 @@ function fixture(name) {
     f.store.transact(f.session.id, 0, (state) => {
         state.world.pos = { ...pos }
     })
-    return { ...f, plan, row, pos, request }
+    return { ...f, plan, row, pos, request, entryPackets }
 }
 const mapUpdates = (f, packets) =>
     packets
         .filter((packet) => packet.id === f.p.byName.get('CSProtoWorldMapSync').id)
         .map((packet) => f.p.decode(f.p.byName.get('CSProtoWorldMapSync').rsp, packet.payload))
+const appearances = (f, packets) =>
+    packets
+        .filter((packet) => packet.id === f.p.byName.get('SCProtoObjAppearNtf').id)
+        .map((packet) => f.p.decode(f.p.byName.get('SCProtoObjAppearNtf').rsp, packet.payload))
 
 test('current9133 SetComplete marker starts the admitted first wave and duplicates preserve damaged HP and the start time', () => {
     const f = fixture('abyss-marker-current')
@@ -55,11 +61,94 @@ test('current9133 SetComplete marker starts the admitted first wave and duplicat
             packets = f.call('WorldObjInteract', f.request),
             after = f.state(),
             run = after.abyssRun,
-            update = mapUpdates(f, packets).find((value) => value.cmd === 47)
+            update = mapUpdates(f, packets).find((value) => value.cmd === 42)
         assert.equal(run.phase, 'running')
+        const initialClock = f.decode(f.entryPackets, 'SCProtoPausableClockSync'),
+            clock = f.decode(packets, 'SCProtoPausableClockSync'),
+            clockIndex = packets.findIndex((packet) => packet.id === 9205),
+            mapIndex = packets.findIndex((packet) => packet.id === 9103)
+        assert.equal(initialClock.name, 'campaign')
+        assert.equal(initialClock.now_ms, '0')
+        assert.equal(initialClock.paused, true)
+        assert.equal(clock.name, 'campaign')
+        assert.equal(clock.now_ms, '0')
+        assert.equal(clock.paused, false)
+        assert(
+            clockIndex >= 0 && clockIndex < mapIndex,
+            'clock must be installed before marker completion starts the client timer',
+        )
+        const info = f.decode(packets, 'SCProtoAbyssDungeonInfoSync')
+        assert.deepEqual(
+            info.task_tags_list.map((tag) => tag.tag_type),
+            [0, 1, 2],
+        )
+        assert(info.task_tags_list.every((tag) => tag.status === 1))
         assert.equal(run.real_start_time, f.time.now)
         assert.deepEqual(run.wave_objects, f.plan.waves[0].objects)
         assert(update)
+        assert.deepEqual(appearances(f, f.entryPackets), [], 'ready groups must not be admitted for creation')
+        const appeared = appearances(f, packets)
+        assert.deepEqual([...new Set(appeared.map((value) => value.obj.obj_id))], run.wave_objects)
+        for (const appearance of appeared) {
+            const index = packets.findIndex(
+                    (packet) =>
+                        packet.id === f.p.byName.get('SCProtoObjAppearNtf').id &&
+                        f.p.decode(f.p.byName.get('SCProtoObjAppearNtf').rsp, packet.payload).agent_uid ===
+                            appearance.agent_uid,
+                ),
+                controlIndex = packets.findIndex(
+                    (packet) =>
+                        packet.id === f.p.byName.get('SCProtoControlChangeByAddNtf').id &&
+                        f.p.decode(f.p.byName.get('SCProtoControlChangeByAddNtf').rsp, packet.payload).agent_uid ===
+                            appearance.agent_uid,
+                )
+            assert.equal(appearance.agent_type, 4)
+            assert.equal(appearance.obj.obj_type, 3)
+            const data = appearance.obj.obj_data[0],
+                unit = BigInt(data?.cli_battle_data?.unit_id ?? 0),
+                // Current SceneService.GetObjIndex reads the actor GUID, not
+                // merely ObjAppearIndexData.obj_index. Missing data gives -1.
+                slot =
+                    unit && Number(unit & 0xffffffffn) === appearance.obj.obj_id && unit >> 56n === 3n
+                        ? Number((unit >> 32n) & 0xffffffn)
+                        : -1,
+                actor = after.combat.entities[appearance.agent_uid]
+            assert(slot >= 0, 'the native consumer must resolve a real enemy index instead of -1')
+            assert.equal(data.obj_index, slot)
+            assert.equal(data.cli_battle_data.unit_id, appearance.agent_uid)
+            assert.equal(data.cli_battle_data.fobj_base_data.hp, actor.hp)
+            assert.equal(data.cli_battle_data.mon_base_data.enemy_pack, actor.pack_id)
+            assert(
+                mapIndex < index && index < controlIndex,
+                'object data precedes creation admission, then AI ownership',
+            )
+            assert.equal(
+                appearance.obj.obj_data.length,
+                1,
+                'each appearance identifies exactly one real configured slot',
+            )
+        }
+        assert.deepEqual(
+            appeared.map((value) => value.agent_uid).sort(),
+            Object.values(after.combat.entities)
+                .filter((e) => run.wave_objects.includes(e.object_id) && e.hp > 0)
+                .map((e) => e.uuid)
+                .sort(),
+        )
+        assert.equal(update.cmd, 42, 'first activation must clear the current client entity/world cache')
+        const alive = packets.map((packet, index) => ({ packet, index })).filter(({ packet }) => packet.id === 10009)
+        for (const enemy of Object.values(after.combat.entities).filter((enemy) =>
+            run.wave_objects.includes(enemy.object_id),
+        ))
+            assert(
+                alive.some(
+                    ({ packet, index }) =>
+                        index > mapIndex &&
+                        f.p
+                            .decode(f.p.byId.get(10009).rsp, packet.payload)
+                            .infos.some((value) => value.uuid === enemy.uuid && value.hp === enemy.hp),
+                ),
+            )
         for (const id of f.plan.object_ids) {
             const object = update.map_info.objs.find((value) => value.obj_id === id)
             assert.equal(object.active, run.wave_objects.includes(id))
@@ -92,7 +181,25 @@ test('current9133 SetComplete marker starts the admitted first wave and duplicat
         assert.deepEqual(repeated.abyssRun.wave_objects, run.wave_objects)
         assert.equal(repeated.combat.entities[target.uuid].hp, damaged)
         assert(!mapUpdates(f, duplicate).some((value) => value.cmd === 47))
+        assert(!mapUpdates(f, duplicate).some((value) => value.cmd === 42))
         assert(!duplicate.some((packet) => packet.id === f.p.byName.get('CSProtoAbyssDungeonEndSync').id))
+        assert.deepEqual(appearances(f, duplicate), [])
+        const live = f.call('AbyssChallengeRealStart')
+        assert.deepEqual(appearances(f, live), [], 'a duplicate live projection cannot recreate the current group')
+        assert.equal(f.state().combat.entities[target.uuid].hp, damaged)
+        f.store.transact(f.session.id, 0, (state) => {
+            for (const group of Object.values(state.abyssRun.enemy_presence.groups)) delete group.slots
+        })
+        const repaired = f.call('AbyssChallengeRealStart')
+        assert.equal(
+            appearances(f, repaired).find((a) => a.agent_uid === target.uuid).obj.obj_data[0].cli_battle_data
+                .fobj_base_data.hp,
+            damaged,
+        )
+        assert(
+            repaired.some((p) => p.id === f.p.byName.get('SCProtoObjDisappearNtf').id),
+            'drain the old group-wide receipt before replacing it with indexed agents',
+        )
     } finally {
         f.store.close()
     }
@@ -130,7 +237,27 @@ test('current ready marker with an old claimed receipt still validates fresh int
             schema = f.p.byName.get('CSProtoWorldMapSync').rsp
         try {
             f.p.encode = (type, value) => {
-                if (type === schema && value.cmd === 47) throw Error('abyss marker first-wave codec')
+                if (type === f.p.byName.get('SCProtoObjAppearNtf').rsp) throw Error('abyss native creation codec')
+                return encode(type, value)
+            }
+            assert.throws(() => f.call('WorldObjInteract', f.request), /abyss native creation codec/)
+            assert.deepEqual(f.store.load(f.session.id), before)
+        } finally {
+            f.p.encode = encode
+        }
+        try {
+            f.p.encode = (type, value) => {
+                if (type === f.p.byName.get('SCProtoPausableClockSync').rsp) throw Error('abyss campaign clock codec')
+                return encode(type, value)
+            }
+            assert.throws(() => f.call('WorldObjInteract', f.request), /abyss campaign clock codec/)
+            assert.deepEqual(f.store.load(f.session.id), before)
+        } finally {
+            f.p.encode = encode
+        }
+        try {
+            f.p.encode = (type, value) => {
+                if (type === schema && [42, 47].includes(value.cmd)) throw Error('abyss marker first-wave codec')
                 return encode(type, value)
             }
             assert.throws(() => f.call('WorldObjInteract', f.request), /abyss marker first-wave codec/)
@@ -141,10 +268,138 @@ test('current ready marker with an old claimed receipt still validates fresh int
         const packets = f.call('WorldObjInteract', f.request),
             after = f.state()
         assert.equal(after.abyssRun.phase, 'running')
-        assert(mapUpdates(f, packets).some((value) => value.cmd === 47))
+        assert(mapUpdates(f, packets).some((value) => value.cmd === 42))
         assert.deepEqual(after.worldObjects[after.world.map_id + ':' + f.row.id].claims, { complete: true })
         assert.deepEqual(after.abyss, before.state.abyss)
         assert.deepEqual(after.player, before.state.player)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('current abyss wave completion releases old creation agents and admits only the next actual group', () => {
+    const f = fixture('abyss-native-wave-registration-current')
+    try {
+        const first = f.call('WorldObjInteract', f.request),
+            firstAppearance = appearances(f, first)[0],
+            before = f.state(),
+            enemies = Object.values(before.combat.entities).filter((enemy) =>
+                before.abyssRun.wave_objects.includes(enemy.object_id),
+            )
+        // LocalMap excludes mode16's type50 group from automatic creation.
+        // A current ServerMap creation record, not merely active/HP, is required.
+        const activeObjects = new Set(
+                mapUpdates(f, first)
+                    .flatMap((value) => value.map_info.objs ?? [])
+                    .filter((value) => value.active)
+                    .map((value) => value.obj_id),
+            ),
+            creationRecords = new Set(appearances(f, first).map((value) => value.obj.obj_id))
+        assert(activeObjects.has(f.plan.waves[0].objects[0]))
+        assert(
+            creationRecords.has(f.plan.waves[0].objects[0]),
+            'active objects cannot substitute for AddCreateObject admission',
+        )
+        let packets
+        for (const enemy of enemies) {
+            f.time.now++
+            packets = f.call('BattleInfoReduce', {
+                base_time: String(f.time.now * 1000),
+                uint64_dic: [before.abyssRun.challenges[0].control, enemy.uuid],
+                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -enemy.hp } }],
+            })
+        }
+        const disappeared = packets
+            .filter((packet) => packet.id === f.p.byName.get('SCProtoObjDisappearNtf').id)
+            .map((packet) => f.p.decode(f.p.byName.get('SCProtoObjDisappearNtf').rsp, packet.payload))
+        assert(disappeared.some((value) => value.agent_uid === firstAppearance.agent_uid))
+        assert.deepEqual(
+            [...new Set(appearances(f, packets).map((value) => value.obj.obj_id))],
+            f.plan.waves[1].objects,
+        )
+        assert.deepEqual(Object.keys(f.state().abyssRun.enemy_presence.groups).map(Number), f.plan.waves[1].objects)
+        assert.equal(f.state().abyssRun.phase, 'running')
+        assert.equal(f.state().abyss.modes[1].levels[10001].passed, false)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('current abyss campaign clock pauses server timeout and challenge elapsed time, resumes and restores after graph-ready without resetting combat', () => {
+    const f = fixture('abyss-campaign-clock-current')
+    try {
+        f.call('WorldObjInteract', f.request)
+        const start = f.time.now,
+            snapshot = (packets) => f.decode(packets, 'SCProtoPausableClockSync')
+        f.time.now += 5
+        const paused = snapshot(f.call('GamePause', { operate: true, game_time: String(f.time.now * 1000) }))
+        assert.equal(paused.now_ms, '5000')
+        assert.equal(paused.paused, true)
+        const pauseDuration = f.plan.limit + 1
+        f.time.now += pauseDuration
+        assert.equal(abyssRunTime(f.state().abyssRun, f.time.now), 5)
+        assert.equal(abyssTimeoutDue(f.tables, f.state(), f.time.now), false)
+        const stale = snapshot(f.call('GamePause', { operate: false, game_time: String(start * 1000) }))
+        assert.equal(stale.paused, true)
+        assert.equal(stale.now_ms, '5000')
+        const resumed = snapshot(f.call('GamePause', { operate: false, game_time: String(f.time.now * 1000) }))
+        assert.equal(resumed.paused, false)
+        assert.equal(resumed.now_ms, '5000')
+        assert.equal(resumed.total_paused_ms, String(pauseDuration * 1000))
+        f.time.now += 116
+        const live = f.call('AbyssChallengeRealStart'),
+            tags = f.decode(live, 'SCProtoAbyssDungeonInfoSync').task_tags_list,
+            liveClock = snapshot(live),
+            before = f.state()
+        assert.equal(liveClock.now_ms, '121000')
+        assert.deepEqual(
+            tags.map((tag) => tag.status),
+            [1, 1, 3],
+        )
+        assert(mapUpdates(f, live).some((value) => value.cmd === 47))
+        assert(!mapUpdates(f, live).some((value) => value.cmd === 42), 'live refresh must not rebuild the same wave')
+        assert.equal(snapshot(f.call('StartDungeonClientOk')).now_ms, '121000')
+        assert.deepEqual(f.state().combat.entities, before.combat.entities)
+        const dead = Object.values(before.combat.entities).find((e) =>
+            before.abyssRun.wave_objects.includes(e.object_id),
+        )
+        f.call('BattleInfoReduce', {
+            base_time: String(f.time.now * 1000),
+            uint64_dic: [before.abyssRun.challenges[0].control, dead.uuid],
+            battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -dead.hp } }],
+        })
+        const cold = {},
+            entry = f.p.byName.get('CSProtoEnterGame'),
+            coldPackets = f.game.dispatch(cold, {
+                id: entry.id,
+                seq: 9001,
+                payload: f.p.encode(entry.req, { open_id: 'abyss-campaign-clock-current' }),
+            })
+        assert.equal(snapshot(coldPackets).now_ms, '0')
+        assert.equal(snapshot(coldPackets).paused, true)
+        assert.deepEqual(appearances(f, coldPackets), [], 'cold login must wait for the destination graph')
+        const loaded = f.p.byName.get('CSProtoMultiCampaignPlayerLoaded'),
+            loadedPackets = f.game.dispatch(cold, { id: loaded.id, seq: 9002, payload: f.p.encode(loaded.req, {}) })
+        assert.deepEqual(appearances(f, loadedPackets), [], 'full map sync alone must not race the graph')
+        const ready = f.p.byName.get('CSProtoStartDungeonClientOk'),
+            readyPackets = f.game.dispatch(cold, { id: ready.id, seq: 9003, payload: f.p.encode(ready.req, {}) })
+        assert.equal(snapshot(readyPackets).now_ms, '121000')
+        assert.deepEqual(
+            [...new Set(appearances(f, readyPackets).map((value) => value.obj.obj_id))],
+            f.plan.waves[0].objects,
+        )
+        assert(
+            !appearances(f, readyPackets).some((a) => a.agent_uid === dead.uuid),
+            'cold reconstruction cannot admit a dead slot',
+        )
+        assert.equal(f.state().combat.entities[dead.uuid].hp, 0)
+        assert.equal(f.state().abyssRun.real_start_time, start + pauseDuration)
+        const retryPackets = f.call('AbyssChallengeRetry'),
+            retry = snapshot(retryPackets)
+        assert.equal(retry.now_ms, '0')
+        assert.equal(retry.paused, true)
+        assert.equal(retry.total_paused_ms, '0')
+        assert.deepEqual(appearances(f, retryPackets), [])
     } finally {
         f.store.close()
     }

@@ -6,7 +6,9 @@ import { worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
 import { syncBattle } from '../battle.js'
 import { ensure } from './common.js'
 import { ErrorCode } from '../error-codes.js'
-import { startAbyssBattle, advanceAbyssCombat } from '../abyss-battle.js'
+import { startAbyssBattle, advanceAbyssCombat, abyssTaskTags } from '../abyss-battle.js'
+import { publishAbyssClock } from '../abyss-clock.js'
+import { clearAbyssEnemyPresence } from '../abyss-presence.js'
 import { nextAbyssRoom, clearAbyssRuntime, retryAbyssRoom } from '../abyss-flow.js'
 import { abyssModeRecord } from '../abyss-run.js'
 import { finishAbyssIntro, publishAbyssIntro } from '../abyss-intro.js'
@@ -15,6 +17,13 @@ import { publishAbyssMonsterBuffs, publishAbyssHeroMapElements } from '../abyss-
 export function publishAbyssEntry(c) {
     const run = c.state.abyssRun,
         tables = abyssTables(c.tables)
+    run.task_tags ??= abyssTaskTags(c.tables, run, c.now)
+    // A full scene entry replaces the client's creation registry. Its graph
+    // readiness report will re-admit only the still-active room groups.
+    clearAbyssEnemyPresence({ ...c, push: c.pushBefore ?? c.push })
+    // Prime a stopped epoch before a replayed marker can initialize the client
+    // timer.9509 later restores the actual room elapsed time after graph load.
+    publishAbyssClock({ ...c, push: c.pushBefore }, { bootstrap: true })
     // Prime map elements before group7 can create a new half's heroes. The
     // standard cmd47 map delta does not enter a scene or replace its objects.
     publishAbyssHeroMapElements({ ...c, push: c.pushBefore })

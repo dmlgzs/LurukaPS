@@ -8,6 +8,7 @@ import { heroBattleLimits, syncBattle } from './battle.js'
 import { retireTrialActors } from './trial-actors.js'
 import { abyssModeRecord } from './abyss-run.js'
 import { publishAbyssHeroMapElements } from './abyss-buffs.js'
+import { clearAbyssEnemyPresence } from './abyss-presence.js'
 export function nextAbyssRoom(c) {
     const run = requireAbyssRun(c)
     if (run.phase === 'ready' && run.last_transition === 'next') return run
@@ -20,6 +21,7 @@ export function nextAbyssRoom(c) {
     ensure(next, 'Abyss challenge has no next room', ErrorCode.AbyssInvalidChallengeLevel)
     const { route, point } = abyssRoute(abyssTables(c.tables), next.dungeon_id)
     ensure(route.map_id === next.map_id, 'Saved abyss room mapping changed', ErrorCode.InstanceSceneConfNotExist)
+    clearAbyssEnemyPresence({ ...c, push: c.pushBefore ?? c.push })
     run.part_index++
     run.map_id = next.map_id
     run.dungeon_id = next.dungeon_id
@@ -35,6 +37,9 @@ export function nextAbyssRoom(c) {
         'end_time',
         'initialized_map',
         'intro',
+        'clock_paused_at',
+        'clock_paused_seconds',
+        'clock_last_report',
     ])
         delete run[key]
     run.task_tags = abyssTaskTags(c.tables, run, c.now)
@@ -93,6 +98,7 @@ export function clearAbyssRuntime(c, { checkpoint = true } = {}) {
         run = s.abyssRun
     if (!run) return false
     if (checkpoint) saveAbyssCheckpoint(s)
+    clearAbyssEnemyPresence(c)
     // Clear the map cache early; the formation tombstone must wait until the
     // real destination WorldMapSync has selected the ordinary client proxy.
     publishAbyssHeroMapElements(c, true)
@@ -161,6 +167,7 @@ export function retryAbyssRoom(c) {
     run.pet_hp = { ...run.pet_hp }
     for (const row of run.challenges[run.part_index].heros)
         if (row.hero.pet_guid !== '0') run.pet_hp[row.hero.pet_guid] = row.pet_hp
+    clearAbyssEnemyPresence({ ...c, push: c.pushBefore ?? c.push })
     run.phase = 'ready'
     run.retry = true
     run.last_transition = 'retry'
@@ -173,6 +180,9 @@ export function retryAbyssRoom(c) {
         'end_time',
         'initialized_map',
         'intro',
+        'clock_paused_at',
+        'clock_paused_seconds',
+        'clock_last_report',
     ])
         delete run[key]
     run.task_tags = abyssTaskTags(c.tables, run, c.now)

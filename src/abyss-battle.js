@@ -10,6 +10,8 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { beginAbyssIntro, publishAbyssIntro } from './abyss-intro.js'
 import { publishCombatSceneSnapshot } from './combat-scene-snapshots.js'
+import { abyssRoomElapsed, publishAbyssClock } from './abyss-clock.js'
+import { publishAbyssEnemyPresence } from './abyss-presence.js'
 export function requireAbyssRun(c) {
     const run = c.state.abyssRun
     ensure(run && run.map_id === c.state.world.map_id, 'No current abyss challenge', ErrorCode.AbyssNoChallengeList)
@@ -24,14 +26,7 @@ function heroStates(state) {
     return new Map(state.player.heros_info.battle_infos.map((x) => [x.hero_id, x]))
 }
 export function abyssRunTime(run, now) {
-    return (
-        run.total_battle_time +
-        (run.phase === 'running'
-            ? Math.max(0, now - run.real_start_time)
-            : run.phase === 'intro'
-              ? run.intro.elapsed_before
-              : 0)
-    )
+    return run.total_battle_time + (['running', 'intro'].includes(run.phase) ? abyssRoomElapsed(run, now) : 0)
 }
 export function abyssTimeoutDue(external, state, now) {
     const run = state.abyssRun
@@ -110,7 +105,12 @@ function saveAbyssProgress(c) {
 }
 export function syncAbyssBattleScene(c) {
     const run = c.state.abyssRun
+    const activating =
+        ['running', 'intro'].includes(run.phase) &&
+        (run.wave_objects ?? []).some((id) => c.state.worldObjects?.[run.map_id + ':' + id]?.active !== true)
     ensureAbyssScene(c.tables, c.state, c.now)
+    if (['running', 'intro'].includes(run.phase)) run.task_tags = abyssTaskTags(c.tables, run, c.now)
+    publishAbyssClock(c)
     c.push('SCProtoAbyssDungeonInfoSync', { ...abyssDungeonInfo(c.state), task_tags_list: run.task_tags ?? [] })
     const infos = run.scene_objects
         .filter((x) => x.active && run.wave_objects?.includes(x.obj_id))
@@ -124,12 +124,17 @@ export function syncAbyssBattleScene(c) {
         }))
     publishCombatSceneSnapshot(c, infos, () =>
         c.push('CSProtoWorldMapSync', {
-            cmd: 47,
+            // Current ServerMap.ParseObjectServerData clears entity/world
+            // caches on42, including inactive-to-active groups. A47 refresh
+            // alone retains them. Rebuild only on actual wave admission;
+            // duplicate live snapshots retain47 and preserve damaged HP.
+            cmd: activating ? 42 : 47,
             creator_id: c.id,
             map_id: run.map_id,
             map_info: { creator_id: c.id, map_id: run.map_id, objs: run.scene_objects },
         }),
     )
+    publishAbyssEnemyPresence(c)
 }
 export function startAbyssBattle(c) {
     const run = requireAbyssRun(c),
@@ -147,6 +152,7 @@ export function startAbyssBattle(c) {
     ensure(run.phase === 'ready', 'Abyss room is already settled', ErrorCode.AbyssInvalidChallengeLevel)
     run.phase = 'running'
     run.real_start_time = c.now
+    if (c.state.world.pause?.operate) run.clock_paused_at = c.now
     run.wave_index = 0
     run.wave_objects = plan.waves[0].objects.slice()
     run.completed_objects = []
@@ -170,7 +176,7 @@ function settleAbyssRoom(c, win) {
     const run = c.state.abyssRun,
         states = heroStates(c.state),
         part = run.challenges[run.part_index],
-        cost = Math.max(0, c.now - run.real_start_time)
+        cost = abyssRoomElapsed(run, c.now)
     run.total_battle_time += cost
     run.phase = win ? 'won' : 'lost'
     run.end_time = c.now
