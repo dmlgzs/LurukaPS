@@ -3,6 +3,7 @@ import { rewardSource } from '../reward-source.js'
 import { submitTaskItems, deliveryKey, deliveryComplete, instanceDeliveryReplay } from '../task-delivery.js'
 import { taskBranchExit } from '../task-branch-flow.js'
 import { applyTaskItemActions } from '../task-items.js'
+import { applyTaskOrganStateActions } from '../task-world-state-actions.js'
 import { grantRewards, parseRewards } from '../rewards.js'
 import { ensure } from './common.js'
 import { clearWorkFoodTaskWitnesses } from '../task-work-food-witness.js'
@@ -52,6 +53,23 @@ export function registerTasks(register, tables) {
             task = activeTask(c.state, r.task_id),
             node = activeNode(task, r.node_id)
         return { graph, task, node, config: graph.nodes.get(r.node_id) }
+    }
+    const applyOrganActions = (c, r, config, phase) => {
+        const changed = applyTaskOrganStateActions(tables, c.state, r.task_id, r.node_id, config, phase)
+        const objs = changed.filter((entry) => entry.map_id === c.state.world.map_id).map((entry) => entry.obj)
+        if (objs.length)
+            c.pushBefore('CSProtoWorldMapSync', {
+                cmd: 2,
+                map_id: c.state.world.map_id,
+                map_info: {
+                    creator_id: c.id,
+                    map_id: c.state.world.map_id,
+                    exist: true,
+                    area_id: c.state.world.area_id,
+                    objs,
+                },
+            })
+        return changed.length > 0
     }
     const finished = (c, r) => {
         const task = activeTask(c.state, r.task_id),
@@ -269,6 +287,11 @@ export function registerTasks(register, tables) {
             )
         }
         applyTaskItemActions(tables, c.state, r.task_id, r.node_id, config, 'before')
+        if (applyOrganActions(c, r, config, 'before')) {
+            node.node_values = nodeConditions(config).map((condition, index) =>
+                conditionValue(condition, c.state, { taskId: r.task_id, nodeId: r.node_id, index }),
+            )
+        }
         if (node.client_before) {
             sync(c, {}, true)
             return {}
@@ -355,6 +378,7 @@ export function registerTasks(register, tables) {
             delete c.state.pendingCharacterTask
         const rewards = rewardNode(c, task, r.node_id)
         applyTaskItemActions(tables, c.state, r.task_id, r.node_id, config, 'after')
+        applyOrganActions(c, r, config, 'after')
         c.state.taskAfterReceipts ??= {}
         c.state.taskAfterReceipts[deliveryKey(c.state, r.task_id, r.node_id, 'after')] = rewards
         if (config.nodeType === 50) {

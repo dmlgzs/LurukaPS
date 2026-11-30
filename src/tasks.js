@@ -13,6 +13,7 @@ import { guidedConditionValue, guidedRequirement } from './guided-conditions.js'
 import { taskEnemyPacks } from './task-enemy-slots.js'
 import { workFoodTaskConditionValue, clearWorkFoodTaskWitnesses } from './task-work-food-witness.js'
 import { taskActionData, taskOverrideNodeIds } from './task-action-data.js'
+import { pendingTaskOrganReset } from './task-world-state-actions.js'
 import { currentTaskAvailable, suspendedTaskIds } from './task-compatibility.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { taskAcceptStoryCompleted, taskAcceptOwnedPetGroup } from './task-acceptance.js'
@@ -85,6 +86,11 @@ export function conditionValue(condition, state, context) {
         return (state.taskRecords || []).some((r) => r.task_id === id && r.count > 0) ? 1 : 0
     }
     if (condition.conditionId === 2521) {
+        if (
+            context?.nodeConfig &&
+            pendingTaskOrganReset(state, context.taskId, context.nodeId, context.nodeConfig, condition)
+        )
+            return 0
         const d = base.__type_TaskCondEntityStatusData
         if (!d || d.status !== 1) return 0
         const obj = state.worldObjects?.[`${d.sceneId}:${d.npcId}`]
@@ -231,7 +237,7 @@ export function makeNode(graph, id, state) {
     return {
         node_id: id,
         node_values: conditions.map((c, index) =>
-            conditionValue(c, state, { taskId: graph.config.id, nodeId: id, index }),
+            conditionValue(c, state, { taskId: graph.config.id, nodeId: id, index, nodeConfig: n }),
         ),
         client_before: false,
         client_cond_after: conditions.map(() => false),
@@ -823,7 +829,12 @@ export function refreshTaskProgress(tables, state) {
             })
         for (const node of task.nodes) {
             const values = nodeConditions(graph.nodes.get(node.node_id)).map((q, index) =>
-                conditionValue(q, state, { taskId: task.task_id, nodeId: node.node_id, index }),
+                conditionValue(q, state, {
+                    taskId: task.task_id,
+                    nodeId: node.node_id,
+                    index,
+                    nodeConfig: node.client_before ? undefined : graph.nodes.get(node.node_id),
+                }),
             )
             if (JSON.stringify(values) !== JSON.stringify(node.node_values)) {
                 node.node_values = values
