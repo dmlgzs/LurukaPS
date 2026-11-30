@@ -1,8 +1,38 @@
 {
   "format": 1,
   "packageVersion": "3217420",
-  "admissionPolicy": "LOCAL: a server-started playable retained in the current scene may return to its constant graph points; graph-node execution is not server-attested",
+  "admissionPolicy": "LOCAL: an admitted playable may use its verified same-scene graph birth points; source graph execution is not a completion witness.",
   "profiles": [
+    {
+      "playId": 62070,
+      "blueprintId": 362028,
+      "blueprintPath": "Config/World/Graph/Blueprint/ast_playable_speed.asset",
+      "playableSourceSha256": "e62f291819b29dbb6f2948bf6dc44679617949bc4be79bda0c21dd8442a12e84",
+      "graphSha256": "ab7b942ef631cf2bb3a6d0b597078f5aedd67bfd00c87d94c38f60c65ed91863",
+      "transfers": [
+        {
+          "node": "6",
+          "pointId": 6225001,
+          "mapId": 6225,
+          "keepPlayable": true,
+          "showType": 2,
+          "placements": [
+            {
+              "mapId": 6225,
+              "objectId": 2200038,
+              "spawnerId": 6040000
+            }
+          ],
+          "nodeType": "PlayableSpeedNode",
+          "phase": "fail-or-restart",
+          "parameterSource": {
+            "value": 6225001,
+            "via": "owner-intParam",
+            "name": "startWorldBirthPosId"
+          }
+        }
+      ]
+    },
     {
       "playId": 62111,
       "blueprintId": 363014,
@@ -180,16 +210,5 @@
       ]
     }
   ],
-  "unavailable": [
-    {
-      "playId": 62114,
-      "blueprintId": 363017,
-      "reason": "no-transfer-player-node"
-    },
-    {
-      "playId": 62116,
-      "blueprintId": 363019,
-      "reason": "no-transfer-player-node"
-    }
-  ]
+  "unavailable": []
 }
