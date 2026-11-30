@@ -6,7 +6,7 @@ import path from 'node:path'
 import { configuration, loadProductionWorkPolicy } from '../src/config.js'
 import { startServer } from '../src/server.js'
 import { ErrorCode } from '../src/error-codes.js'
-import reviewPolicy from '../configs/production-work-policy-review.json' with { type: 'json' }
+import reviewPolicy from './fixtures/production-work-policy-review.json' with { type: 'json' }
 import runtimePolicy from '../configs/production-work-policy.json' with { type: 'json' }
 
 function temp() {

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
-import policy from '../configs/production-work-policy-review.json' with { type: 'json' }
+import policy from './fixtures/production-work-policy-review.json' with { type: 'json' }
 import { productionTables } from '../src/production-tables.js'
 import { productionSeconds } from '../src/production-time.js'
 import { settleProductionWork, reconcileProductionWork, productionWorkDue } from '../src/production-work.js'

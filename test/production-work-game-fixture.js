@@ -7,7 +7,7 @@ import { Game } from '../src/game.js'
 import { productionTables } from '../src/production-tables.js'
 import { createPets } from '../src/pets.js'
 import { petModelEligibility } from '../src/pet-model-eligibility.js'
-import reviewPolicy from '../configs/production-work-policy-review.json' with { type: 'json' }
+import reviewPolicy from './fixtures/production-work-policy-review.json' with { type: 'json' }
 
 // Grant only the current instance required by a station-specific fixture.
 // Normal production startup and unrelated owned assets remain unchanged.

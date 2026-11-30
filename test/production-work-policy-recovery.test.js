@@ -12,7 +12,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
-import policy from '../configs/production-work-policy-review.json' with { type: 'json' }
+import policy from './fixtures/production-work-policy-review.json' with { type: 'json' }
 import { workCompare } from '../src/production-work-fractions.js'
 
 const evidence = process.env.LURUKAPS_RECOVERY_PROBE_OUTPUT
