@@ -75,7 +75,18 @@ static int localization_disk_unchanged(const wchar_t *config) {
 static int localization_dialog_test(HWND dialog,LauncherDialog *ui) {
     LiveSettings before,after; HWND account=GetDlgItem(dialog,UI_ACCOUNT); int ok=0; TextId pending;
     snapshot_live_settings(&before);
-    if (!localization_labels_match(dialog,ui) || !localization_focus_cues(dialog)) goto done;
+    if (!localization_labels_match(dialog,ui)) goto done;
+    if (ui_language_preference_current()==UI_LANG_AUTO) {
+        int detected=ui_language_current(); wchar_t saved[32];
+        localization_choose(dialog,detected);
+        GetPrivateProfileStringW(L"shell",L"language",L"",saved,32,ui->config);
+        if (ui_language_preference_current()!=detected || ui_language_current()!=detected ||
+            wcscmp(saved,ui_language_name(detected))) goto done;
+        SendMessageW(dialog,WM_COMMAND,UI_LANGUAGE_SYSTEM,0);
+        if (ui_language_preference_current()!=UI_LANG_AUTO || ui_language_current()!=ui_language_detect() || !save_config(ui->config)) goto done;
+        GetPrivateProfileStringW(L"shell",L"language",L"",saved,32,ui->config); if (wcscmp(saved,L"auto")) goto done;
+    }
+    if (!localization_focus_cues(dialog)) goto done;
     SendDlgItemMessageW(dialog,UI_TCP,BM_CLICK,0,0); SetDlgItemTextW(dialog,UI_ACCOUNT,L"draft-language-account");
     if (!ui->runtime) SetDlgItemTextW(dialog,UI_URL,L"https://draft.invalid");
     pending=ui->status_id;
@@ -116,6 +127,10 @@ done:
 static int localization_test(const wchar_t *directory) {
     wchar_t config[32768],value[64]; size_t i; int ok=0;
     if (!localization_dpi_policy() || !capture_directory(directory) || !join_path(config,32768,directory,L"LurukaPS-client.ini")) return 0;
+    if (ui_language_from_id(MAKELANGID(LANG_CHINESE,SUBLANG_CHINESE_SIMPLIFIED))!=UI_LANG_ZH_CN ||
+        ui_language_from_id(MAKELANGID(LANG_CHINESE,SUBLANG_CHINESE_TRADITIONAL))!=UI_LANG_ZH_CN ||
+        ui_language_from_id(MAKELANGID(LANG_ENGLISH,SUBLANG_ENGLISH_US))!=UI_LANG_EN_US ||
+        ui_language_from_id(MAKELANGID(LANG_JAPANESE,SUBLANG_DEFAULT))!=UI_LANG_EN_US) return 0;
     for (i=1;i<TXT_COUNT;++i) {
         const wchar_t *english=ui_texts[i].en;
         if (!*english || !*ui_texts[i].zh) return 0;
@@ -125,18 +140,23 @@ static int localization_test(const wchar_t *directory) {
         !WritePrivateProfileStringW(L"shell",L"open_id",L"stored-language-account",config) ||
         !WritePrivateProfileStringW(L"shell",L"tcp_only",L"1",config) ||
         !WritePrivateProfileStringW(L"shell",L"capture_messages",L"0",config) ||
-        !WritePrivateProfileStringW(L"custom",L"keep",L"preserved",config) || !read_config(config) || ui_language_current()!=UI_LANG_ZH_CN) return 0;
+        !WritePrivateProfileStringW(L"custom",L"keep",L"preserved",config) || !read_config(config) ||
+        ui_language_preference_current()!=UI_LANG_AUTO || ui_language_current()!=ui_language_detect()) return 0;
+    if (!save_config(config)) return 0;
+    GetPrivateProfileStringW(L"shell",L"language",L"",value,64,config); if (wcscmp(value,L"auto")) return 0;
+    if (!read_config(config) || ui_language_preference_current()!=UI_LANG_AUTO || ui_language_current()!=ui_language_detect()) return 0;
+    log_line("Automatic UI language: Chinese/English mapping, unsupported fallback and auto mode retained on save: PASS");
     localization_dialog_smoke=1;
     if (show_settings_dialog(GetModuleHandleW(NULL),config)!=1 || !read_config(config) || ui_language_current()!=UI_LANG_EN_US) goto done;
     GetPrivateProfileStringW(L"shell",L"language",L"",value,64,config); if (wcscmp(value,L"en-US")) goto done;
     InterlockedExchange(&live_settings_ready,0);
     if (show_settings_dialog_mode(GetModuleHandleW(NULL),config,UI_RUNTIME_PREVIEW)!=1) goto done;
     if (!WritePrivateProfileStringW(L"shell",L"language",L"unsupported-test-language",config) ||
-        !read_config(config) || ui_language_current()!=UI_LANG_ZH_CN) goto done;
+        !read_config(config) || ui_language_preference_current()!=UI_LANG_AUTO || ui_language_current()!=ui_language_detect()) goto done;
     GetPrivateProfileStringW(L"shell",L"language",L"",value,64,config); if (wcscmp(value,L"unsupported-test-language")) goto done;
     ok=save_language_preference(config,UI_LANG_EN_US);
 done:
     localization_dialog_smoke=0;
-    log_line("Localization: Chinese default, English persistence, complete text catalog and unknown-language fallback without startup blocking: %s",ok?"PASS":"FAIL");
+    log_line("Localization: automatic default, manual persistence, complete text catalog and unknown-language fallback without startup blocking: %s",ok?"PASS":"FAIL");
     return ok;
 }

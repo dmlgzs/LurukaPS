@@ -1,7 +1,7 @@
 /* Native launch settings: embedded JPEG, GDI paint, standard keyboard-accessible
  * controls. The independent runtime dialog owns its own native message thread. */
 enum { UI_API=110,UI_URL,UI_LOCAL,UI_ACCOUNT,UI_DATA,UI_REGISTRY,UI_FADE,UI_TCP,UI_ADVANCED,UI_CAPTURE,
-    UI_LANGUAGE_ZH=130,UI_LANGUAGE_EN };
+    UI_LANGUAGE_ZH=130,UI_LANGUAGE_EN,UI_LANGUAGE_SYSTEM };
 enum { UI_LAUNCH,UI_RUNTIME_PREVIEW,UI_RUNTIME_BACKGROUND };
 typedef struct {
     const wchar_t *config;
@@ -299,6 +299,20 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         int id=GetDlgCtrlID((HWND)wparam);
         if (id==UI_LANGUAGE_ZH || id==UI_LANGUAGE_EN) { SetCursor(LoadCursorW(NULL,IDC_HAND)); return TRUE; }
     }
+    if (message==WM_CONTEXTMENU) {
+        HWND control=(HWND)wparam; int id=GetDlgCtrlID(control);
+        if (id==UI_LANGUAGE_ZH || id==UI_LANGUAGE_EN) {
+            HMENU menu=CreatePopupMenu(); POINT point; UINT command=0;
+            if (!menu) return TRUE;
+            if (lparam==(LPARAM)-1) { RECT r; GetWindowRect(control,&r); point=(POINT){r.left,r.bottom}; }
+            else point=(POINT){(short)LOWORD(lparam),(short)HIWORD(lparam)};
+            AppendMenuW(menu,MF_STRING|(ui_language_preference_current()==UI_LANG_AUTO?MF_CHECKED:0),UI_LANGUAGE_SYSTEM,ui_tr(TXT_FOLLOW_SYSTEM));
+            command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,point.x,point.y,0,dialog,NULL);
+            DestroyMenu(menu);
+            if (command==UI_LANGUAGE_SYSTEM) SendMessageW(dialog,WM_COMMAND,UI_LANGUAGE_SYSTEM,0);
+            return TRUE;
+        }
+    }
     if (message==WM_CTLCOLORSTATIC || message==WM_CTLCOLORBTN || message==WM_CTLCOLOREDIT) {
         HDC dc=(HDC)wparam; HWND control=(HWND)lparam; wchar_t klass[16];
         int enabled=IsWindowEnabled(control),tinted;
@@ -411,9 +425,9 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
     }
     if (message==WM_COMMAND) {
         int id=LOWORD(wparam);
-        if ((id==UI_LANGUAGE_ZH || id==UI_LANGUAGE_EN) && HIWORD(wparam)==BN_CLICKED) {
-            int language=id==UI_LANGUAGE_EN?UI_LANG_EN_US:UI_LANG_ZH_CN;
-            if (language==ui_language_current()) return TRUE;
+        if (((id==UI_LANGUAGE_ZH || id==UI_LANGUAGE_EN) && HIWORD(wparam)==BN_CLICKED) || id==UI_LANGUAGE_SYSTEM) {
+            int language=id==UI_LANGUAGE_SYSTEM?UI_LANG_AUTO:id==UI_LANGUAGE_EN?UI_LANG_EN_US:UI_LANG_ZH_CN;
+            if (language!=UI_LANG_AUTO && language==ui_language_preference_current()) return TRUE;
             if (!save_language_preference(ui->config,language)) {
                 if (ui->status_id!=TXT_ERROR_LANGUAGE_SAVE) ui->language_error_status=ui->status_id;
                 ui_status(dialog,ui,TXT_ERROR_LANGUAGE_SAVE);

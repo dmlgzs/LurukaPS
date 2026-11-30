@@ -1,7 +1,8 @@
 /* Native shell UI text only. Protocols, accounts, URLs and diagnostic logs
  * retain their original values; changing language requires no managed calls. */
-enum { UI_LANG_ZH_CN,UI_LANG_EN_US,UI_LANG_COUNT };
+enum { UI_LANG_ZH_CN,UI_LANG_EN_US,UI_LANG_COUNT,UI_LANG_AUTO=UI_LANG_COUNT };
 static volatile LONG ui_language=UI_LANG_ZH_CN;
+static volatile LONG ui_language_preference=UI_LANG_AUTO;
 #define SHELL_UI_TEXTS(X) \
     X(TXT_NONE,L"",L"") \
     X(TXT_LAUNCH_TITLE,L"LurukaPS",L"LurukaPS") \
@@ -23,6 +24,7 @@ static volatile LONG ui_language=UI_LANG_ZH_CN;
     X(TXT_MINIMIZE,L"最小化",L"Minimize") \
     X(TXT_START,L"启动游戏",L"Start Game") \
     X(TXT_APPLY,L"保存并生效",L"Save and Apply") \
+    X(TXT_FOLLOW_SYSTEM,L"跟随系统语言",L"Follow system language") \
     X(TXT_ACCOUNT_CUE,L"输入本地账号 open_id",L"Enter a local account ID") \
     X(TXT_ACCOUNT_HINT,L"同一账号对应同一份存档；关闭后使用游戏 SDK 登录",L"Use the same ID for the same save; disable for SDK login.") \
     X(TXT_RUNTIME_ACCOUNT_HINT,L"保存后用于下次本地登录，当前会话账号不会切换",L"Used at next local login; your current session stays unchanged.") \
@@ -55,9 +57,26 @@ static const LocalizedText ui_texts[TXT_COUNT]={SHELL_UI_TEXTS(UI_TEXT_ROW)};
 #undef UI_TEXT_ROW
 #undef SHELL_UI_TEXTS
 static int ui_language_current(void) { return (int)InterlockedCompareExchange(&ui_language,0,0); }
+static int ui_language_preference_current(void) { return (int)InterlockedCompareExchange(&ui_language_preference,0,0); }
 static int ui_language_valid(int language) { return (unsigned)language<UI_LANG_COUNT; }
-static const wchar_t *ui_language_name(int language) { return language==UI_LANG_EN_US?L"en-US":L"zh-CN"; }
+static int ui_language_preference_valid(int language) { return ui_language_valid(language) || language==UI_LANG_AUTO; }
+static const wchar_t *ui_language_name(int language) {
+    return language==UI_LANG_AUTO?L"auto":language==UI_LANG_EN_US?L"en-US":L"zh-CN";
+}
+static int ui_language_from_id(LANGID language) {
+    return PRIMARYLANGID(language)==LANG_CHINESE?UI_LANG_ZH_CN:UI_LANG_EN_US;
+}
+static int ui_language_detect(void) {
+    LANGID language=GetUserDefaultUILanguage();
+    if (!language) language=GetSystemDefaultUILanguage();
+    return ui_language_from_id(language);
+}
+static void ui_language_apply(int preference) {
+    int effective=preference==UI_LANG_AUTO?ui_language_detect():preference;
+    InterlockedExchange(&ui_language,effective); InterlockedExchange(&ui_language_preference,preference);
+}
 static int ui_language_parse(const wchar_t *name) {
+    if (!*name || !_wcsicmp(name,L"auto")) return UI_LANG_AUTO;
     if (!_wcsicmp(name,L"en-US") || !_wcsicmp(name,L"en")) return UI_LANG_EN_US;
     if (!_wcsicmp(name,L"zh-CN") || !_wcsicmp(name,L"zh")) return UI_LANG_ZH_CN;
     return -1;

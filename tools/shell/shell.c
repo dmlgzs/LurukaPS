@@ -664,10 +664,11 @@ static int read_config(const wchar_t *path) {
         GetFileAttributesW(legacy)!=INVALID_FILE_ATTRIBUTES) {
         path=legacy; log_line("Using legacy client configuration; explicit settings actions save LurukaPS-client.ini");
     }
-    GetPrivateProfileStringW(L"shell",L"language",L"zh-CN",language_name,32,path);
+    GetPrivateProfileStringW(L"shell",L"language",L"auto",language_name,32,path);
     language=ui_language_parse(language_name);
-    if (!ui_language_valid(language)) { language=UI_LANG_ZH_CN; log_line("Unknown UI language; using zh-CN"); }
-    InterlockedExchange(&ui_language,language);
+    if (!ui_language_preference_valid(language)) { language=UI_LANG_AUTO; log_line("Unknown UI language; following system display language"); }
+    ui_language_apply(language);
+    log_line("UI language: preference=%ls effective=%ls",ui_language_name(language),ui_language_name(ui_language_current()));
     redirect_api=read_boolean(path,L"redirect_api",1);
     local_account=read_boolean(path,L"local_account",1);
     redirect_appdata=read_boolean(path,L"redirect_appdata",1);

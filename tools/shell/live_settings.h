@@ -51,7 +51,7 @@ static void snapshot_live_settings(LiveSettings *value) {
 static int save_config_update(const wchar_t *path,const LiveSettings *value,int language) {
     wchar_t temporary[32768],legacy[32768]; const wchar_t *slash=wcsrchr(path,L'\\'),*source=path;
     HANDLE file=INVALID_HANDLE_VALUE; DWORD failure=ERROR_INVALID_NAME; size_t prefix,i; int attempt,ok=0; const char *stage="copy source";
-    if (!ui_language_valid(language)) { SetLastError(ERROR_INVALID_PARAMETER); return 0; }
+    if (!ui_language_preference_valid(language)) { SetLastError(ERROR_INVALID_PARAMETER); return 0; }
     if (!slash) { SetLastError(failure); return 0; }
     prefix=(size_t)(slash-path)+1;
     if (prefix>32768-80) { SetLastError(ERROR_FILENAME_EXCED_RANGE); return 0; }
@@ -104,14 +104,14 @@ done:
     SetLastError(failure); return ok;
 }
 static int save_config_values(const wchar_t *path,const LiveSettings *value) {
-    return save_config_update(path,value,ui_language_current());
+    return save_config_update(path,value,ui_language_preference_current());
 }
 /* Language changes are independent of pending feature edits and managed init. */
 static int save_language_preference(const wchar_t *path,int language) {
     int ok;
     AcquireSRWLockExclusive(&live_commit_lock);
     ok=save_config_update(path,NULL,language);
-    if (ok) InterlockedExchange(&ui_language,language);
+    if (ok) ui_language_apply(language);
     ReleaseSRWLockExclusive(&live_commit_lock);
     return ok;
 }
