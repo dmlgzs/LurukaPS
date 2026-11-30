@@ -1,4 +1,17 @@
 /* Real native controls and GDI metrics, with temporary profiles only. */
+static UINT WINAPI dpi_test_monitor(HWND dialog) { (void)dialog; return 96; }
+static UINT WINAPI dpi_test_configured(void) { return 288; }
+static int localization_dpi_policy(void) {
+    const char *source; UINT dpi;
+    dpi=ui_resolve_dpi(NULL,dpi_test_monitor,dpi_test_configured,1,&source);
+    if (dpi!=288 || strcmp(source,"wine-system")) return 0;
+    dpi=ui_resolve_dpi(NULL,dpi_test_monitor,dpi_test_configured,0,&source);
+    if (dpi!=96 || strcmp(source,"window")) return 0;
+    dpi=ui_resolve_dpi(NULL,NULL,dpi_test_configured,0,&source);
+    if (dpi!=288 || strcmp(source,"system")) return 0;
+    log_line("UI DPI policy: Wine uses configured 288 DPI despite monitor 96; Windows retains monitor DPI; API fallback: PASS");
+    return 1;
+}
 static int localization_text_is(HWND dialog,int id,const wchar_t *expected) {
     wchar_t value[256]; GetDlgItemTextW(dialog,id,value,256); return !wcscmp(value,expected);
 }
@@ -102,7 +115,7 @@ done:
 }
 static int localization_test(const wchar_t *directory) {
     wchar_t config[32768],value[64]; size_t i; int ok=0;
-    if (!capture_directory(directory) || !join_path(config,32768,directory,L"LurukaPS-client.ini")) return 0;
+    if (!localization_dpi_policy() || !capture_directory(directory) || !join_path(config,32768,directory,L"LurukaPS-client.ini")) return 0;
     for (i=1;i<TXT_COUNT;++i) {
         const wchar_t *english=ui_texts[i].en;
         if (!*english || !*ui_texts[i].zh) return 0;

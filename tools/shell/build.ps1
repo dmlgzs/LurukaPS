@@ -12,7 +12,9 @@ $manifestObject = Join-Path $outputDirectory 'shell.res.o'
 & $ResourceCompiler '--include-dir' $PSScriptRoot '--input' (Join-Path $PSScriptRoot 'shell.rc') `
     '--output' $manifestObject '--output-format=coff' '--target=pe-x86-64'
 if ($LASTEXITCODE -ne 0) { throw "Resource compiler failed with exit code $LASTEXITCODE" }
-$compilerArgs = @('-std=c11', '-Wall', '-Wextra', '-Werror', '-municode', '-mwindows', '-static-libgcc',
+# Static MinGW runtimes also cover the POSIX toolchain's winpthread TLS helpers.
+# Windows system DLLs remain normal PE imports; no compiler DLL is shipped.
+$compilerArgs = @('-std=c11', '-Wall', '-Wextra', '-Werror', '-municode', '-mwindows', '-static',
     (Join-Path $PSScriptRoot 'shell.c'), $manifestObject, '-o', (Join-Path $outputDirectory $outputName),
     '-lshell32', '-luser32', '-lgdi32', '-lmsimg32', '-lcomctl32', '-luxtheme', '-lole32', '-lwindowscodecs', '-luuid')
 if ($SelfTest) { $compilerArgs += @('-DSHELL_SELF_TEST', '-ladvapi32') }
@@ -23,5 +25,14 @@ try {
 } finally {
     Remove-Item -LiteralPath $manifestObject -Force -ErrorAction SilentlyContinue
 }
+# Reject accidentally reintroduced dynamic compiler runtimes in either build.
+$binaryInspector = & $Compiler '-print-prog-name=objdump'
+if ($LASTEXITCODE -ne 0 -or !$binaryInspector) { throw 'Cannot locate the compiler PE import inspector' }
+$binaryInfo = & $binaryInspector '-p' (Join-Path $outputDirectory $outputName)
+if ($LASTEXITCODE -ne 0) { throw "Cannot inspect output PE imports (exit $LASTEXITCODE)" }
+$importNames = @($binaryInfo | Select-String 'DLL Name:\s*(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+if (!$importNames.Count) { throw 'PE import inspection did not return DLL names' }
+$externalRuntimes = @($importNames | Where-Object { $_ -match '^(libwinpthread|libgcc_s_|libstdc\+\+|libssp-|libgomp-|libatomic-|libquadmath-).*\.dll$' })
+if ($externalRuntimes.Count) { throw "Unexpected external compiler runtime DLLs: $($externalRuntimes -join ', ')" }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LurukaPS-client.ini') -Destination $outputDirectory
 Write-Output (Join-Path $outputDirectory $outputName)

@@ -45,6 +45,30 @@ static LRESULT CALLBACK ui_input_subclass(HWND control,UINT message,WPARAM wpara
     return DefSubclassProc(control,message,wparam,lparam);
 }
 static int ui_px(LauncherDialog *ui,int value) { return (int)(value*ui->scale+0.5); }
+typedef UINT (WINAPI *UiWindowDpiFn)(HWND);
+typedef UINT (WINAPI *UiSystemDpiFn)(void);
+static UINT ui_resolve_dpi(HWND dialog,UiWindowDpiFn window_dpi,UiSystemDpiFn system_dpi,int wine,const char **source) {
+    UINT dpi; HDC dc; int device_dpi;
+    /* Wine can expose a monitor DPI of 96 despite a larger winecfg DPI. Use
+     * that prefix's system setting for shell UI only; keep Windows per-monitor. */
+    if (wine && system_dpi && (dpi=system_dpi())!=0) { *source="wine-system"; return dpi; }
+    if (window_dpi && (dpi=window_dpi(dialog))!=0) { *source="window"; return dpi; }
+    if (system_dpi && (dpi=system_dpi())!=0) { *source="system"; return dpi; }
+    dc=GetDC(dialog);
+    if (dc) {
+        device_dpi=GetDeviceCaps(dc,LOGPIXELSY); ReleaseDC(dialog,dc);
+        if (device_dpi>0) { *source="device"; return (UINT)device_dpi; }
+    }
+    *source="default"; return 96;
+}
+static UINT ui_window_dpi(HWND dialog,const char **source) {
+    UiWindowDpiFn window_dpi=NULL; UiSystemDpiFn system_dpi=NULL;
+    HMODULE user=GetModuleHandleW(L"user32.dll"); FARPROC proc;
+    int wine=GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"wine_get_version")!=NULL;
+    proc=GetProcAddress(user,"GetDpiForWindow"); memcpy(&window_dpi,&proc,sizeof(window_dpi));
+    proc=GetProcAddress(user,"GetDpiForSystem"); memcpy(&system_dpi,&proc,sizeof(system_dpi));
+    return ui_resolve_dpi(dialog,window_dpi,system_dpi,wine,source);
+}
 static HBITMAP ui_load_banner(UINT *width,UINT *height) {
     IWICImagingFactory *factory=NULL; IWICStream *stream=NULL;
     IWICBitmapDecoder *decoder=NULL; IWICBitmapFrameDecode *frame=NULL; IWICFormatConverter *converter=NULL;
@@ -157,11 +181,8 @@ static const LauncherControl launcher_controls[]={
     {IDOK,L"BUTTON",TXT_START,BS_OWNERDRAW,604,633,132,34,0}
 };
 static void ui_layout(HWND dialog,LauncherDialog *ui) {
-    typedef UINT (WINAPI *GetDpiFn)(HWND);
-    GetDpiFn get_dpi; FARPROC proc=GetProcAddress(GetModuleHandleW(L"user32.dll"),"GetDpiForWindow");
-    MONITORINFO monitor={0}; RECT rect; UINT dpi; size_t i; static const int sizes[]={14,12,16,11};
-    memcpy(&get_dpi,&proc,sizeof(get_dpi)); dpi=get_dpi?get_dpi(dialog):96;
-    if (!dpi) dpi=96;
+    MONITORINFO monitor={0}; RECT rect,client; const char *dpi_source;
+    UINT dpi=ui_window_dpi(dialog,&dpi_source); size_t i; static const int sizes[]={14,12,16,11};
     monitor.cbSize=sizeof(monitor);
     if (!GetMonitorInfoW(MonitorFromWindow(dialog,MONITOR_DEFAULTTONEAREST),&monitor) ||
         monitor.rcWork.right<=monitor.rcWork.left || monitor.rcWork.bottom<=monitor.rcWork.top) {
@@ -187,6 +208,12 @@ static void ui_layout(HWND dialog,LauncherDialog *ui) {
         MoveWindow(control,ui_px(ui,c->x),ui_px(ui,c->y),ui_px(ui,c->w),ui_px(ui,c->h),TRUE);
         SendMessageW(control,WM_SETFONT,(WPARAM)ui->fonts[c->font],TRUE);
     }
+    GetClientRect(dialog,&client);
+    log_line("UI layout (%s): dpi=%u source=%s work=%ldx%ld scale=%.3f client=%ldx%ld window=%ldx%ld",
+        ui->runtime?"runtime":"launch",dpi,dpi_source,
+        (long)(monitor.rcWork.right-monitor.rcWork.left),(long)(monitor.rcWork.bottom-monitor.rcWork.top),ui->scale,
+        (long)(client.right-client.left),(long)(client.bottom-client.top),
+        (long)(rect.right-rect.left),(long)(rect.bottom-rect.top));
     InvalidateRect(dialog,NULL,FALSE);
 }
 static int ui_checked(HWND dialog,int id) { return IsDlgButtonChecked(dialog,id)==BST_CHECKED; }
