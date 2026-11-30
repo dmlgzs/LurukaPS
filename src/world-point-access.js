@@ -72,3 +72,42 @@ export function currentDefaultTransferPoint(tables, state, point) {
     ensure(candidates.length <= 1, 'Default world point has ambiguous current source bindings', ErrorCode.GameConfig)
     return candidates[0] ?? null
 }
+
+// dungeon_task pairs taskIds with taskTeleportIds by index (current native
+// TDDungeonTaskTable.GetTaskTeleportId06023872). These are stage-local points,
+// not public waypoints. Admission neither unlocks a point nor witnesses clear.
+export function currentCampaignTaskTransferPoint(tables, state, point) {
+    const run = state.storyCampaign,
+        map = state.world?.map_id
+    if (!point || point.cityId !== map || run?.status !== 2 || run.map_id !== map || !run.scenes?.includes(map))
+        return null
+    const mappings = rows(tables, 'dungeon_task').filter((row) => row.dungeonId === run.dungeon_id)
+    ensure(mappings.length <= 1, 'Campaign task point source is duplicated', ErrorCode.GameConfig)
+    if (!mappings.length) return null
+    const ids = String(mappings[0].taskIds).split('|').map(Number),
+        points = String(mappings[0].taskTeleportIds).split('|').map(Number)
+    ensure(
+        ids.length === points.length && ids.length > 0 && ids.every(positive) && points.every(positive),
+        'Campaign task point mapping is malformed',
+        ErrorCode.GameConfig,
+    )
+    const active = new Set(
+        (state.tasks ?? [])
+            .filter((task) => task.nodes?.length && run.task_ids?.includes(task.task_id))
+            .map((task) => task.task_id),
+    )
+    if (!ids.some((id, index) => active.has(id) && points[index] === point.id)) return null
+    const dungeon = one(tables, 'dungeon', run.dungeon_id, ErrorCode.DungeonConfNotExist),
+        scene = one(tables, 'dungeon_scene', map, ErrorCode.InstanceSceneConfNotExist),
+        current = one(tables, 'world_borthpos', point.id, ErrorCode.NotFoundBirthPoint)
+    ensure(
+        dungeon.groupId === run.group_id &&
+            dungeon.dungeonGroupOrder === run.difficulty &&
+            scene.mapId === map &&
+            current.cityId === map &&
+            current.id === point.id,
+        'Campaign task point source binding changed',
+        ErrorCode.GameConfig,
+    )
+    return point
+}
