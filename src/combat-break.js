@@ -1,4 +1,6 @@
 import model from '../configs/current-break-effects.json' with { type: 'json' }
+import catalogue from '../configs/current-break-catalog.json' with { type: 'json' }
+import { breakActor, breakProperty } from './combat-break-properties.js'
 import { pairs, specialAttributes } from './battle.js'
 import { enemyDefinition } from './enemy-state.js'
 import { combatEnemyRoot, combatEnemyReportIsCurrent } from './combat-enemy-lifecycle.js'
@@ -9,6 +11,16 @@ import { ErrorCode } from './error-codes.js'
 
 observeArtifactSource('combat-break-effects', model)
 const F = Math.fround
+const warnings = new Set()
+function diagnostic(kind, id) {
+    const key = `${kind}:${id}`
+    if (warnings.has(key)) return
+    if (warnings.size >= 1024) warnings.delete(warnings.values().next().value)
+    warnings.add(key)
+    console.warn('[combat-break]', JSON.stringify({ event: kind, id }))
+}
+const configFor = (id) => catalogue.elements[id]?.config
+observeArtifactSource('combat-break-catalog', catalogue)
 // Current FormulaUtility.CalculateAttribute0600fa7b, BattlePropertyData
 // SetPropertyId0600b1b2/GetPropertyValue0600b1b3. Timing uses battle_info's
 // isCalRatio, not the display's isRatio or enemy.breakPoint (small-break %).
@@ -26,9 +38,14 @@ export function enemyBreakProperties(tables, definition) {
         b = pairs(growth.baseAttribute)
     const value = (id, normalized) => {
         const row = tables.get('battle_info').find((r) => r.attrVal === id)
-        ensure(row && a.has(id) && b.has(id), 'Enemy break attribute unavailable', ErrorCode.GameConfig)
+        ensure(row, 'Enemy break attribute unavailable', ErrorCode.GameConfig)
         const ratio = normalized ? (row.isCalRatio === 1 ? 10000 : row.isCalRatio === 2 ? 1000 : 1) : 1,
-            raw = F(F(a.get(id) * b.get(id)) / (specialAttributes.has(id) ? 10000 : 1))
+            raw =
+                a.has(id) && b.has(id)
+                    ? F(F(a.get(id) * b.get(id)) / (specialAttributes.has(id) ? 10000 : 1))
+                    : row.attrDefault === -10000
+                      ? 0
+                      : row.attrDefault
         let result = F(raw / ratio)
         if (row.useMininumValue) result = Math.max(result, F(row.minimumValue / ratio))
         if (row.useMaximumValue) result = Math.min(result, F(row.maximumValue / ratio))
@@ -42,7 +59,8 @@ export function enemyBreakProperties(tables, definition) {
         'Enemy break attributes are invalid',
         ErrorCode.GameConfig,
     )
-    return { max, breakMs, endMs }
+    const normalized = (id) => value(id, true)
+    return { max, breakMs, endMs, delayMs: Math.round(normalized(217) * 1000), recoverRate: normalized(218) }
 }
 function current(state, id, record) {
     const battle = state.combat,
@@ -50,6 +68,7 @@ function current(state, id, record) {
     return (
         battle?.map_id === state.world.map_id &&
         !state.sharedTeamRun &&
+        !battle.npcDuel &&
         activation?.active &&
         activation.generation === record.generation &&
         activation.packIds[Number((BigInt(id) >> 32n) & 0xffffffn)] === record.pack_id &&
@@ -58,13 +77,23 @@ function current(state, id, record) {
     )
 }
 function publish(c, id, record, weakState, value, ms) {
-    const val = { val: value, max_val: record.max, weak_state: weakState, chg_time_p: String(ms) }
-    c.state.combat.breakValues = { ...c.state.combat.breakValues, [id]: { ...val, updated_at: c.now } }
+    const val = {
+        val: value,
+        max_val: record.max,
+        weak_state: weakState,
+        chg_time_p: String(ms),
+        ...(record.count ? { weak_break_times: record.count } : {}),
+        ...(record.oneBreak ? { use_one_break: true } : {}),
+    }
+    c.state.combat.breakValues = {
+        ...c.state.combat.breakValues,
+        [id]: { ...val, generation: record.generation, pack_id: record.pack_id, updated_at: c.now },
+    }
     c.push('CSProtoFightBreakNtf', { infos: [{ tarId: id, attackerId: record.attacker, val }] })
 }
 // Called after the normal element journal has applied each row. An add and
 // delete in the same batch still executes once, in their actual sender order.
-export function observeServerBreakElement(c, e) {
+function observeProfileBreakElement(c, e) {
     if (e.op !== 1 || c.state.sharedTeamRun || c.state.combat?.npcDuel) return
     const effect = model.effects.find((row) => row.elementId === e.buff?.cfg_id)
     if (!effect) return
@@ -111,21 +140,7 @@ export function observeServerBreakElement(c, e) {
         return
     const skills = pairs(c.tables.find('enemy', definition.config_id)?.skillList)
     if (![...skills.values()].includes(effect.skillId)) return
-    // Dynamic toughness mode1 is multiplayer-only in current0600ca40.
-    // Other dynamic modes need their own recovered calculation, not a silent base-value fallback.
-    const pack = c.tables.find('enemy_pack', definition.pack_id)
-    if (![0, 1].includes(pack?.EnableDynamicToughness ?? 0)) {
-        console.warn('[combat-break] unsupported solo dynamic toughness', definition.pack_id)
-        return
-    }
-    if (
-        effect.locks.some(
-            (lock) =>
-                lock.percent > 0 &&
-                Object.values(battle.elements).some((row) => row.tar_id === id && row.buff?.cfg_id === lock.elementId),
-        )
-    )
-        return
+    if (lockPercent(c, id) >= 10000) return
     const key = JSON.stringify([
         battle.runtimeEpoch,
         activation.generation,
@@ -135,61 +150,401 @@ export function observeServerBreakElement(c, e) {
         effect.behaviorId,
     ])
     if (battle.serverBreakReceipts?.[key]) return
-    const properties = enemyBreakProperties(c.tables, definition),
-        ms = c.arena_now_ms,
-        record = {
-            ...properties,
-            generation: activation.generation,
-            pack_id: definition.pack_id,
-            attacker: id,
-            start_ms: ms,
-            end_ms: ms + properties.breakMs,
-            finish_ms: ms + properties.breakMs + properties.endMs,
-            next_ms: Math.min(ms + 1000, ms + properties.breakMs),
-            weak_state: 1,
-        }
-    ensure(Number.isSafeInteger(ms), 'Invalid break clock', ErrorCode.GameConfig)
     battle.serverBreakReceipts = { ...battle.serverBreakReceipts }
     boundedSet(battle.serverBreakReceipts, key, { element_id: effect.elementId, time: c.now }, 256)
-    battle.serverBreaks = { ...battle.serverBreaks, [id]: record }
-    publish(c, id, record, 1, 0, ms)
+    const record = breakRecord(c, id)
+    if (record) changePoints(c, id, record, -record.max, false, id)
+}
+
+function dynamicEnabled(c, definition) {
+    return (
+        c.tables.find('world_city', c.state.world.map_id)?.type !== 1 &&
+        [2, 3].includes(c.tables.find('enemy_pack', definition.pack_id)?.EnableDynamicToughness ?? 0)
+    )
+}
+function dynamicRate(c, id, definition, generation, count) {
+    const pack = c.tables.find('enemy_pack', definition.pack_id)
+    if (!dynamicEnabled(c, definition)) return 0
+    const entries = pairs(pack.Nmax),
+        keys = [...entries.keys()].filter((n) => n > 0 && n <= count)
+    return keys.length ? entries.get(Math.max(...keys)) : 0
+}
+const roundEven = (number) => {
+    const floor = Math.floor(number),
+        fraction = number - floor
+    return fraction < 0.5 ? floor : fraction > 0.5 ? floor + 1 : floor % 2 ? floor + 1 : floor
+}
+const parameterCatalogues = new WeakMap()
+function parametersFor(c, configId, config, skill, level) {
+    let catalogue = parameterCatalogues.get(c.tables)
+    if (!catalogue) {
+        catalogue = new Map()
+        for (const row of c.tables.get('skillsub_ele_value'))
+            catalogue.set(`${row.elementId}:${row.skillId}:${row.level}`, row.valueParam)
+        parameterCatalogues.set(c.tables, catalogue)
+    }
+    const overrides = pairs(catalogue.get(`${configId}:${skill}:${level}`)),
+        parameters = config.functionParams.slice()
+    for (const [key, value] of overrides) parameters[key - 1] = value
+    return parameters
+}
+function weaknessFormula(c, record, configId, config, hurt, max) {
+    const formula = config.baseIntParams[1],
+        skill = hurt.skill_id ?? record.skill,
+        sourceHero = c.state.player.heros_info.heros.find((h) => h.guid === record.source),
+        sourcePet = c.state.pets.find((p) => p.guid === record.source),
+        skillRow = (sourceHero?.skills ?? sourcePet?.skills ?? []).find((row) => row.skill_id === skill),
+        p = parametersFor(c, configId, config, skill, skillRow?.skill_lv ?? 1),
+        expression = c.tables.find('element_formula', formula)?.functionOutput,
+        atk = () =>
+            breakProperty(c, record.attacker, 1, false, config.types, 0, config.snapshot ? record.snapshot : null)
+    if (formula === 5 && expression === 'A') return F(p[0])
+    if (formula === 10003 && expression === 'target.WEAKNESS_POINT_MAX[0]*A/10000') return F(F(max * p[0]) / 10000)
+    if (formula === 107210 && expression === 'F_MIN(self.ATK[0]*B/10000,target.WEAKNESS_POINT_MAX[0]*A/10000)')
+        return Math.min(F(F(atk() * p[1]) / 10000), F(F(max * p[0]) / 10000))
+    if (
+        formula === 2 &&
+        expression ===
+            '(self.ATK[0]*(A*(10000+IF(source.HERO_GRADE>=1,Q,0)+IF(source.HERO_GRADE>=2,R,0)+IF(source.HERO_GRADE>=4,S,0)+IF(source.HERO_GRADE>=6,U,0))/10000))/10000'
+    ) {
+        const grade = breakActor(c, record.source)?.grade
+        if (!Number.isInteger(grade)) return null
+        let rate = F(10000)
+        for (const [threshold, index] of [
+            [1, 16],
+            [2, 17],
+            [4, 18],
+            [6, 20],
+        ])
+            if (grade >= threshold) rate = F(rate + p[index])
+        return F(F(atk() * F(F(p[0] * rate) / 10000)) / 10000)
+    }
+    diagnostic('unsupported-weakness-formula', formula)
+    return null
+}
+// Ordinary1.0 sender never sets change_break_val and SyncBreakData is empty.
+// Compute the native WeaknessPointChange inputs; HP loss is not a Break amount.
+export function observeServerBreakHurt(c, hurt) {
+    if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
+    const battle = c.state.combat,
+        record = battle.breakDamageElements?.[hurt.element_uniqueId],
+        id = hurt.tar_id,
+        config = record && configFor(record.config_id),
+        points = breakRecord(c, id),
+        eventTime = hurt.verify_info?.op_time
+    if (
+        !record ||
+        !config ||
+        !points ||
+        record.target !== id ||
+        record.attacker !== hurt.from_id ||
+        record.generation !== points.generation ||
+        !eventTime ||
+        !combatEnemyReportIsCurrent(c.state, id, eventTime) ||
+        BigInt(eventTime) < BigInt(record.begin_time ?? '0')
+    )
+        return
+    if ([5, 11].includes(config.damageType) || [1, 2, 3, 4].includes(points.weak_state)) return
+    const attacker = breakActor(c, record.attacker)
+    if (!attacker) return diagnostic('unavailable-break-attacker', record.attacker)
+    const target = (property, normalized = true) => breakProperty(c, id, property, normalized, config.types),
+        min = target(215, false),
+        max = target(216, false),
+        physical = target(202),
+        element = target(205 + config.damageElementalType),
+        coefficient = F(config.weakBreakDamageRate / 10000),
+        skillFactor = c.tables.find('skillsub_logic', hurt.skill_id ?? record.skill) ? target(222) : 1
+    let amount
+    if (config.damageType === 8) {
+        const formula = weaknessFormula(c, record, record.config_id, config, hurt, points.max)
+        if (formula === null) return
+        amount = F(F(F(physical * target(205)) * Math.max(formula, 1)) * coefficient)
+    } else {
+        const ability = breakProperty(
+                c,
+                record.attacker,
+                230,
+                false,
+                config.types,
+                0,
+                config.snapshot ? record.snapshot : null,
+            ),
+            pressure =
+                attacker.player &&
+                points.pack_id &&
+                c.tables.find('enemy_pack', breakActor(c, id)?.enemy?.config_id)?.levelpressureType === 1 &&
+                (breakActor(c, id)?.level ?? 0) > attacker.level
+                    ? (c.tables.find('template_levelpressure', 1000 + breakActor(c, id).level - attacker.level)
+                          ?.break_levelpressure ?? 1)
+                    : 1
+        if (ability === null) return diagnostic('unavailable-break-ability', record.attacker)
+        amount = F(F(F(F(F(ability * coefficient) * skillFactor) * physical) * element) * pressure)
+    }
+    if (max > 0) amount = Math.min(amount, max)
+    if (min > 0) amount = Math.max(amount, min)
+    ensure(
+        Number.isFinite(amount) && Math.abs(amount) <= 0x7fffffff,
+        'Invalid computed break amount',
+        ErrorCode.GameConfig,
+    )
+    const oneBreak = !!config.useOneBreak,
+        definition = enemyDefinition(c.tables, c.state, id),
+        threshold = F(points.max * F((c.tables.find('enemy', definition.config_id)?.breakPoint ?? 0) / 10000)),
+        canBreak = !Object.values(battle.elements).some(
+            (row) => row.tar_id === id && configFor(row.buff?.cfg_id)?.canBreak === false,
+        ),
+        force = oneBreak && canBreak && points.value < threshold
+    // Different damage ticks of a DOT share an element UID. Native damage
+    // indices or verify battle indices distinguish those ticks from retries.
+    const index = hurt.dmg_inc_id || hurt.verify_info?.battle_index,
+        key = JSON.stringify([battle.runtimeEpoch, points.generation, id, hurt.element_uniqueId, index || eventTime])
+    if (battle.serverBreakHurtReceipts?.[key]) return
+    battle.serverBreakHurtReceipts = { ...battle.serverBreakHurtReceipts }
+    boundedSet(battle.serverBreakHurtReceipts, key, true, 2048)
+    changePoints(c, id, points, force ? -points.max : -roundEven(amount), force, record.attacker, oneBreak)
+}
+function breakRecord(c, id) {
+    const battle = c.state.combat,
+        activation = battle.enemyActivations?.[combatEnemyRoot(id)]
+    if (!activation?.active || battle.entities?.[id]?.hp === 0) return null
+    const previous = battle.serverBreaks?.[id]
+    if (previous && current(c.state, id, previous)) return previous
+    const definition = enemyDefinition(c.tables, c.state, id)
+    if (!definition || definition.npc_duel) return null
+    const actor = breakActor(c, id),
+        raw = actor && breakProperty(c, id, 201, false)
+    if (!(raw > 0)) return null
+    const properties = enemyBreakProperties(c.tables, definition),
+        savedCount = battle.serverBreakCounts?.[id],
+        count = savedCount?.generation === activation.generation ? savedCount.count : 0,
+        rate = dynamicRate(c, id, definition, activation.generation, count),
+        max = Math.trunc(F(raw * F(1 + rate / 10000))),
+        saved = battle.breakValues?.[id],
+        value = saved?.generation === activation.generation ? Math.max(0, Math.min(max, saved.val)) : max,
+        ms = c.arena_now_ms ?? c.now * 1000
+    return {
+        ...properties,
+        max,
+        generation: activation.generation,
+        pack_id: definition.pack_id,
+        count,
+        value,
+        weak_state: 0,
+        attacker: '0',
+        last_damage_ms: ms,
+        last_tick_ms: ms,
+        next_ms: ms + 1000,
+    }
+}
+function saveRecord(c, id, record) {
+    c.state.combat.serverBreaks = { ...c.state.combat.serverBreaks, [id]: record }
+}
+function enterBreaking(c, id, record, ms, oneBreak) {
+    const definition = enemyDefinition(c.tables, c.state, id),
+        count = dynamicEnabled(c, definition) ? Math.min(0x7fffffff, (record.count ?? 0) + 1) : 0,
+        oldRate = dynamicRate(c, id, definition, record.generation, record.count ?? 0),
+        newRate = dynamicRate(c, id, definition, record.generation, count),
+        max = Math.trunc(F(F(record.max / F(1 + oldRate / 10000)) * F(1 + newRate / 10000)))
+    c.state.combat.serverBreakCounts = {
+        ...c.state.combat.serverBreakCounts,
+        [id]: { generation: record.generation, count },
+    }
+    return {
+        ...record,
+        max,
+        count,
+        value: 0,
+        oneBreak,
+        weak_state: 1,
+        start_ms: ms,
+        end_ms: ms + record.breakMs,
+        finish_ms: ms + record.breakMs + record.endMs,
+        last_tick_ms: ms,
+        next_ms: Math.min(ms + 1000, ms + record.breakMs),
+    }
+}
+function lockPercent(c, id) {
+    const entry = c.state.combat.serverBreakLocks?.[id],
+        generation = c.state.combat.enemyActivations?.[combatEnemyRoot(id)]?.generation
+    return entry?.generation === generation ? entry.percent : 0
+}
+function changePoints(c, id, previous, delta, force, attacker, oneBreak = false) {
+    const ms = c.arena_now_ms,
+        before = previous.value ?? 0,
+        requested = Math.max(0, Math.min(previous.max, F(before + delta))),
+        floor = F(previous.max * F(lockPercent(c, id) / 10000))
+    let value = requested
+    if (!force && delta < 0 && floor > 0) value = before > floor ? Math.max(value, floor) : before
+    let record = { ...previous, value, attacker, last_tick_ms: ms }
+    if (delta < 0) record.last_damage_ms = ms
+    if (value <= 0 && ![1, 2].includes(record.weak_state)) record = enterBreaking(c, id, record, ms, oneBreak)
+    else if (record.weak_state === 0) record.next_ms = Math.max(ms + 1000, record.last_damage_ms + record.delayMs + 1)
+    saveRecord(c, id, record)
+    if (before !== value || record.weak_state !== previous.weak_state)
+        publish(c, id, record, record.weak_state, Math.trunc(record.value), ms)
+}
+export function observeServerBreakElement(c, e, previous) {
+    if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
+    const battle = c.state.combat,
+        id = String(e.uniqueId),
+        prior = battle.breakDamageElements?.[id],
+        cfg = e.buff?.cfg_id ?? prior?.config_id ?? previous?.buff?.cfg_id,
+        config = configFor(cfg)
+    if (config?.family === 'ConfigTSpecialElementParams' && [1, 2].includes(e.op)) {
+        // Native setter is last-write; reset writes0 instead of restoring an
+        // older still-active percentage. CannotBreak counters remain per UID.
+        battle.serverBreakLocks = {
+            ...battle.serverBreakLocks,
+            [e.tar_id]: {
+                generation: battle.enemyActivations?.[combatEnemyRoot(e.tar_id)]?.generation,
+                percent: e.op === 1 ? config.lockBreakPercent : 0,
+            },
+        }
+    }
+    if (e.op === 2 && prior) {
+        battle.breakDamageElements = { ...battle.breakDamageElements, [id]: { ...prior, ended_at: c.now } }
+        return
+    }
+    if (![1, 7, 10].includes(e.op)) return
+    if (config?.family?.includes('DamageElementParams')) {
+        // Keep a compact ended-element journal: Add/Free can precede Hurt in
+        // the same flush. A freed effect is never re-executed as an Add.
+        battle.breakDamageElements = { ...battle.breakDamageElements }
+        const buff = e.buff,
+            snapshot = {}
+        if (config.snapshot)
+            for (const uuid of new Set([buff.attacker_id, e.tar_id, buff.source_id])) {
+                if (!uuid || uuid === '0') continue
+                const actor = breakActor(c, uuid)
+                if (actor)
+                    snapshot[uuid] = {
+                        ...actor,
+                        changes: structuredClone(battle.entities[uuid]?.break_properties ?? {}),
+                    }
+            }
+        boundedSet(
+            battle.breakDamageElements,
+            id,
+            {
+                config_id: cfg,
+                target: e.tar_id,
+                attacker: buff.attacker_id,
+                source: buff.source_id,
+                skill: buff.from_params ?? 0,
+                begin_time: buff.begin_time,
+                snapshot,
+                generation: battle.enemyActivations?.[combatEnemyRoot(e.tar_id)]?.generation,
+            },
+            2048,
+        )
+        return
+    }
+    if (e.op !== 1) return
+    if (model.effects.some((row) => row.elementId === cfg)) return observeProfileBreakElement(c, e)
+    if (config?.family !== 'ConfigTChangeBreakParams') {
+        if (catalogue.conflicts[cfg]) diagnostic('ambiguous-element-config', cfg)
+        return
+    }
+    const target = e.tar_id,
+        record = breakRecord(c, target),
+        time = e.verify_info?.op_time,
+        key = JSON.stringify([battle.runtimeEpoch, record?.generation, target, id])
+    if (!record || !time || !combatEnemyReportIsCurrent(c.state, target, time) || battle.serverBreakReceipts?.[key])
+        return
+    const formula = config.baseIntParams?.[1],
+        parameters = config.functionParams,
+        expression = c.tables.find('element_formula', formula)?.functionOutput
+    if (
+        !parameters?.length ||
+        config.isLasting ||
+        ![5, 10003].includes(formula) ||
+        (formula === 5 ? expression !== 'A' : expression !== 'target.WEAKNESS_POINT_MAX[0]*A/10000')
+    ) {
+        diagnostic('unavailable-change-break-formula', cfg)
+        return
+    }
+    // ChangeBreak BeforeExecute: guaranteed for G=10000, otherwise native
+    // random acceptance. No missing parameter is silently promoted to100%.
+    if (!Number.isFinite(parameters[6])) return diagnostic('missing-break-probability', cfg)
+    battle.serverBreakReceipts = { ...battle.serverBreakReceipts }
+    boundedSet(battle.serverBreakReceipts, key, { element_id: cfg, time: c.now }, 256)
+    if (parameters[6] < 10000 && c.randomInt(10000) > parameters[6]) return
+    const delta = formula === 5 ? F(parameters[0]) : F(F(record.max * parameters[0]) / 10000)
+    changePoints(c, target, record, delta, config.forceChange, e.buff.attacker_id)
 }
 export function serverBreakDue(state, ms) {
     return Object.values(state.combat?.serverBreaks ?? {}).some((r) => ms >= r.next_ms)
 }
-export function tickServerBreaks(c) {
+function projected(record, ms) {
+    if ([1, 2].includes(record.weak_state)) {
+        if (ms >= record.finish_ms) return { value: record.max, state: 0 }
+        if (ms >= record.end_ms) return { value: record.max, state: 2 }
+        return { value: F(record.max * Math.min(1, (ms - record.start_ms) / record.breakMs)), state: 1 }
+    }
+    if ([3, 4].includes(record.weak_state))
+        return { value: record.value, state: ms >= record.finish_ms ? 0 : ms >= record.end_ms ? 4 : 3 }
+    const from = Math.max(record.last_tick_ms, record.last_damage_ms + record.delayMs),
+        amount = F(F(record.recoverRate * F(Math.max(0, ms - from) / 1000)) * record.max)
+    return { value: Math.max(0, Math.min(record.max, F(record.value + amount))), state: 0 }
+}
+// Hydrate native initialization/reconnect from the same authoritative record.
+// Reading a snapshot never replays an element or establishes a kill fact.
+export function serverBreakSnapshot(c, id) {
+    if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return null
+    const record = breakRecord(c, id)
+    if (!record) return null
+    const ms = c.arena_now_ms ?? c.now * 1000,
+        value = c.state.world.pause?.operate ? { value: record.value, state: record.weak_state } : projected(record, ms)
+    return {
+        val: Math.trunc(value.value),
+        max_val: record.max,
+        weak_state: value.state,
+        chg_time_p: String(ms),
+        weak_break_times: record.count ?? 0,
+    }
+}
+export function tickServerBreaks(c, force = false) {
     const battle = c.state.combat
     if (!battle?.serverBreaks) return
     const ms = c.arena_now_ms
     for (const [id, record] of Object.entries(battle.serverBreaks)) {
-        if (ms < record.next_ms) continue
+        if (!force && ms < record.next_ms) continue
         battle.serverBreaks = { ...battle.serverBreaks }
         if (!current(c.state, id, record)) {
             delete battle.serverBreaks[id]
             continue
         }
-        // Deliver both boundaries after a delayed tick, rather than skipping
-        // the ending transition or restarting a duration from receipt time.
-        if (record.weak_state === 1 && ms >= record.end_ms) publish(c, id, record, 2, record.max, ms)
-        if (ms >= record.finish_ms) {
-            publish(c, id, record, 0, record.max, ms)
-            delete battle.serverBreaks[id]
-        } else {
-            const ending = ms >= record.end_ms
-            if (!ending)
-                publish(
-                    c,
-                    id,
-                    record,
-                    1,
-                    Math.trunc(record.max * Math.min(1, (ms - record.start_ms) / record.breakMs)),
-                    ms,
-                )
+        if (c.state.world.pause?.operate) {
+            const elapsed = Math.max(0, ms - record.last_tick_ms),
+                shifted = {
+                    ...record,
+                    last_tick_ms: ms,
+                    next_ms: ms + 1000,
+                    last_damage_ms: record.last_damage_ms + elapsed,
+                }
+            for (const key of ['start_ms', 'end_ms', 'finish_ms'])
+                if (record[key] !== undefined) shifted[key] += elapsed
+            battle.serverBreaks[id] = shifted
+            continue
+        }
+        const view = projected(record, ms),
+            ending = record.weak_state === 3 ? 4 : 2
+        if ([1, 3].includes(record.weak_state) && view.state !== record.weak_state)
+            publish(c, id, record, ending, Math.trunc(view.value), ms)
+        if (view.state !== ending || record.weak_state !== (ending === 2 ? 1 : 3))
+            publish(c, id, record, view.state, Math.trunc(view.value), ms)
+        if (view.state === 0 && view.value === record.max) delete battle.serverBreaks[id]
+        else
             battle.serverBreaks[id] = {
                 ...record,
-                weak_state: ending ? 2 : 1,
-                next_ms: ending ? record.finish_ms : Math.min(ms + 1000, record.end_ms),
+                value: view.value,
+                weak_state: view.state,
+                last_tick_ms: ms,
+                next_ms: [2, 4].includes(view.state)
+                    ? record.finish_ms
+                    : [1, 3].includes(view.state)
+                      ? Math.min(ms + 1000, record.end_ms)
+                      : ms + 1000,
             }
-        }
     }
 }

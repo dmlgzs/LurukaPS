@@ -5,6 +5,7 @@ import { ensure } from './handlers/common.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { worldSearchVisible } from './world-search-visible.js'
 import { enemyDefinition } from './enemy-state.js'
+import { serverBreakSnapshot } from './combat-break.js'
 import { combatState } from './combat-state.js'
 import {
     activateCombatGroup,
@@ -510,6 +511,8 @@ export function createWorldObjectAoi(c, request) {
                 enemy_pack: descriptor.definition.pack_id,
                 mob_cfg_id: descriptor.definition.config_id,
             }
+            const breakInfo = serverBreakSnapshot(c, id)
+            if (breakInfo) data.mon_base_data.break_info = breakInfo
         }
         c.push('SCProtoObjAppearNtf', {
             agent_uid: id,

@@ -7,6 +7,8 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, acceptTask, makeNode } from '../src/tasks.js'
 import { ensureStoryCampaignScene } from '../src/story-campaign.js'
+import { breakProperty } from '../src/combat-break-properties.js'
+import { serverBreakSnapshot } from '../src/combat-break.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
@@ -214,6 +216,185 @@ test('current self-break effect interrupts via native break sync, recovers on se
             'retired generation must not interrupt the replacement wave',
         )
         assert.equal(state().combat.serverBreaks[boss], undefined)
+    } finally {
+        store.close()
+    }
+})
+
+test('ordinary hurt, partial lock, recovery, pause and current solo dynamic toughness share one Break lifecycle', () => {
+    let ms = 1800000000000
+    const store = new Store(':memory:'),
+        session = {},
+        // One native mode2 configuration variant exercises the newly recovered
+        // solo branch. The real giant-bird profile remains mode1 in the test above.
+        currentTables = new Proxy(tables, {
+            get(target, key) {
+                if (key === 'find')
+                    return (name, id) => {
+                        const row = target.find(name, id)
+                        return name === 'enemy_pack' && id === 400084 ? { ...row, EnableDynamicToughness: 2 } : row
+                    }
+                const value = target[key]
+                return typeof value === 'function' ? value.bind(target) : value
+            },
+        }),
+        game = new Game(protocol, store, currentTables, { clock: () => Math.floor(ms / 1000), arenaClockMs: () => ms })
+    let seq = 1
+    const call = (name, value = {}) => {
+            const entry = protocol.byName.get('CSProto' + name)
+            return game.dispatch(session, {
+                id: entry.id,
+                seq: seq++,
+                payload: entry.req ? protocol.encode(entry.req, value) : Buffer.alloc(0),
+            })
+        },
+        state = () => store.load(session.id).state,
+        boss = ((3n << 56n) | 600001n).toString(),
+        sync = (packets) =>
+            packets
+                .filter((p) => p.id === 10797)
+                .flatMap((p) => protocol.decode(protocol.byId.get(10797).rsp, p.payload).infos)
+    try {
+        call('EnterGame', { open_id: 'ordinary-current-break' })
+        store.transact(session.id, 0, (s) => {
+            s.tasks = []
+            const graph = new TaskGraphs(tables).get(500018),
+                task = acceptTask(graph, s, 1800000000)
+            task.nodes = [makeNode(graph, 2, s)]
+            task.nodes[0].client_before = true
+            Object.assign(s.world, tables.position(tables.find('world_borthpos', 620701)))
+            s.storyCampaign = {
+                dungeon_id: 10071,
+                group_id: 219,
+                difficulty: 1,
+                instance_id: 1,
+                scenes: [6207],
+                map_id: 6207,
+                completed_scenes: [],
+                task_ids: [500018],
+                status: 2,
+                stage_conditions: false,
+                stage_index: 0,
+                start_time: 1800000000,
+                initialized_scene: 6207,
+                task_context_loaded_map: 6207,
+            }
+            delete s.combat
+            ensureStoryCampaignScene(tables, s, 1800000000)
+        })
+        call('WorldPointAck')
+        const hero = state().player.heros_info.heros[0].guid,
+            add = (cfg, uid) => ({
+                base_time: String(ms),
+                uint64_dic: [hero, boss, String(uid), String(cfg)],
+                battle_info: [
+                    {
+                        element_info: {
+                            op: 1,
+                            tar_id: '2',
+                            uniqueId: '3',
+                            buff: {
+                                cfg_id: 4,
+                                attacker_id: '1',
+                                executor_id: '2',
+                                source_id: '1',
+                                creator_id: '1',
+                                begin_time: '0',
+                                from_type: 1,
+                                from_params: 19900101,
+                            },
+                            verify_info: { source_type: 1, source_id: '1', op_time: '0', battle_index: String(uid) },
+                        },
+                    },
+                ],
+            }),
+            hurt = {
+                base_time: String(ms),
+                uint64_dic: [hero, boss, '201', '19900101'],
+                battle_info: [
+                    {
+                        hurt_info: {
+                            from_id: '1',
+                            tar_id: '2',
+                            skill_id: 4,
+                            element_uniqueId: '3',
+                            hp_change: -1,
+                            dmg_inc_id: 1,
+                            verify_info: { source_type: 2, source_id: '199001011', op_time: '0', battle_index: '901' },
+                        },
+                    },
+                ],
+            }
+        call('BattleInfoReduce', add(199001011, 201))
+        const before = state(),
+            ctx = { state: before, tables: currentTables },
+            ability = breakProperty(ctx, hero, 230, false),
+            pressure = tables.find('template_levelpressure', 1029).break_levelpressure,
+            raw = Math.fround(Math.fround(ability * Math.fround(1666 / 10000)) * pressure),
+            floor = Math.floor(raw),
+            expected = raw - floor < 0.5 ? floor : raw - floor > 0.5 ? floor + 1 : floor % 2 ? floor + 1 : floor
+        const first = sync(call('BattleInfoReduce', hurt))[0].val
+        assert(expected > 0 && expected < 7000)
+        assert.equal(first.val, 7000 - expected)
+        assert.equal(first.weak_state, 0)
+        assert.equal(sync(call('BattleInfoReduce', hurt)).length, 0, 'retry cannot apply damage or Break twice')
+        const hp = state().combat.entities[boss].hp
+        assert.equal(hp, before.combat.entities[boss].hp - 1)
+        const delay = state().combat.serverBreaks[boss].delayMs
+        assert.equal(delay, 60000, '217 uses the current table time ratio')
+        ms += delay + 1000
+        assert.equal(
+            sync(game.tick(session.id, session))[0].val.val,
+            7000,
+            'idle recovery uses217/218 rather than entering weak state',
+        )
+        call('BattleInfoReduce', add(310010026, 202)) // Current70% floor.
+        const locked = sync(call('BattleInfoReduce', add(400011154, 203)))[0].val
+        assert.equal(locked.val, 4900)
+        assert.equal(locked.weak_state, 0)
+        call('BattleInfoReduce', {
+            base_time: String(ms),
+            uint64_dic: [boss, '202'],
+            battle_info: [{ element_info: { op: 2, tar_id: '1', uniqueId: '2' } }],
+        })
+        const broken = sync(call('BattleInfoReduce', add(400072120, 204)))[0].val
+        assert.equal(broken.weak_state, 1)
+        assert.equal(broken.max_val, 11200)
+        assert.equal(broken.weak_break_times, 1)
+        const breakEnd = state().combat.serverBreaks[boss].end_ms
+        const snapshotContext = {
+                state: state(),
+                tables: currentTables,
+                now: Math.floor(ms / 1000),
+                arena_now_ms: ms + 9500,
+            },
+            snapshot = serverBreakSnapshot(snapshotContext, boss)
+        assert.equal(snapshot.val, 5600)
+        assert.equal(snapshot.weak_state, 1)
+        call('FightBreak', { infos: [{ tarId: boss, val: { val: 999999, weak_state: 0 } }] })
+        assert.equal(
+            state().combat.breakValues[boss].weak_state,
+            1,
+            'late client Break report cannot override server authority',
+        )
+        call('GamePause', { operate: true, game_time: String(ms) })
+        ms += 5000
+        assert.equal(sync(game.tick(session.id, session)).length, 0)
+        assert.equal(state().combat.serverBreaks[boss].end_ms, breakEnd + 5000)
+        call('GamePause', { operate: false, game_time: String(ms) })
+        ms = state().combat.serverBreaks[boss].finish_ms
+        assert.deepEqual(
+            sync(game.tick(session.id, session)).map((r) => r.val.weak_state),
+            [2, 0],
+        )
+        assert.equal(state().combat.entities[boss].hp, hp)
+        assert.deepEqual(state().tasks, before.tasks)
+        call('BattleInfoReduce', add(400072120, 205))
+        assert.equal(
+            state().combat.breakValues[boss].max_val,
+            15400,
+            'next full Break uses the next configured Nmax step',
+        )
     } finally {
         store.close()
     }

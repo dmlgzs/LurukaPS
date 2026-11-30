@@ -10,6 +10,7 @@ import { inactiveCampaignEnemyGroup } from '../inactive-campaign-enemies.js'
 import { arenaNativeSummonOwner } from '../npc-kibo-unit-grade.js'
 import { requirePetModel } from '../pet-model-eligibility.js'
 import { enemyDefinition } from '../enemy-state.js'
+import { serverBreakSnapshot } from '../combat-break.js'
 import { combatEntityStates, combatEnemyRoot, rememberCombatEnemyPresentation } from '../combat-enemy-lifecycle.js'
 import {
     beginCombatSnapshotPublication,
@@ -470,6 +471,9 @@ export function registerWorldCombat(on) {
             const id = actor(c, info.tarId)
             if (currentCaptureResult(c.state, id)) continue
             ensure(info.val && Number.isInteger(info.val.val), 'Missing break value')
+            // Ordinary1.0 has no SyncBreakData sender; late reports cannot
+            // replace this actor's server-owned state.
+            if (serverBreakSnapshot(c, id)) continue
             boundedSet(battle.breakValues, id, { ...info.val, updated_at: c.now }, 512)
         }
     })

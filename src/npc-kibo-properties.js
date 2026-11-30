@@ -132,6 +132,22 @@ function propertyValue(row, external, values, normalized, tags, component, nativ
     return row.attrVal === 5 && !nativeSnapshot ? Math.trunc(value) : value
 }
 
+// Shared current property evaluator. Ordinary combat supplies its own actor
+// bases and reports; it must never borrow the arena's actor/run membership.
+export function combatPropertyValue(tables, bases, changes, id, normalized = true, tags = null, component = 0) {
+    const row = propertyCatalog(tables).get(id)
+    ensure(row && bases, 'Combat property source unavailable', ErrorCode.GameConfig)
+    if (!bases[id] && row.attrDefault === -10000) return 0
+    return propertyValue(
+        row,
+        bases[id] ?? { base: row.attrDefault, extra: 0, percent: 0 },
+        changes?.[id] ?? {},
+        normalized,
+        tags,
+        component,
+    )
+}
+
 export function captureArenaProperties(c, uuid) {
     const base = c.state.combat.npcDuel?.actors[uuid]?.base_properties
     ensure(base, 'Arena base properties unavailable', ErrorCode.InvalidLogic)

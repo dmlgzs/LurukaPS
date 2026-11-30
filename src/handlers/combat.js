@@ -35,7 +35,8 @@ import { advanceCultTrialCombat } from '../cult-trial.js'
 import { advanceAbyssCombat, updateAbyssPetHealth } from '../abyss-battle.js'
 import { isRetiredTrialActor, temporaryHeroes, temporaryPets, activeFormationManager } from '../trial-actors.js'
 import { ensure } from './common.js'
-import { observeServerBreakElement } from '../combat-break.js'
+import { observeServerBreakElement, observeServerBreakHurt, tickServerBreaks } from '../combat-break.js'
+import { observeBreakProperties } from '../combat-break-properties.js'
 import { ErrorCode } from '../error-codes.js'
 import { heroModules, heroBattleLimits, heroBattleConfig, petModules, pairs } from '../battle.js'
 import { u64, expandBattleReport, combatState, boundedSet } from '../combat-state.js'
@@ -372,6 +373,7 @@ export function registerCombat(on) {
                 ? c.state.entrust.run
                 : null
         let entrustDamageChanged = false
+        tickServerBreaks(c)
         const entity = (id) => c.sharedBattle?.enemy(id) ?? battle.entities[id]
         const reportSp = advanceEnergy(c, battle, changed)
         const preparedGroups = new Set()
@@ -639,6 +641,7 @@ export function registerCombat(on) {
                     !dummy,
                 )
                 reportSp(h.from_id, h.from_sp)
+                observeServerBreakHurt(c, h)
                 reportSp(h.tar_id, h.tar_sp, h.tar_sp === undefined ? h.delta_sp : 0)
                 if (heroBefore !== undefined) {
                     const trace = (c.state.bossBattleTrace ??= [])
@@ -687,6 +690,7 @@ export function registerCombat(on) {
                 ensure((a.attrButeInfos ?? []).length <= 256, 'Too many attribute changes')
                 if (c.sharedBattle?.attributes(a)) continue
                 recordArenaPropertyChange(c, a)
+                if (!battle.npcDuel && !c.sharedBattle) observeBreakProperties(c, a)
                 boundedSet(
                     battle.entities,
                     a.uuid,
@@ -703,7 +707,10 @@ export function registerCombat(on) {
                 const e = row.element_info
                 if (currentCaptureResult(c.state, e.tar_id) || currentCaptureResult(c.state, e.buff?.creator_id))
                     continue
-                if (e.tar_id !== '0') actor(c, e.tar_id)
+                if (e.tar_id !== '0') {
+                    prepareEnemy(e.tar_id)
+                    actor(c, e.tar_id)
+                }
                 // Current1.0 BuffService emits1..9 plus AddRemoteElement10.
                 // BornElement11/RemoteDel12 have no recovered sender or receiver
                 // branch; enum names alone do not define an executable action.
@@ -733,7 +740,7 @@ export function registerCombat(on) {
                 recordArenaElementOrigin(c, e)
                 recordArenaDamageElement(c, e)
                 observeTeachingElement(c, e, priorTeachingElement)
-                observeServerBreakElement(c, e)
+                observeServerBreakElement(c, e, priorTeachingElement)
             }
         }
         battle.report_count++

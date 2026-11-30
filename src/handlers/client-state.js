@@ -11,11 +11,15 @@ import { syncLoadedNpcArena } from './kibo-duel.js'
 import { updateNpcArenaPause } from '../npc-kibo-pause.js'
 import { changePlayerTitle, playerTitleList } from '../player-titles.js'
 import { restoreWorldEventRuntime } from '../world-event-runtime.js'
+import { tickServerBreaks } from '../combat-break.js'
 export function registerClientState(on, store) {
     on('GamePause', (c, r) => {
         const gameTime = String(r.game_time ?? '0')
         if (updateNpcArenaPause(c, r))
             return { operate: c.state.world.pause.operate, game_time: c.state.world.pause.game_time }
+        // Settle the final partial interval under the old pause state. This
+        // also covers a resume after no periodic tick ran during the pause.
+        tickServerBreaks(c, true)
         c.state.world.pause = { operate: !!r.operate, game_time: gameTime, updated_at: c.now }
         return { operate: !!r.operate, game_time: gameTime }
     })
