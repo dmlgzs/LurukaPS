@@ -14,13 +14,16 @@ export function breakActor(c, uuid) {
         pet = [...c.state.pets, ...temporaryPets(c.state)].find((p) => p.guid === uuid),
         enemy = hero || pet ? null : enemyDefinition(c.tables, c.state, uuid)
     let bases, level, camp
+    const skills = {}
     if (hero || pet) {
         const info = hero ? heroModules(c.tables, c.state, hero) : petModules(c.tables, c.state, pet, heroes),
             attrs = new Map()
         for (const module of info.modules)
-            for (const sub of module.sub_modules)
+            for (const sub of module.sub_modules) {
                 for (const row of sub.attrs?.attrs ?? [])
                     attrs.set(row.attr_id, (attrs.get(row.attr_id) ?? 0) + Number(row.attr_val))
+                for (const row of sub.skills?.skills ?? []) skills[row.skill_id] = row.skill_lv
+            }
         bases = arenaBaseProperties(c.tables, {
             attrs: [...attrs].map(([attr_id, value]) => ({ attr_id, attr_val: String(value) })),
         })
@@ -49,7 +52,15 @@ export function breakActor(c, uuid) {
         level = enemy.level
         camp = pack?.ECampType ?? 2
     } else return null
-    const result = { bases, level, camp, enemy, grade: hero?.hero_grade ?? 0, player: !!(hero || pet) }
+    const result = {
+        bases,
+        level,
+        camp,
+        enemy,
+        skills,
+        grade: hero?.hero_grade ?? (pet ? null : 0),
+        player: !!(hero || pet),
+    }
     c.breakActors.set(uuid, result)
     return result
 }

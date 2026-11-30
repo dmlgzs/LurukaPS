@@ -371,6 +371,8 @@ const deferredMessages = new Set([
     'CSProtoCreateBullet',
     'CSProtoBulletActionChange',
     'CSProtoFightBreak',
+    'CSProtoBreakCombineAttackBegin',
+    'CSProtoBreakCombineAttackPlayerEnd',
     'CSProtoKiboDuelBTTreeRunning',
     'CSProtoSkillEffectDone',
     'CSProtoRequestHeroElement',

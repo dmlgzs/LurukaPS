@@ -1,0 +1,7 @@
+{
+    "local": true,
+    "officialBackendVerified": false,
+    "clientCompletionGraceMs": 1000,
+    "combineDamageBasis": "accepted-hp-loss",
+    "todo": "Verify the official combine damage accumulator and completion scheduling against a real client trace. Declared current skill frame lengths are used, with one server tick of callback grace."
+}

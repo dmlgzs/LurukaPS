@@ -37,6 +37,7 @@ import { isRetiredTrialActor, temporaryHeroes, temporaryPets, activeFormationMan
 import { ensure } from './common.js'
 import { observeServerBreakElement, observeServerBreakHurt, tickServerBreaks } from '../combat-break.js'
 import { observeBreakProperties } from '../combat-break-properties.js'
+import { registerBreakCombine, recordBreakCombineDamage, observeBreakCombineCast } from '../combat-break-combine.js'
 import { ErrorCode } from '../error-codes.js'
 import { heroModules, heroBattleLimits, heroBattleConfig, petModules, pairs } from '../battle.js'
 import { u64, expandBattleReport, combatState, boundedSet } from '../combat-state.js'
@@ -223,6 +224,7 @@ function advanceEnergy(c, battle, changed) {
     return reported
 }
 export function registerCombat(on) {
+    registerBreakCombine(on)
     on('SkillTimelinePosInfo', syncSkillTimelinePosition)
     on('RescueObj', rescueActors)
     on('RescueCancel', cancelRescue)
@@ -235,6 +237,7 @@ export function registerCombat(on) {
         const battle = combatState(c.state, c.now)
         recordArenaTrainerSkill(c, id, r)
         if (recordArenaSkillStart(c, id, r) === false) return
+        observeBreakCombineCast(c, id, r)
         recordArenaSkillOrigin(c, r)
         observeTeachingSkill(c, id, r)
         boundedSet(
@@ -294,6 +297,7 @@ export function registerCombat(on) {
             active = battle.skills[id]
         recordArenaTrainerStop(c, id, r)
         recordArenaSkillStop(c, id, r)
+        observeBreakCombineCast(c, id, r, true)
         if (active && String(active.skill.skill_id) === u64(r.skill_id)) delete battle.skills[id]
     }
     on('SkillStop', (c, r) =>
@@ -663,6 +667,7 @@ export function registerCombat(on) {
                     if (trace.length > 32) trace.splice(0, trace.length - 32)
                 }
                 const enemy = entity(h.tar_id)
+                if (enemy?.max_hp) recordBreakCombineDamage(c, h, Math.max(0, (prior ?? enemy.max_hp) - enemy.hp))
                 if (enemy?.max_hp && enemy.hp <= Math.max(200, enemy.max_hp / 10)) {
                     const trace = (battle.nearDeathReports ??= [])
                     trace.push({

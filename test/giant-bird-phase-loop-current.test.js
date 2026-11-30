@@ -12,6 +12,7 @@ import { serverBreakSnapshot } from '../src/combat-break.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
+const encodeProtocol = protocol.encode.bind(protocol)
 test('current self-break effect interrupts via native break sync, recovers on server time, and preserves HP/tasks atomically', () => {
     let ms = 1800000000000
     const store = new Store(':memory:'),
@@ -170,6 +171,12 @@ test('current self-break effect interrupts via native break sync, recovers on se
         assert.equal(record.endMs, 1000)
         assert.deepEqual(sync(game.tick(session.id, session)), [])
         ms += 1000
+        assert.deepEqual(
+            sync(game.tick(session.id, session)),
+            [],
+            'weak recovery is held during the native combine selection window',
+        )
+        ms = state().combat.breakCombines[boss].end_ms
         const beforeTick = state()
         protocol.encode = (type, value) => {
             if (type === protocol.byId.get(10797).rsp) throw Error('break-tick-codec-failure')
@@ -178,12 +185,14 @@ test('current self-break effect interrupts via native break sync, recovers on se
         assert.throws(() => game.tick(session.id, session), /break-tick-codec-failure/)
         assert.deepEqual(state(), beforeTick)
         protocol.encode = encode
+        assert.equal(sync(game.tick(session.id, session))[0].val.val, 0)
+        ms += 1000
         const progress = sync(game.tick(session.id, session))[0].val
         assert.equal(progress.weak_state, 1)
         assert.equal(progress.val, Math.trunc(7000 / 19))
-        ms = record.end_ms
+        ms = state().combat.serverBreaks[boss].end_ms
         assert.equal(sync(game.tick(session.id, session))[0].val.weak_state, 2)
-        ms = record.finish_ms
+        ms = state().combat.serverBreaks[boss].finish_ms
         assert.equal(sync(game.tick(session.id, session))[0].val.weak_state, 0)
         assert.equal(state().combat.serverBreaks[boss], undefined)
         assert.equal(state().combat.entities[boss].hp, 28)
@@ -217,6 +226,7 @@ test('current self-break effect interrupts via native break sync, recovers on se
         )
         assert.equal(state().combat.serverBreaks[boss], undefined)
     } finally {
+        protocol.encode = encodeProtocol
         store.close()
     }
 })
@@ -357,10 +367,42 @@ test('ordinary hurt, partial lock, recovery, pause and current solo dynamic toug
             uint64_dic: [boss, '202'],
             battle_info: [{ element_info: { op: 2, tar_id: '1', uniqueId: '2' } }],
         })
+        call('BreakCombineAttackBegin', { target_uuid: boss, uuid: hero })
+        call('SkillStart', { unit_id: hero, skill: { skill_id: 19900101 }, op_time: String(ms) })
+        // Actual current useOneBreak effect, supplied as a numerical fixture;
+        // this is not a claim that the starter hero equips this pet effect.
+        call('BattleInfoReduce', add(18005110, 206))
+        const smallHurt = structuredClone(hurt)
+        smallHurt.base_time = String(ms)
+        smallHurt.uint64_dic[2] = '206'
+        smallHurt.battle_info[0].hurt_info.dmg_inc_id = 3
+        smallHurt.battle_info[0].hurt_info.hp_change = 0
+        const small = sync(call('BattleInfoReduce', smallHurt)).at(-1).val
+        assert.equal(small.weak_state, 3)
+        assert.equal(small.use_one_break, true)
+        call('BreakCombineAttackPlayerEnd', { target_uuid: boss })
+        ms = state().combat.breakCombines[boss].end_ms
+        const timedFinish = game.tick(session.id, session)
+        assert(
+            timedFinish.some((p) => p.id === 11242),
+            'declared finite link timeline closes a missing passive stop report',
+        )
+        assert.equal(
+            sync(timedFinish).at(-1).val.use_one_break,
+            undefined,
+            'recovery must not replay the one-break impulse',
+        )
+        ms = state().combat.serverBreaks[boss].finish_ms
+        assert.deepEqual(
+            sync(game.tick(session.id, session)).map((row) => row.val.weak_state),
+            [4, 0],
+        )
         const broken = sync(call('BattleInfoReduce', add(400072120, 204)))[0].val
         assert.equal(broken.weak_state, 1)
         assert.equal(broken.max_val, 11200)
         assert.equal(broken.weak_break_times, 1)
+        ms = state().combat.breakCombines[boss].end_ms
+        game.tick(session.id, session)
         const breakEnd = state().combat.serverBreaks[boss].end_ms
         const snapshotContext = {
                 state: state(),
@@ -395,7 +437,46 @@ test('ordinary hurt, partial lock, recovery, pause and current solo dynamic toug
             15400,
             'next full Break uses the next configured Nmax step',
         )
+        const begin = call('BreakCombineAttackBegin', { target_uuid: boss, uuid: hero })
+        const notification = begin.find((p) => p.id === 11241)
+        assert(notification, 'native single-player combine admission must be acknowledged')
+        assert.equal(protocol.decode(protocol.byId.get(11241).rsp, notification.payload).obj_info.uuid, hero)
+        assert(!call('BreakCombineAttackBegin', { target_uuid: boss, uuid: hero }).some((p) => p.id === 11241))
+        call('SkillStart', { unit_id: hero, skill: { skill_id: 19900101 }, op_time: String(ms) })
+        const combineHurt = structuredClone(hurt)
+        combineHurt.base_time = String(ms)
+        combineHurt.battle_info[0].hurt_info.dmg_inc_id = 2
+        call('BattleInfoReduce', combineHurt)
+        const end = call('BreakCombineAttackPlayerEnd', { target_uuid: boss }),
+            linkStart = end.find((p) => p.id === 11243)
+        assert(linkStart)
+        assert.equal(protocol.decode(protocol.byId.get(11243).rsp, linkStart.payload).sum_damage, '1')
+        assert(
+            !call('BreakCombineAttackPlayerEnd', { target_uuid: boss }).some((p) => p.id === 11243),
+            'duplicate End cannot launch another finisher',
+        )
+        call('SkillStart', { unit_id: hero, skill: { skill_id: 19999993 }, op_time: String(ms) })
+        ms += 100
+        const beforeStop = state(),
+            encode = protocol.encode.bind(protocol)
+        protocol.encode = (type, value) => {
+            if (type === protocol.byId.get(11242).rsp) throw Error('combine-finish-codec-failure')
+            return encode(type, value)
+        }
+        assert.throws(
+            () => call('SkillStop', { unit_id: hero, skill_id: '19999993', op_time: String(ms) }),
+            /combine-finish-codec-failure/,
+        )
+        assert.deepEqual(state(), beforeStop)
+        protocol.encode = encode
+        const finish = call('SkillStop', { unit_id: hero, skill_id: '19999993', op_time: String(ms) })
+        assert.deepEqual(
+            finish.filter((p) => [11242, 11239].includes(p.id)).map((p) => p.id),
+            [11242, 11239],
+        )
+        assert.equal(state().combat.breakCombines[boss].phase, 'finished')
     } finally {
+        protocol.encode = encodeProtocol
         store.close()
     }
 })
