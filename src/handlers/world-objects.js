@@ -18,6 +18,8 @@ import { completeEntrustObject, validateEntrustObjectInteraction, beginMaterialS
 import { taskNodeCompleted } from '../tasks.js'
 import { recordWorldChestOpen } from '../world-chest-progress.js'
 import { worldInteractionRange } from '../world-interaction-range.js'
+import { abyssStartMarkerInteraction } from '../abyss-start-marker.js'
+import { startAbyssBattle } from '../abyss-battle.js'
 // Retained LOCAL resource-to-drop bindings, not recovered official foreign keys.
 // Current107 resource bindings/103 prefab containers did not yield the final
 // drop selector. Do not infer new bindings from similar IDs or item names;
@@ -247,6 +249,15 @@ export function registerWorldObjects(on, tables) {
                 // sets WorldObj.complete when collecting the resulting chest.
                 claim = full || (!puzzle && stage)
             validateEntrustObjectInteraction(c, id, claim)
+            const abyssStart = abyssStartMarkerInteraction(c, row, spawner, input)
+            if (abyssStart)
+                ensure(
+                    worldCondition(row.appearCond, c.state) &&
+                        (!row.disappearCond || !worldCondition(row.disappearCond, c.state)) &&
+                        worldCondition(abyssStart.action.interactCond, c.state),
+                    'Abyss start marker is not currently available',
+                    ErrorCode.InvalidArgument,
+                )
             const drops = String(row.statusReward || '')
                 .split('|')
                 .filter(Boolean)
@@ -418,6 +429,9 @@ export function registerWorldObjects(on, tables) {
             })
             const entrustRewards = completeEntrustObject(c, id, claim)
             beginMaterialStoryInteraction(c, id)
+            // Publish the existing abyss phase/first-wave producer only after
+            // the validated marker completion has entered this transaction.
+            if (abyssStart) startAbyssBattle(c)
             const { claims: currentClaims, ...currentWire } = records[key]
             if (isWorldPointObject(spawner) && currentWire.complete && currentClaims?.complete) {
                 records[key].active = true
