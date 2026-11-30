@@ -1,4 +1,5 @@
 import { currentCaptureResult } from './pet-capture-scope.js'
+import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { registerTeamV2 } from './team-v2.js'
@@ -1575,6 +1576,7 @@ export class Game {
             session.id,
             e.id,
             (state, transaction) => {
+                repairEmptyCampaignRuntime(state)
                 const battleReport = e.name === 'CSProtoBattleInfoReduce'
                 // Ordinary observers also touch production. Reuse the loaded
                 // draft even after failed EnterGame. Only a missing model and
@@ -2443,6 +2445,7 @@ export class Game {
         )
     }
     loginPackets(state, session, r, frame, id) {
+        repairEmptyCampaignRuntime(state)
         const now = this.clock()
         const dungeonSnapshot = () =>
             state.sharedTeamRun && state.entrust?.run?.map_id === state.world.map_id

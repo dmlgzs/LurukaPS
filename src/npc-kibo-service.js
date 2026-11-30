@@ -40,12 +40,16 @@ export function npcArenaTickDue(state, now) {
 export function forkNpcArenaRuntime(base) {
     return {
         ...base,
-        multiCampaign: { ...base.multiCampaign },
-        combat: {
-            ...base.combat,
-            bullets: { ...base.combat.bullets },
-            entities: { ...base.combat.entities },
-        },
+        ...(base.multiCampaign ? { multiCampaign: { ...base.multiCampaign } } : {}),
+        ...(base.combat
+            ? {
+                  combat: {
+                      ...base.combat,
+                      bullets: { ...base.combat.bullets },
+                      entities: { ...base.combat.entities },
+                  },
+              }
+            : {}),
     }
 }
 

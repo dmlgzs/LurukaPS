@@ -199,6 +199,7 @@ test('current self-break effect interrupts via native break sync, recovers on se
         assert.equal(sync(game.tick(session.id, session))[0].val.weak_state, 2)
         ms = state().combat.serverBreaks[boss].finish_ms
         assert.equal(sync(game.tick(session.id, session))[0].val.weak_state, 0)
+        assert(!Object.hasOwn(state(), 'multiCampaign'), 'Break-only ticks must not manufacture an arena dungeon')
         assert.equal(state().combat.serverBreaks[boss], undefined)
         assert.equal(state().combat.entities[boss].hp, 28)
         assert.equal(sync(call('BattleInfoReduce', effect(105))).length, 0, 'completed cast receipt survives recovery')
