@@ -8,6 +8,7 @@ import { Game } from '../src/game.js'
 import { materialStoryPlan } from '../src/multiple-material-story.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { ErrorCode } from '../src/error-codes.js'
+import policy from '../configs/world-interaction-policy.json' with { type: 'json' }
 
 const config = configuration(),
     tables = new Tables(config.tables)
@@ -57,14 +58,14 @@ function fixture(dungeon) {
     return { protocol, store, session, call, edit, state, plan, interact, close: () => store.close() }
 }
 
-test('material and weekly intro HUD clicks accept the extra metre, but reject one centimetre beyond it atomically', () => {
+test('material and weekly intro HUD clicks accept the configured LOCAL tolerance, but reject one centimetre beyond it atomically', () => {
     for (const dungeon of [312, 35750]) {
         const f = fixture(dungeon)
         try {
             // The actual material table supplies 40m; the weekly table supplies 10m.
             assert.equal(f.plan.range, dungeon === 312 ? 4000 : 1000)
             f.edit((s) => {
-                s.world.pos = { ...f.plan.pos, x: f.plan.pos.x + f.plan.range + 1101 }
+                s.world.pos = { ...f.plan.pos, x: f.plan.pos.x + f.plan.range + 1000 + policy.distanceToleranceCm + 1 }
             })
             const before = f.state()
             assert.throws(
@@ -138,17 +139,26 @@ test('intro reach uses accepted pending movement and rolls back if the story pac
     }
 })
 
-test('ordinary collection gains exactly one metre of tolerance, with target coordinates unable to bypass player distance', () => {
+test('ordinary collection gains the configured LOCAL tolerance, with target coordinates unable to bypass player distance', () => {
     const f = fixture(),
         catalog = new WorldObjectCatalog(tables),
-        pos = catalog.object(101, 500171).pos
+        source = tables
+            .get('worldmap_100')
+            .find(
+                (row) =>
+                    row.initStatus !== 1 &&
+                    !row.appearCond &&
+                    !row.disappearCond &&
+                    tables.find('world_spawner', row.spawnerId)?.resourceId === 650010,
+            ),
+        pos = catalog.object(source.cityId, source.id).pos
     try {
         f.edit((s) => {
-            s.world.map_id = 101
-            s.world.pos = { ...pos, x: pos.x + 5101 }
+            s.world.map_id = source.cityId
+            s.world.pos = { ...pos, x: pos.x + 5000 + policy.distanceToleranceCm + 1 }
         })
         const request = {
-                objs: [{ obj: { obj_id: 500171, complete: true, pos, state_data: {} }, pos, interact_type: 0 }],
+                objs: [{ obj: { obj_id: source.id, complete: true, pos, state_data: {} }, pos, interact_type: 0 }],
             },
             before = f.state()
         assert.throws(() => f.call('WorldObjInteract', request), /too far/)
@@ -157,7 +167,7 @@ test('ordinary collection gains exactly one metre of tolerance, with target coor
             s.world.pos.x--
         })
         assert(f.call('WorldObjInteract', request).some((p) => p.id === 9133))
-        assert.equal(f.state().worldObjects['101:500171'].complete, true)
+        assert.equal(f.state().worldObjects[source.cityId + ':' + source.id].complete, true)
         const bag = structuredClone(f.state().player.sbag_infos)
         f.call('WorldObjInteract', request)
         assert.deepEqual(f.state().player.sbag_infos, bag, 'range relaxation must not grant a second reward')

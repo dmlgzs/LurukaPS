@@ -1,7 +1,7 @@
 {
     "version": 1,
-    "distanceToleranceCm": 100,
+    "distanceToleranceCm": 500,
     "officiallyVerified": false,
-    "source": "User-selected local policy: allow an extra one metre for WorldObjInteract distance checks.",
+    "source": "User-selected local policy: allow an extra five metres for shared world-interaction distance checks.",
     "todo": "Confirm official server distance tolerance and scaled/custom interaction anchors against live packets."
 }
