@@ -4,6 +4,7 @@ import { ShopGoodsTips } from '../shop-goods-tips.js'
 import { ensure, syncPlayer } from './common.js'
 import { spend, spendCurrency } from '../inventory.js'
 import { grantRewards, parseRewards } from '../rewards.js'
+import { recordShopPurchase } from '../shop-purchase-progress.js'
 export function registerShops(on, tables) {
     const catalog = new ShopCatalog(tables)
     const tips = new ShopGoodsTips(tables)
@@ -85,6 +86,12 @@ export function registerShops(on, tables) {
                 count: plan.item.bought + plan.item.times,
             }
         }
+        recordShopPurchase(
+            tables,
+            c.state,
+            shop.config.shopId,
+            plans.flatMap((plan) => plan.rewards),
+        )
         syncPlayer(c)
         c.push('SCProtoShopInfoSync', { shop_id: r.shop_id, shop_info: catalog.info(r.shop_id, c.state, c.now) })
         return { shop_id: r.shop_id, rewards }
