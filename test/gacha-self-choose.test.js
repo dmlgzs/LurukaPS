@@ -167,3 +167,108 @@ test('the current candidate list and threshold are enforced and failed conversio
         f.store.close()
     }
 })
+
+test('self-choice repeats every selfChooseLoop draws by cumulative count and legacy once-claimed saves keep counting as one', () => {
+    const f = fixture('self-choice-loop'),
+        config = f.tables.get('gacha').find((row) => row.gachaId === 9001),
+        setDraws = (n) =>
+            f.store.transact(f.session.id, 0, (s) => (s.gacha.pools[9001].gacha_pool.pool_draw_count = n)),
+        fail = (id, code = ErrorCode.InvalidArgument) =>
+            assert.throws(
+                () => f.claim(id),
+                (e) => e.code === code,
+            )
+    try {
+        assert.equal(config.selfChoose, 50)
+        assert.equal(config.selfChooseLoop, 200)
+        f.call('GachaData')
+        setDraws(50)
+        assert.equal(f.claim(107002).data.gachaPool.received_self_choose_count, 1)
+        // 同一档位内再次领取：不论选原英雄还是其他英雄，都没有新额度。
+        setDraws(249)
+        assert.deepEqual(f.claim(107002).data.rewards.rewards, [])
+        fail(109001)
+        assert.equal(f.pool().received_self_choose_count, 1)
+        // 累计 250 抽获得第二次，可以选另一个英雄。
+        setDraws(250)
+        const second = f.claim(109001)
+        assert.equal(second.data.gachaPool.received_self_choose_count, 2)
+        assert(second.data.gachaPool.received_self_choose)
+        assert(second.data.rewards.rewards.length > 0)
+        assert.equal(f.state().gacha.pools[9001].self_choose_item_id, 109001)
+        // 额度用完后同样只接受最近一次所选英雄。
+        assert.deepEqual(f.claim(109001).data.rewards.rewards, [])
+        fail(111001)
+        // 跨多个档位后可以连续领取，直到追平应得次数。
+        setDraws(650)
+        assert.equal(f.claim(111001).data.gachaPool.received_self_choose_count, 3)
+        assert.equal(f.claim(108002).data.gachaPool.received_self_choose_count, 4)
+        fail(109002)
+        // 旧存档只有布尔值，没有次数字段：视为已领 1 次。
+        f.store.transact(f.session.id, 0, (s) => {
+            delete s.gacha.pools[9001].gacha_pool.received_self_choose_count
+            s.gacha.pools[9001].gacha_pool.pool_draw_count = 249
+            s.gacha.pools[9001].self_choose_item_id = 107002
+        })
+        assert.equal(
+            f.call('GachaData').data.gacha_pools.find((p) => p.gacha_pool.pool_id === 9001).gacha_pool
+                .received_self_choose_count,
+            1,
+        )
+        fail(109001)
+        setDraws(250)
+        assert.equal(f.claim(109001).data.gachaPool.received_self_choose_count, 2)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('one request can spend several self-choice claims on any combination of heroes, and over-selection is rejected atomically', () => {
+    const f = fixture('self-choice-multi'),
+        setDraws = (n) =>
+            f.store.transact(f.session.id, 0, (s) => (s.gacha.pools[9001].gacha_pool.pool_draw_count = n)),
+        claimMany = (ids) => f.call('GachaGetNewPlayerHero', { pool_id: 9001, item_id: ids[0], item_id_repeated: ids })
+    try {
+        f.call('GachaData')
+        f.store.transact(f.session.id, 0, (s) => {
+            s.player.heros_info.heros = s.player.heros_info.heros.filter((h) => ![109001, 111001].includes(h.conf_id))
+        })
+        f.session.syncCache.clear()
+        // 累计 450 抽共 3 次：选择数超过可用次数时整体拒绝，存档不变。
+        setDraws(450)
+        const before = structuredClone(f.state())
+        assert.throws(
+            () => claimMany([109001, 109001, 111001, 111001]),
+            (e) => e.code === ErrorCode.InvalidArgument,
+        )
+        assert.throws(
+            () => claimMany([109001, 199001]),
+            (e) => e.code === ErrorCode.InvalidArgument,
+        )
+        assert.deepEqual(f.state(), before)
+        // 2 个 109001 + 1 个 111001：第一个是新英雄，重复的转换为碎片。
+        const { data } = claimMany([109001, 109001, 111001])
+        const rewards = data.rewards.rewards
+        assert.equal(rewards.filter((i) => i.itemtype === 1 && i.itemid === 109001).length, 1)
+        assert.equal(rewards.filter((i) => i.itemtype === 1 && i.itemid === 111001).length, 1)
+        // 与十连一致，转换出的碎片逐次保留：只有第二个 109001 转换，所以恰好一条碎片。
+        assert.equal(rewards.filter((i) => i.itemtype === 3).length, 1)
+        assert.equal(data.gachaPool.received_self_choose_count, 3)
+        assert(f.state().player.heros_info.heros.some((h) => h.conf_id === 109001 && !h.trail))
+        assert.equal(f.state().heroAcquisitionCounts[109001], 2)
+        // 额度用完：同一批（顺序无关）重复提交视为幂等，不同组合被拒绝。
+        const saved = structuredClone(f.state())
+        assert.deepEqual(claimMany([111001, 109001, 109001]).data.rewards.rewards, [])
+        assert.throws(
+            () => claimMany([109001]),
+            (e) => e.code === ErrorCode.InvalidArgument,
+        )
+        assert.deepEqual(f.state(), saved)
+        // 可以少选，剩余额度保留到下次。
+        setDraws(1050)
+        assert.equal(claimMany([108002]).data.gachaPool.received_self_choose_count, 4)
+        assert.equal(claimMany([108002, 109002]).data.gachaPool.received_self_choose_count, 6)
+    } finally {
+        f.store.close()
+    }
+})
