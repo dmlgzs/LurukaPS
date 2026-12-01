@@ -14,6 +14,7 @@ import { battlePassLevelInfo } from './battle-pass-buy-level.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
 import { battlePassAbyssRule, battlePassAbyssValue } from './battle-pass-abyss.js'
+import { reconcileBattlePassGachaHistory } from './battle-pass-gacha-history.js'
 const catalogues = new WeakMap(),
     eventShapes = new Map([
         [12001, 1],
@@ -153,7 +154,7 @@ function seasonTasks(model, season) {
     const teams = [season.row.taskIdDay, season.row.taskIdWeek, season.row.taskIdForever]
     return model.rows.filter((r) => teams[r.type - 1] === r.teamId)
 }
-function periods(tables, prepared, now) {
+function periods(tables, state, prepared, now) {
     const model = battlePassTaskModel(tables),
         day = Math.floor((now + (8 - model.hour) * 3600) / 86400),
         week = Math.floor((day + 4 - model.weekday) / 7),
@@ -178,9 +179,10 @@ function periods(tables, prepared, now) {
         )
     // An authenticated request establishes this day's online/login condition.
     tasks.day.counts[12001] = 1
+    reconcileBattlePassGachaHistory(state, prepared, now, seasonTasks(model, prepared.season))
     return {
         model,
-        tasks,
+        tasks: prepared.ledger.tasks,
         dayEnd: (day + 1) * 86400 - (8 - model.hour) * 3600,
         weekEnd: ((week + 1) * 7 - 4 + model.weekday) * 86400 - (8 - model.hour) * 3600,
     }
@@ -192,7 +194,8 @@ export function prepareBattlePassTaskPeriods(tables, state, now, prepared = prep
         week = Math.floor((day + 4 - model.weekday) / 7),
         tasks = prepared.ledger.tasks
     if (tasks?.day?.key !== day || tasks?.week?.key !== week || tasks?.forever?.key !== prepared.key)
-        periods(tables, prepared, now)
+        periods(tables, state, prepared, now)
+    else reconcileBattlePassGachaHistory(state, prepared, now, seasonTasks(model, prepared.season))
     return prepared
 }
 function period(tasks, type) {
@@ -219,7 +222,7 @@ function value(tables, state, row, taskPeriod, now) {
 }
 export function battlePassTaskSnapshot(tables, state, now, prepared = prepareBattlePass(tables, state, now)) {
     if (!prepared) return { day_task: [], week_task: [], forever_task: [], weekEnd: 0 }
-    const p = periods(tables, prepared, now),
+    const p = periods(tables, state, prepared, now),
         out = { day_task: [], week_task: [], forever_task: [], weekEnd: p.weekEnd }
     for (const row of seasonTasks(p.model, prepared.season)) {
         if (row.showRules && !showReady(row, state)) continue
@@ -269,7 +272,7 @@ export function recordBattlePassProgress(tables, state, kind, amount, now) {
     if (!rows) return false
     const prepared = draft(tables, state, now)
     if (!prepared) return false
-    const p = periods(tables, prepared, now),
+    const p = periods(tables, state, prepared, now),
         teams = [prepared.season.row.taskIdDay, prepared.season.row.taskIdWeek, prepared.season.row.taskIdForever]
     let changed = false
     const caps = new Map()
@@ -439,7 +442,7 @@ export function recordBattlePassMaterialClear(tables, state, tuple, now) {
             (!row.endTime || now < DateTime(row.endTime)),
     )
     if (!eligible.length) return false
-    const p = periods(tables, prepared, now),
+    const p = periods(tables, state, prepared, now),
         target = p.tasks.week,
         key = materialClearKey(tables, tuple),
         old = target.counts[key] ?? 0
@@ -480,7 +483,7 @@ export function recordBattlePassMainEntrustClear(tables, state, now) {
             (!row.endTime || now < DateTime(row.endTime)),
     )
     if (!eligible.length) return false
-    const target = periods(tables, prepared, now).tasks.week
+    const target = periods(tables, state, prepared, now).tasks.week
     mainEntrustClearPeriodValue(tables, target.counts, [eligible[0].kind, ...eligible[0].args])
     const key = mainEntrustClearKey(tables),
         old = target.counts[key] === undefined ? 0 : target.counts[key]
@@ -520,7 +523,7 @@ export function recordBattlePassRepeatClear(tables, state, tuple, now) {
             (!row.endTime || now < DateTime(row.endTime)),
     )
     if (!eligible.length) return false
-    const target = periods(tables, prepared, now).tasks.forever
+    const target = periods(tables, state, prepared, now).tasks.forever
     repeatClearPeriodValue(tables, target.counts, [eligible[0].kind, ...eligible[0].args])
     const key = repeatClearKey(tables, tuple),
         old = target.counts[key] === undefined ? 0 : target.counts[key]

@@ -1,4 +1,4 @@
-import { recordBattlePassProgress } from '../battle-pass-tasks.js'
+import { recordBattlePassProgress, prepareBattlePassTaskPeriods } from '../battle-pass-tasks.js'
 import { gachaPoolDetail } from '../gacha-detail.js'
 import { GachaCatalog } from '../gacha.js'
 import { ErrorCode } from '../error-codes.js'
@@ -24,6 +24,9 @@ export function registerGacha(on, tables, options = {}) {
         return { gacha_pools: engine.view(state) }
     }
     on('GachaDraw', (c, r) => {
+        // Recover pre-patch history before this request appends new rows. The
+        // current draw is then counted by the committed-event path exactly once.
+        prepareBattlePassTaskPeriods(c.tables, c.state, c.now)
         engine ??= new GachaDrawEngine(data(), tables, options.policy)
         const result = engine.draw(c, r)
         if (!result.replay) {
