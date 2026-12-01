@@ -184,7 +184,13 @@ function finishInfo(data, entry, now) {
         terminal = choice.textId === 0
     } else terminal = !text.teamId && text.isEnd === 1
     if (!terminal) return undefined
-    return Math.max(entry.timestamp + row.time, record.timestamp, entry.read_at ?? now, entry.reward_at ?? 0)
+    return Math.max(
+        entry.timestamp + row.time,
+        record.timestamp,
+        record.record ? (record.reply_timestamp ?? 0) : 0,
+        entry.read_at ?? now,
+        entry.reward_at ?? 0,
+    )
 }
 export function preparePamiMail(tables, state, now, options = {}) {
     ensure(uint(now), 'Invalid Pami server time', ErrorCode.GameConfig)
@@ -241,6 +247,7 @@ function visible(data, entry, now) {
                 return (
                     text?.letterId === entry.mail_id &&
                     uint(r.timestamp) &&
+                    (r.reply_timestamp === undefined || uint(r.reply_timestamp)) &&
                     uint(r.record) &&
                     (!r.record || choice?.teamId === text.teamId)
                 )
@@ -346,12 +353,12 @@ export function registerPamiMail(on) {
         )
         if (!record.record) {
             record.record = choice.id
-            record.timestamp = c.now
+            record.reply_timestamp = c.now
             stateData(c.state).revision++
         }
         preparePamiMail(c.tables, c.state, c.now)
-        // The old Lua success callback appends locally; publish authority after
-        // ACK so that append is replaced, rather than duplicating its record.
+        // The current native callback sets the existing text's reply ID.
+        // Publish the authoritative timestamps after that success callback.
         c.push('CSProtoPamiMailSync', pamiMailSnapshot(c.tables, c.state, c.now))
         return {}
     })
