@@ -14,21 +14,21 @@ const containsLinkReward = (value) =>
     typeof value === 'object' &&
     ((value.itemtype === 10 && value.itemid === 22) || Object.values(value).some(containsLinkReward))
 
-test('link power follows the current level reward curve on creation, legacy login and GM level changes both ways', () => {
+test('link power includes the current initial base and level rewards on creation, legacy login and GM level changes both ways', () => {
     const f = setup()
     try {
-        assert.equal(currency(f.state(), 22), '0')
+        assert.equal(currency(f.state(), 22), '20')
         f.store.transact(f.session.id, 0, (s) => {
             delete s.linkPowerLedger
             s.player.basic_info.lv = 50
             s.player.attr_infos.attrs.find((a) => a.attr_id === 22).attr_val = '10'
         })
         const login = f.call({}, 'EnterGame', { open_id: 'link-power-current' }).find((p) => p.id === 5001)
-        assert.equal(currency(f.state(), 22), '53')
+        assert.equal(currency(f.state(), 22), '73')
         assert.equal(
             f.protocol.decode('SCEnterGame', login.payload).data.attr_infos.attrs.find((a) => a.attr_id === 22)
                 .attr_val,
-            '53',
+            '73',
         )
         const checkLevel = (level, expectedPower) => {
             const packets = f.call(f.session, 'GMCommand', modelCommand('level', [level])),
@@ -38,8 +38,8 @@ test('link power follows the current level reward curve on creation, legacy logi
             assert.equal(wire.basic_info.lv, level)
             assert.equal(wire.attr_infos.attrs.find((a) => a.attr_id === 22).attr_val, String(expectedPower))
         }
-        checkLevel(60, 59)
-        checkLevel(8, 7)
+        checkLevel(60, 79)
+        checkLevel(8, 27)
     } finally {
         f.store.close()
     }
@@ -62,7 +62,7 @@ test('normal multi-level experience keeps the table-derived power without reward
         })
         assert.equal(f.state().player.basic_info.lv, 20)
         assert.equal(f.state().player.basic_info.exp, 0)
-        assert.equal(currency(f.state(), 22), '21')
+        assert.equal(currency(f.state(), 22), '41')
         assert.equal(f.state().player.basic_info.gold, 17)
         assert.deepEqual(
             granted.map((r) => [r.itemtype, r.itemid]),
@@ -102,8 +102,8 @@ test('current task experience synchronizes link power before its reply without a
         const wire = f.protocol.decode('PlayerData', sync.payload)
         assert.equal(wire.basic_info.lv, 3)
         assert.equal(wire.basic_info.exp, 200)
-        assert.equal(currency(f.state(), 22), '2')
-        assert.equal(wire.attr_infos.attrs.find((a) => a.attr_id === 22).attr_val, '2')
+        assert.equal(currency(f.state(), 22), '22')
+        assert.equal(wire.attr_infos.attrs.find((a) => a.attr_id === 22).attr_val, '22')
         for (const id of [1, 2])
             assert.equal(
                 currency(f.state(), id),
@@ -120,24 +120,24 @@ test('learning a real link-power technology adds its table bonus once and retain
     const f = setup()
     try {
         f.call(f.session, 'GMCommand', modelCommand('level', [50]))
-        assert.equal(currency(f.state(), 22), '53')
+        assert.equal(currency(f.state(), 22), '73')
         const packets = f.call(f.session, 'HomeTechnologyLevelUp', { type: 3, subType: 30118 }),
             sync = packets.find((p) => p.id === f.protocol.byName.get('CSProtoSyncPlayerData').id),
             wire = f.protocol.decode('PlayerData', sync.payload)
         assert.equal(f.state().home.technology.levels[30118].level, 1)
-        assert.equal(currency(f.state(), 22), '61')
-        assert.equal(wire.attr_infos.attrs.find((a) => a.attr_id === 22).attr_val, '61')
+        assert.equal(currency(f.state(), 22), '81')
+        assert.equal(wire.attr_infos.attrs.find((a) => a.attr_id === 22).attr_val, '81')
         for (const packet of packets)
             assert(!containsLinkReward(f.protocol.decode(f.protocol.byId.get(packet.id).rsp, packet.payload)))
         f.call(f.session, 'HomeTechnologyTypeInfo', { type: 3 })
-        assert.equal(currency(f.state(), 22), '61')
+        assert.equal(currency(f.state(), 22), '81')
         f.call(f.session, 'GMCommand', modelCommand('level', [60]))
-        assert.equal(currency(f.state(), 22), '67')
+        assert.equal(currency(f.state(), 22), '87')
         const login = f.call({}, 'EnterGame', { open_id: 'link-power-current' }).find((p) => p.id === 5001)
         assert.equal(
             f.protocol.decode('SCEnterGame', login.payload).data.attr_infos.attrs.find((a) => a.attr_id === 22)
                 .attr_val,
-            '67',
+            '87',
         )
         // Aggregation-only fixture, not an assertion that these nodes can all
         // be learned without satisfying their actual prerequisites.
@@ -153,7 +153,7 @@ test('other link-power rewards accumulate independently and survive experience, 
     try {
         f.call(f.session, 'GMCommand', modelCommand('level', [16]))
         const packets = f.call(f.session, 'GMCommand', modelCommand('give', [10, 22, 7]))
-        assert.equal(currency(f.state(), 22), '22')
+        assert.equal(currency(f.state(), 22), '42')
         assert.equal(f.state().linkPowerLedger.extraTotal, '7')
         for (const packet of packets)
             assert(!containsLinkReward(f.protocol.decode(f.protocol.byId.get(packet.id).rsp, packet.payload)))
@@ -166,17 +166,17 @@ test('other link-power rewards accumulate independently and survive experience, 
             assert(!containsLinkReward(rewards))
             assert.deepEqual(grantRewards(f.tables, s, [{ itemtype: 10, itemid: 22, itemnum: 3 }]), [])
         })
-        assert.equal(currency(f.state(), 22), '31')
+        assert.equal(currency(f.state(), 22), '51')
         assert.equal(f.state().linkPowerLedger.extraTotal, '10')
         f.call(f.session, 'HomeTechnologyLevelUp', { type: 3, subType: 30118 })
-        assert.equal(currency(f.state(), 22), '39')
+        assert.equal(currency(f.state(), 22), '59')
         f.call(f.session, 'GMCommand', modelCommand('level', [50]))
-        assert.equal(currency(f.state(), 22), '71')
+        assert.equal(currency(f.state(), 22), '91')
         const login = f.call({}, 'EnterGame', { open_id: 'link-power-current' }).find((p) => p.id === 5001)
         assert.equal(
             f.protocol.decode('SCEnterGame', login.payload).data.attr_infos.attrs.find((a) => a.attr_id === 22)
                 .attr_val,
-            '71',
+            '91',
         )
         f.store.transact(f.session.id, 0, (s) => {
             assert.equal(syncLinkPower(f.tables, s), false)
@@ -188,22 +188,24 @@ test('other link-power rewards accumulate independently and survive experience, 
     }
 })
 
+// Current unversioned50 base73 + surplus12 =85; known v1 migration is
+// separately covered by link-power-base-current without discarding its ledger.
 test('legacy surplus is imported once as an independent credit instead of being absorbed by future levels', () => {
     const f = setup()
     try {
         f.store.transact(f.session.id, 0, (s) => {
             delete s.linkPowerLedger
             s.player.basic_info.lv = 50
-            s.player.attr_infos.attrs.find((a) => a.attr_id === 22).attr_val = '65'
+            s.player.attr_infos.attrs.find((a) => a.attr_id === 22).attr_val = '85'
         })
         f.call({}, 'EnterGame', { open_id: 'link-power-current' })
-        assert.equal(currency(f.state(), 22), '65')
+        assert.equal(currency(f.state(), 22), '85')
         assert.equal(f.state().linkPowerLedger.extraTotal, '12')
-        assert.equal(f.state().linkPowerLedger.legacyBalance, '65')
+        assert.equal(f.state().linkPowerLedger.legacyBalance, '85')
         f.call(f.session, 'GMCommand', modelCommand('level', [60]))
-        assert.equal(currency(f.state(), 22), '71')
+        assert.equal(currency(f.state(), 22), '91')
         f.call({}, 'EnterGame', { open_id: 'link-power-current' })
-        assert.equal(currency(f.state(), 22), '71')
+        assert.equal(currency(f.state(), 22), '91')
         assert.equal(f.state().linkPowerLedger.extraTotal, '12')
     } finally {
         f.store.close()

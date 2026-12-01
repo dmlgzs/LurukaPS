@@ -36,6 +36,25 @@ export function syncCurrencyMirrors(player) {
 }
 
 const linkPowerSchedules = new WeakMap()
+const initialLinkPowers = new WeakMap()
+export function initialLinkPower(tables) {
+    const rows = tables.get('game')
+    if (!initialLinkPowers.has(rows)) {
+        const matches = rows.filter((row) => row.title === 'CONNECT_POWER'),
+            value = Number(matches[0]?.value)
+        ensure(
+            matches.length === 1 &&
+                matches[0].type === 'int' &&
+                Number.isSafeInteger(value) &&
+                value >= 0 &&
+                value <= 0xffffffff,
+            'Invalid initial link-power configuration',
+            ErrorCode.GameConfig,
+        )
+        initialLinkPowers.set(rows, String(value))
+    }
+    return initialLinkPowers.get(rows)
+}
 export function playerLevelLinkPower(tables, level) {
     ensure(Number.isSafeInteger(level) && level > 0, 'Invalid player level', ErrorCode.GameConfig)
     const rows = tables.get('player_level')
@@ -139,9 +158,10 @@ function linkPowerValue(value) {
 // LOCAL ledger separates replaceable table-derived totals from independently
 // acquired credits. Recalculating a level/technology never absorbs those credits.
 export function syncLinkPower(tables, state) {
-    const levelTotal = playerLevelLinkPower(tables, state.player.basic_info.lv),
+    const initialTotal = initialLinkPower(tables),
+        levelTotal = playerLevelLinkPower(tables, state.player.basic_info.lv),
         technologyTotal = String(technologyLinkPower(tables, state)),
-        base = BigInt(levelTotal) + BigInt(technologyTotal),
+        base = BigInt(initialTotal) + BigInt(levelTotal) + BigInt(technologyTotal),
         attrs = state.player.attr_infos.attrs,
         matches = attrs.filter((row) => row.attr_id === 22)
     ensure(matches.length <= 1, 'Duplicate link-power attribute', ErrorCode.GameConfig)
@@ -155,11 +175,15 @@ export function syncLinkPower(tables, state) {
         extraTotal = oldBalance > base ? oldBalance - base : 0n
         legacyBalance = String(oldBalance)
     } else {
-        ensure(old?.version === 1, 'Unsupported link-power ledger', ErrorCode.GameConfig)
+        ensure([1, 2].includes(old?.version), 'Unsupported link-power ledger', ErrorCode.GameConfig)
         extraTotal = linkPowerValue(old.extraTotal)
         legacyBalance = old.legacyBalance
         linkPowerValue(legacyBalance)
-        const previous = linkPowerValue(old.levelTotal) + linkPowerValue(old.technologyTotal) + extraTotal
+        // v1 omitted CONNECT_POWER entirely. Validate its old mirror before
+        // replacing the derived components; independent credits stay intact.
+        const previousInitial = old.version === 1 ? 0n : linkPowerValue(old.initialTotal)
+        const previous =
+            previousInitial + linkPowerValue(old.levelTotal) + linkPowerValue(old.technologyTotal) + extraTotal
         ensure(
             previous <= LINK_POWER_MAX && attr && oldBalance === previous,
             'Link-power mirror mismatch',
@@ -170,8 +194,20 @@ export function syncLinkPower(tables, state) {
     ensure(total <= LINK_POWER_MAX, 'Link-power overflow', ErrorCode.GameConfig)
     const value = String(total),
         changed =
-            !old || old.levelTotal !== levelTotal || old.technologyTotal !== technologyTotal || attr?.attr_val !== value
-    state.linkPowerLedger = { version: 1, levelTotal, technologyTotal, extraTotal: String(extraTotal), legacyBalance }
+            !old ||
+            old.version !== 2 ||
+            old.initialTotal !== initialTotal ||
+            old.levelTotal !== levelTotal ||
+            old.technologyTotal !== technologyTotal ||
+            attr?.attr_val !== value
+    state.linkPowerLedger = {
+        version: 2,
+        initialTotal,
+        levelTotal,
+        technologyTotal,
+        extraTotal: String(extraTotal),
+        legacyBalance,
+    }
     if (attr) attr.attr_val = value
     else attrs.push({ attr_id: 22, attr_val: value })
     return changed
@@ -182,7 +218,11 @@ export function creditLinkPower(tables, state, amount) {
     syncLinkPower(tables, state)
     const ledger = state.linkPowerLedger,
         extraTotal = linkPowerValue(ledger.extraTotal) + BigInt(amount),
-        total = linkPowerValue(ledger.levelTotal) + linkPowerValue(ledger.technologyTotal) + extraTotal
+        total =
+            linkPowerValue(ledger.initialTotal) +
+            linkPowerValue(ledger.levelTotal) +
+            linkPowerValue(ledger.technologyTotal) +
+            extraTotal
     ensure(total <= LINK_POWER_MAX, 'Link-power overflow', ErrorCode.GameConfig)
     ledger.extraTotal = String(extraTotal)
     state.player.attr_infos.attrs.find((row) => row.attr_id === 22).attr_val = String(total)
