@@ -26,6 +26,7 @@ import { hatchSuccessProgress } from './hatch-effects.js'
 import { hasPermanentDormResident } from './home-dorm.js'
 import { effectiveFormationManager } from './formation-scope.js'
 import { homeKiboProgressValue } from './home-kibo-progress.js'
+import { ornamentProgressRule, ornamentProgressValue } from './ornament-progress.js'
 
 const models = new WeakMap()
 const integers = (text, separator = '|') =>
@@ -36,7 +37,8 @@ const integers = (text, separator = '|') =>
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
-    11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12229, 12235, 13002, 13006, 13035, 13104, 15017, 15042,
+    11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005, 13006, 13035, 13036,
+    13104, 15017, 15042,
 ])
 function supportedShape(tokens, tables) {
     const [kind, ...p] = tokens,
@@ -44,6 +46,7 @@ function supportedShape(tokens, tables) {
     if (kind === 11002) return p.length === 2 && p[0] === 0 && uint(p[1]) && p[1] > 0
     if (kind === 12092) return p.length === 1 && p[0] === 0
     if (kind === 15042) return p.length === 2 && positive(p) && tables.get('pet_level').some((row) => row.lv === p[0])
+    if ([12212, 13005, 13036].includes(kind)) return ornamentProgressRule(tables, tokens)
     if ([2007, 13020, 15017].includes(kind)) return p.length === 1 && positive(p)
     if ([12027, 12045, 12229, 13002, 13044, 13104, 15013].includes(kind)) return p.length === 2 && positive(p)
     if (kind === 12014) return p.length === 3 && p[0] === 0 && p[1] === 0 && p[2] > 0
@@ -107,8 +110,8 @@ export function journeyModel(tables) {
             (tokens[0] !== 13111 || row.targetParam === 1) &&
             (tokens[0] !== 12092 || row.targetParam === 1) &&
             (![
-                11002, 12018, 12055, 12070, 12072, 15042, 15045, 13039, 15003, 13099, 12227, 12228, 15072, 12062, 12016,
-                15010, 12247,
+                11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
+                15072, 12062, 12016, 15010, 12247,
             ].includes(tokens[0]) ||
                 tokens.at(-1) === row.targetParam)
         row.guidedId = guided.get(row.condition)?.id
@@ -244,6 +247,7 @@ export function journeyValue(tables, state, row, facts = new Map()) {
     if (kind === 12092) return hasPermanentDormResident(tables, state) ? 1 : 0
     if (kind === 15042) return petTeamLevels(state, facts).filter((level) => level >= p[0]).length
     if (kind === 12070) return homeKiboProgressValue(tables, state, row.tokens, facts)
+    if ([12212, 13005, 13036].includes(kind)) return ornamentProgressValue(tables, state, row.tokens, facts)
     if (kind === 2007) return state.taskRecords?.some((r) => r.task_id === p[0] && r.count > 0) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
     if (kind === 13002) return heroes.filter((h) => h.hero_lv >= p[0]).length
@@ -409,7 +413,7 @@ export function observeJourney(tables, state, kinds) {
         const raw = journeyValue(tables, state, row, facts)
         if (raw === null) continue
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
-        const authoritativeResource = [12016, 12070, 12092, 15010, 15042, 12247].includes(row.tokens[0]),
+        const authoritativeResource = [12016, 12070, 12092, 13005, 13036, 15010, 15042, 12247].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
                 : Math.max(saved?.value ?? 0, Math.min(row.targetParam, raw))
@@ -513,7 +517,7 @@ export function claimJourney(c, request) {
 const dirtyKinds = [
     [/Gift/, [12227, 12228]],
     [/Task|Story/, [2007, 12045]],
-    [/Hero|Soul|Ornament|Equip|Trial|Group|Wear/, [12055, 12229, 12235, 13002, 13006, 15042]],
+    [/Hero|Soul|Ornament|Equip|Trial|Group|Wear/, [12055, 12212, 12229, 12235, 13002, 13005, 13006, 13036, 15042]],
     [/Pet|Catch|Hatch|Egg/, [11002, 12014, 12040, 12046, 13035, 15042, 15045, 12247]],
     [
         /Home|Build|Crop|Plant|Cook|Product|Ranch|Collection|Shop|Exchange|Item|GM|Playable|Entrust|Dungeon|WorldMapExplore/,
@@ -532,6 +536,8 @@ function sourceRevisions(state, model) {
         orders: state.homeExchange?.completedOrders ?? 0,
         farmHarvest: state.home?.farmHarvestProgress === undefined ? 0 : state.home.farmHarvestProgress?.revision,
         hatch: state.hatchSuccessProgress?.revision ?? 0,
+        ornament: state.ornamentRevision ?? 0,
+        enhancement: state.ornamentEnhanceProgress?.revision ?? 0,
     }
     ensure(
         Object.values(sources).every((n) => Number.isSafeInteger(n) && n >= 0),
@@ -573,6 +579,8 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.orders !== revisions.orders) kinds.push(15003, 13099)
         if (ledger.observedSources?.farmHarvest !== revisions.farmHarvest) kinds.push(12062)
         if (ledger.observedSources?.hatch !== revisions.hatch) kinds.push(11002)
+        if (ledger.observedSources?.ornament !== revisions.ornament) kinds.push(12212, 13005, 13036)
+        if (ledger.observedSources?.enhancement !== revisions.enhancement) kinds.push(12212)
         if (ledger.observedSources?.gift !== revisions.gift) kinds.push(12227, 12228)
         if (!kinds.length && !/Journey/.test(protocolName)) return
         observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds)

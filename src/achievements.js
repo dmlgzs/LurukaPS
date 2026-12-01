@@ -1,6 +1,7 @@
 import { materialClearRule, materialClearValue } from './material-clear-progress.js'
 import { petPuzzleProgressRule, petPuzzleProgressValue } from './pet-puzzle-progress.js'
 import { ErrorCode } from './error-codes.js'
+import { ornamentProgressRule, ornamentProgressValue } from './ornament-progress.js'
 import { ensure } from './handlers/common.js'
 import { taskNodeCompleted } from './tasks.js'
 import { noviceTaskValue } from './novice-tasks.js'
@@ -108,6 +109,7 @@ export function achievementCatalogue(tables) {
                 (tokens.at(-1) === row.param && buildingPlacementRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && cookingVarietyRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && forgeProgressRule(tables, tokens)) ||
+                (tokens.at(-1) === row.param && ornamentProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && materialClearRule(tables, tokens)) ||
                 readingScalar)
         const supported = scalarSupported || !!readingCompound
@@ -136,6 +138,8 @@ export function achievementLedger(state) {
 function observedValue(tables, model, row, state, completedTasks, facts) {
     const rule = model.rules.get(row.id)
     if (!rule.supported) return null
+    if ([12212, 13005, 13036].includes(rule.tokens?.[0]))
+        return ornamentProgressValue(tables, state, rule.tokens, facts)
     if (rule.readingScalar) return readingAchievementValue(tables, state, rule.tokens, facts)
     const [kind, ...p] = rule.tokens
     if (kind === 2007) return completedTasks.has(p[0]) ? 1 : 0
@@ -197,7 +201,8 @@ export function observeAchievements(tables, state, now) {
             heroCountRule ||
             reclamationRule ||
             puzzleRule ||
-            homeCurrencyRule
+            homeCurrencyRule ||
+            ([13005, 13036].includes(rule.tokens?.[0]) && rule.supported)
         if (homeCurrencyRule)
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),

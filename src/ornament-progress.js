@@ -1,0 +1,105 @@
+import { ErrorCode } from './error-codes.js'
+import { ensure } from './handlers/common.js'
+import { HERO_ACCESSORY_SLOT_COUNT } from './hero-accessory-slots.js'
+
+const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
+    catalogs = new WeakMap()
+function catalog(tables) {
+    if (!catalogs.has(tables)) {
+        const items = new Map(tables.get('accessory').map((row) => [row.id, row])),
+            levels = new Set(),
+            itemLevels = new Map(),
+            rarities = new Set([...items.values()].map((row) => row.rarity))
+        for (const row of tables.get('accessory_level')) {
+            if (!uint(row.level) || !items.has(row.accessoryId)) continue
+            levels.add(row.level)
+            if (!itemLevels.has(row.accessoryId)) itemLevels.set(row.accessoryId, new Set())
+            itemLevels.get(row.accessoryId).add(row.level)
+        }
+        catalogs.set(tables, { items, levels, itemLevels, rarities })
+    }
+    return catalogs.get(tables)
+}
+export function ornamentProgressRule(tables, tokens) {
+    const [kind, a, b, count] = tokens
+    if (kind === 12212) return tokens.length === 3 && a === 0 && uint(b) && b > 0
+    if (![13005, 13036].includes(kind) || tokens.length !== 4 || ![a, b, count].every(uint) || !count) return false
+    const model = catalog(tables)
+    if (kind === 13005) return (a === 0 || model.rarities.has(a)) && model.levels.has(b)
+    return model.levels.has(a) && b > 0 && b <= HERO_ACCESSORY_SLOT_COUNT
+}
+function enhancement(state) {
+    const value = state.ornamentEnhanceProgress
+    if (value === undefined) return { version: 1, count: 0, revision: 0 }
+    ensure(
+        value && !Array.isArray(value) && value.version === 1 && uint(value.count) && uint(value.revision),
+        'Invalid ornament enhancement progress',
+        ErrorCode.GameConfig,
+    )
+    return value
+}
+export function recordOrnamentEnhancement(state) {
+    const old = enhancement(state)
+    state.ornamentEnhanceProgress = {
+        version: 1,
+        count: Math.min(0xffffffff, old.count + 1),
+        revision: Math.min(0xffffffff, old.revision + 1),
+    }
+}
+function ownedFacts(tables, state, facts) {
+    const key = 'current-permanent-ornament-progress'
+    if (!facts.has(key)) {
+        const model = catalog(tables),
+            records = new Map(),
+            items = state.ornaments ?? [],
+            seen = new Set()
+        ensure(Array.isArray(items), 'Owned ornament progress source is malformed', ErrorCode.GameConfig)
+        for (const item of items) {
+            ensure(
+                item && typeof item === 'object',
+                'Owned ornament progress record is malformed',
+                ErrorCode.GameConfig,
+            )
+            const level = item.lv === undefined ? 0 : item.lv
+            ensure(
+                uint(item.guid) && item.guid > 0 && uint(item.id) && item.id > 0 && uint(level),
+                'Malformed owned ornament progress source',
+                ErrorCode.GameConfig,
+            )
+            ensure(!seen.has(item.guid), 'Duplicate ornament progress identity', ErrorCode.GameConfig)
+            seen.add(item.guid)
+            const config = model.items.get(item.id)
+            // Preserve retired inventory, but do not guess its current rarity,
+            // slot or supported level from a missing definition.
+            if (!config || !model.itemLevels.get(item.id)?.has(level)) continue
+            records.set(item.guid, { item, config, level })
+        }
+        facts.set(key, records)
+    }
+    return facts.get(key)
+}
+export function ornamentProgressValue(tables, state, tokens, facts = new Map()) {
+    if (!ornamentProgressRule(tables, tokens)) return null
+    const [kind, a, b] = tokens
+    if (kind === 12212) return enhancement(state).count
+    const records = ownedFacts(tables, state, facts)
+    if (kind === 13005)
+        return [...records.values()].filter((row) => (!a || row.config.rarity === a) && row.level >= b).length
+    const counted = new Set()
+    for (const hero of state.player?.heros_info?.heros ?? []) {
+        if (hero.trail || ![undefined, 0, 1].includes(hero.type) || !tables.find('hero', hero.conf_id)) continue
+        const worn = new Set()
+        ensure(
+            hero.oguid === undefined || Array.isArray(hero.oguid),
+            'Equipped ornament progress slots malformed',
+            ErrorCode.GameConfig,
+        )
+        for (const [slot, guid] of (hero.oguid ?? []).slice(0, HERO_ACCESSORY_SLOT_COUNT).entries()) {
+            const row = records.get(guid)
+            if (row && row.config.type === slot + 1 && row.item.wear_hero === hero.guid && row.level >= a)
+                worn.add(guid)
+        }
+        if (worn.size >= b) counted.add(String(hero.guid))
+    }
+    return counted.size
+}

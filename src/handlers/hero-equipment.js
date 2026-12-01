@@ -1,4 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
+import { recordOrnamentEnhancement } from '../ornament-progress.js'
 import { requirePlayerOutOfBattle } from '../player-battle-state.js'
 import { recordActiveProgress } from '../daily-active.js'
 import { ensure, syncPlayer } from './common.js'
@@ -334,6 +335,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         spend(c.state, bag, 0, c.now)
         for (const [id, amount] of currency) spendCurrency(c.state, id, amount)
         item.lv = plan.level
+        recordOrnamentEnhancement(c.state)
         publishOrnaments(c)
         return {}
     })
