@@ -354,6 +354,7 @@ const unchangedReadQueries = new Set([
     'CSProtoSyncMailbox',
     'CSProtoShopInfoReq',
     'CSProtoListShopArrayItems',
+    'CSProtoWorldEcologyReset',
     'CSProtoMallReddotSet',
     'CSProtoGetTrialGroup',
     // Real first-load changes still persist; an unchanged loading ACK/retry

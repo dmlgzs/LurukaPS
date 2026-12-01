@@ -8,12 +8,15 @@ export function registerEcology(on, tables) {
     const configs = tables.get('world_eep'),
         templates = new Map(tables.get('world_eep_template').map((x) => [x.id, x]))
     on('WorldEcologyReset', (c) => {
+        const previous = c.state.ecology
         sweepExpiredEcology(c)
         const ecology = (c.state.ecology ??= { events: {}, visible: [] })
+        let changed = previous !== ecology
         const current = configs.filter((row) => row.worldMapID === c.state.world.map_id),
             ids = current.map((row) => row.id)
         for (const row of current)
             if (!ecology.events[row.id]) {
+                changed = true
                 const choices = String(row.templateList || '')
                     .split('|')
                     .filter(Boolean)
@@ -51,8 +54,11 @@ export function registerEcology(on, tables) {
                 }
             }
         const removed = ecology.visible.filter((id) => !ids.includes(id))
+        changed ||= ecology.visible.length !== ids.length || ecology.visible.some((id, i) => id !== ids[i])
         ecology.visible = ids
-        ecology.refreshed_at = c.now
+        // This is local snapshot metadata, not a client polling clock. Retain
+        // it on identical refreshes so Store can skip an unchanged profile.
+        if (changed) ecology.refreshed_at = c.now
         c.pushBefore('CSProtoWorldEcologySync', {
             event_data: ids.map((id) => ecology.events[id]),
             del_event: removed,
