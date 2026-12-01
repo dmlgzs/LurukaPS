@@ -23,6 +23,7 @@ import { heroGiftProgressFacts, heroGiftProgressRule, heroGiftProgressValue } fr
 import { journeyHomeOrderRule, journeyHomeOrderValue } from './journey-home-order.js'
 import { journeySoulWearRule, journeySoulWearValue } from './journey-soul-wear.js'
 import { hatchSuccessProgress } from './hatch-effects.js'
+import { hasPermanentDormResident } from './home-dorm.js'
 
 const models = new WeakMap()
 const integers = (text, separator = '|') =>
@@ -33,12 +34,13 @@ const integers = (text, separator = '|') =>
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
-    11002, 13111, 2007, 12014, 12045, 12046, 12072, 12229, 12235, 13002, 13006, 13035, 13104, 15017,
+    11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12229, 12235, 13002, 13006, 13035, 13104, 15017,
 ])
 function supportedShape(tokens, tables) {
     const [kind, ...p] = tokens,
         positive = (values) => values.every((v) => uint(v) && v > 0)
     if (kind === 11002) return p.length === 2 && p[0] === 0 && uint(p[1]) && p[1] > 0
+    if (kind === 12092) return p.length === 1 && p[0] === 0
     if ([2007, 13020, 15017].includes(kind)) return p.length === 1 && positive(p)
     if ([12027, 12045, 12229, 13002, 13044, 13104, 15013].includes(kind)) return p.length === 2 && positive(p)
     if (kind === 12014) return p.length === 3 && p[0] === 0 && p[1] === 0 && p[2] > 0
@@ -100,6 +102,7 @@ export function journeyModel(tables) {
                 )) &&
             supportedShape(tokens, tables) &&
             (tokens[0] !== 13111 || row.targetParam === 1) &&
+            (tokens[0] !== 12092 || row.targetParam === 1) &&
             (![
                 11002, 12018, 12055, 12072, 15045, 13039, 15003, 13099, 12227, 12228, 15072, 12062, 12016, 15010, 12247,
             ].includes(tokens[0]) ||
@@ -204,6 +207,7 @@ export function journeyValue(tables, state, row, facts = new Map()) {
         heroes = state.player.heros_info.heros.filter((h) => !h.trail)
     if (!row.supported) return null
     if (kind === 11002) return hatchSuccessProgress(state).count
+    if (kind === 12092) return hasPermanentDormResident(tables, state) ? 1 : 0
     if (kind === 2007) return state.taskRecords?.some((r) => r.task_id === p[0] && r.count > 0) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
     if (kind === 13002) return heroes.filter((h) => h.hero_lv >= p[0]).length
@@ -369,7 +373,7 @@ export function observeJourney(tables, state, kinds) {
         const raw = journeyValue(tables, state, row, facts)
         if (raw === null) continue
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
-        const authoritativeResource = [12016, 15010, 12247].includes(row.tokens[0]),
+        const authoritativeResource = [12016, 12092, 15010, 12247].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
                 : Math.max(saved?.value ?? 0, Math.min(row.targetParam, raw))
@@ -477,7 +481,7 @@ const dirtyKinds = [
     [/Pet|Catch|Hatch|Egg/, [11002, 12014, 12040, 12046, 13035, 15045, 12247]],
     [
         /Home|Build|Crop|Plant|Cook|Product|Ranch|Collection|Shop|Exchange|Item|GM|Playable|Entrust|Dungeon|WorldMapExplore/,
-        [...shared, 12018, 15017, 13104, 13039, 12016, 15072, 15010, 12247],
+        [...shared, 12018, 12092, 15017, 13104, 13039, 12016, 15072, 15010, 12247],
     ],
 ]
 function sourceRevisions(state, model) {
@@ -519,7 +523,7 @@ export function notifyJourney(c, protocolName) {
         // request name. Observe its real revision, not just the packet's label.
         if (ledger.observedSources?.pet !== revisions.pet) kinds.push(12014, 12040, 12046, 13035, 15045, 12247)
         if (ledger.observedSources?.home !== revisions.home)
-            kinds.push(...shared, 12018, 15017, 13104, 13039, 12016, 12247)
+            kinds.push(...shared, 12018, 12092, 15017, 13104, 13039, 12016, 12247)
         // Observe the authoritative aggregate, including claims under another
         // request name. Stable callbacks neither scan objects nor serialize state.
         if (ledger.observedSources?.chest !== revisions.chest) kinds.push(12072)

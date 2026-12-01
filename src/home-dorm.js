@@ -27,6 +27,33 @@ export function dormCapacity(tables, build) {
     )
     return row.dormCharacterNum
 }
+export function hasPermanentDormResident(tables, state) {
+    const heroes = new Map(
+        (state.player?.heros_info?.heros ?? [])
+            .filter((actor) => !actor.trail && (actor.type === undefined || [0, 1].includes(actor.type)))
+            .map((actor) => [String(actor.guid), actor]),
+    )
+    return (state.home?.builds ?? []).some((build) => {
+        if (!build.locate || build.status !== 1) return false
+        const row = tables.find('home_building', build.build_id),
+            group = row && tables.get('home_building_group').find((entry) => entry.groupId === row.groupId)
+        if (group?.type !== 5) return false
+        const residents = build.dorm?.dorm_heros ?? []
+        ensure(Array.isArray(residents), 'Saved dorm residents are malformed', ErrorCode.GameConfig)
+        const capacity = dormCapacity(tables, build)
+        return residents.some((slot) => {
+            if (!Number.isSafeInteger(slot?.dorm_index) || slot.dorm_index < 1 || slot.dorm_index > capacity)
+                return false
+            const actor = heroes.get(String(slot.hero_id))
+            return (
+                !!actor &&
+                tables
+                    .get('home_dorm_scene')
+                    .some((scene) => scene.heroId === actor.conf_id && scene.canEnterDorm === 1)
+            )
+        })
+    })
+}
 export function ensureHomeDormitories(tables, state) {
     const home = state.home
     if (!home) return false
