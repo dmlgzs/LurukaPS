@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { randomInt } from 'node:crypto'
 import { ensure, hero } from './handlers/common.js'
+import { starterProfileMode } from './starter-profile.js'
 
 const list = (value) =>
     String(value ?? '')
@@ -34,30 +35,36 @@ export function ensureHomeDormitories(tables, state) {
         home.dorm = { hero_pajamas: [], back_ground_scene: { rewards: [] }, hero_back_ground: [] }
         changed = true
     }
-    // Offline availability policy, like ensureAppearance: configured styles
-    // for owned heroes are available immediately. Publish ownership as well
-    // as accepting the request; CBT3 gates its buttons on this wire list.
-    const owned = new Set(
-        state.player.heros_info.heros.filter((actor) => !actor.type || actor.type === 1).map((actor) => actor.conf_id),
-    )
-    const rewards = home.dorm.back_ground_scene.rewards
-    for (const item of tables.get('home_dorm_item')) {
-        if (!owned.has(item.heroId)) continue
-        const scene = tables.get('home_dorm_scene').find((row) => row.heroId === item.heroId && row.canEnterDorm === 1)
-        const index = scene ? list(scene.unlockItem).indexOf(item.id) : -1
-        if (
-            index < 0 ||
-            ![list(scene.exclusivedormScene)[index], list(scene.exclusivedormSceneNight)[index]].every(
-                (id) => Number.isInteger(id) && tables.find('world_city', id)?.type === 21,
-            )
+    // Preserve legacy/sandbox availability. A normal starter owns only
+    // explicitly granted styles; current GetIsHasSceneItem0601cec0 checks
+    // the6102 ownership list separately from owning the character.
+    if (starterProfileMode(state) !== 'normal') {
+        const owned = new Set(
+            state.player.heros_info.heros
+                .filter((actor) => !actor.type || actor.type === 1)
+                .map((actor) => actor.conf_id),
         )
-            continue
-        const existing = rewards.find((entry) => entry.itemid === item.id)
-        if (existing?.itemnum > 0) continue
-        const unlocked = { itemtype: 40, itemid: item.id, itemnum: 1 }
-        if (existing) Object.assign(existing, unlocked)
-        else rewards.push(unlocked)
-        changed = true
+        const rewards = home.dorm.back_ground_scene.rewards
+        for (const item of tables.get('home_dorm_item')) {
+            if (!owned.has(item.heroId)) continue
+            const scene = tables
+                .get('home_dorm_scene')
+                .find((row) => row.heroId === item.heroId && row.canEnterDorm === 1)
+            const index = scene ? list(scene.unlockItem).indexOf(item.id) : -1
+            if (
+                index < 0 ||
+                ![list(scene.exclusivedormScene)[index], list(scene.exclusivedormSceneNight)[index]].every(
+                    (id) => Number.isInteger(id) && tables.find('world_city', id)?.type === 21,
+                )
+            )
+                continue
+            const existing = rewards.find((entry) => entry.itemid === item.id)
+            if (existing?.itemnum > 0) continue
+            const unlocked = { itemtype: 40, itemid: item.id, itemnum: 1 }
+            if (existing) Object.assign(existing, unlocked)
+            else rewards.push(unlocked)
+            changed = true
+        }
     }
     for (const build of [...home.builds, ...(home.storedBuilds ?? [])]) {
         const row = tables.find('home_building', build.build_id)
