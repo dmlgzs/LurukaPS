@@ -3,7 +3,7 @@
     "kind": "current-teaching-proof-ir",
     "targetVersion": "1.0.0",
     "packageVersion": "3217420",
-    "evidenceSha256": "fe8bdac62216760ad7e6622548f6c160dac760264ef4720b7ed82ccd0bcd17e4",
+    "evidenceSha256": "8e6c975d61bb1c88a20a256e22d41238ad7bb956e4bc2b8abdcba4091f47c480",
     "clockPolicy": {
         "id": "local-server-clock-v1",
         "origin": "LOCAL",
@@ -853,6 +853,32 @@
                 { "kind": "skill", "id": 10800513, "index": 0, "count": 1, "stage": 0, "challengeId": 10800511 },
                 { "kind": "wait", "milliseconds": 2000 },
                 { "kind": "skill", "id": 10800510, "index": 2, "count": 2, "stage": 1, "challengeId": 10800512 },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1090011,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1090011",
+            "sourceSha256": "636014d85d1e3073bad60de79d32955482fdf41929bf8351142dc611aaa620ee",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "all-of",
+                    "count": 4,
+                    "children": [
+                        {
+                            "kind": "skill",
+                            "id": 10900112,
+                            "index": 0,
+                            "count": 2,
+                            "stage": 0,
+                            "challengeId": 10900111
+                        },
+                        { "kind": "skill", "id": 10900143, "index": 0, "count": 2, "stage": 0, "challengeId": 10900112 }
+                    ]
+                },
                 { "kind": "wait", "milliseconds": 2000 }
             ],
             "terminal": { "kind": "story-kill-request", "protocolId": 10799 }

@@ -99,7 +99,7 @@ export function currentTeachingProofCapability(battleFsmType) {
         rule?.requiredItemSkills?.some(
             (id) =>
                 !rule.ops
-                    .flatMap((op) => (op.kind === 'any-of' ? op.children : [op]))
+                    .flatMap((op) => (['any-of', 'all-of'].includes(op.kind) ? op.children : [op]))
                     .some((op) => op.id === id && op.skillProducer),
         )
     )
@@ -121,7 +121,7 @@ const rules = new Map(
     ).rules.map((r) => [r.battleFsmType, r]),
 )
 function assertCurrentProducerBindings(tables, rule, sceneId) {
-    for (const op of rule.ops.flatMap((op) => (op.kind === 'any-of' ? op.children : [op]))) {
+    for (const op of rule.ops.flatMap((op) => (['any-of', 'all-of'].includes(op.kind) ? op.children : [op]))) {
         const binding = op.skillProducer?.sourceBinding ?? op.elementContract?.sourceBinding
         if (!binding) continue
         ensure(

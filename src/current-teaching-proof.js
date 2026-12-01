@@ -147,7 +147,7 @@ export function currentTeachingReceipt(rule, actor, event) {
     // Keep the persisted identities of the three original profiles unchanged.
     if (
         rule.ops.some((op) => op.kind === 'skill-slot') &&
-        !rule.ops.some((op) => op.kind === 'skill' || op.kind === 'any-of')
+        !rule.ops.some((op) => ['skill', 'any-of', 'all-of'].includes(op.kind))
     )
         return `s:${actor}:${event.cast}`
     // WaitReleaseSkill compares both skillId and subSkillIndex. SendSkillStart
@@ -209,7 +209,7 @@ function validate(rule) {
         ErrorCode.GameConfig,
     )
     if (rule.requiredItemSkills !== undefined) {
-        const skillOps = rule.ops.flatMap((op) => (op.kind === 'any-of' ? op.children : [op]))
+        const skillOps = rule.ops.flatMap((op) => (['any-of', 'all-of'].includes(op.kind) ? op.children : [op]))
         ensure(
             Array.isArray(rule.requiredItemSkills) &&
                 rule.requiredItemSkills.length > 0 &&
@@ -250,7 +250,27 @@ function validate(rule) {
                     'Current teaching skill producer is unavailable',
                     ErrorCode.GameConfig,
                 )
-        } else if (op.kind === 'any-of')
+        } else if (op.kind === 'all-of')
+            ensure(
+                Array.isArray(op.children) &&
+                    op.children.length >= 2 &&
+                    op.children.length <= 16 &&
+                    op.children.every(
+                        (child) =>
+                            child?.kind === 'skill' &&
+                            positive(child.id) &&
+                            uint(child.index) &&
+                            positive(child.count) &&
+                            child.count <= 32 &&
+                            child.window === undefined &&
+                            child.skillProducer === undefined,
+                    ) &&
+                    new Set(op.children.map((child) => `${child.id}:${child.index}`)).size === op.children.length &&
+                    op.count === op.children.reduce((total, child) => total + child.count, 0),
+                'Current teaching parallel skill contract is malformed',
+                ErrorCode.GameConfig,
+            )
+        else if (op.kind === 'any-of')
             ensure(
                 op.count === 1 &&
                     Array.isArray(op.children) &&
@@ -354,6 +374,17 @@ function proof(state, row, rule) {
         ErrorCode.GameConfig,
     )
     const window = rule.ops[p.op]?.window
+    const parallel = rule.ops[p.op]?.kind === 'all-of' ? rule.ops[p.op] : null
+    ensure(
+        parallel
+            ? Array.isArray(p.child_counts) &&
+                  p.child_counts.length === parallel.children.length &&
+                  p.child_counts.every((count, index) => uint(count) && count <= parallel.children[index].count) &&
+                  p.child_counts.reduce((total, count) => total + count, 0) === p.count
+            : p.child_counts === undefined,
+        'Current teaching parallel skill state is malformed',
+        ErrorCode.GameConfig,
+    )
     ensure(
         window
             ? p.count === 0 && uint(p.window_until_ms) && p.window_until_ms > p.last_event_ms
@@ -367,7 +398,8 @@ function proof(state, row, rule) {
 }
 
 function matches(c, actor, event, op, rule, actorId) {
-    if (op.kind === 'any-of') return op.children.some((child) => matches(c, actor, event, child, rule, actorId))
+    if (op.kind === 'any-of' || op.kind === 'all-of')
+        return op.children.some((child) => matches(c, actor, event, child, rule, actorId))
     if (op.kind === 'skill') {
         if (event.kind !== 'skill' || event.id !== op.id || event.index !== op.index) return false
         if (op.skillProducer) return itemSkillMatches(c, actorId, event, op)
@@ -536,6 +568,7 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
     }
     let op = prior?.op ?? 0
     let count = prior?.count ?? 0
+    let childCounts = prior?.child_counts?.slice()
     let deadline = prior?.not_before_ms ?? ms
     let windowUntil = prior?.window_until_ms,
         refreshed = false
@@ -552,15 +585,24 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
         }
     }
     if (!refreshed && ms >= deadline && matches(c, actor, event, rule.ops[op] ?? {}, rule, actorId)) {
-        count++
+        if (rule.ops[op].kind === 'all-of') {
+            childCounts ??= rule.ops[op].children.map(() => 0)
+            const index = rule.ops[op].children.findIndex((child) => matches(c, actor, event, child, rule, actorId))
+            if (childCounts[index] < rule.ops[op].children[index].count) {
+                childCounts[index]++
+                count++
+            }
+        } else count++
         if (count === rule.ops[op].count) {
             count = 0
+            childCounts = undefined
             op++
             deadline = ms
             while (rule.ops[op]?.kind === 'wait') deadline += rule.ops[op++].milliseconds
             windowUntil = rule.ops[op]?.window ? ms + rule.ops[op].window.milliseconds : undefined
         }
     }
+    if (rule.ops[op]?.kind === 'all-of') childCounts ??= rule.ops[op].children.map(() => 0)
     ensure(uint(deadline), 'Current teaching wait exceeds clock range', ErrorCode.GameConfig)
     ensure(
         windowUntil === undefined || uint(windowUntil),
@@ -582,6 +624,7 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
             last_event_ms: Math.max(prior?.last_event_ms ?? 0, ms),
             not_before_ms: Math.max(deadline, ms),
             ...(windowUntil !== undefined ? { window_until_ms: windowUntil } : {}),
+            ...(childCounts !== undefined ? { child_counts: childCounts } : {}),
         },
     }
     c.state.teachingObservationEpoch = {
