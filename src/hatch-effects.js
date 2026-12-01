@@ -314,8 +314,60 @@ export function hatchReceipt(state, buildGuid, eggGuid) {
     )
     return value
 }
+export function hatchSuccessProgress(state) {
+    if (state.hatchSuccessProgress === undefined) {
+        // Retained successful receipts prove a lower bound, including released
+        // pets and retired species. Inventory and queued eggs prove no hatch.
+        const pets = new Set()
+        for (const [key, value] of Object.entries(privateMap(state, 'hatchReceipts'))) {
+            ensure(
+                value &&
+                    uint(value.buildGuid) &&
+                    value.buildGuid > 0 &&
+                    uint(value.eggGuid) &&
+                    value.eggGuid > 0 &&
+                    key === value.buildGuid + ':' + value.eggGuid,
+                'Invalid hatch progress receipt identity',
+                ErrorCode.GameConfig,
+            )
+            const receipt = hatchReceipt(state, value.buildGuid, value.eggGuid)
+            ensure(
+                receipt.petId > 0 && BigInt(receipt.petGuid) <= 0xffffffffffffffffn,
+                'Invalid hatch progress pet identity',
+                ErrorCode.GameConfig,
+            )
+            pets.add(receipt.petGuid)
+        }
+        state.hatchSuccessProgress = { version: 1, count: pets.size, revision: 1 }
+    }
+    const progress = state.hatchSuccessProgress
+    ensure(
+        progress && progress.version === 1 && uint(progress.count) && uint(progress.revision) && progress.revision > 0,
+        'Invalid successful hatch progress',
+        ErrorCode.GameConfig,
+    )
+    return progress
+}
 export function recordHatchReceipt(state, value) {
-    state.hatchReceipts = { ...privateMap(state, 'hatchReceipts'), [value.buildGuid + ':' + value.eggGuid]: value }
+    const receipts = privateMap(state, 'hatchReceipts'),
+        key = value.buildGuid + ':' + value.eggGuid,
+        previous = receipts[key],
+        progress = hatchSuccessProgress(state)
+    ensure(
+        !previous ||
+            (previous.petGuid === value.petGuid &&
+                previous.productGuid === value.productGuid &&
+                previous.petId === value.petId),
+        'Successful hatch receipt identity changed',
+        ErrorCode.GameConfig,
+    )
+    if (!Object.values(receipts).some((receipt) => receipt.petGuid === value.petGuid))
+        state.hatchSuccessProgress = {
+            version: 1,
+            count: Math.min(0xffffffff, progress.count + 1),
+            revision: Math.min(0xffffffff, progress.revision + 1),
+        }
+    state.hatchReceipts = { ...receipts, [key]: value }
     const keys = Object.keys(state.hatchReceipts)
     for (const key of keys.slice(0, Math.max(0, keys.length - 256))) delete state.hatchReceipts[key]
 }

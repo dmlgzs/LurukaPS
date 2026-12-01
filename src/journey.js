@@ -22,6 +22,7 @@ import { farmHarvestProgressRule, farmHarvestProgressValue } from './farm-harves
 import { heroGiftProgressFacts, heroGiftProgressRule, heroGiftProgressValue } from './hero-gift-progress.js'
 import { journeyHomeOrderRule, journeyHomeOrderValue } from './journey-home-order.js'
 import { journeySoulWearRule, journeySoulWearValue } from './journey-soul-wear.js'
+import { hatchSuccessProgress } from './hatch-effects.js'
 
 const models = new WeakMap()
 const integers = (text, separator = '|') =>
@@ -31,10 +32,13 @@ const integers = (text, separator = '|') =>
         .map(Number)
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
-const direct = new Set([13111, 2007, 12014, 12045, 12046, 12072, 12229, 12235, 13002, 13006, 13035, 13104, 15017])
+const direct = new Set([
+    11002, 13111, 2007, 12014, 12045, 12046, 12072, 12229, 12235, 13002, 13006, 13035, 13104, 15017,
+])
 function supportedShape(tokens, tables) {
     const [kind, ...p] = tokens,
         positive = (values) => values.every((v) => uint(v) && v > 0)
+    if (kind === 11002) return p.length === 2 && p[0] === 0 && uint(p[1]) && p[1] > 0
     if ([2007, 13020, 15017].includes(kind)) return p.length === 1 && positive(p)
     if ([12027, 12045, 12229, 13002, 13044, 13104, 15013].includes(kind)) return p.length === 2 && positive(p)
     if (kind === 12014) return p.length === 3 && p[0] === 0 && p[1] === 0 && p[2] > 0
@@ -97,7 +101,7 @@ export function journeyModel(tables) {
             supportedShape(tokens, tables) &&
             (tokens[0] !== 13111 || row.targetParam === 1) &&
             (![
-                12018, 12055, 12072, 15045, 13039, 15003, 13099, 12227, 12228, 15072, 12062, 12016, 15010, 12247,
+                11002, 12018, 12055, 12072, 15045, 13039, 15003, 13099, 12227, 12228, 15072, 12062, 12016, 15010, 12247,
             ].includes(tokens[0]) ||
                 tokens.at(-1) === row.targetParam)
         row.guidedId = guided.get(row.condition)?.id
@@ -199,6 +203,7 @@ export function journeyValue(tables, state, row, facts = new Map()) {
     const [kind, ...p] = row.tokens,
         heroes = state.player.heros_info.heros.filter((h) => !h.trail)
     if (!row.supported) return null
+    if (kind === 11002) return hatchSuccessProgress(state).count
     if (kind === 2007) return state.taskRecords?.some((r) => r.task_id === p[0] && r.count > 0) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
     if (kind === 13002) return heroes.filter((h) => h.hero_lv >= p[0]).length
@@ -469,7 +474,7 @@ const dirtyKinds = [
     [/Gift/, [12227, 12228]],
     [/Task|Story/, [2007, 12045]],
     [/Hero|Soul|Ornament|Equip|Trial|Group|Wear/, [12055, 12229, 12235, 13002, 13006]],
-    [/Pet|Catch|Hatch|Egg/, [12014, 12040, 12046, 13035, 15045, 12247]],
+    [/Pet|Catch|Hatch|Egg/, [11002, 12014, 12040, 12046, 13035, 15045, 12247]],
     [
         /Home|Build|Crop|Plant|Cook|Product|Ranch|Collection|Shop|Exchange|Item|GM|Playable|Entrust|Dungeon|WorldMapExplore/,
         [...shared, 12018, 15017, 13104, 13039, 12016, 15072, 15010, 12247],
@@ -486,6 +491,7 @@ function sourceRevisions(state, model) {
         gift: heroGiftProgressFacts(state).revision,
         orders: state.homeExchange?.completedOrders ?? 0,
         farmHarvest: state.home?.farmHarvestProgress === undefined ? 0 : state.home.farmHarvestProgress?.revision,
+        hatch: state.hatchSuccessProgress?.revision ?? 0,
     }
     ensure(
         Object.values(sources).every((n) => Number.isSafeInteger(n) && n >= 0),
@@ -524,6 +530,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.material !== revisions.material) kinds.push(15010)
         if (ledger.observedSources?.orders !== revisions.orders) kinds.push(15003, 13099)
         if (ledger.observedSources?.farmHarvest !== revisions.farmHarvest) kinds.push(12062)
+        if (ledger.observedSources?.hatch !== revisions.hatch) kinds.push(11002)
         if (ledger.observedSources?.gift !== revisions.gift) kinds.push(12227, 12228)
         if (!kinds.length && !/Journey/.test(protocolName)) return
         observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds)
