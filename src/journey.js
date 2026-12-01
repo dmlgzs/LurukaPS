@@ -24,6 +24,7 @@ import { journeyHomeOrderRule, journeyHomeOrderValue } from './journey-home-orde
 import { journeySoulWearRule, journeySoulWearValue } from './journey-soul-wear.js'
 import { hatchSuccessProgress } from './hatch-effects.js'
 import { hasPermanentDormResident } from './home-dorm.js'
+import { effectiveFormationManager } from './formation-scope.js'
 
 const models = new WeakMap()
 const integers = (text, separator = '|') =>
@@ -34,13 +35,14 @@ const integers = (text, separator = '|') =>
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
-    11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12229, 12235, 13002, 13006, 13035, 13104, 15017,
+    11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12229, 12235, 13002, 13006, 13035, 13104, 15017, 15042,
 ])
 function supportedShape(tokens, tables) {
     const [kind, ...p] = tokens,
         positive = (values) => values.every((v) => uint(v) && v > 0)
     if (kind === 11002) return p.length === 2 && p[0] === 0 && uint(p[1]) && p[1] > 0
     if (kind === 12092) return p.length === 1 && p[0] === 0
+    if (kind === 15042) return p.length === 2 && positive(p) && tables.get('pet_level').some((row) => row.lv === p[0])
     if ([2007, 13020, 15017].includes(kind)) return p.length === 1 && positive(p)
     if ([12027, 12045, 12229, 13002, 13044, 13104, 15013].includes(kind)) return p.length === 2 && positive(p)
     if (kind === 12014) return p.length === 3 && p[0] === 0 && p[1] === 0 && p[2] > 0
@@ -104,7 +106,8 @@ export function journeyModel(tables) {
             (tokens[0] !== 13111 || row.targetParam === 1) &&
             (tokens[0] !== 12092 || row.targetParam === 1) &&
             (![
-                11002, 12018, 12055, 12072, 15045, 13039, 15003, 13099, 12227, 12228, 15072, 12062, 12016, 15010, 12247,
+                11002, 12018, 12055, 12072, 15042, 15045, 13039, 15003, 13099, 12227, 12228, 15072, 12062, 12016, 15010,
+                12247,
             ].includes(tokens[0]) ||
                 tokens.at(-1) === row.targetParam)
         row.guidedId = guided.get(row.condition)?.id
@@ -202,12 +205,43 @@ function permanentPets(state) {
     const trial = new Set((state.trialGroup?.pets ?? []).map((p) => String(p.guid)))
     return (state.pets ?? []).filter((p) => !p.trail && !trial.has(String(p.guid)))
 }
+function petTeamSelection(state) {
+    const manager = effectiveFormationManager(state),
+        group = manager?.groups.find((row) => row.id === manager.cur_group),
+        ids = (group?.heros ?? [])
+            .filter((slot) => String(slot.hero_id ?? '0') !== '0')
+            .map((slot) => String(slot.pet_id ?? '0'))
+            .filter((id) => id !== '0')
+    return { ids, signature: JSON.stringify([manager?.type ?? 0, group?.id ?? 0, ids]) }
+}
+function petTeamLevels(state, facts) {
+    const key = 'current-permanent-pet-team-levels'
+    if (!facts.has(key)) {
+        const ids = new Set(petTeamSelection(state).ids),
+            seen = new Set(),
+            levels = []
+        for (const pet of permanentPets(state)) {
+            const id = String(pet.guid)
+            if (!ids.has(id)) continue
+            ensure(
+                !seen.has(id) && uint(pet.lv) && pet.lv > 0,
+                'Invalid carried pet identity or level',
+                ErrorCode.GameConfig,
+            )
+            seen.add(id)
+            levels.push(pet.lv)
+        }
+        facts.set(key, levels)
+    }
+    return facts.get(key)
+}
 export function journeyValue(tables, state, row, facts = new Map()) {
     const [kind, ...p] = row.tokens,
         heroes = state.player.heros_info.heros.filter((h) => !h.trail)
     if (!row.supported) return null
     if (kind === 11002) return hatchSuccessProgress(state).count
     if (kind === 12092) return hasPermanentDormResident(tables, state) ? 1 : 0
+    if (kind === 15042) return petTeamLevels(state, facts).filter((level) => level >= p[0]).length
     if (kind === 2007) return state.taskRecords?.some((r) => r.task_id === p[0] && r.count > 0) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
     if (kind === 13002) return heroes.filter((h) => h.hero_lv >= p[0]).length
@@ -373,7 +407,7 @@ export function observeJourney(tables, state, kinds) {
         const raw = journeyValue(tables, state, row, facts)
         if (raw === null) continue
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
-        const authoritativeResource = [12016, 12092, 15010, 12247].includes(row.tokens[0]),
+        const authoritativeResource = [12016, 12092, 15010, 15042, 12247].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
                 : Math.max(saved?.value ?? 0, Math.min(row.targetParam, raw))
@@ -477,8 +511,8 @@ export function claimJourney(c, request) {
 const dirtyKinds = [
     [/Gift/, [12227, 12228]],
     [/Task|Story/, [2007, 12045]],
-    [/Hero|Soul|Ornament|Equip|Trial|Group|Wear/, [12055, 12229, 12235, 13002, 13006]],
-    [/Pet|Catch|Hatch|Egg/, [11002, 12014, 12040, 12046, 13035, 15045, 12247]],
+    [/Hero|Soul|Ornament|Equip|Trial|Group|Wear/, [12055, 12229, 12235, 13002, 13006, 15042]],
+    [/Pet|Catch|Hatch|Egg/, [11002, 12014, 12040, 12046, 13035, 15042, 15045, 12247]],
     [
         /Home|Build|Crop|Plant|Cook|Product|Ranch|Collection|Shop|Exchange|Item|GM|Playable|Entrust|Dungeon|WorldMapExplore/,
         [...shared, 12018, 12092, 15017, 13104, 13039, 12016, 15072, 15010, 12247],
@@ -507,6 +541,7 @@ function sourceRevisions(state, model) {
     // must notice them even when its name does not match Entrust/Dungeon.
     return {
         ...sources,
+        petFormation: petTeamSelection(state).signature,
         entrust: [...entrustFacts(model, state)].map(([id, stars]) => `${id}:${stars}`).join(','),
         abyss: model.sourceAbyssIds.map((id) => `${id}:${model.abyssPassedValue(state, id)}`).join(','),
     }
@@ -521,7 +556,8 @@ export function notifyJourney(c, protocolName) {
         const kinds = dirtyKinds.filter(([pattern]) => pattern.test(protocolName)).flatMap(([, kinds]) => kinds)
         // Rewards and automatic settlements can change a domain under another
         // request name. Observe its real revision, not just the packet's label.
-        if (ledger.observedSources?.pet !== revisions.pet) kinds.push(12014, 12040, 12046, 13035, 15045, 12247)
+        if (ledger.observedSources?.pet !== revisions.pet) kinds.push(12014, 12040, 12046, 13035, 15042, 15045, 12247)
+        if (ledger.observedSources?.petFormation !== revisions.petFormation) kinds.push(15042)
         if (ledger.observedSources?.home !== revisions.home)
             kinds.push(...shared, 12018, 12092, 15017, 13104, 13039, 12016, 12247)
         // Observe the authoritative aggregate, including claims under another
