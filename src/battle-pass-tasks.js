@@ -26,6 +26,7 @@ const catalogues = new WeakMap(),
         [12072, 2],
         [15014, 1],
         [15006, 3],
+        [15005, 3],
     ])
 function showRules(tables, text) {
     if (!text) return []
