@@ -53,7 +53,7 @@ function currentTask(tables, state) {
         tasks[0]
     )
 }
-export function registerGM(on, { enabled = true } = {}) {
+export function createGMRunner({ enabled = true } = {}) {
     let graphs
     const execute = (c, request) => {
         ensure(enabled, 'Local GM commands are disabled')
@@ -289,9 +289,7 @@ export function registerGM(on, { enabled = true } = {}) {
         c.push('CSProtoGMCommandsSync', { result: Buffer.from(results.join('\n')).toString('base64') })
         return {}
     }
-    on('GMCommand', (c, r) => run(c, [r]))
-    on('GMCommands', (c, r) => run(c, r.cmds ?? []))
-    return (c, text) => {
+    const runText = (c, text) => {
         const result = run(c, [{ command: Buffer.from(text).toString('base64') }])
         if (text.trim().toLowerCase() === 'help')
             for (const message of gmHelpMessages)
@@ -301,4 +299,11 @@ export function registerGM(on, { enabled = true } = {}) {
                 )
         return result
     }
+    return { run, runText }
+}
+export function registerGM(on, options) {
+    const { run, runText } = createGMRunner(options)
+    on('GMCommand', (c, r) => run(c, [r]))
+    on('GMCommands', (c, r) => run(c, r.cmds ?? []))
+    return runText
 }

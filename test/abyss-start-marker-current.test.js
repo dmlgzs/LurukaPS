@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { abyssFixture } from './abyss-fixture.js'
 import { abyssBattlePlan } from '../src/abyss-battle-config.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { abyssStartMarkerInteraction } from '../src/abyss-start-marker.js'
+import { worldInteractionRange } from '../src/world-interaction-range.js'
 import { abyssRunTime, abyssTimeoutDue } from '../src/abyss-battle.js'
 
 function fixture(name, now = 1800000000) {
@@ -272,6 +274,66 @@ test('current ready marker with an old claimed receipt still validates fresh int
         assert.deepEqual(after.worldObjects[after.world.map_id + ':' + f.row.id].claims, { complete: true })
         assert.deepEqual(after.abyss, before.state.abyss)
         assert.deepEqual(after.player, before.state.player)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('captured11073 movement before9133 starts the first wave within the LOCAL five-metre tolerance while farther positions remain rejected', () => {
+    const f = fixture('abyss-marker-captured-movement', 1796059513)
+    try {
+        assert.equal(worldInteractionRange(1000), 1500, 'the user-selected LOCAL tolerance is fixed at five metres')
+        // From20261130031238.jsonl lines79/82/84. Only the control GUID is
+        // remapped to this isolated account; coordinates, timestamps and order
+        // are retained. The caller never writes the player onto the marker.
+        assert.deepEqual(f.pos, { x: 12655, y: 23043, z: 18174 })
+        const control = f.state().abyssRun.challenges[0].control,
+            move = (pos, timestamp, velocity) =>
+                f.call('StateUpdate', {
+                    move_msg: {
+                        map_id: f.state().world.map_id,
+                        move: [
+                            {
+                                uuid: control,
+                                info: {
+                                    pos,
+                                    timestamp,
+                                    is_ground: 1,
+                                    angle: 66,
+                                    area_id: 0,
+                                    ...(velocity ? { velocity } : {}),
+                                },
+                            },
+                        ],
+                    },
+                })
+        move({ x: 11307, y: 23045, z: 17516 }, '1796059513556')
+        f.time.now = 1796059514
+        const last = { x: 11618, y: 23045, z: 17650 }
+        move(last, '1796059514560', { x: 390, y: 0, z: 173 })
+        assert.deepEqual(f.state().world.pos, last)
+        const distance = Math.hypot(...['x', 'y', 'z'].map((axis) => last[axis] - f.pos[axis]))
+        assert(distance > 1100 && distance < 1200, 'actual sample is outside the original10m+1m limit')
+        const before = f.state(),
+            context = { tables: f.tables, state: before, now: f.time.now, combatSessionId: f.session.token },
+            spawner = f.tables.find('world_spawner', f.row.spawnerId)
+        const far = structuredClone(before)
+        far.world.pos = { ...f.pos, x: f.pos.x + 1501 }
+        assert.throws(
+            () => abyssStartMarkerInteraction({ ...context, state: far }, f.row, spawner, f.request.objs[0]),
+            (error) => error.code === ErrorCode.InteractDistanceTooFar,
+        )
+        far.world.pos.x--
+        assert(abyssStartMarkerInteraction({ ...context, state: far }, f.row, spawner, f.request.objs[0]))
+        assert.deepEqual(f.state(), before)
+        const packets = f.call('WorldObjInteract', f.request),
+            after = f.state()
+        assert.equal(after.abyssRun.phase, 'running')
+        assert.deepEqual(after.abyssRun.wave_objects, f.plan.waves[0].objects)
+        assert(mapUpdates(f, packets).some((value) => value.cmd === 42))
+        assert.deepEqual(after.world.pos, last, 'reward/object coordinates cannot become the player position')
+        assert.deepEqual(after.player, before.player)
+        assert.deepEqual(after.abyss, before.abyss)
     } finally {
         f.store.close()
     }

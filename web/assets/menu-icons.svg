@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+    <symbol id="ui-menu" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+        </g>
+    </symbol>
+    <symbol id="ui-close" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m6 6 12 12M18 6 6 18" />
+        </g>
+    </symbol>
+    <symbol id="status-version" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 4.5V11l9 9a2 2 0 0 0 2.8 0l5.2-5.2a2 2 0 0 0 0-2.8l-9-9H4.5A1.5 1.5 0 0 0 3 4.5Z" />
+            <circle cx="7" cy="7" r="1.2" />
+        </g>
+    </symbol>
+    <symbol id="status-online" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9" cy="7" r="3.5" />
+            <path d="M3 20v-2.5A4.5 4.5 0 0 1 7.5 13H11M15 16l2 2 4-4" />
+        </g>
+    </symbol>
+    <symbol id="status-uptime" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M12 7v5l3 2" />
+        </g>
+    </symbol>
+    <symbol id="nav-overview" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.6" />
+            <rect x="14" y="3" width="7" height="7" rx="1.6" />
+            <rect x="3" y="14" width="7" height="7" rx="1.6" />
+            <rect x="14" y="14" width="7" height="7" rx="1.6" />
+        </g>
+    </symbol>
+    <symbol id="nav-players" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9" cy="7" r="3.5" />
+            <path
+                d="M3 20v-2.5A4.5 4.5 0 0 1 7.5 13h3a4.5 4.5 0 0 1 4.5 4.5V20M16 3.7a3.5 3.5 0 0 1 0 6.6M18 13.3a4.5 4.5 0 0 1 3 4.2V20"
+            />
+        </g>
+    </symbol>
+    <symbol id="nav-resources" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 10H3V7h18v3h-1.5V21h-15ZM12 7v14M4.5 10h15" />
+            <path d="M12 7H8.5A2.5 2.5 0 1 1 11 4.5ZM12 7h3.5A2.5 2.5 0 1 0 13 4.5Z" />
+        </g>
+    </symbol>
+    <symbol id="nav-commands" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m4 17 9-9 3 3-9 9a2.1 2.1 0 0 1-3-3ZM11 10l3 3M18 3v4M16 5h4M5 4v4M3 6h4M19 16v4M17 18h4" />
+        </g>
+    </symbol>
+    <symbol id="nav-records" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="3" width="16" height="18" rx="2" />
+            <path d="M8 8h8M8 12h8M8 16h5" />
+        </g>
+    </symbol>
+    <symbol id="players" viewBox="0 0 96 96">
+        <path d="M48 4 84 24v44L48 90 12 68V24Z" fill="#e5f3f9" stroke="#a5c8d7" stroke-width="2" />
+        <circle cx="48" cy="35" r="14" fill="#fff9ee" stroke="#778ead" stroke-width="3" />
+        <path d="M24 70c0-15 10-23 24-23s24 8 24 23" fill="#98b9cf" stroke="#678ca8" stroke-width="3" />
+        <path d="m70 9 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#ccad75" />
+    </symbol>
+    <symbol id="resources" viewBox="0 0 96 96">
+        <path d="M48 4 84 24v44L48 90 12 68V24Z" fill="#e8f6ed" stroke="#a9cdbc" stroke-width="2" />
+        <path d="M23 41h50v34H23Z" fill="#a1c7b8" stroke="#648f81" stroke-width="3" />
+        <path d="M19 34h58v14H19Z" fill="#c7e0d1" stroke="#648f81" stroke-width="3" />
+        <path d="M43 34h10v41H43Z" fill="#f2dfb6" />
+        <path
+            d="M48 34c-29-1-17-27-5-12l5 12c29-1 17-27 5-12Z"
+            fill="#f7e6c0"
+            stroke="#bc9e6b"
+            stroke-width="3"
+            stroke-linejoin="round"
+        />
+    </symbol>
+    <symbol id="commands" viewBox="0 0 96 96">
+        <path d="M48 4 84 24v44L48 90 12 68V24Z" fill="#f0edf9" stroke="#bcb1d9" stroke-width="2" />
+        <path d="m28 73 32-39" stroke="#8d7aaf" stroke-width="9" stroke-linecap="round" />
+        <path
+            d="m61 16 5 13 14 3-12 9 1 14-12-8-13 5 4-14-9-11 14 1Z"
+            fill="#fae9bf"
+            stroke="#b79a68"
+            stroke-width="3"
+            stroke-linejoin="round"
+        />
+        <path d="m26 22 2 7 7 2-7 2-2 7-2-7-7-2 7-2Zm44 42 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#b6a2d3" />
+    </symbol>
+</svg>

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { randomBytes } from 'node:crypto'
 export const base = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // Prefer the project namespace while retaining existing deployment settings.
 const environment = (name) => process.env[name.replace(/^AZUR_/, 'LURUKAPS_')] ?? process.env[name]
@@ -28,7 +29,7 @@ export function loadProductionWorkPolicy(file, { optional = false } = {}) {
         throw Error('Production work runtime policy has not been approved; review drafts are not activated')
     return policy
 }
-export function configuration() {
+export function configuration({ adminByDefault = false } = {}) {
     const discoveryProfile = environment('AZUR_DISCOVERY_PROFILE') || 'obt'
     if (!['obt', 'cbt3'].includes(discoveryProfile)) throw Error('Invalid discovery profile')
     const discovery = JSON.parse(fs.readFileSync(path.join(base, `configs/discovery-${discoveryProfile}.json`), 'utf8'))
@@ -37,12 +38,23 @@ export function configuration() {
             policyFile ?? path.join(base, 'configs/production-work-policy.json'),
             { optional: policyFile === undefined },
         )
+    // The CLI opts into the default listener; embedded callers retain explicit
+    // control over management ports instead of opening one during test setup.
+    const adminSetting = environment('AZUR_ADMIN_ENABLED'),
+        adminEnabled = adminSetting === undefined ? adminByDefault : adminSetting === '1',
+        configuredAdminKey = environment('AZUR_ADMIN_KEY') || '',
+        adminKeyGenerated = adminEnabled && !configuredAdminKey
     return {
         base,
         ...(productionWorkPolicy ? { productionWorkPolicy } : {}),
         diagnosticsFile: environment('AZUR_DIAGNOSTICS_FILE') ?? path.join(base, 'data/protocol-errors.jsonl'),
         offlinePayments: environment('AZUR_OFFLINE_PAYMENTS') !== '0',
         gmEnabled: environment('AZUR_ENABLE_GM') !== '0',
+        adminEnabled,
+        adminHost: environment('AZUR_ADMIN_HOST') || '127.0.0.1',
+        adminPort: port('AZUR_ADMIN_PORT', 20003),
+        adminKey: adminKeyGenerated ? randomBytes(32).toString('base64url') : configuredAdminKey,
+        adminKeyGenerated,
         crcDelay: integer('AZUR_CRC_DELAY', 0),
         // Legacy RC4 opt-in; a valid Gate v3 hello negotiates GCM automatically.
         strongEncryption: environment('AZUR_STRONG_ENCRYPTION') === '1',

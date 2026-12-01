@@ -1,0 +1,371 @@
+import { createGMRunner } from './handlers/gm.js'
+import { syncBattle } from './battle.js'
+import { initializeFlightMount } from './mounts.js'
+import { gmRosterCatalogue } from './gm-roster-catalogue.js'
+
+export const adminCommands = [
+    ['item', '发放物品', ['id', '数量'], ['additem'], false, true],
+    ['give', '按奖励类型发放', ['类型', 'id', '数量'], [], false, true],
+    ['gold', '添加尤尼', ['数量'], [], false, true],
+    ['diamond', '添加秘虹晶', ['数量'], [], false, true],
+    ['giveall', '补齐全部物品与灵子', [], [], true],
+    ['giveallgifts', '补齐角色礼物与家具', [], [], true],
+    ['giveallheroes', '补齐永久角色', [], ['allheroes'], true],
+    ['giveallpets', '补齐永久奇波', [], ['allpets'], true],
+    ['unlockallsaddles', '补齐骑鞍', [], ['allsaddles'], true],
+    ['level', '设置玩家等级', ['等级']],
+    ['monthcard', '本地模拟月卡', ['份数']],
+    ['statboost', '战斗加成（当前连接有效）', ['on|off']],
+    ['heal', '治疗已拥有角色', []],
+    ['tp', '传送至出生点', ['出生点id'], ['teleport']],
+    ['acceptall', '接取可接非主线任务', ['可选 dev'], [], true],
+    ['cleardevtasks', '清除开发测试任务', [], [], true],
+    ['taskgoal', '仅完成当前第一个未完成目标', [], [], true],
+    ['unlockmaps', '解锁地图与传送点', [], [], true],
+    ['unlockpoints', '解锁当前传送点', [], ['allpoints'], true],
+    ['help', '查看命令说明', []],
+].map(([name, label, args, aliases = [], confirm = false, offline = false]) => ({
+    name,
+    label,
+    args,
+    aliases,
+    confirm,
+    offline,
+}))
+
+export class AdminError extends Error {
+    constructor(status, message) {
+        super(message)
+        this.status = status
+    }
+}
+export function parseAdminCommand(command, args) {
+    if (
+        typeof command !== 'string' ||
+        command.length > 512 ||
+        !Array.isArray(args) ||
+        args.length > 8 ||
+        args.some((value) => typeof value !== 'string' || value.length > 128 || /\s/.test(value))
+    )
+        throw new AdminError(400, '命令或参数格式无效')
+    const name = command.toLowerCase().replace(/^\//, '')
+    const definition = adminCommands.find((entry) => entry.name === name || entry.aliases.includes(name))
+    if (!definition) throw new AdminError(400, '不支持的 GM 命令')
+    return { name: definition.name, args, definition }
+}
+
+export class AdminGM {
+    constructor({ game, store, protocol, runtime, connection, deliver, gmEnabled, logger = console }) {
+        Object.assign(this, { game, store, protocol, runtime, connection, deliver, gmEnabled, logger })
+        this.runner = createGMRunner({ enabled: gmEnabled })
+        store.db.exec(`CREATE TABLE IF NOT EXISTS admin_operations (
+            id INTEGER PRIMARY KEY, request_id TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL,
+            player_id INTEGER NOT NULL, mode TEXT NOT NULL, command TEXT NOT NULL, args TEXT NOT NULL,
+            created_at INTEGER NOT NULL, status INTEGER NOT NULL, result TEXT NOT NULL CHECK(json_valid(result))
+        )`)
+        this.find = store.db.prepare('SELECT * FROM admin_operations WHERE request_id=?')
+        this.insert = store.db.prepare(`INSERT INTO admin_operations
+            (request_id,fingerprint,player_id,mode,command,args,created_at,status,result) VALUES (?,?,?,?,?,?,?,?,?)`)
+        this.update = store.db.prepare('UPDATE admin_operations SET result=? WHERE request_id=?')
+    }
+    online(id) {
+        return !!this.connection(id)
+    }
+    player(id) {
+        if (!this.store.hasPlayer(id)) throw new AdminError(404, '玩家不存在')
+        return this.store.read(id, (state) => {
+            const basic = state.player.basic_info
+            return {
+                id,
+                name: Buffer.from(basic.name ?? '', 'base64').toString('utf8'),
+                level: basic.lv,
+                online: this.online(id),
+                mapId: state.world?.map_id,
+                gold: basic.gold ?? 0,
+                diamond: basic.diamond ?? 0,
+                heroes: state.player.heros_info.heros.filter((hero) => !hero.trail).length,
+                pets: state.pets?.length ?? 0,
+                essences: state.player.soulessence_infos.soulessences.length,
+            }
+        })
+    }
+    players(query, page) {
+        const search = query.toLocaleLowerCase()
+        const rows = this.store.db
+            .prepare('SELECT account_id FROM players ORDER BY account_id')
+            .all()
+            .map(({ account_id }) => this.player(account_id))
+            .filter((row) => String(row.id).includes(search) || row.name.toLocaleLowerCase().includes(search))
+        return { items: rows.slice((page - 1) * 20, page * 20), total: rows.length, page }
+    }
+    overview() {
+        const ids = this.store.db.prepare('SELECT account_id FROM players').all()
+        return {
+            version: this.protocol.clientVersion,
+            startedAt: this.runtime.startedAt,
+            uptime: Math.max(0, Math.floor((Date.now() - Date.parse(this.runtime.startedAt)) / 1000)),
+            players: ids.length,
+            online: ids.filter(({ account_id }) => this.online(account_id)).length,
+            gmEnabled: this.gmEnabled,
+        }
+    }
+    resourceMetadata() {
+        if (this.resourceMeta) return this.resourceMeta
+        const tables = this.game.tables
+        const bags = new Map(tables.get('common_item_bag_type').map((row) => [row.id, row]))
+        const tabs = new Map(tables.get('common_tab').map((row) => [row.id, row]))
+        const items = tables.get('common_item')
+        const name = (row) => {
+            if (typeof row?.name !== 'string' || !row.name.trim()) throw new AdminError(503, '当前物品分类配置缺少名称')
+            return row.name.trim()
+        }
+        // Current bagConst.subTab.All = 201. It means all items in the bag,
+        // rather than filtering records whose stored subType happens to be201.
+        const allSubTab = 201
+        this.resourceFilters = new Map([['', () => true]])
+        const itemCategories = [{ id: '', name: '全部物品' }]
+        const present = new Set(items.map((row) => row.bagType))
+        for (const bag of [...bags.values()]
+            .filter((row) => row.show === 1 && present.has(row.id))
+            .sort((a, b) => a.order - b.order)) {
+            const label = name(bag),
+                id = 'bag:' + bag.id
+            itemCategories.push({ id, name: label })
+            this.resourceFilters.set(id, (row) => row.bagType === bag.id)
+            for (const subType of String(bag.subType || '')
+                .split('|')
+                .filter(Boolean)
+                .map(Number)) {
+                if (subType === allSubTab) continue
+                const subName = name(tabs.get(subType))
+                if (!items.some((row) => row.bagType === bag.id && row.subType === subType)) continue
+                const subId = `sub:${bag.id}:${subType}`
+                itemCategories.push({ id: subId, name: label + ' / ' + subName })
+                this.resourceFilters.set(subId, (row) => row.bagType === bag.id && row.subType === subType)
+            }
+        }
+        if (present.has(0)) {
+            itemCategories.push({ id: 'bag:0', name: '未分类' })
+            this.resourceFilters.set('bag:0', (row) => row.bagType === 0)
+        }
+        for (const item of items) {
+            if (
+                !Number.isInteger(item.bagType) ||
+                item.bagType < 0 ||
+                !Number.isInteger(item.subType) ||
+                item.subType < 0
+            )
+                throw new AdminError(503, '物品分类字段缺失或损坏')
+            if (item.bagType && !bags.has(item.bagType)) throw new AdminError(503, '物品引用的背包分类缺失')
+            if (item.subType && !tabs.has(item.subType)) throw new AdminError(503, '物品引用的子分类缺失')
+        }
+        this.resourceBagName = (item) =>
+            item.bagType
+                ? name(bags.get(item.bagType)) +
+                  (item.subType && item.subType !== allSubTab ? ' / ' + name(tabs.get(item.subType)) : '')
+                : '未分类'
+        this.resourceMeta = {
+            types: [
+                { id: 3, name: '物品' },
+                { id: 10, name: '货币' },
+                { id: 1, name: '角色' },
+                { id: 5, name: '奇波' },
+                { id: 9, name: name(bags.get(1)) },
+            ],
+            itemCategories,
+        }
+        return this.resourceMeta
+    }
+    resources(type, query, page, category = '') {
+        const metadata = this.resourceMetadata()
+        if (category && type !== 3) throw new AdminError(400, '物品分类仅适用于物品资源')
+        const filter = this.resourceFilters.get(category)
+        if (!filter) throw new AdminError(400, '当前物品分类不存在')
+        if (!this.catalogue) {
+            const roster = gmRosterCatalogue(this.game.tables)
+            const labels = new Map(metadata.types.map((row) => [row.id, row.name]))
+            this.catalogue = [
+                [3, 'common_item'],
+                [10, 'currency'],
+                [1, 'hero'],
+                [5, 'pet'],
+                [9, 'soulessence'],
+            ].flatMap(([kind, table]) =>
+                this.game.tables
+                    .get(table)
+                    .filter(
+                        (row) =>
+                            (kind !== 1 && kind !== 5) || (kind === 1 ? roster.heroes : roster.pets).includes(row.id),
+                    )
+                    .map((row) => ({
+                        type: kind,
+                        id: row.id,
+                        name: row.name || `未命名 · ${row.id}`,
+                        rarity: row.rarity ?? 0,
+                        typeLabel: labels.get(kind),
+                        categoryName: kind === 3 ? this.resourceBagName(row) : labels.get(kind),
+                        ...(kind === 3 ? { bagType: row.bagType, subType: row.subType } : {}),
+                    })),
+            )
+        }
+        const search = query.toLocaleLowerCase()
+        const rows = this.catalogue.filter(
+            (row) =>
+                (!type || row.type === type) &&
+                (!category || filter(row)) &&
+                (String(row.id).includes(search) || row.name.toLocaleLowerCase().includes(search)),
+        )
+        return { items: rows.slice((page - 1) * 30, page * 30), total: rows.length, page }
+    }
+    records(page) {
+        return {
+            items: this.store.db
+                .prepare('SELECT * FROM admin_operations ORDER BY id DESC LIMIT 20 OFFSET ?')
+                .all((page - 1) * 20)
+                .map(({ fingerprint, ...row }) => ({
+                    ...row,
+                    args: JSON.parse(row.args),
+                    result: JSON.parse(row.result),
+                })),
+            total: this.store.db.prepare('SELECT count(*) AS n FROM admin_operations').get().n,
+            page,
+        }
+    }
+    execute(input) {
+        const { playerId, expectedOnline, requestId } = input
+        if (
+            !Number.isSafeInteger(playerId) ||
+            playerId < 1 ||
+            typeof expectedOnline !== 'boolean' ||
+            typeof requestId !== 'string' ||
+            !/^[a-zA-Z0-9-]{16,80}$/.test(requestId)
+        )
+            throw new AdminError(400, '玩家、在线状态或请求 ID 无效')
+        const { name, args, definition } = parseAdminCommand(input.command, input.args)
+        const fingerprint = JSON.stringify([playerId, expectedOnline, name, args])
+        const previous = this.find.get(requestId)
+        if (previous) {
+            if (previous.fingerprint !== fingerprint) throw new AdminError(409, '请求 ID 已用于其他操作')
+            return { status: previous.status, body: { ...JSON.parse(previous.result), repeated: true } }
+        }
+        let body,
+            status = 200
+        const mode = expectedOnline ? 'online' : 'offline'
+        const save = (result, code) =>
+            this.insert.run(
+                requestId,
+                fingerprint,
+                playerId,
+                mode,
+                name,
+                JSON.stringify(args),
+                Date.now(),
+                code,
+                JSON.stringify(result),
+            )
+        try {
+            if (!this.gmEnabled) throw new AdminError(403, '服务端 GM 已关闭')
+            this.player(playerId)
+            const live = this.connection(playerId)
+            if (!!live !== expectedOnline) throw new AdminError(409, '玩家在线状态已变化，请刷新预览后重新提交')
+            if (!live && (!definition.offline || (name === 'give' && ![1, 3, 5, 9, 10].includes(Number(args[0])))))
+                throw new AdminError(409, '该操作需要玩家在线；离线仅支持物品、货币、角色、奇波和灵子发放')
+            const request = {
+                command: Buffer.from(name).toString('base64'),
+                args: args.map((value) => Buffer.from(value).toString('base64')),
+            }
+            const entry = this.protocol.byName.get('CSProtoGMCommand')
+            const packets = this.store.withCommitHook(
+                playerId,
+                (output) => {
+                    const packet = output.find(
+                        (value) => value.id === this.protocol.byName.get('CSProtoGMCommandsSync').id,
+                    )
+                    const result = packet && this.protocol.decode(this.protocol.byId.get(packet.id).rsp, packet.payload)
+                    body = {
+                        requestId,
+                        playerId,
+                        mode,
+                        persisted: true,
+                        sync: live ? 'pending' : 'next-login',
+                        message: result ? Buffer.from(result.result, 'base64').toString('utf8') : '执行成功',
+                    }
+                    save(body, 200)
+                },
+                () => {
+                    if (live)
+                        return this.game.dispatch(live.session, {
+                            id: entry.id,
+                            seq: 0,
+                            payload: this.protocol.encode(entry.req, request),
+                        })
+                    return this.store.transact(playerId, entry.id, (state) => {
+                        const output = []
+                        const push = (key, data) => output.push(this.game.packet(key, data))
+                        const context = {
+                            id: playerId,
+                            state,
+                            tables: this.game.tables,
+                            now: this.game.clock(),
+                            push,
+                            pushBefore: push,
+                        }
+                        this.runner.run(context, [request])
+                        if (name === 'give' && Number(args[0]) === 5) initializeFlightMount(this.game.tables, state)
+                        // Persist derived owned-actor vitals without running any online observers.
+                        if (name === 'give' && [1, 5].includes(Number(args[0]))) syncBattle(context)
+                        return output
+                    })
+                },
+            )
+            if (live) {
+                try {
+                    if (
+                        !this.deliver(
+                            live,
+                            packets.filter((packet) => packet.id !== entry.id),
+                        )
+                    )
+                        throw Error('connection unavailable')
+                    body.sync = 'enqueued'
+                } catch {
+                    body.sync = 'failed'
+                    body.message += '\n已保存，同步失败；请重新登录，勿重复发放。'
+                }
+                // Persistence already succeeded. Failure to update transport metadata must
+                // never be reported as a failed grant or trigger re-execution.
+                try {
+                    this.update.run(JSON.stringify(body), requestId)
+                } catch {
+                    body.sync = 'unknown'
+                }
+            }
+        } catch (error) {
+            const committed = this.find.get(requestId)
+            if (committed) {
+                body = { ...JSON.parse(committed.result), sync: 'failed' }
+                body.message += '\n已保存，同步失败；请重新登录，勿重复发放。'
+                try {
+                    this.update.run(JSON.stringify(body), requestId)
+                } catch {
+                    /* Committed grant stays authoritative. */
+                }
+                return { status: committed.status, body }
+            }
+            if (!error.status && !Number.isInteger(error.code))
+                this.logger.warn('Administrative GM failed: ' + error.message)
+            status = error.status ?? (Number.isInteger(error.code) ? 400 : 500)
+            body = {
+                requestId,
+                playerId,
+                mode,
+                persisted: false,
+                sync: 'none',
+                message: status === 500 ? '执行失败，存档未提交，请检查服务端日志' : error.message,
+                ...(Number.isInteger(error.code) ? { gameErrorCode: error.code } : {}),
+            }
+            save(body, status)
+        }
+        return { status, body }
+    }
+}

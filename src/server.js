@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { startAdminServer, validateAdminConfig } from './admin-server.js'
 import { releaseGmBattleSession } from './gm-session-battle.js'
 import { serverChatNotice } from './server-chat.js'
 import { enqueuePeerSync } from './peer-sync-baseline.js'
@@ -78,6 +79,7 @@ function readGateHello(protocol, session, frame) {
 }
 
 export async function startServer(config, logger = console) {
+    validateAdminConfig(config)
     configureSourceDiagnostics(config, logger)
     validateProductionWorkPolicy(config.productionWorkPolicy)
     const gachaArtwork = new GachaArtwork()
@@ -608,9 +610,9 @@ export async function startServer(config, logger = console) {
         store.close()
         throw err
     }
-    const sendUpdates = (socket, session, replay, packets) => {
+    const sendUpdates = (socket, session, replay, packets, { invalidateReplay = true } = {}) => {
         game.trackArenaTick(session, 0, packets)
-        if (packets.length) replay.invalidate()
+        if (packets.length && invalidateReplay) replay.invalidate()
         for (const packet of packets) {
             if (routePeerPacket(session.id, packet)) continue
             if (socket.writableLength > 8 * 1024 * 1024) {
@@ -636,6 +638,36 @@ export async function startServer(config, logger = console) {
             }
             socket.write(buffer)
         }
+    }
+    let admin
+    try {
+        admin = await startAdminServer(
+            config,
+            {
+                game,
+                store,
+                protocol,
+                runtime,
+                connection: (id) => {
+                    const socket = owners.get(id),
+                        connection = socket && sessions.get(socket)
+                    return socket && !socket.destroyed && connection?.session.entered ? { socket, ...connection } : null
+                },
+                deliver: (live, packets) => {
+                    if (live.socket.destroyed || owners.get(live.session.id) !== live.socket) return false
+                    // Administrative requests have their own durable request IDs;
+                    // they must not enter or advance the client's replay window.
+                    sendUpdates(live.socket, live.session, live.replay, packets, { invalidateReplay: false })
+                    return !live.socket.destroyed
+                },
+            },
+            logger,
+        )
+    } catch (error) {
+        for (const socket of sockets) socket.destroy()
+        await Promise.all([new Promise((resolve) => tcp.close(resolve)), new Promise((resolve) => web.close(resolve))])
+        store.close()
+        throw error
     }
     const productionTimer = setInterval(() => {
         for (const [socket, { session, replay }] of sessions) {
@@ -691,6 +723,7 @@ export async function startServer(config, logger = console) {
         protocol,
         store,
         runtime,
+        admin,
         async close() {
             closing = true
             clearInterval(productionTimer)
@@ -698,6 +731,7 @@ export async function startServer(config, logger = console) {
             clearInterval(arenaTimer)
             for (const s of sockets) s.destroy()
             await Promise.all([
+                admin?.close(),
                 new Promise((resolve) => tcp.close(resolve)),
                 new Promise((resolve) => web.close(resolve)),
             ])

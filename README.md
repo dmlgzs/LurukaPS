@@ -128,6 +128,10 @@ The default `api_url=http://127.0.0.1:20001` is suitable when the server and gam
 | `LURUKAPS_STRONG_ENCRYPTION` | Disabled | Set to `1` to enable optional strong encryption negotiation |
 | `LURUKAPS_CRC_DELAY` | `0` | Delayed CRC verification setting |
 | `LURUKAPS_STATE_FLUSH_MS` | `5000` | Deferred state flush interval in milliseconds |
+| `LURUKAPS_ADMIN_ENABLED` | `1` for normal startup | Set to `0` to disable the management listener. |
+| `LURUKAPS_ADMIN_HOST` | `127.0.0.1` | Bind address of the management listener; set to the server's LAN IP for LAN access. |
+| `LURUKAPS_ADMIN_PORT` | `20003` | Separate management HTTP port. |
+| `LURUKAPS_ADMIN_KEY` | generated per server run | Optional fixed key; at least 32 UTF-8 bytes, preferably randomly generated. |
 
 Additional discovery settings include `LURUKAPS_VERSION`, `LURUKAPS_HOT_REVISION`, `LURUKAPS_JOB_NAME`, `LURUKAPS_SERVER_TAG`, `LURUKAPS_SERVER_ID`, and `LURUKAPS_CLIENT_LOG`.
 
@@ -163,6 +167,12 @@ GM commands are enabled by default. Set `LURUKAPS_ENABLE_GM=0` to disable them, 
 | `/unlockmaps` | — | Mark all world maps unlocked and unlock currently supported transfer points. |
 
 Counts and monthly-card quantities must be integers from 1 to 1000000. IDs must be valid positive uint32 values; reward types must be from 1 to 255 and supported by the reward handler. Unique rewards generally require a count of 1, and inventory, currency, and other gameplay limits still apply. Common reward types for `/give` are `1` (hero), `3` (common item), `5` (pet), `9` (soul essence), `10` (currency), and `25` (mount saddle).
+
+## GM Web Panel
+
+The GM panel starts by default on a separate HTTP listener. It provides player search, a current-table resource catalogue, online GM commands, offline grants (items, currencies, heroes, pets and soul essences), and durable operation history. It uses local assets and needs no frontend build.
+
+The startup console prints the panel URL and login key. Open [the local GM panel](http://127.0.0.1:20003/gm/) and paste that key. Without `LURUKAPS_ADMIN_KEY`, a cryptographically random 32-byte key is generated for that server run and changes on restart. Configure your own key if you want a fixed login key. Set `LURUKAPS_ADMIN_ENABLED=0` to disable the panel; `LURUKAPS_ENABLE_GM=0` disables its GM operations.
 
 ## Saved Data
 

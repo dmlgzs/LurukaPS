@@ -151,7 +151,24 @@ export class Store {
             )
             .get().count
     }
+    // The administrative audit is inserted inside the same durable transaction.
+    // Never wrap transact in an outer SQL transaction: its pending-cache cleanup
+    // must happen only after the actual commit has succeeded.
+    withCommitHook(id, hook, operation) {
+        if (this.commitHook) throw Error('Nested commit hook is forbidden')
+        const scope = { id, hook, calls: 0 }
+        this.commitHook = scope
+        try {
+            const result = operation()
+            if (result?.then || scope.calls !== 1) throw Error('Expected one synchronous administrative commit')
+            return result
+        } finally {
+            this.commitHook = undefined
+        }
+    }
     transact(id, messageId, fn, { defer = false, fork, persistWhen, logDeferred = false, skipUnchanged = false } = {}) {
+        if (this.commitHook && (defer || skipUnchanged || this.commitHook.id !== id))
+            throw Error('Administrative operation requires its target durable transaction')
         if (defer) {
             const pending = this.pending.get(id),
                 row = pending ? null : this.playerById.get(id)
@@ -216,6 +233,10 @@ export class Store {
                     for (const entry of this.pending.get(peer)?.logs ?? [])
                         this.log.run(peer, entry.messageId, 'ok', entry.createdAt)
                     this.log.run(peer, messageId, 'ok', Date.now())
+                }
+                if (this.commitHook) {
+                    if (++this.commitHook.calls !== 1) throw Error('Multiple administrative commits are forbidden')
+                    this.commitHook.hook(result)
                 }
                 return result
             })
