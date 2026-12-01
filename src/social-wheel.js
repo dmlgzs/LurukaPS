@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeCondition } from './home-grid.js'
+import { preparedSystemAccess } from './system-access.js'
 import { projectSavedSocialWheel } from './social-wheel-compatibility.js'
 const uint = (v) => Number.isInteger(v) && v >= 0 && v <= 0xffffffff
 const slot = (v) => Number.isInteger(v) && v >= 1 && v <= 8
@@ -19,7 +20,8 @@ function catalogue(tables) {
 function opened(tables, state) {
     const system = tables.find('system_unlock', 174)
     ensure(system, 'Missing social wheel system unlock', ErrorCode.GameConfig)
-    return homeCondition(system.unlockCondi, state)
+    const prepared = preparedSystemAccess(tables, state, system.id)
+    return prepared === undefined ? homeCondition(system.unlockCondi, state) : prepared
 }
 function available(tables, state) {
     if (!opened(tables, state)) return []

@@ -4,6 +4,7 @@ import { taskNodeCompleted } from './tasks.js'
 import { homeCondition } from './home-grid.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { preparedSystemAccess } from './system-access.js'
 
 const policy = JSON.parse(fs.readFileSync(new URL('../configs/activity-policy.json', import.meta.url)))
 
@@ -33,7 +34,8 @@ export function activityConditionUnlocked(condition, state) {
 export function activityUnlocked(row, state, tables) {
     const system = tables.find('system_unlock', 34)
     ensure(system, 'Activity system unlock configuration unavailable', ErrorCode.GameConfig)
-    if (!homeCondition(system.unlockCondi, state)) return false
+    const prepared = preparedSystemAccess(tables, state, system.id)
+    if (!(prepared === undefined ? homeCondition(system.unlockCondi, state) : prepared)) return false
     const quick = state.activities?.[row.id]?.quick_unlock_status
     ensure(
         quick === undefined || quick === 0 || quick === 1,
