@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { configuration } from '../src/config.js'
-import { Tables } from '../src/player.js'
+import { Tables, seedPlayer } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
@@ -12,10 +12,11 @@ import { ReplayWindow } from '../src/replay.js'
 import { encodeFrame } from '../src/wire.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { prepareBattlePass } from '../src/battle-pass.js'
+import { preparedSystemAccess } from '../src/system-access.js'
 
 const DAY = 86400,
     NOW = 1800000000
-function fixture({ file = ':memory:', nextSeason = false } = {}) {
+function fixture({ file = ':memory:', nextSeason = false, legacy = false, unlockSystems = true } = {}) {
     const config = configuration(),
         tables = new Tables(config.tables),
         protocol = new Protocol(config.base)
@@ -35,13 +36,26 @@ function fixture({ file = ':memory:', nextSeason = false } = {}) {
     }
     const call = (name, request = {}, target = session) => game.dispatch(target, frame(name, request))
     const login = () => call('EnterGame', { open_id: 'entitlement-ticket' }, session.id ? {} : session)
+    if (legacy)
+        store.login('entitlement-ticket', (id, openId) => {
+            const state = seedPlayer(tables, id, openId)
+            delete state.starterProfile
+            return state
+        })
     login()
     const state = () => store.load(session.id).state
     const edit = (fn) => store.transact(session.id, 0, fn)
     // Legitimate existing account precondition: this main-story step was completed.
-    edit((s) => {
-        s.taskRecords = [...(s.taskRecords ?? []).filter((r) => r.task_id !== 106010), { task_id: 106010, count: 1 }]
-    })
+    if (unlockSystems)
+        edit((s) => {
+            s.taskRecords = [
+                ...(s.taskRecords ?? []).filter((r) => r.task_id !== 106010),
+                { task_id: 106010, count: 1 },
+            ]
+            // This direct saved-task checkpoint bypasses normal response-time
+            // publication; reconcile the same permanent system projection.
+            game.systemUnlocks.prepare(s)
+        })
     const constant = (key) => Number(tables.get('mall_game').find((r) => r.title === key).value)
     const ids = {
         monthly: constant('MONTHLY_CARD_EXCHANGE_ITEM_ID'),
@@ -92,6 +106,63 @@ const orders = (s) => ({
     ),
 })
 const counters = (f) => f.store.db.prepare('SELECT * FROM sequences ORDER BY name').all()
+
+test('current UI-open64 and65 accept owned tickets without re-earning the original task while locked accounts and paid-tier limits remain', () => {
+    const f = fixture({ legacy: true, unlockSystems: false }),
+        normal = fixture({ unlockSystems: false })
+    try {
+        assert.equal(preparedSystemAccess(f.tables, f.state(), 64), true)
+        assert.equal(preparedSystemAccess(f.tables, f.state(), 65), true)
+        assert(!(f.state().taskRecords ?? []).some((r) => r.task_id === 106010 && r.count > 0))
+        f.stock('monthly')
+        const before = f.store.load(f.session.id),
+            sequences = counters(f),
+            encode = f.protocol.encode.bind(f.protocol),
+            schema = f.protocol.byName.get('SCProtoMonthlyCardInfoSync').rsp
+        try {
+            f.protocol.encode = (name, value) => {
+                if (name === schema) throw Error('permanent ticket codec')
+                return encode(name, value)
+            }
+            assert.throws(() => f.use('monthly'), /permanent ticket codec/)
+            assert.deepEqual(f.store.load(f.session.id), before)
+            assert.deepEqual(counters(f), sequences)
+        } finally {
+            f.protocol.encode = encode
+        }
+        const monthly = f.use('monthly'),
+            month = f.tables.find('monthly_card', f.constant('MONTHLY_CADR_PURCHASE_SDK_ID'))
+        assert.equal(quantity(f.state(), f.ids.monthly), 0)
+        assert.equal(f.state().monthlyCard.end_time, f.now() + month.day * DAY)
+        assert.deepEqual(f.decode(monthly, 6030).rewards, [])
+        assert(monthly.findIndex((p) => p.id === 18020) < monthly.findIndex((p) => p.id === 6030))
+        f.stock('advanced')
+        const previous = f.state(),
+            pass = f.use('advanced'),
+            s = f.state(),
+            prepared = prepareBattlePass(f.tables, s, f.now())
+        assert.equal(quantity(s, f.ids.advanced), 0)
+        assert.equal(prepared.ledger.pay_state, 1)
+        assert.deepEqual(f.decode(pass, 6030).rewards, [])
+        assert(pass.findIndex((p) => p.id === 18005) < pass.findIndex((p) => p.id === 6030))
+        assert.equal(s.entitlementTickets.receipts.length, 2)
+        assert.deepEqual(orders(s), orders(before.state))
+        assert.deepEqual(s.systemUnlockProgress, previous.systemUnlockProgress)
+        assert.deepEqual(s.taskRecords, before.state.taskRecords)
+        f.stock('advanced')
+        rejects(f, 'UseItem', { itemid: f.ids.advanced, num: 1 }, ErrorCode.BattlePassAlreadyPaid)
+        assert.equal(preparedSystemAccess(normal.tables, normal.state(), 64), false)
+        assert.equal(preparedSystemAccess(normal.tables, normal.state(), 65), false)
+        normal.stock('monthly')
+        rejects(normal, 'UseItem', { itemid: normal.ids.monthly, num: 1 }, ErrorCode.MonthlyCardSysLock)
+        normal.stock('advanced')
+        rejects(normal, 'UseItem', { itemid: normal.ids.advanced, num: 1 }, ErrorCode.SystemLock)
+    } finally {
+        f.store.close()
+        normal.store.close()
+    }
+})
+
 function rejects(f, name, req, code) {
     const before = f.store.load(f.session.id),
         initial = counters(f),
@@ -221,15 +292,15 @@ test('single-use arguments system locks expired stock and shared6038 ticket batc
         rejects(f, 'BatchUseItem', { items: [{ itemid: f.ids.monthly, num: 1 }] }, ErrorCode.FunctionClosed)
         f.stock('monthly', 1, NOW)
         rejects(f, 'UseItem', { itemid: f.ids.monthly, num: 1 }, ErrorCode.ItemNotEnough)
-        f.stock('monthly')
-        f.edit((s) => {
-            s.taskRecords = []
-            for (const t of s.tasks ?? [])
-                if (t.task_id === 106010) t.finish_nodes = (t.finish_nodes ?? []).filter((n) => n !== 78)
-        })
-        rejects(f, 'UseItem', { itemid: f.ids.monthly, num: 1 }, ErrorCode.MonthlyCardSysLock)
-        f.stock('advanced')
-        rejects(f, 'UseItem', { itemid: f.ids.advanced, num: 1 }, ErrorCode.SystemLock)
+        const locked = fixture({ unlockSystems: false })
+        try {
+            locked.stock('monthly')
+            rejects(locked, 'UseItem', { itemid: locked.ids.monthly, num: 1 }, ErrorCode.MonthlyCardSysLock)
+            locked.stock('advanced')
+            rejects(locked, 'UseItem', { itemid: locked.ids.advanced, num: 1 }, ErrorCode.SystemLock)
+        } finally {
+            locked.store.close()
+        }
     } finally {
         f.store.close()
     }

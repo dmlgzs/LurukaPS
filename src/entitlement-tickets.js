@@ -8,6 +8,7 @@ import { activateMonthlyEntitlement, activateBattlePassEntitlement } from './ent
 import { monthlyPayload } from './monthly-card.js'
 import { notifyRechargePopup } from './mall-popup.js'
 import { rewardSource } from './reward-source.js'
+import { preparedSystemAccess } from './system-access.js'
 
 const specs = [
     {
@@ -69,8 +70,9 @@ function configuration(c, item) {
         'Missing ticket system configuration',
         ErrorCode.GameConfig,
     )
+    const open = preparedSystemAccess(c.tables, c.state, spec.system)
     ensure(
-        homeCondition(system.unlockCondi, c.state),
+        open === undefined ? homeCondition(system.unlockCondi, c.state) : open,
         'Entitlement system is locked',
         spec.mode === 'monthly' ? ErrorCode.MonthlyCardSysLock : ErrorCode.SystemLock,
     )
