@@ -77,7 +77,11 @@ test('6206 spends the same migrated and shared-granted205 balance while preservi
         const sync = packets.find((p) => p.id === f.protocol.byName.get('CSProtoSyncPlayerData').id)
         assert(sync)
         const player = f.protocol.decode(f.protocol.byName.get('CSProtoSyncPlayerData').rsp, sync.payload)
-        assert.equal(player.attr_infos.attrs.find((a) => a.attr_id === 205).attr_val, '4')
+        assert(
+            !player.attr_infos.attrs.some((a) => a.attr_id === 205),
+            'Shared wallet uses HomeSync, not legacy Lua currency',
+        )
+        assert.equal(tech.point, 4)
         assert.equal(f.home(f.login()).point, 4, 'Repeated login does not import the mirror again')
     } finally {
         f.store.close()

@@ -1,3 +1,4 @@
+import { playerDataWire } from './player-data-wire.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
 import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
@@ -926,7 +927,7 @@ export class Game {
     packet(id, value = {}, meta = {}) {
         const e = typeof id === 'number' ? this.protocol.byId.get(id) : this.protocol.byName.get(id)
         if (!e?.rsp) throw Error(`No response schema for ${id}`)
-        return { id: e.id, payload: this.protocol.encode(e.rsp, value), ...meta }
+        return { id: e.id, payload: this.protocol.encode(e.rsp, playerDataWire(e.rsp, value)), ...meta }
     }
     arenaTime(now) {
         const ms = this.arenaClockMs ? this.arenaClockMs() : secondsToArenaMs(now)
