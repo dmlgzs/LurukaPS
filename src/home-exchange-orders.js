@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { recordActiveProgress } from './daily-active.js'
+import { prepareBattlePassTaskPeriods } from './battle-pass-tasks.js'
 import { homeCondition } from './home-grid.js'
 import { ensureHomeExchange, exchangeClock } from './home-exchange.js'
 import { parseRewards, grantRewards } from './rewards.js'
@@ -257,6 +258,7 @@ export function exchangeOrderPlan(tables, state, row, now, offeredLevel) {
     return { costs, rewards: [...rewards, ...reputation] }
 }
 export function submitExchangeOrder(c, r) {
+    prepareBattlePassTaskPeriods(c.tables, c.state, c.now)
     ensure(
         Number.isInteger(r.order_guid) && r.order_guid > 0 && r.order_guid <= 0xffffffff,
         'Invalid exchange order identity',

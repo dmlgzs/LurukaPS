@@ -15,6 +15,7 @@ import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
 import { battlePassAbyssRule, battlePassAbyssValue } from './battle-pass-abyss.js'
 import { reconcileBattlePassGachaHistory } from './battle-pass-gacha-history.js'
+import { reconcileBattlePassOrderHistory } from './battle-pass-order-history.js'
 const catalogues = new WeakMap(),
     eventShapes = new Map([
         [12001, 1],
@@ -28,6 +29,7 @@ const catalogues = new WeakMap(),
         [15014, 1],
         [15006, 3],
         [15005, 3],
+        [15003, 3],
     ])
 function showRules(tables, text) {
     if (!text) return []
@@ -180,6 +182,13 @@ function periods(tables, state, prepared, now) {
     // An authenticated request establishes this day's online/login condition.
     tasks.day.counts[12001] = 1
     reconcileBattlePassGachaHistory(state, prepared, now, seasonTasks(model, prepared.season))
+    reconcileBattlePassOrderHistory(
+        state,
+        prepared,
+        now,
+        seasonTasks(model, prepared.season),
+        ((week + 1) * 7 - 4 + model.weekday) * 86400 - (8 - model.hour) * 3600,
+    )
     return {
         model,
         tasks: prepared.ledger.tasks,
@@ -195,7 +204,16 @@ export function prepareBattlePassTaskPeriods(tables, state, now, prepared = prep
         tasks = prepared.ledger.tasks
     if (tasks?.day?.key !== day || tasks?.week?.key !== week || tasks?.forever?.key !== prepared.key)
         periods(tables, state, prepared, now)
-    else reconcileBattlePassGachaHistory(state, prepared, now, seasonTasks(model, prepared.season))
+    else {
+        reconcileBattlePassGachaHistory(state, prepared, now, seasonTasks(model, prepared.season))
+        reconcileBattlePassOrderHistory(
+            state,
+            prepared,
+            now,
+            seasonTasks(model, prepared.season),
+            ((week + 1) * 7 - 4 + model.weekday) * 86400 - (8 - model.hour) * 3600,
+        )
+    }
     return prepared
 }
 function period(tasks, type) {
