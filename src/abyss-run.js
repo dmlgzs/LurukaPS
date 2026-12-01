@@ -2,6 +2,7 @@ import { invalidateMedicineContext, reconcileMedicineContext } from './medicine-
 import { abyssTables, abyssModeLevels, abyssRoute } from './abyss-catalog.js'
 import { abyssChallengeRoster } from './abyss-roster.js'
 import { ErrorCode } from './error-codes.js'
+import { preparedSystemAccess } from './system-access.js'
 import { ensure } from './handlers/common.js'
 import { validateAbyssCheckpoint, restoreAbyssCheckpoint } from './abyss-resume.js'
 export function abyssLevelRecord(state, mode, id, rotationId = 0) {
@@ -35,19 +36,19 @@ export function requireAbyssLevel(c, request) {
         'Invalid challenge level in abyss mode',
         ErrorCode.AbyssInvalidChallengeLevel,
     )
-    const [unlock, task, ...extra] = String(system?.unlockCondi ?? '')
-        .split('#')
-        .map(Number)
-    ensure(
-        unlock === 2007 && task > 0 && !extra.length,
-        'Abyss system unlock configuration unavailable',
-        ErrorCode.GameConfig,
-    )
-    ensure(
-        c.state.taskRecords.some((x) => x.task_id === task && x.count > 0),
-        'Abyss system is locked',
-        ErrorCode.AbyssSysLock,
-    )
+    let open = preparedSystemAccess(tables, c.state, 1700)
+    if (open === undefined) {
+        const [unlock, task, ...extra] = String(system?.unlockCondi ?? '')
+            .split('#')
+            .map(Number)
+        ensure(
+            unlock === 2007 && task > 0 && !extra.length,
+            'Abyss system unlock configuration unavailable',
+            ErrorCode.GameConfig,
+        )
+        open = c.state.taskRecords.some((x) => x.task_id === task && x.count > 0)
+    }
+    ensure(open, 'Abyss system is locked', ErrorCode.AbyssSysLock)
     ensure(
         condition(tables, c.state, mode.row.condition, mode.rotation),
         'Previous abyss mode is not complete',
