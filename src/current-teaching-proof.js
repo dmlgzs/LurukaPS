@@ -9,6 +9,29 @@ import { ensure } from './handlers/common.js'
 export const currentTeachingShape = 'current-teaching-sequence-v1'
 const uint = (n) => Number.isSafeInteger(n) && n >= 0
 const positive = (n) => uint(n) && n > 0
+const uuid = (value) =>
+    typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value) && BigInt(value) <= 0xffffffffffffffffn
+const retryElements = (rule) => new Set(rule.ops.filter((op) => op.retry).map((op) => op.retry.absentElementId))
+
+function controllingId(state) {
+    const manager = activeFormationManager(state)
+    return manager?.groups.find((group) => group.id === manager.cur_group)?.control
+}
+
+function presenceContractAvailable(contract) {
+    return (
+        contract?.shape === 'current-lasting-stack-presence-v1' &&
+        contract.elementType === 15 &&
+        contract.combineType === 4 &&
+        contract.sourceType === 'Azur.Core.MMap.ConfigTStackElementParams' &&
+        contract.initialOperation === 1 &&
+        contract.retirementOperation === 2 &&
+        contract.incomingOperation === 7 &&
+        contract.sourceHashes &&
+        Object.values(contract.sourceHashes).length > 0 &&
+        Object.values(contract.sourceHashes).every((hash) => /^[0-9a-f]{64}$/.test(hash))
+    )
+}
 
 function itemSkillProducerAvailable(op) {
     const producer = op.skillProducer,
@@ -143,6 +166,8 @@ function trialPetElementMatches(state, executorId, binding) {
 
 export function currentTeachingReceipt(rule, actor, event) {
     validate(rule)
+    if (event.kind === 'element' && retryElements(rule).has(event.element?.buff?.cfg_id))
+        return `${event.element.op === 2 ? 'd' : 'p'}:${event.element.uniqueId}`
     if (event.kind !== 'skill') return `e:${event.element?.uniqueId}`
     // Keep the persisted identities of the three original profiles unchanged.
     if (
@@ -224,6 +249,26 @@ function validate(rule) {
     }
     for (const [opIndex, op] of rule.ops.entries()) {
         ensure(op && typeof op === 'object', 'Current teaching trigger is malformed', ErrorCode.GameConfig)
+        if (op.retry !== undefined) {
+            const reset = rule.ops[op.retry?.resetTo]
+            ensure(
+                ['skill', 'element'].includes(op.kind) &&
+                    op.count === 1 &&
+                    op.window === undefined &&
+                    uint(op.retry?.resetTo) &&
+                    op.retry.resetTo < opIndex &&
+                    reset?.kind === 'skill' &&
+                    reset.count === 1 &&
+                    reset.window === undefined &&
+                    reset.retry === undefined &&
+                    positive(op.retry.milliseconds) &&
+                    positive(op.retry.absentElementId) &&
+                    op.retry.subject === 'controlling' &&
+                    presenceContractAvailable(op.retry.elementContract),
+                'Current teaching conditional retry contract is malformed',
+                ErrorCode.GameConfig,
+            )
+        }
         if (op.kind === 'wait') {
             ensure(positive(op.milliseconds), 'Current teaching wait is malformed', ErrorCode.GameConfig)
             continue
@@ -374,6 +419,21 @@ function proof(state, row, rule) {
         ErrorCode.GameConfig,
     )
     const window = rule.ops[p.op]?.window
+    const retry = rule.ops[p.op]?.retry
+    const conditionIds = retryElements(rule)
+    ensure(
+        (retry ? uint(p.retry_at_ms) : p.retry_at_ms === undefined) &&
+            (conditionIds.size
+                ? Array.isArray(p.condition_elements) &&
+                  p.condition_elements.length <= policy.maxReceipts &&
+                  p.condition_elements.every(
+                      (element) => uuid(element?.uid) && uuid(element.target) && conditionIds.has(element.id),
+                  ) &&
+                  new Set(p.condition_elements.map((element) => element.uid)).size === p.condition_elements.length
+                : p.condition_elements === undefined),
+        'Current teaching conditional retry state is malformed',
+        ErrorCode.GameConfig,
+    )
     const parallel = rule.ops[p.op]?.kind === 'all-of' ? rule.ops[p.op] : null
     ensure(
         parallel
@@ -539,7 +599,13 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
         return
     if (prior?.blocked || (prior && ms < prior.last_event_ms)) return
     const actor = currentTeachingActor(c.tables, c.state, actorId)
-    if (!rule.ops.some((op) => matches(c, actor, event, op, rule, actorId))) return
+    const conditionIds = retryElements(rule)
+    const condition =
+        event.kind === 'element' &&
+        conditionIds.has(event.element?.buff?.cfg_id) &&
+        [1, 2, 7].includes(event.element.op) &&
+        currentTeachingActor(c.tables, c.state, event.element.tar_id)?.entityType === 1
+    if (!condition && !rule.ops.some((op) => matches(c, actor, event, op, rule, actorId))) return
     // Injection UID and cast identity are bounded receipts. A previously
     // observed future-stage event stays consumed when that stage later opens.
     if (prior?.receipts.includes(key)) return
@@ -570,6 +636,31 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
     let count = prior?.count ?? 0
     let childCounts = prior?.child_counts?.slice()
     let deadline = prior?.not_before_ms ?? ms
+    let retryAt = prior?.retry_at_ms
+    let conditionElements = (prior?.condition_elements ?? []).map((element) => ({ ...element }))
+    if (condition) {
+        const element = event.element
+        if (element.op === 1 && event.fresh && !(prior?.receipts ?? []).includes(`d:${element.uniqueId}`))
+            conditionElements.push({ uid: element.uniqueId, id: element.buff.cfg_id, target: element.tar_id })
+        else if (element.op === 2)
+            conditionElements = conditionElements.filter((known) => known.uid !== element.uniqueId)
+        // op7 describes an incoming temporary instance before Combine. Its
+        // later OnReset(op2) must not remove the retained original instance.
+    }
+    const activeRetry = rule.ops[op]?.retry
+    if (
+        activeRetry &&
+        ms >= retryAt &&
+        !conditionElements.some(
+            (element) => element.id === activeRetry.absentElementId && element.target === controllingId(c.state),
+        )
+    ) {
+        op = activeRetry.resetTo
+        count = 0
+        childCounts = undefined
+        retryAt = undefined
+        deadline = ms
+    }
     let windowUntil = prior?.window_until_ms,
         refreshed = false
     const activeWindow = rule.ops[op]?.window
@@ -600,10 +691,13 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
             deadline = ms
             while (rule.ops[op]?.kind === 'wait') deadline += rule.ops[op++].milliseconds
             windowUntil = rule.ops[op]?.window ? ms + rule.ops[op].window.milliseconds : undefined
+            retryAt = rule.ops[op]?.retry ? ms + rule.ops[op].retry.milliseconds : undefined
         }
     }
+    if (rule.ops[op]?.retry) retryAt ??= ms + rule.ops[op].retry.milliseconds
     if (rule.ops[op]?.kind === 'all-of') childCounts ??= rule.ops[op].children.map(() => 0)
     ensure(uint(deadline), 'Current teaching wait exceeds clock range', ErrorCode.GameConfig)
+    ensure(retryAt === undefined || uint(retryAt), 'Current teaching retry exceeds clock range', ErrorCode.GameConfig)
     ensure(
         windowUntil === undefined || uint(windowUntil),
         'Current teaching window exceeds clock range',
@@ -625,6 +719,8 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
             not_before_ms: Math.max(deadline, ms),
             ...(windowUntil !== undefined ? { window_until_ms: windowUntil } : {}),
             ...(childCounts !== undefined ? { child_counts: childCounts } : {}),
+            ...(conditionIds.size ? { condition_elements: conditionElements } : {}),
+            ...(retryAt !== undefined ? { retry_at_ms: retryAt } : {}),
         },
     }
     c.state.teachingObservationEpoch = {

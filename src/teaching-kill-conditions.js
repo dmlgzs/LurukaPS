@@ -497,6 +497,7 @@ export function observeTeachingElement(c, e, previous) {
                 retired: true,
                 recordOnly: true,
                 fresh: false,
+                element: { ...e, buff: previous.buff },
             },
             `e:${executor}:${e.uniqueId}`,
         )
