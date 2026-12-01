@@ -7,6 +7,7 @@ export const MAX_FRAME = 4 * 1024 * 1024
 // Current TcpSocket.ReceiveHeader06004d01 rejects larger inbound wire frames.
 // MAX_FRAME remains this server's separate local receive/raw-work budget.
 export const PEER_MAX_FRAME = 1024 * 1024
+const httpRequestPrefixes = new Set(['GET ', 'POST', 'HEAD', 'PUT ', 'DELE', 'OPTI', 'PATC', 'TRAC', 'CONN'])
 function transform(buffer) {
     const offset = Math.floor(buffer.length / 3)
     for (let i = 7; i < buffer.length; i++) buffer[i] ^= key[(offset + i - 7) % key.length]
@@ -94,7 +95,11 @@ export class FrameReader {
         const frames = []
         while (this.buffer.length >= 4) {
             const size = this.buffer.readUInt32BE(0)
-            if (size < HEADER_SIZE || size > MAX_FRAME) throw Error(`Invalid frame length ${size}`)
+            if (size < HEADER_SIZE || size > MAX_FRAME) {
+                if (httpRequestPrefixes.has(this.buffer.toString('latin1', 0, 4)))
+                    throw Error('HTTP request prefix on game TCP port; use the HTTP/API or GM web port')
+                throw Error(`Invalid frame length ${size}`)
+            }
             if (this.buffer.length < size) break
             const frame = decodeFrame(this.buffer.subarray(0, size), {
                 encryptionKey: this.encryptionKey,
