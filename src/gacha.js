@@ -11,6 +11,14 @@ function tableIndex(tables, name, key) {
     }
     return result
 }
+// 已领取的自选次数。旧存档只有 received_self_choose 布尔值，按已领 1 次处理。
+export const selfChooseClaimed = (pool) => pool.received_self_choose_count ?? (pool.received_self_choose ? 1 : 0)
+// 按累计抽数计算已获得的自选次数：首次需 selfChoose 抽，之后每 selfChooseLoop 抽再得 1 次。
+export function selfChooseEarned(drawCount, config) {
+    if (drawCount < config.selfChoose) return 0
+    const loop = config.selfChooseLoop ?? 0
+    return 1 + (loop > 0 ? Math.floor((drawCount - config.selfChoose) / loop) : 0)
+}
 export class GachaCatalog {
     constructor(tables) {
         this.pools = tableIndex(tables, 'gacha', 'gachaId')
@@ -84,7 +92,8 @@ export class GachaCatalog {
                 ['pool_draw_count', 'received_stage_count', 'draw_up_hero_count', 'received_up_count'].every((key) =>
                     uint(pool[key]),
                 ) &&
-                typeof pool.received_self_choose === 'boolean',
+                typeof pool.received_self_choose === 'boolean' &&
+                (pool.received_self_choose_count === undefined || uint(pool.received_self_choose_count)),
             'Invalid saved gacha counters',
             ErrorCode.GameConfig,
         )
@@ -120,6 +129,8 @@ export class GachaCatalog {
         return {
             gacha_pool: {
                 ...pool,
+                // 只有配置了自选的卡池才下发已领次数，其余卡池保持原有字段。
+                ...(row.selfChoose > 0 ? { received_self_choose_count: selfChooseClaimed(pool) } : {}),
                 triggered_special_rules: [...pool.triggered_special_rules],
                 aimed_item_ids: [...pool.aimed_item_ids],
             },
