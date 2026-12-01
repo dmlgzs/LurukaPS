@@ -183,7 +183,7 @@ function validate(rule) {
             ErrorCode.GameConfig,
         )
     }
-    for (const op of rule.ops) {
+    for (const [opIndex, op] of rule.ops.entries()) {
         ensure(op && typeof op === 'object', 'Current teaching trigger is malformed', ErrorCode.GameConfig)
         if (op.kind === 'wait') {
             ensure(positive(op.milliseconds), 'Current teaching wait is malformed', ErrorCode.GameConfig)
@@ -192,6 +192,19 @@ function validate(rule) {
         ensure(positive(op.count), 'Current teaching trigger count is malformed', ErrorCode.GameConfig)
         if (op.kind === 'skill') {
             ensure(positive(op.id) && uint(op.index), 'Current teaching exact skill is malformed', ErrorCode.GameConfig)
+            if (op.window !== undefined) {
+                const arm = rule.ops[opIndex - 1]
+                ensure(
+                    op.count === 1 &&
+                        op.window?.resetTo === opIndex - 1 &&
+                        positive(op.window.milliseconds) &&
+                        arm?.kind === 'element' &&
+                        arm.count === 1 &&
+                        elementProducerAvailable(arm),
+                    'Current teaching skill window is malformed',
+                    ErrorCode.GameConfig,
+                )
+            }
             if (op.skillProducer !== undefined)
                 ensure(
                     itemSkillProducerAvailable(op),
@@ -299,6 +312,14 @@ function proof(state, row, rule) {
                 rule.ops.slice(0, p.op).reduce((n, op) => n + (op.kind === 'wait' ? 0 : op.count), 0) + p.count &&
             (p.op === rule.ops.length ? p.count === 0 : p.count < rule.ops[p.op].count),
         'Current teaching proof state is malformed',
+        ErrorCode.GameConfig,
+    )
+    const window = rule.ops[p.op]?.window
+    ensure(
+        window
+            ? p.count === 0 && uint(p.window_until_ms) && p.window_until_ms > p.last_event_ms
+            : p.window_until_ms === undefined,
+        'Current teaching window state is malformed',
         ErrorCode.GameConfig,
     )
     // A different formation is not allowed to inherit facts, even if an actor
@@ -459,16 +480,36 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
     let op = prior?.op ?? 0
     let count = prior?.count ?? 0
     let deadline = prior?.not_before_ms ?? ms
-    if (ms >= deadline && matches(c, actor, event, rule.ops[op] ?? {}, rule, actorId)) {
+    let windowUntil = prior?.window_until_ms,
+        refreshed = false
+    const activeWindow = rule.ops[op]?.window
+    if (activeWindow && ms >= deadline) {
+        if (ms >= windowUntil) {
+            op = activeWindow.resetTo
+            count = 0
+            windowUntil = undefined
+            deadline = ms
+        } else if (matches(c, actor, event, rule.ops[activeWindow.resetTo], rule, actorId)) {
+            windowUntil = ms + activeWindow.milliseconds
+            refreshed = true
+        }
+    }
+    if (!refreshed && ms >= deadline && matches(c, actor, event, rule.ops[op] ?? {}, rule, actorId)) {
         count++
         if (count === rule.ops[op].count) {
             count = 0
             op++
             deadline = ms
             while (rule.ops[op]?.kind === 'wait') deadline += rule.ops[op++].milliseconds
+            windowUntil = rule.ops[op]?.window ? ms + rule.ops[op].window.milliseconds : undefined
         }
     }
     ensure(uint(deadline), 'Current teaching wait exceeds clock range', ErrorCode.GameConfig)
+    ensure(
+        windowUntil === undefined || uint(windowUntil),
+        'Current teaching window exceeds clock range',
+        ErrorCode.GameConfig,
+    )
     c.state.combat.teachingProof = {
         ...c.state.combat.teachingProof,
         [row.id]: {
@@ -483,6 +524,7 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
             receipts,
             last_event_ms: Math.max(prior?.last_event_ms ?? 0, ms),
             not_before_ms: Math.max(deadline, ms),
+            ...(windowUntil !== undefined ? { window_until_ms: windowUntil } : {}),
         },
     }
     c.state.teachingObservationEpoch = {
