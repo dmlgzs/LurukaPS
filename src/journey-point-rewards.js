@@ -43,7 +43,7 @@ export function markJourneyPointClaim(ledger, row) {
     ledger.pointMask = Number(BigInt(ledger.pointMask) | BigInt(row.bit))
 }
 export function claimJourneyPointRewards(c) {
-    observeJourney(c.tables, c.state)
+    observeJourney(c.tables, c.state, undefined, c.now)
     const model = journeyModel(c.tables),
         ledger = journeyLedger(c.state),
         points = journeyPoints(model, c.state)

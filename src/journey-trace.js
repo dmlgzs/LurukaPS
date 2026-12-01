@@ -26,7 +26,7 @@ export function setJourneyTrace(c, r) {
         owner = model.byTask.get(model.owner.get(journeyId))
     ensure(target && owner, 'Unknown journey trace card', ErrorCode.JourneyTraceTargetLock)
     ensure(journeyUnlocked(model, c.state, owner), 'Journey trace card is locked', ErrorCode.JourneyTraceTargetLock)
-    observeJourney(c.tables, c.state, [target.tokens[0]])
+    observeJourney(c.tables, c.state, [target.tokens[0]], c.now)
     ensure(!ledger.targets[target.id]?.complete, 'Journey trace card is complete', ErrorCode.JourneyTraceTargetFinish)
     for (const token of String(target.traceCondition || '')
         .split('|')

@@ -2504,7 +2504,7 @@ export class Game {
         prepareStamina(this.tables, state, now)
         prepareWeeklyQuota(this.tables, state, now)
         pruneItemShortcuts(state, now)
-        observeJourney(this.tables, state)
+        observeJourney(this.tables, state, undefined, now)
         const novice = prepareNovicePack(this.tables, state, now).payload
         this.systemUnlocks.prepare(state)
         preparePamiMail(this.tables, state, now)

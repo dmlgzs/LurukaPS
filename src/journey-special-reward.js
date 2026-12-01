@@ -20,7 +20,7 @@ export function claimJourneySpecialReward(c, r) {
         ErrorCode.InvalidArgument,
     )
     const [itemid, itemtype] = selected
-    observeJourney(c.tables, c.state)
+    observeJourney(c.tables, c.state, undefined, c.now)
     const model = journeyModel(c.tables),
         ledger = journeyLedger(c.state),
         points = journeyPoints(model, c.state)

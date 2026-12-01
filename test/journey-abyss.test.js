@@ -34,7 +34,7 @@ function fixture(name, file = ':memory:', resume = false) {
 }
 const ledger = (f, id) => f.state().journey.targets[id]
 
-test('complete current13111 journey family compiles while13124 and15055 remain explicitly separate', () => {
+test('complete current13111 journey family compiles with13124 through a separate mode-star predicate', () => {
     const f = fixture('journey-abyss-catalogue')
     try {
         const model = journeyModel(f.tables),
@@ -42,10 +42,10 @@ test('complete current13111 journey family compiles while13124 and15055 remain e
         assert.equal(rows.length, 2)
         assert(rows.every((row) => row.supported))
         assert.deepEqual(model.sourceAbyssIds, [10001, 10003])
-        assert.equal(model.targets.filter((row) => row.supported).length, 184)
-        assert.equal(model.referencedTargets.filter((row) => row.supported).length, 168)
+        assert.equal(model.targets.filter((row) => row.supported).length, 201)
+        assert.equal(model.referencedTargets.filter((row) => row.supported).length, 201)
         assert.equal(model.byKind.get(13124).length, 6)
-        assert(model.byKind.get(13124).every((row) => !row.supported))
+        assert(model.byKind.get(13124).every((row) => row.supported))
         assert(rows.every((row) => journeyValue(f.tables, f.state(), row) === 0))
         for (const tokens of [
             [13111, 0],

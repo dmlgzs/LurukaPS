@@ -28,6 +28,7 @@ import { effectiveFormationManager } from './formation-scope.js'
 import { homeKiboProgressValue } from './home-kibo-progress.js'
 import { ornamentProgressRule, ornamentProgressValue } from './ornament-progress.js'
 import { homeAggregateClaimCount } from './home-aggregate-progress.js'
+import { journeyAbyssStarsRule, journeyAbyssStars } from './journey-abyss-stars.js'
 
 const models = new WeakMap()
 const integers = (text, separator = '|') =>
@@ -39,7 +40,7 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005, 13006, 13035, 13036,
-    13104, 15017, 15027, 15042,
+    13104, 13124, 15017, 15027, 15042,
 ])
 function supportedShape(tokens, tables) {
     const [kind, ...p] = tokens,
@@ -60,6 +61,7 @@ function supportedShape(tokens, tables) {
     if (kind === 12067) return p.length === 3 && positive(p)
     if (kind === 12070) return p.length === 2 && [1, 2].includes(p[0]) && uint(p[1]) && p[1] > 0
     if (kind === 13111) return journeyAbyssRule(tables, tokens)
+    if (kind === 13124) return journeyAbyssStarsRule(tables, tokens)
     if (kind === 15072) return forgeProgressRule(tables, tokens)
     if (kind === 12018) return productionProgressRule(tables, tokens)
     if (kind === 12055) return heroRankProgressRule(tables, tokens)
@@ -111,6 +113,7 @@ export function journeyModel(tables) {
             supportedShape(tokens, tables) &&
             (tokens[0] !== 13111 || row.targetParam === 1) &&
             (tokens[0] !== 12092 || row.targetParam === 1) &&
+            (tokens[0] !== 13124 || row.targetParam === 1) &&
             (![
                 11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
                 15072, 12062, 12016, 15010, 15027, 12247,
@@ -185,6 +188,10 @@ export function journeyModel(tables) {
             ...new Set(targets.filter((row) => row.supported && row.tokens[0] === 13111).map((row) => row.tokens[1])),
         ].sort((a, b) => a - b),
         abyssPassedValue: (state, id) => journeyAbyssValue(tables, state, id),
+        abyssStarSignature: (state, now) => {
+            const facts = new Map()
+            return [1, 2, 3].map((mode) => journeyAbyssStars(tables, state, mode, now, facts)).join(',')
+        },
     }
     models.set(tables, model)
     return model
@@ -241,12 +248,16 @@ function petTeamLevels(state, facts) {
     }
     return facts.get(key)
 }
-export function journeyValue(tables, state, row, facts = new Map()) {
+export function journeyValue(tables, state, row, facts = new Map(), now) {
     const [kind, ...p] = row.tokens,
         heroes = state.player.heros_info.heros.filter((h) => !h.trail)
     if (!row.supported) return null
     if (kind === 11002) return hatchSuccessProgress(state).count
     if (kind === 15027) return homeAggregateClaimCount(state)
+    if (kind === 13124) {
+        const stars = journeyAbyssStars(tables, state, p[0], now, facts)
+        return stars === null ? null : Number(stars >= p[1])
+    }
     if (kind === 12092) return hasPermanentDormResident(tables, state) ? 1 : 0
     if (kind === 15042) return petTeamLevels(state, facts).filter((level) => level >= p[0]).length
     if (kind === 12070) return homeKiboProgressValue(tables, state, row.tokens, facts)
@@ -388,7 +399,7 @@ export function journeyUnlocked(model, state, task) {
 export function taskComplete(model, state, id) {
     return evaluation(model, state).isComplete(id)
 }
-export function observeJourney(tables, state, kinds) {
+export function observeJourney(tables, state, kinds, now) {
     const model = journeyModel(tables),
         ledger = journeyLedger(state),
         changed = [],
@@ -413,10 +424,12 @@ export function observeJourney(tables, state, kinds) {
                 ErrorCode.JourneyTargetDateError,
             )
         if (saved?.complete || !row.supported) continue
-        const raw = journeyValue(tables, state, row, facts)
+        const raw = journeyValue(tables, state, row, facts, now)
         if (raw === null) continue
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
-        const authoritativeResource = [12016, 12070, 12092, 13005, 13036, 15010, 15042, 12247].includes(row.tokens[0]),
+        const authoritativeResource = [12016, 12070, 12092, 13005, 13036, 13124, 15010, 15042, 12247].includes(
+                row.tokens[0],
+            ),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
                 : Math.max(saved?.value ?? 0, Math.min(row.targetParam, raw))
@@ -426,7 +439,7 @@ export function observeJourney(tables, state, kinds) {
         }
     }
     if (changed.length) bump(ledger, 'targetRevision')
-    if (kinds === undefined) ledger.observedSources = sourceRevisions(state, model)
+    if (kinds === undefined) ledger.observedSources = sourceRevisions(state, model, now)
     return changed
 }
 export function journeyPoints(model, state) {
@@ -474,7 +487,7 @@ export function claimJourney(c, request) {
         'Invalid journey reward batch',
         ErrorCode.InvalidArgument,
     )
-    observeJourney(c.tables, c.state)
+    observeJourney(c.tables, c.state, undefined, c.now)
     const claims = [],
         selectedTargets = new Set()
     const addTarget = (target, explicit) => {
@@ -527,7 +540,7 @@ const dirtyKinds = [
         [...shared, 12018, 12092, 15017, 15027, 13104, 13039, 12016, 15072, 15010, 12247],
     ],
 ]
-function sourceRevisions(state, model) {
+function sourceRevisions(state, model, now) {
     const sources = {
         pet: state.petRevision ?? 0,
         home: state.homeRevision ?? 0,
@@ -556,14 +569,15 @@ function sourceRevisions(state, model) {
         petFormation: petTeamSelection(state).signature,
         entrust: [...entrustFacts(model, state)].map(([id, stars]) => `${id}:${stars}`).join(','),
         abyss: model.sourceAbyssIds.map((id) => `${id}:${model.abyssPassedValue(state, id)}`).join(','),
+        abyssStars: model.abyssStarSignature(state, now),
     }
 }
 export function notifyJourney(c, protocolName) {
     const model = journeyModel(c.tables)
     const fresh = !c.state.journey
     const ledger = journeyLedger(c.state),
-        revisions = sourceRevisions(c.state, model)
-    if (fresh) observeJourney(c.tables, c.state)
+        revisions = sourceRevisions(c.state, model, c.now)
+    if (fresh) observeJourney(c.tables, c.state, undefined, c.now)
     else {
         const kinds = dirtyKinds.filter(([pattern]) => pattern.test(protocolName)).flatMap(([, kinds]) => kinds)
         // Rewards and automatic settlements can change a domain under another
@@ -578,6 +592,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.entrust !== revisions.entrust) kinds.push(13044)
         if (ledger.observedSources?.reputation !== revisions.reputation) kinds.push(61001)
         if (ledger.observedSources?.abyss !== revisions.abyss) kinds.push(13111)
+        if (ledger.observedSources?.abyssStars !== revisions.abyssStars) kinds.push(13124)
         if (ledger.observedSources?.forge !== revisions.forge) kinds.push(15072)
         if (ledger.observedSources?.material !== revisions.material) kinds.push(15010)
         if (ledger.observedSources?.orders !== revisions.orders) kinds.push(15003, 13099)
@@ -588,10 +603,10 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.homeAggregate !== revisions.homeAggregate) kinds.push(15027)
         if (ledger.observedSources?.gift !== revisions.gift) kinds.push(12227, 12228)
         if (!kinds.length && !/Journey/.test(protocolName)) return
-        observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds)
+        observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds, c.now)
     }
     // Lifetime migration may initialize the chest aggregate during evaluation.
-    ledger.observedSources = sourceRevisions(c.state, model)
+    ledger.observedSources = sourceRevisions(c.state, model, c.now)
     const facts = sourceFacts(model, c.state)
     if (ledger.sourceSignature === syncKey(ledger, facts)) return
     publishJourney(c)
