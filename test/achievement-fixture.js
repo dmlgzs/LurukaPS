@@ -4,10 +4,11 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 
-export function achievementFixture(name, file = ':memory:') {
+export function achievementFixture(name, file = ':memory:', { prepareTables } = {}) {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),
         protocol = new Protocol(cfg.base)
+    prepareTables?.(tables)
     const store = new Store(file),
         game = new Game(protocol, store, tables, { clock: () => 1800000000 })
     const session = {}

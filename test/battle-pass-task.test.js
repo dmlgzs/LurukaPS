@@ -35,7 +35,28 @@ test('battle pass login task awards season experience once without crediting a g
     }
 })
 test('battle pass manufacturing weekly count is independent of the capped daily-active count and periods reset at server calendar', () => {
-    const f = achievementFixture('pass-task-week')
+    // Preserve the original generic15011 contract and every assertion below.
+    // Real1.0 task1001208 is now12018/equipment5; that actual input and its
+    // lifecycle are covered separately by battle-pass-production-current.
+    const f = achievementFixture('pass-task-week', ':memory:', {
+        prepareTables(tables) {
+            const rows = tables.get('battle_pass_task')
+            assert(rows.some((row) => row.id === 1001208))
+            tables.cache.set(
+                'battle_pass_task',
+                rows.map((row) =>
+                    row.id === 1001208
+                        ? {
+                              ...row,
+                              condition: '15011|10',
+                              param: 10,
+                              desc: 'Explicit legacy generic-manufacturing contract fixture',
+                          }
+                        : row,
+                ),
+            )
+        },
+    })
     try {
         f.store.transact(f.session.id, 0, (s) => {
             for (let i = 0; i < 12; i++) recordActiveProgress(f.tables, s, 15011, 1, 1800000000)
