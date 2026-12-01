@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { preparedSystemAccess } from './system-access.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const parse = (text) =>
@@ -27,9 +28,20 @@ export function compileJourneyUnlocks(tables, text) {
                 'Invalid journey reputation selector',
                 ErrorCode.JourneyConfError,
             )
-        //12042 requires the authoritative lock/banning ledger; table conditions alone do not prove it.
+        if (rule[0] === 12042)
+            ensure(
+                rule.length === 2 && rule[1] > 0 && tables.find('system_unlock', rule[1]),
+                'Invalid journey system selector',
+                ErrorCode.JourneyConfError,
+            )
         return rule
     })
+}
+
+export function journeySystemFacts(tables, ids, state) {
+    // No prepared authority still means closed; never infer a permanent grant
+    // from the initial condition or a missing public bitmap.
+    return new Map(ids.map((id) => [id, preparedSystemAccess(tables, state, id) === true]))
 }
 
 export function journeyReputationFacts(model, state) {

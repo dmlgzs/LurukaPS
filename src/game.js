@@ -82,7 +82,7 @@ import { registerWorldDifficulty } from './handlers/world-difficulty.js'
 import { worldDifficultySnapshot } from './world-difficulty.js'
 import { registerAchievements } from './handlers/achievements.js'
 import { registerJourney } from './handlers/journey.js'
-import { journeySnapshot, observeJourney, notifyJourney } from './journey.js'
+import { journeySnapshot, observeJourney, notifyJourney, notifyJourneySystemUnlock } from './journey.js'
 import { achievementSnapshot, notifyAchievements } from './achievements.js'
 import { recordLoginDay } from './login-day-progress.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
@@ -929,6 +929,23 @@ export class Game {
         const e = typeof id === 'number' ? this.protocol.byId.get(id) : this.protocol.byName.get(id)
         if (!e?.rsp) throw Error(`No response schema for ${id}`)
         return { id: e.id, payload: this.protocol.encode(e.rsp, playerDataWire(e.rsp, value)), ...meta }
+    }
+    appendJourneySystemUnlock(packets, context, ids) {
+        notifyJourneySystemUnlock(
+            {
+                ...context,
+                pushBefore: (name, value) => {
+                    const packet = this.packet(name, value)
+                    // A full snapshot generated before10600 has stale locks.
+                    // Keep only the final projection, after its system notice.
+                    for (let i = packets.length - 1; i >= 0; i--)
+                        if (packets[i].id === packet.id && packets[i].recipient === packet.recipient)
+                            packets.splice(i, 1)
+                    packets.push(packet)
+                },
+            },
+            ids,
+        )
     }
     arenaTime(now) {
         const ms = this.arenaClockMs ? this.arenaClockMs() : secondsToArenaMs(now)
@@ -2104,6 +2121,7 @@ export class Game {
                 const delivered = this.systemUnlocks.deliver(state, systemPackets, systemPlan, (name, value) =>
                     this.packet(name, value),
                 )
+                this.appendJourneySystemUnlock(delivered, context, systemPlan?.ids ?? [])
                 notifyPamiSystemUnlock(
                     { ...context, push: (name, value) => delivered.push(this.packet(name, value)) },
                     systemPlan?.ids ?? [],
@@ -2467,6 +2485,7 @@ export class Game {
                 const delivered = this.systemUnlocks.deliver(state, packets, systemPlan, (name, value) =>
                     this.packet(name, value),
                 )
+                this.appendJourneySystemUnlock(delivered, { state, tables: this.tables, now }, systemPlan?.ids ?? [])
                 notifyPamiSystemUnlock(
                     {
                         state,

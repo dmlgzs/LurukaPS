@@ -12,7 +12,7 @@ import { productionProgressRule, productionProgressValue } from './production-pr
 import { forgeProgressRule, forgeProgressValue, forgeProgressRevision } from './forge-progress.js'
 import { worldChestsOpened } from './world-chest-progress.js'
 import { heroRankProgressRule, heroRankProgressValue } from './hero-rank-progress.js'
-import { compileJourneyUnlocks, journeyReputationFacts } from './journey-unlocks.js'
+import { compileJourneyUnlocks, journeyReputationFacts, journeySystemFacts } from './journey-unlocks.js'
 import { petStarSoulProgressRule, petStarSoulProgressValue } from './pet-star-soul-progress.js'
 import { worldCollectionProgressRule, worldCollectionProgressValue } from './world-collection-progress.js'
 import { resourceBuildingProgressRule, resourceBuildingProgressValue } from './resource-building-progress.js'
@@ -152,10 +152,12 @@ export function journeyModel(tables) {
     const sourceTasks = new Set(),
         sourceNodes = new Map(),
         sourceEntrusts = new Set(),
-        sourceReputations = new Set()
+        sourceReputations = new Set(),
+        sourceSystems = new Set()
     const index = ([kind, id, node]) => {
         if (kind === 13044) sourceEntrusts.add(id)
         if (kind === 61001) sourceReputations.add(id)
+        if (kind === 12042) sourceSystems.add(id)
         if (kind === 2007) sourceTasks.add(id)
         if (kind === 12045) {
             sourceTasks.add(id)
@@ -184,6 +186,8 @@ export function journeyModel(tables) {
         sourceNodes,
         sourceEntrustIds: [...sourceEntrusts].sort((a, b) => a - b),
         sourceReputationIds: [...sourceReputations].sort((a, b) => a - b),
+        sourceSystemIds: [...sourceSystems].sort((a, b) => a - b),
+        systemFacts: (state) => journeySystemFacts(tables, [...sourceSystems], state),
         sourceAbyssIds: [
             ...new Set(targets.filter((row) => row.supported && row.tokens[0] === 13111).map((row) => row.tokens[1])),
         ].sort((a, b) => a - b),
@@ -316,17 +320,19 @@ function sourceFacts(model, state) {
     const level = state.player.basic_info.lv,
         entrusts = entrustFacts(model, state),
         homeLevel = state.home?.level ?? 0,
-        reputations = journeyReputationFacts(model, state)
+        reputations = journeyReputationFacts(model, state),
+        systems = model.systemFacts(state)
     ensure(uint(homeLevel), 'Malformed journey home level', ErrorCode.GameConfig)
     const key = [
         level,
         homeLevel,
         ...model.sourceReputationIds.map((id) => reputations.get(id)),
+        ...model.sourceSystemIds.map((id) => Number(systems.get(id))),
         ...model.sourceTaskIds.map((id) => (completed.has(id) ? 1 : 0)),
         ...model.sourceNodePairs.map(([id, node]) => (nodes.has(id + ':' + node) ? 1 : 0)),
         ...model.sourceEntrustIds.map((id) => entrusts.get(id)),
     ].join(',')
-    return { completed, nodes, entrusts, level, homeLevel, reputations, key }
+    return { completed, nodes, entrusts, level, homeLevel, reputations, systems, key }
 }
 function syncKey(ledger, facts) {
     return [
@@ -354,6 +360,7 @@ function evaluation(model, state, facts = sourceFacts(model, state)) {
             if (kind === 2004) return facts.level >= id
             if (kind === 15017) return facts.homeLevel >= id
             if (kind === 61001) return (facts.reputations.get(id) ?? 0) >= node
+            if (kind === 12042) return facts.systems.get(id) === true
             if (kind === 2007) return facts.completed.has(id)
             if (kind === 12045) return facts.nodes.has(id + ':' + node)
             if (kind === 13044)
@@ -567,6 +574,7 @@ function sourceRevisions(state, model, now) {
     return {
         ...sources,
         petFormation: petTeamSelection(state).signature,
+        systems: [...model.systemFacts(state)].map(([id, open]) => `${id}:${Number(open)}`).join(','),
         entrust: [...entrustFacts(model, state)].map(([id, stars]) => `${id}:${stars}`).join(','),
         abyss: model.sourceAbyssIds.map((id) => `${id}:${model.abyssPassedValue(state, id)}`).join(','),
         abyssStars: model.abyssStarSignature(state, now),
@@ -584,6 +592,7 @@ export function notifyJourney(c, protocolName) {
         // request name. Observe its real revision, not just the packet's label.
         if (ledger.observedSources?.pet !== revisions.pet) kinds.push(12014, 12040, 12046, 13035, 15042, 15045, 12247)
         if (ledger.observedSources?.petFormation !== revisions.petFormation) kinds.push(15042)
+        if (ledger.observedSources?.systems !== revisions.systems) kinds.push(12042)
         if (ledger.observedSources?.home !== revisions.home)
             kinds.push(...shared, 12018, 12092, 15017, 13104, 13039, 12016, 12247)
         // Observe the authoritative aggregate, including claims under another
@@ -617,4 +626,10 @@ export function publishJourney(c) {
     if (ledger.sourceSignature === syncKey(ledger, sourceFacts(model, c.state))) return
     const snapshot = journeySnapshot(c.tables, c.state)
     c.pushBefore('SCProtoJourneySync', snapshot)
+}
+
+export function notifyJourneySystemUnlock(c, ids) {
+    if (!ids.length) return
+    const model = journeyModel(c.tables)
+    if (ids.some((id) => model.sourceSystemIds.includes(id))) notifyJourney(c, 'SystemUnlock')
 }
