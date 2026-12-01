@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { spend } from './inventory.js'
 import { syncCurrencyMirrors } from './currency.js'
+import { observeCurrencySpend } from './currency-spending-context.js'
 import { taskItemCount, changeTaskItem } from './task-items.js'
 import { instanceTaskTypes, taskInstanceGuid, taskResourcePlan } from './task-resource-consumption.js'
 export function deliveryKey(state, taskId, nodeId, index) {
@@ -180,6 +181,7 @@ export function submitTaskItems(c, condition, context, items) {
             const a = c.state.player.attr_infos.attrs.find((a) => a.attr_id === id)
             a.attr_val = String(BigInt(a.attr_val) - BigInt(n))
         }
+        observeCurrencySpend(c.state, id, n)
     }
     syncCurrencyMirrors(c.state.player)
     consumeResources()

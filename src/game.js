@@ -29,6 +29,12 @@ import { growupArchiveSnapshot } from './growup-archive.js'
 import { notifyBattlePassTasks } from './battle-pass-tasks.js'
 import { registerBattlePass } from './handlers/battle-pass.js'
 import { battlePassSnapshot } from './battle-pass.js'
+import {
+    withCurrencySpendingRequest,
+    invokeResourceHandler,
+    bindCurrencySpendingContext,
+    setCurrencySpendingRequest,
+} from './currency-spending-context.js'
 import { registerMaterialStoryVoting } from './handlers/material-story-voting.js'
 import { registerMaterialStory } from './handlers/multiple-material-story.js'
 import { registerGeneFruit } from './handlers/pet-gene-fruit.js'
@@ -838,7 +844,8 @@ export class Game {
             push: () => {},
             pushBefore: () => {},
         }
-        const call = (name, request) => this.handlers.get(this.protocol.byName.get(`CSProto${name}`).id)(c, request)
+        const call = (name, request) =>
+            invokeResourceHandler(this.handlers.get(this.protocol.byName.get(`CSProto${name}`).id), c, request)
         call('PlayableFinish', { playId: 60001, score: 0, pos: {} })
         call('TaskClientCondAfter', { task_id: 106010, node_id: 151, indexes: [0] })
         call('TaskClientAfter', { task_id: 106010, node_id: 151 })
@@ -947,6 +954,9 @@ export class Game {
         }
     }
     dispatch(session, frame) {
+        return withCurrencySpendingRequest(() => this.dispatchRequest(session, frame))
+    }
+    dispatchRequest(session, frame) {
         const packets = withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame))
         const entry = this.protocol.byId.get(frame.id)
         if (session.entered && ['CSProtoEnterGame', 'CSProtoRenterGame'].includes(entry?.name))
@@ -963,6 +973,7 @@ export class Game {
         const e = this.protocol.byId.get(frame.id)
         const now = this.clock(),
             arenaNowMs = this.arenaTime(now)
+        setCurrencySpendingRequest(this.tables, now)
         if (!e) throw new GameError('Unknown message ID', ErrorCode.InvalidProtoID)
         const atomicSharedTelemetry =
             [
@@ -1325,11 +1336,12 @@ export class Game {
         if (!handler) throw new GameError(`Unsupported ${e.name}`, ErrorCode.InvalidProtoID)
         // This local notification has no player-state or task side effects.
         // Keep the existing login guard, and bypass every ordinary observer/write.
-        if (e.name === 'CSProtoSetNewerFlag') return [reply(handler({ id: session.id }, r))]
+        if (e.name === 'CSProtoSetNewerFlag') return [reply(invokeResourceHandler(handler, { id: session.id }, r))]
         if (e.name === 'CSProtoGetRankDetail')
             return this.store.read(session.id, (state) => {
                 const packets = []
-                handler(
+                invokeResourceHandler(
+                    handler,
                     {
                         id: session.id,
                         state,
@@ -1343,18 +1355,26 @@ export class Game {
             })
         if (e.name === 'CSProtoGetQuestionLink') {
             ensure(session.entered, 'Enter game before requesting mail links', ErrorCode.HaveNotEnterGame)
-            return this.store.read(session.id, (state) => [reply(handler({ state, now, tables: this.tables }, r))])
+            return this.store.read(session.id, (state) => [
+                reply(invokeResourceHandler(handler, { state, now, tables: this.tables }, r)),
+            ])
         }
-        if (e.name === 'CSProtoChatGetShieldList') return [reply(handler({ id: session.id }, r))]
+        if (e.name === 'CSProtoChatGetShieldList') return [reply(invokeResourceHandler(handler, { id: session.id }, r))]
         if (e.name === 'CSProtoChatInfoSync' || e.name === 'CSProtoChatSyncNew')
-            return this.store.read(session.id, (state) => [reply(handler({ id: session.id, state }, r))])
-        if (e.name === 'CSProtoTitleGetList') return [reply(handler({ id: session.id, tables: this.tables }, r))]
+            return this.store.read(session.id, (state) => [
+                reply(invokeResourceHandler(handler, { id: session.id, state }, r)),
+            ])
+        if (e.name === 'CSProtoTitleGetList')
+            return [reply(invokeResourceHandler(handler, { id: session.id, tables: this.tables }, r))]
         if (e.name === 'CSProtoWorldObjSearch' || e.name === 'CSProtoKiboCatchProbability')
-            return this.store.read(session.id, (state) => [reply(handler({ state, tables: this.tables }, r))])
+            return this.store.read(session.id, (state) => [
+                reply(invokeResourceHandler(handler, { state, tables: this.tables }, r)),
+            ])
         if (e.name === 'CSProtoTrackPetReq')
             return this.store.read(session.id, (state) => {
                 const after = []
-                const response = handler(
+                const response = invokeResourceHandler(
+                    handler,
                     {
                         state,
                         tables: this.tables,
@@ -1369,7 +1389,8 @@ export class Game {
             return this.store.read(session.id, (base) => {
                 const state = { ...base },
                     before = []
-                const response = handler(
+                const response = invokeResourceHandler(
+                    handler,
                     { state, tables: this.tables, pushBefore: (name, value) => before.push(this.packet(name, value)) },
                     r,
                 )
@@ -1390,7 +1411,8 @@ export class Game {
             return this.store.read(session.id, (state) => {
                 const before = [],
                     after = []
-                const response = handler(
+                const response = invokeResourceHandler(
+                    handler,
                     {
                         id: session.id,
                         state,
@@ -1410,7 +1432,8 @@ export class Game {
                 return [...before, reply(response), ...after]
             })
         if (e.name === 'CSProtoWorldMapExtraStatus') {
-            const response = handler(
+            const response = invokeResourceHandler(
+                handler,
                 {
                     now,
                     setExtraStatus: (value) => {
@@ -1422,7 +1445,8 @@ export class Game {
             return [reply(response)]
         }
         if (clientAIReports.has(e.name)) {
-            session.aiControl = handler(
+            session.aiControl = invokeResourceHandler(
+                handler,
                 {
                     id: session.id,
                     tables: this.tables,
@@ -1444,7 +1468,11 @@ export class Game {
                 e.id,
                 (state) => {
                     const packets = []
-                    handler({ state, now, pushBefore: (name, value) => packets.push(this.packet(name, value)) }, r)
+                    invokeResourceHandler(
+                        handler,
+                        { state, now, pushBefore: (name, value) => packets.push(this.packet(name, value)) },
+                        r,
+                    )
                     return packets
                 },
                 { defer: true, fork: (base) => ({ ...base }) },
@@ -1472,7 +1500,8 @@ export class Game {
                 e.id,
                 (state) => {
                     const before = []
-                    const response = handler(
+                    const response = invokeResourceHandler(
+                        handler,
                         {
                             id: session.id,
                             state,
@@ -1494,7 +1523,8 @@ export class Game {
         if (e.name === 'CSProtoPresentationMsgs' || e.name === 'CSProtoSkillTimelinePosInfo')
             return this.store.read(session.id, (state) => {
                 const packets = []
-                handler(
+                invokeResourceHandler(
+                    handler,
                     {
                         id: session.id,
                         state,
@@ -1553,7 +1583,7 @@ export class Game {
                             ),
                     }
                     reconcileMedicine(context)
-                    const response = handler(context, r)
+                    const response = invokeResourceHandler(handler, context, r)
                     syncMedicineExpiry(context)
                     const cleanup = personalBuffFrames(takeMedicineCleanupPayload(state)).map((value) =>
                         this.packet('CSProtoWorldBuffSync', value),
@@ -1737,6 +1767,7 @@ export class Game {
                         ? () => this.reviewProduction(state, now, 'reconcile', { home: homeRevision, pet: petRevision })
                         : undefined,
                 }
+                bindCurrencySpendingContext(context)
                 if (!battleReport) {
                     prepareStamina(this.tables, state, now)
                     preparePetHandbook(this.tables, state)
@@ -1772,7 +1803,7 @@ export class Game {
                 )
                     validateMedicineLedger(state)
                 reconcileMedicine(context)
-                const response = recoveredChoice ? {} : handler(context, r)
+                const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
                 if (!battleReport) reconcileCultTrialPreparation(context)
                 this.teamV2.observe(context)
                 if (e.name === 'CSProtoHomeTechnologyLevelUp') reconcileRanchTechnology(this.tables, state)

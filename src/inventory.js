@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { syncCurrencyMirrors } from './currency.js'
 import { pruneAutoCropShortcuts } from './home.js'
+import { observeCurrencySpend } from './currency-spending-context.js'
 export function upgradeInventory(state) {
     const items = state.player.sbag_infos.items,
         used = new Set()
@@ -69,6 +70,7 @@ export function spend(state, costs, gold = 0, now = Math.floor(Date.now() / 1000
     state.player.basic_info.gold -= gold
     if (plan.length) pruneAutoCropShortcuts(state)
     if (gold) syncCurrencyMirrors(state.player)
+    if (gold) observeCurrencySpend(state, 2, gold)
     // Zero-count entries are retained for delta synchronization; client removes them.
     return plan.map(([stack]) => ({ ...stack }))
 }
@@ -82,12 +84,14 @@ export function spendCurrency(state, id, amount) {
         ensure(state.player.basic_info[key] >= amount, 'Insufficient currency', ErrorCode.ItemNotEnough)
         state.player.basic_info[key] -= amount
         syncCurrencyMirrors(state.player)
+        observeCurrencySpend(state, id, amount)
         return
     }
     const attr = state.player.attr_infos.attrs.find((a) => a.attr_id === id)
     ensure(attr && BigInt(attr.attr_val) >= BigInt(amount), 'Insufficient currency', ErrorCode.ItemNotEnough)
     attr.attr_val = String(BigInt(attr.attr_val) - BigInt(amount))
     if (id === 3) recordNoviceCounter(state, 'staminaSpent', amount)
+    observeCurrencySpend(state, id, amount)
 }
 export function addItems(state, items) {
     if (state.inventoryVersion !== 1) upgradeInventory(state)

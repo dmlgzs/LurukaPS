@@ -99,6 +99,14 @@ export function battlePassTaskModel(tables) {
                 args.at(-1) === row.param &&
                 args.slice(0, -1).every((n) => n === 0)
             const visibility = showRules(tables, row.showCondition)
+            const consumption =
+                kind === 15099 && args.length === 3 && args[0] === 10 && args[1] > 0 && args[2] === row.param
+            if (consumption)
+                ensure(
+                    tables.find('currency', args[1]) && row.param <= 0xffffffff,
+                    'Battle pass consumption currency or target configuration is unavailable',
+                    ErrorCode.BattlePassConfInvalid,
+                )
             const supported =
                 event ||
                 battlePassAbyssRule(tables, row, tokens) ||
@@ -109,7 +117,8 @@ export function battlePassTaskModel(tables) {
                 ([15008, 15009].includes(kind) && args.length === 1 && args[0] === row.param) ||
                 (kind === 2007 && args.length === 1 && args[0] > 0) ||
                 (kind === 80003 && args.length === 2 && args[1] === row.param) ||
-                (kind === 12029 && args.length === 3 && args[0] === 10 && args[1] > 0 && args[2] === row.param)
+                (kind === 12029 && args.length === 3 && args[0] === 10 && args[1] > 0 && args[2] === row.param) ||
+                (consumption && ![901, 902].includes(args[1]))
             return {
                 ...row,
                 kind,
@@ -228,6 +237,7 @@ function period(tasks, type) {
 function value(tables, state, row, taskPeriod, now) {
     if (!row.supported) return 0
     if (row.event) return taskPeriod.counts[row.kind] ?? 0
+    if (row.kind === 15099) return taskPeriod.counts[`spent:${row.args[0]}:${row.args[1]}`] ?? 0
     if (row.kind === 12018) return productionProgressPeriodValue(tables, taskPeriod.counts, [row.kind, ...row.args])
     if (row.kind === 15010) return materialClearPeriodValue(tables, taskPeriod.counts, [row.kind, ...row.args])
     if (row.kind === 12251) return mainEntrustClearPeriodValue(tables, taskPeriod.counts, [row.kind, ...row.args])
@@ -445,6 +455,65 @@ export function claimBattlePassTask(c, r) {
 }
 
 export { grantTaskExp as grantBattlePassTaskExp }
+
+export function recordBattlePassConsumption(tables, state, type, id, amount, now) {
+    if (!state.battlePass?.activeKey) return false
+    const rows = battlePassTaskModel(tables).rows.filter(
+        (row) => row.supported && row.kind === 15099 && row.args[0] === type && row.args[1] === id,
+    )
+    if (!rows.length) return false
+    ensure(
+        Number.isSafeInteger(amount) && amount > 0 && amount <= 0xffffffff,
+        'Invalid battle pass consumption amount',
+        ErrorCode.GameConfig,
+    )
+    const prepared = draft(tables, state, now)
+    if (!prepared) return false
+    const p = periods(tables, state, prepared, now),
+        types = new Set(),
+        teams = [prepared.season.row.taskIdDay, prepared.season.row.taskIdWeek, prepared.season.row.taskIdForever]
+    for (const row of rows) {
+        if (
+            teams[row.type - 1] !== row.teamId ||
+            !showReady(row, state) ||
+            (row.showTime && DateTime(row.showTime) > now) ||
+            (row.endTime && DateTime(row.endTime) <= now)
+        )
+            continue
+        types.add(row.type)
+    }
+    let changed = false
+    const key = `spent:${type}:${id}`
+    for (const kind of types) {
+        const target = period(p.tasks, kind),
+            previous = target.counts[key] ?? 0,
+            count = previous >= 0xffffffff ? previous : Math.min(0xffffffff, previous + amount)
+        if (count === previous) continue
+        target.counts[key] = count
+        if (count === 0xffffffff)
+            console.warn(
+                '[battle-pass-consumption]',
+                JSON.stringify({
+                    reason: 'counter-saturated',
+                    season: prepared.key,
+                    period: kind,
+                    resourceType: type,
+                    resourceId: id,
+                }),
+            )
+        changed = true
+    }
+    if (changed) {
+        const revision = prepared.ledger.taskRevision ?? 0
+        ensure(
+            Number.isSafeInteger(revision) && revision >= 0 && revision < 0xffffffff,
+            'Consumption task revision overflow',
+            ErrorCode.GameConfig,
+        )
+        prepared.ledger.taskRevision = revision + 1
+    }
+    return changed
+}
 
 // The caller has granted and validated these actual production outputs. Keep
 // their typed selectors; a scalar12018 or lifetime craft total is not a week.
