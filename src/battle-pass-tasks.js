@@ -16,6 +16,11 @@ import { rewardSource } from './reward-source.js'
 import { battlePassAbyssRule, battlePassAbyssValue } from './battle-pass-abyss.js'
 import { reconcileBattlePassGachaHistory } from './battle-pass-gacha-history.js'
 import { reconcileBattlePassOrderHistory } from './battle-pass-order-history.js'
+import {
+    productionProgressRule,
+    productionProgressPeriodKey,
+    productionProgressPeriodValue,
+} from './production-progress.js'
 const catalogues = new WeakMap(),
     eventShapes = new Map([
         [12001, 1],
@@ -98,6 +103,7 @@ export function battlePassTaskModel(tables) {
                 event ||
                 battlePassAbyssRule(tables, row, tokens) ||
                 (row.type === 2 && tokens.at(-1) === row.param && materialClearRule(tables, tokens)) ||
+                (row.type === 2 && tokens.at(-1) === row.param && productionProgressRule(tables, tokens)) ||
                 (row.type === 2 && tokens.at(-1) === row.param && mainEntrustClearRule(tables, tokens)) ||
                 (row.type === 3 && tokens.at(-1) === row.param && repeatClearRule(tables, tokens)) ||
                 ([15008, 15009].includes(kind) && args.length === 1 && args[0] === row.param) ||
@@ -222,6 +228,7 @@ function period(tasks, type) {
 function value(tables, state, row, taskPeriod, now) {
     if (!row.supported) return 0
     if (row.event) return taskPeriod.counts[row.kind] ?? 0
+    if (row.kind === 12018) return productionProgressPeriodValue(tables, taskPeriod.counts, [row.kind, ...row.args])
     if (row.kind === 15010) return materialClearPeriodValue(tables, taskPeriod.counts, [row.kind, ...row.args])
     if (row.kind === 12251) return mainEntrustClearPeriodValue(tables, taskPeriod.counts, [row.kind, ...row.args])
     if (row.kind === 81000) return repeatClearPeriodValue(tables, taskPeriod.counts, [row.kind, ...row.args])
@@ -438,6 +445,65 @@ export function claimBattlePassTask(c, r) {
 }
 
 export { grantTaskExp as grantBattlePassTaskExp }
+
+// The caller has granted and validated these actual production outputs. Keep
+// their typed selectors; a scalar12018 or lifetime craft total is not a week.
+export function recordBattlePassProductionOutput(tables, state, build, rewards, now) {
+    if (!state.battlePass?.activeKey) return false
+    const matches = (row, output) =>
+        row.args[0] === build.build_type &&
+        row.args[1] === output.itemtype &&
+        (row.args[2] === 0 || row.args[2] === output.itemid)
+    const rows = battlePassTaskModel(tables).rows.filter(
+        (row) =>
+            row.type === 2 &&
+            row.kind === 12018 &&
+            row.supported &&
+            productionProgressRule(tables, [row.kind, ...row.args]),
+    )
+    if (!rows.some((row) => rewards.some((output) => matches(row, output)))) return false
+    const prepared = draft(tables, state, now)
+    if (!prepared) return false
+    const eligible = rows.filter(
+        (row) =>
+            row.teamId === prepared.season.row.taskIdWeek &&
+            showReady(row, state) &&
+            (!row.showTime || DateTime(row.showTime) <= now) &&
+            (!row.endTime || now < DateTime(row.endTime)),
+    )
+    if (!eligible.length) return false
+    const target = periods(tables, state, prepared, now).tasks.week,
+        amounts = new Map()
+    productionProgressPeriodValue(tables, target.counts, [eligible[0].kind, ...eligible[0].args])
+    for (const output of rewards) {
+        if (!eligible.some((row) => matches(row, output))) continue
+        ensure(
+            Number.isSafeInteger(output.itemnum) && output.itemnum > 0 && output.itemnum <= 0xffffffff,
+            'Malformed production period quantity',
+            ErrorCode.GameConfig,
+        )
+        const key = productionProgressPeriodKey(build.build_type, output)
+        amounts.set(key, (amounts.get(key) ?? 0) + output.itemnum)
+    }
+    if (!amounts.size) return false
+    for (const [key, amount] of amounts) {
+        const count = (target.counts[key] ?? 0) + amount
+        ensure(
+            Number.isSafeInteger(count) && count <= 0xffffffff,
+            'Production period count overflow',
+            ErrorCode.GameConfig,
+        )
+        target.counts[key] = count
+    }
+    const revision = prepared.ledger.taskRevision ?? 0
+    ensure(
+        Number.isSafeInteger(revision) && revision >= 0 && revision < 0xffffffff,
+        'Production task revision overflow',
+        ErrorCode.GameConfig,
+    )
+    prepared.ledger.taskRevision = revision + 1
+    return true
+}
 
 export function recordBattlePassMaterialClear(tables, state, tuple, now) {
     if (!state.battlePass?.activeKey) return false

@@ -12,6 +12,7 @@ import { recordProductionOutput } from './production-progress.js'
 import { recordForgeProgressClaim } from './forge-progress.js'
 import { refundAcquisitionContext } from './home-currency-acquisition.js'
 import { productionJobOutput } from './production-output.js'
+import { recordBattlePassProductionOutput } from './battle-pass-tasks.js'
 
 export function multiplyProductionRows(rows, count) {
     return rows.map((row) => {
@@ -77,6 +78,7 @@ export function claimProductionStock(c, request, { cancel = false, allowEmpty = 
             const { rewards: output, productCounts } = productionJobOutput(job, job.claimed, available)
             rewards.push(...grantRewards(tables, c.state, output))
             recordProductionOutput(tables, c.state, b, output)
+            recordBattlePassProductionOutput(c.tables, c.state, b, output, c.now)
             recordForgeProgressClaim(tables, c.state, job, output)
             job.claimed += available
             claimed += available

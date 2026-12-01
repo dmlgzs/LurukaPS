@@ -124,6 +124,39 @@ export function productionProgressValue(tables, state, tokens, facts = new Map()
     return count
 }
 
+const periodPrefix = 'home-product:'
+export function productionProgressPeriodKey(type, output) {
+    ensure(
+        [type, output?.itemtype, output?.itemid].every((value) => uint(value) && value > 0),
+        'Malformed production period source',
+        ErrorCode.GameConfig,
+    )
+    return periodPrefix + [type, output.itemtype, output.itemid].join(':')
+}
+export function productionProgressPeriodValue(tables, counts, tokens) {
+    if (!productionProgressRule(tables, tokens)) return null
+    ensure(object(counts), 'Malformed production period counters', ErrorCode.GameConfig)
+    const [, building, resource, id] = tokens
+    let result = 0
+    for (const [key, count] of Object.entries(counts)) {
+        if (!key.startsWith(periodPrefix)) continue
+        const values = key.slice(periodPrefix.length).split(':').map(Number)
+        ensure(
+            values.length === 3 &&
+                values.every((value) => uint(value) && value > 0) &&
+                values.join(':') === key.slice(periodPrefix.length) &&
+                uint(count),
+            'Malformed production period fact',
+            ErrorCode.GameConfig,
+        )
+        // Previously accepted retired output IDs remain facts in the period;
+        // current recipe membership is not a provenance rewrite or whitelist.
+        if (values[0] === building && values[1] === resource && (id === 0 || values[2] === id)) result += count
+    }
+    ensure(Number.isSafeInteger(result) && result >= 0, 'Production period total overflow', ErrorCode.GameConfig)
+    return result
+}
+
 // HomeProductsItemType shares the existing successful-claim ledger. The
 // building selector is WorldMapBuildType; the second selector is common_item.type.
 function categoryCatalogue(external) {
