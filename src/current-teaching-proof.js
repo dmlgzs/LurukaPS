@@ -84,6 +84,19 @@ function elementProducerAvailable(op) {
     )
         return false
     const operations = JSON.stringify(op.networkOperations)
+    if (contract.shape === 'current-lasting-stack-incoming-local-add-v1') {
+        const binding = contract.sourceBinding
+        return (
+            contract.runtimeIsLasting === true &&
+            contract.elementType === 15 &&
+            contract.combineType === 4 &&
+            contract.sourceType === 'Azur.Core.MMap.ConfigTStackElementParams' &&
+            operations === '[1,7]' &&
+            binding?.kind === 'trial-pet-skill' &&
+            binding.directTarget === 1 &&
+            [binding.customizedId, binding.petId, binding.skillId, binding.slot].every(positive)
+        )
+    }
     if (contract.shape === 'current-lasting-initial-local-add-v1')
         return contract.runtimeIsLasting === true && operations === '[1]'
     if (contract.shape === 'current-instant-local-damage-add-v1')
@@ -106,11 +119,37 @@ function elementProducerAvailable(op) {
     )
 }
 
+function trialPetElementMatches(state, executorId, binding) {
+    if (binding?.kind !== 'trial-pet-skill') return true
+    const manager = activeFormationManager(state),
+        group = manager?.groups.find((row) => row.id === manager.cur_group)
+    if (!group || group.control !== executorId) return false
+    return group.heros.some(
+        (slot) =>
+            slot.hero_id === executorId &&
+            (state.trialGroup?.pets ?? []).some(
+                (pet) =>
+                    pet.guid === slot.pet_id &&
+                    pet.hero_id === executorId &&
+                    pet.type === 2 &&
+                    pet.customized_id === binding.customizedId &&
+                    pet.config_id === binding.petId &&
+                    pet.inherent_skills?.some(
+                        (skill) => skill.skill_slot === binding.slot && skill.skill_id === binding.skillId,
+                    ),
+            ),
+    )
+}
+
 export function currentTeachingReceipt(rule, actor, event) {
     validate(rule)
     if (event.kind !== 'skill') return `e:${event.element?.uniqueId}`
     // Keep the persisted identities of the three original profiles unchanged.
-    if (rule.ops.some((op) => op.kind === 'skill-slot')) return `s:${actor}:${event.cast}`
+    if (
+        rule.ops.some((op) => op.kind === 'skill-slot') &&
+        !rule.ops.some((op) => op.kind === 'skill' || op.kind === 'any-of')
+    )
+        return `s:${actor}:${event.cast}`
     // WaitReleaseSkill compares both skillId and subSkillIndex. SendSkillStart
     // timestamps each report, rather than providing a parent-cast identity.
     // Distinct predicates remain distinct even within the same millisecond.
@@ -339,7 +378,14 @@ function matches(c, actor, event, op, rule, actorId) {
         )
     }
     if (op.kind === 'skill-slot') {
-        if (event.kind !== 'skill' || (event.slot !== undefined && event.slot !== op.slot) || actor?.entityType !== 1)
+        // Current SendSkillStart060007b4 does not populate SkillInfo.slot;
+        // protobuf defaults it to0. Infer that absent hint from the actual
+        // published module, while rejecting contradictory nonzero hints.
+        if (
+            event.kind !== 'skill' ||
+            (event.slot !== undefined && event.slot !== 0 && event.slot !== op.slot) ||
+            actor?.entityType !== 1
+        )
             return false
         const hero = formation(c.state).heroes.find((h) => h.guid === actor.id)
         const skills = heroModules(c.tables, c.state, hero).modules.flatMap((m) =>
@@ -363,7 +409,12 @@ function matches(c, actor, event, op, rule, actorId) {
     if (!element || !(op.networkOperations ?? [1]).includes(element.op) || !event.fresh) return false
     if (op.kind === 'element') {
         const executor = currentTeachingActor(c.tables, c.state, element.buff?.executor_id)
-        return element.buff?.cfg_id === op.id && executor && op.executorTypes.includes(executor.entityType)
+        return (
+            element.buff?.cfg_id === op.id &&
+            executor &&
+            op.executorTypes.includes(executor.entityType) &&
+            trialPetElementMatches(c.state, executor.id, op.elementContract?.sourceBinding)
+        )
     }
     if (op.kind === 'attack-hit') {
         const attacker = currentTeachingActor(c.tables, c.state, element.buff?.attacker_id)
@@ -460,6 +511,12 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
     // Injection UID and cast identity are bounded receipts. A previously
     // observed future-stage event stays consumed when that stage later opens.
     if (prior?.receipts.includes(key)) return
+    if (
+        event.kind === 'skill' &&
+        key !== `s:${actorId}:${event.cast}` &&
+        prior?.receipts.includes(`s:${actorId}:${event.cast}`)
+    )
+        return
     // Old any-of proofs collapsed all indices into this four-part identity.
     // Preserve those saved facts without rewriting provenance or counting a
     // replay of that old report as a new index-specific observation.

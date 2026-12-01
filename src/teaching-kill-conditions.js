@@ -12,6 +12,8 @@ import {
 } from './current-teaching-proof.js'
 import { observeArtifactSource } from './source-diagnostics.js'
 import currentKills from '../configs/battle-config/story-kill-rules.json' with { type: 'json' }
+import { trialPetHydrationDefinition } from './trial-pet-hydration.js'
+import { currentSceneTrialRoster } from './current-scene-trials.js'
 function currentData(filename) {
     const file = new URL('../configs/battle-config/' + filename, import.meta.url)
     if (!fs.existsSync(file)) return null
@@ -118,7 +120,7 @@ const rules = new Map(
         fs.readFileSync(new URL('../configs/battle-config/teaching-kill-conditions.json', import.meta.url)),
     ).rules.map((r) => [r.battleFsmType, r]),
 )
-function assertCurrentProducerBindings(tables, rule) {
+function assertCurrentProducerBindings(tables, rule, sceneId) {
     for (const op of rule.ops.flatMap((op) => (op.kind === 'any-of' ? op.children : [op]))) {
         const binding = op.skillProducer?.sourceBinding ?? op.elementContract?.sourceBinding
         if (!binding) continue
@@ -127,6 +129,26 @@ function assertCurrentProducerBindings(tables, rule) {
             'Current teaching producer binding is malformed',
             ErrorCode.GameConfig,
         )
+        if (binding.kind === 'trial-pet-skill') {
+            ensure(
+                [binding.customizedId, binding.petId, binding.skillId, binding.slot].every(
+                    (id) => Number.isSafeInteger(id) && id > 0,
+                ) && binding.directTarget === 1,
+                'Current teaching trial pet binding is malformed',
+                ErrorCode.GameConfig,
+            )
+            const data = trialPetHydrationDefinition(tables, binding.customizedId)
+            ensure(
+                data.custom.petId === binding.petId &&
+                    data.skills.some(
+                        (skill) => skill.skill_id === binding.skillId && skill.skill_slot === binding.slot,
+                    ) &&
+                    currentSceneTrialRoster(tables, sceneId)?.pets.some((pet) => pet.id === binding.customizedId),
+                'Current teaching trial pet skill producer is unavailable',
+                ErrorCode.FunctionClosed,
+            )
+            continue
+        }
         ensure(
             binding.kind === 'battlefield-item-skill',
             'Current teaching producer binding is not implemented',
@@ -160,7 +182,7 @@ function assertCurrentProducerBindings(tables, rule) {
         )
     }
 }
-function selectedCurrentRule(tables, group) {
+function selectedCurrentRule(tables, group, sceneId) {
     if (group?.canForceKill !== 1) return null
     const rule = currentRules.get(group.battleFsmType)
     ensure(
@@ -174,7 +196,7 @@ function selectedCurrentRule(tables, group) {
             'Current teaching proof producer capability is unavailable',
             ErrorCode.FunctionClosed,
         )
-        assertCurrentProducerBindings(tables, rule)
+        assertCurrentProducerBindings(tables, rule, sceneId)
     }
     return rule
 }
@@ -199,7 +221,7 @@ export function assertCurrentTeachingProofCapabilities(tables, config) {
                         ErrorCode.GameConfig,
                     )
                 }
-                selectedCurrentRule(tables, group)
+                selectedCurrentRule(tables, group, scene.id)
             }
     }
 }
@@ -224,7 +246,7 @@ function targets(tables, state) {
         .filter((row) => row.spawnerId === spawner && (!target || row.id === target))
         .flatMap((row) => {
             const group = tables.find('world_enemy_group', row.expandId),
-                rule = selectedCurrentRule(tables, group)
+                rule = selectedCurrentRule(tables, group, run.map_id)
             return group?.canForceKill === 1 && rule ? [{ row, group, rule }] : []
         })
 }

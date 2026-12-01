@@ -128,6 +128,11 @@ test('current slot proof checks published skill, consumes cast retries and enfor
         { kind: 'skill-slot', slot: 203, count: 1 },
         { kind: 'wait', milliseconds: 2000 },
     ])
+    assert.equal(
+        currentTeachingReceipt(r, actor, { kind: 'skill', id: 10700121, index: 0, cast: '123' }),
+        `s:${actor}:123`,
+        'existing slot-only proof identities stay unchanged',
+    )
     const cast = (skill, slot, receipt) =>
         observeCurrentTeachingProof(
             f.c,
@@ -143,6 +148,7 @@ test('current slot proof checks published skill, consumes cast retries and enfor
     cast(10700121, undefined, 'cast1')
     cast(10700121, undefined, 'cast1')
     assert.equal(f.c.state.combat.teachingProof[f.row.id].op, 1)
+    cast(10700121, 0, 'cast2')
     cast(10700121, 203, 'cast2')
     assert.equal(ready(f, r), false)
     assert.equal(currentTeachingIntentReady(f.c.state, f.row, r), true)
