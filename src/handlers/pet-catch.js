@@ -43,7 +43,7 @@ function target(c, value, preview = false, probabilityQuery = false) {
     const enemy = enemyDefinition(c.tables, c.state, id)
     ensure(
         enemy,
-        'Target is not a catchable pet in the current map',
+        `Target is not a catchable pet in the current map (map=${c.state.world.map_id}, target=${id})`,
         probabilityQuery ? ErrorCode.InvalidTarget : ErrorCode.InvalidArgument,
     )
     if (preview && currentCaptureResult(c.state, id)) return null
