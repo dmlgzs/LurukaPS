@@ -3,7 +3,7 @@
     "kind": "current-teaching-proof-ir",
     "targetVersion": "1.0.0",
     "packageVersion": "3217420",
-    "evidenceSha256": "1e2b4c40186f9c4b732016dc479d708cd17e66bf16a13e195cfea92cf96b989b",
+    "evidenceSha256": "c43cdd5c6ffb9921d2a49eae048e806c2ffd47c7ecb2316d4a8f443e899e7eca",
     "clockPolicy": {
         "id": "local-server-clock-v1",
         "origin": "LOCAL",
@@ -1150,6 +1150,22 @@
                         "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
                     }
                 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1990081,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1990081",
+            "sourceSha256": "149fd29ab69bb1295966bcb48e1a75c9242bed0cd30b2183a29a99266086cbb7",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 19900810, "index": 0, "count": 1, "stage": 0, "challengeId": 19900811 },
+                { "kind": "skill", "id": 19900804, "index": 0, "count": 1, "stage": 1, "challengeId": 19900812 },
+                { "kind": "wait", "milliseconds": 2000 },
+                { "kind": "skill", "id": 19900810, "index": 0, "count": 1, "stage": 2, "challengeId": 19900821 },
+                { "kind": "skill", "id": 19900812, "index": 1, "count": 1, "stage": 3, "challengeId": 19900822 },
+                { "kind": "wait", "milliseconds": 2000 }
             ],
             "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
         }
