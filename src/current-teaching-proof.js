@@ -204,16 +204,24 @@ function validate(rule) {
                     Array.isArray(op.children) &&
                     op.children.length >= 2 &&
                     op.children.length <= 16 &&
+                    new Set(op.children.map((child) => child?.kind)).size === 1 &&
                     op.children.every(
                         (child) =>
-                            child?.kind === 'skill' &&
+                            child &&
                             positive(child.id) &&
-                            uint(child.index) &&
                             child.count === 1 &&
-                            (child.skillProducer === undefined || itemSkillProducerAvailable(child)),
+                            ((child.kind === 'skill' &&
+                                uint(child.index) &&
+                                (child.skillProducer === undefined || itemSkillProducerAvailable(child))) ||
+                                (child.kind === 'element' &&
+                                    Array.isArray(child.executorTypes) &&
+                                    child.executorTypes.length > 0 &&
+                                    child.executorTypes.every(positive) &&
+                                    elementProducerAvailable(child))),
                     ) &&
-                    new Set(op.children.map((child) => `${child.id}:${child.index}`)).size === op.children.length,
-                'Current teaching alternative skill contract is malformed',
+                    new Set(op.children.map((child) => `${child.kind}:${child.id}:${child.index}`)).size ===
+                        op.children.length,
+                'Current teaching alternative trigger contract is malformed',
                 ErrorCode.GameConfig,
             )
         else if (op.kind === 'skill-slot')
