@@ -1,6 +1,7 @@
 import model from '../configs/current-break-effects.json' with { type: 'json' }
 import catalogue from '../configs/current-break-catalog.json' with { type: 'json' }
 import { breakActor, breakProperty } from './combat-break-properties.js'
+import { arenaSkillLogic } from './kibo-arena-attributes.js'
 import {
     observeBreakCombinePoints,
     isBreakCombineHeld,
@@ -264,15 +265,28 @@ export function observeServerBreakHurt(c, hurt) {
         max = target(216, false),
         physical = target(202),
         element = target(205 + config.damageElementalType),
-        coefficient = F(config.weakBreakDamageRate / 10000),
-        skillFactor = c.tables.find('skillsub_logic', hurt.skill_id ?? record.skill) ? target(222) : 1
+        coefficient = F(config.weakBreakDamageRate / 10000)
     let amount
     if (config.damageType === 8) {
         const formula = weaknessFormula(c, record, record.config_id, config, hurt, points.max)
         if (formula === null) return
         amount = F(F(F(physical * target(205)) * Math.max(formula, 1)) * coefficient)
     } else {
-        const ability = breakProperty(
+        // Current SkillDmgUp06000319 uses the attacker's property222 when
+        // GetSkillTags resolves a row (even an empty tag list). Its GetValue
+        // call honors the damage element snapshot, like Break ability below.
+        const skillFactor = arenaSkillLogic(c.tables, Number(hurt.skill_id ?? record.skill))
+                ? breakProperty(
+                      c,
+                      record.attacker,
+                      222,
+                      true,
+                      config.types,
+                      0,
+                      config.snapshot ? record.snapshot : null,
+                  )
+                : 1,
+            ability = breakProperty(
                 c,
                 record.attacker,
                 230,
@@ -290,6 +304,7 @@ export function observeServerBreakHurt(c, hurt) {
                           ?.break_levelpressure ?? 1)
                     : 1
         if (ability === null) return diagnostic('unavailable-break-ability', record.attacker)
+        if (skillFactor === null) return diagnostic('unavailable-break-skill-efficiency', record.attacker)
         amount = F(F(F(F(F(ability * coefficient) * skillFactor) * physical) * element) * pressure)
     }
     if (max > 0) amount = Math.min(amount, max)

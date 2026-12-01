@@ -1,0 +1,125 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { achievementFixture } from './achievement-fixture.js'
+import { TaskGraphs, acceptTask, makeNode } from '../src/tasks.js'
+import { ensureStoryCampaignScene } from '../src/story-campaign.js'
+import { breakProperty } from '../src/combat-break-properties.js'
+
+test('current ordinary Break resolves skillId and uses the attacker efficiency rather than the target', () => {
+    const f = achievementFixture('break-skill-factor-current'),
+        { tables } = f,
+        boss = ((3n << 56n) | 600001n).toString(),
+        now = 1800000000,
+        ms = now * 1000,
+        sync = (packets) =>
+            packets
+                .filter((packet) => packet.id === 10797)
+                .flatMap((packet) => f.protocol.decode(f.protocol.byId.get(10797).rsp, packet.payload).infos)
+    try {
+        f.store.transact(f.session.id, 0, (state) => {
+            // Trusted current battle leaf; this does not replay its story or AI.
+            state.tasks = []
+            const graph = new TaskGraphs(tables).get(500018),
+                task = acceptTask(graph, state, now)
+            task.nodes = [makeNode(graph, 2, state)]
+            task.nodes[0].client_before = true
+            Object.assign(state.world, tables.position(tables.find('world_borthpos', 620701)))
+            state.storyCampaign = {
+                dungeon_id: 10071,
+                group_id: 219,
+                difficulty: 1,
+                instance_id: 1,
+                scenes: [6207],
+                map_id: 6207,
+                completed_scenes: [],
+                task_ids: [500018],
+                status: 2,
+                stage_conditions: false,
+                stage_index: 0,
+                start_time: now,
+                initialized_scene: 6207,
+                task_context_loaded_map: 6207,
+            }
+            delete state.combat
+            ensureStoryCampaignScene(tables, state, now)
+        })
+        f.call('WorldPointAck')
+        const hero = f.state().player.heros_info.heros[0].guid
+        assert.equal(tables.get('skillsub_logic').find((row) => row.skillId === 19900101).skillTag, '1')
+        f.call('BattleInfoReduce', {
+            base_time: String(ms),
+            uint64_dic: [hero, boss],
+            battle_info: [
+                {
+                    attr_change: {
+                        uuid: hero,
+                        attrButeInfos: [{ attrId: 222, attr_values: [{ attr_type: 6, value: 20000 }] }],
+                    },
+                },
+                {
+                    attr_change: {
+                        uuid: boss,
+                        attrButeInfos: [{ attrId: 222, attr_values: [{ attr_type: 6, value: 5000 }] }],
+                    },
+                },
+            ],
+        })
+        f.call('BattleInfoReduce', {
+            base_time: String(ms),
+            uint64_dic: [hero, boss, '201', '199001011'],
+            battle_info: [
+                {
+                    element_info: {
+                        op: 1,
+                        tar_id: '2',
+                        uniqueId: '3',
+                        buff: {
+                            cfg_id: 4,
+                            attacker_id: '1',
+                            executor_id: '2',
+                            source_id: '1',
+                            creator_id: '1',
+                            begin_time: '0',
+                            from_type: 1,
+                            from_params: 19900101,
+                        },
+                        verify_info: { source_type: 1, source_id: '1', op_time: '0', battle_index: '201' },
+                    },
+                },
+            ],
+        })
+        const before = f.state(),
+            c = { state: before, tables },
+            ability = breakProperty(c, hero, 230, false),
+            pressure = tables.find('template_levelpressure', 1029).break_levelpressure,
+            raw = Math.fround(Math.fround(Math.fround(ability * Math.fround(1666 / 10000)) * 2) * pressure),
+            floor = Math.floor(raw),
+            expected = raw - floor < 0.5 ? floor : raw - floor > 0.5 ? floor + 1 : floor % 2 ? floor + 1 : floor
+        assert.equal(breakProperty(c, hero, 222), 2)
+        assert.equal(breakProperty(c, boss, 222), 0.5)
+        assert(expected > 0 && expected < 7000)
+        const hurt = {
+            base_time: String(ms),
+            uint64_dic: [hero, boss, '201', '19900101'],
+            battle_info: [
+                {
+                    hurt_info: {
+                        from_id: '1',
+                        tar_id: '2',
+                        skill_id: 4,
+                        element_uniqueId: '3',
+                        hp_change: -1,
+                        dmg_inc_id: 1,
+                        verify_info: { source_type: 2, source_id: '199001011', op_time: '0', battle_index: '901' },
+                    },
+                },
+            ],
+        }
+        assert.equal(sync(f.call('BattleInfoReduce', hurt))[0].val.val, 7000 - expected)
+        assert.equal(f.state().combat.entities[boss].hp, before.combat.entities[boss].hp - 1)
+        assert.deepEqual(f.state().tasks, before.tasks)
+        assert.equal(sync(f.call('BattleInfoReduce', hurt)).length, 0)
+    } finally {
+        f.store.close()
+    }
+})
