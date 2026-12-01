@@ -17,7 +17,7 @@ const pairs = (value) =>
         .filter(Boolean)
         .map((x) => x.split('#').map(Number))
 export function trainingFailureRate(afterStamina) {
-    // CBT3 TrainingData.GetFailureResult, IL 06005032; use float32 intermediates.
+    // Current TrainingData.GetFailureResult, IL 06005866; float32 intermediates.
     if (afterStamina <= 0) return 10000
     const root = Math.fround(Math.sqrt(Math.fround(afterStamina / 50)))
     const factor = Math.fround(Math.pow(Math.min(Math.fround(afterStamina / 20), 1), 2))
@@ -503,10 +503,12 @@ export class GrowupSystem {
         }
         const remaining =
             g.growup_stamina.stamina + Math.trunc(((-row.costStamina + staminaAddition) * staminaModifier) / 10000)
-        const failure = Math.min(
-            10000,
-            Math.max(0, Math.trunc((trainingFailureRate(remaining) * failureModifier) / 10000)),
-        )
+        // Current GetFailureResult returns before TrainValue.ComputeResult
+        // when stamina is exhausted; status modifiers cannot bypass that gate.
+        const failure =
+            remaining <= 0
+                ? 10000
+                : Math.min(10000, Math.max(0, Math.trunc((trainingFailureRate(remaining) * failureModifier) / 10000)))
         // ModuleRaisingResult.OnTrainResult subtracts one before indexing
         // fail/success/bond artwork. The wire values are 1/2/3, not 0/1/2.
         const result = randomInt(10000) < failure ? 1 : assigned.some((x) => x.is_bond_train) ? 3 : 2
