@@ -27,6 +27,7 @@ import { hasPermanentDormResident } from './home-dorm.js'
 import { effectiveFormationManager } from './formation-scope.js'
 import { homeKiboProgressValue } from './home-kibo-progress.js'
 import { ornamentProgressRule, ornamentProgressValue } from './ornament-progress.js'
+import { homeAggregateClaimCount } from './home-aggregate-progress.js'
 
 const models = new WeakMap()
 const integers = (text, separator = '|') =>
@@ -38,13 +39,14 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005, 13006, 13035, 13036,
-    13104, 15017, 15042,
+    13104, 15017, 15027, 15042,
 ])
 function supportedShape(tokens, tables) {
     const [kind, ...p] = tokens,
         positive = (values) => values.every((v) => uint(v) && v > 0)
     if (kind === 11002) return p.length === 2 && p[0] === 0 && uint(p[1]) && p[1] > 0
     if (kind === 12092) return p.length === 1 && p[0] === 0
+    if (kind === 15027) return p.length === 1 && positive(p)
     if (kind === 15042) return p.length === 2 && positive(p) && tables.get('pet_level').some((row) => row.lv === p[0])
     if ([12212, 13005, 13036].includes(kind)) return ornamentProgressRule(tables, tokens)
     if ([2007, 13020, 15017].includes(kind)) return p.length === 1 && positive(p)
@@ -111,7 +113,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 12092 || row.targetParam === 1) &&
             (![
                 11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
-                15072, 12062, 12016, 15010, 12247,
+                15072, 12062, 12016, 15010, 15027, 12247,
             ].includes(tokens[0]) ||
                 tokens.at(-1) === row.targetParam)
         row.guidedId = guided.get(row.condition)?.id
@@ -244,6 +246,7 @@ export function journeyValue(tables, state, row, facts = new Map()) {
         heroes = state.player.heros_info.heros.filter((h) => !h.trail)
     if (!row.supported) return null
     if (kind === 11002) return hatchSuccessProgress(state).count
+    if (kind === 15027) return homeAggregateClaimCount(state)
     if (kind === 12092) return hasPermanentDormResident(tables, state) ? 1 : 0
     if (kind === 15042) return petTeamLevels(state, facts).filter((level) => level >= p[0]).length
     if (kind === 12070) return homeKiboProgressValue(tables, state, row.tokens, facts)
@@ -521,7 +524,7 @@ const dirtyKinds = [
     [/Pet|Catch|Hatch|Egg/, [11002, 12014, 12040, 12046, 13035, 15042, 15045, 12247]],
     [
         /Home|Build|Crop|Plant|Cook|Product|Ranch|Collection|Shop|Exchange|Item|GM|Playable|Entrust|Dungeon|WorldMapExplore/,
-        [...shared, 12018, 12092, 15017, 13104, 13039, 12016, 15072, 15010, 12247],
+        [...shared, 12018, 12092, 15017, 15027, 13104, 13039, 12016, 15072, 15010, 12247],
     ],
 ]
 function sourceRevisions(state, model) {
@@ -538,6 +541,7 @@ function sourceRevisions(state, model) {
         hatch: state.hatchSuccessProgress?.revision ?? 0,
         ornament: state.ornamentRevision ?? 0,
         enhancement: state.ornamentEnhanceProgress?.revision ?? 0,
+        homeAggregate: state.homeAggregateClaimProgress?.revision ?? 0,
     }
     ensure(
         Object.values(sources).every((n) => Number.isSafeInteger(n) && n >= 0),
@@ -581,6 +585,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.hatch !== revisions.hatch) kinds.push(11002)
         if (ledger.observedSources?.ornament !== revisions.ornament) kinds.push(12212, 13005, 13036)
         if (ledger.observedSources?.enhancement !== revisions.enhancement) kinds.push(12212)
+        if (ledger.observedSources?.homeAggregate !== revisions.homeAggregate) kinds.push(15027)
         if (ledger.observedSources?.gift !== revisions.gift) kinds.push(12227, 12228)
         if (!kinds.length && !/Journey/.test(protocolName)) return
         observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds)

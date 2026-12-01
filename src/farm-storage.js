@@ -90,8 +90,10 @@ function atHome(c) {
         ErrorCode.InvalidArgument,
     )
 }
-export function claimFarmStorage(c, guid) {
-    atHome(c)
+export function claimFarmStorage(c, guid, { viaHomeCenter = false } = {}) {
+    // Only the server aggregate route supplies this context. Direct farm
+    // interaction still requires the home scene.
+    if (!viaHomeCenter) atHome(c)
     const house = farmHouse(c.tables, c.state, guid),
         items = house.auto_info.crops || []
     const exp = items

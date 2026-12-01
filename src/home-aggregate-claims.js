@@ -7,6 +7,7 @@ import { claimFarmStorage } from './farm-storage.js'
 import { collectionClaimTargets, claimCollectionStock, mergeCollectionRewards } from './collection-claims.js'
 import { ensureCollectionData } from './home-collection.js'
 import { rewardSource } from './reward-source.js'
+import { recordHomeAggregateClaim } from './home-aggregate-progress.js'
 
 function targets(c, guids) {
     ensure(
@@ -81,7 +82,7 @@ export function claimAllBuildRewards(c, request) {
             claimProductionStock(c, { guid: build.guid, is_all: true }, { allowEmpty: true, includeHatch: false })
                 .reward,
         )
-    for (const guid of selected.farms) add(16, claimFarmStorage(c, guid).reward)
+    for (const guid of selected.farms) add(16, claimFarmStorage(c, guid, { viaHomeCenter: true }).reward)
     if (selected.collection.length) {
         const rewards = claimCollectionStock(c, collectionClaimTargets(c.state, selected.collection), {
             allowEmpty: true,
@@ -107,6 +108,7 @@ export function claimAllBuildRewards(c, request) {
         'Aggregate home experience display overflow',
         ErrorCode.GameConfig,
     )
+    if (base.length) recordHomeAggregateClaim(c.state)
     // Actual XP was already granted once by the shared ledgers. The current
     // callback extracts it from each award; do not issue duplicate new_awards.
     return { base, home_exp: exp, new_awards: [] }
