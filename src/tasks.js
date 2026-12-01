@@ -3,6 +3,7 @@ import { verifiedStoryCampaignStoryClear } from './story-campaign-story-receipts
 import { hasHistoricalParentDungeonClear } from './story-clear-proof-migration.js'
 import { ErrorCode } from './error-codes.js'
 import { guideGroupComplete } from './guide-progress.js'
+import { cultivatedLandTaskValue, clearTaskCultivationWitnesses } from './task-cultivated-land.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { deliveryComplete, deliveryKey } from './task-delivery.js'
 import { taskItemSnapshot } from './task-items.js'
@@ -139,6 +140,8 @@ export function conditionValue(condition, state, context) {
         return [true, 1].includes(dungeon?.isOver) && clear && clear.count >= Math.max(1, dungeon.count ?? 1) ? 1 : 0
     }
     if (condition.conditionId === 2518) {
+        const cultivated = cultivatedLandTaskValue(condition, state, context)
+        if (cultivated !== null) return cultivated
         const achievId = base.__type_TaskCondGuidedAchievementsData?.achievId
         return workFoodTaskConditionValue(condition, state, context, guidedConditionValue(achievId, state, context))
     }
@@ -309,6 +312,7 @@ export function taskUnlocked(graph, state, context) {
 export function acceptTask(graph, state, now) {
     const id = graph.config.id
     clearWorkFoodTaskWitnesses(state, id)
+    clearTaskCultivationWitnesses(state, id)
     state.taskEpochs ??= {}
     state.taskEpochs[id] = (state.taskEpochs[id] ?? 0) + 1
     const task = {

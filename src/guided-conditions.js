@@ -58,6 +58,8 @@ export function guidedRequirement(id) {
     if (kill) return kill.count
     const collect = guidedCollectRule(id)
     if (collect) return collect.count
+    const cultivated = guidedCultivatedLandRule(id)
+    if (cultivated) return cultivated.target
     const param = Number(conditions.get(id)?.param)
     return Number.isInteger(param) && param > 0 ? param : 1
 }
@@ -71,6 +73,23 @@ export function guidedWorkFoodRule(id) {
         .map(Number)
     if (parts.length !== 2 || parts[0] !== 12211 || !Number.isSafeInteger(parts[1]) || parts[1] <= 0) return null
     return { definition: structuredClone(row), target: guidedRequirement(id) }
+}
+
+export function guidedCultivatedLandRule(id) {
+    const row = conditions.get(id),
+        parts = String(row?.condition ?? '')
+            .split('|')
+            .map(Number)
+    if (
+        parts.length !== 2 ||
+        parts[0] !== 12066 ||
+        !Number.isSafeInteger(parts[1]) ||
+        parts[1] <= 0 ||
+        parts[1] > 0xffffffff ||
+        (row.param !== parts[1] && !(row.param === 0 && parts[1] === 1))
+    )
+        return null
+    return { definition: structuredClone(row), target: parts[1] }
 }
 
 export function guidedConditionValue(id, state, context, providedRow) {

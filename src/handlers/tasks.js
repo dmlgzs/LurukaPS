@@ -7,6 +7,7 @@ import { applyTaskOrganStateActions } from '../task-world-state-actions.js'
 import { grantRewards, parseRewards } from '../rewards.js'
 import { ensure } from './common.js'
 import { clearWorkFoodTaskWitnesses } from '../task-work-food-witness.js'
+import { clearTaskCultivationWitnesses } from '../task-cultivated-land.js'
 import { WorldObjectCatalog } from '../world-objects.js'
 import { advanceStoryCampaignTask } from './story-campaign.js'
 import {
@@ -281,7 +282,8 @@ export function registerTasks(register, tables) {
         const { node, config } = current(c, r)
         // Rebuilt/rewound nodes start with client_before=false. A retransmitted
         // Before for the same active attempt must retain its genuine witness.
-        if (!node.client_before && clearWorkFoodTaskWitnesses(c.state, r.task_id, r.node_id)) {
+        const clearedCultivation = !node.client_before && clearTaskCultivationWitnesses(c.state, r.task_id, r.node_id)
+        if (!node.client_before && (clearWorkFoodTaskWitnesses(c.state, r.task_id, r.node_id) || clearedCultivation)) {
             node.node_values = nodeConditions(config).map((condition, index) =>
                 conditionValue(condition, c.state, { taskId: r.task_id, nodeId: r.node_id, index }),
             )

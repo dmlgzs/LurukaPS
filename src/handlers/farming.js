@@ -10,6 +10,8 @@ import { cropFootprint, linkedCropFields } from '../crop-footprint.js'
 import { transplantCrop } from '../crop-transplant.js'
 import { recordManualFarmHarvest } from '../farm-harvest-progress.js'
 import { recordFieldReclamation } from '../field-reclamation-progress.js'
+import { TaskGraphs } from '../tasks.js'
+import { recordTaskCultivation } from '../task-cultivated-land.js'
 import { refundAcquisitionContext } from '../home-currency-acquisition.js'
 
 function homeInScene(tables, state) {
@@ -80,6 +82,7 @@ function harvest(tables, c, home, build, isPet = false) {
 }
 
 export function registerFarming(on, tables) {
+    let cultivationGraphs
     on('HomeFieldOptionSet', (c, r) => {
         const home = homeInScene(tables, c.state)
         ensure(
@@ -132,6 +135,7 @@ export function registerFarming(on, tables) {
         }
         home.builds.push(build)
         recordFieldReclamation(tables, c.state, build)
+        recordTaskCultivation(c, build, () => (cultivationGraphs ??= new TaskGraphs(tables)))
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return build
     })
