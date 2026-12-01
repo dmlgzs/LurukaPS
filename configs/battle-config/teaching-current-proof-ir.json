@@ -3,7 +3,7 @@
     "kind": "current-teaching-proof-ir",
     "targetVersion": "1.0.0",
     "packageVersion": "3217420",
-    "evidenceSha256": "2592ba52a28696158f1774409c6f5ba93a02d2c4e0b6483dd3fc9a3f8f8d11cf",
+    "evidenceSha256": "b9fb1037b38a8d3f122afda66516e8f9ac08c27bea49d8a0c492b95e0e3ad2f1",
     "clockPolicy": {
         "id": "local-server-clock-v1",
         "origin": "LOCAL",
@@ -97,6 +97,225 @@
                 { "kind": "wait", "milliseconds": 1000 },
                 { "kind": "element", "id": 296, "executorTypes": [14], "count": 3, "stage": 1, "challengeId": 30012 },
                 { "kind": "wait", "milliseconds": 1000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 5001,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_5001",
+            "sourceSha256": "314d6b97e44614bc278eb287db7c50f1b19ffa18acfaabae5387090aa2679d09",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        { "kind": "skill", "id": 10900148, "index": 0, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10900148, "index": 1, "count": 1, "stage": 0, "challengeId": 0 }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 1000 },
+                { "kind": "skill", "id": 10900125, "index": 0, "count": 2, "stage": 1, "challengeId": 50012 },
+                { "kind": "wait", "milliseconds": 1500 },
+                {
+                    "kind": "element",
+                    "id": 109001012,
+                    "executorTypes": [14],
+                    "count": 1,
+                    "stage": 2,
+                    "challengeId": 50013,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-freeze-frame-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 10,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTFreezeFrameElementParams",
+                        "sourceHashes": {
+                            "generator": "930a5b366a10d35f581dd250709b1d17089eb442c86d0a0f2d3b912fb9cba7e7",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "93a999d1dd8b43a9a88979df5b56b0cc8edda67e245db8bd5984da3cc2405263",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "d513637dd634c708c1a64607339185f8fed6adb0ab8f2a11daa8849236cfd00e",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "instantBranch": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "skill", "id": 10900149, "index": 1, "count": 2, "stage": 3, "challengeId": 50014 },
+                { "kind": "wait", "milliseconds": 1500 },
+                {
+                    "kind": "element",
+                    "id": 109001363,
+                    "executorTypes": [14],
+                    "count": 1,
+                    "stage": 0,
+                    "challengeId": 0,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-freeze-frame-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 10,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTFreezeFrameElementParams",
+                        "sourceHashes": {
+                            "generator": "930a5b366a10d35f581dd250709b1d17089eb442c86d0a0f2d3b912fb9cba7e7",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "93a999d1dd8b43a9a88979df5b56b0cc8edda67e245db8bd5984da3cc2405263",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "d513637dd634c708c1a64607339185f8fed6adb0ab8f2a11daa8849236cfd00e",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "instantBranch": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                {
+                    "kind": "element",
+                    "id": 109001363,
+                    "executorTypes": [14],
+                    "window": { "milliseconds": 3000, "resetTo": 7, "mode": "count-before-timeout" },
+                    "count": 2,
+                    "stage": 0,
+                    "challengeId": 0,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-freeze-frame-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 10,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTFreezeFrameElementParams",
+                        "sourceHashes": {
+                            "generator": "930a5b366a10d35f581dd250709b1d17089eb442c86d0a0f2d3b912fb9cba7e7",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "93a999d1dd8b43a9a88979df5b56b0cc8edda67e245db8bd5984da3cc2405263",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "d513637dd634c708c1a64607339185f8fed6adb0ab8f2a11daa8849236cfd00e",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "instantBranch": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                {
+                    "kind": "element",
+                    "id": 109001363,
+                    "executorTypes": [14],
+                    "count": 1,
+                    "stage": 0,
+                    "challengeId": 0,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-freeze-frame-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 10,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTFreezeFrameElementParams",
+                        "sourceHashes": {
+                            "generator": "930a5b366a10d35f581dd250709b1d17089eb442c86d0a0f2d3b912fb9cba7e7",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "93a999d1dd8b43a9a88979df5b56b0cc8edda67e245db8bd5984da3cc2405263",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "d513637dd634c708c1a64607339185f8fed6adb0ab8f2a11daa8849236cfd00e",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "instantBranch": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                {
+                    "kind": "element",
+                    "id": 109001363,
+                    "executorTypes": [14],
+                    "window": { "milliseconds": 3000, "resetTo": 9, "mode": "count-before-timeout" },
+                    "count": 2,
+                    "stage": 0,
+                    "challengeId": 0,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-freeze-frame-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 10,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTFreezeFrameElementParams",
+                        "sourceHashes": {
+                            "generator": "930a5b366a10d35f581dd250709b1d17089eb442c86d0a0f2d3b912fb9cba7e7",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "93a999d1dd8b43a9a88979df5b56b0cc8edda67e245db8bd5984da3cc2405263",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "d513637dd634c708c1a64607339185f8fed6adb0ab8f2a11daa8849236cfd00e",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "instantBranch": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "wait", "milliseconds": 2000 },
+                {
+                    "kind": "element",
+                    "id": 109001364,
+                    "executorTypes": [14],
+                    "count": 3,
+                    "stage": 5,
+                    "challengeId": 50016,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-freeze-frame-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 10,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTFreezeFrameElementParams",
+                        "sourceHashes": {
+                            "generator": "930a5b366a10d35f581dd250709b1d17089eb442c86d0a0f2d3b912fb9cba7e7",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "93a999d1dd8b43a9a88979df5b56b0cc8edda67e245db8bd5984da3cc2405263",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "d513637dd634c708c1a64607339185f8fed6adb0ab8f2a11daa8849236cfd00e",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "instantBranch": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "wait", "milliseconds": 500 }
             ],
             "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
         },

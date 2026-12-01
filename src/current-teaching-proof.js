@@ -107,6 +107,15 @@ function elementProducerAvailable(op) {
     )
         return false
     const operations = JSON.stringify(op.networkOperations)
+    if (contract.shape === 'current-instant-local-freeze-frame-add-v1')
+        return (
+            contract.runtimeIsLasting === false &&
+            contract.serializedIsLasting === false &&
+            contract.elementType === 10 &&
+            contract.combineType === 1 &&
+            contract.sourceType === 'Azur.Core.MMap.ConfigTFreezeFrameElementParams' &&
+            operations === '[1]'
+        )
     if (contract.shape === 'current-lasting-stack-incoming-local-add-v1') {
         const binding = contract.sourceBinding
         return (
@@ -280,6 +289,7 @@ function validate(rule) {
                 const arm = rule.ops[opIndex - 1]
                 ensure(
                     op.count === 1 &&
+                        op.window.mode === undefined &&
                         op.window?.resetTo === opIndex - 1 &&
                         positive(op.window.milliseconds) &&
                         arm?.kind === 'element' &&
@@ -362,6 +372,24 @@ function validate(rule) {
                     'Current teaching element producer contract is unavailable',
                     ErrorCode.GameConfig,
                 )
+            if (op.window !== undefined) {
+                const arm = rule.ops[opIndex - 1]
+                ensure(
+                    op.window?.mode === 'count-before-timeout' &&
+                        op.count >= 2 &&
+                        op.count <= 16 &&
+                        op.window.resetTo === opIndex - 1 &&
+                        positive(op.window.milliseconds) &&
+                        arm?.kind === 'element' &&
+                        arm.count === 1 &&
+                        arm.id === op.id &&
+                        JSON.stringify(arm.executorTypes) === JSON.stringify(op.executorTypes) &&
+                        elementProducerAvailable(arm) &&
+                        elementProducerAvailable(op),
+                    'Current teaching element count window is malformed',
+                    ErrorCode.GameConfig,
+                )
+            }
         } else if (op.kind === 'attack-hit')
             ensure(
                 positive(op.actor?.heroId) &&
@@ -447,7 +475,9 @@ function proof(state, row, rule) {
     )
     ensure(
         window
-            ? p.count === 0 && uint(p.window_until_ms) && p.window_until_ms > p.last_event_ms
+            ? (window.mode === 'count-before-timeout' || p.count === 0) &&
+                  uint(p.window_until_ms) &&
+                  p.window_until_ms > p.last_event_ms
             : p.window_until_ms === undefined,
         'Current teaching window state is malformed',
         ErrorCode.GameConfig,
@@ -670,7 +700,10 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
             count = 0
             windowUntil = undefined
             deadline = ms
-        } else if (matches(c, actor, event, rule.ops[activeWindow.resetTo], rule, actorId)) {
+        } else if (
+            activeWindow.mode !== 'count-before-timeout' &&
+            matches(c, actor, event, rule.ops[activeWindow.resetTo], rule, actorId)
+        ) {
             windowUntil = ms + activeWindow.milliseconds
             refreshed = true
         }
