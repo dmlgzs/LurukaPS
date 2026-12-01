@@ -1,0 +1,115 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { petModelFixture } from './pet-model-fixture.js'
+
+test('current Game5908 precedes5909 and claims two mails once with atomic rollback and fresh-connection sequence reuse', () => {
+    const f = petModelFixture('mail-claim-all-current'),
+        { protocol } = f,
+        encode = protocol.encode,
+        now = f.game.clock()
+    const entry = (name) => protocol.byName.get(name),
+        start = entry('CSProtoStartMailClaimAll'),
+        update = entry('SCProtoMailClaimAllUpdate'),
+        player = entry('CSProtoSyncPlayerData'),
+        decode = (packets, e) => {
+            const packet = packets.find((p) => p.id === e.id)
+            assert(packet, e.name)
+            return protocol.decode(e.rsp, packet.payload)
+        },
+        mail = (guid, amount) => ({
+            guid,
+            createtm: now - 10,
+            effecttm: 86400,
+            title: Buffer.from('批量领取测试').toString('base64'),
+            sender_id: Buffer.from('本地测试').toString('base64'),
+            content: Buffer.from('当前协议的私有收件箱检查点').toString('base64'),
+            read: false,
+            fetch: false,
+            collect: false,
+            reward: { rewards: [{ itemtype: 10, itemid: 2, itemnum: amount }] },
+        }),
+        persisted = () => ({
+            player: f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+            logs: f.store.db.prepare('SELECT * FROM request_log ORDER BY id').all(),
+        })
+    try {
+        assert(f.tables.find('currency', 2))
+        const ids = ['9007199254740993', '9007199254740994'],
+            amounts = [7, 9]
+        f.store.transact(f.session.id, 0, (state) => {
+            // Trusted inbox checkpoint: existing mail has already been claimed.
+            // Do not run starter reward acquisition or remove its saved content.
+            for (const item of state.mail) item.fetch = item.read = true
+            state.mail.push(...ids.map((id, i) => mail(id, amounts[i])))
+        })
+        const initial = decode(f.call('GetMailboxSummary'), entry('CSProtoGetMailboxSummary')).summary,
+            before = persisted(),
+            gold = f.state().player.basic_info.gold
+        assert.equal(initial.unclaimed_reward_mail_count, 2)
+        protocol.encode = function (name, value) {
+            if (name === update.rsp) throw Error('claim-all terminal update rollback')
+            return encode.call(this, name, value)
+        }
+        assert.throws(() => f.call('StartMailClaimAll', { request_seq: '1' }), /claim-all terminal update rollback/)
+        protocol.encode = encode
+        assert.deepEqual(persisted(), before, 'Rewards, flags, operations and mailbox versions roll back together')
+        const packets = f.call('StartMailClaimAll', { request_seq: '1' }),
+            ack = decode(packets, start),
+            terminal = decode(packets, update)
+        assert.equal(ack.request_seq, '1')
+        assert.equal(ack.code, 0)
+        assert.equal(ack.state, 1)
+        assert.equal(terminal.operation_id, ack.operation_id)
+        assert.equal(terminal.update_seq, '1')
+        assert.equal(terminal.state, 2)
+        assert.equal(terminal.summary_code, 0)
+        assert.equal(terminal.has_pending, false)
+        assert.deepEqual(terminal.results.map((r) => r.mail_id).sort(), ids)
+        for (const result of terminal.results) {
+            assert.equal(result.code, 0)
+            assert.equal(result.status, 3)
+            assert.equal(Buffer.from(result.claim_id, 'base64').length, 16)
+            const [{ itemtype, itemid, itemnum }] = result.rewards.rewards
+            assert.deepEqual(
+                { itemtype, itemid, itemnum },
+                { itemtype: 10, itemid: 2, itemnum: amounts[ids.indexOf(result.mail_id)] },
+            )
+        }
+        assert(packets.findIndex((p) => p.id === player.id) < packets.findIndex((p) => p.id === start.id))
+        assert(
+            packets.findIndex((p) => p.id === start.id) < packets.findIndex((p) => p.id === update.id),
+            'Use actual Game ordering, not a synthetic fixture order',
+        )
+        assert.equal(f.state().player.basic_info.gold, gold + 16)
+        assert.equal(decode(packets, player).attr_infos.attrs.find((a) => a.attr_id === 2).attr_val, String(gold + 16))
+        const replay = f.call('StartMailClaimAll', { request_seq: '1' })
+        assert.deepEqual(decode(replay, start), ack)
+        assert.deepEqual(decode(replay, update), terminal)
+        assert.equal(f.state().player.basic_info.gold, gold + 16)
+        const third = '9007199254740995'
+        f.store.transact(f.session.id, 0, (state) => state.mail.push(mail(third, 5)))
+        const reconnected = {},
+            oldToken = f.session.token
+        f.call('EnterGame', { open_id: f.name, reconnect: true }, reconnected)
+        assert.notEqual(reconnected.token, oldToken)
+        const next = f.call('StartMailClaimAll', { request_seq: '1' }, reconnected),
+            nextAck = decode(next, start),
+            nextUpdate = decode(next, update)
+        assert.notEqual(nextAck.operation_id, ack.operation_id)
+        assert.equal(nextUpdate.operation_id, nextAck.operation_id)
+        assert.deepEqual(
+            nextUpdate.results.map((r) => r.mail_id),
+            [third],
+        )
+        assert.equal(nextUpdate.results[0].rewards.rewards[0].itemnum, 5)
+        assert.equal(f.state().player.basic_info.gold, gold + 21)
+        f.store.flushPending()
+        const saved = JSON.parse(persisted().player.state)
+        assert([...ids, third].every((id) => saved.mail.find((m) => m.guid === id).fetch === true))
+        assert.equal(saved.player.basic_info.gold, gold + 21)
+        assert.equal(Object.keys(saved.mailboxV1.all).length, 2)
+    } finally {
+        protocol.encode = encode
+        f.store.close()
+    }
+})
