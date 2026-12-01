@@ -64,6 +64,10 @@ export function ranchBonusFixture(name, options = {}) {
                 satiety_val: 10000,
             })
         technologyState(tables, state)
+        // This saved qualification checkpoint bypasses normal response-time
+        // system publication. Prepare the matching permanent lock projection;
+        // do not bypass the actual ranch handler or create any bonus facts.
+        game.systemUnlocks.prepare(state)
     })
     const state = () => store.load(session.id).state
     return {
