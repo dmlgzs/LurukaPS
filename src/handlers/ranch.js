@@ -24,6 +24,7 @@ import { playerIsInBattle } from '../player-battle-state.js'
 import { homeHubStationPets } from '../home-hub.js'
 import { createHash } from 'node:crypto'
 import { detachDisplayedPet } from '../home-pet-show-state.js'
+import { preparedSystemAccess } from '../system-access.js'
 
 function workReceipt(c, request) {
     if (!c.requestKey) return { repeated: false, commit() {} }
@@ -58,8 +59,8 @@ export function ranchContext(c, block) {
     return ranchAt(c.tables, c.state, block)
 }
 function ranchDispatchContext(c, block) {
-    // HomeCenter opens current pageHomeRanchNew (06014510 / CSPage).
-    // Its Check060148a7 uses CheckBattleStatePageBase06014477, not HOME_ID.
+    // Current HomeCenter06016d8c opens pageHomeRanchNew after system171.
+    // PageHomeRanch.Check060172a8 also checks battle state, not HOME_ID.
     // Physical pickup/storage callers retain ranchContext's scene guard.
     ensure(!playerIsInBattle(c.state), 'Ranch management is unavailable during battle', ErrorCode.PlayerInFight)
     ensureHome(c.tables, c.state)
@@ -71,11 +72,6 @@ function ranchDispatchContext(c, block) {
         ErrorCode.GameConfig,
     )
     ensure(system.homeUnlock === 0, 'Ranch home-dependent unlock is not implemented', ErrorCode.FunctionClosed)
-    ensure(
-        typeof c.activityCatalog?.condition === 'function',
-        'Ranch condition evaluator unavailable',
-        ErrorCode.GameConfig,
-    )
     const expression = system.unlockCondi.replaceAll(/\s/g, '')
     ensure(
         !expression.includes('||'),
@@ -87,7 +83,7 @@ function ranchDispatchContext(c, block) {
               const text = part.startsWith('(') && part.endsWith(')') ? part.slice(1, -1) : part
               ensure(/^\d+(#\d+)+$/.test(text), 'Malformed ranch system unlock expression', ErrorCode.GameConfig)
               const args = text.split('#').map(Number),
-                  [kind, target] = args
+                  [kind] = args
               ensure(
                   args.every((value) => Number.isSafeInteger(value) && value > 0),
                   'Invalid ranch system arguments',
@@ -103,14 +99,25 @@ function ranchDispatchContext(c, block) {
                   'Invalid ranch system condition shape',
                   ErrorCode.GameConfig,
               )
-              const value = c.activityCatalog.condition(args.join('|'), c.state)
-              ensure(Number.isFinite(value), 'Invalid ranch system condition result', ErrorCode.GameConfig)
-              return value >= (kind === 2004 ? target : 1)
+              return args
           })
         : []
-    // Preserve the verified page's AND gate without inventing permanent system
-    // grants or the separate, still-unrecovered temporary GM-disable lifecycle.
-    ensure(clauses.every(Boolean), 'Ranch management system is locked', ErrorCode.SystemLock)
+    // Retain the specific initial gate only before permanent state is prepared.
+    let open = preparedSystemAccess(c.tables, c.state, 171)
+    if (open === undefined) {
+        ensure(
+            typeof c.activityCatalog?.condition === 'function',
+            'Ranch condition evaluator unavailable',
+            ErrorCode.GameConfig,
+        )
+        open = clauses.every((args) => {
+            const [kind, target] = args,
+                value = c.activityCatalog.condition(args.join('|'), c.state)
+            ensure(Number.isFinite(value), 'Invalid ranch system condition result', ErrorCode.GameConfig)
+            return value >= (kind === 2004 ? target : 1)
+        })
+    }
+    ensure(open, 'Ranch management system is locked', ErrorCode.SystemLock)
     return ranch
 }
 export function registerRanch(on, tables) {

@@ -165,7 +165,7 @@ test('remote6162 ACK, HomeSync and SQL failure roll back pending references and 
 })
 
 test('6162 enforces both current system171 clauses and rejects damaged or unsupported future gates without mutation', () => {
-    const f = ranchFixture('ranch-remote-system171')
+    const f = ranchFixture('ranch-remote-system171', { prepareSystems: false })
     try {
         remote(f)
         f.store.transact(f.session.id, 0, (state) => {
@@ -197,6 +197,9 @@ test('6162 enforces both current system171 clauses and rejects damaged or unsupp
         f.store.transact(f.session.id, 0, (state) => {
             state.player.basic_info.lv = 15
             state.tasks.push({ task_id: 106010, finish_nodes: [195], nodes: [] })
+            // Publish the controlled unlock just as a real story/level response
+            // would; earlier rejection checkpoints deliberately kept it locked.
+            f.game.systemUnlocks.prepare(state)
         })
         const find = f.tables.find.bind(f.tables),
             original = find('system_unlock', 171)

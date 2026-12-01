@@ -5,6 +5,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { createPets } from '../src/pets.js'
 import { technologyState, technologyPoints } from '../src/technology.js'
+import { SystemUnlocks } from '../src/system-unlocks.js'
 
 export function ranchFixture(name, options = {}) {
     const cfg = configuration(),
@@ -56,6 +57,9 @@ export function ranchFixture(name, options = {}) {
         // this controlled level change. Reconcile it before idempotency checks,
         // as the normal level-up dispatcher does, rather than during HomeSync.
         technologyPoints(tables, s)
+        // Direct saved-story/level checkpoints bypass normal response-time
+        // system publication. Reconcile that projection before worker tests.
+        if (options.prepareSystems !== false) new SystemUnlocks(tables).prepare(s)
     })
     return {
         tables,
