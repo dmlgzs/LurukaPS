@@ -1,5 +1,6 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { homeHubStationPets } from './home-hub.js'
 import policy from '../configs/worker-assignment-progress-policy.json' with { type: 'json' }
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     positive = (n) => uint(n) && n > 0,
@@ -70,7 +71,7 @@ export function workerAssignmentProgressRule(tables, tokens) {
 function counts(tables, state) {
     const jobs = catalogue(tables),
         pets = state.pets ?? [],
-        members = state.home?.stationPets ?? [],
+        members = homeHubStationPets(state),
         temporary = new Set(),
         owned = new Map(),
         result = new Map([...jobs].map((id) => [id, 0]))

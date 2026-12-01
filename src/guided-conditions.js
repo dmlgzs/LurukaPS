@@ -5,6 +5,7 @@ import path from 'node:path'
 import { configuration } from './config.js'
 import { deliveryKey } from './task-delivery.js'
 import { homeGuidedConditionValue } from './home-guided-progress.js'
+import { homeKiboProgressValue } from './home-kibo-progress.js'
 
 const conditions = new Map(
     JSON.parse(fs.readFileSync(path.join(configuration().tables, 'task_condition.json'), 'utf8')).map((row) => [
@@ -21,6 +22,7 @@ const goods = new Map(shopTable('goods').map((row) => [row.goodsId, row]))
 const commonItemTypes = new Map(shopTable('common_item').map((row) => [row.id, row.type]))
 const productRows = new Map(shopTable('products').map((row) => [row.id, row]))
 const petGroups = new Map(readTable('pet_rank').map((row) => [row.petId, row.petGroup]))
+const homeKiboTables = { get: (name) => readTable(name, shopTableDir) }
 
 export function guidedKillRule(id) {
     const parts = String(conditions.get(id)?.condition ?? '')
@@ -265,11 +267,7 @@ export function guidedConditionValue(id, state, context, providedRow) {
         [parts[1], parts[2], parts[3], row.formulaId].every((n) => Number.isInteger(n) && n > 0)
     )
         return state.home?.craftCounts?.[row.formulaId] ?? 0
-    // HomeHubKibo mode 1 counts pets actually stationed in the home hub.
-    if (parts.length === 3 && parts[0] === 12070 && parts[1] === 1 && Number.isInteger(parts[2]) && parts[2] > 0) {
-        const stationed = new Set((state.home?.stationPets ?? []).map(String))
-        return (state.pets ?? []).filter((pet) => stationed.has(String(pet.guid)) && pet.work_status === 7).length
-    }
+    if (parts[0] === 12070) return homeKiboProgressValue(homeKiboTables, state, parts) ?? 0
     // common_condition 12040 is HavePet. Its rows identify a pet group,
     // optional exact pet ID (0 means any within the group), and count.
     if (

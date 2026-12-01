@@ -15,9 +15,9 @@ export function homeHubStationPets(state) {
     const producers = new Set()
     for (const ranch of Object.values(state.home?.ranches ?? {})) {
         ensure(Array.isArray(ranch.product_pets), 'Invalid ranch producer list', ErrorCode.GameConfig)
-        for (const row of ranch.product_pets) producers.add(row.pet_guid)
+        for (const row of ranch.product_pets) producers.add(String(row.pet_guid))
     }
-    return stationed.filter((guid) => !producers.has(guid))
+    return stationed.filter((guid) => !producers.has(String(guid)))
 }
 // The wire build_type is HomeHubTabType; each build_guid is the outer owned
 // WorldMapHomeBuild identity, including fixed ranch and world-collection records.

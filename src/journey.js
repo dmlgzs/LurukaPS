@@ -25,6 +25,7 @@ import { journeySoulWearRule, journeySoulWearValue } from './journey-soul-wear.j
 import { hatchSuccessProgress } from './hatch-effects.js'
 import { hasPermanentDormResident } from './home-dorm.js'
 import { effectiveFormationManager } from './formation-scope.js'
+import { homeKiboProgressValue } from './home-kibo-progress.js'
 
 const models = new WeakMap()
 const integers = (text, separator = '|') =>
@@ -52,7 +53,7 @@ function supportedShape(tokens, tables) {
     if (kind === 12033) return p.length === 5 && positive(p)
     if (kind === 12040) return p.length === 3 && p[0] > 0 && p[1] >= 0 && p[2] > 0
     if (kind === 12067) return p.length === 3 && positive(p)
-    if (kind === 12070) return p.length === 2 && p[0] === 1 && p[1] > 0
+    if (kind === 12070) return p.length === 2 && [1, 2].includes(p[0]) && uint(p[1]) && p[1] > 0
     if (kind === 13111) return journeyAbyssRule(tables, tokens)
     if (kind === 15072) return forgeProgressRule(tables, tokens)
     if (kind === 12018) return productionProgressRule(tables, tokens)
@@ -106,8 +107,8 @@ export function journeyModel(tables) {
             (tokens[0] !== 13111 || row.targetParam === 1) &&
             (tokens[0] !== 12092 || row.targetParam === 1) &&
             (![
-                11002, 12018, 12055, 12072, 15042, 15045, 13039, 15003, 13099, 12227, 12228, 15072, 12062, 12016, 15010,
-                12247,
+                11002, 12018, 12055, 12070, 12072, 15042, 15045, 13039, 15003, 13099, 12227, 12228, 15072, 12062, 12016,
+                15010, 12247,
             ].includes(tokens[0]) ||
                 tokens.at(-1) === row.targetParam)
         row.guidedId = guided.get(row.condition)?.id
@@ -242,6 +243,7 @@ export function journeyValue(tables, state, row, facts = new Map()) {
     if (kind === 11002) return hatchSuccessProgress(state).count
     if (kind === 12092) return hasPermanentDormResident(tables, state) ? 1 : 0
     if (kind === 15042) return petTeamLevels(state, facts).filter((level) => level >= p[0]).length
+    if (kind === 12070) return homeKiboProgressValue(tables, state, row.tokens, facts)
     if (kind === 2007) return state.taskRecords?.some((r) => r.task_id === p[0] && r.count > 0) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
     if (kind === 13002) return heroes.filter((h) => h.hero_lv >= p[0]).length
@@ -407,7 +409,7 @@ export function observeJourney(tables, state, kinds) {
         const raw = journeyValue(tables, state, row, facts)
         if (raw === null) continue
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
-        const authoritativeResource = [12016, 12092, 15010, 15042, 12247].includes(row.tokens[0]),
+        const authoritativeResource = [12016, 12070, 12092, 15010, 15042, 12247].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
                 : Math.max(saved?.value ?? 0, Math.min(row.targetParam, raw))
