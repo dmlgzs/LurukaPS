@@ -351,11 +351,20 @@ export function registerPamiMail(on) {
             'Pami reply choice is already committed',
             ErrorCode.InvalidArgument,
         )
+        let changed = false
         if (!record.record) {
             record.record = choice.id
             record.reply_timestamp = c.now
-            stateData(c.state).revision++
+            changed = true
         }
+        // A valid native reply callback also acknowledges the letter as read.
+        // Apply this only after all text/choice admission checks have passed.
+        if (!entry.latest_read) {
+            entry.latest_read = true
+            entry.read_at = c.now
+            changed = true
+        }
+        if (changed) stateData(c.state).revision++
         preparePamiMail(c.tables, c.state, c.now)
         // The current native callback sets the existing text's reply ID.
         // Publish the authoritative timestamps after that success callback.
