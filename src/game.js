@@ -1312,6 +1312,14 @@ export class Game {
                     }),
                 )
             }
+            // A full snapshot is not a lightweight replay. The current client
+            // completes task recovery when the EnterGame response is received,
+            // so all snapshots (especially9853) must already have been applied.
+            if (e.name === 'CSProtoEnterGame' && r.reconnect) {
+                const index = packets.findIndex((packet) => packet.id === e.id && packet.seq === frame.seq)
+                ensure(index >= 0, 'Full reconnect entry response missing', ErrorCode.GameConfig)
+                packets.push(...packets.splice(index, 1))
+            }
             return packets
         }
         ensure(session.id, 'Login required', ErrorCode.HaveNotEnterGame)
@@ -2519,6 +2527,9 @@ export class Game {
                 server_time: String(Date.now()),
                 time_offset: '0',
             }),
+            // Type3 begins full task recovery before any task snapshot; type2
+            // would admit a replay-only reconnect and discard the new9853 data.
+            ...(r.reconnect ? [this.packet('CSProtoEnterGameType', { enter_type: 3 })] : []),
             ...personalBuffFrames(medicineCleanupPayload(state, true)).map((value) =>
                 this.packet('CSProtoWorldBuffSync', value),
             ),
