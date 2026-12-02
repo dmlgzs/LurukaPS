@@ -2,6 +2,7 @@ import { materialClearRule, materialClearValue } from './material-clear-progress
 import { worldPointCompletionRule, worldPointCompletionValue } from './world-point-completion-progress.js'
 import { petPuzzleProgressRule, petPuzzleProgressValue } from './pet-puzzle-progress.js'
 import { petGeneProgressRule, petGeneProgressValue } from './pet-gene-progress.js'
+import { petLaborScoreRule, petLaborScoreValue } from './pet-labor-score-progress.js'
 import {
     compilePlayableCompletionConjunction,
     playableCompletionConjunctionCounts,
@@ -135,6 +136,7 @@ export function achievementCatalogue(tables) {
                 (tokens.at(-1) === row.param && heroFavorProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && petStarSoulProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && petGeneProgressRule(tables, tokens)) ||
+                (tokens.at(-1) === row.param && petLaborScoreRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && heroRankProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && heroCountProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && fieldReclamationRule(tokens)) ||
@@ -191,6 +193,7 @@ function observedValue(tables, model, row, state, completedTasks, facts) {
     if (rule.readingScalar) return readingAchievementValue(tables, state, rule.tokens, facts)
     if (rule.bossScalar) return worldBossKillValue(tables, state, rule.tokens, facts)
     if (rule.tokens?.[0] === 15044) return petGeneProgressValue(tables, state, rule.tokens, facts)
+    if (rule.tokens?.[0] === 15026) return petLaborScoreValue(tables, state, rule.tokens, facts)
     if (rule.tokens?.[0] === 15030) return playableStarValue(tables, state, rule.tokens, facts)
     if ([15029, 16038].includes(rule.tokens?.[0])) return worldPointCompletionValue(tables, state, rule.tokens, facts)
     const [kind, ...p] = rule.tokens
@@ -261,7 +264,7 @@ export function observeAchievements(tables, state, now, selection) {
             reclamationRule ||
             puzzleRule ||
             homeCurrencyRule ||
-            ([13005, 13036, 15033, 16018, 15044].includes(rule.tokens?.[0]) && rule.supported)
+            ([13005, 13036, 15033, 16018, 15044, 15026].includes(rule.tokens?.[0]) && rule.supported)
         if (homeCurrencyRule)
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
@@ -311,7 +314,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.bossScalar ||
             rule.bossCompound ||
             rule.playableCompound ||
-            (rule.supported && [15033, 16018, 15044].includes(rule.tokens?.[0]))
+            (rule.supported && [15033, 16018, 15044, 15026].includes(rule.tokens?.[0]))
         )
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
