@@ -46,8 +46,9 @@ export function registerTasks(register, tables) {
         const barrier = c.state.pendingTaskStorySync
         if (barrier) {
             barrier.extra = { ...(barrier.extra ?? {}), ...extra }
-            return
         }
+        // The snapshot holds only the story owner. Other active tasks still
+        // need their saved Before/CondAfter flags before the empty reply.
         ;(beforeReply ? c.pushBefore : c.push)('CSProtoTaskSync', { ...taskSnapshot(tables, c.state), ...extra })
     }
     const current = (c, r) => {

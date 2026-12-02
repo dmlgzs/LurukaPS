@@ -519,7 +519,10 @@ export function taskSnapshot(tables, state) {
         }
     }
     return {
-        tasks: visibleTasks,
+        // TaskSync is an incremental cache update: omit the pending story's
+        // successor until completion, without deleting its existing client
+        // task. Apply this to every snapshot producer, not only task RPCs.
+        tasks: visibleTasks.filter((task) => task.task_id !== state.pendingTaskStorySync?.task_id),
         ...taskItemSnapshot(state),
         del_tasks: [
             ...new Set([
