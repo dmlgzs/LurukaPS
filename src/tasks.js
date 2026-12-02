@@ -1,3 +1,4 @@
+import { unlockTriggeredTasks } from './task-triggers.js'
 import { currentEmptyVictoryTaskChain } from './task-chain-completion.js'
 import { verifiedStoryCampaignStoryClear } from './story-campaign-story-receipts.js'
 import { hasHistoricalParentDungeonClear } from './story-clear-proof-migration.js'
@@ -429,7 +430,7 @@ export function unlockAutomaticTasks(tables, state, now) {
         const task = acceptTask(graph, state, now)
         added.push(config.id)
     }
-    return added
+    return [...added, ...unlockTriggeredTasks(tables, state, now, graphs)]
 }
 export function repairMainTaskTrace(tables, state) {
     const mains = state.tasks.filter(
