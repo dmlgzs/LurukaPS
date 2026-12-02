@@ -51,6 +51,20 @@ export function worldCondition(value, state) {
         .split('|')
         .every((part) => {
             const [kind, a, b, ...extra] = part.split('#').map(Number)
+            if (kind === 2012) {
+                ensure(
+                    extra.length === 1 && [a, b, extra[0]].every((id) => Number.isSafeInteger(id) && id > 0),
+                    'Invalid task-node range appearance condition',
+                    ErrorCode.GameConfig,
+                )
+                const task = state.tasks?.find((entry) => entry.task_id === a)
+                if (!task) return false
+                const executing = (id) => task.nodes.some((node) => node.node_id === id),
+                    finished = (id) => task.finish_nodes.includes(id)
+                // Current TaskStepInRangeCond uses task execution membership,
+                // not numeric node ordering or a remembered branch choice.
+                return (finished(b) || executing(b)) && (!finished(extra[0]) || executing(extra[0]))
+            }
             ensure(
                 !extra.length && [kind, a].every(Number.isInteger),
                 'Invalid world object condition',
