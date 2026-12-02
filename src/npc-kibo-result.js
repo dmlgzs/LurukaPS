@@ -6,6 +6,7 @@ import { NoviceTasks, taskManualModel } from './novice-tasks.js'
 import { arenaScoreOutcome, arenaOutcomeTime } from './npc-kibo-outcome-time.js'
 import { recordNoviceDuelFeverOutcome } from './novice-duel-fever.js'
 import { arenaContext } from './npc-kibo-time.js'
+import { publishNpcArenaClock } from './npc-kibo-campaign-clock.js'
 import { advanceArenaScores } from './npc-kibo-clock.js'
 import { stopArenaPetAI } from './npc-kibo-pet-ai.js'
 import { publishArenaStatistics } from './npc-kibo-statistics.js'
@@ -168,6 +169,7 @@ export function settleNpcArena(c, outcome) {
         reward_receipt: { ...granted, src: rewardSource(c.tables, 'kiboDuelComplete') },
     }
     c.state.multiCampaign.arena_status = 5
+    publishNpcArenaClock(c)
     c.pushBefore('CSProtoKiboDuelFightingInfoSync', {
         id: duel.id,
         status: 4,

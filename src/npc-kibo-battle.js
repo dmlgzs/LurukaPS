@@ -8,6 +8,7 @@ import { combatState } from './combat-state.js'
 import { npcDuelEntry, selectedArenaGroup } from './npc-kibo-duel.js'
 import { arenaPetAttributes, arenaSkillLevels } from './kibo-arena-attributes.js'
 import { beginNpcArenaPresentation, publishNpcArenaPresentation } from './npc-kibo-presentation.js'
+import { publishNpcArenaClock } from './npc-kibo-campaign-clock.js'
 import { stopArenaPetAI } from './npc-kibo-pet-ai.js'
 import { publishArenaStatistics } from './npc-kibo-statistics.js'
 import { advanceArenaSp, arenaSpConfig, publishArenaSp } from './npc-kibo-sp.js'
@@ -278,8 +279,9 @@ export function setArenaInFight(c, actor, move, inFight, first = false) {
 export function syncNpcArenaEntities(c, selfAttributes) {
     c = arenaContext(c)
     const initial = initializeNpcDuelBattle(c.tables, c.state, selfAttributes, c.now)
-    // Rebuilt client entities have no path/skill handlers from the old
-    // connection. Retain SP/CDs, but wait for their new entry reports.
+    // Rebuilt entities lose old path/skill handlers. Current formal arena
+    // ToBattleShow0600e1bc skips entry206 and its11875(false) report; only
+    // the ring simulator promises that handshake. Retain optional reports.
     const run = {
         ...initial,
         // These entities are created again from the newly sent arena payload.
@@ -296,7 +298,7 @@ export function syncNpcArenaEntities(c, selfAttributes) {
                 },
             ]),
         ),
-        require_entry_report: true,
+        require_entry_report: false,
         entry_reports: {},
         arena_casts: {},
         arena_cast_receipts: {},
@@ -312,6 +314,7 @@ export function syncNpcArenaEntities(c, selfAttributes) {
         ),
     }
     c.state.combat.npcDuel = run
+    publishNpcArenaClock(c)
     resetArenaOrigins(c)
     const players = npcArenaPlayers(c.state, selfAttributes, c.tables)
     c.pushBefore('CSProtoKiboDuelArenaPlayerBaseInfo', {
@@ -350,6 +353,7 @@ export function reportNpcArenaLoadFinish(c) {
     publishArenaStatistics(c, true)
     publishArenaSp(c, true)
     const run = c.state.combat.npcDuel
+    publishNpcArenaClock(c)
     if (run.result) {
         // Relogin reloads actors even when this match has already settled.
         // Re-send its receipt before the exit stage, never reopen FIRST or
@@ -439,6 +443,7 @@ export function finishNpcArenaPresentation(c) {
     startArenaClock(c)
     c.state.combat.npcDuel = { ...c.state.combat.npcDuel, intro_completed_at: c.now }
     info.arena_status = 4
+    publishNpcArenaClock(c)
     if (!run.active_task_join_recorded) {
         recordActiveProgress(c.tables, c.state, 15071, 1, c.now)
         c.state.combat.npcDuel = { ...c.state.combat.npcDuel, active_task_join_recorded: true }

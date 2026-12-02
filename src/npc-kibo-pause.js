@@ -1,4 +1,5 @@
 import { arenaContext, arenaMillis, secondsToArenaMs } from './npc-kibo-time.js'
+import { publishNpcArenaClock, npcArenaClockPauseTotal } from './npc-kibo-campaign-clock.js'
 import {
     advanceArenaEnergy,
     advanceArenaScores,
@@ -33,12 +34,15 @@ export function updateNpcArenaPause(c, request) {
         previous.game_time !== '0' &&
         (BigInt(clientTime) < BigInt(previous.game_time ?? '0') ||
             (clientTime === previous.game_time && !!request.operate !== previous.operate))
-    )
+    ) {
+        publishNpcArenaClock(c)
         return true
+    }
     // A repeated state notification only advances the client watermark. It
     // must not reset world.pause.updated_at and erase an active SP interval.
     if (previous && !!request.operate === previous.operate && (request.operate ? !!run.pause : !run.pause)) {
         c.state.world.pause = { ...previous, game_time: clientTime }
+        publishNpcArenaClock(c)
         return true
     }
     if (request.operate) {
@@ -56,15 +60,20 @@ export function updateNpcArenaPause(c, request) {
             publishArenaEnergy(c)
             publishArenaSp(c)
         }
+        publishNpcArenaClock(c)
         return false
     }
-    if (!run.pause) return false
+    if (!run.pause) {
+        publishNpcArenaClock(c)
+        return false
+    }
     const pause = run.pause,
         ms = Math.max(0, arenaMillis(c) - secondsToArenaMs(pause.server_at)),
         delta = ms / 1000
     const { pause: ignored, ...rest } = run
     const resumed = {
         ...rest,
+        clock_total_paused_ms: npcArenaClockPauseTotal(run, arenaMillis(c)),
         energy: run.energy ? map(run.energy, (value) => ({ ...value, at: shifted(value.at, delta) })) : undefined,
         gcd_until: map(run.gcd_until, (value) => deadline(value, ms)),
         ai_next_at: deadline(run.ai_next_at, ms),
@@ -108,6 +117,7 @@ export function updateNpcArenaPause(c, request) {
     for (const key of phase === 3 ? ['first_until'] : ['regular_started_at', 'end_at', 'score_at'])
         if (run[key] !== undefined) resumed[key] = shifted(run[key], delta)
     c.state.combat.npcDuel = resumed
+    publishNpcArenaClock(c)
     const until = phase === 3 ? resumed.first_until : resumed.end_at
     const costStage = phase === 4 && arenaCostStage(c)
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {

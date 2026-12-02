@@ -96,6 +96,7 @@ import { recordLoginDay } from './login-day-progress.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
 import { abyssDataSnapshot } from './abyss-data.js'
 import { abyssClockSnapshot } from './abyss-clock.js'
+import { npcArenaClockSnapshot } from './npc-kibo-campaign-clock.js'
 import { registerAbyssChallenge } from './handlers/abyss-challenge.js'
 import { ensureAbyssScene } from './abyss-scene.js'
 import { recoverRetiredAbyssRun } from './abyss-source-recovery.js'
@@ -2586,6 +2587,10 @@ export class Game {
         preparePamiMail(this.tables, state, now)
         prepareSocialWheel(this.tables, state)
         prepareEscBackground(this.tables, state)
+        const npcClock =
+            state.combat?.npcDuel?.map_id === state.world.map_id
+                ? npcArenaClockSnapshot({ state, now, arena_now_ms: this.arenaTime(now) })
+                : null
         return [
             this.packet('CSProtoEnterGameCallbackStart', {
                 reconnect: !!r.reconnect,
@@ -2626,6 +2631,7 @@ export class Game {
             ...(state.abyssRun?.map_id === state.world.map_id
                 ? [this.packet('SCProtoPausableClockSync', abyssClockSnapshot(state, now, { bootstrap: true }))]
                 : []),
+            ...(npcClock ? [this.packet('SCProtoPausableClockSync', npcClock)] : []),
             this.packet('SCProtoWorldDifficultyInfo', worldDifficultySnapshot(this.tables, state)),
             this.packet('SCProtoShopGoodsTipSync', this.shopGoodsTips.snapshot(state)),
             ...(state.trialGroup ||

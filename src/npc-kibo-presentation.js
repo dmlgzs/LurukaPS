@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
-import { arenaContext } from './npc-kibo-time.js'
+import { arenaContext, arenaMillis } from './npc-kibo-time.js'
+import { publishNpcArenaClock, npcArenaClockPauseTotal } from './npc-kibo-campaign-clock.js'
 import fs from 'node:fs'
 import { ensure } from './handlers/common.js'
 
@@ -32,6 +33,7 @@ export function npcArenaPresentation(tables, duelId) {
 export function publishNpcArenaPresentation(c) {
     c = arenaContext(c)
     const run = c.state.combat.npcDuel
+    publishNpcArenaClock(c)
     c.pushBefore('SCProtoKiboDuelArenaStingerInfoSync', { stage: 2, end_time: String(Math.ceil(run.intro_until)) })
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 6,
@@ -52,7 +54,13 @@ export function beginNpcArenaPresentation(c, replay = false) {
             status_endtime: String(Math.ceil(c.now)),
             enter_type: 0,
         })
-    c.state.combat.npcDuel = { ...run, intro_story_id: storyId, intro_started_at: c.now, intro_until: c.now + seconds }
+    c.state.combat.npcDuel = {
+        ...run,
+        clock_total_paused_ms: npcArenaClockPauseTotal({ ...run, pause: selectionPause }, arenaMillis(c)),
+        intro_story_id: storyId,
+        intro_started_at: c.now,
+        intro_until: c.now + seconds,
+    }
     c.state.multiCampaign.arena_status = 6
     c.pushBefore('SCProtoKiboDuelArenaFirstConfirmInfoSync', {
         confirm_infos: [
