@@ -289,17 +289,54 @@ test('weekly real victory claim counts 40 stamina, excludes 104 quota and free s
         assert.equal(receipts(f).length, 0)
         const beforeStamina = f.balance(3),
             beforeQuota = f.balance(104)
-        f.claim(box)
+        const before = f.state(),
+            sql = f.rawSQL(),
+            encode = f.protocol.encode,
+            responseType = f.protocol.byName.get('CSProtoStaminaBoxGet').rsp
+        let faults = 0
+        f.protocol.encode = function (name, ...args) {
+            if (name === responseType) {
+                faults++
+                throw Error('weekly mutation claim codec failure')
+            }
+            return encode.call(this, name, ...args)
+        }
+        try {
+            assert.throws(() => f.claim(box), /weekly mutation claim codec failure/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.equal(faults, 1)
+        assert.deepEqual(f.state(), before)
+        assert.deepEqual(f.rawSQL(), sql)
+        const packets = f.claim(box)
         const receipt = receipts(f)[0]
         assert.equal(receipt.primary.kind, 'weekly')
         assert.equal(receipt.primary.paid_stamina, 40)
+        assert.equal(receipt.primary.local_claim_id, '1')
+        assert.equal(receipt.primary.actual_costs.find((r) => r.itemid === 104).itemnum, 1)
         assert.equal(f.balance(3), beforeStamina - 40n)
         assert.equal(f.balance(104), beforeQuota - 1n)
         for (const id of ids) assert.equal(f.state().pets.find((p) => p.guid === id).mutation_times, 1)
+        const wire = packets
+                .filter((p) => p.id === 6517)
+                .flatMap((p) => f.protocol.decode(f.protocol.byId.get(6517).rsp, p.payload).pet_infos.pets),
+            ack = packets.findIndex((p) => p.id === f.protocol.byName.get('CSProtoStaminaBoxGet').id)
+        assert(ack > packets.findIndex((p) => p.id === 6517))
+        for (const id of ids) assert.equal(wire.find((p) => p.guid === id).mutation_times, 1)
+        const earned = structuredClone(f.state().petMutation)
+        assert.deepEqual(JSON.parse(f.rawSQL().player.state).petMutation, earned)
         f.claim(box)
         assert.equal(receipts(f).length, 1)
+        assert.deepEqual(f.state().petMutation, earned)
+        f.login()
+        assert.deepEqual(f.state().petMutation, earned)
+        const reloaded = f.assets()
+        f.claim(box)
+        assert.deepEqual(f.assets(), reloaded)
+        assert.deepEqual(f.state().petMutation, earned)
     } finally {
-        f.store.close()
+        f.close()
     }
 })
 
