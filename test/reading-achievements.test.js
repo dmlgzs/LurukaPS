@@ -27,7 +27,7 @@ const branchBooks = (tables) => {
     ].sort((a, b) => a - b)
 }
 
-test('current reading catalogue and bounded AST admit only verified reading and boss conjunctions', () => {
+test('current reading catalogue and bounded AST admit only verified reading, boss and playable conjunctions', () => {
     const f = readingAchievementFixture('reading-ast-contract')
     try {
         const model = achievementCatalogue(f.tables),
@@ -45,13 +45,13 @@ test('current reading catalogue and bounded AST admit only verified reading and 
         assert.equal(compounds.length, 18)
         assert.deepEqual(
             compounds.filter((r) => model.rules.get(r.id).supported).map((r) => r.id),
-            [3010005, 3010006, 3020033, 3020034],
+            [3010005, 3010006, 3020002, 3020033, 3020034],
         )
         assert.deepEqual(
             compounds.filter((r) => !model.rules.get(r.id).supported).map((r) => r.id),
             [
-                1040003, 1040004, 1040005, 2050008, 3020002, 3020038, 4020005, 4020006, 4040003, 4040006, 5020010,
-                5030018, 5030019, 5030020,
+                1040003, 1040004, 1040005, 2050008, 3020038, 4020005, 4020006, 4040003, 4040006, 5020010, 5030018,
+                5030019, 5030020,
             ],
         )
         const leaf = '15032#10001#10001',

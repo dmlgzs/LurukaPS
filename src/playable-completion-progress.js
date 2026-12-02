@@ -93,3 +93,21 @@ export function playableCompletionValue(tables, state, tokens, facts = new Map()
     if (!facts.has(key)) facts.set(key, new Set(Object.values(progress(state).entries).map((r) => r.type)))
     return Number(facts.get(key).has(tokens[2]))
 }
+export function compilePlayableCompletionConjunction(tables, ast, param) {
+    if (ast?.type !== 'and' || !uint(param) || param < 2 || param > 32) return null
+    const pending = [ast],
+        leaves = []
+    let nodes = 0
+    while (pending.length) {
+        const node = pending.pop()
+        if (++nodes > 63) return null
+        if (node?.type === 'and') pending.push(node.right, node.left)
+        else if (node?.type === 'leaf' && playableCompletionRule(tables, node.tokens)) leaves.push(node.tokens)
+        else return null
+    }
+    if (leaves.length !== param || new Set(leaves.map((p) => p[2])).size !== leaves.length) return null
+    return { leaves }
+}
+export function playableCompletionConjunctionCounts(tables, state, rule, facts = new Map()) {
+    return rule.leaves.map((tokens) => playableCompletionValue(tables, state, tokens, facts))
+}

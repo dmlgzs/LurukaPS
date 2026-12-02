@@ -1,5 +1,9 @@
 import { materialClearRule, materialClearValue } from './material-clear-progress.js'
 import { petPuzzleProgressRule, petPuzzleProgressValue } from './pet-puzzle-progress.js'
+import {
+    compilePlayableCompletionConjunction,
+    playableCompletionConjunctionCounts,
+} from './playable-completion-progress.js'
 import { ErrorCode } from './error-codes.js'
 import { ornamentProgressRule, ornamentProgressValue } from './ornament-progress.js'
 import {
@@ -94,6 +98,14 @@ export function achievementCatalogue(tables) {
             !chain && !tokens
                 ? compileWorldBossConjunction(tables, parseAchievementExpression(row.finishCondition), row.param)
                 : null
+        const playableCompound =
+            !chain && !tokens
+                ? compilePlayableCompletionConjunction(
+                      tables,
+                      parseAchievementExpression(row.finishCondition),
+                      row.param,
+                  )
+                : null
         const scalarSupported =
             !chain &&
             !!tokens &&
@@ -124,8 +136,17 @@ export function achievementCatalogue(tables) {
                 (tokens.at(-1) === row.param && materialClearRule(tables, tokens)) ||
                 readingScalar ||
                 bossScalar)
-        const supported = scalarSupported || !!readingCompound || !!bossCompound
-        rules.set(row.id, { tokens, supported, chain, readingScalar, readingCompound, bossScalar, bossCompound })
+        const supported = scalarSupported || !!readingCompound || !!bossCompound || !!playableCompound
+        rules.set(row.id, {
+            tokens,
+            supported,
+            chain,
+            readingScalar,
+            readingCompound,
+            bossScalar,
+            bossCompound,
+            playableCompound,
+        })
     }
     const model = { rows, byId, groups, rules }
     catalogues.set(tables, model)
@@ -254,13 +275,13 @@ export function observeAchievements(tables, state, now, selection) {
                 'Login achievement has no valid terminal receipt',
                 ErrorCode.GameConfig,
             )
-        if (rule.readingScalar || rule.readingCompound || rule.bossScalar || rule.bossCompound)
+        if (rule.readingScalar || rule.readingCompound || rule.bossScalar || rule.bossCompound || rule.playableCompound)
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
                 'Verified achievement has no complete terminal receipt',
                 ErrorCode.GameConfig,
             )
-        const conjunction = rule.readingCompound ?? rule.bossCompound
+        const conjunction = rule.readingCompound ?? rule.bossCompound ?? rule.playableCompound
         if (conjunction) {
             if (saved?.leafCounts !== undefined)
                 ensure(
@@ -272,7 +293,9 @@ export function observeAchievements(tables, state, now, selection) {
                 )
             const leafCounts = rule.readingCompound
                     ? readingConjunctionCounts(tables, state, conjunction, facts)
-                    : worldBossConjunctionCounts(tables, state, conjunction, facts),
+                    : rule.bossCompound
+                      ? worldBossConjunctionCounts(tables, state, conjunction, facts)
+                      : playableCompletionConjunctionCounts(tables, state, conjunction, facts),
                 sameCounts = JSON.stringify(saved?.leafCounts) === JSON.stringify(leafCounts)
             if (saved?.finishTime) {
                 // Preserve an existing terminal/import receipt, but never turn
@@ -312,7 +335,7 @@ export function observeAchievements(tables, state, now, selection) {
 function wireAchievement(model, ledger, id) {
     const saved = ledger.entries[id]
     const rule = model.rules.get(id)
-    const conjunction = rule.readingCompound ?? rule.bossCompound
+    const conjunction = rule.readingCompound ?? rule.bossCompound ?? rule.playableCompound
     return {
         id,
         achievement_id: id,
