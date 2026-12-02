@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "origin": "LOCAL",
+  "officiallyVerified": false,
+  "supportedType": 3,
+  "supportedCount": 6,
+  "supportedGuarantee": 1,
+  "counterScope": "guarantee-rule",
+  "countAt": "successful-claim",
+  "resetOn": "configured-target-species",
+  "ordering": "claim-order",
+  "history": "no-backfill"
+}

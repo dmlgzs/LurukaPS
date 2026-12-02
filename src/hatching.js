@@ -10,7 +10,8 @@ import {
 } from './hatch-effects.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { selectBaseHatchSpecies } from './egg-pools.js'
+import { selectBaseHatchSpecies, constrainedEggPools } from './egg-pools.js'
+import { hatchGuaranteeRule, planHatchGuarantee, recordHatchGuarantee } from './hatch-guarantees.js'
 import { createPets } from './pets.js'
 import { hatchSeconds } from './hatching-time.js'
 export function hatchBuilding(state, guid) {
@@ -92,10 +93,21 @@ export function claimHatch(c, job) {
         plan = validateHatchEffects(c.tables, egg, c.state.eggHatchConstraints?.[job.eggGuid], {
             baseEnabled: generation === 2,
         }),
-        rng = hatchRandom(hatchSeed(c, job.eggGuid, job))
+        seed = hatchSeed(c, job.eggGuid, job),
+        rng = hatchRandom(seed),
+        guarantee = planHatchGuarantee(
+            c.state,
+            hatchGuaranteeRule(
+                c.tables,
+                constrainedEggPools(c.tables, egg.configid, c.state.eggHatchConstraints?.[job.eggGuid]),
+            ),
+            job.petId,
+            hatchRandom(seed + ':guarantee'),
+        ),
+        petId = guarantee?.pet_id ?? job.petId
     let pets
     try {
-        pets = createPets(c.tables, c.state, job.petId, 1, builderRuleId, rng)
+        pets = createPets(c.tables, c.state, petId, 1, builderRuleId, rng)
     } catch (error) {
         ensure(error.code !== ErrorCode.BagPetFullForAdd, error.message, ErrorCode.BagPetFullForHatch)
         throw error
@@ -108,12 +120,15 @@ export function claimHatch(c, job) {
         eggGuid: job.eggGuid,
         productGuid: job.guid,
         petGuid: pet.guid,
-        petId: job.petId,
+        petId,
+        ...(guarantee ? { guarantee } : {}),
         triggered: [...plan.triggered],
         generation_version: generation,
         ...(card ? { hatch_card: card } : {}),
         ...(appearance ? { appearance } : {}),
     })
+    recordHatchGuarantee(c.state, guarantee)
+    job.petId = petId
     c.state.petEggs = c.state.petEggs.filter((e) => e.guid !== job.eggGuid)
     delete c.state.eggOutcomes[job.eggGuid]
     if (c.state.eggGenerationSeeds) delete c.state.eggGenerationSeeds[job.eggGuid]

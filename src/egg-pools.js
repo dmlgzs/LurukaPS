@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { randomInt } from 'node:crypto'
 import { ensure } from './handlers/common.js'
+import { hatchGuaranteeRule } from './hatch-guarantees.js'
 function weighted(text) {
     return String(text || '')
         .split('|')
@@ -100,8 +101,9 @@ export function constrainedEggPools(tables, eggId, constraints) {
     return { ...data, groups }
 }
 export function selectBaseHatchSpecies(tables, eggId, rng = randomInt, constraints = undefined) {
-    const { groups, pools, probability } = constrainedEggPools(tables, eggId, constraints)
-    ensure(!pools.guaranteegrouprule, 'Guaranteed hatch rules are not yet implemented', ErrorCode.FunctionClosed)
+    const data = constrainedEggPools(tables, eggId, constraints)
+    const { groups, probability } = data
+    hatchGuaranteeRule(tables, data)
     ensure(
         !probability.ratio_nonUP_SSR && !probability.ratio_nonUP_SR,
         'Non-UP hatch routing is not yet implemented',
