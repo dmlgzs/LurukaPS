@@ -1,3 +1,4 @@
+import { recordSpecialMiss } from '../special-miss-progress.js'
 import { recordLocalCampaignStory } from '../campaign-playable-story.js'
 import { isPreviousTrialActor } from './trial-groups.js'
 import { ensure, group } from './common.js'
@@ -82,6 +83,7 @@ export function registerClientState(on, store) {
     }))
     on('ClientBehaviourRecord', (c, r) => {
         ensure((r.args ?? []).length <= 64, 'Too many telemetry arguments')
+        if (recordSpecialMiss(c, r)) return {}
         if (recordPhotoExploration(c, r)) return {}
         if (recordBattleMessage(c, r)) return {}
         if (recordLocalCampaignStory(c, r) || recordTaskBehaviour(c, r)) return {}
