@@ -347,12 +347,15 @@ test('real SQLite reopen and cold/hot ready replay preserve GUID, cost and expir
         }
         assert.equal(stock(f.state(), 2020001), stock(initial, 2020001))
         for (const ready of [f.call('MultiCampaignPlayerLoaded'), f.call('MultiCampaignPlayerLoaded')]) {
-            const updates = f.buffs(ready).filter((row) => (row.update_buffs ?? []).length)
+            const frames = f.buffs(ready),
+                updates = frames.filter((row) => (row.update_buffs ?? []).length)
             assert.deepEqual(
                 updates.map((row) => row.update_buffs[0].guid),
                 [guid],
             )
-            assert(updates.every((row) => row.del_buffs.includes(guid)))
+            const deleted = frames.findIndex((row) => (row.del_buffs ?? []).includes(guid)),
+                updated = frames.findIndex((row) => (row.update_buffs ?? []).some((entry) => entry.guid === guid))
+            assert(deleted >= 0 && deleted < updated)
         }
         assert.equal(f.state().medicine.cooldowns[19].expire, expire)
         f.call('ReviveHero', { hero_uuid: f.heroes[0], revive_val: 11 })

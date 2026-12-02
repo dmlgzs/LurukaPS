@@ -156,7 +156,7 @@ test('corrupt managed envelope, receipt, issued GUID and current row fail with G
     }
 })
 
-test('reconnect deletes closed own GUID despite a new same-config pending, then del/update the active GUID in one frame', () => {
+test('reconnect deletes closed own GUID despite a new same-config pending, then deletes before updating the active GUID', () => {
     const f = medicineFixture('medicine-old-guid-new-pending')
     try {
         const id = f.heroes[0]
@@ -188,7 +188,8 @@ test('reconnect deletes closed own GUID despite a new same-config pending, then 
             update = frames.findIndex((row) => (row.update_buffs ?? []).some((row) => row.guid === 101)),
             oldDelete = frames.findIndex((row) => (row.del_buffs ?? []).includes(100))
         assert(oldDelete >= 0 && oldDelete < update)
-        assert(frames[update].del_buffs.includes(101))
+        const activeDelete = frames.findIndex((row) => (row.del_buffs ?? []).includes(101))
+        assert(activeDelete >= 0 && activeDelete < update)
         assert.equal(f.state().medicine.receipts['1'].targets[0].status, 'ended-by-accepted-revival')
     } finally {
         f.store.close()

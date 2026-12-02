@@ -317,7 +317,11 @@ export function personalBuffFrames(payload, limit = 128) {
     for (let i = 0; i < updates.length; i += limit) {
         const chunk = updates.slice(i, i + limit),
             ownDeletes = chunk.map((row) => row.guid).filter((guid) => deleteIds.has(guid))
-        frames.push({ ...(ownDeletes.length ? { del_buffs: ownDeletes } : {}), update_buffs: chunk })
+        if (ownDeletes.length) frames.push({ del_buffs: ownDeletes })
+    }
+    for (let i = 0; i < updates.length; i += limit) {
+        const chunk = updates.slice(i, i + limit)
+        frames.push({ update_buffs: chunk })
     }
     return frames
 }
