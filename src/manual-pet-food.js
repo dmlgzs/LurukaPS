@@ -22,15 +22,29 @@ function argument(value) {
     return BigInt(text).toString()
 }
 export function useManualPetFood(c, request) {
+    const variants = {
+        mode: 'current-wheel-satiety-only',
+        quantity: 'ceil-visible-deficit-per-whole-food',
+        capacity: 'home-profile-or-wire-uint32-bound',
+        workBalance: 'preserve-exact-fraction-and-cut-at-current-time',
+        additionalPetEffects: 'unimplemented',
+        heroFoodEffects: 'unimplemented',
+    }
     ensure(
-        policy.version === 1 &&
-            policy.enabled === true &&
-            policy.approved === true &&
-            policy.mode === 'current-wheel-satiety-only' &&
-            policy.quantity === 'ceil-visible-deficit-per-whole-food' &&
-            policy.capacity === 'home-profile-or-wire-uint32-bound' &&
-            policy.workBalance === 'preserve-exact-fraction-and-cut-at-current-time',
-        'Manual food policy is unavailable',
+        policy &&
+            typeof policy === 'object' &&
+            !Array.isArray(policy) &&
+            policy.version === 1 &&
+            typeof policy.enabled === 'boolean' &&
+            typeof policy.approved === 'boolean' &&
+            Object.keys(variants).every((key) => typeof policy[key] === 'string'),
+        'Manual food policy is malformed',
+        ErrorCode.GameConfig,
+    )
+    ensure(policy.enabled && policy.approved, 'Manual food policy is disabled', ErrorCode.FunctionClosed)
+    ensure(
+        Object.entries(variants).every(([key, value]) => policy[key] === value),
+        'Manual food policy model is not implemented',
         ErrorCode.FunctionClosed,
     )
     ensure(

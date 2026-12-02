@@ -17,6 +17,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { grantRewards } from '../src/rewards.js'
+import foodPolicy from '../configs/manual-pet-food-policy.json' with { type: 'json' }
 
 test('current manual pet food preserves fractional work credit, resumes only future work and commits bag/pet/sync together', () => {
     const parent = path.resolve(os.tmpdir()),
@@ -220,6 +221,22 @@ test('current ordinary wheel pet accepts one oversized meal with empty Rewards a
         call('PetSetRoulettePos', { guid, pos: 1 })
         const request = { itemid: food.id, num: 1, args: ['1', guid] },
             before = store.load(session.id)
+        const enabled = foodPolicy.enabled
+        try {
+            foodPolicy.enabled = false
+            assert.throws(
+                () => call('UseItem', request),
+                (e) => e.code === ErrorCode.FunctionClosed,
+            )
+            foodPolicy.enabled = 'false'
+            assert.throws(
+                () => call('UseItem', request),
+                (e) => e.code === ErrorCode.GameConfig,
+            )
+        } finally {
+            foodPolicy.enabled = enabled
+        }
+        assert.deepEqual(store.load(session.id), before)
         assert.throws(
             () => call('UseItem', { ...request, args: ['1', other] }),
             (e) => e.code === ErrorCode.UseItemArgFail,
