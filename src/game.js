@@ -347,6 +347,7 @@ import { sceneModePayload } from './scene-mode.js'
 import { projectCurrentHeroes, suspendUnavailableHeroFormations } from './hero-compatibility.js'
 import { repairHeroAccessorySlots } from './hero-accessory-slots.js'
 import { suspendUnavailableTasks } from './task-compatibility.js'
+import { projectTaskHistory } from './task-history-projection.js'
 import { registerAppearancePresets, clothesPresetsSnapshot } from './appearance-presets.js'
 import { publishCombatEnemyActivations, replayCombatEnemyTerminals } from './handlers/world-combat.js'
 import { registerGiftCodes } from './gift-codes.js'
@@ -934,6 +935,8 @@ export class Game {
     packet(id, value = {}, meta = {}) {
         const e = typeof id === 'number' ? this.protocol.byId.get(id) : this.protocol.byName.get(id)
         if (!e?.rsp) throw Error(`No response schema for ${id}`)
+        if (e.name === 'CSProtoTaskSync' && value.tasks !== undefined)
+            value = projectTaskHistory((this.taskHistoryGraphs ??= new TaskGraphs(this.tables)), value)
         return { id: e.id, payload: this.protocol.encode(e.rsp, playerDataWire(e.rsp, value)), ...meta }
     }
     appendJourneySystemUnlock(packets, context, ids) {
