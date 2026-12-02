@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { activeFormationManager } from './trial-actors.js'
+import { isCanonicalPetGuid, petGuidOwner } from './pet-guid.js'
 import {
     mutationPolicy,
     readMutationCreditState,
@@ -132,6 +133,12 @@ export function captureMutationClaimPets(state, now) {
         if (pet.trial === true || pet.trail === true || pet.type === 2) {
             members.delete(petId)
             excluded.push({ pet_guid: petId, binding, reason: 'temporary-instance-no-owned-remap' })
+            continue
+        }
+        // Presence in an owned array and a mirrored slot is not proof that a
+        // current uint64 identifies this account's permanent pet.
+        if (!isCanonicalPetGuid(petId, petGuidOwner(state))) {
+            existing.invalid_bindings.push({ ...binding, detail: 'non-owned-permanent-guid' })
             continue
         }
         const flagsValid =

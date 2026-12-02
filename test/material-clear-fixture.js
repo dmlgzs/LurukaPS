@@ -10,6 +10,7 @@ import { TaskGraphs } from '../src/tasks.js'
 import { group } from '../src/handlers/common.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { combatEntityStates } from '../src/combat-enemy-lifecycle.js'
+import { grantRewards } from '../src/rewards.js'
 
 const qualificationCache = new WeakMap()
 function pastMainQualification(tables) {
@@ -78,6 +79,10 @@ export function materialClearFixture(name, file = ':memory:') {
         }
         for (const key of ['pendingTaskStorySync', 'pendingTaskScene', 'pendingCharacterTask'])
             if (past.has(s[key]?.task_id)) delete s[key]
+        // This qualified post-story checkpoint needs one permanent actor;
+        // normal new accounts correctly start without a pet. Do not restore
+        // the old all-pets starter profile to manufacture this prerequisite.
+        if (!s.pets.length) grantRewards(tables, s, [{ itemtype: 5, itemid: 500001, itemnum: 1 }])
     })
     const party = group(state()),
         controlSlot = party.heros.find((slot) => slot.hero_id === party.control)

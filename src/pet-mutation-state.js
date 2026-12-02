@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mutationCreditLimits, mutationPolicy } from './pet-mutation-policy.js'
 import { mutationProposalProofGuid } from './pet-guid-aliases.js'
+import { isCanonicalPetGuid, petGuidOwner } from './pet-guid.js'
 
 export { mutationPolicy }
 export const MutationSourceSkipTag = Object.freeze({
@@ -112,6 +113,11 @@ function lookupPet(state, guid) {
 }
 export function mutationOwnedPet(state, guid) {
     ensure(mutationGuid(guid), 'Invalid mutation pet identity', ErrorCode.InvalidArgument)
+    ensure(
+        isCanonicalPetGuid(guid, petGuidOwner(state)),
+        'Mutation pet is not permanently owned by this account',
+        ErrorCode.PetNotExist,
+    )
     const pet = lookupPet(state, guid)
     ensure(pet, 'Mutation pet is not owned', ErrorCode.PetNotExist)
     ensure(!pet.trial && !pet.trail && pet.type !== 2, 'Temporary pet cannot mutate', ErrorCode.InvalidArgument)
@@ -141,6 +147,12 @@ export function readMutationCreditState(tables, state, petGuid) {
             status: 'quarantined',
             tag: MutationSourceSkipTag.QualificationUnverifiable,
             detail: 'invalid-permanent-guid',
+        }
+    if (!isCanonicalPetGuid(petGuid, petGuidOwner(state)))
+        return {
+            status: 'quarantined',
+            tag: MutationSourceSkipTag.QualificationUnverifiable,
+            detail: 'non-owned-permanent-guid',
         }
     ensure(Array.isArray(state.pets), 'Malformed owned pet collection', ErrorCode.GameConfig)
     const matches = state.pets.filter((pet) => mutationObject(pet) && pet.guid === petGuid)

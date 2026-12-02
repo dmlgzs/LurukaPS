@@ -4,11 +4,12 @@ import { captureMutationClaimPets, createMutationSourceRuntime } from '../src/pe
 import { MutationSourceSkipTag, findMutationSourceReceipt } from '../src/pet-mutation-state.js'
 import { spendCurrency } from '../src/inventory.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { permanentPetGuid } from '../src/pet-guid.js'
 
 const H1 = '72057598332895233',
     H2 = '72057602627862529'
-const P1 = '146262759123501057',
-    P2 = '146262759123501058'
+const P1 = permanentPetGuid(1, 500001),
+    P2 = permanentPetGuid(1, 500002)
 const tables = {
     get: (name) => {
         assert.equal(name, 'game', 'Source must not interpret DNA/effect tables as earning eligibility')
