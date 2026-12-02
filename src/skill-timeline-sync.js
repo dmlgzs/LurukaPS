@@ -48,7 +48,7 @@ function knownSkill(tables, id) {
     }
     return ids.has(id)
 }
-function caster(c, id) {
+export function requireSkillVisualActor(c, id) {
     if (c.state.sharedTeamRun) return c.sharedTeamRuns.requireSkillCaster(c, id)
     const hero = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].find(
         (row) => String(row.guid) === id,
@@ -97,7 +97,7 @@ export function syncSkillTimelinePosition(c, request) {
     if (isRetiredTrialActor(c.state, id) || currentCaptureResult(c.state, id)) return
     ensure(positive(request.skill_id), 'Invalid skill timeline program', ErrorCode.InvalidArgument)
     ensure(knownSkill(c.tables, request.skill_id), 'Unknown skill timeline program', ErrorCode.InvalidArgument)
-    if (caster(c, id) === false) return
+    if (requireSkillVisualActor(c, id) === false) return
     ensure(positive(c.state.world?.map_id), 'Skill timeline scene identity is damaged', ErrorCode.GameConfig)
     const value = {
         uuid: id,

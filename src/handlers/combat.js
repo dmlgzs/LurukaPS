@@ -1,3 +1,4 @@
+import { recordSkillPosition } from '../skill-position-records.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { materialStoryPending } from '../multiple-material-story.js'
@@ -226,6 +227,7 @@ function advanceEnergy(c, battle, changed) {
 export function registerCombat(on) {
     registerBreakCombine(on)
     on('SkillTimelinePosInfo', syncSkillTimelinePosition)
+    on('ReportSKillVector3', recordSkillPosition)
     on('RescueObj', rescueActors)
     on('RescueCancel', cancelRescue)
     on('ReviveHero', reviveFriendlyActor)

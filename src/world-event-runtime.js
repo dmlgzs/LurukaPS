@@ -113,6 +113,7 @@ export function clearWorldEventRuntime(state) {
         ErrorCode.GameConfig,
     )
     state.world.eventEpoch = epoch + 1
+    delete state.world.skillPositionRecords
     delete state.world.eventRuntime
 }
 // LOCAL spatial sampling: only already admitted entries are checked. This is

@@ -413,6 +413,7 @@ const deferredMessages = new Set([
 // These client deltas have replies, but must not reset the relation graph or
 // use ordinary request persistence while combat is running.
 const fastCombatReplies = new Set([
+    'CSProtoReportSKillVector3',
     'CSProtoWorldMapPlayerPlayerAction',
     'CSProtoObjHatredIncSync',
     'CSProtoPlayerHatredIncSync',
@@ -497,6 +498,7 @@ function forkBattleReport(base) {
     }
 }
 function forkFastCombat(base, name, request) {
+    if (name === 'CSProtoReportSKillVector3') return { ...base, world: { ...base.world } }
     const battle = base.combat ? { ...base.combat } : undefined,
         state = { ...base, ...(battle ? { combat: battle } : {}) }
     if (name === 'CSProtoRescueObj') {
@@ -1614,6 +1616,7 @@ export class Game {
                         id: session.id,
                         editPlayer: transaction?.editPlayer,
                         connectionKey: session.token,
+                        ...(e.name === 'CSProtoReportSKillVector3' ? { combatSessionId: session.token } : {}),
                         ...(state.sharedTeamRun
                             ? { combatSessionId: session.token, sharedTeamRuns: this.teamV2.runs }
                             : {}),
