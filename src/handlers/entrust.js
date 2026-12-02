@@ -1,3 +1,4 @@
+import { publishMaterialCampaignClock } from '../material-campaign-clock.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { publishCombatSceneSnapshot } from '../combat-scene-snapshots.js'
 import { captureRepeatFormation } from '../repeat-formation.js'
@@ -400,6 +401,7 @@ export function syncEntrust(c, run) {
                 ? c.sharedTeamRuns.multiSnapshot(c, run)
                 : entrustMultiSnapshot(run, participants)
     const active = [2, 3, 4].includes(run.status) && run.map_id === c.state.world.map_id
+    if (active) publishMaterialCampaignClock(c)
     if (isSingleEntrust(c)) c.pushBefore('CSProtoCampaignInfoSync', campaignSnapshot(run))
     else {
         if (active)

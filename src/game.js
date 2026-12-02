@@ -1,3 +1,4 @@
+import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
 import { preparePerennialCrops, perennialWaterDue, refreshPerennialWater } from './perennial-crops.js'
 import { recoverSupersededStoryCampaign } from './story-campaign-source-recovery.js'
 import { restoreWorldTimeProjection } from './world-time.js'
@@ -2600,6 +2601,7 @@ export class Game {
         preparePamiMail(this.tables, state, now)
         prepareSocialWheel(this.tables, state)
         prepareEscBackground(this.tables, state)
+        const materialClock = materialCampaignClockSnapshot(this.tables, state, now)
         const npcClock =
             state.combat?.npcDuel?.map_id === state.world.map_id
                 ? npcArenaClockSnapshot({ state, now, arena_now_ms: this.arenaTime(now) })
@@ -2645,6 +2647,7 @@ export class Game {
                 ? [this.packet('SCProtoPausableClockSync', abyssClockSnapshot(state, now, { bootstrap: true }))]
                 : []),
             ...(npcClock ? [this.packet('SCProtoPausableClockSync', npcClock)] : []),
+            ...(materialClock ? [this.packet('SCProtoPausableClockSync', materialClock)] : []),
             this.packet('SCProtoWorldDifficultyInfo', worldDifficultySnapshot(this.tables, state)),
             this.packet('SCProtoShopGoodsTipSync', this.shopGoodsTips.snapshot(state)),
             ...(state.trialGroup ||
