@@ -37,7 +37,7 @@ function acknowledgedRangeNode(task, context, requireBefore = true) {
     return { graph, node }
 }
 
-function validateNpcRangeAuthority(c, task, data, context, policy, alreadyAccepted) {
+function validateNpcRangeAuthority(c, task, data, context, policy, alreadyAccepted, requireBefore = true) {
     validateTaskConditionEventPolicy(policy)
     ensure(policy.npc_range_enabled, 'LOCAL task NPC range reporting is disabled', ErrorCode.FunctionClosed)
     if (alreadyAccepted >= 1) return
@@ -49,7 +49,7 @@ function validateNpcRangeAuthority(c, task, data, context, policy, alreadyAccept
         ErrorCode.GameConfig,
     )
     noticePackageVersions('task-npc-range:packages', policy.package_version, Object.values(manifest.packageVersions))
-    const { graph, node } = acknowledgedRangeNode(task, context)
+    const { graph, node } = acknowledgedRangeNode(task, context, requireBefore)
     const matches = graph.npcs.filter((npc) => npc.createNpcId === data.listenObject)
     ensure(
         matches.length === 1 && matches[0].__type_TaskNpcOverrideData,
@@ -137,7 +137,7 @@ export function taskRangeContains(data, positionCm, toleranceMeters = 0) {
     )
 }
 
-export function validateTaskRangeEvent(c, task, data, alreadyAccepted, context, policy = configuredPolicy) {
+function validateRangeMode(data) {
     ensure(Number.isSafeInteger(data.count) && data.count > 0, 'Invalid task range count', ErrorCode.GameConfig)
     ensure(
         data.count === 1 &&
@@ -147,6 +147,21 @@ export function validateTaskRangeEvent(c, task, data, alreadyAccepted, context, 
         'Task range mode needs a verified event lifecycle',
         ErrorCode.FunctionClosed,
     )
+}
+
+// Admission records no completion; the original final validator still requires Before.
+export function validateTaskNpcRangeAdmission(c, task, data, context) {
+    validateRangeMode(data)
+    ensure(
+        Number.isSafeInteger(data.listenObject) && data.listenObject > 0,
+        'Invalid task NPC range listener',
+        ErrorCode.GameConfig,
+    )
+    validateNpcRangeAuthority(c, task, data, context, configuredPolicy, 0, false)
+}
+
+export function validateTaskRangeEvent(c, task, data, alreadyAccepted, context, policy = configuredPolicy) {
+    validateRangeMode(data)
     if (data.listenObject !== -1) {
         ensure(
             Number.isSafeInteger(data.listenObject) && data.listenObject > 0,

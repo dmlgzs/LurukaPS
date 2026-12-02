@@ -1070,6 +1070,7 @@ export class Game {
                 // range signals belong to the prior scene execution, while
                 // completed taskEvents remain durable task progress.
                 delete state.taskRangeSignals
+                delete state.taskNpcRangeReports
                 // Preserve genuine retained deaths before scene repair can
                 // replace an old combat map; the final snapshot is sent later.
                 recoverBossFirstClears(this.tables, state, now)

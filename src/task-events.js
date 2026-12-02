@@ -1,3 +1,4 @@
+import { deferTaskNpcRangeReport } from './task-npc-range-reports.js'
 import { receiveTaskRangeReport } from './task-range-signals.js'
 import { ErrorCode } from './error-codes.js'
 import {
@@ -396,6 +397,7 @@ export function recordTaskBehaviour(c, r) {
                 'Task range scene configuration unavailable',
                 ErrorCode.GameConfig,
             )
+            if (deferTaskNpcRangeReport(c, task, graph, node, index, condition)) return true
             const inside = validateTaskRangeEvent(
                 c,
                 task,

@@ -1,3 +1,4 @@
+import { reconcileTaskNpcRangeReports } from '../task-npc-range-reports.js'
 import { clearTaskRangeSignals } from '../task-range-signal-state.js'
 import { reconcileTaskRangeSignals } from '../task-range-signals.js'
 import { ErrorCode } from '../error-codes.js'
@@ -302,11 +303,13 @@ export function registerTasks(register, tables) {
             )
         }
         if (node.client_before) {
+            reconcileTaskNpcRangeReports(c, r.task_id, r.node_id)
             sync(c, {}, true)
             return {}
         }
         node.client_before = true
         reconcileTaskRangeSignals({ ...c, push: c.pushBefore })
+        reconcileTaskNpcRangeReports(c, r.task_id, r.node_id)
         sync(c, {}, true)
         return {}
     })

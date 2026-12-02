@@ -320,7 +320,10 @@ test('four actual231002 NPC range reports progress29→40→41→42 under LOCAL 
     try {
         assert.throws(() => f.event(0, 29), code(ErrorCode.InvalidArgument))
         f.call('TaskClientTrace', { task_id: 231002, is_trace: true })
-        assert.throws(() => f.event(0, 29), code(ErrorCode.InvalidArgument))
+        f.event(0, 29)
+        assert.equal(f.task().nodes[0].client_before, false)
+        assert.equal(f.task().nodes[0].node_values[0], 0)
+        assert.equal(f.state().taskEvents?.[deliveryKey(f.state(), 231002, 29, 0)] ?? 0, 0)
         for (const id of [29, 40, 41, 42]) {
             f.call('TaskClientBefore', { task_id: 231002, node_id: id })
             const bad = structuredClone(f.state())

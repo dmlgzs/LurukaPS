@@ -197,6 +197,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
             beginSceneTransition(s, c.previousMapId, c.now, cmd)
             clearWorldEventRuntime(s)
             delete s.taskRangeSignals
+            delete s.taskNpcRangeReports
         }
     }
     const departedEntrust = s.entrust?.run
