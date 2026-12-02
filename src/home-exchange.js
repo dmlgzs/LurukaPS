@@ -8,6 +8,8 @@ import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
 import exchangePolicy from '../configs/home-exchange-policy.json' with { type: 'json' }
 import { recordHomeGuidedSale } from './home-guided-progress.js'
+import { homeExchangeCurrency } from './home-exchange-currency.js'
+import { recordHomeSaleIncome } from './home-sale-income-progress.js'
 
 function settleShipment(tables, state, now, kind, shipment) {
     const exchange = state.homeExchange,
@@ -74,6 +76,7 @@ function settleShipment(tables, state, now, kind, shipment) {
         { itemtype: 10, itemid: config.currency, itemnum: principal + extra },
         ...extras,
     ])
+    recordHomeSaleIncome(state, config.currency, rewards)
     const dayTime = first.day * 86400 - 8 * 3600 + config.resetHour * 3600
     const history = (exchange.history ??= []),
         old = history.find((row) => row.history_time === dayTime)
@@ -355,15 +358,7 @@ export function exchangeCatalogue(tables) {
         ErrorCode.GameConfig,
     )
     ensure(drops === 0, 'Exchange price decreases are not implemented', ErrorCode.FunctionClosed)
-    const bar = tables.get('ui_top_bar').find((row) => row.viewName === 'PageHomeExchangeSell')
-    const resources = list(bar?.resourceBar)
-    ensure(resources.length === 1, 'Exchange currency UI binding unavailable', ErrorCode.GameConfig)
-    const currency = tables.find('resource_bar_item', resources[0])
-    ensure(
-        currency?.resourceType === 10 && tables.find('currency', currency.resourceID),
-        'Exchange currency configuration unavailable',
-        ErrorCode.GameConfig,
-    )
+    const currency = homeExchangeCurrency(tables)
     const items = new Map(tables.get('home_exchange_item').map((row) => [row.id, row]))
     ensure(
         items.size === tables.get('home_exchange_item').length,

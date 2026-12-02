@@ -34,6 +34,7 @@ import { effectiveFormationManager } from './formation-scope.js'
 import { homeKiboProgressValue } from './home-kibo-progress.js'
 import { ornamentProgressRule, ornamentProgressValue } from './ornament-progress.js'
 import { homeAggregateClaimCount } from './home-aggregate-progress.js'
+import { homeSaleIncomeRule, homeSaleIncomeValue, homeSaleIncomeSignature } from './home-sale-income-progress.js'
 import { journeyAbyssStarsRule, journeyAbyssStars } from './journey-abyss-stars.js'
 import { shopPurchaseRule, shopPurchaseValue, shopPurchaseRevision } from './shop-purchase-progress.js'
 import { resourceSpendingRule, resourceSpendingValue, resourceSpendingRevision } from './resource-spending-progress.js'
@@ -62,9 +63,10 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005, 13006, 13035, 13036,
-    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029, 16038, 15030, 15038,
+    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029, 16038, 15030, 15038, 16074,
 ])
 function supportedShape(tokens, tables) {
+    if (tokens[0] === 16074) return homeSaleIncomeRule(tables, tokens)
     if (tokens[0] === 12061) return shopPurchaseRule(tables, tokens)
     if (tokens[0] === 15012) return resourceSpendingRule(tables, tokens)
     if (tokens[0] === 15049) return worldBossKillRule(tables, tokens)
@@ -153,7 +155,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 15030 || row.targetParam === 1) &&
             (![
                 11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
-                15072, 12062, 12016, 15010, 15027, 12247, 12275, 15038,
+                15072, 12062, 12016, 15010, 15027, 12247, 12275, 15038, 16074,
             ].includes(tokens[0]) ||
                 tokens.at(-1) === row.targetParam)
         row.guidedId = guided.get(row.condition)?.id
@@ -291,6 +293,7 @@ function petTeamLevels(state, facts) {
     return facts.get(key)
 }
 export function journeyValue(tables, state, row, facts = new Map(), now) {
+    if (row.tokens[0] === 16074 && row.supported) return homeSaleIncomeValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 12061) return shopPurchaseValue(tables, state, row.tokens)
     if (row.tokens[0] === 15012 && row.supported) return resourceSpendingValue(tables, state, row.tokens)
     if (row.tokens[0] === 15049 && row.supported) return worldBossKillValue(tables, state, row.tokens, facts)
@@ -484,7 +487,7 @@ export function observeJourney(tables, state, kinds, now) {
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
         const authoritativeResource = [
                 12016, 12026, 12070, 12092, 12275, 13005, 13036, 13060, 13124, 15010, 15029, 15030, 15038, 15042, 16038,
-                12247,
+                12247, 16074,
             ].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
@@ -632,6 +635,7 @@ function sourceRevisions(state, model, now) {
         petFormation: petTeamSelection(state).signature,
         heroFormation: journeyTeamSoulSignature(state),
         worldPoints: model.worldPointSignature(state),
+        homeSaleIncome: homeSaleIncomeSignature(state),
         systems: [...model.systemFacts(state)].map(([id, open]) => `${id}:${Number(open)}`).join(','),
         entrust: [...entrustFacts(model, state)].map(([id, stars]) => `${id}:${stars}`).join(','),
         abyss: model.sourceAbyssIds.map((id) => `${id}:${model.abyssPassedValue(state, id)}`).join(','),
@@ -653,6 +657,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.petFormation !== revisions.petFormation) kinds.push(15042)
         if (ledger.observedSources?.heroFormation !== revisions.heroFormation) kinds.push(15038)
         if (ledger.observedSources?.worldPoints !== revisions.worldPoints) kinds.push(15029, 16038)
+        if (ledger.observedSources?.homeSaleIncome !== revisions.homeSaleIncome) kinds.push(16074)
         if (ledger.observedSources?.systems !== revisions.systems) kinds.push(12042)
         if (ledger.observedSources?.home !== revisions.home)
             kinds.push(...shared, 12018, 12092, 15017, 13104, 13039, 12016, 12247)

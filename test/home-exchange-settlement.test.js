@@ -32,6 +32,20 @@ function fixture() {
     const state = () => store.load(session.id).state
     call('EnterGame', { open_id: 'exchange-settlement' })
     store.transact(session.id, 0, (s) => {
+        // Current events use the home level range. A qualified leaf checkpoint
+        // replaces the old player-level-only fixture; no quote is overridden.
+        const exp = tables
+            .get('home_level')
+            .filter((row) => row.id < 5)
+            .reduce((sum, row) => sum + row.exp, 0)
+        Object.assign(s.home, {
+            level: 5,
+            exp: 0,
+            experienceVersion: 1,
+            experienceTotal: String(exp),
+            levelRewardedThrough: 5,
+        })
+        s.player.basic_info.home_lv = 5
         s.player.sbag_infos.items = []
         grantRewards(tables, s, [{ itemtype: 3, itemid: 400101, itemnum: 300 }])
         const a = s.player.attr_infos.attrs.find((a) => a.attr_id === 103)
@@ -87,6 +101,17 @@ test('scheduled merchant return pays the configured tier once at 04:00, keeps go
     const f = fixture()
     try {
         f.deposit(71)
+        const item = tables.get('home_exchange_item').find((row) => row.id === 10360011),
+            change = f.state().homeExchange.market.changes[item.id] ?? 0,
+            quote = Math.ceil((item.price * (100 + change)) / 100),
+            principal = 71 * quote,
+            tier = tables
+                .get('home_exchange_sell_extrareward')
+                .filter((row) => row.SellNum <= 71)
+                .sort((a, b) => b.SellNum - a.SellNum)[0],
+            extra = Math.floor((principal * tier.YieldIncreases) / 10000),
+            expected = principal + extra
+        assert.equal(f.state().homeExchange.box[0].unitPrice, quote)
         const { shippingAt, settleAt } = exchangeClock(tables, f.now())
         const beforeRevision = f.store.playerById.get(f.session.id).revision
         assert.deepEqual(f.tick(), [])
@@ -106,14 +131,14 @@ test('scheduled merchant return pays the configured tier once at 04:00, keeps go
         f.setNow(settleAt)
         const result = f.tick(),
             notice = result.find((p) => p.id === 6228).data.history.extra_info.award
-        assert.equal(wallet(f.state()), 149)
+        assert.equal(wallet(f.state()), expected)
         assert.equal(items(f.state(), 1520101), 1)
         assertSyncBefore(f.p, result, 'CSProtoSyncPlayerData', 6228)
-        assert.equal(notice.rewards.find((r) => r.itemid === 103).itemnum, 149)
-        assert.equal(f.state().homeExchange.history[0].extra_num, 7)
+        assert.equal(notice.rewards.find((r) => r.itemid === 103).itemnum, expected)
+        assert.equal(f.state().homeExchange.history[0].extra_num, extra)
         assert.deepEqual(f.tick(), [])
         assert.deepEqual(f.call('CSHistoryReport').find((p) => p.id === 6220).data.extra_info.award.rewards, [])
-        assert.equal(wallet(f.state()), 149)
+        assert.equal(wallet(f.state()), expected)
     } finally {
         f.store.close()
     }

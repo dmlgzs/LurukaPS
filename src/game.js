@@ -2393,14 +2393,21 @@ export class Game {
                     )
                     if (tasks.length) packets.push(this.packet('CSProtoTaskSync', { tasks }))
                 }
-                if (exchangeReady)
-                    prepareHomeExchange({
-                        state,
-                        tables: this.tables,
-                        now,
-                        randomInt: this.rng,
-                        pushBefore: (name, value) => packets.push(this.packet(name, value)),
-                    })
+                if (exchangeReady) {
+                    const receiptBefore = state.homeExchange?.settlementReceipt,
+                        context = {
+                            state,
+                            tables: this.tables,
+                            now,
+                            randomInt: this.rng,
+                            pushBefore: (name, value) => packets.push(this.packet(name, value)),
+                        }
+                    prepareHomeExchange(context)
+                    if (receiptBefore !== state.homeExchange?.settlementReceipt) {
+                        notifyJourney(context, 'SaleSettlement')
+                        notifyAchievements(context)
+                    }
+                }
                 const ranchChanged = ranchReady && settleRanches(this.tables, state, now, this.rng)
                 const collectionChanged = collectionReady && settleCollections(this.tables, state, now, this.rng)
                 if (productionChanged || productionPetChanged || ranchChanged || collectionChanged) {
