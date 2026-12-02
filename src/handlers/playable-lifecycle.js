@@ -1,4 +1,5 @@
 import { readTable } from '../table-source.js'
+import { currentAutoRunPlayableSources } from '../auto-run-playable-source.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
 import { recordPetPuzzlePlayableCompletion } from '../pet-puzzle-progress.js'
 import { recordPlayableCompletion } from '../playable-completion-progress.js'
@@ -192,7 +193,8 @@ export function registerPlayableLifecycle(on, tables) {
                 activeTaskPlayable(c.state, row.id) ||
                 (row.parentID > 0 &&
                     runs[row.parentID]?.map_id === c.state.world.map_id &&
-                    runs[row.parentID]?.status !== 3),
+                    runs[row.parentID]?.status !== 3) ||
+                currentAutoRunPlayableSources(tables, world, c.state, row.id).length > 0,
             'Playable is not in current map',
         )
         const campaign = prepareCampaignPlayableStart(c.state, row.id)
