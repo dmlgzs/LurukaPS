@@ -121,7 +121,7 @@ export function enemyDefinition(tables, state, uuid) {
                     const random = tables.find('world_enemy_group_random', dynamic?.expand_id || row.expandId)
                     const completed = random?.commonCondition
                         ? trackingConditionResult(
-                              () => worldCondition(random.commonCondition, state),
+                              () => worldCondition(random.commonCondition, state, tables),
                               random.commonCondition,
                               {
                                   map_id: state.world.map_id,

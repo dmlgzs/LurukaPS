@@ -4,6 +4,7 @@ import { ensure, hero } from './handlers/common.js'
 import { starterProfileMode } from './starter-profile.js'
 import { permanentHeroFavorRecords } from './hero-favor-ownership.js'
 import { currentHeroAvailable } from './hero-compatibility.js'
+import { currentWorldHour } from './world-time.js'
 
 const list = (value) =>
     String(value ?? '')
@@ -205,10 +206,7 @@ export function grantDormStyle(tables, state, itemid) {
     state.homeRevision = (state.homeRevision ?? 0) + 1
 }
 export function dormPosition(tables, state, background) {
-    // GameTime.DoWorldTimeSync sends floor(TimeOfDay)+1; zero means unset.
-    const reported = state.world.world_time ?? state.player.basic_info.world_time ?? 0
-    const hour =
-        (reported > 0 ? reported - 1 : Number(tables.get('game').find((row) => row.title === 'WORLD_TIME')?.value)) % 24
+    const hour = currentWorldHour(tables, state)
     const daytime = String(tables.get('game').find((row) => row.title === 'LOADING_DAYTIME')?.value)
         .split(',')
         .map(Number)

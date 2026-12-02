@@ -103,7 +103,7 @@ export function detectorTarget(tables, state, itemId, now) {
         const { row, spawner, pos } = candidate,
             record = state.worldObjects?.[map + ':' + row.id]
         const playable = spawner.objectType === 101
-        if (!worldSearchVisible(row, record, state, { ignoreCompletion: playable })) continue
+        if (!worldSearchVisible(row, record, state, { ignoreCompletion: playable, tables })) continue
         if (playable && (!row.expandId || state.playableFinishes?.[row.expandId]?.map_id === map)) continue
         // Native MapObjectDetect uses configured positions, not moved runtime
         // entity positions, and has no maximum range for this item operation.

@@ -453,7 +453,8 @@ function describeCreation(c, id) {
         if (!row?.disappearCond || activeTaskWorldBattleSource(tables, c.state, row)) throw error
         let retired
         try {
-            retired = worldCondition(row.appearCond, c.state) && worldCondition(row.disappearCond, c.state)
+            retired =
+                worldCondition(row.appearCond, c.state, tables) && worldCondition(row.disappearCond, c.state, tables)
         } catch (conditionError) {
             if (![ErrorCode.GameConfig, ErrorCode.FunctionClosed].includes(conditionError.code)) throw conditionError
             throw error

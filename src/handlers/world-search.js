@@ -86,7 +86,7 @@ export function registerWorldSearch(on, tables) {
             }
             for (const row of eggs.get(map)) {
                 const record = state.worldObjects?.[map + ':' + row.id]
-                if (visible(row, record, state))
+                if (visible(row, record, state, { tables }))
                     add({ obj_id: row.id, pos: record?.pos ?? catalog.object(map, row.id).pos, search_type: 1 })
             }
         }
@@ -101,7 +101,7 @@ export function registerWorldSearch(on, tables) {
                     if (error.code !== 'ENOENT') throw error
                     continue
                 }
-                if (!row || !visible(row, record, state)) continue
+                if (!row || !visible(row, record, state, { tables })) continue
                 const spawner = catalog.find('world_spawner', dynamicSpawner || row.spawnerId)
                 const result = spawner && specialPet(tables, state, record, row, spawner)
                 if (result) add(result)

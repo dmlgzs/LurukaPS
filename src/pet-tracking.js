@@ -55,16 +55,17 @@ export function currentPetTrackingSources(tables) {
     sources.set(tables, result)
     return result
 }
-function condition(value, state, context) {
-    return trackingConditionResult(() => worldCondition(value, state), value, context)
+function condition(value, state, context, tables) {
+    return trackingConditionResult(() => worldCondition(value, state, tables), value, context)
 }
-function visible(row, record, state, map) {
+function visible(row, record, state, map, tables) {
     if (record?.active === false || (record?.active === undefined && row.initStatus === 1)) return false
     if (record?.complete ?? !!row.initialCompleteState) return false
-    if (condition(row.appearCond, state, { map_id: map, obj_id: row.id, field: 'appearCond' }) !== true) return false
+    if (condition(row.appearCond, state, { map_id: map, obj_id: row.id, field: 'appearCond' }, tables) !== true)
+        return false
     if (
         row.disappearCond &&
-        condition(row.disappearCond, state, { map_id: map, obj_id: row.id, field: 'disappearCond' }) !== false
+        condition(row.disappearCond, state, { map_id: map, obj_id: row.id, field: 'disappearCond' }, tables) !== false
     )
         return false
     return true
@@ -95,6 +96,7 @@ function pool(value) {
 }
 export class PetTrackingCatalog {
     constructor(tables, world = new WorldObjectCatalog(tables)) {
+        this.tables = tables
         this.world = world
         this.source = currentPetTrackingSources(tables)
         this.groups = new Map(
@@ -182,7 +184,7 @@ export class PetTrackingCatalog {
         for (const candidate of candidates.values()) {
             const { map, row, spawner } = candidate,
                 record = state.worldObjects?.[map + ':' + row.id]
-            if (!visible(row, record, state, map) || record?.next_time > now) continue
+            if (!visible(row, record, state, map, this.tables) || record?.next_time > now) continue
             const group =
                 spawner.objectType === 50 ? record?.expand_data?.battle_group : record?.expand_data?.random_battle_group
             let groupId = row.expandId
@@ -190,12 +192,17 @@ export class PetTrackingCatalog {
                 const random = this.random.get(row.expandId)
                 // A habitat probability is not an actual spawned selection.
                 const completed = random?.common
-                    ? condition(random.common, state, {
-                          map_id: map,
-                          obj_id: row.id,
-                          field: 'commonCondition',
-                          random_id: row.expandId,
-                      })
+                    ? condition(
+                          random.common,
+                          state,
+                          {
+                              map_id: map,
+                              obj_id: row.id,
+                              field: 'commonCondition',
+                              random_id: row.expandId,
+                          },
+                          this.tables,
+                      )
                     : false
                 if (completed === undefined) continue
                 const allowed = completed && random.completed.size ? random.completed : random?.normal

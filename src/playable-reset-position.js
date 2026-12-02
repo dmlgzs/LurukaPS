@@ -48,8 +48,8 @@ export function registerPlayableResetPosition(on, tables, { world, graphs }) {
             ensure(spawner, 'Playable world spawner is unavailable', ErrorCode.SpawnerConfIsNull)
             if (spawner.objectType !== 101) continue
             if (
-                !worldCondition(object.appearCond, state) ||
-                (object.disappearCond && worldCondition(object.disappearCond, state))
+                !worldCondition(object.appearCond, state, tables) ||
+                (object.disappearCond && worldCondition(object.disappearCond, state, tables))
             )
                 continue
             const saved = state.worldObjects?.[`${mapId}:${object.id}`]

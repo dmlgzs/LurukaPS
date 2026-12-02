@@ -75,8 +75,8 @@ export function currentAutoRunPlayableSources(tables, world, state, playId) {
             spawner ??= tables.find('world_spawner', row.spawnerId)
             ensure(spawner, 'AutoRun source spawner is unavailable', ErrorCode.SpawnerConfIsNull)
             if (
-                !worldCondition(row.appearCond, state) ||
-                (row.disappearCond && worldCondition(row.disappearCond, state)) ||
+                !worldCondition(row.appearCond, state, tables) ||
+                (row.disappearCond && worldCondition(row.disappearCond, state, tables)) ||
                 state.worldObjects?.[`${map}:${row.id}`]?.active === false
             )
                 continue

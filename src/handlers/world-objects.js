@@ -20,6 +20,7 @@ import { recordWorldChestOpen } from '../world-chest-progress.js'
 import { worldInteractionRange } from '../world-interaction-range.js'
 import { abyssStartMarkerInteraction } from '../abyss-start-marker.js'
 import { startAbyssBattle } from '../abyss-battle.js'
+import { currentWorldHour } from '../world-time.js'
 // Retained LOCAL resource-to-drop bindings, not recovered official foreign keys.
 // Current107 resource bindings/103 prefab containers did not yield the final
 // drop selector. Do not infer new bindings from similar IDs or item names;
@@ -45,7 +46,7 @@ const collectionFinalDrops = new Map([
     [651013, 43011],
     [651014, 43011],
 ])
-export function worldCondition(value, state) {
+export function worldCondition(value, state, tables) {
     if (!value) return true
     return String(value)
         .split('|')
@@ -70,6 +71,15 @@ export function worldCondition(value, state) {
                 'Invalid world object condition',
                 ErrorCode.GameConfig,
             )
+            if (kind === 2010) {
+                ensure(
+                    [a, b].every((hour) => Number.isInteger(hour) && hour >= 0 && hour <= 24),
+                    'Invalid world time range condition',
+                    ErrorCode.GameConfig,
+                )
+                const hour = currentWorldHour(tables, state)
+                return a === b || (a < b ? hour >= a && hour < b : hour >= a || hour < b)
+            }
             if (kind === 2004) return state.player.basic_info.lv >= a
             if (kind === 2007)
                 return (state.taskRecords ?? []).some((record) => record.task_id === a && record.count > 0)
@@ -165,7 +175,7 @@ export function registerWorldObjects(on, tables) {
             ErrorCode.CommonRepairNotEqual,
         )
         const { row } = catalog.object(c.state.world.map_id, r.obj_id)
-        ensure(worldCondition(row.appearCond, c.state), 'Repair object is not available')
+        ensure(worldCondition(row.appearCond, c.state, c.tables), 'Repair object is not available')
         const key = `${c.state.world.map_id}:${r.obj_id}`,
             records = (c.state.worldObjects ??= {}),
             old = records[key]
@@ -266,9 +276,9 @@ export function registerWorldObjects(on, tables) {
             const abyssStart = abyssStartMarkerInteraction(c, row, spawner, input)
             if (abyssStart)
                 ensure(
-                    worldCondition(row.appearCond, c.state) &&
-                        (!row.disappearCond || !worldCondition(row.disappearCond, c.state)) &&
-                        worldCondition(abyssStart.action.interactCond, c.state),
+                    worldCondition(row.appearCond, c.state, c.tables) &&
+                        (!row.disappearCond || !worldCondition(row.disappearCond, c.state, c.tables)) &&
+                        worldCondition(abyssStart.action.interactCond, c.state, c.tables),
                     'Abyss start marker is not currently available',
                     ErrorCode.InvalidArgument,
                 )
@@ -322,8 +332,8 @@ export function registerWorldObjects(on, tables) {
                     nearObject(input.obj?.pos)
                 ensure(delta <= worldInteractionRange(5000) ** 2 || remoteStateOnly, 'Object is too far away')
                 ensure(
-                    worldCondition(row.appearCond, c.state) &&
-                        (!row.disappearCond || !worldCondition(row.disappearCond, c.state)),
+                    worldCondition(row.appearCond, c.state, c.tables) &&
+                        (!row.disappearCond || !worldCondition(row.disappearCond, c.state, c.tables)),
                     'World object is not currently visible',
                 )
                 activateWorldPoint(c.tables, c.state, row, spawner, input)

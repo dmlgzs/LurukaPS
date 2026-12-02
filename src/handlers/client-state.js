@@ -13,6 +13,7 @@ import { changePlayerTitle, playerTitleList } from '../player-titles.js'
 import { restoreWorldEventRuntime } from '../world-event-runtime.js'
 import { tickServerBreaks } from '../combat-break.js'
 import { updateAbyssPause } from '../abyss-clock.js'
+import { recordWorldTime } from '../world-time.js'
 export function registerClientState(on, store) {
     on('GamePause', (c, r) => {
         const gameTime = String(r.game_time ?? '0')
@@ -27,9 +28,7 @@ export function registerClientState(on, store) {
         return { operate: !!r.operate, game_time: gameTime }
     })
     on('WorldTimeSync', (c, r) => {
-        ensure(Number.isInteger(r.world_time) && r.world_time >= 0, 'Invalid world time')
-        c.state.world.world_time = r.world_time
-        c.state.world.world_time_updated_at = c.now
+        if (recordWorldTime(c.state, r.world_time)) c.state.world.world_time_updated_at = c.now
         return {}
     })
     on('MultiCampaignPlayerLoaded', (c) => {

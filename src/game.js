@@ -1,4 +1,5 @@
 import { recoverSupersededStoryCampaign } from './story-campaign-source-recovery.js'
+import { restoreWorldTimeProjection } from './world-time.js'
 import { playerDataWire } from './player-data-wire.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
 import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
@@ -1053,6 +1054,7 @@ export class Game {
             }
             const packets = this.store.transact(session.id, e.id, (state, transaction) => {
                 requireProductionWorkModel(state, this.productionWorkPolicy)
+                restoreWorldTimeProjection(state)
                 ensurePlayerCardStandPlates(this.tables, state)
                 migratePetGuidIdentity(this.tables, state, this.protocol)
                 bootstrapStoryClearProofs(this.tables, state)
