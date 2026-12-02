@@ -21,7 +21,13 @@ import { homeOrderProgressRule, homeOrderProgressValue } from './home-order-prog
 import { farmHarvestProgressRule, farmHarvestProgressValue } from './farm-harvest-progress.js'
 import { heroGiftProgressFacts, heroGiftProgressRule, heroGiftProgressValue } from './hero-gift-progress.js'
 import { journeyHomeOrderRule, journeyHomeOrderValue } from './journey-home-order.js'
-import { journeySoulWearRule, journeySoulWearValue } from './journey-soul-wear.js'
+import {
+    journeySoulWearRule,
+    journeySoulWearValue,
+    journeyTeamSoulRule,
+    journeyTeamSoulValue,
+    journeyTeamSoulSignature,
+} from './journey-soul-wear.js'
 import { hatchSuccessProgress } from './hatch-effects.js'
 import { hasPermanentDormResident } from './home-dorm.js'
 import { effectiveFormationManager } from './formation-scope.js'
@@ -56,7 +62,7 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005, 13006, 13035, 13036,
-    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029, 16038, 15030,
+    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029, 16038, 15030, 15038,
 ])
 function supportedShape(tokens, tables) {
     if (tokens[0] === 12061) return shopPurchaseRule(tables, tokens)
@@ -79,6 +85,7 @@ function supportedShape(tokens, tables) {
     if ([12046, 13006, 13035].includes(kind))
         return p.length === (kind === 12046 ? 2 : 3) && p[0] === 0 && positive(p.slice(1))
     if (kind === 12235) return journeySoulWearRule(tokens)
+    if (kind === 15038) return journeyTeamSoulRule(tables, tokens)
     if (kind === 12033) return p.length === 5 && positive(p)
     if (kind === 12040) return p.length === 3 && p[0] > 0 && p[1] >= 0 && p[2] > 0
     if (kind === 12067) return p.length === 3 && positive(p)
@@ -146,7 +153,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 15030 || row.targetParam === 1) &&
             (![
                 11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
-                15072, 12062, 12016, 15010, 15027, 12247, 12275,
+                15072, 12062, 12016, 15010, 15027, 12247, 12275, 15038,
             ].includes(tokens[0]) ||
                 tokens.at(-1) === row.targetParam)
         row.guidedId = guided.get(row.condition)?.id
@@ -320,6 +327,7 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (kind === 12046) return capturedPetVarieties(tables, state)
     if (kind === 12229) return heroes.filter((h) => h.favorability_lv >= p[0]).length
     if (kind === 12235) return journeySoulWearValue(tables, state, row.tokens)
+    if (kind === 15038) return journeyTeamSoulValue(tables, state, row.tokens)
     if (kind === 13104) return state.exploration?.map_info?.find((r) => r.map_id === p[0])?.lv ?? 0
     if (kind === 13111) return journeyAbyssValue(tables, state, p[0])
     if (kind === 15017) return state.home?.level ?? 0
@@ -475,7 +483,8 @@ export function observeJourney(tables, state, kinds, now) {
         if (raw === null) continue
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
         const authoritativeResource = [
-                12016, 12026, 12070, 12092, 12275, 13005, 13036, 13060, 13124, 15010, 15029, 15030, 15042, 16038, 12247,
+                12016, 12026, 12070, 12092, 12275, 13005, 13036, 13060, 13124, 15010, 15029, 15030, 15038, 15042, 16038,
+                12247,
             ].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
@@ -582,7 +591,7 @@ const dirtyKinds = [
     [/Task|Story/, [2007, 12045]],
     [
         /Hero|Soul|Ornament|Equip|Trial|Group|Wear/,
-        [12055, 12212, 12229, 12235, 12275, 13002, 13005, 13006, 13036, 15042],
+        [12055, 12212, 12229, 12235, 12275, 13002, 13005, 13006, 13036, 15038, 15042],
     ],
     [/Pet|Catch|Hatch|Egg/, [11002, 12014, 12026, 12040, 12046, 13035, 15042, 15045, 12247]],
     [
@@ -621,6 +630,7 @@ function sourceRevisions(state, model, now) {
     return {
         ...sources,
         petFormation: petTeamSelection(state).signature,
+        heroFormation: journeyTeamSoulSignature(state),
         worldPoints: model.worldPointSignature(state),
         systems: [...model.systemFacts(state)].map(([id, open]) => `${id}:${Number(open)}`).join(','),
         entrust: [...entrustFacts(model, state)].map(([id, stars]) => `${id}:${stars}`).join(','),
@@ -641,6 +651,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.pet !== revisions.pet)
             kinds.push(12014, 12026, 12040, 12046, 13035, 15042, 15045, 12247)
         if (ledger.observedSources?.petFormation !== revisions.petFormation) kinds.push(15042)
+        if (ledger.observedSources?.heroFormation !== revisions.heroFormation) kinds.push(15038)
         if (ledger.observedSources?.worldPoints !== revisions.worldPoints) kinds.push(15029, 16038)
         if (ledger.observedSources?.systems !== revisions.systems) kinds.push(12042)
         if (ledger.observedSources?.home !== revisions.home)

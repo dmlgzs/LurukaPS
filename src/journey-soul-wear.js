@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { permanentHeroFavorRecords } from './hero-favor-ownership.js'
+import { effectiveFormationManager } from './formation-scope.js'
 
 // Both current rows12235|2|1 explicitly require equipping one soul on any
 // hero. The general meaning of selector2 is not recovered: support only this
@@ -9,8 +10,7 @@ export function journeySoulWearRule(tokens) {
     return tokens.length === 3 && tokens[0] === 12235 && tokens[1] === 2 && tokens[2] === 1
 }
 
-export function journeySoulWearValue(tables, state, tokens) {
-    if (!journeySoulWearRule(tokens)) return null
+function wornHeroes(tables, state) {
     // This shared roster validates permanent ownership, temporary/foreign
     // identities, duplicate GUIDs/configs and the current hero projection. It
     // does not require favor=1; the main character remains eligible to wear.
@@ -33,7 +33,7 @@ export function journeySoulWearValue(tables, state, tokens) {
         )
         byGuid.set(guid, soul)
     }
-    let worn = false
+    const worn = new Set()
     for (const { actor, id } of owned) {
         const guid = Number(actor.wguid ?? 0)
         ensure(
@@ -45,7 +45,48 @@ export function journeySoulWearValue(tables, state, tokens) {
         const soul = byGuid.get(guid)
         if (!soul || String(soul.wear_hero) !== id) continue
         ensure(tables.find('soulessence', soul.id), 'Worn journey soul configuration unavailable', ErrorCode.GameConfig)
-        worn = true
+        worn.add(id)
     }
-    return Number(worn)
+    return worn
+}
+export function journeySoulWearValue(tables, state, tokens) {
+    if (!journeySoulWearRule(tokens)) return null
+    return Number(wornHeroes(tables, state).size > 0)
+}
+export function journeyTeamSoulRule(tables, tokens) {
+    return (
+        Array.isArray(tokens) &&
+        tokens.length === 4 &&
+        tokens.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff) &&
+        tokens[0] === 15038 &&
+        tokens[1] === 0 &&
+        tokens[2] === 0 &&
+        tokens[3] > 0 &&
+        tables.find('common_condition', 15038)?.name === 'TeamWishSoulnessence'
+    )
+}
+function currentTeam(state) {
+    ensure(Array.isArray(state.player?.group_mgrs), 'Invalid team soul formation managers', ErrorCode.GameConfig)
+    const manager = effectiveFormationManager(state)
+    if (!manager) return { manager, group: null }
+    ensure(Array.isArray(manager.groups), 'Invalid team soul formation groups', ErrorCode.GameConfig)
+    const group = manager.groups.find((r) => r.id === manager.cur_group)
+    ensure(!group || Array.isArray(group.heros), 'Invalid team soul formation slots', ErrorCode.GameConfig)
+    return { manager, group }
+}
+export function journeyTeamSoulSignature(state) {
+    const { manager, group } = currentTeam(state)
+    return JSON.stringify([
+        manager?.type ?? 0,
+        manager?.cur_group ?? 0,
+        (group?.heros ?? []).map((s) => String(s?.hero_id ?? '0')),
+    ])
+}
+export function journeyTeamSoulValue(tables, state, tokens) {
+    if (!journeyTeamSoulRule(tables, tokens)) return null
+    const { group } = currentTeam(state)
+    if (!group) return 0
+    const worn = wornHeroes(tables, state),
+        selected = new Set(group.heros.map((s) => String(s?.hero_id ?? '0')))
+    return [...selected].filter((id) => id !== '0' && worn.has(id)).length
 }
