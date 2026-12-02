@@ -2162,6 +2162,7 @@ export class Game {
                               (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||
                               (draft.repeatClearRevision ?? 0) !== (base.repeatClearRevision ?? 0) ||
                               (draft.explorationKillRevision ?? 0) !== (base.explorationKillRevision ?? 0) ||
+                              (draft.enemyBreakProgress?.revision ?? 0) !== (base.enemyBreakProgress?.revision ?? 0) ||
                               (draft.worldBossKillProgress?.revision ?? 0) !==
                                   (base.worldBossKillProgress?.revision ?? 0) ||
                               (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0)

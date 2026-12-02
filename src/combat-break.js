@@ -1,3 +1,5 @@
+import { recordEnemyBreak } from './enemy-break-progress.js'
+import { notifyEnemyBreakAchievements } from './achievements.js'
 import model from '../configs/current-break-effects.json' with { type: 'json' }
 import catalogue from '../configs/current-break-catalog.json' with { type: 'json' }
 import { breakActor, breakProperty } from './combat-break-properties.js'
@@ -426,6 +428,7 @@ function changePoints(c, id, previous, delta, force, attacker, oneBreak = false)
     if (value <= 0 && ![1, 2].includes(record.weak_state)) record = enterBreaking(c, id, record, ms, oneBreak)
     else if (record.weak_state === 0) record.next_ms = Math.max(ms + 1000, record.last_damage_ms + record.delayMs + 1)
     saveRecord(c, id, record)
+    if (recordEnemyBreak(c.tables, c.state, id, previous, record)) notifyEnemyBreakAchievements(c)
     if (before !== value || record.weak_state !== previous.weak_state)
         publish(c, id, record, record.weak_state, Math.trunc(record.value), ms, oneBreak)
     observeBreakCombinePoints(c, id, previous, record)

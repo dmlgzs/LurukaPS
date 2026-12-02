@@ -1,4 +1,5 @@
 import { materialClearRule, materialClearValue } from './material-clear-progress.js'
+import { enemyBreakRule, enemyBreakValue } from './enemy-break-progress.js'
 import { worldPointCompletionRule, worldPointCompletionValue } from './world-point-completion-progress.js'
 import { petPuzzleProgressRule, petPuzzleProgressValue } from './pet-puzzle-progress.js'
 import { petGeneProgressRule, petGeneProgressValue } from './pet-gene-progress.js'
@@ -146,6 +147,7 @@ export function achievementCatalogue(tables) {
                 (tokens.at(-1) === row.param && buildingPlacementRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && cookingVarietyRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && forgeProgressRule(tables, tokens)) ||
+                (tokens.at(-1) === row.param && enemyBreakRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && ornamentProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && materialClearRule(tables, tokens)) ||
                 readingScalar ||
@@ -197,6 +199,7 @@ function observedValue(tables, model, row, state, completedTasks, facts) {
     if (rule.tokens?.[0] === 15030) return playableStarValue(tables, state, rule.tokens, facts)
     if ([15029, 16038].includes(rule.tokens?.[0])) return worldPointCompletionValue(tables, state, rule.tokens, facts)
     const [kind, ...p] = rule.tokens
+    if (kind === 13086) return enemyBreakValue(tables, state, rule.tokens)
     if (kind === 2007) return completedTasks.has(p[0]) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
     if (kind === 2004) return state.player.basic_info.lv
@@ -253,6 +256,7 @@ export function observeAchievements(tables, state, now, selection) {
         const pointRule = [15029, 16038].includes(rule.tokens?.[0]) && rule.supported
         const playableStar = rule.tokens?.[0] === 15030 && rule.supported
         const authoritative =
+            (rule.supported && rule.tokens?.[0] === 13086) ||
             !!rule.shopPurchaseAlternative ||
             rule.readingScalar ||
             rule.bossScalar ||
@@ -314,7 +318,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.bossScalar ||
             rule.bossCompound ||
             rule.playableCompound ||
-            (rule.supported && [15033, 16018, 15044, 15026].includes(rule.tokens?.[0]))
+            (rule.supported && [13086, 15033, 16018, 15044, 15026].includes(rule.tokens?.[0]))
         )
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
@@ -425,6 +429,20 @@ export function notifyWorldBossAchievements(c) {
     if (!selection.size) return
     // Battle reports borrow unrelated branches. Observe only this verified
     // source family and clone its receipt branch before mutating it.
+    c.state.achievements = structuredClone(c.state.achievements)
+    const changed = observeAchievements(c.tables, c.state, c.now, selection)
+    if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
+}
+
+export function notifyEnemyBreakAchievements(c) {
+    const model = achievementCatalogue(c.tables),
+        selection = new Set(
+            model.rows
+                .filter((row) => model.rules.get(row.id).supported && model.rules.get(row.id).tokens?.[0] === 13086)
+                .map((row) => row.id),
+        )
+    if (!selection.size) return
+    // Battle reports borrow this branch; own it before updating only this family.
     c.state.achievements = structuredClone(c.state.achievements)
     const changed = observeAchievements(c.tables, c.state, c.now, selection)
     if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
