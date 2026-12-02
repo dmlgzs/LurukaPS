@@ -143,14 +143,24 @@ test('actual202005 range report needs traced active scope and accepted controlli
         f.call('TaskClientTrace', { task_id: 202005, is_trace: true })
         f.move(outside)
         const stale = structuredClone(f.state())
-        assert.throws(() => f.event(0), code(ErrorCode.InvalidArgument))
-        assert.deepEqual(f.state(), stale)
+        f.event(0)
+        assert.deepEqual(f.state().world, stale.world)
+        assert.deepEqual(f.state().tasks, stale.tasks)
+        assert.deepEqual(f.state().taskEvents, stale.taskEvents)
+        assert.equal(f.state().taskRangeSignals.entries[deliveryKey(f.state(), 202005, 8, 0)].reported, true)
+        assert.equal(
+            f.state().taskEvents?.[deliveryKey(f.state(), 202005, 8, 0)] ?? 0,
+            0,
+            'A far report waits for accepted entry evidence',
+        )
         f.move(center, '999999999')
         assert.deepEqual(f.state().world.pos, outside, 'Another unit cannot supply controlling-hero position')
-        assert.throws(() => f.event(0), code(ErrorCode.InvalidArgument))
-        f.move(withinLocalMargin)
-        assert(!taskRangeContains(data, f.state().world.pos), 'This point is outside the native zero-tolerance range')
-        assert(taskRangeContains(data, f.state().world.pos, taskConditionPolicy.player_position_tolerance_meters))
+        f.event(0)
+        assert.equal(
+            f.state().taskEvents?.[deliveryKey(f.state(), 202005, 8, 0)] ?? 0,
+            0,
+            'A foreign UUID cannot release the pending report',
+        )
         assert.throws(() => f.event(99), code(ErrorCode.InvalidArgument))
         const before = structuredClone(f.state()),
             encode = f.protocol.encode
@@ -159,11 +169,14 @@ test('actual202005 range report needs traced active scope and accepted controlli
             return encode.call(this, name, value)
         }
         try {
-            assert.throws(() => f.event(0), /range-event-codec/)
+            assert.throws(() => f.move(withinLocalMargin), /range-event-codec/)
         } finally {
             f.protocol.encode = encode
         }
         assert.deepEqual(f.state(), before)
+        f.move(withinLocalMargin)
+        assert(!taskRangeContains(data, f.state().world.pos), 'This point is outside the native zero-tolerance range')
+        assert(taskRangeContains(data, f.state().world.pos, taskConditionPolicy.player_position_tolerance_meters))
         f.event(0)
         const key = deliveryKey(f.state(), 202005, 8, 0)
         assert.equal(f.state().taskEvents[key], 1)

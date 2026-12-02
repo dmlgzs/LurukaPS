@@ -1,3 +1,4 @@
+import { clearTaskRangeSignals } from './task-range-signal-state.js'
 import { unlockTriggeredTasks } from './task-triggers.js'
 import { currentEmptyVictoryTaskChain } from './task-chain-completion.js'
 import { verifiedStoryCampaignStoryClear } from './story-campaign-story-receipts.js'
@@ -277,7 +278,11 @@ export function advancePetChoiceBranch(graph, task, state) {
         )
         task.nodes = task.nodes.filter((n) => n.node_id !== node.node_id)
         task.finish_nodes.push(node.node_id)
-        if (!task.nodes.some((n) => n.node_id === chosen)) task.nodes.push(makeNode(graph, chosen, state))
+        clearTaskRangeSignals(state, task.task_id, node.node_id)
+        if (!task.nodes.some((n) => n.node_id === chosen)) {
+            clearTaskRangeSignals(state, task.task_id, chosen)
+            task.nodes.push(makeNode(graph, chosen, state))
+        }
         changed = true
     }
     return changed
@@ -320,6 +325,7 @@ export function acceptTask(graph, state, now, initialNodes = [graph.start]) {
         'Invalid initial task nodes',
         ErrorCode.TaskNoNodeId,
     )
+    clearTaskRangeSignals(state, id)
     clearWorkFoodTaskWitnesses(state, id)
     clearTaskCultivationWitnesses(state, id)
     state.taskEpochs ??= {}
@@ -400,8 +406,10 @@ export function advanceStartNodes(graph, task, state) {
         if (!task.finish_nodes.includes(node.node_id)) task.finish_nodes.push(node.node_id)
         task.nodes = task.nodes.filter((n) => n.node_id !== node.node_id)
         for (const id of next)
-            if (!task.nodes.some((n) => n.node_id === id) && !task.finish_nodes.includes(id))
+            if (!task.nodes.some((n) => n.node_id === id) && !task.finish_nodes.includes(id)) {
+                clearTaskRangeSignals(state, task.task_id, id)
                 task.nodes.push(makeNode(graph, id, state))
+            }
     }
     return true
 }

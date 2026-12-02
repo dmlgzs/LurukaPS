@@ -1,3 +1,5 @@
+import { clearTaskRangeSignals } from '../task-range-signal-state.js'
+import { reconcileTaskRangeSignals } from '../task-range-signals.js'
 import { ErrorCode } from '../error-codes.js'
 import { rewardSource } from '../reward-source.js'
 import { submitTaskItems, deliveryKey, deliveryComplete, instanceDeliveryReplay } from '../task-delivery.js'
@@ -112,6 +114,7 @@ export function registerTasks(register, tables) {
     })
     on('TaskAbandon', (c, r) => {
         activeTask(c.state, r.u32)
+        clearTaskRangeSignals(c.state, r.u32)
         clearWorkFoodTaskWitnesses(c.state, r.u32)
         if (c.state.pendingTaskStorySync?.task_id === r.u32) delete c.state.pendingTaskStorySync
         c.state.tasks = c.state.tasks.filter((t) => t.task_id !== r.u32)
@@ -148,6 +151,7 @@ export function registerTasks(register, tables) {
         }
         record.count++
         record.time = c.now
+        clearTaskRangeSignals(c.state, r.u32)
         c.state.tasks = c.state.tasks.filter((t) => t.task_id !== r.u32)
         reconcileDuelAreaProgress(c)
         advanceStoryCampaignTask(c, r.u32)
@@ -302,6 +306,7 @@ export function registerTasks(register, tables) {
             return {}
         }
         node.client_before = true
+        reconcileTaskRangeSignals({ ...c, push: c.pushBefore })
         sync(c, {}, true)
         return {}
     })
@@ -386,6 +391,7 @@ export function registerTasks(register, tables) {
         applyOrganActions(c, r, config, 'after')
         c.state.taskAfterReceipts ??= {}
         c.state.taskAfterReceipts[deliveryKey(c.state, r.task_id, r.node_id, 'after')] = rewards
+        clearTaskRangeSignals(c.state, r.task_id, r.node_id)
         if (config.nodeType === 50) {
             const first = !task.final_time
             task.final_time ??= c.now
@@ -406,7 +412,10 @@ export function registerTasks(register, tables) {
         if (!task.finish_nodes.includes(r.node_id)) task.finish_nodes.push(r.node_id)
         if (branch) (c.state.taskBranchChoices ??= {})[deliveryKey(c.state, r.task_id, r.node_id, 'branch')] = branch
         for (const id of next)
-            if (!task.nodes.some((n) => n.node_id === id)) task.nodes.push(makeNode(graph, id, c.state))
+            if (!task.nodes.some((n) => n.node_id === id)) {
+                clearTaskRangeSignals(c.state, r.task_id, id)
+                task.nodes.push(makeNode(graph, id, c.state))
+            }
         advancePetChoiceBranch(graph, task, c.state)
         deferTaskSyncUntilAfterStories(c.state, r.task_id, r.node_id, config)
         sync(c)

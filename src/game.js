@@ -1066,6 +1066,10 @@ export class Game {
                 const previousMapId = state.world.map_id
                 delete state.world.mountActionLifecycle // A login never inherits prior-session exit authorization.
                 delete state.world.eventRuntime // Re-authorize saved event admissions through a fresh10715 after scene load.
+                // A full entry can reuse the same transport token. Unconfirmed
+                // range signals belong to the prior scene execution, while
+                // completed taskEvents remain durable task progress.
+                delete state.taskRangeSignals
                 // Preserve genuine retained deaths before scene repair can
                 // replace an old combat map; the final snapshot is sent later.
                 recoverBossFirstClears(this.tables, state, now)

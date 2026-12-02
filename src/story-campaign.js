@@ -1,3 +1,4 @@
+import { clearTaskRangeSignals } from './task-range-signal-state.js'
 import { currentTaskChainFinished } from './task-chain-completion.js'
 import { storyCampaignStorySatisfied } from './story-campaign-story-receipts.js'
 import { localPlayableCampaignRoute, localCampaignSatisfied } from './campaign-playable-route.js'
@@ -103,6 +104,7 @@ export function resetCampaignTasks(tables, state, run) {
     const aborted = run.status !== 3
     const graphs = new TaskGraphs(tables)
     const restored = []
+    for (const id of run.task_ids) clearTaskRangeSignals(state, id)
     state.tasks = state.tasks.filter((task) => !run.task_ids.includes(task.task_id))
     if (aborted) {
         state.taskRecords = (state.taskRecords ?? []).filter((task) => !run.task_ids.includes(task.task_id))
@@ -112,6 +114,7 @@ export function resetCampaignTasks(tables, state, run) {
         for (const saved of run.entry_tasks ?? campaignEntryTasks(tables, state, run.dungeon_id)) {
             const current = state.tasks.find((task) => task.task_id === saved.task_id)
             if (!current) continue
+            clearTaskRangeSignals(state, saved.task_id)
             const task = structuredClone(saved)
             task.reward_nodes = [...new Set([...(saved.reward_nodes ?? []), ...(current.reward_nodes ?? [])])]
             task.nodes = task.nodes.map((node) => ({

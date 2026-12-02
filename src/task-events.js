@@ -1,3 +1,4 @@
+import { receiveTaskRangeReport } from './task-range-signals.js'
 import { ErrorCode } from './error-codes.js'
 import {
     TaskGraphs,
@@ -395,13 +396,14 @@ export function recordTaskBehaviour(c, r) {
                 'Task range scene configuration unavailable',
                 ErrorCode.GameConfig,
             )
-            validateTaskRangeEvent(
+            const inside = validateTaskRangeEvent(
                 c,
                 task,
                 rangeTrigger,
                 c.state.taskEvents?.[deliveryKey(c.state, taskId, nodeId, index)] ?? 0,
                 { graph, node },
             )
+            if (!receiveTaskRangeReport(c, task, rangeTrigger, node, index, inside)) return true
         } else
             validateTaskPlayableStepEvent(
                 c,

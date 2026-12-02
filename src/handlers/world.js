@@ -1,3 +1,4 @@
+import { reconcileTaskRangeSignals } from '../task-range-signals.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { savedWorldObjectSnapshot } from '../saved-world-objects.js'
@@ -195,6 +196,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         if (!options.replay) {
             beginSceneTransition(s, c.previousMapId, c.now, cmd)
             clearWorldEventRuntime(s)
+            delete s.taskRangeSignals
         }
     }
     const departedEntrust = s.entrust?.run
@@ -600,6 +602,8 @@ export function registerWorld(on) {
         w.angle = confirmed.info.angle
         if (confirmed.info.area_id !== undefined) w.area_id = confirmed.info.area_id
         pruneWorldEventRuntime(c)
+        if (confirmed === controlMove && !mounted && !trainer && !transform)
+            reconcileTaskRangeSignals(c, confirmed.info.pos)
         c.push('CSProtoStateUpdateBC', { move_msg: { map_id: m.map_id, move: [confirmed] } })
     })
     on('DayWeatherSync', (c, r) => {

@@ -24,10 +24,13 @@ export function validateTaskConditionEventPolicy(policy) {
 }
 validateTaskConditionEventPolicy(configuredPolicy)
 
-function acknowledgedRangeNode(task, context) {
+function acknowledgedRangeNode(task, context, requireBefore = true) {
     const { graph, node } = context ?? {}
     ensure(
-        graph?.config.id === task.task_id && node && task.nodes.includes(node) && node.client_before === true,
+        graph?.config.id === task.task_id &&
+            node &&
+            task.nodes.includes(node) &&
+            (!requireBefore || node.client_before === true),
         'Task range has no acknowledged active node',
         ErrorCode.InvalidArgument,
     )
@@ -151,18 +154,15 @@ export function validateTaskRangeEvent(c, task, data, alreadyAccepted, context, 
             ErrorCode.GameConfig,
         )
         validateNpcRangeAuthority(c, task, data, context, policy, alreadyAccepted)
-        return
+        return true
     }
     validateTaskConditionEventPolicy(policy)
-    if (alreadyAccepted >= 1) return
+    if (alreadyAccepted >= 1) return true
     ensure(task.client_trace === true, 'Task range is not the traced task', ErrorCode.InvalidArgument)
-    acknowledgedRangeNode(task, context)
-    ensure(
-        // Explicit LOCAL sampling tolerance. The pure geometry default is zero.
-        taskRangeContains(data, c.state.world.pos, policy.player_position_tolerance_meters),
-        'Controlled hero is outside the configured task range',
-        ErrorCode.InvalidArgument,
-    )
+    acknowledgedRangeNode(task, context, false)
+    // A far report is pending, not geometric completion. The event producer
+    // combines it with a scoped accepted controlling-hero entry sample.
+    return taskRangeContains(data, c.state.world.pos, policy.player_position_tolerance_meters)
 }
 
 export function validateTaskPlayableStepEvent(c, data, alreadyAccepted = 0) {
