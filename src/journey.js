@@ -33,6 +33,11 @@ import { shopPurchaseRule, shopPurchaseValue, shopPurchaseRevision } from './sho
 import { resourceSpendingRule, resourceSpendingValue, resourceSpendingRevision } from './resource-spending-progress.js'
 import { worldBossKillRule, worldBossKillValue, worldBossKillRevision } from './world-boss-kill-progress.js'
 import { petEvolutionProgressRule, petEvolutionProgressValue } from './pet-evolution-progress.js'
+import {
+    playableCompletionRule,
+    playableCompletionValue,
+    playableCompletionRevision,
+} from './playable-completion-progress.js'
 
 const models = new WeakMap()
 const integers = (text, separator = '|') =>
@@ -44,13 +49,14 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005, 13006, 13035, 13036,
-    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026,
+    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060,
 ])
 function supportedShape(tokens, tables) {
     if (tokens[0] === 12061) return shopPurchaseRule(tables, tokens)
     if (tokens[0] === 15012) return resourceSpendingRule(tables, tokens)
     if (tokens[0] === 15049) return worldBossKillRule(tables, tokens)
     if (tokens[0] === 12026) return petEvolutionProgressRule(tables, tokens)
+    if (tokens[0] === 13060) return playableCompletionRule(tables, tokens)
     const [kind, ...p] = tokens,
         positive = (values) => values.every((v) => uint(v) && v > 0)
     if (kind === 11002) return p.length === 2 && p[0] === 0 && uint(p[1]) && p[1] > 0
@@ -126,6 +132,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 15012 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 15049 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 12026 || tokens.at(-1) === row.targetParam) &&
+            (tokens[0] !== 13060 || tokens.at(-1) === row.targetParam) &&
             (![
                 11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
                 15072, 12062, 12016, 15010, 15027, 12247, 12275,
@@ -269,6 +276,7 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (row.tokens[0] === 15012 && row.supported) return resourceSpendingValue(tables, state, row.tokens)
     if (row.tokens[0] === 15049 && row.supported) return worldBossKillValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 12026 && row.supported) return petEvolutionProgressValue(tables, state, row.tokens, facts)
+    if (row.tokens[0] === 13060 && row.supported) return playableCompletionValue(tables, state, row.tokens, facts)
     const [kind, ...p] = row.tokens,
         heroes = state.player.heros_info.heros.filter((h) => !h.trail)
     if (!row.supported) return null
@@ -451,7 +459,7 @@ export function observeJourney(tables, state, kinds, now) {
         if (raw === null) continue
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
         const authoritativeResource = [
-                12016, 12026, 12070, 12092, 12275, 13005, 13036, 13124, 15010, 15042, 12247,
+                12016, 12026, 12070, 12092, 12275, 13005, 13036, 13060, 13124, 15010, 15042, 12247,
             ].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
@@ -584,6 +592,7 @@ function sourceRevisions(state, model, now) {
         shopPurchase: shopPurchaseRevision(state),
         spending: resourceSpendingRevision(state),
         worldBossKill: worldBossKillRevision(state),
+        playableCompletion: playableCompletionRevision(state),
     }
     ensure(
         Object.values(sources).every((n) => Number.isSafeInteger(n) && n >= 0),
@@ -636,6 +645,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.shopPurchase !== revisions.shopPurchase) kinds.push(12061)
         if (ledger.observedSources?.spending !== revisions.spending) kinds.push(15012)
         if (ledger.observedSources?.worldBossKill !== revisions.worldBossKill) kinds.push(15049)
+        if (ledger.observedSources?.playableCompletion !== revisions.playableCompletion) kinds.push(13060)
         if (ledger.observedSources?.gift !== revisions.gift) kinds.push(12227, 12228)
         if (!kinds.length && !/Journey/.test(protocolName)) return
         observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds, c.now)

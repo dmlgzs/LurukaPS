@@ -1,6 +1,7 @@
 import { readTable } from '../table-source.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
 import { recordPetPuzzlePlayableCompletion } from '../pet-puzzle-progress.js'
+import { recordPlayableCompletion } from '../playable-completion-progress.js'
 import { observeRegionalPlayableExploration, rememberRegionalPlayableFinish } from '../regional-playable-exploration.js'
 import {
     prepareCampaignPlayableStart,
@@ -368,6 +369,7 @@ export function registerPlayableLifecycle(on, tables) {
                     : {}),
             }
             recordPetPuzzlePlayableCompletion(c, row, finished[row.id], r.ext_context)
+            recordPlayableCompletion(c.tables, c.state, row, finished[row.id])
         }
         run.status = 3
         acceptCampaignPlayableFinish(c.state, row.id, run, finished[row.id])
