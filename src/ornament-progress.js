@@ -23,9 +23,17 @@ function catalog(tables) {
 export function ornamentProgressRule(tables, tokens) {
     const [kind, a, b, count] = tokens
     if (kind === 12212) return tokens.length === 3 && a === 0 && uint(b) && b > 0
-    if (![13005, 13036].includes(kind) || tokens.length !== 4 || ![a, b, count].every(uint) || !count) return false
+    if (![12275, 13005, 13036].includes(kind) || tokens.length !== 4 || ![a, b, count].every(uint) || !count)
+        return false
     const model = catalog(tables)
     if (kind === 13005) return (a === 0 || model.rarities.has(a)) && model.levels.has(b)
+    if (kind === 12275)
+        return (
+            tables.find('common_condition', kind)?.name === 'HeroEquipQuality' &&
+            model.rarities.has(a) &&
+            b > 0 &&
+            b <= HERO_ACCESSORY_SLOT_COUNT
+        )
     return model.levels.has(a) && b > 0 && b <= HERO_ACCESSORY_SLOT_COUNT
 }
 function enhancement(state) {
@@ -60,6 +68,7 @@ function ownedFacts(tables, state, facts) {
                 'Owned ornament progress record is malformed',
                 ErrorCode.GameConfig,
             )
+            if (item.trial || item.trail) continue
             const level = item.lv === undefined ? 0 : item.lv
             ensure(
                 uint(item.guid) && item.guid > 0 && uint(item.id) && item.id > 0 && uint(level),
@@ -96,7 +105,12 @@ export function ornamentProgressValue(tables, state, tokens, facts = new Map()) 
         )
         for (const [slot, guid] of (hero.oguid ?? []).slice(0, HERO_ACCESSORY_SLOT_COUNT).entries()) {
             const row = records.get(guid)
-            if (row && row.config.type === slot + 1 && row.item.wear_hero === hero.guid && row.level >= a)
+            if (
+                row &&
+                row.config.type === slot + 1 &&
+                row.item.wear_hero === hero.guid &&
+                (kind === 12275 ? row.config.rarity >= a : row.level >= a)
+            )
                 worn.add(guid)
         }
         if (worn.size >= b) counted.add(String(hero.guid))

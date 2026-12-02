@@ -45,7 +45,26 @@ test('current6021 records a real strengthening success and updates owned-level a
             target = items[4]
         })
         const gearPackets = []
-        for (const ornament_guid of items) gearPackets.push(...f.call('MoveOrnament', { hero_id: hero, ornament_guid }))
+        for (const ornament_guid of items.slice(0, 4))
+            gearPackets.push(...f.call('MoveOrnament', { hero_id: hero, ornament_guid }))
+        assert.equal(raw([12275, 2, 5, 1]), 0, 'owned gold inventory is not five actually worn parts')
+        const lastWear = f.call('MoveOrnament', { hero_id: hero, ornament_guid: items[4] })
+        gearPackets.push(...lastWear)
+        const wearSyncId = f.protocol.byName.get('SCProtoJourneySync').id,
+            wearSync = f.protocol.decode('SCJourneySync', lastWear.find((packet) => packet.id === wearSyncId).payload)
+        for (const [id, rarity] of [
+            [4050402, 2],
+            [4050403, 3],
+            [4050404, 4],
+        ]) {
+            assert(journeyModel(tables).byTarget.get(id).supported)
+            assert.equal(raw([12275, rarity, 5, 1]), 1, 'gold meets lower rarity floors, independent of quality1')
+            assert.equal(wearSync.journey_target.find((row) => row.target_id === id).target_reward_status, 1)
+        }
+        assert(
+            lastWear.findIndex((packet) => packet.id === wearSyncId) <
+                lastWear.findIndex((packet) => packet.id === f.protocol.byName.get('CSProtoMoveOrnament').id),
+        )
         assert.equal(raw([12212, 0, 1]), 0, 'pre-upgraded inventory is not an event receipt')
         assert.equal(raw([13005, 4, 6, 1]), 4)
         assert.equal(raw([13036, 6, 5, 1]), 0)
@@ -91,15 +110,23 @@ test('current6021 records a real strengthening success and updates owned-level a
         const broken = structuredClone(f.state())
         broken.ornaments.find((row) => row.guid === items[0]).wear_hero = '0'
         assert.equal(raw([13036, 6, 5, 1], broken), 0, 'a one-sided stale binding is not a full worn set')
+        assert.equal(raw([12275, 4, 5, 1], broken), 0)
+        const trial = structuredClone(f.state())
+        trial.ornaments.find((row) => row.guid === items[0]).trial = true
+        assert.equal(raw([12275, 4, 5, 1], trial), 0, 'trial equipment does not complete a permanent set')
+        assert.equal(raw([13005, 4, 6, 1], trial), 4, 'the shared owned-level source also excludes trial items')
         f.call('RemoveOrnament', { hero_id: hero, type: 1 })
         assert.equal(raw([13036, 6, 5, 1]), 0)
+        assert.equal(raw([12275, 4, 5, 1]), 0)
         assert.equal(targets()[4050408].complete, true)
+        assert.equal(targets()[4050404].complete, true)
         f.store.flushPending()
         const persisted = JSON.parse(
             f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
         )
         assert.equal(persisted.ornamentEnhanceProgress.count, 1)
         assert.equal(persisted.journey.targets[4050408].complete, true)
+        assert.equal(persisted.journey.targets[4050404].complete, true)
     } finally {
         f.protocol.encode = encode
         f.store.close()
