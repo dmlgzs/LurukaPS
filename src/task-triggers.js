@@ -1,5 +1,6 @@
-import { acceptTask, taskNodeCompleted, taskUnlocked } from './tasks.js'
+import { acceptTask, taskNodeCompleted, taskUnlocked, TaskGraphs } from './tasks.js'
 import { taskPackageEligible, taskPackageRestoreRequired } from './task-package-scope.js'
+import { duelAreaLevel } from './kibo-duel-progress.js'
 
 const catalogues = new WeakMap()
 const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
@@ -18,28 +19,46 @@ export function taskTriggerCatalogue(tables, graphs) {
             continue
         }
         const match =
-            typeof row.triggerCondition === 'string' && /^12045#([1-9]\d*)#([1-9]\d*)$/.exec(row.triggerCondition)
+            typeof row.triggerCondition === 'string' &&
+            /^(12045|12100)#([1-9]\d*)#([1-9]\d*)$/.exec(row.triggerCondition)
         if (!match) {
-            if (typeof row.triggerCondition !== 'string' || row.triggerCondition.split('#')[0] === '12045')
+            if (
+                typeof row.triggerCondition !== 'string' ||
+                ['12045', '12100'].includes(row.triggerCondition.split('#')[0])
+            )
                 unavailable.push({ id: row.Id, reason: 'invalid-task-step-trigger-condition' })
             else unsupported.push(row.Id)
             continue
         }
-        const sourceTask = Number(match[1]),
-            sourceNode = Number(match[2]),
+        const condition = Number(match[1]),
+            sourceTask = Number(match[2]),
+            sourceNode = Number(match[3]),
             targetTask = typeof row.taskId === 'string' && /^[1-9]\d*$/.test(row.taskId) ? Number(row.taskId) : NaN
         if (![sourceTask, sourceNode, targetTask].every(positive)) {
             unavailable.push({ id: row.Id, reason: 'invalid-task-trigger-arguments' })
             continue
         }
-        if (tables.find('common_condition', 12045)?.name !== 'CompleteTaskStep') {
+        if (
+            tables.find('common_condition', condition)?.name !==
+            (condition === 12045 ? 'CompleteTaskStep' : 'KiboDuelAreaLevel')
+        ) {
             unavailable.push({ id: row.Id, reason: 'task-step-condition-contract-unavailable' })
             continue
         }
-        const source = tables.find('task', sourceTask),
+        const source = condition === 12045 ? tables.find('task', sourceTask) : null,
             target = tables.find('task', targetTask)
-        if (!source || !target) {
+        if ((condition === 12045 && !source) || !target) {
             unavailable.push({ id: row.Id, reason: 'task-trigger-definition-unavailable' })
+            continue
+        }
+        if (
+            condition === 12100 &&
+            (!tables.get('kibo_duel_area_type').some((area) => area.Id === sourceTask) ||
+                !tables
+                    .get('kibo_duel_area_level')
+                    .some((level) => level.areaType === sourceTask && level.level === sourceNode))
+        ) {
+            unavailable.push({ id: row.Id, reason: 'task-trigger-area-level-unavailable' })
             continue
         }
         // All current matching targets are nonrepeatable. A persistent source
@@ -53,7 +72,7 @@ export function taskTriggerCatalogue(tables, graphs) {
             continue
         }
         try {
-            if (!taskPackageEligible(source) || !taskPackageEligible(target)) {
+            if ((source && !taskPackageEligible(source)) || !taskPackageEligible(target)) {
                 unsupported.push(row.Id)
                 continue
             }
@@ -62,13 +81,17 @@ export function taskTriggerCatalogue(tables, graphs) {
             continue
         }
         try {
-            const sourceGraph = graphs.get(sourceTask),
+            const sourceGraph = condition === 12045 ? graphs.get(sourceTask) : null,
                 targetGraph = graphs.get(targetTask)
-            if (!sourceGraph.nodes.has(sourceNode)) {
+            if (sourceGraph && !sourceGraph.nodes.has(sourceNode)) {
                 unavailable.push({ id: row.Id, reason: 'task-trigger-source-node-unavailable' })
                 continue
             }
-            valid.push({ id: row.Id, sourceTask, sourceNode, targetTask, targetGraph })
+            valid.push(
+                condition === 12045
+                    ? { id: row.Id, condition, sourceTask, sourceNode, targetTask, targetGraph }
+                    : { id: row.Id, condition, areaId: sourceTask, level: sourceNode, targetTask, targetGraph },
+            )
         } catch (error) {
             // One extracted row with a bad graph must not disable unrelated
             // valid triggers. No old graph or invented target is substituted.
@@ -82,17 +105,26 @@ export function taskTriggerCatalogue(tables, graphs) {
     return model
 }
 
-export function unlockTriggeredTasks(tables, state, now, graphs) {
-    const added = []
+export function unlockTriggeredTasks(tables, state, now, graphs = new TaskGraphs(tables)) {
+    const added = [],
+        levels = new Map()
     for (const trigger of taskTriggerCatalogue(tables, graphs).valid) {
         if (
             state.tasks.some((task) => task.task_id === trigger.targetTask) ||
-            (state.taskRecords ?? []).some((record) => record.task_id === trigger.targetTask && record.count > 0) ||
-            taskPackageRestoreRequired(state, trigger.sourceTask) ||
-            !taskNodeCompleted(state, trigger.sourceTask, trigger.sourceNode) ||
-            !taskUnlocked(trigger.targetGraph, state, { tables, accepting: true })
+            (state.taskRecords ?? []).some((record) => record.task_id === trigger.targetTask && record.count > 0)
         )
             continue
+        if (trigger.condition === 12045) {
+            if (
+                taskPackageRestoreRequired(state, trigger.sourceTask) ||
+                !taskNodeCompleted(state, trigger.sourceTask, trigger.sourceNode)
+            )
+                continue
+        } else {
+            if (!levels.has(trigger.areaId)) levels.set(trigger.areaId, duelAreaLevel(tables, state, trigger.areaId))
+            if (levels.get(trigger.areaId) < trigger.level) continue
+        }
+        if (!taskUnlocked(trigger.targetGraph, state, { tables, accepting: true })) continue
         acceptTask(trigger.targetGraph, state, now)
         added.push(trigger.targetTask)
     }

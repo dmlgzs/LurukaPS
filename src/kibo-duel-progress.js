@@ -2,6 +2,34 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { maximumLevel, advanceLevel } from './handlers/progression.js'
 
+// The authority is the stored level produced by grantDuelAreaExperience and
+// sent in10740; leftover XP and victory/participation counts are not levels.
+export function duelAreaLevel(tables, state, areaId) {
+    ensure(
+        tables.get('kibo_duel_area_type').some((row) => row.Id === areaId),
+        'Duel area definition is unavailable',
+        ErrorCode.KiboDuelAreaNotExist,
+    )
+    const areas = state.kiboDuelAreas
+    ensure(
+        areas === undefined || (areas && typeof areas === 'object' && !Array.isArray(areas)),
+        'Invalid authoritative duel area ledger',
+        ErrorCode.GameConfig,
+    )
+    const saved = areas?.[areaId],
+        level = saved === undefined ? 1 : saved?.lvl
+    ensure(
+        (saved === undefined || (saved && typeof saved === 'object' && !Array.isArray(saved) && saved.id === areaId)) &&
+            Number.isSafeInteger(level) &&
+            level >= 1 &&
+            level <= 0xffffffff &&
+            tables.get('kibo_duel_area_level').some((row) => row.areaType === areaId && row.level === level),
+        'Invalid authoritative duel area level',
+        ErrorCode.GameConfig,
+    )
+    return level
+}
+
 export function grantDuelAreaExperience(tables, state, currencyId, amount) {
     const area = tables.get('kibo_duel_area_type').find((row) => row.currencyId === currencyId)
     if (!area) return false

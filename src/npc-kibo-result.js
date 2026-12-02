@@ -2,7 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { recordNoviceDuelVictory } from './novice-duel-victory.js'
 import { recordNoviceNpcEventWin } from './novice-duel-events.js'
 import { recordNoviceNpcSpeciesWin } from './novice-duel-species.js'
-import { NoviceTasks } from './novice-tasks.js'
+import { NoviceTasks, taskManualModel } from './novice-tasks.js'
 import { arenaScoreOutcome, arenaOutcomeTime } from './npc-kibo-outcome-time.js'
 import { recordNoviceDuelFeverOutcome } from './novice-duel-fever.js'
 import { arenaContext } from './npc-kibo-time.js'
@@ -12,10 +12,12 @@ import { publishArenaStatistics } from './npc-kibo-statistics.js'
 import { ensure, syncPlayer, syncPets } from './handlers/common.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { WorldObjectCatalog } from './world-objects.js'
-import { refreshTaskProgress } from './tasks.js'
+import { refreshTaskProgress, taskSnapshot } from './tasks.js'
+import { unlockTriggeredTasks } from './task-triggers.js'
 import { duelProgressSnapshot } from './kibo-duel-progress.js'
 import { rewardSource } from './reward-source.js'
 import { selectedArenaGroup } from './npc-kibo-duel.js'
+import { notifyJourney } from './journey.js'
 import { withoutArenaOrigins } from './npc-kibo-origins.js'
 import { clearArenaStageBuffs } from './npc-kibo-stage-buffs.js'
 
@@ -39,17 +41,21 @@ function notifyProgress(c) {
         ...duelProgressSnapshot(c.tables, c.state),
     })
     const changed = refreshTaskProgress(c.tables, c.state)
-    if (changed.length) c.pushBefore('CSProtoTaskSync', { tasks: changed })
+    const newTasks = unlockTriggeredTasks(c.tables, c.state, c.now)
+    if (newTasks.length) c.pushBefore('CSProtoTaskSync', { ...taskSnapshot(c.tables, c.state), new_task_ids: newTasks })
+    else if (changed.length) c.pushBefore('CSProtoTaskSync', { tasks: changed })
     // NPC results can originate in a shallow deferred tick, outside Game's
     // ordinary novice notify path. Separate mutable completion receipts first.
-    if (c.state.noviceTasks)
-        c.state.noviceTasks = {
-            ...c.state.noviceTasks,
-            claimedTasks: { ...c.state.noviceTasks.claimedTasks },
-            claimedGroups: { ...c.state.noviceTasks.claimedGroups },
-            completedTasks: { ...c.state.noviceTasks.completedTasks },
-        }
-    new NoviceTasks(c.tables).notify(c)
+    if (taskManualModel(c.tables) === 'novice') {
+        if (c.state.noviceTasks)
+            c.state.noviceTasks = {
+                ...c.state.noviceTasks,
+                claimedTasks: { ...c.state.noviceTasks.claimedTasks },
+                claimedGroups: { ...c.state.noviceTasks.claimedGroups },
+                completedTasks: { ...c.state.noviceTasks.completedTasks },
+            }
+        new NoviceTasks(c.tables).notify(c)
+    } else notifyJourney(c, 'KiboDuel')
 }
 
 function grant(c, rewards, guids) {
@@ -142,7 +148,13 @@ export function settleNpcArena(c, outcome) {
     const settlementSeconds = Number(
         c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_SETTLEMENT_TIME')?.value,
     )
-    ensure(settlementSeconds > 0, 'NPC settlement duration unavailable', ErrorCode.GameConfig)
+    // Current TIME=0 means no extra server wait before the EXIT presentation
+    // stage. Stage7 opens the result UI; MultiCampaignQuit alone leaves map.
+    ensure(
+        Number.isSafeInteger(settlementSeconds) && settlementSeconds >= 0 && settlementSeconds <= 0x7fffffff,
+        'NPC settlement duration unavailable',
+        ErrorCode.GameConfig,
+    )
     stopArenaPetAI(c)
     clearArenaStageBuffs(c)
     c.state.combat.npcDuel = {
