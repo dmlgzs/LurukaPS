@@ -318,7 +318,7 @@ export function prepareSentPeerCache(protocol, session, packet) {
         session.syncCache = cache
     }
 }
-export function optimizeSyncPackets(protocol, session, packets, requestName = '', taskId) {
+function optimizeSyncPacketsDraft(protocol, session, packets, requestName = '', taskId) {
     // Called after the state transaction succeeded, in actual send order. Do
     // not deduplicate in packet() creation order (pushBefore can reorder it).
     const decoded = new Map()
@@ -342,12 +342,13 @@ export function optimizeSyncPackets(protocol, session, packets, requestName = ''
     )
     const force = forceRequests.has(requestName) || scene || allPlay
     const login = ['CSProtoEnterGame', 'CSProtoRenterGame', 'CSProtoCreatePlayer'].includes(requestName)
-    const cache = login ? new Map() : (session.syncCache ?? new Map()),
+    const cache = login ? new Map() : new Map(session.syncCache ?? []),
         delta = new Delta(
             cache,
             force,
             taskId,
             ['CSProtoQuickChangeGroupInfo', 'CSProtoSwitchWorldGroup', 'CSProtoWearPet'].includes(requestName),
+            true,
         ),
         result = []
     if (scene || allPlay)
@@ -390,4 +391,36 @@ export function optimizeSyncPackets(protocol, session, packets, requestName = ''
     }
     session.syncCache = cache
     return result
+}
+
+// Only the optional post-transaction optimization is recoverable here. Store
+// and raw packet encoding failures occur before callers reach this function.
+export function optimizeSyncPackets(protocol, session, packets, requestName = '', taskId) {
+    try {
+        return optimizeSyncPacketsDraft(protocol, session, packets, requestName, taskId)
+    } catch (error) {
+        // The original full packets will update the receiver. An old cache
+        // cannot remain authoritative: a later return to its old value would
+        // otherwise be suppressed. Keep borrowed maps untouched, then rebuild.
+        session.syncCache = new Map()
+        const request = /^(?:CSProto[A-Za-z0-9_]{1,80}|tick)$/.test(requestName) ? requestName : 'unknown'
+        const errorKind = [
+            'Error',
+            'TypeError',
+            'RangeError',
+            'SyntaxError',
+            'ReferenceError',
+            'EvalError',
+            'URIError',
+            'AggregateError',
+        ].includes(error?.name)
+            ? error.name
+            : 'UnknownError'
+        console.warn('[sync-delta] optimization failed; using original encoded packets; cache reset', {
+            request,
+            packetCount: packets.length,
+            errorKind,
+        })
+        return packets
+    }
 }
