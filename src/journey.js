@@ -32,6 +32,7 @@ import { journeyAbyssStarsRule, journeyAbyssStars } from './journey-abyss-stars.
 import { shopPurchaseRule, shopPurchaseValue, shopPurchaseRevision } from './shop-purchase-progress.js'
 import { resourceSpendingRule, resourceSpendingValue, resourceSpendingRevision } from './resource-spending-progress.js'
 import { worldBossKillRule, worldBossKillValue, worldBossKillRevision } from './world-boss-kill-progress.js'
+import { petEvolutionProgressRule, petEvolutionProgressValue } from './pet-evolution-progress.js'
 
 const models = new WeakMap()
 const integers = (text, separator = '|') =>
@@ -43,12 +44,13 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005, 13006, 13035, 13036,
-    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049,
+    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026,
 ])
 function supportedShape(tokens, tables) {
     if (tokens[0] === 12061) return shopPurchaseRule(tables, tokens)
     if (tokens[0] === 15012) return resourceSpendingRule(tables, tokens)
     if (tokens[0] === 15049) return worldBossKillRule(tables, tokens)
+    if (tokens[0] === 12026) return petEvolutionProgressRule(tables, tokens)
     const [kind, ...p] = tokens,
         positive = (values) => values.every((v) => uint(v) && v > 0)
     if (kind === 11002) return p.length === 2 && p[0] === 0 && uint(p[1]) && p[1] > 0
@@ -123,6 +125,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 12061 || row.targetParam === 1) &&
             (tokens[0] !== 15012 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 15049 || tokens.at(-1) === row.targetParam) &&
+            (tokens[0] !== 12026 || tokens.at(-1) === row.targetParam) &&
             (![
                 11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
                 15072, 12062, 12016, 15010, 15027, 12247, 12275,
@@ -265,6 +268,7 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (row.tokens[0] === 12061) return shopPurchaseValue(tables, state, row.tokens)
     if (row.tokens[0] === 15012 && row.supported) return resourceSpendingValue(tables, state, row.tokens)
     if (row.tokens[0] === 15049 && row.supported) return worldBossKillValue(tables, state, row.tokens, facts)
+    if (row.tokens[0] === 12026 && row.supported) return petEvolutionProgressValue(tables, state, row.tokens, facts)
     const [kind, ...p] = row.tokens,
         heroes = state.player.heros_info.heros.filter((h) => !h.trail)
     if (!row.supported) return null
@@ -446,9 +450,9 @@ export function observeJourney(tables, state, kinds, now) {
         const raw = journeyValue(tables, state, row, facts, now)
         if (raw === null) continue
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
-        const authoritativeResource = [12016, 12070, 12092, 12275, 13005, 13036, 13124, 15010, 15042, 12247].includes(
-                row.tokens[0],
-            ),
+        const authoritativeResource = [
+                12016, 12026, 12070, 12092, 12275, 13005, 13036, 13124, 15010, 15042, 12247,
+            ].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
                 : Math.max(saved?.value ?? 0, Math.min(row.targetParam, raw))
@@ -556,7 +560,7 @@ const dirtyKinds = [
         /Hero|Soul|Ornament|Equip|Trial|Group|Wear/,
         [12055, 12212, 12229, 12235, 12275, 13002, 13005, 13006, 13036, 15042],
     ],
-    [/Pet|Catch|Hatch|Egg/, [11002, 12014, 12040, 12046, 13035, 15042, 15045, 12247]],
+    [/Pet|Catch|Hatch|Egg/, [11002, 12014, 12026, 12040, 12046, 13035, 15042, 15045, 12247]],
     [
         /Home|Build|Crop|Plant|Cook|Product|Ranch|Collection|Shop|Exchange|Item|GM|Playable|Entrust|Dungeon|WorldMapExplore/,
         [...shared, 12018, 12092, 15017, 15027, 13104, 13039, 12016, 15072, 15010, 12247],
@@ -608,7 +612,8 @@ export function notifyJourney(c, protocolName) {
         const kinds = dirtyKinds.filter(([pattern]) => pattern.test(protocolName)).flatMap(([, kinds]) => kinds)
         // Rewards and automatic settlements can change a domain under another
         // request name. Observe its real revision, not just the packet's label.
-        if (ledger.observedSources?.pet !== revisions.pet) kinds.push(12014, 12040, 12046, 13035, 15042, 15045, 12247)
+        if (ledger.observedSources?.pet !== revisions.pet)
+            kinds.push(12014, 12026, 12040, 12046, 13035, 15042, 15045, 12247)
         if (ledger.observedSources?.petFormation !== revisions.petFormation) kinds.push(15042)
         if (ledger.observedSources?.systems !== revisions.systems) kinds.push(12042)
         if (ledger.observedSources?.home !== revisions.home)
