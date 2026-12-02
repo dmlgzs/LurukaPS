@@ -3,7 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mutationCreditLimits, mutationPolicy } from './pet-mutation-policy.js'
 import { mutationProposalProofGuid } from './pet-guid-aliases.js'
-import { isCanonicalPetGuid, petGuidOwner } from './pet-guid.js'
+import { isCanonicalPetGuid, parsePetGuid, petGuidOwner } from './pet-guid.js'
 
 export { mutationPolicy }
 export const MutationSourceSkipTag = Object.freeze({
@@ -140,6 +140,9 @@ export function mutationWritePet(state, guid, update, changed = true) {
     return next
 }
 export function readMutationCreditState(tables, state, petGuid) {
+    return inspectMutationCreditState(tables, state, petGuid)
+}
+function inspectMutationCreditState(tables, state, petGuid, legacyMigrationPet = null) {
     const root = checkRoot(state)
     const { cap, step } = mutationCreditLimits(tables)
     if (!mutationGuid(petGuid))
@@ -148,7 +151,7 @@ export function readMutationCreditState(tables, state, petGuid) {
             tag: MutationSourceSkipTag.QualificationUnverifiable,
             detail: 'invalid-permanent-guid',
         }
-    if (!isCanonicalPetGuid(petGuid, petGuidOwner(state)))
+    if (!legacyMigrationPet && !isCanonicalPetGuid(petGuid, petGuidOwner(state)))
         return {
             status: 'quarantined',
             tag: MutationSourceSkipTag.QualificationUnverifiable,
@@ -157,6 +160,8 @@ export function readMutationCreditState(tables, state, petGuid) {
     ensure(Array.isArray(state.pets), 'Malformed owned pet collection', ErrorCode.GameConfig)
     const matches = state.pets.filter((pet) => mutationObject(pet) && pet.guid === petGuid)
     const pet = matches.length === 1 ? matches[0] : null
+    if (legacyMigrationPet)
+        ensure(pet === legacyMigrationPet, 'Legacy mutation migration record changed', ErrorCode.GameConfig)
     if (!pet)
         return {
             status: 'quarantined',
@@ -270,6 +275,34 @@ export function recordMutationSourceReceipt(state, key, receipt) {
 export function mutationManualState(tables, state, guid) {
     const pet = mutationOwnedPet(state, guid)
     const data = readMutationCreditState(tables, state, guid)
+    return inspectMutationManualState(state, guid, pet, data)
+}
+// Read-only preflight for migratePetGuidIdentity, before its typed remap.
+// This is not an ownership exception accepted by a public mutation operation.
+export function mutationLegacyGuidMigrationState(tables, state, pet) {
+    ensure(
+        state.petGuidMigration === undefined,
+        'Legacy mutation preflight is outside migration',
+        ErrorCode.InvalidLogic,
+    )
+    ensure(mutationObject(pet) && mutationGuid(pet.guid), 'Malformed legacy mutation pet', ErrorCode.GameConfig)
+    ensure(lookupPet(state, pet.guid) === pet, 'Legacy mutation pet is not in the owned roster', ErrorCode.PetNotExist)
+    const id = parsePetGuid(pet.guid)
+    ensure(
+        !pet.trial &&
+            !pet.trail &&
+            !pet.is_trial &&
+            !pet.abyss &&
+            pet.type !== 2 &&
+            [0, 2].includes(id.type) &&
+            (id.type !== 0 || id.index === 0) &&
+            !isCanonicalPetGuid(pet.guid, petGuidOwner(state)),
+        'Legacy mutation identity is not admitted for remapping',
+        ErrorCode.GameConfig,
+    )
+    return inspectMutationManualState(state, pet.guid, pet, inspectMutationCreditState(tables, state, pet.guid, pet))
+}
+function inspectMutationManualState(state, guid, pet, data) {
     ensure(data.status !== 'quarantined', 'Malformed mutation state required by manual operation', ErrorCode.GameConfig)
     const root = checkRoot(state)
     const row = root?.pets[guid]

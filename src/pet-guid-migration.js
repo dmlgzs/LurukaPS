@@ -11,7 +11,7 @@ import {
 import { isStarterPet } from './pet-catalog.js'
 import { petIdentityMigration } from './pet-guid-aliases.js'
 import { migratePetReferences, petReferenceAllocationFloor } from './pet-guid-references.js'
-import { mutationManualState, mutationHash } from './pet-mutation-state.js'
+import { mutationManualState, mutationHash, mutationLegacyGuidMigrationState } from './pet-mutation-state.js'
 import { mutationProofCatalog, mutationGenome, mutationBaseHash } from './pet-mutation-catalog.js'
 
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -72,7 +72,7 @@ export function migratePetGuidIdentity(tables, state, protocol) {
         if (isStarterPet(pet, state, sourceEntries) && !origins[current])
             origins[current] = { kind: 'legacy-starter', configId: pet.config_id }
         if (!mapping[old] || !state.petMutation?.pets?.[old]?.pending) continue
-        const saved = mutationManualState(tables, state, old),
+        const saved = mutationLegacyGuidMigrationState(tables, state, pet),
             genes = mutationGenome(mutationProofCatalog(tables), saved.pet)
         ensure(
             mutationBaseHash(saved.pet, genes) === saved.pending.baseHash,

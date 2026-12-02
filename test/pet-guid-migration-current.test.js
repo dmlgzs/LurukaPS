@@ -18,7 +18,12 @@ import {
     mutationBaseHash,
     mutationSlotDomain,
 } from '../src/pet-mutation-catalog.js'
-import { mutationSourceReceiptKey, findMutationSourceReceipt } from '../src/pet-mutation-state.js'
+import {
+    mutationSourceReceiptKey,
+    findMutationSourceReceipt,
+    mutationOwnedPet,
+    mutationLegacyGuidMigrationState,
+} from '../src/pet-mutation-state.js'
 import { abyssPetGuid, abyssChallengeRoster } from '../src/abyss-roster.js'
 import { validateAbyssCheckpoint } from '../src/abyss-resume.js'
 import { registerRanch } from '../src/handlers/ranch.js'
@@ -227,6 +232,13 @@ test('legitimate old pending accepts or retains its exact proposal while paid re
         const state = legacy(),
             old = state.pets[0].guid
         storedProposal(state)
+        assert.throws(
+            () => mutationOwnedPet(state, old),
+            (e) => e.code === ErrorCode.PetNotExist,
+        )
+        const preflightBefore = copy(state)
+        assert.equal(mutationLegacyGuidMigrationState(tables, state, state.pets[0]).pending.petGuid, old)
+        assert.deepEqual(state, preflightBefore, 'Legacy preflight must not write, spend or resolve')
         const pending = copy(state.petMutation.pets[old].pending),
             originalGenes = copy(state.pets[0].gene_infos)
         const key = mutationSourceReceiptKey(19, '1'),
@@ -247,6 +259,10 @@ test('legitimate old pending accepts or retains its exact proposal while paid re
             active = state.petMutation.pets[current].pending
         assert.deepEqual({ ...active, petGuid: old }, pending)
         assert.deepEqual(findMutationSourceReceipt(state, key), receipt)
+        assert.throws(
+            () => mutationLegacyGuidMigrationState(tables, state, state.pets[0]),
+            (e) => e.code === ErrorCode.InvalidLogic,
+        )
         confirmMutation(tables, state, current, accept, 1800000001)
         assert.equal(state.pets[0].mutation_times, pending.counterAfter)
         assert.deepEqual(state.pets[0].gene_infos[0], accept ? pending.candidate : originalGenes[0])
