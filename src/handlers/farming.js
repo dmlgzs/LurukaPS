@@ -1,3 +1,4 @@
+import { recordSuccessfulTreePlantings } from '../tree-plant-progress.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensureHome } from '../home.js'
 import { validatePlacement } from '../home-grid.js'
@@ -194,6 +195,7 @@ export function registerFarming(on, tables) {
             }
             if (home.cropOutcomes) delete home.cropOutcomes[build.guid]
         }
+        recordSuccessfulTreePlantings(tables, c.state, plantings)
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return {}
     })

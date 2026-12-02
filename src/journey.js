@@ -1,3 +1,4 @@
+import { treePlantRule, treePlantValue, treePlantRevision } from './tree-plant-progress.js'
 import { levelUpSuccessFacts, levelUpSuccessRule, levelUpSuccessValue } from './level-up-success.js'
 import { journeyDuelAreaRule, journeyDuelAreaValue, journeyDuelAreaSignature } from './journey-duel-area.js'
 import {
@@ -70,11 +71,12 @@ const integers = (text, separator = '|') =>
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
-    12100, 15000, 15001, 11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005,
-    13006, 13035, 13036, 13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029, 16038,
-    15030, 15038, 16074, 15033, 16018, 15044, 16042,
+    12058, 12100, 15000, 15001, 11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002,
+    13005, 13006, 13035, 13036, 13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029,
+    16038, 15030, 15038, 16074, 15033, 16018, 15044, 16042,
 ])
 function supportedShape(tokens, tables) {
+    if (tokens[0] === 12058) return treePlantRule(tables, tokens)
     if (tokens[0] === 12100) return journeyDuelAreaRule(tables, tokens)
     if (tokens[0] === 16042) return journeyAstraxiomLevelRule(tables, tokens)
     if ([15000, 15001].includes(tokens[0])) return levelUpSuccessRule(tokens)
@@ -156,6 +158,7 @@ export function journeyModel(tables) {
                     tokens[0],
                 )) &&
             supportedShape(tokens, tables) &&
+            (tokens[0] !== 12058 || tokens[2] === row.targetParam) &&
             (tokens[0] !== 12100 || tokens[2] === row.targetParam) &&
             (tokens[0] !== 13111 || row.targetParam === 1) &&
             (tokens[0] !== 12092 || row.targetParam === 1) &&
@@ -311,6 +314,7 @@ function petTeamLevels(state, facts) {
     return facts.get(key)
 }
 export function journeyValue(tables, state, row, facts = new Map(), now) {
+    if (row.tokens[0] === 12058 && row.supported) return treePlantValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 12100 && row.supported) return journeyDuelAreaValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 16042 && row.supported) return journeyAstraxiomLevelValue(tables, state, row.tokens, facts)
     if ([15000, 15001].includes(row.tokens[0]) && row.supported) return levelUpSuccessValue(state, row.tokens)
@@ -613,6 +617,7 @@ export function claimJourney(c, request) {
     return { rewards, ...(rewards.length ? { src: rewardSource(c.tables, 'journeyTaskReward') } : {}) }
 }
 const dirtyKinds = [
+    [/FieldPlant/, [12058]],
     [/KiboDuel/, [12100]],
     [/OculusSubmit/, [16042]],
     [/Gift/, [12227, 12228]],
@@ -629,6 +634,7 @@ const dirtyKinds = [
 ]
 function sourceRevisions(state, model, now) {
     const sources = {
+        treePlant: treePlantRevision(state),
         levelUpSuccess: levelUpSuccessFacts(state).revision,
         pet: state.petRevision ?? 0,
         home: state.homeRevision ?? 0,
@@ -702,6 +708,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.material !== revisions.material) kinds.push(15010)
         if (ledger.observedSources?.orders !== revisions.orders) kinds.push(15003, 13099)
         if (ledger.observedSources?.farmHarvest !== revisions.farmHarvest) kinds.push(12062)
+        if (ledger.observedSources?.treePlant !== revisions.treePlant) kinds.push(12058)
         if (ledger.observedSources?.hatch !== revisions.hatch) kinds.push(11002)
         if (ledger.observedSources?.ornament !== revisions.ornament)
             kinds.push(12212, 12275, 13005, 13036, 15033, 16018)
