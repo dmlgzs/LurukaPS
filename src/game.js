@@ -1,3 +1,4 @@
+import { recoverSupersededStoryCampaign } from './story-campaign-source-recovery.js'
 import { playerDataWire } from './player-data-wire.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
 import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
@@ -1141,6 +1142,16 @@ export class Game {
                 recoverRetiredAbyssRun(this.tables, state, now)
                 prepareTaskScenes(this.tables, state, { login: true })
                 ensureEntrustSceneObjects(this.tables, state, now)
+                recoverSupersededStoryCampaign({
+                    tables: this.tables,
+                    state,
+                    id: session.id,
+                    now,
+                    previousMapId,
+                    randomInt: this.rng,
+                    push: () => {},
+                    pushBefore: () => {},
+                })
                 ensureStoryCampaignScene(this.tables, state, now)
                 ensureCultTrialScene(this.tables, state, now)
                 ensureAbyssScene(this.tables, state, now)
