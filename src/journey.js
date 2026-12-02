@@ -31,6 +31,7 @@ import { homeAggregateClaimCount } from './home-aggregate-progress.js'
 import { journeyAbyssStarsRule, journeyAbyssStars } from './journey-abyss-stars.js'
 import { shopPurchaseRule, shopPurchaseValue, shopPurchaseRevision } from './shop-purchase-progress.js'
 import { resourceSpendingRule, resourceSpendingValue, resourceSpendingRevision } from './resource-spending-progress.js'
+import { worldBossKillRule, worldBossKillValue, worldBossKillRevision } from './world-boss-kill-progress.js'
 
 const models = new WeakMap()
 const integers = (text, separator = '|') =>
@@ -42,11 +43,12 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005, 13006, 13035, 13036,
-    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275,
+    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049,
 ])
 function supportedShape(tokens, tables) {
     if (tokens[0] === 12061) return shopPurchaseRule(tables, tokens)
     if (tokens[0] === 15012) return resourceSpendingRule(tables, tokens)
+    if (tokens[0] === 15049) return worldBossKillRule(tables, tokens)
     const [kind, ...p] = tokens,
         positive = (values) => values.every((v) => uint(v) && v > 0)
     if (kind === 11002) return p.length === 2 && p[0] === 0 && uint(p[1]) && p[1] > 0
@@ -120,6 +122,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 13124 || row.targetParam === 1) &&
             (tokens[0] !== 12061 || row.targetParam === 1) &&
             (tokens[0] !== 15012 || tokens.at(-1) === row.targetParam) &&
+            (tokens[0] !== 15049 || tokens.at(-1) === row.targetParam) &&
             (![
                 11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
                 15072, 12062, 12016, 15010, 15027, 12247, 12275,
@@ -261,6 +264,7 @@ function petTeamLevels(state, facts) {
 export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (row.tokens[0] === 12061) return shopPurchaseValue(tables, state, row.tokens)
     if (row.tokens[0] === 15012 && row.supported) return resourceSpendingValue(tables, state, row.tokens)
+    if (row.tokens[0] === 15049 && row.supported) return worldBossKillValue(tables, state, row.tokens, facts)
     const [kind, ...p] = row.tokens,
         heroes = state.player.heros_info.heros.filter((h) => !h.trail)
     if (!row.supported) return null
@@ -575,6 +579,7 @@ function sourceRevisions(state, model, now) {
         homeAggregate: state.homeAggregateClaimProgress?.revision ?? 0,
         shopPurchase: shopPurchaseRevision(state),
         spending: resourceSpendingRevision(state),
+        worldBossKill: worldBossKillRevision(state),
     }
     ensure(
         Object.values(sources).every((n) => Number.isSafeInteger(n) && n >= 0),
@@ -625,6 +630,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.homeAggregate !== revisions.homeAggregate) kinds.push(15027)
         if (ledger.observedSources?.shopPurchase !== revisions.shopPurchase) kinds.push(12061)
         if (ledger.observedSources?.spending !== revisions.spending) kinds.push(15012)
+        if (ledger.observedSources?.worldBossKill !== revisions.worldBossKill) kinds.push(15049)
         if (ledger.observedSources?.gift !== revisions.gift) kinds.push(12227, 12228)
         if (!kinds.length && !/Journey/.test(protocolName)) return
         observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds, c.now)
@@ -634,6 +640,13 @@ export function notifyJourney(c, protocolName) {
     const facts = sourceFacts(model, c.state)
     if (ledger.sourceSignature === syncKey(ledger, facts)) return
     publishJourney(c)
+}
+
+export function notifyWorldBossJourney(c) {
+    // Combat drafts borrow unrelated state. Clone only for a real boss death,
+    // rather than cloning all journey data for every ordinary damage report.
+    c.state.journey = structuredClone(c.state.journey)
+    if (observeJourney(c.tables, c.state, [15049], c.now).length) publishJourney(c)
 }
 export function publishJourney(c) {
     const model = journeyModel(c.tables),

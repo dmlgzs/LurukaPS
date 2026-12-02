@@ -8,14 +8,16 @@ import { Game } from '../src/game.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { recordExplorationKill } from '../src/kill-exploration.js'
+import { recordWorldBossKill, worldBossKillValue } from '../src/world-boss-kill-progress.js'
+import { completeExplorationMissions } from '../src/exploration-progress.js'
 
 test('accepted world HP0 credits20/25 exploration after life sync, including pet final blows, atomically and durably once', () => {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),
         protocol = new Protocol(cfg.base),
-        store = new Store(':memory:'),
-        session = {}
-    let sequence = 1,
+        store = new Store(':memory:')
+    let session = {},
+        sequence = 1,
         millis = 1800000000000
     const game = new Game(protocol, store, tables, {
         clock: () => Math.floor(millis / 1000),
@@ -85,6 +87,8 @@ test('accepted world HP0 credits20/25 exploration after life sync, including pet
             negative = structuredClone(state()),
             corpse = { ...definition, uuid: rare.guid, hp: 0, alive_state: 1 }
         assert.equal(recordExplorationKill(tables, negative, { ...corpse, captured: true }, 1800000000), false)
+        assert.equal(recordWorldBossKill(tables, negative, { ...corpse, captured: true }), false)
+        assert.equal(recordWorldBossKill(tables, negative, { ...corpse, config_id: 310001 }), false)
         negative.world.map_id = 6219
         negative.combat.map_id = 6219
         assert.equal(
@@ -92,7 +96,10 @@ test('accepted world HP0 credits20/25 exploration after life sync, including pet
             false,
             'dungeon HP0 is not a world kill',
         )
+        assert.equal(recordWorldBossKill(tables, negative, corpse), false)
+        assert.equal(worldBossKillValue(tables, state(), [15049, 0, 3, 100, 1, 400069, 1]), null)
         assert(!hit(hero, rare, -1).some((p) => p.id === 9125))
+        assert.equal(state().worldBossKillProgress, undefined)
         const before = structuredClone(state()),
             beforeDisk = disk(),
             publisher = game.packet
@@ -119,6 +126,13 @@ test('accepted world HP0 credits20/25 exploration after life sync, including pet
             hurtEcho >= 0 && hurtEcho < dead.indexOf(progress),
             'the current hurt callback precedes exploration completion',
         )
+        const journey = dead.find((p) => p.id === 11880)
+        assert(journey && dead.indexOf(journey) > hurtEcho, 'kill journey follows the actual life/hurt result')
+        assert.equal(decode(journey).journey_target.find((r) => r.target_id === 3070015).target_reward_status, 1)
+        assert.equal(worldBossKillValue(tables, state(), [15049, 0, 0, 100, 1, 400069, 1]), 1)
+        assert.equal(worldBossKillValue(tables, state(), [15049, 0, 0, 101, 1, 400069, 1]), 0)
+        assert.equal(worldBossKillValue(tables, state(), [15049, 0, 0, 0, 1, 0, 5]), 1)
+        assert.equal(state().worldBossKillProgress.counts['100:1:1:400069'], '1')
         assert.deepEqual(decode(progress).mission_info, [{ exploration_id: 100001301, num: 1, complete: true }])
         assert.equal(state().combat.entities[rare.guid].final_blow_guid, pet)
         assert(
@@ -128,13 +142,40 @@ test('accepted world HP0 credits20/25 exploration after life sync, including pet
         const revision = disk().revision
         assert(!hit(pet, rare, -1).some((p) => p.id === 9125))
         assert.equal(disk().revision, revision)
+        assert.equal(worldBossKillValue(tables, state(), [15049, 0, 0, 0, 1, 0, 5]), 1)
         admit(elite)
         hit(hero, elite, -enemyDefinition(tables, state(), elite.guid).max_hp)
         const exploration = state().exploration
         assert(exploration.mission_info.some((m) => m.exploration_id === 100001801 && m.complete))
         assert.equal(exploration.map_info.find((r) => r.map_id === 100).exp, priorExperience + 45)
-        call('EnterGame', { open_id: 'kill-exploration-current' }, {})
+        assert.equal(state().journey.targets[3070001].complete, true)
+        assert.equal(worldBossKillValue(tables, state(), [15049, 0, 0, 0, 1, 0, 5]), 2)
+        session = {}
+        call('EnterGame', { open_id: 'kill-exploration-current' })
         assert.deepEqual(state().exploration, exploration)
+        const third = target(320010),
+            oldMission = tables.get('explore').find((r) => r.condition === '12002|1|1|0|320010|1')
+        assert(oldMission)
+        // A trusted old exploration receipt is not a boss-kill receipt. This
+        // isolates durability when the new kill has no exploration delta.
+        store.transact(session.id, 0, (s) =>
+            completeExplorationMissions(tables, s, Math.floor(millis / 1000), [{ id: oldMission.id, num: 1 }]),
+        )
+        assert.equal(worldBossKillValue(tables, state(), [15049, 0, 0, 0, 1, 0, 5]), 2)
+        admit(third)
+        const priorRevision = disk().revision,
+            thirdDeath = hit(hero, third, -enemyDefinition(tables, state(), third.guid).max_hp)
+        assert(!thirdDeath.some((p) => p.id === 9125))
+        assert(thirdDeath.some((p) => p.id === 11880))
+        assert.equal(worldBossKillValue(tables, state(), [15049, 0, 0, 0, 1, 0, 5]), 3)
+        assert(disk().revision > priorRevision, 'new boss progress is durable without a new exploration reward')
+        assert.deepEqual(JSON.parse(disk().state).worldBossKillProgress, state().worldBossKillProgress)
+        const final = structuredClone(state().worldBossKillProgress)
+        hit(hero, third, -1)
+        assert.deepEqual(state().worldBossKillProgress, final)
+        session = {}
+        call('EnterGame', { open_id: 'kill-exploration-current' })
+        assert.deepEqual(state().worldBossKillProgress, final)
     } finally {
         store.close()
     }

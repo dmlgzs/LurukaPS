@@ -82,7 +82,13 @@ import { registerWorldDifficulty } from './handlers/world-difficulty.js'
 import { worldDifficultySnapshot } from './world-difficulty.js'
 import { registerAchievements } from './handlers/achievements.js'
 import { registerJourney } from './handlers/journey.js'
-import { journeySnapshot, observeJourney, notifyJourney, notifyJourneySystemUnlock } from './journey.js'
+import {
+    journeySnapshot,
+    observeJourney,
+    notifyJourney,
+    notifyJourneySystemUnlock,
+    notifyWorldBossJourney,
+} from './journey.js'
 import { achievementSnapshot, notifyAchievements } from './achievements.js'
 import { recordLoginDay } from './login-day-progress.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
@@ -1731,6 +1737,7 @@ export class Game {
                 const vehicleRevision = state.vehicleRevision ?? 0
                 const worldPointRewardRevision = state.worldPointRewardRevision ?? 0
                 const explorationKillRevision = state.explorationKillRevision ?? 0
+                const worldBossKillRevision = state.worldBossKillProgress?.revision ?? 0
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = state.petHandbookBonuses
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
@@ -2077,6 +2084,11 @@ export class Game {
                     this.packet('CSProtoWorldBuffSync', value),
                 )
                 const systemPlan = state.systemUnlockProgress === undefined ? null : this.systemUnlocks.observe(state)
+                const worldKillJourneyPackets = []
+                if (battleReport && (state.worldBossKillProgress?.revision ?? 0) !== worldBossKillRevision) {
+                    const push = (name, value) => worldKillJourneyPackets.push(this.packet(name, value))
+                    notifyWorldBossJourney({ ...context, push, pushBefore: push })
+                }
                 const systemPackets = [
                     ...medicineCleanup,
                     ...((state.appearanceRevision ?? 0) !== appearanceRevision
@@ -2114,6 +2126,7 @@ export class Game {
                         : []),
                     ...packets,
                     ...pushes,
+                    ...worldKillJourneyPackets,
                     ...((state.explorationKillRevision ?? 0) !== explorationKillRevision
                         ? [this.packet('CSProtoWorldExplorationSync', killExplorationSnapshot(this.tables, state))]
                         : []),
@@ -2145,6 +2158,8 @@ export class Game {
                               (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||
                               (draft.repeatClearRevision ?? 0) !== (base.repeatClearRevision ?? 0) ||
                               (draft.explorationKillRevision ?? 0) !== (base.explorationKillRevision ?? 0) ||
+                              (draft.worldBossKillProgress?.revision ?? 0) !==
+                                  (base.worldBossKillProgress?.revision ?? 0) ||
                               (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0)
                         : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
                           ? (draft, base) => {
