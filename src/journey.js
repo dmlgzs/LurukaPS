@@ -34,6 +34,11 @@ import { resourceSpendingRule, resourceSpendingValue, resourceSpendingRevision }
 import { worldBossKillRule, worldBossKillValue, worldBossKillRevision } from './world-boss-kill-progress.js'
 import { petEvolutionProgressRule, petEvolutionProgressValue } from './pet-evolution-progress.js'
 import {
+    worldPointCompletionRule,
+    worldPointCompletionValue,
+    worldPointCompletionSignature,
+} from './world-point-completion-progress.js'
+import {
     playableCompletionRule,
     playableCompletionValue,
     playableCompletionRevision,
@@ -49,7 +54,7 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005, 13006, 13035, 13036,
-    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060,
+    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029, 16038,
 ])
 function supportedShape(tokens, tables) {
     if (tokens[0] === 12061) return shopPurchaseRule(tables, tokens)
@@ -57,6 +62,7 @@ function supportedShape(tokens, tables) {
     if (tokens[0] === 15049) return worldBossKillRule(tables, tokens)
     if (tokens[0] === 12026) return petEvolutionProgressRule(tables, tokens)
     if (tokens[0] === 13060) return playableCompletionRule(tables, tokens)
+    if ([15029, 16038].includes(tokens[0])) return worldPointCompletionRule(tables, tokens)
     const [kind, ...p] = tokens,
         positive = (values) => values.every((v) => uint(v) && v > 0)
     if (kind === 11002) return p.length === 2 && p[0] === 0 && uint(p[1]) && p[1] > 0
@@ -133,6 +139,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 15049 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 12026 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 13060 || tokens.at(-1) === row.targetParam) &&
+            (![15029, 16038].includes(tokens[0]) || row.targetParam === 1) &&
             (![
                 11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
                 15072, 12062, 12016, 15010, 15027, 12247, 12275,
@@ -207,6 +214,7 @@ export function journeyModel(tables) {
         sourceReputationIds: [...sourceReputations].sort((a, b) => a - b),
         sourceSystemIds: [...sourceSystems].sort((a, b) => a - b),
         systemFacts: (state) => journeySystemFacts(tables, [...sourceSystems], state),
+        worldPointSignature: (state) => worldPointCompletionSignature(tables, state),
         sourceAbyssIds: [
             ...new Set(targets.filter((row) => row.supported && row.tokens[0] === 13111).map((row) => row.tokens[1])),
         ].sort((a, b) => a - b),
@@ -277,6 +285,8 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (row.tokens[0] === 15049 && row.supported) return worldBossKillValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 12026 && row.supported) return petEvolutionProgressValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 13060 && row.supported) return playableCompletionValue(tables, state, row.tokens, facts)
+    if ([15029, 16038].includes(row.tokens[0]) && row.supported)
+        return worldPointCompletionValue(tables, state, row.tokens, facts)
     const [kind, ...p] = row.tokens,
         heroes = state.player.heros_info.heros.filter((h) => !h.trail)
     if (!row.supported) return null
@@ -459,7 +469,7 @@ export function observeJourney(tables, state, kinds, now) {
         if (raw === null) continue
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
         const authoritativeResource = [
-                12016, 12026, 12070, 12092, 12275, 13005, 13036, 13060, 13124, 15010, 15042, 12247,
+                12016, 12026, 12070, 12092, 12275, 13005, 13036, 13060, 13124, 15010, 15029, 15042, 16038, 12247,
             ].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
@@ -605,6 +615,7 @@ function sourceRevisions(state, model, now) {
     return {
         ...sources,
         petFormation: petTeamSelection(state).signature,
+        worldPoints: model.worldPointSignature(state),
         systems: [...model.systemFacts(state)].map(([id, open]) => `${id}:${Number(open)}`).join(','),
         entrust: [...entrustFacts(model, state)].map(([id, stars]) => `${id}:${stars}`).join(','),
         abyss: model.sourceAbyssIds.map((id) => `${id}:${model.abyssPassedValue(state, id)}`).join(','),
@@ -624,6 +635,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.pet !== revisions.pet)
             kinds.push(12014, 12026, 12040, 12046, 13035, 15042, 15045, 12247)
         if (ledger.observedSources?.petFormation !== revisions.petFormation) kinds.push(15042)
+        if (ledger.observedSources?.worldPoints !== revisions.worldPoints) kinds.push(15029, 16038)
         if (ledger.observedSources?.systems !== revisions.systems) kinds.push(12042)
         if (ledger.observedSources?.home !== revisions.home)
             kinds.push(...shared, 12018, 12092, 15017, 13104, 13039, 12016, 12247)

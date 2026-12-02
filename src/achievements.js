@@ -1,4 +1,5 @@
 import { materialClearRule, materialClearValue } from './material-clear-progress.js'
+import { worldPointCompletionRule, worldPointCompletionValue } from './world-point-completion-progress.js'
 import { petPuzzleProgressRule, petPuzzleProgressValue } from './pet-puzzle-progress.js'
 import {
     compilePlayableCompletionConjunction,
@@ -115,6 +116,7 @@ export function achievementCatalogue(tables) {
                 (kind === 2004 && tokens.length === 2) ||
                 sharedRule(tokens) ||
                 achievementStateRule(tokens) ||
+                (row.param === 1 && worldPointCompletionRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && loginDayProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && farmHarvestProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && homeOrderProgressRule(tables, tokens)) ||
@@ -175,6 +177,7 @@ function observedValue(tables, model, row, state, completedTasks, facts) {
         return ornamentProgressValue(tables, state, rule.tokens, facts)
     if (rule.readingScalar) return readingAchievementValue(tables, state, rule.tokens, facts)
     if (rule.bossScalar) return worldBossKillValue(tables, state, rule.tokens, facts)
+    if ([15029, 16038].includes(rule.tokens?.[0])) return worldPointCompletionValue(tables, state, rule.tokens, facts)
     const [kind, ...p] = rule.tokens
     if (kind === 2007) return completedTasks.has(p[0]) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
@@ -229,9 +232,11 @@ export function observeAchievements(tables, state, now, selection) {
         const reclamationRule = rule.tokens?.[0] === 12031 && rule.supported
         const puzzleRule = rule.tokens?.[0] === 12048 && rule.supported
         const homeCurrencyRule = rule.tokens?.[0] === 12029 && rule.supported
+        const pointRule = [15029, 16038].includes(rule.tokens?.[0]) && rule.supported
         const authoritative =
             rule.readingScalar ||
             rule.bossScalar ||
+            pointRule ||
             loginRule ||
             materialRule ||
             heroCountRule ||
@@ -243,6 +248,12 @@ export function observeAchievements(tables, state, now, selection) {
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
                 'Home currency achievement has no valid terminal receipt',
+                ErrorCode.GameConfig,
+            )
+        if (pointRule)
+            ensure(
+                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
+                'World point achievement has no complete terminal receipt',
                 ErrorCode.GameConfig,
             )
         if (puzzleRule)
