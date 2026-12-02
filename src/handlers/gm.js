@@ -15,6 +15,7 @@ import { gmHelpMessages, gmHelpText } from '../gm-help.js'
 import { serverChatNotice } from '../server-chat.js'
 import { rememberMap, worldSync } from './world.js'
 import { deliveryKey } from '../task-delivery.js'
+import { applyGMPetAppearance, parseGMPetSpecial } from '../gm-pet-appearance.js'
 import {
     TaskGraphs,
     acceptAvailableSideTasks,
@@ -26,7 +27,7 @@ import {
     taskSnapshot,
 } from '../tasks.js'
 const help =
-    'help | acceptall [dev] | cleardevtasks | giveall | giveallgifts | giveallheroes (allheroes) | giveallpets (allpets) | unlockallsaddles (allsaddles) | item <id> <count> | give <type> <id> <count> | gold <count> | diamond <count> | level <level> | monthcard <count> | statboost [on|off] | heal | tp <birth-point-id> | taskgoal | unlockmaps | unlockpoints (allpoints)'
+    'help | acceptall [dev] | cleardevtasks | giveall | giveallgifts | giveallheroes (allheroes) | giveallpets (allpets) | unlockallsaddles (allsaddles) | item <id> <count> | give <type> <id> <count> [pet-special] | gold <count> | diamond <count> | level <level> | monthcard <count> | statboost [on|off] | heal | tp <birth-point-id> | taskgoal | unlockmaps | unlockpoints (allpoints)'
 const decoder = new TextDecoder('utf-8', { fatal: true })
 function string(value) {
     const bytes = Buffer.from(value ?? '', 'base64')
@@ -162,13 +163,18 @@ export function createGMRunner({ enabled = true } = {}) {
             syncPlayer({ ...c, push: c.pushBefore })
             result = `Granted all ${rewards.filter((r) => r.itemtype === 3).length} common items (999 each, nonstackable 1); ensured one of every soul essence`
         } else if (['item', 'additem', 'give', 'gold', 'diamond'].includes(name)) {
-            let reward
+            let reward, appearance
             if (name === 'give') {
-                count(3)
+                ensure(args.length === 3 || args.length === 4, 'Usage: give <type> <id> <count> [pet-special]')
                 reward = {
                     itemtype: integer(args[0], 255),
                     itemid: integer(args[1], 0xffffffff),
                     itemnum: integer(args[2]),
+                }
+                if (args.length === 4) {
+                    ensure(reward.itemtype === 5, '特殊类型只适用于普通奇波奖励（类型5）')
+                    appearance = parseGMPetSpecial(args[3])
+                    applyGMPetAppearance(c.tables, { config_id: reward.itemid }, appearance, () => 0)
                 }
             } else if (name === 'item' || name === 'additem') {
                 count(2)
@@ -177,9 +183,16 @@ export function createGMRunner({ enabled = true } = {}) {
                 count(1)
                 reward = { itemtype: 10, itemid: name === 'gold' ? 2 : 1, itemnum: integer(args[0]) }
             }
-            grantRewards(c.tables, c.state, [reward])
+            const granted = grantRewards(c.tables, c.state, [reward])
+            if (appearance)
+                for (const item of granted) {
+                    const pet = c.state.pets.find((pet) => pet.guid === item.guid)
+                    ensure(pet, 'New GM pet instance is missing', ErrorCode.GameConfig)
+                    applyGMPetAppearance(c.tables, pet, appearance)
+                }
             syncPlayer({ ...c, push: c.pushBefore })
             result = `Granted ${reward.itemtype}:${reward.itemid} x${reward.itemnum}`
+            if (appearance) result += ` · ${appearance.name}`
         } else if (name === 'monthcard') {
             count(1)
             const quantity = integer(args[0])

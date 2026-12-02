@@ -190,6 +190,37 @@
                             </form>
                             <p id="account-error" class="error" role="alert"></p>
                         </article>
+                        <article id="asset-tools" class="card" hidden>
+                            <div class="section-title"><h2>存档资产</h2></div>
+                            <div class="account-actions" role="group" aria-label="资产类别">
+                                <button type="button" data-asset-kind="items" class="secondary">背包物品</button>
+                                <button type="button" data-asset-kind="pets" class="secondary">奇波</button>
+                                <button type="button" data-asset-kind="heroes" class="secondary">角色</button>
+                            </div>
+                            <form id="asset-search" class="toolbar asset-search">
+                                <label class="search-field"
+                                    >搜索已有实例<input
+                                        name="query"
+                                        placeholder="名称、配置ID或实例编号"
+                                        maxlength="100" /></label
+                                ><button class="secondary">搜索／刷新</button>
+                            </form>
+                            <div id="asset-list"></div>
+                            <div id="asset-pages" class="pagination"></div>
+                            <form id="asset-editor" hidden>
+                                <h3 id="asset-title"></h3>
+                                <p id="asset-identity" class="muted"></p>
+                                <div id="asset-fields" class="account-fields"></div>
+                                <p id="asset-note" class="muted"></p>
+                                <div class="account-actions">
+                                    <button id="asset-save" class="primary">预览修改</button
+                                    ><button id="asset-delete" type="button" class="secondary">删除该实例</button
+                                    ><button id="asset-close" type="button" class="secondary">收起</button>
+                                </div>
+                                <p id="asset-delete-reason" class="muted"></p>
+                            </form>
+                            <p id="asset-error" class="error" role="alert"></p>
+                        </article>
                     </section>
                     <section id="panel-resources" class="panel" hidden>
                         <div class="resource-layout">
@@ -220,6 +251,10 @@
                             <form id="grant-form" class="card grant-card">
                                 <h2>发放</h2>
                                 <div id="resource-choice" class="selection-placeholder">未选择资源</div>
+                                <label id="pet-special-field" hidden
+                                    >奇波特殊类型<select id="pet-special" disabled></select
+                                    ><small id="pet-special-hint" class="muted"></small
+                                ></label>
                                 <label for="quantity">数量</label
                                 ><input
                                     id="quantity"

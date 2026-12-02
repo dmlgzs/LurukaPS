@@ -1,0 +1,429 @@
+import { AdminError } from './admin-gm.js'
+import { maximumLevel } from './handlers/progression.js'
+import { textValue } from './handlers/common.js'
+import { upgradeInventory } from './inventory.js'
+import { pruneAutoCropShortcuts } from './home.js'
+import { heroSkillUpgrade } from './hero-skill-upgrades.js'
+import { syncBattle } from './battle.js'
+import { petGrade } from './pets.js'
+import { applyGMPetAppearance, parseGMPetSpecial, gmPetAppearanceOptions } from './gm-pet-appearance.js'
+import { mainHeroConfigId } from './main-hero.js'
+import { migratePetPresetWire } from './pet-guid-preset-wire.js'
+
+const check = (ok, message, status = 400) => {
+    if (!ok) throw new AdminError(status, message)
+}
+const object = (v) => v && typeof v === 'object' && !Array.isArray(v)
+const integer = (v, min = 0, max = 0xffffffff) => Number.isSafeInteger(v) && v >= min && v <= max
+const text = (value) => Buffer.from(value ?? '', 'base64').toString('utf8')
+const titles = { items: '背包物品', pets: '奇波', heroes: '角色' }
+const numberField = (key, label, min, max) => ({ key, label, type: 'number', min, max })
+
+// Identity reservations and completed acquisition facts survive deletion, just
+// as they do after native release. Unknown live references fail closed.
+const history = new Set([
+    'petProvenance',
+    'petGuidMigration',
+    'petStarSoulProgress',
+    'hatchReceipts',
+    'petCaptureResults',
+    'petCatchCards',
+    'playableChoiceReceipts',
+    'charKiboClaims',
+    'petEvolutionHistory',
+    'petEvolutionProfiles',
+    'petHandbook',
+    'gmHistory',
+])
+function references(state, entity, kind, protocol) {
+    const guid = String(entity.guid),
+        found = new Set(),
+        stack = [[state, '']]
+    const ownedBattle = new Set(
+        kind === 'heroes' ? state.player.heros_info.battle_infos.filter((row) => row.hero_id === guid) : [],
+    )
+    while (stack.length && found.size < 5) {
+        const [value, path] = stack.pop()
+        if (value === entity || ownedBattle.has(value)) continue
+        if ((typeof value === 'string' || typeof value === 'number') && String(value) === guid) {
+            found.add(path)
+            continue
+        }
+        if (!value || typeof value !== 'object') continue
+        for (const [key, child] of Object.entries(value)) {
+            if (!path && history.has(key)) continue
+            if (kind === 'pets' && key === 'pet_duel_group_info') {
+                try {
+                    migratePetPresetWire(protocol, child, {})
+                    const data = protocol.decode('cs.PetDuelGroupInfo', Buffer.from(child, 'base64'))
+                    if (
+                        (data.pet_guids ?? []).some(
+                            (row) => !row.is_trial && [row.guid, row.id].some((id) => String(id) === guid),
+                        )
+                    )
+                        found.add(path + '.' + key)
+                } catch {
+                    found.add(path + '.' + key)
+                }
+            }
+            if (key === guid) found.add(path + '.' + key)
+            stack.push([child, path ? path + '.' + key : key])
+        }
+    }
+    return [...found]
+}
+
+export class AdminAssets {
+    constructor(gm) {
+        this.gm = gm
+        this.tables = gm.game.tables
+    }
+    rows(state, kind) {
+        check(Object.hasOwn(titles, kind), '资产类别无效')
+        return kind === 'items'
+            ? state.player.sbag_infos.items
+            : kind === 'pets'
+              ? state.pets
+              : state.player.heros_info.heros
+    }
+    key(row, index, state, kind) {
+        return row.guid === undefined || (kind === 'items' && state.inventoryVersion !== 1)
+            ? `legacy:${index}`
+            : String(row.guid)
+    }
+    find(state, kind, key) {
+        check(typeof key === 'string' && key.length <= 64, '实例标识无效')
+        const rows = this.rows(state, kind),
+            index = rows.findIndex((row, i) => this.key(row, i, state, kind) === key)
+        check(index >= 0, '实例不存在，请重新读取列表', 404)
+        check(
+            rows.filter((row, i) => this.key(row, i, state, kind) === key).length === 1,
+            '实例编号重复，请先恢复有效备份',
+            409,
+        )
+        return { row: rows[index], index, rows }
+    }
+    brief(state, kind, row, index) {
+        const configId = kind === 'items' ? row.itemid : kind === 'pets' ? row.config_id : row.conf_id
+        const config = this.tables.find(kind === 'items' ? 'common_item' : kind === 'pets' ? 'pet' : 'hero', configId)
+        const name = kind === 'pets' ? text(row.pet_name) || config?.name : config?.name
+        return {
+            key: this.key(row, index, state, kind),
+            configId,
+            name: name || `未命名 · ${configId}`,
+            detail:
+                kind === 'items'
+                    ? `数量 ${row.itemnum} · ${row.deadtime ? '到期 ' + new Date(row.deadtime * 1000).toLocaleString('zh-CN') : '永久'}`
+                    : `Lv.${kind === 'pets' ? row.lv : row.hero_lv} · ${kind === 'pets' ? (row.is_lock ? '已锁定' : '未锁定') : row.trail ? '临时角色' : '永久角色'}`,
+        }
+    }
+    list(state, kind, query = '', page = 1) {
+        check(typeof query === 'string' && query.length <= 100 && integer(page, 1, 1000000), '检索参数无效')
+        const q = query.toLocaleLowerCase()
+        const all = this.rows(state, kind)
+            .map((row, i) => this.brief(state, kind, row, i))
+            .filter((row) => `${row.name} ${row.configId} ${row.key}`.toLocaleLowerCase().includes(q))
+        return { items: all.slice((page - 1) * 20, page * 20), total: all.length, page }
+    }
+    deleteReason(state, kind, row) {
+        if (kind === 'items') return ''
+        if (kind === 'pets' && row.type === 2) return '临时奇波不能修改或删除'
+        if (kind === 'pets' && row.is_lock) return '奇波已锁定，请先解锁'
+        if (kind === 'heroes') {
+            if (row.trail || row.type === 2) return '临时角色不能修改或删除'
+            if (row.conf_id === mainHeroConfigId(this.tables, state.player.basic_info.sex) || row.type === 1)
+                return '主角不能删除'
+            if (
+                (row.oguid ?? []).some((v) => String(v) !== '0') ||
+                String(row.wguid ?? 0) !== '0' ||
+                (row.rune_ids ?? []).some((v) => String(v) !== '0') ||
+                (row.pet_id && row.pet_id !== '0')
+            )
+                return '请先卸下角色装备、符文和携带奇波'
+        }
+        if (
+            kind === 'pets' &&
+            ((row.hero_id && row.hero_id !== '0') ||
+                row.roulette_pos ||
+                row.work_status ||
+                row.work_build ||
+                row.station_lock ||
+                row.can_not_release)
+        )
+            return '请先解除奇波的携带、骑乘、生产或保护状态'
+        const refs = references(state, row, kind, this.gm.protocol)
+        if (!refs.length) return ''
+        const names = {
+            player: '编队／装备',
+            home: '家园',
+            world: '世界／骑乘',
+            roulettes: '轮盘',
+            kiboDuelGroups: '奇波对决',
+            activities: '活动',
+            combat: '战斗',
+            abyssRun: '深渊',
+            homeFormationBackup: '家园编队',
+            entrust: '委托',
+        }
+        const labels = [...new Set(refs.map((p) => names[p.split('.')[0]] ?? '其他存档引用'))]
+        return `仍有${labels.join('、')}，请先解除关联；未开放强制删除`
+    }
+    detail(state, kind, key) {
+        const { row, index } = this.find(state, kind, key),
+            brief = this.brief(state, kind, row, index)
+        const values = {},
+            fields = []
+        const add = (field, value) => {
+            fields.push(field)
+            values[field.key] = value
+        }
+        if (kind === 'items') add(numberField('quantity', '数量', 1, 0xffffffff), row.itemnum)
+        else {
+            if (kind === 'pets') {
+                add({ key: 'name', label: '名称', type: 'text', maxLength: 40 }, text(row.pet_name))
+                add({ key: 'locked', label: '锁定', type: 'boolean' }, !!row.is_lock)
+                add(
+                    {
+                        key: 'special',
+                        label: '特殊类型',
+                        type: 'select',
+                        options: gmPetAppearanceOptions(this.tables, row.config_id),
+                    },
+                    row.special ?? 0,
+                )
+            }
+            const level = kind === 'pets' ? row.lv : row.hero_lv
+            const cap = maximumLevel(
+                this.tables.get(kind === 'pets' ? 'pet_level' : 'hero_level'),
+                state.player.basic_info.lv,
+            )
+            const minimum =
+                kind === 'pets'
+                    ? (row.base_lv ?? 1)
+                    : (this.tables.get('talent_rank').find((r) => r.heroId === row.conf_id && r.rank === row.hero_rank)
+                          ?.rankLevelLimit ?? 1)
+            add(numberField('level', '等级', Math.max(1, minimum), Math.max(cap, level)), level)
+            add(numberField('experience', '经验', 0, 0xffffffff), (kind === 'pets' ? row.exp : row.hero_exp) ?? 0)
+            const favors = this.tables.get(kind === 'pets' ? 'pet_favorability' : 'hero_favorability_exp')
+            const ids = favors.map((r) => (kind === 'pets' ? r.level : r.favorabilityLevel))
+            add(
+                numberField('favor', '好感等级', Math.min(...ids), Math.max(...ids)),
+                kind === 'pets' ? (row.favor_lv ?? 1) : (row.favorability_lv ?? 0),
+            )
+            add(
+                numberField('favorExperience', '好感经验', 0, 0xffffffff),
+                kind === 'pets' ? (row.favor_val ?? 0) : (row.favorability_exp ?? 0),
+            )
+            if (kind === 'heroes') {
+                const skills = String(this.tables.find('hero', row.conf_id)?.skillSystem ?? '')
+                    .split('|')
+                    .filter(Boolean)
+                    .map(Number)
+                for (const [slot, id] of skills.entries())
+                    if (id > 0) {
+                        const levels = this.tables
+                            .get('skill_level')
+                            .filter((r) => r.skillId === id)
+                            .map((r) => r.level)
+                        add(
+                            numberField('skill' + slot, `技能${slot + 1}等级`, 1, Math.max(1, ...levels)),
+                            row.system_skill_levels?.[slot] ?? 1,
+                        )
+                    }
+            }
+        }
+        const canEdit = !((kind === 'heroes' && (row.trail || row.type === 2)) || (kind === 'pets' && row.type === 2))
+        return {
+            ...brief,
+            values,
+            fields,
+            canEdit,
+            deleteReason: this.deleteReason(state, kind, row),
+            note:
+                kind === 'items'
+                    ? '数量修正不重放获得或消耗记录；到期时间保持不变。'
+                    : '仅修改列出的属性，实例身份和装备关系保持不变。',
+        }
+    }
+    level(state, kind, row, changes) {
+        const pet = kind === 'pets',
+            rows = this.tables.get(pet ? 'pet_level' : 'hero_level')
+        const lvKey = pet ? 'lv' : 'hero_lv',
+            expKey = pet ? 'exp' : 'hero_exp'
+        if (Object.hasOwn(changes, 'level')) {
+            check(
+                integer(changes.level, 1, maximumLevel(rows, state.player.basic_info.lv)),
+                '等级超过当前玩家等级允许的上限',
+            )
+            check(
+                rows.some((r) => r.lv === changes.level),
+                '等级配置不存在',
+            )
+            if (pet) check(changes.level >= (row.base_lv ?? 1), '等级不能低于该奇波记录的基础等级')
+            else {
+                const rank = this.tables
+                    .get('talent_rank')
+                    .find((r) => r.heroId === row.conf_id && r.rank === row.hero_rank)
+                check(
+                    rank && integer(rank.rankLevelLimit) && changes.level >= rank.rankLevelLimit,
+                    '等级低于当前天赋阶段要求或阶段配置不可用',
+                )
+            }
+            row[lvKey] = changes.level
+            if (!Object.hasOwn(changes, 'experience')) row[expKey] = 0
+        }
+        if (Object.hasOwn(changes, 'experience')) row[expKey] = changes.experience
+        if (Object.hasOwn(changes, 'level') || Object.hasOwn(changes, 'experience')) {
+            const curve = rows.find((r) => r.lv === row[lvKey])
+            check(
+                curve && integer(row[expKey]) && (curve.exp > 0 ? row[expKey] < curve.exp : row[expKey] === 0),
+                '经验必须低于该等级的升级需求；无升级需求时经验为0',
+            )
+        }
+    }
+    favor(kind, row, changes) {
+        if (!Object.hasOwn(changes, 'favor') && !Object.hasOwn(changes, 'favorExperience')) return
+        const pet = kind === 'pets',
+            levels = this.tables.get(pet ? 'pet_favorability' : 'hero_favorability_exp')
+        const lvKey = pet ? 'favor_lv' : 'favorability_lv',
+            expKey = pet ? 'favor_val' : 'favorability_exp'
+        if (Object.hasOwn(changes, 'favor')) {
+            check(
+                integer(changes.favor) && levels.some((r) => (pet ? r.level : r.favorabilityLevel) === changes.favor),
+                '好感等级不存在',
+            )
+            row[lvKey] = changes.favor
+            if (!Object.hasOwn(changes, 'favorExperience')) row[expKey] = 0
+        }
+        if (Object.hasOwn(changes, 'favorExperience')) row[expKey] = changes.favorExperience
+        const curve = levels.find((r) => (pet ? r.level : r.favorabilityLevel) === (row[lvKey] ?? (pet ? 1 : 0)))
+        const need = pet ? curve?.exp : curve?.favorabilityExp
+        check(
+            integer(row[expKey]) && (need > 0 ? row[expKey] < need : need === 0 && row[expKey] === 0),
+            '好感经验超出当前等级范围',
+        )
+    }
+    apply(state, operation) {
+        check(object(operation) && ['update', 'delete'].includes(operation.action), '资产操作无效')
+        check(
+            Object.keys(operation).every((key) => ['kind', 'key', 'action', 'changes'].includes(key)),
+            '包含不支持的操作字段',
+        )
+        const { kind, key, action, changes } = operation
+        const { row, index, rows } = this.find(state, kind, key),
+            before = this.detail(state, kind, key)
+        if (kind === 'items')
+            check((row.itemtype ?? 3) === 3 && this.tables.find('common_item', row.itemid), '仅支持普通背包物品')
+        if (kind === 'items' && state.inventoryVersion !== 1) upgradeInventory(state)
+        check(before.canEdit, '临时实例不能修改或删除', 409)
+        let summary
+        if (action === 'delete') {
+            check(!before.deleteReason, before.deleteReason, 409)
+            check(
+                changes === undefined || (object(changes) && Object.keys(changes).length === 0),
+                '删除操作不能附带属性修改',
+            )
+            rows.splice(index, 1)
+            if (kind === 'heroes')
+                state.player.heros_info.battle_infos = state.player.heros_info.battle_infos.filter(
+                    (r) => r.hero_id !== key,
+                )
+            summary = [
+                ['资产', `${titles[kind]} · ${before.name}`],
+                ['实例', key],
+                ['影响', '仅删除该实例，不发放返还奖励；历史获得记录保留'],
+            ]
+        } else {
+            check(
+                object(changes) &&
+                    Object.keys(changes).length > 0 &&
+                    Object.keys(changes).every((key) => before.fields.some((f) => f.key === key)),
+                '没有修改或包含不支持的属性',
+            )
+            if (kind === 'items') {
+                check((row.itemtype ?? 3) === 3 && this.tables.find('common_item', row.itemid), '仅支持普通背包物品')
+                check(integer(changes.quantity, 1), '物品数量必须为1至4294967295的整数')
+                row.itemnum = changes.quantity
+            } else {
+                this.level(state, kind, row, changes)
+                this.favor(kind, row, changes)
+                if (kind === 'pets') {
+                    if (Object.hasOwn(changes, 'name')) {
+                        check(typeof changes.name === 'string', '名称无效')
+                        row.pet_name = textValue(Buffer.from(changes.name).toString('base64'), 20)
+                    }
+                    if (Object.hasOwn(changes, 'locked')) {
+                        check(typeof changes.locked === 'boolean', '锁定状态无效')
+                        row.is_lock = changes.locked
+                    }
+                    if (Object.hasOwn(changes, 'special')) {
+                        check(integer(changes.special, 0, 5), '特殊类型无效')
+                        if (changes.special !== (row.special ?? 0))
+                            applyGMPetAppearance(this.tables, row, parseGMPetSpecial(String(changes.special)))
+                    }
+                    if (Object.hasOwn(changes, 'level')) row.grade = petGrade(this.tables, row)
+                } else {
+                    const count = String(this.tables.find('hero', row.conf_id)?.skillSystem ?? '')
+                        .split('|')
+                        .filter(Boolean).length
+                    if (Object.keys(changes).some((key) => key.startsWith('skill')))
+                        row.system_skill_levels = Array.from(
+                            { length: Math.max(count, row.system_skill_levels?.length ?? 0) },
+                            (_, i) => row.system_skill_levels?.[i] ?? 1,
+                        )
+                    for (const field of before.fields.filter((f) => f.key.startsWith('skill')))
+                        if (Object.hasOwn(changes, field.key) || Object.hasOwn(changes, 'level')) {
+                            const target =
+                                    changes[field.key] ?? row.system_skill_levels?.[Number(field.key.slice(5))] ?? 1,
+                                slot = Number(field.key.slice(5))
+                            check(integer(target, 1, field.max), '技能等级无效')
+                            const probe = structuredClone(row)
+                            probe.system_skill_levels = Array.from(
+                                { length: Math.max(count, row.system_skill_levels?.length ?? 0) },
+                                (_, i) => row.system_skill_levels?.[i] ?? 1,
+                            )
+                            for (let level = 1; level < target; level++) {
+                                probe.system_skill_levels[slot] = level
+                                heroSkillUpgrade(this.tables, probe, slot)
+                            }
+                            if (Object.hasOwn(changes, field.key)) row.system_skill_levels[slot] = target
+                        }
+                }
+            }
+            const after = this.detail(state, kind, this.key(row, rows.indexOf(row), state, kind))
+            const display = (field, value) =>
+                field.type === 'boolean'
+                    ? value
+                        ? '是'
+                        : '否'
+                    : field.type === 'select'
+                      ? (field.options.find((r) => r.id === value)?.name ?? value)
+                      : value
+            summary = [
+                ['资产', `${titles[kind]} · ${before.name}`],
+                ['实例', key],
+                ...before.fields
+                    .filter((field) => before.values[field.key] !== after.values[field.key])
+                    .map((field) => [
+                        field.label,
+                        `${display(field, before.values[field.key])} → ${display(field, after.values[field.key])}`,
+                    ]),
+            ]
+            if (kind === 'pets' && Object.hasOwn(changes, 'special'))
+                summary.push(['保存配色', `模型 ${row.color ?? 0} · 星彩 ${row.colorful ?? 0}`])
+        }
+        if (kind === 'items') pruneAutoCropShortcuts(state)
+        else {
+            if (kind === 'pets') state.petRevision = (state.petRevision ?? 0) + 1
+            syncBattle({
+                id: state.player.basic_info.id,
+                state,
+                tables: this.tables,
+                now: this.gm.game.clock(),
+                push() {},
+                pushBefore() {},
+            })
+        }
+        return { summary, label: `${action === 'delete' ? '删除' : '修改'}${titles[kind]}` }
+    }
+}

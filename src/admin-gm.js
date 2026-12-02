@@ -2,10 +2,11 @@ import { createGMRunner } from './handlers/gm.js'
 import { syncBattle } from './battle.js'
 import { initializeFlightMount } from './mounts.js'
 import { gmRosterCatalogue } from './gm-roster-catalogue.js'
+import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
 
 export const adminCommands = [
     ['item', '发放物品', ['id', '数量'], ['additem'], false, true],
-    ['give', '按奖励类型发放', ['类型', 'id', '数量'], [], false, true],
+    ['give', '按奖励类型发放', ['类型', 'id', '数量', '可选 奇波特殊类型'], [], false, true],
     ['gold', '添加尤尼', ['数量'], [], false, true],
     ['diamond', '添加秘虹晶', ['数量'], [], false, true],
     ['giveall', '补齐全部物品与灵子', [], [], true],
@@ -175,6 +176,9 @@ export class AdminGM {
             itemCategories,
         }
         return this.resourceMeta
+    }
+    petAppearances(id) {
+        return { petId: id, items: gmPetAppearanceOptions(this.game.tables, id) }
     }
     resources(type, query, page, category = '') {
         const metadata = this.resourceMetadata()

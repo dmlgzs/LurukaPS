@@ -16,6 +16,9 @@ const state = {
     accountPlayerId: null,
     rollbackBackup: null,
     accountBusy: false,
+    petAppearanceLoading: false,
+    assetKind: 'items',
+    assetSelection: null,
 }
 const titles = {
     overview: '服务概览',
@@ -125,12 +128,15 @@ function loggedOut() {
     state.draft = null
     state.pickSignature = ''
     state.resourceMeta = null
+    resetPetAppearance()
     state.accountProfile = null
     state.accountPlayerId = null
     state.rollbackBackup = null
     $('#account-editor').reset()
     $('#account-editor').hidden = true
     $('#backup-file').value = ''
+    resetAssetEditor()
+    $('#asset-list').replaceChildren()
     void closePreviewDialog(true)
     $('#workspace').hidden = true
     $('#login-screen').hidden = false
@@ -199,6 +205,7 @@ function renderPlayer() {
     $('#choose-player').textContent = player ? '切换玩家' : '选择玩家'
     $('#player-detail').hidden = !player
     $('#account-tools').hidden = !player
+    $('#asset-tools').hidden = !player
     if (state.accountPlayerId !== player?.id) {
         state.accountPlayerId = player?.id ?? null
         state.accountProfile = null
@@ -206,9 +213,26 @@ function renderPlayer() {
         $('#account-editor').hidden = true
         $('#backup-file').value = ''
         $('#account-error').textContent = ''
+        state.assetKind = 'items'
+        $('#asset-search').reset()
+        resetAssetEditor()
+        $('#asset-error').textContent = ''
+        if (player)
+            loadAssets().catch((error) => {
+                $('#asset-error').textContent = error.message
+            })
     }
     $('#edit-player').disabled = $('#import-backup').disabled = !player || player.online || state.accountBusy
     $('#export-backup').disabled = !player || state.accountBusy
+    $('#asset-save').disabled = !player || player.online || state.accountBusy || !state.assetSelection?.item.canEdit
+    $('#asset-delete').disabled =
+        !player ||
+        player.online ||
+        state.accountBusy ||
+        !state.assetSelection ||
+        !!state.assetSelection.item.deleteReason
+    for (const node of document.querySelectorAll('#asset-fields input,#asset-fields select'))
+        node.disabled = !player || player.online || state.accountBusy || !state.assetSelection?.item.canEdit
     $('#account-status').textContent = player?.online
         ? '玩家在线，可导出实时备份；编辑与恢复需先退出游戏。'
         : '编辑与恢复下次登录生效。备份仅恢复到当前UID。'
@@ -241,16 +265,17 @@ function downloadBackup(backup, prefix = 'backup') {
     anchor.remove()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-async function accountTask(action) {
+async function accountTask(action, errorTarget = '#account-error') {
     if (state.accountBusy || !state.player) return
     state.accountBusy = true
-    $('#account-error').textContent = ''
-    $('#account-error').classList.remove('success')
+    const feedback = $(errorTarget)
+    feedback.textContent = ''
+    feedback.classList.remove('success')
     renderPlayer()
     try {
         await action(state.player.id)
     } catch (error) {
-        $('#account-error').textContent = error.message
+        feedback.textContent = error.message
     } finally {
         state.accountBusy = false
         renderPlayer()
@@ -268,27 +293,180 @@ function previewRows(rows) {
 async function accountPreview(id, kind, input) {
     const result = await api(`players/${id}/${kind}-preview`, input)
     if (state.player?.id !== id) return
-    state.draft = { account: true, playerId: id, token: result.token, requestId: requestId(), confirmed: true }
+    state.draft = {
+        account: true,
+        accountKind: kind,
+        playerId: id,
+        token: result.token,
+        requestId: requestId(),
+        confirmed: true,
+    }
     state.rollbackBackup = result.rollbackBackup ?? null
     previewRows([
         ['目标玩家', `${state.player.name || '未命名玩家'} · UID ${id}`],
-        ['操作', kind === 'edit' ? '修改资料' : '恢复个人存档'],
+        [
+            '操作',
+            result.actionLabel ||
+                (kind === 'edit'
+                    ? '修改资料'
+                    : kind === 'asset'
+                      ? input.operation.action === 'delete'
+                          ? '删除资产实例'
+                          : '修改资产属性'
+                      : '恢复个人存档'),
+        ],
         ...result.summary,
         ...result.warnings.map((text) => ['来源提示', text]),
         ['生效方式', '保存后，下次登录同步；预览5分钟有效'],
     ])
     $('#download-rollback').hidden = !state.rollbackBackup
+    $('#download-rollback').textContent = kind === 'asset' ? '下载修改前备份' : '下载覆盖前备份'
     $('#risk-row').hidden = false
     $('#risk-check').checked = false
     $('#risk-check').required = true
     $('#risk-check').disabled = !!state.rollbackBackup
     $('#risk-label').textContent = state.rollbackBackup
-        ? '我已保存覆盖前备份，确认覆盖该玩家的个人存档'
+        ? kind === 'asset'
+            ? '我已保存修改前备份，确认目标玩家与资产变更'
+            : '我已保存覆盖前备份，确认覆盖该玩家的个人存档'
         : '确认目标玩家与修改内容'
     $('#execute-error').textContent = ''
     $('#execute-button').textContent = '确认执行'
     $('#execute-button').disabled = !!state.rollbackBackup
     showPreviewDialog()
+}
+let assetListSerial = 0,
+    assetDetailSerial = 0
+function resetAssetEditor() {
+    ++assetDetailSerial
+    state.assetSelection = null
+    $('#asset-editor').hidden = true
+    $('#asset-fields').replaceChildren()
+    $('#asset-save').disabled = $('#asset-delete').disabled = true
+}
+function assetError(error) {
+    $('#asset-error').textContent = error.message
+}
+async function loadAssets(page = 1) {
+    if (!state.player) return
+    const id = state.player.id,
+        kind = state.assetKind,
+        serial = ++assetListSerial
+    for (const node of document.querySelectorAll('[data-asset-kind]'))
+        node.setAttribute('aria-pressed', String(node.dataset.assetKind === kind))
+    empty($('#asset-list'), '正在读取已有实例…')
+    const query = new FormData($('#asset-search')).get('query')
+    const result = await api(`players/${id}/assets?kind=${kind}&page=${page}&q=${encodeURIComponent(query)}`)
+    if (serial !== assetListSerial || state.player?.id !== id || state.assetKind !== kind) return
+    state.player.online = result.online
+    $('#asset-list').replaceChildren(
+        ...result.items.map((item) => {
+            const row = el('div', 'asset-row'),
+                copy = el('div')
+            copy.append(
+                el('strong', '', item.name),
+                el('small', '', `${item.detail} · ID ${item.configId}`),
+                el('small', '', `实例 ${item.key}`),
+            )
+            row.append(
+                copy,
+                button('编辑', () => loadAsset(id, kind, item.key).catch(assetError)),
+            )
+            return row
+        }),
+    )
+    if (!result.items.length) empty($('#asset-list'), '没有匹配的已有实例。新增资源请使用资源发放。')
+    paginate($('#asset-pages'), result, 20, (page) => loadAssets(page).catch(assetError))
+    renderPlayer()
+}
+async function loadAsset(id, kind, key) {
+    resetAssetEditor()
+    const serial = assetDetailSerial
+    $('#asset-error').textContent = ''
+    const result = await api(`players/${id}/assets?kind=${kind}&key=${encodeURIComponent(key)}`)
+    if (serial !== assetDetailSerial || state.player?.id !== id || state.assetKind !== kind) return
+    state.player.online = result.online
+    state.assetSelection = { id, kind, version: result.version, item: result.item }
+    const item = result.item,
+        form = $('#asset-editor')
+    $('#asset-title').textContent = item.name
+    $('#asset-identity').textContent = `配置ID ${item.configId} · 实例 ${item.key}`
+    $('#asset-note').textContent =
+        item.note + (result.online ? ' 玩家在线，仅可查看。' : ' 保存需下载修改前备份，下次登录生效。')
+    $('#asset-delete-reason').textContent = item.deleteReason
+    $('#asset-fields').replaceChildren(
+        ...item.fields.map((field) => {
+            const label = el('label', '', field.label),
+                input = el(field.type === 'select' ? 'select' : 'input')
+            input.name = field.key
+            if (field.type === 'boolean') {
+                input.type = 'checkbox'
+                input.checked = item.values[field.key]
+                label.className = 'check-row'
+            } else {
+                if (field.type === 'select') {
+                    input.replaceChildren(
+                        ...field.options.map((option) => {
+                            const node = el('option', '', option.name + (option.enabled ? '' : `（${option.reason}）`))
+                            node.value = String(option.id)
+                            node.disabled = !option.enabled
+                            return node
+                        }),
+                    )
+                } else {
+                    input.type = field.type
+                    if (field.type === 'number') {
+                        input.min = String(field.min)
+                        input.max = String(field.max)
+                        input.step = '1'
+                    }
+                    if (field.maxLength) input.maxLength = field.maxLength
+                }
+                input.value = String(item.values[field.key])
+                input.required = true
+            }
+            input.disabled = !item.canEdit || result.online
+            label.append(input)
+            return label
+        }),
+    )
+    for (const [key, exp] of [
+        ['level', 'experience'],
+        ['favor', 'favorExperience'],
+    ]) {
+        const node = form.elements.namedItem(key),
+            target = form.elements.namedItem(exp)
+        if (node && target)
+            node.addEventListener('change', () => {
+                target.value = '0'
+            })
+    }
+    form.hidden = false
+    renderPlayer()
+    const first = form.querySelector('input,select')
+    if (first && !first.disabled) first.focus()
+}
+async function previewAsset(action) {
+    await accountTask(async (id) => {
+        const selected = state.assetSelection
+        if (!selected || selected.id !== id) throw new Error('请重新选择实例。')
+        const operation = { kind: selected.kind, key: selected.item.key, action }
+        if (action === 'update') {
+            const changes = {}
+            for (const field of selected.item.fields) {
+                const node = $('#asset-editor').elements.namedItem(field.key)
+                const value =
+                    field.type === 'boolean'
+                        ? node.checked
+                        : ['number', 'select'].includes(field.type)
+                          ? Number(node.value)
+                          : node.value
+                if (value !== selected.item.values[field.key]) changes[field.key] = value
+            }
+            operation.changes = changes
+        }
+        await accountPreview(id, 'asset', { version: selected.version, operation })
+    }, '#asset-error')
 }
 async function refresh() {
     if (!state.csrf || state.refreshBusy) return
@@ -371,6 +549,44 @@ async function refresh() {
 }
 let playerSearchVersion = 0,
     resourceSearchVersion = 0
+let petAppearanceVersion = 0
+function resetPetAppearance() {
+    ++petAppearanceVersion
+    state.petAppearanceLoading = false
+    $('#pet-special-field').hidden = true
+    $('#pet-special').disabled = true
+    $('#pet-special').replaceChildren()
+    $('#pet-special-hint').textContent = ''
+}
+async function loadPetAppearance(resource) {
+    resetPetAppearance()
+    if (resource.type !== 5) return
+    const version = petAppearanceVersion
+    $('#pet-special-field').hidden = false
+    $('#pet-special-hint').textContent = '正在读取可用类型…'
+    state.petAppearanceLoading = true
+    try {
+        const result = await api(`pet-appearances?id=${resource.id}`)
+        if (version !== petAppearanceVersion) return
+        $('#pet-special').replaceChildren(
+            ...result.items.map((type) => {
+                const option = el('option', '', type.name + (type.enabled ? '' : `（${type.reason}）`))
+                option.value = String(type.id)
+                option.disabled = !type.enabled
+                return option
+            }),
+        )
+        $('#pet-special').value = '0'
+        $('#pet-special').disabled = false
+        $('#pet-special-hint').textContent = '特殊配色按该奇波的可用配置选取。'
+    } catch (error) {
+        if (version !== petAppearanceVersion) return
+        $('#pet-special-hint').textContent = error.message
+        throw error
+    } finally {
+        if (version === petAppearanceVersion) state.petAppearanceLoading = false
+    }
+}
 async function loadPlayers(page = 1) {
     state.playerPage = page
     const version = ++playerSearchVersion
@@ -443,7 +659,7 @@ async function loadResources(page = 1) {
         ...result.items.map((resource) => {
             const node = button(
                 '',
-                () => {
+                async () => {
                     state.resource = resource
                     for (const item of document.querySelectorAll('.resource-item')) item.classList.remove('selected')
                     node.classList.add('selected')
@@ -451,6 +667,7 @@ async function loadResources(page = 1) {
                         `${resource.name}\n${resource.categoryName || kinds[resource.type]} · ID ${resource.id}`
                     $('#quantity').value = '1'
                     $('#quantity').max = resource.type === 1 ? '1' : '1000000'
+                    await loadPetAppearance(resource)
                 },
                 'resource-item',
             )
@@ -567,8 +784,10 @@ async function execute(event) {
             state.accountProfile = null
             $('#account-editor').hidden = true
             $('#account-editor').reset()
+            resetAssetEditor()
         }
         await refresh()
+        if (account && state.page === 'players') await loadAssets()
         if (state.page === 'records') await loadRecords()
     } catch (error) {
         $('#execute-error').textContent = error.message
@@ -589,7 +808,11 @@ async function loadRecords(page = 1) {
             const row = el('article', 'record'),
                 name = el('div'),
                 metadata = el('div', 'subtle')
-            const accountLabel = { 'account-edit': '修改玩家资料', 'account-restore': '恢复个人存档' }[record.command]
+            const accountLabel = {
+                'account-edit': '修改玩家资料',
+                'account-restore': '恢复个人存档',
+                'account-asset': '修改存档资产',
+            }[record.command]
             name.append(
                 el(
                     'strong',
@@ -597,7 +820,8 @@ async function loadRecords(page = 1) {
                     `${accountLabel || `/${record.command} ${record.args.join(' ')}`} · UID ${record.player_id}`,
                 ),
             )
-            if (record.command === 'account-edit') name.append(el('small', 'subtle', record.args.join(' ')))
+            if (['account-edit', 'account-asset'].includes(record.command))
+                name.append(el('small', 'subtle', record.args.join(' ')))
             metadata.textContent = `${new Date(record.created_at).toLocaleString('zh-CN')} · ${record.mode === 'online' ? '在线' : '离线'} · ${record.request_id}`
             row.append(
                 name,
@@ -738,21 +962,43 @@ $('#backup-file').addEventListener('change', () => {
 })
 $('#download-rollback').addEventListener('click', () => {
     if (!state.rollbackBackup) return
-    downloadBackup(state.rollbackBackup, 'before-restore')
+    downloadBackup(state.rollbackBackup, state.draft?.accountKind === 'asset' ? 'before-change' : 'before-restore')
     $('#risk-check').disabled = false
     $('#execute-button').disabled = false
 })
+for (const node of document.querySelectorAll('[data-asset-kind]'))
+    node.addEventListener('click', () => {
+        state.assetKind = node.dataset.assetKind
+        $('#asset-search').reset()
+        resetAssetEditor()
+        loadAssets().catch(assetError)
+    })
+$('#asset-search').addEventListener('submit', (event) => {
+    event.preventDefault()
+    resetAssetEditor()
+    loadAssets().catch(assetError)
+})
+$('#asset-editor').addEventListener('submit', (event) => {
+    event.preventDefault()
+    void previewAsset('update')
+})
+$('#asset-delete').addEventListener('click', () => {
+    void previewAsset('delete')
+})
+$('#asset-close').addEventListener('click', resetAssetEditor)
 $('#resource-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadResources().catch(showError)
 })
 $('#resource-search select[name="type"]').addEventListener('change', () => {
     state.resource = null
+    resetPetAppearance()
     $('#resource-choice').textContent = '未选择资源'
     loadResources().catch(showError)
 })
 $('#resource-search select[name="category"]').addEventListener('change', () => {
     state.resource = null
+    resetPetAppearance()
     $('#resource-choice').textContent = '未选择资源'
     loadResources().catch(showError)
 })
@@ -762,11 +1008,18 @@ $('#grant-form').addEventListener('submit', (event) => {
         notice('请先选择要发放的资源。', true)
         return
     }
-    preview(
-        'give',
-        [String(state.resource.type), String(state.resource.id), $('#quantity').value],
-        `发放 ${state.resource.name} × ${$('#quantity').value}`,
-    ).catch(showError)
+    const args = [String(state.resource.type), String(state.resource.id), $('#quantity').value]
+    let specialLabel = ''
+    if (state.resource.type === 5) {
+        if (state.petAppearanceLoading || $('#pet-special').disabled) {
+            notice('请等待奇波特殊类型加载完成，或重新选择该奇波。', true)
+            return
+        }
+        const type = $('#pet-special').value
+        if (type !== '0') args.push(type)
+        specialLabel = ` · ${$('#pet-special').selectedOptions[0].textContent}`
+    }
+    preview('give', args, `发放 ${state.resource.name}${specialLabel} × ${$('#quantity').value}`).catch(showError)
 })
 $('#command-select').addEventListener('change', renderCommand)
 $('#command-form').addEventListener('submit', (event) => {

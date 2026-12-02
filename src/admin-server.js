@@ -139,7 +139,7 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 throw new AdminError(403, '会话校验失败')
             session.used = now
             const accountRoute =
-                /^\/api\/admin\/players\/([1-9]\d*)\/(profile|backup|edit-preview|restore-preview|account-commit)$/.exec(
+                /^\/api\/admin\/players\/([1-9]\d*)\/(profile|backup|assets|asset-preview|edit-preview|restore-preview|account-commit)$/.exec(
                     url.pathname,
                 )
             if (accountRoute) {
@@ -147,6 +147,19 @@ export async function startAdminServer(config, dependencies, logger = console) {
                     action = accountRoute[2]
                 if (req.method === 'GET' && action === 'profile') {
                     json(200, accounts.profile(id))
+                    return
+                }
+                if (req.method === 'GET' && action === 'assets') {
+                    json(
+                        200,
+                        accounts.assetList(
+                            id,
+                            url.searchParams.get('kind') ?? 'items',
+                            url.searchParams.get('q') ?? '',
+                            pageNumber(url),
+                            url.searchParams.get('key'),
+                        ),
+                    )
                     return
                 }
                 if (req.method === 'GET' && action === 'backup') {
@@ -158,13 +171,21 @@ export async function startAdminServer(config, dependencies, logger = console) {
                     json(200, backup)
                     return
                 }
-                if (req.method === 'POST' && ['edit-preview', 'restore-preview', 'account-commit'].includes(action)) {
+                if (
+                    req.method === 'POST' &&
+                    ['asset-preview', 'edit-preview', 'restore-preview', 'account-commit'].includes(action)
+                ) {
                     const body = await jsonBody(req, action === 'restore-preview' ? ACCOUNT_BACKUP_LIMIT + 4096 : 8192)
                     json(
                         200,
                         action === 'account-commit'
                             ? accounts.commit(id, body, token)
-                            : accounts.preview(id, action === 'edit-preview' ? 'edit' : 'restore', body, token),
+                            : accounts.preview(
+                                  id,
+                                  action === 'edit-preview' ? 'edit' : action === 'asset-preview' ? 'asset' : 'restore',
+                                  body,
+                                  token,
+                              ),
                     )
                     return
                 }
@@ -186,6 +207,12 @@ export async function startAdminServer(config, dependencies, logger = console) {
                     case '/api/admin/resource-categories':
                         json(200, gm.resourceMetadata())
                         return
+                    case '/api/admin/pet-appearances': {
+                        const id = Number(url.searchParams.get('id'))
+                        if (!Number.isSafeInteger(id) || id < 1) throw new AdminError(400, '奇波ID无效')
+                        json(200, gm.petAppearances(id))
+                        return
+                    }
                     case '/api/admin/resources': {
                         const type = Number(url.searchParams.get('type') ?? 0)
                         if (![0, 1, 3, 5, 9, 10].includes(type)) throw new AdminError(400, '资源类别无效')

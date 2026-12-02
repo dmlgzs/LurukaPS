@@ -667,6 +667,43 @@ main {
     flex-wrap: wrap;
     gap: 0.65rem;
 }
+.asset-search {
+    margin: 1.1rem 0;
+}
+.asset-row {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem 0;
+    border-bottom: 1px solid var(--line);
+}
+.asset-row > div {
+    flex: 1;
+    min-width: 0;
+}
+.asset-row small {
+    display: block;
+    margin-top: 0.3rem;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+.asset-row > button {
+    flex-shrink: 0;
+}
+#asset-editor {
+    margin-top: 1.4rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid var(--line);
+}
+#asset-identity,
+#asset-delete-reason {
+    overflow-wrap: anywhere;
+}
+.account-actions [data-asset-kind][aria-pressed='true'] {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: #fff3f8;
+}
 #account-error.success {
     color: #317967;
 }

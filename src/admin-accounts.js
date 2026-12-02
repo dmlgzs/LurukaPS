@@ -6,6 +6,8 @@ import { parsePetGuid, petGuidAllocationFloor, petProvenanceEntries } from './pe
 import { tableExportManifest } from './table-source.js'
 import { petBoxCount, lockedPetBoxes } from './pet-box-locks.js'
 import { requirePetModel } from './pet-model-eligibility.js'
+import { AdminAssets } from './admin-assets.js'
+import { upgradeInventory } from './inventory.js'
 
 export const ACCOUNT_BACKUP_LIMIT = 16 * 1024 * 1024
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -37,6 +39,7 @@ export class AdminAccounts {
     constructor(gm) {
         this.gm = gm
         this.previews = new Map()
+        this.assets = new AdminAssets(gm)
         this.source = {
             clientVersion: gm.protocol.clientVersion,
             tables: hash(tableExportManifest(gm.game.tables) ?? {}),
@@ -71,6 +74,17 @@ export class AdminAccounts {
             maxLevel: Math.max(...this.gm.game.tables.get('player_level').map((r) => r.id)),
         }
     }
+    assetList(id, kind, query, page, key) {
+        const state = this.snapshot(id)
+        return {
+            playerId: id,
+            version: hash(state),
+            online: this.gm.online(id),
+            ...(key === null
+                ? this.assets.list(state, kind, query, page)
+                : { item: this.assets.detail(state, kind, key) }),
+        }
+    }
     backup(id, state = this.snapshot(id)) {
         const saved = structuredClone(state)
         delete saved.player.basic_info.account
@@ -89,15 +103,15 @@ export class AdminAccounts {
     }
     offline(id) {
         check(this.gm.gmEnabled, '服务端 GM 已关闭', 403)
-        check(!this.gm.online(id), '资料修改和存档恢复要求玩家离线，请退出游戏后重新预览', 409)
+        check(!this.gm.online(id), '资料、资产修改和存档恢复要求玩家离线，请退出游戏后重新预览', 409)
     }
     independent(id, state) {
         check(
             !this.gm.game.teamV2.roomFor(id) && !this.gm.game.legacyMatchTeams.roomFor(id),
-            '请先退出组队，再恢复个人存档',
+            '请先退出组队，再修改或恢复存档',
             409,
         )
-        check(!state.multiCampaign, '备份或当前存档包含进行中的战斗／共享运行，请先回到普通世界重新备份', 409)
+        check(!state.multiCampaign, '存档包含进行中的战斗／共享运行，请先回到普通世界再操作', 409)
     }
     patch(state, changes) {
         check(
@@ -175,12 +189,22 @@ export class AdminAccounts {
             boxes = lists[6]
         for (const [rows, key] of [
             [heroes, 'guid'],
-            [items, 'itemid'],
             [essences, 'guid'],
             [pets, 'guid'],
             [boxes, 'id'],
         ])
             unique(rows, key)
+        check(items.every(object), '背包记录格式无效')
+        const itemGuids = items.filter((row) => row.guid !== undefined)
+        unique(itemGuids, 'guid')
+        for (const item of itemGuids)
+            check(
+                typeof item.guid === 'string' &&
+                    /^[1-9]\d{0,19}$/.test(item.guid) &&
+                    BigInt(item.guid) <= 0xffffffffffffffffn,
+                '背包实例编号无效',
+            )
+        if (state.inventoryVersion === 1) check(itemGuids.length === items.length, '背包实例编号缺失')
         const heroIds = new Set(heroes.map((row) => row.guid)),
             petIds = new Set(pets.map((row) => row.guid))
         const ref = (value, set) => value === undefined || String(value) === '0' || set.has(String(value))
@@ -285,7 +309,8 @@ export class AdminAccounts {
         let replacement,
             summary,
             warnings = [],
-            changes
+            changes,
+            actionLabel
         check(input.version === version, '玩家数据已变化，请重新读取资料或预览', 409)
         if (kind === 'edit') {
             changes = structuredClone(input.changes)
@@ -294,6 +319,14 @@ export class AdminAccounts {
             const before = this.values(current),
                 after = this.values(replacement)
             summary = Object.keys(changes).map((key) => [labels[key], `${before[key]} → ${after[key]}`])
+        } else if (kind === 'asset') {
+            this.independent(id, current)
+            replacement = structuredClone(current)
+            changes = structuredClone(input.operation)
+            const result = this.assets.apply(replacement, changes)
+            this.validateState(replacement, id, current.schema)
+            summary = result.summary
+            actionLabel = result.label
         } else {
             const backup = input.backup
             validateTree(backup)
@@ -307,9 +340,25 @@ export class AdminAccounts {
             check(Number.isFinite(Date.parse(backup.exportedAt)) && object(backup.source), '备份时间或来源信息无效')
             replacement = structuredClone(backup.state)
             this.independent(id, current)
+            if (replacement?.inventoryVersion !== 1 && Array.isArray(replacement?.player?.sbag_infos?.items))
+                try {
+                    check(replacement.player.sbag_infos.items.every(object), '旧背包记录格式无效')
+                    upgradeInventory(replacement)
+                } catch (error) {
+                    if (error.status || Number.isInteger(error.code)) throw error
+                    throw new AdminError(400, '旧背包实例记录损坏，无法迁移')
+                }
             this.validateState(replacement, id, current.schema)
             this.independent(id, replacement)
             replacement.player.basic_info.account = current.player.basic_info.account
+            if (current.nextItemGuid !== undefined || replacement.nextItemGuid !== undefined) {
+                const values = [
+                    current.nextItemGuid ?? '1',
+                    replacement.nextItemGuid ?? '1',
+                    ...current.player.sbag_infos.items.map((row) => String(BigInt(row.guid ?? '0') + 1n)),
+                ].map(BigInt)
+                replacement.nextItemGuid = String(values.reduce((a, b) => (a > b ? a : b)))
+            }
             // Never reuse instance identifiers issued after the backup was made.
             if (current.nextPetSequence !== undefined || replacement.nextPetSequence !== undefined)
                 replacement.nextPetSequence = Math.max(current.nextPetSequence ?? 1, replacement.nextPetSequence ?? 1)
@@ -350,7 +399,7 @@ export class AdminAccounts {
                 ['覆盖范围', '当前UID的个人存档；共享组队、聊天与全局记录不回滚'],
             ]
         }
-        const rollbackBackup = kind === 'restore' ? this.backup(id, current) : undefined
+        const rollbackBackup = kind !== 'edit' ? this.backup(id, current) : undefined
         this.prune(owner)
         const bytes = Buffer.byteLength(JSON.stringify(replacement))
         check(bytes <= ACCOUNT_BACKUP_LIMIT, '存档过大', 413)
@@ -366,6 +415,7 @@ export class AdminAccounts {
             binding: this.binding(id),
             replacement,
             changes,
+            actionLabel,
             expiresAt,
             bytes,
         })
@@ -376,6 +426,7 @@ export class AdminAccounts {
             expiresAt,
             summary,
             warnings,
+            ...(actionLabel ? { actionLabel } : {}),
             ...(rollbackBackup ? { rollbackBackup } : {}),
         }
     }
@@ -399,7 +450,7 @@ export class AdminAccounts {
         this.offline(id)
         const current = this.snapshot(id)
         check(hash(current) === preview.version, '玩家数据已变化，请刷新后重新预览', 409)
-        if (preview.kind === 'restore') {
+        if (preview.kind !== 'edit') {
             this.independent(id, current)
             this.independent(id, preview.replacement)
             this.validateState(preview.replacement, id, current.schema)
@@ -410,7 +461,12 @@ export class AdminAccounts {
             persisted: true,
             sync: 'next-login',
             mode: 'offline',
-            message: preview.kind === 'edit' ? '玩家资料已修改' : '个人存档已恢复',
+            message:
+                preview.kind === 'edit'
+                    ? '玩家资料已修改'
+                    : preview.kind === 'asset'
+                      ? `${preview.actionLabel}已保存`
+                      : '个人存档已恢复',
         }
         this.gm.store.withCommitHook(
             id,
@@ -422,7 +478,7 @@ export class AdminAccounts {
                     'offline',
                     'account-' + preview.kind,
                     JSON.stringify(
-                        preview.kind === 'edit' ? [JSON.stringify(preview.changes)] : [hash(preview.replacement)],
+                        preview.kind !== 'restore' ? [JSON.stringify(preview.changes)] : [hash(preview.replacement)],
                     ),
                     Date.now(),
                     200,
@@ -436,7 +492,7 @@ export class AdminAccounts {
                         409,
                     )
                     this.offline(id)
-                    if (preview.kind === 'restore') this.independent(id, state)
+                    if (preview.kind !== 'edit') this.independent(id, state)
                     if (preview.kind === 'edit') this.patch(state, preview.changes)
                     else {
                         for (const key of Object.keys(state)) delete state[key]

@@ -244,6 +244,9 @@ test('restore rejects damaged and foreign backups, shared state and commit failu
         assert.equal((await f.restore(checksum({ ...backup, playerId: 999 }))).status, 400)
         assert.equal((await f.restore(checksum({ ...backup, accountBinding: 'wrong' }))).status, 400)
         assert.equal((await f.restore(checksum({ ...backup, state: null }))).status, 400)
+        const badItems = structuredClone(backup)
+        badItems.state.player.sbag_infos.items = [null]
+        assert.equal((await f.restore(checksum(badItems))).status, 400)
         const wrongOwner = structuredClone(backup)
         wrongOwner.state.player.heros_info.heros[0].guid = '72057594037927938'
         assert.equal((await f.restore(checksum(wrongOwner))).status, 400)

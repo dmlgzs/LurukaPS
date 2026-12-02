@@ -147,7 +147,7 @@ GM commands are enabled by default. Set `LURUKAPS_ENABLE_GM=0` to disable them, 
 | --- | --- | --- |
 | `/help` | — | Show the command guide. |
 | `/item <id> <count>` | `/additem` | Grant a common item from `common_item`. |
-| `/give <type> <id> <count>` | — | Grant a reward through the normal reward handler; its type, ID, and quantity must be supported. |
+| `/give <type> <id> <count> [pet-special]` | — | Grant a reward through the normal reward handler. For type 5, optionally select the pet's special appearance. |
 | `/gold <count>` | — | Add 尤尼 (currency ID 2). |
 | `/diamond <count>` | — | Add 秘虹晶 (currency ID 1). |
 | `/giveall` | — | Grant 999 of each stackable common item, ensure one of each single-instance common item, and add each missing soul essence. Existing soul essences are preserved. |
@@ -167,6 +167,8 @@ GM commands are enabled by default. Set `LURUKAPS_ENABLE_GM=0` to disable them, 
 | `/unlockmaps` | — | Mark all world maps unlocked and unlock currently supported transfer points. |
 
 Counts and monthly-card quantities must be integers from 1 to 1000000. IDs must be valid positive uint32 values; reward types must be from 1 to 255 and supported by the reward handler. Unique rewards generally require a count of 1, and inventory, currency, and other gameplay limits still apply. Common reward types for `/give` are `1` (hero), `3` (common item), `5` (pet), `9` (soul essence), `10` (currency), and `25` (mount saddle).
+
+For pet rewards, `pet-special` accepts `0` 普通, `1` 异色, `2` 闪光, `3` 闪光异色, `4` 星彩, or `5` 闪光星彩; Chinese names also work. For example, `/give 5 500023 1 星彩` grants one star-color 苗鸡. Omitting the argument retains ordinary pet grants. Models and palettes come from that pet's configuration, and unavailable variants are rejected. The web resource form provides the same choices when a pet is selected, including offline grants.
 
 ## GM Web Panel
 
