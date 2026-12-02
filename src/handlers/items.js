@@ -10,6 +10,7 @@ import { isGiftItem, itemGiftRewards } from '../item-gifts.js'
 import { rewardSource } from '../reward-source.js'
 import { grantCustomHeroGift } from '../custom-hero-gift.js'
 import { syncBattle } from '../battle.js'
+import { useManualPetFood } from '../manual-pet-food.js'
 function safeProduct(a, b) {
     const n = a * b
     ensure(Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff, 'Item count overflow')
@@ -126,6 +127,7 @@ export function registerItems(on, store) {
         return { rewards, src: rewardSource(c.tables, 'commonItemUse') }
     }
     on('UseItem', (c, r) => {
+        if (c.tables.find('common_item', r.itemid)?.useType === 8) return useManualPetFood(c, r)
         if (isEntitlementTicket(c.tables.find('common_item', r.itemid))) return useEntitlementTicket(c, r, store)
         if (c.tables.find('common_item', r.itemid)?.useType === 17) return useMedicine(c, r, store)
         if (c.tables.find('common_item', r.itemid)?.useType !== 18) return use(c, [r])

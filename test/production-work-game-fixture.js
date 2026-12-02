@@ -40,10 +40,11 @@ export function productionWorkGameFixture(name, { satiety = 2, file = ':memory:'
         session = {},
         store = new Store(file),
         game = new Game(protocol, store, tables, { clock: () => now, productionWorkPolicy: policy })
-    const call = (name, request = {}) => {
+    const frame = (name, request = {}) => {
         const entry = protocol.byName.get('CSProto' + name)
-        return game.dispatch(session, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, request) })
+        return { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, request) }
     }
+    const call = (name, request = {}) => game.dispatch(session, frame(name, request))
     const state = () => store.load(session.id).state
     call('EnterGame', { open_id: name })
     assert.equal(state().starterProfile.mode, 'normal')
@@ -107,6 +108,8 @@ export function productionWorkGameFixture(name, { satiety = 2, file = ':memory:'
         },
         state,
         call,
+        frame,
+        dispatch: (request) => game.dispatch(session, request),
         edit: (fn) => store.transact(session.id, 0, fn),
         now: () => now,
         pet: () => state().pets.find((pet) => pet.guid === workerGuid),

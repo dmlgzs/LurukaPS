@@ -291,6 +291,63 @@ function petRecord(state, ledger, pet) {
     }
     return record
 }
+export function creditManualPetSatiety(state, guid, gain, cap) {
+    ensure(
+        Number.isSafeInteger(gain) && gain > 0 && positive(cap),
+        'Invalid manual satiety recovery',
+        ErrorCode.GameConfig,
+    )
+    const index = state.pets.findIndex((pet) => String(pet.guid) === guid),
+        pet = state.pets[index]
+    ensure(pet && uint(pet.satiety_val), 'Invalid manual satiety target', ErrorCode.PetSatietyInvalid)
+    const ledger = state.home?.productionWork
+    if (ledger !== undefined) validateLedger(ledger)
+    const record = ledger?.pets[guid]
+    ensure(
+        !ledger || !Object.hasOwn(ledger.pets, guid) || object(record),
+        'Invalid managed manual food record',
+        ErrorCode.GameConfig,
+    )
+    let balance = F(pet.satiety_val)
+    if (record) {
+        balance = nonnegative(record.balance, 'Invalid managed food balance')
+        ensure(
+            object(record) &&
+                uint(record.lastWire) &&
+                typeof record.pauseOwned === 'boolean' &&
+                cmp(balance, 0xffffffff) <= 0 &&
+                number(F(floor(balance))) === record.lastWire &&
+                record.lastWire === pet.satiety_val,
+            'Manual food requires an aligned managed balance',
+            ErrorCode.GameConfig,
+        )
+    }
+    ensure(cmp(balance, cap) < 0, 'Pet satiety is full', ErrorCode.PetSatietyIsFull)
+    const after = min(add(balance, gain), cap),
+        recovery = sub(after, balance),
+        waste = sub(gain, recovery),
+        wire = number(F(floor(after)))
+    let nextLedger
+    if (record) {
+        const manualRecovery = nonnegative(ledger.stats.manualRecovery ?? 0, 'Invalid manual food recovery total'),
+            manualWaste = nonnegative(ledger.stats.manualWaste ?? 0, 'Invalid manual food waste total')
+        nextLedger = {
+            ...ledger,
+            pets: { ...ledger.pets, [guid]: { ...record, balance: serial(after), lastWire: wire } },
+            stats: {
+                ...ledger.stats,
+                recovery: serial(add(ledger.stats.recovery, recovery)),
+                waste: serial(add(ledger.stats.waste, waste)),
+                manualRecovery: serial(add(manualRecovery, recovery)),
+                manualWaste: serial(add(manualWaste, waste)),
+            },
+        }
+    }
+    // Build new branches only after validation, preserving rollback references.
+    state.pets = state.pets.map((value, i) => (i === index ? { ...value, satiety_val: wire } : value))
+    if (nextLedger) state.home = { ...state.home, productionWork: nextLedger }
+    return { recovery: serial(recovery), waste: serial(waste), managed: !!record }
+}
 function secondsFor(tables, state, build, job, balance, fallback) {
     const recipe = recipeOf(tables, job)
     if (!recipe) return fallback
