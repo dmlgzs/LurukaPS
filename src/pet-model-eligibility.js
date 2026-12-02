@@ -31,8 +31,9 @@ function catalog(tables) {
                   ? unit.model.split(',')[0]
                   : null,
             usable = typeof primary === 'string' && primary.trim().length > 0 && !primary.includes('\0')
-        // TDUnitTable.GetModelPath0602111e resolves the configured primary
-        // model. Do not invent a path from the pet ID or check local CDN files.
+        // Current TDUnit.GetModelPath06024702 selects its resolved unit's
+        // primary model. This gate checks the base definition; variant/skin
+        // resolution is separate. Do not guess paths or require local CDN files.
         result.set(pet.id, {
             eligible: !!unit && usable,
             unitId: pet.unitId,

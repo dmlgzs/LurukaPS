@@ -6,6 +6,7 @@ import { initialPetSkills } from './skills.js'
 import { initialPetLabor, initialPetTalents, petGrade } from './pets.js'
 import { randomMountSpeed } from './mounts.js'
 import { requireNoMutationPending } from './pet-mutation-state.js'
+import { requirePetModel } from './pet-model-eligibility.js'
 
 const rules = new Map(rows.map((row) => [row.petId, row]))
 export const petEvolutionRule = (id) => rules.get(Number(id))
@@ -91,6 +92,7 @@ export function planPetEvolution(tables, state, pet, random) {
         'Evolved pet definition unavailable',
         ErrorCode.PetConfNotExist,
     )
+    requirePetModel(tables, { config_id: next.id })
     ensure(
         Number.isInteger(pet.lv) && pet.lv > 0 && Number.isInteger(row.levelNeed) && row.levelNeed >= 0,
         'Invalid pet evolution level requirement',
