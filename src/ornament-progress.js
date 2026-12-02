@@ -1,9 +1,11 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { HERO_ACCESSORY_SLOT_COUNT } from './hero-accessory-slots.js'
+import { permanentHeroFavorRecords } from './hero-favor-ownership.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
-    catalogs = new WeakMap()
+    catalogs = new WeakMap(),
+    warnings = new WeakMap()
 function catalog(tables) {
     if (!catalogs.has(tables)) {
         const items = new Map(tables.get('accessory').map((row) => [row.id, row])),
@@ -16,16 +18,45 @@ function catalog(tables) {
             if (!itemLevels.has(row.accessoryId)) itemLevels.set(row.accessoryId, new Set())
             itemLevels.get(row.accessoryId).add(row.level)
         }
-        catalogs.set(tables, { items, levels, itemLevels, rarities })
+        const grades = new Map([...rarities].map((rarity) => [rarity, new Set([0])]))
+        for (const row of tables.get('accessory_upgrade')) {
+            if (!grades.has(row.rarity)) continue
+            ensure(
+                uint(row.grade) && row.grade > 0 && !grades.get(row.rarity).has(row.grade),
+                'Invalid ornament star progress catalogue',
+                ErrorCode.GameConfig,
+            )
+            grades.get(row.rarity).add(row.grade)
+        }
+        catalogs.set(tables, { items, levels, itemLevels, rarities, grades })
     }
     return catalogs.get(tables)
 }
 export function ornamentProgressRule(tables, tokens) {
     const [kind, a, b, count] = tokens
     if (kind === 12212) return tokens.length === 3 && a === 0 && uint(b) && b > 0
-    if (![12275, 13005, 13036].includes(kind) || tokens.length !== 4 || ![a, b, count].every(uint) || !count)
+    if (
+        ![12275, 13005, 13036, 15033, 16018].includes(kind) ||
+        tokens.length !== 4 ||
+        ![a, b, count].every(uint) ||
+        !count
+    )
         return false
     const model = catalog(tables)
+    if (kind === 15033)
+        return (
+            tables.find('common_condition', kind)?.name === 'EquipRarityStar' &&
+            b > 0 &&
+            (a === 0 ? [...model.grades.values()].some((g) => g.has(b)) : model.grades.get(a)?.has(b) === true)
+        )
+    if (kind === 16018)
+        return (
+            tables.find('common_condition', kind)?.name === 'EquipStarWithHero' &&
+            a > 0 &&
+            a <= HERO_ACCESSORY_SLOT_COUNT &&
+            b > 0 &&
+            [...model.grades.values()].some((g) => g.has(b))
+        )
     if (kind === 13005) return (a === 0 || model.rarities.has(a)) && model.levels.has(b)
     if (kind === 12275)
         return (
@@ -81,7 +112,26 @@ function ownedFacts(tables, state, facts) {
             // Preserve retired inventory, but do not guess its current rarity,
             // slot or supported level from a missing definition.
             if (!config || !model.itemLevels.get(item.id)?.has(level)) continue
-            records.set(item.guid, { item, config, level })
+            const grade = item.grade === undefined ? 0 : item.grade,
+                validGrade = uint(grade) && model.grades.get(config.rarity)?.has(grade)
+            if (!validGrade) {
+                if (!warnings.has(tables)) warnings.set(tables, new Set())
+                const key = `${item.guid}:${grade}`
+                if (!warnings.get(tables).has(key)) {
+                    warnings.get(tables).add(key)
+                    if (warnings.get(tables).size > 256)
+                        warnings.get(tables).delete(warnings.get(tables).values().next().value)
+                    console.warn(
+                        '[ornament-progress] ' +
+                            JSON.stringify({
+                                event: 'unverified-star',
+                                guid: item.guid,
+                                action: 'preserve-item-exclude-star-contribution',
+                            }),
+                    )
+                }
+            }
+            records.set(item.guid, { item, config, level, grade: validGrade ? grade : null })
         }
         facts.set(key, records)
     }
@@ -94,9 +144,12 @@ export function ornamentProgressValue(tables, state, tokens, facts = new Map()) 
     const records = ownedFacts(tables, state, facts)
     if (kind === 13005)
         return [...records.values()].filter((row) => (!a || row.config.rarity === a) && row.level >= b).length
+    if (kind === 15033)
+        return [...records.values()].filter(
+            (row) => (!a || row.config.rarity === a) && row.grade !== null && row.grade >= b,
+        ).length
     const counted = new Set()
-    for (const hero of state.player?.heros_info?.heros ?? []) {
-        if (hero.trail || ![undefined, 0, 1].includes(hero.type) || !tables.find('hero', hero.conf_id)) continue
+    for (const { actor: hero } of permanentHeroFavorRecords(tables, state)) {
         const worn = new Set()
         ensure(
             hero.oguid === undefined || Array.isArray(hero.oguid),
@@ -109,11 +162,15 @@ export function ornamentProgressValue(tables, state, tokens, facts = new Map()) 
                 row &&
                 row.config.type === slot + 1 &&
                 row.item.wear_hero === hero.guid &&
-                (kind === 12275 ? row.config.rarity >= a : row.level >= a)
+                (kind === 12275
+                    ? row.config.rarity >= a
+                    : kind === 16018
+                      ? row.grade !== null && row.grade >= b
+                      : row.level >= a)
             )
                 worn.add(guid)
         }
-        if (worn.size >= b) counted.add(String(hero.guid))
+        if (worn.size >= (kind === 16018 ? a : b)) counted.add(String(hero.guid))
     }
     return counted.size
 }

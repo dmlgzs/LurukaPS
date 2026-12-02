@@ -176,7 +176,7 @@ export function achievementLedger(state) {
 function observedValue(tables, model, row, state, completedTasks, facts) {
     const rule = model.rules.get(row.id)
     if (!rule.supported) return null
-    if ([12212, 13005, 13036].includes(rule.tokens?.[0]))
+    if ([12212, 13005, 13036, 15033, 16018].includes(rule.tokens?.[0]))
         return ornamentProgressValue(tables, state, rule.tokens, facts)
     if (rule.readingScalar) return readingAchievementValue(tables, state, rule.tokens, facts)
     if (rule.bossScalar) return worldBossKillValue(tables, state, rule.tokens, facts)
@@ -249,7 +249,7 @@ export function observeAchievements(tables, state, now, selection) {
             reclamationRule ||
             puzzleRule ||
             homeCurrencyRule ||
-            ([13005, 13036].includes(rule.tokens?.[0]) && rule.supported)
+            ([13005, 13036, 15033, 16018].includes(rule.tokens?.[0]) && rule.supported)
         if (homeCurrencyRule)
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
@@ -292,7 +292,14 @@ export function observeAchievements(tables, state, now, selection) {
                 'Login achievement has no valid terminal receipt',
                 ErrorCode.GameConfig,
             )
-        if (rule.readingScalar || rule.readingCompound || rule.bossScalar || rule.bossCompound || rule.playableCompound)
+        if (
+            rule.readingScalar ||
+            rule.readingCompound ||
+            rule.bossScalar ||
+            rule.bossCompound ||
+            rule.playableCompound ||
+            (rule.supported && [15033, 16018].includes(rule.tokens?.[0]))
+        )
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
                 'Verified achievement has no complete terminal receipt',

@@ -64,6 +64,7 @@ const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005, 13006, 13035, 13036,
     13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029, 16038, 15030, 15038, 16074,
+    15033, 16018,
 ])
 function supportedShape(tokens, tables) {
     if (tokens[0] === 16074) return homeSaleIncomeRule(tables, tokens)
@@ -80,7 +81,7 @@ function supportedShape(tokens, tables) {
     if (kind === 12092) return p.length === 1 && p[0] === 0
     if (kind === 15027) return p.length === 1 && positive(p)
     if (kind === 15042) return p.length === 2 && positive(p) && tables.get('pet_level').some((row) => row.lv === p[0])
-    if ([12212, 12275, 13005, 13036].includes(kind)) return ornamentProgressRule(tables, tokens)
+    if ([12212, 12275, 13005, 13036, 15033, 16018].includes(kind)) return ornamentProgressRule(tables, tokens)
     if ([2007, 13020, 15017].includes(kind)) return p.length === 1 && positive(p)
     if ([12027, 12045, 12229, 13002, 13044, 13104, 15013].includes(kind)) return p.length === 2 && positive(p)
     if (kind === 12014) return p.length === 3 && p[0] === 0 && p[1] === 0 && p[2] > 0
@@ -155,7 +156,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 15030 || row.targetParam === 1) &&
             (![
                 11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
-                15072, 12062, 12016, 15010, 15027, 12247, 12275, 15038, 16074,
+                15072, 12062, 12016, 15010, 15027, 12247, 12275, 15038, 16074, 15033, 16018,
             ].includes(tokens[0]) ||
                 tokens.at(-1) === row.targetParam)
         row.guidedId = guided.get(row.condition)?.id
@@ -315,7 +316,8 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (kind === 12092) return hasPermanentDormResident(tables, state) ? 1 : 0
     if (kind === 15042) return petTeamLevels(state, facts).filter((level) => level >= p[0]).length
     if (kind === 12070) return homeKiboProgressValue(tables, state, row.tokens, facts)
-    if ([12212, 12275, 13005, 13036].includes(kind)) return ornamentProgressValue(tables, state, row.tokens, facts)
+    if ([12212, 12275, 13005, 13036, 15033, 16018].includes(kind))
+        return ornamentProgressValue(tables, state, row.tokens, facts)
     if (kind === 2007) return state.taskRecords?.some((r) => r.task_id === p[0] && r.count > 0) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
     if (kind === 13002) return heroes.filter((h) => h.hero_lv >= p[0]).length
@@ -487,7 +489,7 @@ export function observeJourney(tables, state, kinds, now) {
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
         const authoritativeResource = [
                 12016, 12026, 12070, 12092, 12275, 13005, 13036, 13060, 13124, 15010, 15029, 15030, 15038, 15042, 16038,
-                12247, 16074,
+                12247, 16074, 15033, 16018,
             ].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
@@ -594,7 +596,7 @@ const dirtyKinds = [
     [/Task|Story/, [2007, 12045]],
     [
         /Hero|Soul|Ornament|Equip|Trial|Group|Wear/,
-        [12055, 12212, 12229, 12235, 12275, 13002, 13005, 13006, 13036, 15038, 15042],
+        [12055, 12212, 12229, 12235, 12275, 13002, 13005, 13006, 13036, 15038, 15042, 15033, 16018],
     ],
     [/Pet|Catch|Hatch|Egg/, [11002, 12014, 12026, 12040, 12046, 13035, 15042, 15045, 12247]],
     [
@@ -673,7 +675,8 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.orders !== revisions.orders) kinds.push(15003, 13099)
         if (ledger.observedSources?.farmHarvest !== revisions.farmHarvest) kinds.push(12062)
         if (ledger.observedSources?.hatch !== revisions.hatch) kinds.push(11002)
-        if (ledger.observedSources?.ornament !== revisions.ornament) kinds.push(12212, 12275, 13005, 13036)
+        if (ledger.observedSources?.ornament !== revisions.ornament)
+            kinds.push(12212, 12275, 13005, 13036, 15033, 16018)
         if (ledger.observedSources?.enhancement !== revisions.enhancement) kinds.push(12212)
         if (ledger.observedSources?.homeAggregate !== revisions.homeAggregate) kinds.push(15027)
         if (ledger.observedSources?.shopPurchase !== revisions.shopPurchase) kinds.push(12061)
