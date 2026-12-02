@@ -1,6 +1,6 @@
 import { recordBattlePassProgress, prepareBattlePassTaskPeriods } from '../battle-pass-tasks.js'
 import { gachaPoolDetail } from '../gacha-detail.js'
-import { GachaCatalog } from '../gacha.js'
+import { GachaCatalog, selfChooseClaimed, selfChooseEarned } from '../gacha.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { grantRewards, parseRewards } from '../rewards.js'
@@ -69,8 +69,12 @@ export function registerGacha(on, tables, options = {}) {
             'Gacha self-choice candidate configuration unavailable',
             ErrorCode.GameConfig,
         )
-        const chosen = allowed.find((item) => item.itemid === r.item_id)
-        ensure(chosen, 'Hero is not offered by this gacha self-choice pool')
+        // 客户端一次可提交多个选择（item_id_repeated，可任意组合、可重复）。
+        // 没有数组时退回单个 item_id，兼容旧请求。
+        const picks = r.item_id_repeated?.length ? r.item_id_repeated : r.item_id ? [r.item_id] : []
+        ensure(picks.length > 0, 'No hero selected for gacha self-choice')
+        const chosen = picks.map((id) => allowed.find((item) => item.itemid === id))
+        ensure(chosen.every(Boolean), 'Hero is not offered by this gacha self-choice pool')
         data().snapshot(c.state, config.gachaId)
         const entry = data().state(c.state, config),
             pool = entry.gacha_pool
@@ -82,23 +86,46 @@ export function registerGacha(on, tables, options = {}) {
             'Invalid saved gacha self-choice receipt',
             ErrorCode.GameConfig,
         )
-        if (pool.received_self_choose) {
-            ensure(
-                entry.self_choose_item_id === undefined || entry.self_choose_item_id === r.item_id,
-                'Self-choice reward already claimed with another hero',
-            )
+        ensure(
+            entry.self_choose_item_ids === undefined ||
+                (Array.isArray(entry.self_choose_item_ids) &&
+                    entry.self_choose_item_ids.every((id) => Number.isInteger(id) && id > 0 && id <= 0xffffffff)),
+            'Invalid saved gacha self-choice receipt',
+            ErrorCode.GameConfig,
+        )
+        // 首次累计 selfChoose 抽可领 1 次，之后每 selfChooseLoop 抽再可领 1 次。
+        const claimed = selfChooseClaimed(pool),
+            available = selfChooseEarned(pool.pool_draw_count, config) - claimed
+        const sameSet = (a, b) => a.length === b.length && [...a].sort().join() === [...b].sort().join()
+        if (available <= 0) {
+            ensure(claimed > 0, 'Gacha self-choice threshold not reached')
+            // 没有新的额度：重复提交最近一批所选英雄视为幂等，其余拒绝。
+            // 旧存档只记录了最后一个英雄 self_choose_item_id。
+            const last =
+                entry.self_choose_item_ids ??
+                (entry.self_choose_item_id === undefined ? undefined : [entry.self_choose_item_id])
+            ensure(last === undefined || sameSet(last, picks), 'Self-choice reward already claimed with another hero')
             return { rewards: { rewards: [] }, gachaPool: data().snapshot(c.state, config.gachaId).gacha_pool }
         }
-        ensure(pool.pool_draw_count >= config.selfChoose, 'Gacha self-choice threshold not reached')
-        const acquisition = grantGachaAcquisition(tables, c.state, chosen, { extra: false })
+        ensure(picks.length <= available, 'Gacha self-choice selection exceeds available claims')
+        let newHero = false
+        const delivered = []
+        for (const item of chosen) {
+            const acquisition = grantGachaAcquisition(tables, c.state, item, { extra: false })
+            newHero ||= acquisition.newHero
+            // 与十连一致：每次获得单独处理，重复英雄转换出的碎片逐次保留，不合并。
+            delivered.push(...acquisition.delivered)
+        }
         pool.received_self_choose = true
-        entry.self_choose_item_id = r.item_id
-        if (acquisition.newHero) {
+        pool.received_self_choose_count = claimed + picks.length
+        entry.self_choose_item_id = picks.at(-1)
+        entry.self_choose_item_ids = [...picks]
+        if (newHero) {
             syncPlayer({ ...c, push: c.pushBefore }, { heros_info: c.state.player.heros_info })
             syncBattle({ ...c, push: c.pushBefore })
         }
         return {
-            rewards: { rewards: acquisition.delivered, src: rewardSource(tables, 'gachaSelfChooseReward') },
+            rewards: { rewards: delivered, src: rewardSource(tables, 'gachaSelfChooseReward') },
             gachaPool: data().snapshot(c.state, config.gachaId).gacha_pool,
         }
     })
