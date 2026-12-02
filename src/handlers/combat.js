@@ -1,3 +1,5 @@
+import { syncBulletLinkVisual } from '../bullet-link-visual-sync.js'
+import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-source-scope.js'
 import { recordSkillPosition } from '../skill-position-records.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
@@ -227,6 +229,7 @@ function advanceEnergy(c, battle, changed) {
 export function registerCombat(on) {
     registerBreakCombine(on)
     on('SkillTimelinePosInfo', syncSkillTimelinePosition)
+    on('AddBulletBattleLinkNode', syncBulletLinkVisual)
     on('ReportSKillVector3', recordSkillPosition)
     on('RescueObj', rescueActors)
     on('RescueCancel', cancelRescue)
@@ -311,17 +314,30 @@ export function registerCombat(on) {
             items = r.bullet_info ?? []
         if (currentCaptureResult(c.state, unit)) return
         ensure(items.length <= 256, 'Too many bullets')
-        const battle = combatState(c.state, c.now)
+        const battle = combatState(c.state, c.now),
+            sourceScope = c.state.sharedTeamRun ? null : currentBulletSourceScope(c)
         for (const bullet of items) {
             const id = u64(bullet.bullet_id)
             ensure(id !== '0' && bullet.config_id > 0, 'Invalid bullet')
             const previous = battle.bullets[id]
-            ensure(!previous || previous.unit_id === unit, 'Bullet belongs to another actor')
+            ensure(
+                !previous ||
+                    (sourceScope && !sameBulletSourceScope(previous.source_scope, sourceScope)) ||
+                    previous.unit_id === unit,
+                'Bullet belongs to another actor',
+                ErrorCode.InvalidTarget,
+            )
             recordArenaBulletOrigin(c, unit, bullet)
             boundedSet(
                 battle.bullets,
                 id,
-                { unit_id: unit, info: structuredClone(bullet), op_time: u64(r.op_time), updated_at: c.now },
+                {
+                    unit_id: unit,
+                    info: structuredClone(bullet),
+                    op_time: u64(r.op_time),
+                    updated_at: c.now,
+                    ...(sourceScope ? { source_scope: sourceScope } : {}),
+                },
                 2048,
             )
         }

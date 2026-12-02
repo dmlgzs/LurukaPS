@@ -1,3 +1,4 @@
+import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { invalidateMedicineContext } from './medicine-state.js'
 import { clearSceneMount } from './mounts.js'
 // Only server-authorized map changes can open this movement allowance.
@@ -6,6 +7,7 @@ import { clearSceneMount } from './mounts.js'
 export function beginSceneTransition(state, previousMapId, now, command) {
     const world = state.world
     if (!Number.isInteger(previousMapId) || previousMapId <= 0 || previousMapId === world.map_id) return false
+    advanceBulletSourceScope(state)
     // Never recreate the destination player from the previous scene's ride.
     invalidateMedicineContext(state, 'scene-transition', now)
     clearSceneMount(state, previousMapId)

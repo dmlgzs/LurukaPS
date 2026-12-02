@@ -5773,7 +5773,7 @@
     "name": "CSProtoAddBulletBattleLinkNode",
     "req": "cs.AddBulletBattleLinkNode",
     "desc": "增加子弹链节点",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 11159,

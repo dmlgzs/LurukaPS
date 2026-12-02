@@ -1,3 +1,4 @@
+import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
 import { preparePerennialCrops, perennialWaterDue, refreshPerennialWater } from './perennial-crops.js'
 import { recoverSupersededStoryCampaign } from './story-campaign-source-recovery.js'
@@ -1066,6 +1067,7 @@ export class Game {
                 bootstrapHomeWishlistIdentity(this.tables, state)
                 reconcileTaskPackageScope(this.tables, state, now)
                 resetWorldObjectAoiSession(state, session.token)
+                advanceBulletSourceScope(state)
                 suspendUnavailableTasks(this.tables, state, new TaskGraphs(this.tables))
                 this.legacyMatchTeams.onLogin(session.id)
                 const previousMapId = state.world.map_id
@@ -1582,7 +1584,11 @@ export class Game {
             session.staminaSyncCache = { token: this.store.readCacheToken(session.id), state: snapshot }
             return packets
         }
-        if (e.name === 'CSProtoPresentationMsgs' || e.name === 'CSProtoSkillTimelinePosInfo')
+        if (
+            e.name === 'CSProtoPresentationMsgs' ||
+            e.name === 'CSProtoSkillTimelinePosInfo' ||
+            e.name === 'CSProtoAddBulletBattleLinkNode'
+        )
             return this.store.read(session.id, (state) => {
                 const packets = []
                 invokeResourceHandler(
