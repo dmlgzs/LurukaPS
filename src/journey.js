@@ -1,4 +1,9 @@
 import { levelUpSuccessFacts, levelUpSuccessRule, levelUpSuccessValue } from './level-up-success.js'
+import {
+    journeyAstraxiomLevelRule,
+    journeyAstraxiomLevelValue,
+    journeyAstraxiomLevelSignature,
+} from './journey-astraxiom-level.js'
 import { materialClearRule, materialClearValue, materialClearRevision } from './material-clear-progress.js'
 import { journeyAbyssRule, journeyAbyssValue } from './journey-abyss.js'
 import { ErrorCode } from './error-codes.js'
@@ -66,9 +71,10 @@ const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     15000, 15001, 11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005, 13006,
     13035, 13036, 13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029, 16038, 15030,
-    15038, 16074, 15033, 16018, 15044,
+    15038, 16074, 15033, 16018, 15044, 16042,
 ])
 function supportedShape(tokens, tables) {
+    if (tokens[0] === 16042) return journeyAstraxiomLevelRule(tables, tokens)
     if ([15000, 15001].includes(tokens[0])) return levelUpSuccessRule(tokens)
     if (tokens[0] === 15044) return petGeneProgressRule(tables, tokens)
     if (tokens[0] === 16074) return homeSaleIncomeRule(tables, tokens)
@@ -159,6 +165,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 13060 || tokens.at(-1) === row.targetParam) &&
             (![15029, 16038].includes(tokens[0]) || row.targetParam === 1) &&
             (tokens[0] !== 15030 || row.targetParam === 1) &&
+            (tokens[0] !== 16042 || tokens.at(-1) === row.targetParam) &&
             (![
                 11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
                 15072, 12062, 12016, 15010, 15027, 12247, 12275, 15038, 16074, 15033, 16018, 15044,
@@ -234,6 +241,7 @@ export function journeyModel(tables) {
         sourceSystemIds: [...sourceSystems].sort((a, b) => a - b),
         systemFacts: (state) => journeySystemFacts(tables, [...sourceSystems], state),
         worldPointSignature: (state) => worldPointCompletionSignature(tables, state),
+        astraxiomLevelSignature: (state) => journeyAstraxiomLevelSignature(tables, state),
         sourceAbyssIds: [
             ...new Set(targets.filter((row) => row.supported && row.tokens[0] === 13111).map((row) => row.tokens[1])),
         ].sort((a, b) => a - b),
@@ -299,6 +307,7 @@ function petTeamLevels(state, facts) {
     return facts.get(key)
 }
 export function journeyValue(tables, state, row, facts = new Map(), now) {
+    if (row.tokens[0] === 16042 && row.supported) return journeyAstraxiomLevelValue(tables, state, row.tokens, facts)
     if ([15000, 15001].includes(row.tokens[0]) && row.supported) return levelUpSuccessValue(state, row.tokens)
     if (row.tokens[0] === 15044 && row.supported) return petGeneProgressValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 16074 && row.supported) return homeSaleIncomeValue(tables, state, row.tokens, facts)
@@ -496,7 +505,7 @@ export function observeJourney(tables, state, kinds, now) {
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
         const authoritativeResource = [
                 12016, 12026, 12070, 12092, 12275, 13005, 13036, 13060, 13124, 15010, 15029, 15030, 15038, 15042, 16038,
-                12247, 16074, 15033, 16018, 15044,
+                12247, 16074, 15033, 16018, 15044, 16042,
             ].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
@@ -599,6 +608,7 @@ export function claimJourney(c, request) {
     return { rewards, ...(rewards.length ? { src: rewardSource(c.tables, 'journeyTaskReward') } : {}) }
 }
 const dirtyKinds = [
+    [/OculusSubmit/, [16042]],
     [/Gift/, [12227, 12228]],
     [/Task|Story/, [2007, 12045]],
     [
@@ -645,6 +655,7 @@ function sourceRevisions(state, model, now) {
         petFormation: petTeamSelection(state).signature,
         heroFormation: journeyTeamSoulSignature(state),
         worldPoints: model.worldPointSignature(state),
+        astraxiomLevels: model.astraxiomLevelSignature(state),
         homeSaleIncome: homeSaleIncomeSignature(state),
         systems: [...model.systemFacts(state)].map(([id, open]) => `${id}:${Number(open)}`).join(','),
         entrust: [...entrustFacts(model, state)].map(([id, stars]) => `${id}:${stars}`).join(','),
@@ -667,6 +678,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.petFormation !== revisions.petFormation) kinds.push(15042)
         if (ledger.observedSources?.heroFormation !== revisions.heroFormation) kinds.push(15038)
         if (ledger.observedSources?.worldPoints !== revisions.worldPoints) kinds.push(15029, 16038)
+        if (ledger.observedSources?.astraxiomLevels !== revisions.astraxiomLevels) kinds.push(16042)
         if (ledger.observedSources?.homeSaleIncome !== revisions.homeSaleIncome) kinds.push(16074)
         if (ledger.observedSources?.systems !== revisions.systems) kinds.push(12042)
         if (ledger.observedSources?.home !== revisions.home)
