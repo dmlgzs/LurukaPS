@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { homeCurrencyAcquisitionIntent } from './home-currency-acquisition.js'
 import { recordBattlePassConsumption } from './battle-pass-tasks.js'
+import { recordResourceSpending } from './resource-spending-progress.js'
 
 const requests = new AsyncLocalStorage()
 // No clock/table reference is persisted on a player. The lease also covers
@@ -34,8 +35,16 @@ export function invokeResourceHandler(handler, context, request) {
     return handler(context, request)
 }
 export function observeCurrencySpend(state, id, amount) {
+    return observeResourceSpend(state, 10, id, amount)
+}
+export function observeItemSpend(state, id, amount) {
+    return observeResourceSpend(state, 3, id, amount)
+}
+function observeResourceSpend(state, type, id, amount) {
     const scope = requests.getStore(),
         context = scope?.active && scope.states.get(state)
     if (!context || homeCurrencyAcquisitionIntent(state) !== 'normal') return false
-    return recordBattlePassConsumption(context.tables, state, 10, id, amount, context.now)
+    const journey = recordResourceSpending(context.tables, state, type, id, amount)
+    const battlePass = type === 10 && recordBattlePassConsumption(context.tables, state, type, id, amount, context.now)
+    return journey || battlePass
 }

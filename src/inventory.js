@@ -3,7 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { syncCurrencyMirrors } from './currency.js'
 import { pruneAutoCropShortcuts } from './home.js'
-import { observeCurrencySpend } from './currency-spending-context.js'
+import { observeCurrencySpend, observeItemSpend } from './currency-spending-context.js'
 export function upgradeInventory(state) {
     const items = state.player.sbag_infos.items,
         used = new Set()
@@ -71,6 +71,7 @@ export function spend(state, costs, gold = 0, now = Math.floor(Date.now() / 1000
     if (plan.length) pruneAutoCropShortcuts(state)
     if (gold) syncCurrencyMirrors(state.player)
     if (gold) observeCurrencySpend(state, 2, gold)
+    for (const [id, count] of costs) if (count > 0) observeItemSpend(state, id, count)
     // Zero-count entries are retained for delta synchronization; client removes them.
     return plan.map(([stack]) => ({ ...stack }))
 }
