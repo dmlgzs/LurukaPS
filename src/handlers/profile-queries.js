@@ -86,8 +86,9 @@ export function registerProfileQueries(on, tables, store) {
         return {}
     })
     on('ReadHandbookGet', (c, r) => {
-        // PlayableOpenLibraryBookTestNode requests source1 before opening the
-        // page. Other legacy source meanings have not been established.
+        // Historical11026 sender contract, retained for legacy registration.
+        // Current default protocol omits this request; normal world pickup
+        // grants type28 through9133. Other legacy sources remain unproven.
         ensure(r.get_type === 1, 'Unsupported reading acquisition source', ErrorCode.HandbookTypeLimit)
         ensure(
             Number.isSafeInteger(r.book_id) && r.book_id > 0 && tables.find('library_readings', r.book_id),
