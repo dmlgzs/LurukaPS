@@ -170,7 +170,7 @@ Counts and monthly-card quantities must be integers from 1 to 1000000. IDs must 
 
 ## GM Web Panel
 
-The GM panel starts by default on a separate HTTP listener. It provides player search, a current-table resource catalogue, online GM commands, offline grants (items, currencies, heroes, pets and soul essences), and durable operation history. It uses local assets and needs no frontend build.
+The GM panel starts by default on a separate HTTP listener. It provides player search, account editing and backups, a current-table resource catalogue, online GM commands, offline grants (items, currencies, heroes, pets and soul essences), and durable operation history. It uses local assets and needs no frontend build.
 
 The startup console prints the panel URL and login key. Open [the local GM panel](http://127.0.0.1:20003/gm/) and paste that key. Without `LURUKAPS_ADMIN_KEY`, a cryptographically random 32-byte key is generated for that server run and changes on restart. Configure your own key if you want a fixed login key. Set `LURUKAPS_ADMIN_ENABLED=0` to disable the panel; `LURUKAPS_ENABLE_GM=0` disables its GM operations.
 

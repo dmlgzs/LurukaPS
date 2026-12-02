@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { once } from 'node:events'
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { AdminGM, AdminError, adminCommands } from './admin-gm.js'
+import { AdminAccounts, ACCOUNT_BACKUP_LIMIT } from './admin-accounts.js'
 
 const assets = new Map([
     ['/gm/', ['index.html', 'text/html; charset=utf-8']],
@@ -29,14 +30,14 @@ export function validateAdminConfig(config) {
     )
         throw Error('Invalid admin listener')
 }
-async function jsonBody(req) {
+async function jsonBody(req, limit = 8192) {
     if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? ''))
         throw new AdminError(415, '请使用 JSON 请求')
     let size = 0
     const chunks = []
     for await (const chunk of req) {
         size += chunk.length
-        if (size > 8192) throw new AdminError(413, '请求过大')
+        if (size > limit) throw new AdminError(413, '请求过大')
         chunks.push(chunk)
     }
     let result
@@ -58,6 +59,7 @@ export async function startAdminServer(config, dependencies, logger = console) {
     if (!config.adminEnabled) return null
     validateAdminConfig(config)
     const gm = new AdminGM({ ...dependencies, gmEnabled: config.gmEnabled ?? true, logger })
+    const accounts = new AdminAccounts(gm)
     const sessions = new Map(),
         attempts = new Map(),
         keyHash = digest(config.adminKey)
@@ -136,6 +138,38 @@ export async function startAdminServer(config, dependencies, logger = console) {
             if (req.method === 'POST' && req.headers['x-csrf-token'] !== session.csrf)
                 throw new AdminError(403, '会话校验失败')
             session.used = now
+            const accountRoute =
+                /^\/api\/admin\/players\/([1-9]\d*)\/(profile|backup|edit-preview|restore-preview|account-commit)$/.exec(
+                    url.pathname,
+                )
+            if (accountRoute) {
+                const id = Number(accountRoute[1]),
+                    action = accountRoute[2]
+                if (req.method === 'GET' && action === 'profile') {
+                    json(200, accounts.profile(id))
+                    return
+                }
+                if (req.method === 'GET' && action === 'backup') {
+                    const backup = accounts.backup(id)
+                    res.setHeader(
+                        'Content-Disposition',
+                        `attachment; filename="lurukaps-player-${id}-${Date.now()}.json"`,
+                    )
+                    json(200, backup)
+                    return
+                }
+                if (req.method === 'POST' && ['edit-preview', 'restore-preview', 'account-commit'].includes(action)) {
+                    const body = await jsonBody(req, action === 'restore-preview' ? ACCOUNT_BACKUP_LIMIT + 4096 : 8192)
+                    json(
+                        200,
+                        action === 'account-commit'
+                            ? accounts.commit(id, body, token)
+                            : accounts.preview(id, action === 'edit-preview' ? 'edit' : 'restore', body, token),
+                    )
+                    return
+                }
+                throw new AdminError(405, '方法不支持')
+            }
             if (req.method === 'GET') {
                 const query = url.searchParams.get('q') ?? ''
                 if (query.length > 100) throw new AdminError(400, '搜索内容过长')
@@ -176,6 +210,7 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 }
             }
             if (req.method === 'POST' && url.pathname === '/api/admin/logout') {
+                accounts.prune(token)
                 sessions.delete(token)
                 res.setHeader('Set-Cookie', 'lurukaps_admin=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')
                 json(200, { ok: true })
@@ -188,9 +223,13 @@ export async function startAdminServer(config, dependencies, logger = console) {
             }
             throw new AdminError(404, '接口不存在')
         } catch (error) {
-            if (!error.status) logger.warn('Admin request failed: ' + error.message)
+            const status = error.status ?? (Number.isInteger(error.code) ? 400 : 500)
+            if (status === 500) logger.warn('Admin request failed: ' + error.message)
             if (!res.headersSent)
-                json(error.status ?? 500, { message: error.status ? error.message : '管理服务暂时不可用' })
+                json(status, {
+                    message: status === 500 ? '管理服务暂时不可用' : error.message,
+                    ...(Number.isInteger(error.code) ? { gameErrorCode: error.code } : {}),
+                })
             else res.end()
         }
     })
@@ -201,9 +240,11 @@ export async function startAdminServer(config, dependencies, logger = console) {
     return {
         server,
         gm,
+        accounts,
         close: () =>
             new Promise((resolve) => {
                 sessions.clear()
+                accounts.previews.clear()
                 server.close(resolve)
                 server.closeIdleConnections()
             }),

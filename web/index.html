@@ -139,6 +139,57 @@
                             <div id="player-pages" class="pagination"></div>
                         </div>
                         <article id="player-detail" class="card detail-card" hidden></article>
+                        <article id="account-tools" class="card" hidden>
+                            <div class="section-title"><h2>账号管理</h2></div>
+                            <div class="account-actions">
+                                <button id="edit-player" class="secondary">编辑资料</button>
+                                <button id="export-backup" class="secondary">导出备份</button>
+                                <button id="import-backup" class="secondary">导入备份</button>
+                            </div>
+                            <p id="account-status" class="muted"></p>
+                            <input id="backup-file" type="file" accept=".json,application/json" hidden />
+                            <form id="account-editor" hidden>
+                                <div class="account-fields">
+                                    <label>昵称<input name="name" maxlength="64" required /></label>
+                                    <label>等级<input name="level" type="number" min="1" step="1" required /></label>
+                                    <label
+                                        >经验<input
+                                            name="experience"
+                                            type="number"
+                                            min="0"
+                                            max="2147483647"
+                                            step="1"
+                                            required
+                                    /></label>
+                                    <label
+                                        >尤尼<input
+                                            name="gold"
+                                            type="number"
+                                            min="0"
+                                            max="2147483647"
+                                            step="1"
+                                            required
+                                    /></label>
+                                    <label
+                                        >秘虹晶<input
+                                            name="diamond"
+                                            type="number"
+                                            min="0"
+                                            max="2147483647"
+                                            step="1"
+                                            required
+                                    /></label>
+                                    <label class="account-sign"
+                                        >签名<textarea name="sign" rows="3" maxlength="512"></textarea>
+                                    </label>
+                                </div>
+                                <div class="account-actions">
+                                    <button class="primary">预览修改</button
+                                    ><button id="cancel-editor" type="button" class="secondary">收起</button>
+                                </div>
+                            </form>
+                            <p id="account-error" class="error" role="alert"></p>
+                        </article>
                     </section>
                     <section id="panel-resources" class="panel" hidden>
                         <div class="resource-layout">
@@ -226,8 +277,9 @@
             <form id="execute-form">
                 <h2 id="preview-title">确认操作</h2>
                 <div id="preview-content"></div>
+                <button id="download-rollback" type="button" class="secondary" hidden>下载覆盖前备份</button>
                 <label id="risk-row" class="check-row" hidden
-                    ><input id="risk-check" type="checkbox" />确认目标玩家与操作影响</label
+                    ><input id="risk-check" type="checkbox" /><span id="risk-label">确认目标玩家与操作影响</span></label
                 >
                 <p id="execute-error" class="error" role="alert"></p>
                 <div class="dialog-actions">

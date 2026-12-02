@@ -12,6 +12,10 @@ const state = {
     draft: null,
     busy: false,
     refreshBusy: false,
+    accountProfile: null,
+    accountPlayerId: null,
+    rollbackBackup: null,
+    accountBusy: false,
 }
 const titles = {
     overview: '服务概览',
@@ -121,6 +125,12 @@ function loggedOut() {
     state.draft = null
     state.pickSignature = ''
     state.resourceMeta = null
+    state.accountProfile = null
+    state.accountPlayerId = null
+    state.rollbackBackup = null
+    $('#account-editor').reset()
+    $('#account-editor').hidden = true
+    $('#backup-file').value = ''
     void closePreviewDialog(true)
     $('#workspace').hidden = true
     $('#login-screen').hidden = false
@@ -188,6 +198,20 @@ function renderPlayer() {
         : ''
     $('#choose-player').textContent = player ? '切换玩家' : '选择玩家'
     $('#player-detail').hidden = !player
+    $('#account-tools').hidden = !player
+    if (state.accountPlayerId !== player?.id) {
+        state.accountPlayerId = player?.id ?? null
+        state.accountProfile = null
+        $('#account-editor').reset()
+        $('#account-editor').hidden = true
+        $('#backup-file').value = ''
+        $('#account-error').textContent = ''
+    }
+    $('#edit-player').disabled = $('#import-backup').disabled = !player || player.online || state.accountBusy
+    $('#export-backup').disabled = !player || state.accountBusy
+    $('#account-status').textContent = player?.online
+        ? '玩家在线，可导出实时备份；编辑与恢复需先退出游戏。'
+        : '编辑与恢复下次登录生效。备份仅恢复到当前UID。'
     if (!player) return
     const detail = el('div', 'detail-grid')
     for (const [label, value] of [
@@ -205,6 +229,66 @@ function renderPlayer() {
         detail.append(item)
     }
     $('#player-detail').replaceChildren(el('h2', '', `${player.name || '未命名玩家'} 的资料`), detail)
+}
+function downloadBackup(backup, prefix = 'backup') {
+    const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob),
+        anchor = el('a')
+    anchor.href = url
+    anchor.download = `lurukaps-${prefix}-${backup.playerId}-${backup.exportedAt.replace(/[:.]/g, '-')}.json`
+    document.body.append(anchor)
+    anchor.click()
+    anchor.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+async function accountTask(action) {
+    if (state.accountBusy || !state.player) return
+    state.accountBusy = true
+    $('#account-error').textContent = ''
+    $('#account-error').classList.remove('success')
+    renderPlayer()
+    try {
+        await action(state.player.id)
+    } catch (error) {
+        $('#account-error').textContent = error.message
+    } finally {
+        state.accountBusy = false
+        renderPlayer()
+    }
+}
+function previewRows(rows) {
+    $('#preview-content').replaceChildren(
+        ...rows.map(([title, value]) => {
+            const row = el('div', 'preview-row')
+            row.append(el('span', '', title), el('strong', '', String(value)))
+            return row
+        }),
+    )
+}
+async function accountPreview(id, kind, input) {
+    const result = await api(`players/${id}/${kind}-preview`, input)
+    if (state.player?.id !== id) return
+    state.draft = { account: true, playerId: id, token: result.token, requestId: requestId(), confirmed: true }
+    state.rollbackBackup = result.rollbackBackup ?? null
+    previewRows([
+        ['目标玩家', `${state.player.name || '未命名玩家'} · UID ${id}`],
+        ['操作', kind === 'edit' ? '修改资料' : '恢复个人存档'],
+        ...result.summary,
+        ...result.warnings.map((text) => ['来源提示', text]),
+        ['生效方式', '保存后，下次登录同步；预览5分钟有效'],
+    ])
+    $('#download-rollback').hidden = !state.rollbackBackup
+    $('#risk-row').hidden = false
+    $('#risk-check').checked = false
+    $('#risk-check').required = true
+    $('#risk-check').disabled = !!state.rollbackBackup
+    $('#risk-label').textContent = state.rollbackBackup
+        ? '我已保存覆盖前备份，确认覆盖该玩家的个人存档'
+        : '确认目标玩家与修改内容'
+    $('#execute-error').textContent = ''
+    $('#execute-button').textContent = '确认执行'
+    $('#execute-button').disabled = !!state.rollbackBackup
+    showPreviewDialog()
 }
 async function refresh() {
     if (!state.csrf || state.refreshBusy) return
@@ -443,13 +527,12 @@ async function preview(command, args, label) {
         ['命令', `/${definition.name} ${args.join(' ')}`.trim()],
         ['生效方式', state.player.online ? '立即保存，向在线客户端推送更新' : '立即保存，下次登录同步'],
     ]
-    $('#preview-content').replaceChildren(
-        ...rows.map(([title, value]) => {
-            const row = el('div', 'preview-row')
-            row.append(el('span', '', title), el('strong', '', value))
-            return row
-        }),
-    )
+    previewRows(rows)
+    state.rollbackBackup = null
+    $('#download-rollback').hidden = true
+    $('#risk-check').disabled = false
+    $('#risk-label').textContent = '确认目标玩家与操作影响'
+    $('#execute-button').disabled = false
     $('#risk-row').hidden = !definition.confirm
     $('#risk-check').checked = false
     $('#risk-check').required = definition.confirm
@@ -472,13 +555,19 @@ async function execute(event) {
     $('#execute-button').disabled = $('#cancel-preview').disabled = true
     $('#execute-error').textContent = ''
     try {
-        const result = await api('execute', state.draft)
+        const account = state.draft.account
+        const result = await api(account ? `players/${state.draft.playerId}/account-commit` : 'execute', state.draft)
         await closePreviewDialog()
         notice(
             `${result.repeated ? '已查询到原请求结果' : '操作已保存'} · UID ${result.playerId}\n${result.message}\n${syncLabels[result.sync] || result.sync}`,
             ['failed', 'pending', 'unknown'].includes(result.sync),
         )
         state.draft = null
+        if (account) {
+            state.accountProfile = null
+            $('#account-editor').hidden = true
+            $('#account-editor').reset()
+        }
         await refresh()
         if (state.page === 'records') await loadRecords()
     } catch (error) {
@@ -500,7 +589,15 @@ async function loadRecords(page = 1) {
             const row = el('article', 'record'),
                 name = el('div'),
                 metadata = el('div', 'subtle')
-            name.append(el('strong', '', `/${record.command} ${record.args.join(' ')} · UID ${record.player_id}`))
+            const accountLabel = { 'account-edit': '修改玩家资料', 'account-restore': '恢复个人存档' }[record.command]
+            name.append(
+                el(
+                    'strong',
+                    '',
+                    `${accountLabel || `/${record.command} ${record.args.join(' ')}`} · UID ${record.player_id}`,
+                ),
+            )
+            if (record.command === 'account-edit') name.append(el('small', 'subtle', record.args.join(' ')))
             metadata.textContent = `${new Date(record.created_at).toLocaleString('zh-CN')} · ${record.mode === 'online' ? '在线' : '离线'} · ${record.request_id}`
             row.append(
                 name,
@@ -580,6 +677,71 @@ $('#player-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadPlayers().catch(showError)
 })
+$('#edit-player').addEventListener('click', () =>
+    accountTask(async (id) => {
+        const profile = await api(`players/${id}/profile`)
+        if (state.player?.id !== id) return
+        if (profile.online) throw new Error('玩家已上线，请退出游戏后编辑。')
+        state.accountProfile = profile
+        for (const [key, value] of Object.entries(profile.values))
+            $('#account-editor').elements[key].value = String(value)
+        $('#account-editor').elements.level.max = String(profile.maxLevel)
+        $('#account-editor').hidden = false
+        $('#account-editor').elements.name.focus()
+    }),
+)
+$('#cancel-editor').addEventListener('click', () => {
+    $('#account-editor').hidden = true
+    state.accountProfile = null
+})
+$('#account-editor').elements.level.addEventListener('change', () => {
+    $('#account-editor').elements.experience.value = '0'
+})
+$('#account-editor').addEventListener('submit', (event) => {
+    event.preventDefault()
+    void accountTask(async (id) => {
+        const profile = state.accountProfile
+        if (!profile || profile.playerId !== id) throw new Error('请重新读取玩家资料。')
+        const changes = {}
+        for (const [key, value] of new FormData($('#account-editor'))) {
+            const parsed = ['name', 'sign'].includes(key) ? value : Number(value)
+            if (parsed !== profile.values[key]) changes[key] = parsed
+        }
+        await accountPreview(id, 'edit', { version: profile.version, changes })
+    })
+})
+$('#export-backup').addEventListener('click', () =>
+    accountTask(async (id) => {
+        downloadBackup(await api(`players/${id}/backup`))
+        $('#account-error').classList.add('success')
+        $('#account-error').textContent = '备份已生成，请检查浏览器下载。'
+    }),
+)
+$('#import-backup').addEventListener('click', () => {
+    $('#backup-file').value = ''
+    $('#backup-file').click()
+})
+$('#backup-file').addEventListener('change', () => {
+    const file = $('#backup-file').files[0]
+    if (!file) return
+    void accountTask(async (id) => {
+        if (file.size > 16 * 1024 * 1024) throw new Error('备份文件不能超过16 MiB。')
+        let backup
+        try {
+            backup = JSON.parse(await file.text())
+        } catch {
+            throw new Error('无法读取JSON备份文件。')
+        }
+        const profile = await api(`players/${id}/profile`)
+        await accountPreview(id, 'restore', { version: profile.version, backup })
+    })
+})
+$('#download-rollback').addEventListener('click', () => {
+    if (!state.rollbackBackup) return
+    downloadBackup(state.rollbackBackup, 'before-restore')
+    $('#risk-check').disabled = false
+    $('#execute-button').disabled = false
+})
 $('#resource-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadResources().catch(showError)
@@ -637,6 +799,7 @@ $('#preview-dialog').addEventListener('close', () => {
     ++previewMotionToken
     $('#modal-backdrop').hidden = true
     previewClosing = false
+    state.rollbackBackup = null
 })
 $('#refresh-records').addEventListener('click', () => loadRecords().catch(showError))
 window.addEventListener('hashchange', () => {
