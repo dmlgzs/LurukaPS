@@ -1,0 +1,204 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-tasks-'))
+process.env.LURUKAPS_REWARD_SOURCE_LOG = path.join(dir, 'rewards.jsonl')
+const [{ configuration }, { startServer }, { seedPlayer }, { connectObtClient }, { taskUnlocked }] = await Promise.all([
+    import('../src/config.js'),
+    import('../src/server.js'),
+    import('../src/player.js'),
+    import('./helpers/obt-tcp-client.js'),
+    import('../src/tasks.js'),
+])
+const key = 'task-manager-only-test-admin-key-2026'
+async function fixture(database = ':memory:') {
+    const server = await startServer(
+        {
+            ...configuration(),
+            host: '127.0.0.1',
+            publicHost: '127.0.0.1',
+            gamePort: 0,
+            httpPort: 0,
+            database,
+            diagnosticsFile: '',
+            adminEnabled: true,
+            adminHost: '127.0.0.1',
+            adminPort: 0,
+            adminKey: key,
+            entryWorldChatNoticeDelayMs: 3600000,
+        },
+        { info() {}, warn() {} },
+    )
+    const origin = 'http://127.0.0.1:' + server.admin.server.address().port
+    const login = await fetch(origin + '/api/admin/login', {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ key }),
+    })
+    const cookie = login.headers.get('set-cookie').split(';')[0],
+        csrf = (await login.json()).csrf
+    const request = async (route, body, extra = {}) => {
+        const r = await fetch(origin + '/api/admin/' + route, {
+            method: body ? 'POST' : 'GET',
+            headers: {
+                origin,
+                cookie,
+                'content-type': 'application/json',
+                'x-csrf-token': csrf,
+                connection: 'close',
+                ...extra,
+            },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+        })
+        return { status: r.status, data: await r.json() }
+    }
+    const id = server.store.login('task-manager-test', (id, open) =>
+        seedPlayer(server.game.tables, id, open, { mode: 'normal' }),
+    ).id
+    return {
+        server,
+        id,
+        request,
+        list: () => request(`players/${id}/tasks`),
+        detail: (taskId) => request(`players/${id}/tasks?taskId=${taskId}`),
+        preview: async (operation) =>
+            request(`players/${id}/task-preview`, {
+                version: (await request(`players/${id}/tasks`)).data.version,
+                operation,
+            }),
+        commit: (token, requestId = randomUUID()) =>
+            request(`players/${id}/account-commit`, { token, requestId, confirmed: true }),
+    }
+}
+test('all current main and branch tasks include unaccepted entries; authentication and CSRF still gate writes', async () => {
+    const f = await fixture()
+    try {
+        assert.equal((await f.request(`players/${f.id}/tasks`, undefined, { cookie: '' })).status, 401)
+        for (const [id, type] of [
+            [102010, 1],
+            [202005, 2],
+        ]) {
+            const r = await f.detail(id)
+            assert.equal(r.status, 200)
+            assert.equal(r.data.item.type, type)
+            assert.equal(r.data.item.status, 'unaccepted')
+            assert(r.data.item.nodes.length > 0)
+        }
+        const list = await f.request(`players/${f.id}/tasks?type=2&status=unaccepted&q=202005`)
+        assert.equal(list.data.items[0].id, 202005)
+        assert.equal((await f.request(`players/${f.id}/task-preview`, {}, { 'x-csrf-token': 'bad' })).status, 403)
+        assert.equal((await f.detail(999999999)).status, 404)
+    } finally {
+        await f.server.close()
+    }
+})
+test('flow and goal edits persist to normal login; completion and reset do not register rewards or alter original receipts', async () => {
+    const database = path.join(dir, 'tasks.sqlite')
+    let f = await fixture(database),
+        client
+    try {
+        f.server.store.transact(f.id, 0, (s) => {
+            s.taskFinishReceipts = { '202005:0': [] }
+        })
+        const before = f.server.store.load(f.id).state,
+            tables = f.server.store.db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all()
+        const preview = await f.preview({
+            taskId: 102010,
+            status: 'active',
+            activeNodes: [6],
+            finishedNodes: [1],
+            goals: [{ nodeId: 6, index: 0, value: 1 }],
+            trace: true,
+        })
+        assert.equal(preview.status, 200, JSON.stringify(preview.data))
+        assert(preview.data.rollbackBackup)
+        const requestId = randomUUID()
+        assert.equal((await f.commit(preview.data.token, requestId)).status, 200)
+        assert.equal((await f.commit(preview.data.token, requestId)).data.repeated, true)
+        let saved = f.server.store.load(f.id).state
+        assert.equal(saved.tasks.find((t) => t.task_id === 102010).nodes[0].node_values[0], 1)
+        assert.equal(saved.adminTaskControls, undefined)
+        assert.deepEqual(saved.taskFinishReceipts, before.taskFinishReceipts)
+        const reset = await f.preview({ taskId: 202005, status: 'completed' })
+        assert.equal(reset.status, 200)
+        assert.equal((await f.commit(reset.data.token)).status, 200)
+        assert.equal(f.server.store.load(f.id).state.player.basic_info.gold, before.player.basic_info.gold)
+        assert.deepEqual(f.server.store.load(f.id).state.taskFinishReceipts, before.taskFinishReceipts)
+        const clear = await f.preview({ taskId: 202005, status: 'unaccepted' })
+        assert.equal((await f.commit(clear.data.token)).status, 200)
+        assert.equal((await f.detail(202005)).data.item.status, 'unaccepted')
+        assert.deepEqual(
+            f.server.store.db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all(),
+            tables,
+        )
+        await f.server.close()
+        f = await fixture(database)
+        client = await connectObtClient(f.server)
+        await client.login('task-manager-test')
+        saved = f.server.store.load(f.id).state
+        assert.equal(saved.tasks.find((t) => t.task_id === 102010).nodes.find((n) => n.node_id === 6).node_values[0], 1)
+        const frame = client.trace.find((p) => p.id === f.server.protocol.byName.get('CSProtoTaskSync').id)
+        assert(frame)
+        const sync = f.server.protocol.decode(f.server.protocol.byId.get(frame.id).rsp, frame.payload)
+        assert(sync.tasks.some((t) => t.task_id === 102010))
+        assert(!sync.task_records.some((t) => t.task_id === 202005))
+        assert(sync.del_task_records.includes(202005))
+        assert(saved.taskRecords.some((t) => t.task_id === 202005 && t.count === 0))
+        assert.equal((await f.preview({ taskId: 102010, status: 'completed' })).status, 409)
+        await client.close()
+        client = null
+        const epoch = saved.taskEpochs[102010],
+            release = await f.preview({ taskId: 102010, release: true })
+        assert.equal(release.status, 200, JSON.stringify(release.data))
+        assert.equal((await f.commit(release.data.token)).status, 200)
+        const released = f.server.store.load(f.id).state
+        assert.equal(released.taskEpochs[102010], epoch)
+        assert.equal(
+            released.tasks.find((t) => t.task_id === 102010).nodes.find((n) => n.node_id === 6).node_values[0],
+            0,
+        )
+    } finally {
+        await client?.close()
+        await f.server.close()
+    }
+})
+test('invalid nodes, stale previews and failed commits leave all task state intact; original acceptance rules remain in use', async () => {
+    const f = await fixture()
+    try {
+        const before = f.server.store.load(f.id).state
+        const bad = await f.preview({ taskId: 102010, status: 'active', activeNodes: [9999999], finishedNodes: [] })
+        assert.equal(bad.status, 400)
+        assert.deepEqual(f.server.store.load(f.id).state, before)
+        const stale = await f.preview({ taskId: 102010, status: 'completed' })
+        f.server.store.transact(
+            f.id,
+            0,
+            (s) => {
+                s.player.basic_info.gold = 9
+            },
+            { defer: true },
+        )
+        assert.equal((await f.commit(stale.data.token)).status, 409)
+        const preview = await f.preview({ taskId: 102010, status: 'completed' }),
+            original = f.server.store.load(f.id).state
+        f.server.store.db.exec(
+            "CREATE TRIGGER reject_task BEFORE INSERT ON admin_operations BEGIN SELECT RAISE(ABORT,'fail'); END",
+        )
+        assert.equal((await f.commit(preview.data.token)).status, 500)
+        assert.deepEqual(f.server.store.load(f.id).state, original)
+        assert(f.server.store.pending.has(f.id))
+        f.server.store.db.exec('DROP TRIGGER reject_task')
+        assert.equal((await f.commit(preview.data.token)).status, 200)
+        const unaccept = await f.preview({ taskId: 102010, status: 'unaccepted' })
+        assert.equal((await f.commit(unaccept.data.token)).status, 200)
+        const state = f.server.store.load(f.id).state,
+            graph = f.server.admin.accounts.tasks.graphs.get(102010)
+        assert.equal(state.adminTaskControls, undefined)
+        assert.equal(taskUnlocked(graph, state), false)
+    } finally {
+        await f.server.close()
+    }
+})

@@ -43,6 +43,11 @@
             />
         </g>
     </symbol>
+    <symbol id="nav-saves" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 3h13l3 3v15H4ZM8 3v6h8V3M8 21v-7h8v7" />
+        </g>
+    </symbol>
     <symbol id="nav-resources" viewBox="0 0 24 24">
         <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4.5 10H3V7h18v3h-1.5V21h-15ZM12 7v14M4.5 10h15" />
@@ -90,5 +95,10 @@
             stroke-linejoin="round"
         />
         <path d="m26 22 2 7 7 2-7 2-2 7-2-7-7-2 7-2Zm44 42 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#b6a2d3" />
+    </symbol>
+    <symbol id="nav-tasks" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m3 5 1.5 1.5L7 3M3 12l1.5 1.5L7 10M3 19l1.5 1.5L7 17M10 5h11M10 12h11M10 19h11" />
+        </g>
     </symbol>
 </svg>

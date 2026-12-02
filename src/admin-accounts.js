@@ -8,6 +8,7 @@ import { petBoxCount, lockedPetBoxes } from './pet-box-locks.js'
 import { requirePetModel } from './pet-model-eligibility.js'
 import { AdminAssets } from './admin-assets.js'
 import { upgradeInventory } from './inventory.js'
+import { AdminTasks } from './admin-tasks.js'
 
 export const ACCOUNT_BACKUP_LIMIT = 16 * 1024 * 1024
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -40,6 +41,7 @@ export class AdminAccounts {
         this.gm = gm
         this.previews = new Map()
         this.assets = new AdminAssets(gm)
+        this.tasks = new AdminTasks(gm)
         this.source = {
             clientVersion: gm.protocol.clientVersion,
             tables: hash(tableExportManifest(gm.game.tables) ?? {}),
@@ -83,6 +85,15 @@ export class AdminAccounts {
             ...(key === null
                 ? this.assets.list(state, kind, query, page)
                 : { item: this.assets.detail(state, kind, key) }),
+        }
+    }
+    taskList(id, options, taskId) {
+        const state = this.snapshot(id)
+        return {
+            playerId: id,
+            version: hash(state),
+            online: this.gm.online(id),
+            ...(taskId === null ? this.tasks.list(state, options) : { item: this.tasks.detail(state, taskId) }),
         }
     }
     backup(id, state = this.snapshot(id)) {
@@ -319,6 +330,14 @@ export class AdminAccounts {
             const before = this.values(current),
                 after = this.values(replacement)
             summary = Object.keys(changes).map((key) => [labels[key], `${before[key]} → ${after[key]}`])
+        } else if (kind === 'task') {
+            this.independent(id, current)
+            replacement = structuredClone(current)
+            changes = structuredClone(input.operation)
+            const result = this.tasks.apply(replacement, changes)
+            summary = result.summary
+            warnings = result.warnings
+            actionLabel = result.label
         } else if (kind === 'asset') {
             this.independent(id, current)
             replacement = structuredClone(current)
@@ -453,7 +472,8 @@ export class AdminAccounts {
         if (preview.kind !== 'edit') {
             this.independent(id, current)
             this.independent(id, preview.replacement)
-            this.validateState(preview.replacement, id, current.schema)
+            if (preview.kind === 'task') this.tasks.validate(preview.replacement)
+            else this.validateState(preview.replacement, id, current.schema)
         }
         const result = {
             requestId: input.requestId,
@@ -464,7 +484,7 @@ export class AdminAccounts {
             message:
                 preview.kind === 'edit'
                     ? '玩家资料已修改'
-                    : preview.kind === 'asset'
+                    : ['asset', 'task'].includes(preview.kind)
                       ? `${preview.actionLabel}已保存`
                       : '个人存档已恢复',
         }

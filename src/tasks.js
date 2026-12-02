@@ -309,15 +309,23 @@ export function taskUnlocked(graph, state, context) {
         }) && graph.requirements.every((req) => conditionValue(req, state, context) > 0)
     )
 }
-export function acceptTask(graph, state, now) {
+export function acceptTask(graph, state, now, initialNodes = [graph.start]) {
     const id = graph.config.id
+    ensure(
+        Array.isArray(initialNodes) &&
+            initialNodes.length > 0 &&
+            new Set(initialNodes).size === initialNodes.length &&
+            initialNodes.every((id) => graph.nodes.has(id)),
+        'Invalid initial task nodes',
+        ErrorCode.TaskNoNodeId,
+    )
     clearWorkFoodTaskWitnesses(state, id)
     clearTaskCultivationWitnesses(state, id)
     state.taskEpochs ??= {}
     state.taskEpochs[id] = (state.taskEpochs[id] ?? 0) + 1
     const task = {
         task_id: id,
-        nodes: [makeNode(graph, graph.start, state)],
+        nodes: initialNodes.map((id) => makeNode(graph, id, state)),
         finish_nodes: [],
         reward_nodes: [],
         client_trace: graph.config.type === 1,
@@ -519,7 +527,10 @@ export function taskSnapshot(tables, state) {
                 ...packageIsolatedTaskIds(state),
             ]),
         ],
-        task_records: taskRecords,
+        // The client caches completed IDs. Retain zero-count rows in the save,
+        // but clear their completed-ID entries using the existing sync field.
+        task_records: taskRecords.filter((record) => record.count > 0),
+        del_task_records: taskRecords.filter((record) => record.count === 0).map((record) => record.task_id),
         trace_list: visibleTasks.filter((task) => task.client_trace).map((task) => task.task_id),
         del_trace_list: [
             ...new Set([

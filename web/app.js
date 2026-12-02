@@ -19,11 +19,15 @@ const state = {
     petAppearanceLoading: false,
     assetKind: 'items',
     assetSelection: null,
+    saveView: 'profile',
+    taskSelection: null,
 }
 const titles = {
     overview: '服务概览',
     players: '玩家管理',
+    saves: '存档管理',
     resources: '资源发放',
+    tasks: '任务流程',
     commands: '快捷 GM',
     records: '操作记录',
 }
@@ -137,6 +141,8 @@ function loggedOut() {
     $('#backup-file').value = ''
     resetAssetEditor()
     $('#asset-list').replaceChildren()
+    resetTaskEditor()
+    $('#task-list').replaceChildren()
     void closePreviewDialog(true)
     $('#workspace').hidden = true
     $('#login-screen').hidden = false
@@ -194,6 +200,8 @@ async function navigate(page) {
     if (page === 'players') await loadPlayers(state.playerPage)
     if (page === 'resources') await loadResources(state.resourcePage)
     if (page === 'records') await loadRecords(state.recordPage)
+    if (page === 'tasks') await loadTasks()
+    if (page === 'saves') await loadSaves()
     if (page === 'overview') await refresh()
 }
 function renderPlayer() {
@@ -204,8 +212,8 @@ function renderPlayer() {
         : ''
     $('#choose-player').textContent = player ? '切换玩家' : '选择玩家'
     $('#player-detail').hidden = !player
-    $('#account-tools').hidden = !player
-    $('#asset-tools').hidden = !player
+    $('#save-empty').hidden = !!player
+    $('#save-workspace').hidden = !player
     if (state.accountPlayerId !== player?.id) {
         state.accountPlayerId = player?.id ?? null
         state.accountProfile = null
@@ -216,15 +224,25 @@ function renderPlayer() {
         state.assetKind = 'items'
         $('#asset-search').reset()
         resetAssetEditor()
+        resetTaskEditor()
         $('#asset-error').textContent = ''
-        if (player)
+        $('#asset-list').replaceChildren()
+        if (player && state.page === 'saves' && state.saveView === 'assets')
             loadAssets().catch((error) => {
                 $('#asset-error').textContent = error.message
             })
     }
     $('#edit-player').disabled = $('#import-backup').disabled = !player || player.online || state.accountBusy
     $('#export-backup').disabled = !player || state.accountBusy
+    for (const node of document.querySelectorAll('#account-editor input,#account-editor textarea')) {
+        node.disabled = !player || player.online
+        node.readOnly = state.accountBusy
+    }
+    for (const node of document.querySelectorAll('#account-editor button'))
+        node.disabled = !player || player.online || state.accountBusy
     $('#asset-save').disabled = !player || player.online || state.accountBusy || !state.assetSelection?.item.canEdit
+    $('#task-save').disabled = $('#task-release').disabled =
+        !player || player.online || state.accountBusy || !state.taskSelection?.item.editable
     $('#asset-delete').disabled =
         !player ||
         player.online ||
@@ -316,18 +334,18 @@ async function accountPreview(id, kind, input) {
                       : '恢复个人存档'),
         ],
         ...result.summary,
-        ...result.warnings.map((text) => ['来源提示', text]),
+        ...result.warnings.map((text) => [kind === 'task' ? '影响' : '来源提示', text]),
         ['生效方式', '保存后，下次登录同步；预览5分钟有效'],
     ])
     $('#download-rollback').hidden = !state.rollbackBackup
-    $('#download-rollback').textContent = kind === 'asset' ? '下载修改前备份' : '下载覆盖前备份'
+    $('#download-rollback').textContent = ['asset', 'task'].includes(kind) ? '下载修改前备份' : '下载覆盖前备份'
     $('#risk-row').hidden = false
     $('#risk-check').checked = false
     $('#risk-check').required = true
     $('#risk-check').disabled = !!state.rollbackBackup
     $('#risk-label').textContent = state.rollbackBackup
-        ? kind === 'asset'
-            ? '我已保存修改前备份，确认目标玩家与资产变更'
+        ? ['asset', 'task'].includes(kind)
+            ? '我已保存修改前备份，确认目标玩家与本次修改'
             : '我已保存覆盖前备份，确认覆盖该玩家的个人存档'
         : '确认目标玩家与修改内容'
     $('#execute-error').textContent = ''
@@ -343,6 +361,63 @@ function resetAssetEditor() {
     $('#asset-editor').hidden = true
     $('#asset-fields').replaceChildren()
     $('#asset-save').disabled = $('#asset-delete').disabled = true
+    $('#save-selection').hidden = state.saveView !== 'assets'
+    for (const row of document.querySelectorAll('.asset-row')) row.classList.remove('selected')
+}
+let accountDetailSerial = 0
+function renderSaveView() {
+    const assets = state.saveView === 'assets'
+    $('#account-tools').hidden = state.saveView !== 'profile'
+    $('#backup-tools').hidden = state.saveView !== 'backup'
+    $('#asset-tools').hidden = !assets
+    $('#save-selection').hidden = !assets || !!state.assetSelection
+    $('#save-title').textContent = assets
+        ? { items: '背包物品', pets: '奇波', heroes: '角色' }[state.assetKind]
+        : state.saveView === 'backup'
+          ? '备份与还原'
+          : '基础资料'
+    $('#save-browser-note').textContent = assets
+        ? ''
+        : state.saveView === 'backup'
+          ? '个人存档导出与恢复'
+          : '玩家资料与进度'
+    for (const node of document.querySelectorAll('[data-save-view], [data-asset-kind]')) {
+        const active = node.dataset.saveView
+            ? node.dataset.saveView === state.saveView
+            : assets && node.dataset.assetKind === state.assetKind
+        node.setAttribute('aria-pressed', String(active))
+    }
+}
+async function readAccountProfile() {
+    const serial = ++accountDetailSerial
+    await accountTask(async (id) => {
+        const profile = await api(`players/${id}/profile`)
+        if (state.player?.id !== id || serial !== accountDetailSerial || state.saveView !== 'profile') return
+        state.player.online = profile.online
+        state.accountProfile = profile
+        for (const [key, value] of Object.entries(profile.values))
+            $('#account-editor').elements[key].value = String(value)
+        $('#account-editor').elements.level.max = String(profile.maxLevel)
+        $('#account-editor').hidden = false
+    })
+}
+async function loadSaves() {
+    renderSaveView()
+    if (!state.player) return
+    if (state.saveView === 'assets') await loadAssets()
+    else if (state.saveView === 'profile' && !state.accountProfile) await readAccountProfile()
+}
+async function selectSaveView(view, kind = state.assetKind) {
+    ++accountDetailSerial
+    ++assetListSerial
+    state.saveView = view
+    state.assetKind = kind
+    state.accountProfile = null
+    $('#account-editor').hidden = true
+    $('#account-error').textContent = $('#asset-error').textContent = ''
+    $('#asset-search').reset()
+    resetAssetEditor()
+    await loadSaves()
 }
 function assetError(error) {
     $('#asset-error').textContent = error.message
@@ -352,17 +427,23 @@ async function loadAssets(page = 1) {
     const id = state.player.id,
         kind = state.assetKind,
         serial = ++assetListSerial
-    for (const node of document.querySelectorAll('[data-asset-kind]'))
-        node.setAttribute('aria-pressed', String(node.dataset.assetKind === kind))
+    renderSaveView()
     empty($('#asset-list'), '正在读取已有实例…')
     const query = new FormData($('#asset-search')).get('query')
     const result = await api(`players/${id}/assets?kind=${kind}&page=${page}&q=${encodeURIComponent(query)}`)
-    if (serial !== assetListSerial || state.player?.id !== id || state.assetKind !== kind) return
+    if (
+        serial !== assetListSerial ||
+        state.player?.id !== id ||
+        state.assetKind !== kind ||
+        state.saveView !== 'assets'
+    )
+        return
     state.player.online = result.online
     $('#asset-list').replaceChildren(
         ...result.items.map((item) => {
             const row = el('div', 'asset-row'),
                 copy = el('div')
+            row.dataset.key = item.key
             copy.append(
                 el('strong', '', item.name),
                 el('small', '', `${item.detail} · ID ${item.configId}`),
@@ -384,9 +465,18 @@ async function loadAsset(id, kind, key) {
     const serial = assetDetailSerial
     $('#asset-error').textContent = ''
     const result = await api(`players/${id}/assets?kind=${kind}&key=${encodeURIComponent(key)}`)
-    if (serial !== assetDetailSerial || state.player?.id !== id || state.assetKind !== kind) return
+    if (
+        serial !== assetDetailSerial ||
+        state.player?.id !== id ||
+        state.assetKind !== kind ||
+        state.saveView !== 'assets'
+    )
+        return
     state.player.online = result.online
     state.assetSelection = { id, kind, version: result.version, item: result.item }
+    for (const row of document.querySelectorAll('.asset-row'))
+        row.classList.toggle('selected', row.dataset.key === String(key))
+    $('#save-selection').hidden = true
     const item = result.item,
         form = $('#asset-editor')
     $('#asset-title').textContent = item.name
@@ -467,6 +557,160 @@ async function previewAsset(action) {
         }
         await accountPreview(id, 'asset', { version: selected.version, operation })
     }, '#asset-error')
+}
+let taskListSerial = 0,
+    taskDetailSerial = 0
+const taskStates = { unaccepted: '未接取', active: '进行中', completed: '已完成' }
+function resetTaskEditor() {
+    ++taskDetailSerial
+    state.taskSelection = null
+    $('#task-detail').hidden = true
+    $('#task-nodes').replaceChildren()
+}
+async function loadTasks(page = 1) {
+    if (!state.player) {
+        empty($('#task-list'), '请先选择目标玩家。')
+        $('#task-pages').replaceChildren()
+        resetTaskEditor()
+        return
+    }
+    const id = state.player.id,
+        serial = ++taskListSerial,
+        form = new FormData($('#task-search'))
+    empty($('#task-list'), '正在读取任务…')
+    const result = await api(
+        `players/${id}/tasks?page=${page}&type=${form.get('type')}&status=${form.get('status')}&q=${encodeURIComponent(form.get('query'))}`,
+    )
+    if (serial !== taskListSerial || state.player?.id !== id) return
+    const type = $('#task-search select[name="type"]'),
+        selected = type.value
+    type.replaceChildren(
+        el('option', '', '全部类别'),
+        ...result.types.map((row) => {
+            const node = el('option', '', row.name)
+            node.value = String(row.id)
+            return node
+        }),
+    )
+    type.options[0].value = ''
+    type.value = selected
+    $('#task-list').replaceChildren(
+        ...result.items.map((task) => {
+            const node = button('', () => loadTask(id, task.id).catch(showError), 'task-list-entry')
+            node.append(
+                el('strong', '', task.name),
+                el('small', '', `${task.id} · ${task.typeName} · ${taskStates[task.status]}`),
+            )
+            return node
+        }),
+    )
+    if (!result.items.length) empty($('#task-list'), '没有匹配的任务。')
+    paginate($('#task-pages'), result, 20, (page) => loadTasks(page).catch(showError))
+}
+function taskControls() {
+    const selection = state.taskSelection,
+        active = $('#task-status').value === 'active'
+    const disabled = !selection?.item.editable || state.player?.online
+    $('#task-status').disabled = disabled
+    $('#task-trace').disabled = disabled || !active
+    for (const row of document.querySelectorAll('.task-node')) {
+        const select = row.querySelector('.task-node-state')
+        select.disabled = disabled || !active
+        for (const input of row.querySelectorAll('.task-goal'))
+            input.disabled = disabled || !active || select.value !== 'active' || input.dataset.supported !== 'true'
+    }
+    $('#task-save').disabled = $('#task-release').disabled = disabled || state.accountBusy
+}
+async function loadTask(id, taskId) {
+    resetTaskEditor()
+    const serial = taskDetailSerial
+    const result = await api(`players/${id}/tasks?taskId=${taskId}`)
+    if (serial !== taskDetailSerial || state.player?.id !== id) return
+    const item = result.item
+    state.taskSelection = { id, version: result.version, item }
+    $('#task-title').textContent = `${item.name} · ${item.id}`
+    $('#task-description').textContent = item.description
+    $('#task-context').textContent =
+        item.reason || `${item.typeName} · ${taskStates[item.status]} · 已完成次数 ${item.completionCount}`
+    $('#task-error').textContent = ''
+    $('#task-node-query').value = ''
+    $('#task-status').value = item.status
+    $('#task-trace').checked = item.trace
+    $('#task-nodes').replaceChildren(
+        ...item.nodes.map((node) => {
+            const row = el('div', 'task-node')
+            row.dataset.search = `${node.id} ${node.name} ${node.typeName}`.toLocaleLowerCase()
+            row.append(
+                el('strong', '', `${node.id} · ${node.typeName}${node.name ? ' · ' + node.name : ''}`),
+                el('small', '', `后续：${node.next.join('、') || '无'}`),
+            )
+            const select = el('select', 'task-node-state')
+            select.dataset.node = String(node.id)
+            select.setAttribute('aria-label', `节点${node.id}状态`)
+            for (const [value, label] of Object.entries({
+                unstarted: '未开始',
+                active: '当前节点',
+                finished: '已完成',
+            })) {
+                const option = el('option', '', label)
+                option.value = value
+                option.disabled = (value === 'active' && !node.canActivate) || (value === 'finished' && !node.canFinish)
+                select.append(option)
+            }
+            select.value = node.state
+            select.addEventListener('change', taskControls)
+            row.append(select)
+            const goals = el('div', 'task-goals')
+            for (const goal of node.conditions) {
+                const label = el('label', '', `目标${goal.index + 1} · 条件${goal.id}`),
+                    input = el('input', 'task-goal')
+                input.type = 'number'
+                input.min = '0'
+                input.max = String(goal.target ?? 0)
+                input.step = '1'
+                input.placeholder = '自动'
+                input.value = goal.override === null ? '' : String(goal.override)
+                input.dataset.node = String(node.id)
+                input.dataset.index = String(goal.index)
+                input.dataset.supported = String(goal.target !== null)
+                label.append(el('small', '', goal.error || `当前 ${goal.value} / 目标 ${goal.target}`), input)
+                goals.append(label)
+            }
+            row.append(goals)
+            return row
+        }),
+    )
+    $('#task-detail').hidden = false
+    taskControls()
+}
+async function previewTask(release = false) {
+    await accountTask(async (id) => {
+        const selected = state.taskSelection
+        if (!selected || selected.id !== id) throw new Error('请重新选择任务。')
+        const operation = { taskId: selected.item.id }
+        if (release) operation.release = true
+        else {
+            operation.status = $('#task-status').value
+            if (operation.status === 'active') {
+                const states = [...document.querySelectorAll('.task-node-state')]
+                operation.activeNodes = states.filter((n) => n.value === 'active').map((n) => Number(n.dataset.node))
+                operation.finishedNodes = states
+                    .filter((n) => n.value === 'finished')
+                    .map((n) => Number(n.dataset.node))
+                operation.trace = $('#task-trace').checked
+                operation.goals = [...document.querySelectorAll('.task-goal')]
+                    .filter(
+                        (n) => operation.activeNodes.includes(Number(n.dataset.node)) && n.dataset.supported === 'true',
+                    )
+                    .map((n) => ({
+                        nodeId: Number(n.dataset.node),
+                        index: Number(n.dataset.index),
+                        value: n.value === '' ? null : Number(n.value),
+                    }))
+            }
+        }
+        await accountPreview(id, 'task', { version: selected.version, operation })
+    }, '#task-error')
 }
 async function refresh() {
     if (!state.csrf || state.refreshBusy) return
@@ -785,9 +1029,11 @@ async function execute(event) {
             $('#account-editor').hidden = true
             $('#account-editor').reset()
             resetAssetEditor()
+            resetTaskEditor()
         }
         await refresh()
-        if (account && state.page === 'players') await loadAssets()
+        if (account && state.page === 'saves') await loadSaves()
+        if (account && state.page === 'tasks') await loadTasks()
         if (state.page === 'records') await loadRecords()
     } catch (error) {
         $('#execute-error').textContent = error.message
@@ -812,6 +1058,7 @@ async function loadRecords(page = 1) {
                 'account-edit': '修改玩家资料',
                 'account-restore': '恢复个人存档',
                 'account-asset': '修改存档资产',
+                'account-task': '修改任务流程',
             }[record.command]
             name.append(
                 el(
@@ -820,7 +1067,7 @@ async function loadRecords(page = 1) {
                     `${accountLabel || `/${record.command} ${record.args.join(' ')}`} · UID ${record.player_id}`,
                 ),
             )
-            if (['account-edit', 'account-asset'].includes(record.command))
+            if (['account-edit', 'account-asset', 'account-task'].includes(record.command))
                 name.append(el('small', 'subtle', record.args.join(' ')))
             metadata.textContent = `${new Date(record.created_at).toLocaleString('zh-CN')} · ${record.mode === 'online' ? '在线' : '离线'} · ${record.request_id}`
             row.append(
@@ -901,19 +1148,7 @@ $('#player-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadPlayers().catch(showError)
 })
-$('#edit-player').addEventListener('click', () =>
-    accountTask(async (id) => {
-        const profile = await api(`players/${id}/profile`)
-        if (state.player?.id !== id) return
-        if (profile.online) throw new Error('玩家已上线，请退出游戏后编辑。')
-        state.accountProfile = profile
-        for (const [key, value] of Object.entries(profile.values))
-            $('#account-editor').elements[key].value = String(value)
-        $('#account-editor').elements.level.max = String(profile.maxLevel)
-        $('#account-editor').hidden = false
-        $('#account-editor').elements.name.focus()
-    }),
-)
+$('#edit-player').addEventListener('click', readAccountProfile)
 $('#cancel-editor').addEventListener('click', () => {
     $('#account-editor').hidden = true
     state.accountProfile = null
@@ -962,17 +1197,19 @@ $('#backup-file').addEventListener('change', () => {
 })
 $('#download-rollback').addEventListener('click', () => {
     if (!state.rollbackBackup) return
-    downloadBackup(state.rollbackBackup, state.draft?.accountKind === 'asset' ? 'before-change' : 'before-restore')
+    downloadBackup(
+        state.rollbackBackup,
+        ['asset', 'task'].includes(state.draft?.accountKind) ? 'before-change' : 'before-restore',
+    )
     $('#risk-check').disabled = false
     $('#execute-button').disabled = false
 })
 for (const node of document.querySelectorAll('[data-asset-kind]'))
     node.addEventListener('click', () => {
-        state.assetKind = node.dataset.assetKind
-        $('#asset-search').reset()
-        resetAssetEditor()
-        loadAssets().catch(assetError)
+        selectSaveView('assets', node.dataset.assetKind).catch(assetError)
     })
+for (const node of document.querySelectorAll('[data-save-view]'))
+    node.addEventListener('click', () => selectSaveView(node.dataset.saveView).catch(showError))
 $('#asset-search').addEventListener('submit', (event) => {
     event.preventDefault()
     resetAssetEditor()
@@ -986,6 +1223,33 @@ $('#asset-delete').addEventListener('click', () => {
     void previewAsset('delete')
 })
 $('#asset-close').addEventListener('click', resetAssetEditor)
+$('#task-search').addEventListener('submit', (event) => {
+    event.preventDefault()
+    resetTaskEditor()
+    loadTasks().catch(showError)
+})
+$('#task-status').addEventListener('change', () => {
+    const item = state.taskSelection?.item
+    if (item && $('#task-status').value === 'active' && item.status !== 'active') {
+        for (const select of document.querySelectorAll('.task-node-state'))
+            select.value = item.suggestedActive.includes(Number(select.dataset.node)) ? 'active' : 'unstarted'
+        for (const node of item.nodes.filter((n) => n.type === 10))
+            document.querySelector(`.task-node-state[data-node="${node.id}"]`).value = 'finished'
+        $('#task-trace').checked = item.type === 1
+    }
+    taskControls()
+})
+$('#task-node-query').addEventListener('input', () => {
+    const q = $('#task-node-query').value.toLocaleLowerCase()
+    for (const row of document.querySelectorAll('.task-node')) row.hidden = !row.dataset.search.includes(q)
+})
+$('#task-editor').addEventListener('submit', (event) => {
+    event.preventDefault()
+    void previewTask()
+})
+$('#task-release').addEventListener('click', () => {
+    void previewTask(true)
+})
 $('#resource-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadResources().catch(showError)

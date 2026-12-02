@@ -139,7 +139,7 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 throw new AdminError(403, '会话校验失败')
             session.used = now
             const accountRoute =
-                /^\/api\/admin\/players\/([1-9]\d*)\/(profile|backup|assets|asset-preview|edit-preview|restore-preview|account-commit)$/.exec(
+                /^\/api\/admin\/players\/([1-9]\d*)\/(profile|backup|tasks|task-preview|assets|asset-preview|edit-preview|restore-preview|account-commit)$/.exec(
                     url.pathname,
                 )
             if (accountRoute) {
@@ -147,6 +147,26 @@ export async function startAdminServer(config, dependencies, logger = console) {
                     action = accountRoute[2]
                 if (req.method === 'GET' && action === 'profile') {
                     json(200, accounts.profile(id))
+                    return
+                }
+                if (req.method === 'GET' && action === 'tasks') {
+                    const raw = url.searchParams.get('taskId'),
+                        taskId = raw === null ? null : Number(raw)
+                    if (taskId !== null && (!Number.isSafeInteger(taskId) || taskId < 1))
+                        throw new AdminError(400, '任务ID无效')
+                    json(
+                        200,
+                        accounts.taskList(
+                            id,
+                            {
+                                query: url.searchParams.get('q') ?? '',
+                                type: url.searchParams.get('type') ?? '',
+                                status: url.searchParams.get('status') ?? '',
+                                page: pageNumber(url),
+                            },
+                            taskId,
+                        ),
+                    )
                     return
                 }
                 if (req.method === 'GET' && action === 'assets') {
@@ -173,16 +193,31 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 }
                 if (
                     req.method === 'POST' &&
-                    ['asset-preview', 'edit-preview', 'restore-preview', 'account-commit'].includes(action)
+                    ['task-preview', 'asset-preview', 'edit-preview', 'restore-preview', 'account-commit'].includes(
+                        action,
+                    )
                 ) {
-                    const body = await jsonBody(req, action === 'restore-preview' ? ACCOUNT_BACKUP_LIMIT + 4096 : 8192)
+                    const body = await jsonBody(
+                        req,
+                        action === 'restore-preview'
+                            ? ACCOUNT_BACKUP_LIMIT + 4096
+                            : action === 'task-preview'
+                              ? 128 * 1024
+                              : 8192,
+                    )
                     json(
                         200,
                         action === 'account-commit'
                             ? accounts.commit(id, body, token)
                             : accounts.preview(
                                   id,
-                                  action === 'edit-preview' ? 'edit' : action === 'asset-preview' ? 'asset' : 'restore',
+                                  action === 'edit-preview'
+                                      ? 'edit'
+                                      : action === 'asset-preview'
+                                        ? 'asset'
+                                        : action === 'task-preview'
+                                          ? 'task'
+                                          : 'restore',
                                   body,
                                   token,
                               ),
