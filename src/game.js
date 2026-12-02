@@ -1,3 +1,4 @@
+import { preparePerennialCrops, perennialWaterDue, refreshPerennialWater } from './perennial-crops.js'
 import { recoverSupersededStoryCampaign } from './story-campaign-source-recovery.js'
 import { restoreWorldTimeProjection } from './world-time.js'
 import { playerDataWire } from './player-data-wire.js'
@@ -1208,6 +1209,7 @@ export class Game {
                 ensureHomeCanteens(this.tables, state)
                 ensureHomeFarmHouses(this.tables, state)
                 prepareCropOutcomes(this.tables, state, this.rng)
+                preparePerennialCrops(this.tables, state, now)
                 ensureHomeDormitories(this.tables, state)
                 syncDormResidents(state)
                 dormTopics(this.tables, state, now)
@@ -1861,7 +1863,9 @@ export class Game {
                 )
                     validateMedicineLedger(state)
                 reconcileMedicine(context)
+                if (!battleReport) refreshPerennialWater(this.tables, state, now)
                 const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
+                if (!battleReport) refreshPerennialWater(this.tables, state, now)
                 if (!battleReport) reconcileCultTrialPreparation(context)
                 this.teamV2.observe(context)
                 if (e.name === 'CSProtoHomeTechnologyLevelUp') reconcileRanchTechnology(this.tables, state)
@@ -2275,6 +2279,7 @@ export class Game {
         const homeDue =
                 productionDue(current, now) ||
                 (this.productionWorkPolicy && productionWorkDue(this.tables, current, now, this.productionWorkPolicy)),
+            perennialReady = perennialWaterDue(this.tables, current, now),
             ranchReady = ranchDue(this.tables, current, now),
             collectionReady = collectionDue(current, now),
             exchangeReady = homeExchangeDue(this.tables, current, now),
@@ -2317,7 +2322,8 @@ export class Game {
             !weeklyReady &&
             !arenaDue &&
             !abyssDue &&
-            !breakReady
+            !breakReady &&
+            !perennialReady
         )
             return []
         return this.store.transact(
@@ -2328,6 +2334,10 @@ export class Game {
                     eggRevision = state.eggRevision || 0,
                     petRevision = state.petRevision || 0,
                     handbookBonusesBefore = state.petHandbookBonuses
+                if (perennialReady) {
+                    const changed = refreshPerennialWater(this.tables, state, now)
+                    if (changed.length) packets.push(this.packet('CSProtoHomeSync', { home_builds: changed }))
+                }
                 if (breakReady)
                     tickServerBreaks({
                         state,

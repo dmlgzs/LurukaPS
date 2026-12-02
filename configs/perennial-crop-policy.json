@@ -1,0 +1,25 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "harvestType": 2,
+    "firstMaturity": "table-growParam-plus-preHarvestParam-after-first-water",
+    "repeatMaturity": "table-preHarvestParam-after-accepted-harvest",
+    "water": "fill-current-request-to-configured-maximum",
+    "waterCycle": "reopen-within-the-same-fruit-round-after-each-needWaterCycle",
+    "waterPenalty": false,
+    "starUpgrade": false,
+    "surpriseDrops": false,
+    "growthReduction": "shared-cropGrowth-current1048",
+    "additionalYieldBonuses": false,
+    "seal": "once-at-current-cycle-start",
+    "cancel": "table-refund-remove-root-cycle-without-rng",
+    "replant": "new-planting-new-clock-new-cycle",
+    "legacy": "archive-old-clock-and-plan-restart-waiting-first-water-no-catchup",
+    "todo": [
+        "Official watering quantity/duration and dry-tree penalties remain unverified",
+        "Fruit-tree star experience, upgrade formula and surprise rewards are not implemented",
+        "Additional farming talents and technology yield bonuses including1049 need a dedicated perennial contract",
+        "DNA trees harvestType3 remain a separate unimplemented lifecycle"
+    ]
+}

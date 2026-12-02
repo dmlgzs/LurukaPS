@@ -55,10 +55,19 @@ function catalogue(tables) {
             )
             return row.itemType + ':' + Number(row.itemId)
         })
-    for (const seed of tables.get('home_seeds').filter((row) => row.harvestType === 1)) {
-        ensure(positive(seed.id) && !plants.has(seed.id), 'Duplicate annual crop classification', ErrorCode.GameConfig)
+    for (const seed of tables.get('home_seeds').filter((row) => [1, 2].includes(row.harvestType))) {
+        ensure(
+            positive(seed.id) && !plants.has(seed.id),
+            'Duplicate ordinary crop classification',
+            ErrorCode.GameConfig,
+        )
         const crop = new Set(
-                drops(['homeDropId', 'harvestUpgrade', 'harvestSurprise'].flatMap((name) => ids(seed[name]))),
+                drops(
+                    (seed.harvestType === 2
+                        ? ['homeDropId']
+                        : ['homeDropId', 'harvestUpgrade', 'harvestSurprise']
+                    ).flatMap((name) => ids(seed[name])),
+                ),
             ),
             nonCrop = new Set(drops(['homeDropSeedId', 'homeDropNextSeedId'].flatMap((name) => ids(seed[name]))))
         for (const name of ['homeDropId_exp', 'harvestSurprise_exp'])
@@ -81,7 +90,7 @@ function catalogue(tables) {
     }
     ensure(
         plants.size > 0 && fields.size > 0 && [...products].every((value) => !ignored.has(value)),
-        'Ambiguous annual crop role mapping',
+        'Ambiguous ordinary crop role mapping',
         ErrorCode.GameConfig,
     )
     const result = { plants, products, ignored, fields, fieldTypes }
@@ -181,7 +190,7 @@ export function recordManualFarmHarvest(tables, state, build, rewards) {
         type = model.fields.get(build.build_id),
         seedId = build.crop_info?.seed_id,
         plant = model.plants.get(seedId)
-    ensure(type && plant, 'Invalid owned annual harvest source', ErrorCode.GameConfig)
+    ensure(type && plant, 'Invalid owned ordinary harvest source', ErrorCode.GameConfig)
     return commit(
         state,
         collect(tables, state, 'manual', seedId, type, rewards, { products: plant.products, ignored: model.ignored }),
