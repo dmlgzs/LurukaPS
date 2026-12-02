@@ -65,6 +65,31 @@ export function worldBossKillValue(tables, state, tokens, facts = new Map()) {
     }
     return facts.get(key)
 }
+export function compileWorldBossConjunction(tables, ast, param) {
+    if (ast?.type !== 'and') return null
+    const leaves = []
+    const collect = (node) => {
+        if (node?.type === 'leaf') {
+            leaves.push(node.tokens)
+            return true
+        }
+        return node?.type === 'and' && collect(node.left) && collect(node.right)
+    }
+    if (
+        !collect(ast) ||
+        leaves.length < 2 ||
+        leaves.length > 32 ||
+        leaves.length !== param ||
+        leaves.some((tokens) => !worldBossKillRule(tables, tokens) || !tokens[3] || !tokens[5] || tokens[6] !== 1) ||
+        new Set(leaves.map((tokens) => tokens[3])).size !== 1 ||
+        new Set(leaves.map((tokens) => tokens[5])).size !== leaves.length
+    )
+        return null
+    return { leaves }
+}
+export function worldBossConjunctionCounts(tables, state, rule, facts = new Map()) {
+    return rule.leaves.map((tokens) => Number(worldBossKillValue(tables, state, tokens, facts) >= 1))
+}
 // Only the existing accepted alive->dead hook calls this producer. A new life
 // of the same actor may count again; a repeated report of its corpse may not.
 export function recordWorldBossKill(tables, state, entity) {

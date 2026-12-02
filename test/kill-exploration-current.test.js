@@ -10,6 +10,7 @@ import { enemyDefinition } from '../src/enemy-state.js'
 import { recordExplorationKill } from '../src/kill-exploration.js'
 import { recordWorldBossKill, worldBossKillValue } from '../src/world-boss-kill-progress.js'
 import { completeExplorationMissions } from '../src/exploration-progress.js'
+import { achievementCatalogue, achievementPoints } from '../src/achievements.js'
 
 test('accepted world HP0 credits20/25 exploration after life sync, including pet final blows, atomically and durably once', () => {
     const cfg = configuration(),
@@ -133,6 +134,22 @@ test('accepted world HP0 credits20/25 exploration after life sync, including pet
         assert.equal(worldBossKillValue(tables, state(), [15049, 0, 0, 101, 1, 400069, 1]), 0)
         assert.equal(worldBossKillValue(tables, state(), [15049, 0, 0, 0, 1, 0, 5]), 1)
         assert.equal(state().worldBossKillProgress.counts['100:1:1:400069'], '1')
+        const achievement = dead.find((p) => p.id === 9900)
+        assert(achievement && dead.indexOf(achievement) > hurtEcho)
+        const entries = decode(achievement).achievements,
+            scalar = entries.find((r) => r.id === 5010004),
+            conjunction = entries.find((r) => r.id === 3010005)
+        assert.deepEqual(scalar.count, [1])
+        assert(BigInt(scalar.finish_time) > 0n)
+        assert.equal(conjunction.count.length, 15)
+        assert.equal(
+            conjunction.count.reduce((a, b) => a + b, 0),
+            1,
+        )
+        assert.equal(conjunction.finish_time, '0')
+        const bossRule = achievementCatalogue(tables).rules.get(3010005).bossCompound
+        assert.equal(conjunction.count[bossRule.leaves.findIndex((p) => p[5] === 400069)], 1)
+        assert.equal(achievementCatalogue(tables).rules.get(5010005).supported, false)
         assert.deepEqual(decode(progress).mission_info, [{ exploration_id: 100001301, num: 1, complete: true }])
         assert.equal(state().combat.entities[rare.guid].final_blow_guid, pet)
         assert(
@@ -150,6 +167,7 @@ test('accepted world HP0 credits20/25 exploration after life sync, including pet
         assert.equal(exploration.map_info.find((r) => r.map_id === 100).exp, priorExperience + 45)
         assert.equal(state().journey.targets[3070001].complete, true)
         assert.equal(worldBossKillValue(tables, state(), [15049, 0, 0, 0, 1, 0, 5]), 2)
+        assert.equal(state().achievements.entries[3010005].value, 2)
         session = {}
         call('EnterGame', { open_id: 'kill-exploration-current' })
         assert.deepEqual(state().exploration, exploration)
@@ -176,6 +194,12 @@ test('accepted world HP0 credits20/25 exploration after life sync, including pet
         session = {}
         call('EnterGame', { open_id: 'kill-exploration-current' })
         assert.deepEqual(state().worldBossKillProgress, final)
+        assert.equal(state().achievements.entries[3010005].value, 3)
+        const points = achievementPoints(tables, state())
+        call('AchievementReward', { u32: 5010004 })
+        assert.equal(state().achievements.entries[5010004].claimed, true)
+        call('AchievementReward', { u32: 5010004 })
+        assert.equal(achievementPoints(tables, state()), points)
     } finally {
         store.close()
     }

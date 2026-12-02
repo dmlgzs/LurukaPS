@@ -12,6 +12,7 @@ import {
 } from '../src/reading-achievements.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { parseRewards } from '../src/rewards.js'
+import { compileWorldBossConjunction } from '../src/world-boss-kill-progress.js'
 
 const six = [1040001, 1040002, 3020033, 3020034, 3020035, 3020036]
 const branchBooks = (tables) => {
@@ -26,19 +27,33 @@ const branchBooks = (tables) => {
     ].sort((a, b) => a - b)
 }
 
-test('full six-target catalogue and bounded AST support only the two proven Boolean AND shapes, leaving eleven compounds closed', () => {
+test('current reading catalogue and bounded AST admit only verified reading and boss conjunctions', () => {
     const f = readingAchievementFixture('reading-ast-contract')
     try {
         const model = achievementCatalogue(f.tables),
             compounds = model.rows.filter((r) => /&&|\|\|/.test(r.finishCondition))
-        assert.equal([...model.rules.values()].filter((r) => r.supported).length, 131)
+        assert.deepEqual(
+            model.rows
+                .filter((r) => {
+                    const rule = model.rules.get(r.id)
+                    return rule.readingScalar || rule.readingCompound
+                })
+                .map((r) => r.id),
+            six,
+        )
         assert(six.every((id) => model.rules.get(id).supported))
-        assert.equal(compounds.length, 13)
+        assert.equal(compounds.length, 18)
         assert.deepEqual(
             compounds.filter((r) => model.rules.get(r.id).supported).map((r) => r.id),
-            [3020033, 3020034],
+            [3010005, 3010006, 3020033, 3020034],
         )
-        assert.equal(compounds.filter((r) => !model.rules.get(r.id).supported).length, 11)
+        assert.deepEqual(
+            compounds.filter((r) => !model.rules.get(r.id).supported).map((r) => r.id),
+            [
+                1040003, 1040004, 1040005, 2050008, 3020002, 3020038, 4020005, 4020006, 4040003, 4040006, 5020010,
+                5030018, 5030019, 5030020,
+            ],
+        )
         const leaf = '15032#10001#10001',
             other = '15032#10001#10002'
         for (const text of [
@@ -75,7 +90,22 @@ test('full six-target catalogue and bounded AST support only the two proven Bool
             [15032, 10013, 10001],
         ])
             assert.equal(readingAchievementRule(f.tables, tokens), false)
-        assert.equal(branchBooks(f.tables).length, 57)
+        assert.equal(branchBooks(f.tables).length, 60)
+        const boss = '15049#0#0#100#1#400069#1',
+            otherBoss = '15049#0#0#100#1#320014#1'
+        assert.equal(
+            compileWorldBossConjunction(f.tables, parseAchievementExpression(`${boss}&&${otherBoss}`), 2).leaves.length,
+            2,
+        )
+        for (const text of [
+            `${boss}||${otherBoss}`,
+            `${boss}&&${boss}`,
+            `${boss}&&15049#0#3#100#1#320014#1`,
+            `${boss}&&15049#0#0#101#1#320014#1`,
+            `${boss}&&15049#0#0#100#1#320014#2`,
+            `${boss}&&15032#10001#10001`,
+        ])
+            assert.equal(compileWorldBossConjunction(f.tables, parseAchievementExpression(text), 2), null)
     } finally {
         f.store.close()
     }

@@ -2,6 +2,12 @@ import { materialClearRule, materialClearValue } from './material-clear-progress
 import { petPuzzleProgressRule, petPuzzleProgressValue } from './pet-puzzle-progress.js'
 import { ErrorCode } from './error-codes.js'
 import { ornamentProgressRule, ornamentProgressValue } from './ornament-progress.js'
+import {
+    worldBossKillRule,
+    worldBossKillValue,
+    compileWorldBossConjunction,
+    worldBossConjunctionCounts,
+} from './world-boss-kill-progress.js'
 import { ensure } from './handlers/common.js'
 import { taskNodeCompleted } from './tasks.js'
 import { noviceTaskValue } from './novice-tasks.js'
@@ -83,6 +89,11 @@ export function achievementCatalogue(tables) {
             !chain && !tokens
                 ? compileReadingConjunction(tables, parseAchievementExpression(row.finishCondition), row.param)
                 : null
+        const bossScalar = !chain && !!tokens && tokens.at(-1) === row.param && worldBossKillRule(tables, tokens)
+        const bossCompound =
+            !chain && !tokens
+                ? compileWorldBossConjunction(tables, parseAchievementExpression(row.finishCondition), row.param)
+                : null
         const scalarSupported =
             !chain &&
             !!tokens &&
@@ -111,9 +122,10 @@ export function achievementCatalogue(tables) {
                 (tokens.at(-1) === row.param && forgeProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && ornamentProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && materialClearRule(tables, tokens)) ||
-                readingScalar)
-        const supported = scalarSupported || !!readingCompound
-        rules.set(row.id, { tokens, supported, chain, readingScalar, readingCompound })
+                readingScalar ||
+                bossScalar)
+        const supported = scalarSupported || !!readingCompound || !!bossCompound
+        rules.set(row.id, { tokens, supported, chain, readingScalar, readingCompound, bossScalar, bossCompound })
     }
     const model = { rows, byId, groups, rules }
     catalogues.set(tables, model)
@@ -141,6 +153,7 @@ function observedValue(tables, model, row, state, completedTasks, facts) {
     if ([12212, 13005, 13036].includes(rule.tokens?.[0]))
         return ornamentProgressValue(tables, state, rule.tokens, facts)
     if (rule.readingScalar) return readingAchievementValue(tables, state, rule.tokens, facts)
+    if (rule.bossScalar) return worldBossKillValue(tables, state, rule.tokens, facts)
     const [kind, ...p] = rule.tokens
     if (kind === 2007) return completedTasks.has(p[0]) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
@@ -167,7 +180,7 @@ function observedValue(tables, model, row, state, completedTasks, facts) {
     return noviceTaskValue(tables, state, { finishCondition: row.finishCondition })
 }
 
-export function observeAchievements(tables, state, now) {
+export function observeAchievements(tables, state, now, selection) {
     ensure(Number.isFinite(now) && now > 0, 'Invalid achievement clock', ErrorCode.GameConfig)
     const model = achievementCatalogue(tables),
         ledger = achievementLedger(state),
@@ -175,6 +188,7 @@ export function observeAchievements(tables, state, now) {
     const completedTasks = new Set((state.taskRecords ?? []).filter((row) => row.count > 0).map((row) => row.task_id)),
         facts = new Map()
     for (const row of model.rows) {
+        if (selection && !selection.has(row.id)) continue
         const saved = ledger.entries[row.id]
         if (saved)
             ensure(
@@ -196,6 +210,7 @@ export function observeAchievements(tables, state, now) {
         const homeCurrencyRule = rule.tokens?.[0] === 12029 && rule.supported
         const authoritative =
             rule.readingScalar ||
+            rule.bossScalar ||
             loginRule ||
             materialRule ||
             heroCountRule ||
@@ -239,26 +254,29 @@ export function observeAchievements(tables, state, now) {
                 'Login achievement has no valid terminal receipt',
                 ErrorCode.GameConfig,
             )
-        if (rule.readingScalar || rule.readingCompound)
+        if (rule.readingScalar || rule.readingCompound || rule.bossScalar || rule.bossCompound)
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'Reading claim has no complete terminal receipt',
+                'Verified achievement has no complete terminal receipt',
                 ErrorCode.GameConfig,
             )
-        if (rule.readingCompound) {
+        const conjunction = rule.readingCompound ?? rule.bossCompound
+        if (conjunction) {
             if (saved?.leafCounts !== undefined)
                 ensure(
                     Array.isArray(saved.leafCounts) &&
-                        saved.leafCounts.length === rule.readingCompound.leaves.length &&
+                        saved.leafCounts.length === conjunction.leaves.length &&
                         saved.leafCounts.every((n) => n === 0 || n === 1),
-                    'Invalid reading leaf progress shape',
+                    'Invalid verified achievement leaf progress shape',
                     ErrorCode.GameConfig,
                 )
-            const leafCounts = readingConjunctionCounts(tables, state, rule.readingCompound, facts),
+            const leafCounts = rule.readingCompound
+                    ? readingConjunctionCounts(tables, state, conjunction, facts)
+                    : worldBossConjunctionCounts(tables, state, conjunction, facts),
                 sameCounts = JSON.stringify(saved?.leafCounts) === JSON.stringify(leafCounts)
             if (saved?.finishTime) {
                 // Preserve an existing terminal/import receipt, but never turn
-                // its scalar value into invented leaves or owned book records.
+                // its scalar value into invented leaves or source records.
                 if (!sameCounts) {
                     ledger.entries[row.id] = { ...saved, leafCounts }
                     changed.push(row.id)
@@ -294,12 +312,13 @@ export function observeAchievements(tables, state, now) {
 function wireAchievement(model, ledger, id) {
     const saved = ledger.entries[id]
     const rule = model.rules.get(id)
+    const conjunction = rule.readingCompound ?? rule.bossCompound
     return {
         id,
         achievement_id: id,
         count: rule.supported
-            ? rule.readingCompound
-                ? (saved?.leafCounts ?? rule.readingCompound.leaves.map(() => 0))
+            ? conjunction
+                ? (saved?.leafCounts ?? conjunction.leaves.map(() => 0))
                 : [saved?.value ?? 0]
             : [],
         finish_time: String(saved?.finishTime ?? 0),
@@ -328,6 +347,24 @@ export function achievementSnapshot(tables, state, now, selection) {
 export function notifyAchievements(c, selection = []) {
     const changed = new Set([...selection, ...observeAchievements(c.tables, c.state, c.now)])
     if (changed.size) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, [...changed]))
+}
+
+export function notifyWorldBossAchievements(c) {
+    const model = achievementCatalogue(c.tables),
+        selection = new Set(
+            model.rows
+                .filter((row) => {
+                    const rule = model.rules.get(row.id)
+                    return rule.supported && (rule.bossScalar || rule.bossCompound)
+                })
+                .map((row) => row.id),
+        )
+    if (!selection.size) return
+    // Battle reports borrow unrelated branches. Observe only this verified
+    // source family and clone its receipt branch before mutating it.
+    c.state.achievements = structuredClone(c.state.achievements)
+    const changed = observeAchievements(c.tables, c.state, c.now, selection)
+    if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
 }
 
 export function achievementPoints(tables, state) {

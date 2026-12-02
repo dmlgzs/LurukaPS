@@ -89,7 +89,7 @@ import {
     notifyJourneySystemUnlock,
     notifyWorldBossJourney,
 } from './journey.js'
-import { achievementSnapshot, notifyAchievements } from './achievements.js'
+import { achievementSnapshot, notifyAchievements, notifyWorldBossAchievements } from './achievements.js'
 import { recordLoginDay } from './login-day-progress.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
 import { abyssDataSnapshot } from './abyss-data.js'
@@ -2084,10 +2084,11 @@ export class Game {
                     this.packet('CSProtoWorldBuffSync', value),
                 )
                 const systemPlan = state.systemUnlockProgress === undefined ? null : this.systemUnlocks.observe(state)
-                const worldKillJourneyPackets = []
+                const worldKillProgressPackets = []
                 if (battleReport && (state.worldBossKillProgress?.revision ?? 0) !== worldBossKillRevision) {
-                    const push = (name, value) => worldKillJourneyPackets.push(this.packet(name, value))
+                    const push = (name, value) => worldKillProgressPackets.push(this.packet(name, value))
                     notifyWorldBossJourney({ ...context, push, pushBefore: push })
+                    notifyWorldBossAchievements({ ...context, push, pushBefore: push })
                 }
                 const systemPackets = [
                     ...medicineCleanup,
@@ -2126,7 +2127,7 @@ export class Game {
                         : []),
                     ...packets,
                     ...pushes,
-                    ...worldKillJourneyPackets,
+                    ...worldKillProgressPackets,
                     ...((state.explorationKillRevision ?? 0) !== explorationKillRevision
                         ? [this.packet('CSProtoWorldExplorationSync', killExplorationSnapshot(this.tables, state))]
                         : []),
