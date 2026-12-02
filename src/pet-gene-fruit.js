@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { petGrade } from './pets.js'
 import { requireNoMutationPending } from './pet-mutation-state.js'
+import { petGeneProjection } from './pet-gene-projection.js'
 function integerConstant(tables, title) {
     const n = Number(tables.get('game').find((r) => r.title === title)?.value)
     ensure(Number.isInteger(n) && n > 0, 'Invalid ' + title, ErrorCode.GameConfig)
@@ -21,13 +22,13 @@ export function planGeneFruit(tables, state, pet, r) {
         'Gene fruit definition unavailable',
         ErrorCode.GeneConfIsNull,
     )
-    // Every current edible gene is numeric. Do not accept a future effect fruit
-    // until its server/passive initialization contract is implemented.
+    // Current edible genes are type2, but three use native elements rather
+    // than flat attrs. Their live skill add/remove contract remains separate.
     ensure(skill.skillType === 2, 'Effect gene fruit is not supported', ErrorCode.FunctionClosed)
     ensure(
-        tables.find('skillsub_attrup', fruit.dnaParam),
-        'Numeric gene effect configuration unavailable',
-        ErrorCode.GeneConfIsNull,
+        petGeneProjection(tables, fruit.dnaParam).mode === 'numeric',
+        'Element-backed gene feeding requires live skill reconciliation',
+        ErrorCode.FunctionClosed,
     )
     ensure(Array.isArray(pet.gene_infos ?? []), 'Invalid saved gene list', ErrorCode.GameConfig)
     ensure(

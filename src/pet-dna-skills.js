@@ -1,6 +1,7 @@
 import policy from '../configs/pet-dna-skill-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { isElementBackedGene, petGeneProjection } from './pet-gene-projection.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
 const caches = new WeakMap()
@@ -142,4 +143,40 @@ export function effectGeneSkills(tables, pet) {
         result.set(gene.gene_id, { skill_id: gene.gene_id, ...policy.wire })
     }
     return [...result.values()]
+}
+
+export function elementGeneSkills(tables, pet) {
+    const config = data(tables),
+        result = new Map()
+    for (const gene of pet.gene_infos ?? []) {
+        if (!gene || !uint(gene.gene_id) || !isElementBackedGene(tables, gene.gene_id)) continue
+        if (
+            !uint(gene.pos) ||
+            gene.pos > config.maximum ||
+            gene.gene_lv !== 1 ||
+            !Number.isSafeInteger(pet.lv ?? 1) ||
+            (pet.lv ?? 1) < 0
+        ) {
+            diagnose(tables, pet, gene, 'unproven-native-number-state')
+            continue
+        }
+        if ((pet.lv ?? 1) < (config.unlock.get(gene.pos) ?? 0)) continue
+        if (result.has(gene.gene_id)) {
+            diagnose(tables, pet, gene, 'duplicate-native-number-id')
+            continue
+        }
+        const projection = petGeneProjection(tables, gene.gene_id, 1)
+        ensure(
+            projection.mode === 'element' && projection.skillType === 2,
+            'Native number gene startup projection differs',
+            ErrorCode.GeneConfIsNull,
+        )
+        result.set(gene.gene_id, projection.descriptor)
+    }
+    return [...result.values()]
+}
+// Both execute through module5, while their actual table skillType remains
+// effect1 versus number2. Direct numeric genes stay flat attributes only.
+export function geneStartupSkills(tables, pet) {
+    return [...effectGeneSkills(tables, pet), ...elementGeneSkills(tables, pet)]
 }

@@ -11,16 +11,17 @@ import { planGeneFruit } from '../src/pet-gene-fruit.js'
 import { numericGeneAttributes } from '../src/pet-gene-numeric.js'
 import { petModules } from '../src/battle.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { grantRewards } from '../src/rewards.js'
 const tables = new Tables(configuration().tables),
-    protocol = new Protocol(configuration().base),
-    guid = '144115188099999998'
+    protocol = new Protocol(configuration().base)
 const fruits = tables.get('pet_feed_item').filter((f) => f.type === 3),
-    target = (s) => s.pets.find((p) => p.guid === guid)
+    target = (s) => s.pets.find((p) => p.config_id === 500001)
 function setup() {
     const store = new Store(':memory:'),
         game = new Game(protocol, store, tables, { clock: () => 1792680000 })
     let session = {},
-        seq = 1
+        seq = 1,
+        guid
     const call = (name, r) => {
         const e = protocol.byName.get('CSProto' + name)
         return game.dispatch(session, { id: e.id, seq: seq++, payload: protocol.encode(e.req, r) })
@@ -32,10 +33,12 @@ function setup() {
     login()
     const edit = (fn) => store.transact(session.id, 0, fn)
     edit((s) => {
-        const p = petData(tables, 500001, guid, 2001)
+        s.pets = []
+        guid = grantRewards(tables, s, [{ itemtype: 5, itemid: 500001, itemnum: 1 }]).find((r) => r.itemtype === 5).guid
+        const p = s.pets.find((p) => p.guid === guid)
         p.gene_infos = p.gene_infos.slice(0, 1)
         p.gene_state = 1
-        s.pets.push(p)
+        p.grade = petGrade(tables, p)
         addItems(
             s,
             fruits.map((f) => ({ itemid: f.id, itemnum: 10 })),
@@ -47,6 +50,7 @@ function setup() {
         login,
         edit,
         state: () => store.load(session.id).state,
+        guid,
         use: (item = 1750001, slot = 0) => call('UseGeneFruitReq', { pet_id: guid, item_id: item, slot_pos: slot }),
     }
 }
@@ -113,7 +117,7 @@ test('6523 full list requires explicit selected replacement and protects innate/
     const f = setup()
     try {
         f.edit((s) => {
-            target(s).gene_infos = petData(tables, 500001, guid, 2001).gene_infos
+            target(s).gene_infos = petData(tables, 500001, f.guid, 2001).gene_infos
         })
         const fruit = available(f.state())
         let before = f.state()
@@ -205,7 +209,7 @@ test('6523 rejects unowned/trial/active-NPC pet, wrong item/slot, expired stock 
                     duel_id: 2,
                     start_time: 100,
                     map_id: s.world.map_id,
-                    actors: { source: { camp: 1, source_guid: guid } },
+                    actors: { source: { camp: 1, source_guid: f.guid } },
                 },
             }
         })

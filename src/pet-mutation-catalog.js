@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mutationPolicy } from './pet-mutation-policy.js'
 import { mutationHash, mutationObject, mutationPositive, mutationUint } from './pet-mutation-state.js'
+import { petGeneProjection } from './pet-gene-projection.js'
 
 const dataCache = new WeakMap()
 const ruleCache = new WeakMap()
@@ -97,6 +98,7 @@ function shared(tables) {
         skills,
         logic,
         numeric,
+        projectionForGene: (id, level) => petGeneProjection(tables, id, level),
         levels,
         rules: unique(tables.get('pet_builder_rule'), 'id', 'pet_builder_rule'),
         builders: unique(tables.get('pet_builder'), 'ID', 'pet_builder'),
@@ -113,8 +115,14 @@ function definition(data, id, level = 1, { candidate = true } = {}) {
     ensure(levelRow, 'Legacy DNA level is outside the proven current definition', ErrorCode.FunctionClosed)
     ensure([1, 2].includes(skill.skillType), 'Unsupported mutation DNA skill kind', ErrorCode.FunctionClosed)
     if (skill.skillType === 2) {
-        if (candidate)
-            ensure(data.numeric.has(id), 'Mutation numeric DNA definition unavailable', ErrorCode.GeneConfIsNull)
+        if (candidate) {
+            const projection = data.projectionForGene(id, level)
+            ensure(
+                projection.skillType === 2 && ['numeric', 'element'].includes(projection.mode),
+                'Mutation numeric DNA execution is unproven',
+                ErrorCode.GeneConfIsNull,
+            )
+        }
     } else
         ensure(
             data.logic.get(id)?.skillLogicType === 6,

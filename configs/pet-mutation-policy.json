@@ -222,7 +222,7 @@
         "geneStateOnCommittedAppend": "max(valid-old-nonnegative-value,ceil(new-max-pos/2)); preserve-old-high-value; missing-is0",
         "geneStateEvidence": "existing360-pets.js161..164-login-compatibility-plus-Lua-getPetGeneValue; explicit-local-timing-extension-not-official-definition",
         "derivedValues": "recompute-from-accepted-current-state-through-existing-helpers; no-private-gene_value-wire-field",
-        "numeric": "retain-existing-level-gated-module5-attributes",
+        "numeric": "direct-current-number-genes-retain-level-gated-module5-attributes; validated-native-number-elements-use-slot0-startup; live-replacement-remains-unverified",
         "effect": "include-full-current-effect-domain; old-passive-removal-and-new-effect-install-technical-gate-remains",
         "uiStateBeforeAck": "publish-canonical-instance-credit-and-pending-or-gene-change-before-empty-ACK",
         "clearPendingProjection": "zero-pos-no-stale-candidate-as-proven-through-strict-schema-and-client-consumer-tests",

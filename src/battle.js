@@ -1,6 +1,6 @@
 import { invalidateTrackedHeroes, observeAcceptedHeroVitals } from './medicine-state.js'
 import { numericGeneAttributes } from './pet-gene-numeric.js'
-import { effectGeneSkills } from './pet-dna-skills.js'
+import { geneStartupSkills } from './pet-dna-skills.js'
 import { vehicleBattleAttributes } from './vehicles.js'
 import { petSoulAttributes } from './pet-star-soul.js'
 import { runeBonuses, ornamentAttributes, ornamentSkills } from './hero-equipment.js'
@@ -401,9 +401,9 @@ export function petModules(tables, state, pet, heroes) {
                                 ),
                             ),
                         },
-                        // Only configured effect DNA enters the client's passive
-                        // startup path. Numerical DNA remains attribute-only.
-                        skills: { skills: effectGeneSkills(tables, pet) },
+                        // Current element-backed numbers also need native slot0
+                        // startup; direct attribute genes keep their flat path.
+                        skills: { skills: geneStartupSkills(tables, pet) },
                     },
                 ],
             },

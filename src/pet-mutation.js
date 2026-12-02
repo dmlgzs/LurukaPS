@@ -3,7 +3,7 @@ import { ensure } from './handlers/common.js'
 import { petGrade } from './pets.js'
 import { mutationProposalProofGuid } from './pet-guid-aliases.js'
 import { petInActiveNpcDuel } from './npc-kibo-duel.js'
-import { effectGeneSkills } from './pet-dna-skills.js'
+import { geneStartupSkills } from './pet-dna-skills.js'
 import {
     mutationCatalog,
     mutationProofCatalog,
@@ -75,8 +75,8 @@ function contains(domain, geneId) {
 function effectTransition(tables, oldPet, newPet) {
     return {
         status: 'unverified-client-transition-release-gate',
-        old: effectGeneSkills(tables, oldPet),
-        next: effectGeneSkills(tables, newPet),
+        old: geneStartupSkills(tables, oldPet),
+        next: geneStartupSkills(tables, newPet),
     }
 }
 export function planMutationGeneration(tables, state, guid, rng, now) {
