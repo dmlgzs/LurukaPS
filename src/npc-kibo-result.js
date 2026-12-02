@@ -37,6 +37,7 @@ export function npcArenaOutcome(state, now) {
 
 function notifyProgress(c) {
     c.pushBefore('CSProtoKiboDuelGroupInfoSync', {
+        use_slot: c.state.kiboDuelSlot ?? 1,
         records: Object.values(c.state.kiboDuelRecords ?? {}),
         ...duelProgressSnapshot(c.tables, c.state),
     })

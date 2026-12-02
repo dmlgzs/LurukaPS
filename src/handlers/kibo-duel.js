@@ -344,6 +344,10 @@ export function registerKiboDuel(on, tables, protocol) {
         )
         arena.last_group = arena.cur_group
         arena.cur_group = slot
+        // Current11702 supersedes the older preset-only request. Preserve the
+        // positive user selection used by10740; slot0 is a prepared NPC arena
+        // projection rather than the persistent editor preset.
+        if (slot > 0) c.state.kiboDuelSlot = slot
         c.pushBefore('CSProtoSyncPlayerData', { group_mgrs: [arena] })
         return {}
     })

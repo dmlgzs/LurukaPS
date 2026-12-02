@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { maximumLevel, advanceLevel } from './handlers/progression.js'
+import { creditDuelAreaExperience, reconcileDuelAreaLevels } from './kibo-duel-area-levels.js'
 
 // The authority is the stored level produced by grantDuelAreaExperience and
 // sent in10740; leftover XP and victory/participation counts are not levels.
@@ -31,33 +32,7 @@ export function duelAreaLevel(tables, state, areaId) {
 }
 
 export function grantDuelAreaExperience(tables, state, currencyId, amount) {
-    const area = tables.get('kibo_duel_area_type').find((row) => row.currencyId === currencyId)
-    if (!area) return false
-    const levels = tables
-        .get('kibo_duel_area_level')
-        .filter((row) => row.areaType === area.Id)
-        .sort((a, b) => a.level - b.level)
-    ensure(
-        levels.length && Number.isSafeInteger(amount) && amount > 0,
-        'Invalid duel area experience',
-        ErrorCode.GameConfig,
-    )
-    const areas = (state.kiboDuelAreas ??= {})
-    const info = (areas[area.Id] ??= { id: area.Id, lvl: 1, exp: 0, got_lvl_reward: [1] })
-    info.exp += amount
-    ensure(Number.isSafeInteger(info.exp) && info.exp <= 0xffffffff, 'Duel area experience overflow')
-    while (info.lvl < levels.at(-1).level) {
-        const level = levels.find((row) => row.level === info.lvl)
-        ensure(level?.exp > 0, 'Duel area level curve unavailable', ErrorCode.GameConfig)
-        if (info.exp < level.exp) break
-        info.exp -= level.exp
-        info.lvl++
-    }
-    const attrs = state.player.attr_infos.attrs
-    let attr = attrs.find((row) => row.attr_id === currencyId)
-    if (!attr) attrs.push((attr = { attr_id: currencyId }))
-    attr.attr_val = String(info.exp)
-    return true
+    return creditDuelAreaExperience(tables, state, currencyId, amount)
 }
 
 export function grantDuelPetExperience(tables, state, guids, amount) {
@@ -98,4 +73,17 @@ export function duelProgressSnapshot(tables, state) {
                 if (skill?.skillId) unlocked.add(skill.skillId)
             }
     return { area_infos, unlock_skills: [...unlocked] }
+}
+
+export function reconcileDuelAreaProgress(c) {
+    const changed = reconcileDuelAreaLevels(c.tables, c.state)
+    if (!changed.length) return false
+    c.pushBefore('CSProtoSyncPlayerData', {
+        attr_infos: { attrs: changed.map((area) => ({ attr_id: area.currencyId, attr_val: String(area.exp) })) },
+    })
+    c.pushBefore('CSProtoKiboDuelGroupInfoSync', {
+        use_slot: c.state.kiboDuelSlot ?? 1,
+        ...duelProgressSnapshot(c.tables, c.state),
+    })
+    return true
 }

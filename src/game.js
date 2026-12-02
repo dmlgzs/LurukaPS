@@ -114,6 +114,7 @@ import { npcArenaOutcome } from './npc-kibo-result.js'
 import { selectedArenaGroup } from './npc-kibo-duel.js'
 import { arenaTrainer } from './npc-kibo-trainer.js'
 import { ensureFlightUnlocked, explorationSnapshot } from './flight-unlock.js'
+import { reconcileDuelAreaLevels } from './kibo-duel-area-levels.js'
 import { observeWorldPointExploration } from './world-point-exploration.js'
 import { observePetExploration } from './pet-exploration.js'
 import { observeCollectionExploration } from './world-collection-exploration.js'
@@ -1084,6 +1085,7 @@ export class Game {
                     const point = this.activities.guideReturnPoint(state, now)
                     if (point) Object.assign(state.world, this.tables.position(point))
                 }
+                reconcileDuelAreaLevels(this.tables, state)
                 unlockAutomaticTasks(this.tables, state, now)
                 repairMainTaskTrace(this.tables, state)
                 delete state.world.transform

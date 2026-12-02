@@ -8,6 +8,7 @@ import { grantRewards, parseRewards } from '../rewards.js'
 import { ensure } from './common.js'
 import { clearWorkFoodTaskWitnesses } from '../task-work-food-witness.js'
 import { clearTaskCultivationWitnesses } from '../task-cultivated-land.js'
+import { reconcileDuelAreaProgress } from '../kibo-duel-progress.js'
 import { WorldObjectCatalog } from '../world-objects.js'
 import { advanceStoryCampaignTask } from './story-campaign.js'
 import {
@@ -147,6 +148,7 @@ export function registerTasks(register, tables) {
         record.count++
         record.time = c.now
         c.state.tasks = c.state.tasks.filter((t) => t.task_id !== r.u32)
+        reconcileDuelAreaProgress(c)
         advanceStoryCampaignTask(c, r.u32)
         clearWorkFoodTaskWitnesses(c.state, r.u32)
         if (c.state.pendingTaskStorySync?.task_id === r.u32) delete c.state.pendingTaskStorySync
