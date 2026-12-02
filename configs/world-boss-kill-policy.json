@@ -1,0 +1,16 @@
+{
+    "version": 1,
+    "condition": 15049,
+    "difficulty": "minimum",
+    "source": "selected-map-difficulty-at-death",
+    "officiallyVerified": false,
+    "userApproved": true,
+    "unscopedHistoryBackfill": false,
+    "preserveTerminalReceipts": true,
+    "todo": [
+        "Local policy approved on 2026-12-02: III accepts III and higher; V accepts V and higher. Official backend matching is not recovered.",
+        "Use only committed map/difficulty kill facts; never infer old kills from current difficulty, exploration receipts or owned assets.",
+        "Nonzero first selectors and difficulty-filtered conjunctions remain unsupported until their contracts are established.",
+        "Real client achievement display and notification still require user verification."
+    ]
+}

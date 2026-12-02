@@ -1,18 +1,31 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { selectedWorldDifficulty } from './world-difficulty-catalogue.js'
+import { selectedWorldDifficulty, worldDifficultyCatalogue } from './world-difficulty-catalogue.js'
+import policy from '../configs/world-boss-kill-policy.json' with { type: 'json' }
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const maximum = 0xffffffffffffffffn
+ensure(
+    policy.version === 1 &&
+        policy.condition === 15049 &&
+        policy.difficulty === 'minimum' &&
+        policy.source === 'selected-map-difficulty-at-death' &&
+        policy.officiallyVerified === false &&
+        policy.userApproved === true &&
+        policy.unscopedHistoryBackfill === false &&
+        policy.preserveTerminalReceipts === true,
+    'Invalid world boss kill policy',
+    ErrorCode.GameConfig,
+)
 export function worldBossKillRule(tables, tokens) {
     if (!Array.isArray(tokens) || tokens.length !== 7 || !tokens.every(uint)) return false
     const [kind, selector, difficulty, map, type, enemy, count] = tokens
-    // Current journey rows have two zero selectors. Nonzero difficulty leaves
-    // in achievements require their own exact/minimum contract, not a guess.
+    // Nonzero difficulty uses the user's local minimum policy. The first
+    // selector remains unknown; only declared per-map difficulty levels qualify.
     return (
         kind === 15049 &&
         selector === 0 &&
-        difficulty === 0 &&
+        (difficulty === 0 || worldDifficultyCatalogue(tables).maps.get(map)?.has(difficulty) === true) &&
         type === 1 &&
         count > 0 &&
         tables.find('common_condition', kind)?.name === 'BigWorldDifKill' &&
@@ -52,13 +65,18 @@ export function worldBossKillRevision(state) {
 }
 export function worldBossKillValue(tables, state, tokens, facts = new Map()) {
     if (!worldBossKillRule(tables, tokens)) return null
-    const [, , , map, type, enemy] = tokens,
-        key = `world-boss-kills:${map}:${type}:${enemy}`
+    const [, , difficulty, map, type, enemy] = tokens,
+        key = `world-boss-kills:${difficulty}:${map}:${type}:${enemy}`
     if (!facts.has(key)) {
         let total = 0n
         for (const [key, amount] of Object.entries(progress(state).counts)) {
-            const [savedMap, , savedType, savedEnemy] = key.split(':').map(Number)
-            if ((!map || savedMap === map) && savedType === type && (!enemy || savedEnemy === enemy))
+            const [savedMap, savedDifficulty, savedType, savedEnemy] = key.split(':').map(Number)
+            if (
+                (!map || savedMap === map) &&
+                savedDifficulty >= difficulty &&
+                savedType === type &&
+                (!enemy || savedEnemy === enemy)
+            )
                 total += BigInt(amount)
         }
         facts.set(key, Number(total > 0xffffffffn ? 0xffffffffn : total))
@@ -80,7 +98,10 @@ export function compileWorldBossConjunction(tables, ast, param) {
         leaves.length < 2 ||
         leaves.length > 32 ||
         leaves.length !== param ||
-        leaves.some((tokens) => !worldBossKillRule(tables, tokens) || !tokens[3] || !tokens[5] || tokens[6] !== 1) ||
+        leaves.some(
+            (tokens) =>
+                !worldBossKillRule(tables, tokens) || tokens[2] !== 0 || !tokens[3] || !tokens[5] || tokens[6] !== 1,
+        ) ||
         new Set(leaves.map((tokens) => tokens[3])).size !== 1 ||
         new Set(leaves.map((tokens) => tokens[5])).size !== leaves.length
     )

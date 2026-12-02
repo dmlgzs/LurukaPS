@@ -98,7 +98,8 @@ test('accepted world HP0 credits20/25 exploration after life sync, including pet
             'dungeon HP0 is not a world kill',
         )
         assert.equal(recordWorldBossKill(tables, negative, corpse), false)
-        assert.equal(worldBossKillValue(tables, state(), [15049, 0, 3, 100, 1, 400069, 1]), null)
+        assert.equal(worldBossKillValue(tables, state(), [15049, 0, 3, 100, 1, 400069, 1]), 0)
+        assert.equal(worldBossKillValue(tables, state(), [15049, 1, 3, 100, 1, 400069, 1]), null)
         assert(!hit(hero, rare, -1).some((p) => p.id === 9125))
         assert.equal(state().worldBossKillProgress, undefined)
         const before = structuredClone(state()),
@@ -149,7 +150,9 @@ test('accepted world HP0 credits20/25 exploration after life sync, including pet
         assert.equal(conjunction.finish_time, '0')
         const bossRule = achievementCatalogue(tables).rules.get(3010005).bossCompound
         assert.equal(conjunction.count[bossRule.leaves.findIndex((p) => p[5] === 400069)], 1)
-        assert.equal(achievementCatalogue(tables).rules.get(5010005).supported, false)
+        assert.equal(achievementCatalogue(tables).rules.get(5010005).supported, true)
+        assert.equal(state().achievements.entries[5010005]?.finishTime ?? 0, 0)
+        assert.equal(worldBossKillValue(tables, state(), [15049, 0, 3, 100, 1, 400069, 1]), 0)
         assert.deepEqual(decode(progress).mission_info, [{ exploration_id: 100001301, num: 1, complete: true }])
         assert.equal(state().combat.entities[rare.guid].final_blow_guid, pet)
         assert(
