@@ -1,3 +1,4 @@
+import { recordLevelUpSuccess } from '../level-up-success.js'
 import { ErrorCode } from '../error-codes.js'
 import { recordOrnamentEnhancement } from '../ornament-progress.js'
 import { requirePlayerOutOfBattle } from '../player-battle-state.js'
@@ -599,6 +600,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         ensure(Number.isSafeInteger(added) && added > 0 && Number.isSafeInteger(gold), 'Invalid soul experience total')
         spend(c.state, bag, gold, c.now)
         c.state.player.soulessence_infos.soulessences = all.filter((x) => !used.has(x.guid))
+        const previousLevel = target.lv
         const total = current.exp_all + target.exp + added
         const next = levels.filter((x) => x.lv <= cap && x.exp_all <= total).at(-1)
         if (next.lv > target.lv) recordActiveProgress(c.tables, c.state, 15001, 1, c.now)
@@ -606,6 +608,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         // Retain excess XP at the rank cap instead of silently discarding paid materials.
         target.exp = total - next.exp_all
         ensure(Number.isSafeInteger(target.exp) && target.exp <= 0xffffffff, 'Soul experience overflow')
+        recordLevelUpSuccess(c.state, 'soul', target, previousLevel, next.lv)
         syncPlayer(
             { ...c, push: c.pushBefore },
             {

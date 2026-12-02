@@ -1,3 +1,4 @@
+import { recordLevelUpSuccess } from '../level-up-success.js'
 import { ErrorCode } from '../error-codes.js'
 import { recordActiveProgress } from '../daily-active.js'
 import { ensure, hero, pet, syncPlayer, syncPets } from './common.js'
@@ -84,6 +85,7 @@ export function registerProgression(on) {
             }
             if (result.level > previousLevel && !entity.trail && entity.type !== 2)
                 recordActiveProgress(c.tables, c.state, isHero ? 15000 : 15002, 1, c.now)
+            if (isHero) recordLevelUpSuccess(c.state, 'hero', entity, previousLevel, result.level)
             // Current HeroManager06029b1e and petAction success callbacks run
             // immediately. Their Store/material/property reads need these
             // authoritative pushes before the otherwise-empty Rewards ACK.
