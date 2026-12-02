@@ -6,6 +6,7 @@ import {
     dormBuilding,
     dormCapacity,
     dormSceneConfig,
+    ownedDormHero,
     syncDormResidents,
     dormBackground,
     dormPosition,
@@ -133,7 +134,7 @@ export function registerHomeDorm(on, tables) {
         const visit = activeDormVisit(tables, c.state)
         ensure(!visit || ![incoming, outgoing].includes(visit.hero_id), 'Cannot move the currently visited resident')
         if (incoming !== '0') {
-            dormSceneConfig(tables, hero(c.state, incoming))
+            dormSceneConfig(tables, ownedDormHero(tables, c.state, incoming))
             // Moving a hero from another dorm vacates their old slot atomically.
             for (const entry of c.state.home.builds)
                 if (entry.dorm)
@@ -158,7 +159,7 @@ export function registerHomeDorm(on, tables) {
     })
     on('HomeDormEnter', (c, r) => {
         ensureHome(tables, c.state)
-        enter(c, dormBuilding(tables, c.state, r.build_guid), hero(c.state, r.hero_id))
+        enter(c, dormBuilding(tables, c.state, r.build_guid), ownedDormHero(tables, c.state, r.hero_id))
         return {}
     })
     on('HomeDormQuit', (c) => {
@@ -175,7 +176,7 @@ export function registerHomeDorm(on, tables) {
     on('ChangeHeroBackGround', (c, r) => {
         ensureHome(tables, c.state)
         const build = dormBuilding(tables, c.state, r.build_guid),
-            actor = hero(c.state, r.hero_id)
+            actor = ownedDormHero(tables, c.state, r.hero_id)
         ensure(
             build.dorm.dorm_heros.some((slot) => slot.hero_id === actor.guid),
             'Hero does not live in this dormitory',
@@ -191,7 +192,7 @@ export function registerHomeDorm(on, tables) {
     })
     on('HomeHeroDressUp', (c, r) => {
         ensureHome(tables, c.state)
-        const actor = hero(c.state, r.hero_id)
+        const actor = ownedDormHero(tables, c.state, r.hero_id)
         const background = dormBackground(tables, c.state, actor, r.item_id ?? 0)
         const data = c.state.home.dorm
         data.hero_pajamas = data.hero_pajamas.filter((entry) => entry.hero_id !== actor.guid)

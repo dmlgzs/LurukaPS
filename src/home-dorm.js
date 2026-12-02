@@ -2,6 +2,8 @@ import { ErrorCode } from './error-codes.js'
 import { randomInt } from 'node:crypto'
 import { ensure, hero } from './handlers/common.js'
 import { starterProfileMode } from './starter-profile.js'
+import { permanentHeroFavorRecords } from './hero-favor-ownership.js'
+import { currentHeroAvailable } from './hero-compatibility.js'
 
 const list = (value) =>
     String(value ?? '')
@@ -9,7 +11,28 @@ const list = (value) =>
         .filter(Boolean)
         .map(Number)
 export const homeMapId = (tables) => Number(tables.get('game').find((row) => row.title === 'HOME_ID')?.value)
+// The shared ownership reader includes protagonists even when favor=0.
+// Its temporary/abyss exclusions precede current-client availability.
+const dormHeroes = (tables, state) =>
+    permanentHeroFavorRecords(tables, state)
+        .map(({ actor }) => actor)
+        .filter((actor) => actor.type === undefined || [0, 1].includes(actor.type))
+export function ownedDormHero(tables, state, guid) {
+    const actor = dormHeroes(tables, state).find((entry) => String(entry.guid) === String(guid))
+    ensure(actor, 'Dorm hero is not permanently available in the current client', ErrorCode.HeroNotExist)
+    return actor
+}
 export function dormSceneConfig(tables, actor) {
+    ensure(
+        !actor.trail &&
+            !actor.trial &&
+            !actor.is_trial &&
+            !actor.abyss &&
+            (actor.type === undefined || [0, 1].includes(actor.type)) &&
+            currentHeroAvailable(tables, actor),
+        'Dorm hero is unavailable in the current client',
+        ErrorCode.HeroNotExist,
+    )
     const row = tables.get('home_dorm_scene').find((row) => row.heroId === actor.conf_id)
     ensure(row?.canEnterDorm === 1, 'Hero has no available dorm scene')
     return row
@@ -28,11 +51,7 @@ export function dormCapacity(tables, build) {
     return row.dormCharacterNum
 }
 export function hasPermanentDormResident(tables, state) {
-    const heroes = new Map(
-        (state.player?.heros_info?.heros ?? [])
-            .filter((actor) => !actor.trail && (actor.type === undefined || [0, 1].includes(actor.type)))
-            .map((actor) => [String(actor.guid), actor]),
-    )
+    const heroes = new Map(dormHeroes(tables, state).map((actor) => [String(actor.guid), actor]))
     return (state.home?.builds ?? []).some((build) => {
         if (!build.locate || build.status !== 1) return false
         const row = tables.find('home_building', build.build_id),
@@ -66,11 +85,7 @@ export function ensureHomeDormitories(tables, state) {
     // explicitly granted styles; current GetIsHasSceneItem0601cec0 checks
     // the6102 ownership list separately from owning the character.
     if (starterProfileMode(state) !== 'normal') {
-        const owned = new Set(
-            state.player.heros_info.heros
-                .filter((actor) => !actor.type || actor.type === 1)
-                .map((actor) => actor.conf_id),
-        )
+        const owned = new Set(dormHeroes(tables, state).map((actor) => actor.conf_id))
         const rewards = home.dorm.back_ground_scene.rewards
         for (const item of tables.get('home_dorm_item')) {
             if (!owned.has(item.heroId)) continue
@@ -155,10 +170,19 @@ export function dormBackground(tables, state, actor, itemid = 0) {
 }
 export function dormPayload(tables, state) {
     ensureHomeDormitories(tables, state)
-    const data = state.home.dorm
+    const data = state.home.dorm,
+        actors = dormHeroes(tables, state),
+        actorIds = new Set(actors.map((actor) => String(actor.guid)))
+    ensure(
+        data.hero_pajamas === undefined || Array.isArray(data.hero_pajamas),
+        'Saved dorm pajamas are malformed',
+        ErrorCode.GameConfig,
+    )
     return {
         ...data,
-        hero_back_ground: state.player.heros_info.heros
+        // Assignment projection only; preserve raw pajamas and style ownership.
+        hero_pajamas: (data.hero_pajamas ?? []).filter((entry) => actorIds.has(String(entry.hero_id))),
+        hero_back_ground: actors
             .filter((actor) =>
                 tables.get('home_dorm_scene').some((row) => row.heroId === actor.conf_id && row.canEnterDorm === 1),
             )
@@ -267,7 +291,7 @@ export function dormTopics(tables, state, now, rng = randomInt) {
         topics.heroes = {}
     }
     const storys = []
-    for (const actor of state.player.heros_info.heros) {
+    for (const actor of dormHeroes(tables, state)) {
         const row = tables.get('home_dorm_scene').find((row) => row.heroId === actor.conf_id && row.canEnterDorm === 1)
         const choices = String(row?.dailyStory ?? '')
             .split('|')
@@ -291,8 +315,9 @@ export function claimDormTopic(tables, state, request, now) {
     dormTopics(tables, state, now)
     const visit = activeDormVisit(tables, state)
     ensure(visit || state.world.map_id === homeMapId(tables), 'Daily topic requires home or an active dorm visit')
-    const actor = state.player.heros_info.heros.find((entry) => entry.conf_id === request?.heor_id)
-    ensure(actor && (!visit || visit.hero_id === actor.guid), 'Daily topic belongs to another hero')
+    const actor = dormHeroes(tables, state).find((entry) => entry.conf_id === request?.heor_id)
+    ensure(actor, 'Daily topic hero is not permanently available', ErrorCode.HeroNotExist)
+    ensure(!visit || visit.hero_id === actor.guid, 'Daily topic belongs to another hero')
     const selected = state.home.dormTopics.heroes[actor.conf_id]
     ensure(selected?.story_id === request.story_id, 'Daily topic was not offered')
     if (selected.complete) return { storys: request, favorability: 0 }
