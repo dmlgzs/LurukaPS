@@ -42,6 +42,8 @@ import {
     playableCompletionRule,
     playableCompletionValue,
     playableCompletionRevision,
+    playableStarRule,
+    playableStarValue,
 } from './playable-completion-progress.js'
 
 const models = new WeakMap()
@@ -54,7 +56,7 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002, 13005, 13006, 13035, 13036,
-    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029, 16038,
+    13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029, 16038, 15030,
 ])
 function supportedShape(tokens, tables) {
     if (tokens[0] === 12061) return shopPurchaseRule(tables, tokens)
@@ -62,6 +64,7 @@ function supportedShape(tokens, tables) {
     if (tokens[0] === 15049) return worldBossKillRule(tables, tokens)
     if (tokens[0] === 12026) return petEvolutionProgressRule(tables, tokens)
     if (tokens[0] === 13060) return playableCompletionRule(tables, tokens)
+    if (tokens[0] === 15030) return playableStarRule(tables, tokens)
     if ([15029, 16038].includes(tokens[0])) return worldPointCompletionRule(tables, tokens)
     const [kind, ...p] = tokens,
         positive = (values) => values.every((v) => uint(v) && v > 0)
@@ -140,6 +143,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 12026 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 13060 || tokens.at(-1) === row.targetParam) &&
             (![15029, 16038].includes(tokens[0]) || row.targetParam === 1) &&
+            (tokens[0] !== 15030 || row.targetParam === 1) &&
             (![
                 11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
                 15072, 12062, 12016, 15010, 15027, 12247, 12275,
@@ -285,6 +289,8 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (row.tokens[0] === 15049 && row.supported) return worldBossKillValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 12026 && row.supported) return petEvolutionProgressValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 13060 && row.supported) return playableCompletionValue(tables, state, row.tokens, facts)
+    if (row.tokens[0] === 15030 && row.supported)
+        return Number(playableStarValue(tables, state, row.tokens, facts) >= row.tokens[2])
     if ([15029, 16038].includes(row.tokens[0]) && row.supported)
         return worldPointCompletionValue(tables, state, row.tokens, facts)
     const [kind, ...p] = row.tokens,
@@ -469,7 +475,7 @@ export function observeJourney(tables, state, kinds, now) {
         if (raw === null) continue
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
         const authoritativeResource = [
-                12016, 12026, 12070, 12092, 12275, 13005, 13036, 13060, 13124, 15010, 15029, 15042, 16038, 12247,
+                12016, 12026, 12070, 12092, 12275, 13005, 13036, 13060, 13124, 15010, 15029, 15030, 15042, 16038, 12247,
             ].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
@@ -657,7 +663,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.shopPurchase !== revisions.shopPurchase) kinds.push(12061)
         if (ledger.observedSources?.spending !== revisions.spending) kinds.push(15012)
         if (ledger.observedSources?.worldBossKill !== revisions.worldBossKill) kinds.push(15049)
-        if (ledger.observedSources?.playableCompletion !== revisions.playableCompletion) kinds.push(13060)
+        if (ledger.observedSources?.playableCompletion !== revisions.playableCompletion) kinds.push(13060, 15030)
         if (ledger.observedSources?.gift !== revisions.gift) kinds.push(12227, 12228)
         if (!kinds.length && !/Journey/.test(protocolName)) return
         observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds, c.now)
