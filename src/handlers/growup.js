@@ -81,14 +81,19 @@ export function registerGrowup(on, catalog) {
             .filter((x) => x.systemId === row.systemId)
             .map((x) => x.moodLevel)
         ensure(
-            Number.isInteger(r.add_mood_val) &&
-                r.add_mood_val >= 0 &&
-                r.add_mood_val <= Math.max(...moods) - Math.min(...moods),
-            'Invalid cultivation rest mood result',
+            moods.length > 0 && moods.every((value) => Number.isSafeInteger(value) && value >= 0),
+            'Cultivation mood configuration is unavailable',
+            ErrorCode.GameConfig,
         )
-        // TODO: validate the client's touch minigame score, rather than only its bounds.
+        // Current NetRequester06005947 maps one bool outcome to0/1, not to an
+        // arbitrary difference between configured mood levels. Omitted proto2
+        // uint32 has the same zero default as the native getter.
+        const moodDelta = r.add_mood_val ?? 0
+        ensure(moodDelta === 0 || moodDelta === 1, 'Invalid cultivation rest outcome', ErrorCode.InvalidArgument)
+        // TODO: raw strokes are not on this wire; outcome authenticity is not
+        // recovered merely by validating its current boolean representation.
         const before = structuredClone(g.day_start_snapshot)
-        g.growup_mood.mood_level = Math.min(Math.max(...moods), g.growup_mood.mood_level + r.add_mood_val)
+        g.growup_mood.mood_level = Math.min(Math.max(...moods), g.growup_mood.mood_level + moodDelta)
         g.rest_interact_pending_id = 0
         const dayChanged = system.advance(g, row.systemId)
         system.afterAction(entry, row.systemId, dayChanged, c.randomInt)
