@@ -17,6 +17,7 @@ import { recordArenaDamageElement, arenaDamageRecord, arenaDamageElement } from 
 import { arenaNumericalConfig } from '../npc-kibo-damage-amounts.js'
 import { arenaHurtIsDuplicate } from '../npc-kibo-hurt-receipts.js'
 import { combatHurtIsDuplicate } from '../combat-hurt-receipts.js'
+import { acceptedHurtNotification } from '../combat-hurt-notifications.js'
 import { currentServerTransform, inactivePlayerTransform, changePlayerTransformHp } from '../player-transform-vitals.js'
 import { recordArenaSkillOrigin, recordArenaBulletOrigin, recordArenaElementOrigin } from '../npc-kibo-origins.js'
 import {
@@ -398,6 +399,16 @@ export function registerCombat(on) {
         tickServerBreaks(c)
         const entity = (id) => c.sharedBattle?.enemy(id) ?? battle.entities[id]
         const reportSp = advanceEnergy(c, battle, changed)
+        const currentSp = (id) => {
+            if (!id || id === '0') return undefined
+            if (battle.npcDuel?.actors[id]) return entity(id)?.sp
+            return (
+                c.state.player.heros_info.battle_infos.find((hero) => hero.hero_id === id)?.sp ??
+                battle.petSp?.[id] ??
+                entity(id)?.sp ??
+                c.sharedBattle?.spawned(id)?.vitals?.sp
+            )
+        }
         const preparedGroups = new Set()
         const prepareEnemy = (id) => {
             if (c.sharedBattle) return c.sharedBattle.definition(id)
@@ -788,7 +799,12 @@ export function registerCombat(on) {
                 uint64_dic: r.uint64_dic ?? [],
                 base_time: r.base_time ?? '0',
                 battle_info: enemyHurts.map(({ source, hp }) => ({
-                    hurt_info: { ...r.battle_info[source].hurt_info, cur_hp: hp },
+                    hurt_info: acceptedHurtNotification(
+                        r.battle_info[source].hurt_info,
+                        rows[source].hurt_info,
+                        hp,
+                        currentSp,
+                    ),
                 })),
             })
         if (c.sharedBattle) return

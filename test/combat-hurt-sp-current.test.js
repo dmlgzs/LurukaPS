@@ -1,0 +1,85 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { petModelFixture } from './pet-model-fixture.js'
+import { qualifyCurrentCombatWorld, currentFixedGroup } from './combat-normal-current-fixture.js'
+import { expandBattleReport } from '../src/combat-state.js'
+
+test('ordinary hurt SP notifications do not feed report hundredths back into the native whole-point receiver', () => {
+    const f = petModelFixture('combat-hurt-sp-current')
+    let hero, enemy
+    const savedHero = () => f.state().player.heros_info.battle_infos.find((row) => row.hero_id === hero)
+    const report = (index, from, target, values) =>
+        f.call('BattleInfoReduce', {
+            base_time: '1800000000001',
+            uint64_dic: [from, target],
+            battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -1, dmg_inc_id: index, ...values } }],
+        })
+    const notify = (packets, index) =>
+        packets
+            .filter((p) => p.id === 10706)
+            .flatMap((p) => expandBattleReport(f.protocol.decode(f.protocol.byId.get(10706).rsp, p.payload)))
+            .find((row) => row.hurt_info?.dmg_inc_id === index)?.hurt_info
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            qualifyCurrentCombatWorld(f.tables, s)
+            hero = s.player.heros_info.heros[0].guid
+            const saved = s.player.heros_info.battle_infos.find((row) => row.hero_id === hero)
+            assert(saved.hp > 20)
+            saved.sp = 100
+            enemy = currentFixedGroup(f.tables, s).ids[0]
+        })
+        let clientSp = 100
+        // Current ParseInfo06000723 multiplies the snapshot by100. Current
+        // SyncHurtInfo / BNetSyncSystem consume the response value directly.
+        for (let index = 1; index <= 8; index++) {
+            const row = notify(report(index, enemy, hero, { from_sp: 0, tar_sp: clientSp * 100 }), index)
+            assert(row)
+            assert.equal(row.tar_sp, savedHero().sp)
+            assert.equal(row.tar_sp, 100, 'one accepted SP unit must not become100 units on every hit')
+            assert.equal(row.delta_sp, undefined)
+            clientSp = row.tar_sp
+            assert(clientSp >= 0 && clientSp <= 100)
+        }
+        const firstHp = savedHero().hp
+        const attack = notify(report(9, hero, enemy, { from_sp: clientSp * 100, tar_sp: 0 }), 9)
+        assert.equal(attack.from_sp, 100, 'attacker snapshots use the same response units')
+        const before = structuredClone(f.state()),
+            sql = f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+            encode = f.protocol.encode
+        f.protocol.encode = function (type, value) {
+            if (
+                type === f.protocol.byId.get(10706).rsp &&
+                value.battle_info?.some((row) => row.hurt_info?.dmg_inc_id === 10)
+            )
+                throw Error('hurt-sp-canonical-codec')
+            return encode.call(this, type, value)
+        }
+        try {
+            assert.throws(() => report(10, enemy, hero, { hp_change: 0, delta_sp: -300 }), /hurt-sp-canonical-codec/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        assert.deepEqual(
+            f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+            sql,
+        )
+        const delta = notify(report(10, enemy, hero, { hp_change: 0, delta_sp: -300 }), 10)
+        assert.equal(savedHero().sp, 97)
+        assert.equal(delta.tar_sp, 97)
+        assert.equal(
+            delta.delta_sp,
+            undefined,
+            'the already applied delta must not be subtracted again by BNetSyncSystem',
+        )
+        assert.equal(savedHero().hp, firstHp)
+        const repaired = notify(report(11, enemy, hero, { hp_change: 0, tar_sp: -2147483648 }), 11)
+        assert.equal(repaired.tar_sp, 97, 'an overflowed client snapshot must receive the accepted server SP')
+        const omitted = notify(report(12, enemy, hero, { hp_change: 0 }), 12)
+        assert.equal(omitted.tar_sp, undefined, 'absence is not an unsolicited energy reset')
+        assert.equal(omitted.from_sp, undefined)
+        assert.equal(savedHero().sp, 97)
+    } finally {
+        f.store.close()
+    }
+})
