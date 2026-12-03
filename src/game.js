@@ -1,3 +1,4 @@
+import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { enterHeroFoodSession, settleHeroFood, heroFoodDue, replayHeroFood, leaveHeroFoodSession } from './hero-food.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
@@ -1090,6 +1091,10 @@ export class Game {
                 repairPendingDuelEntry(state, now, this.tables)
                 ensureHome(this.tables, state)
                 ensureReputations(this.tables, state)
+                // Activity access reads an existing permanent unlock ledger.
+                // Prepare a changed directory before that consumer; fresh
+                // profiles still initialize at the final cold-login snapshot.
+                if (state.systemUnlockProgress !== undefined) this.systemUnlocks.prepare(state)
                 this.activities.ensureGuideTasks(state, now)
                 if (
                     !state.storyCampaign &&
@@ -1892,6 +1897,7 @@ export class Game {
                 ) {
                     syncMedicineDelivery(context)
                     replayHeroFood(context)
+                    syncClientMenuAvailability(context)
                 }
                 reconcileMedicine(context)
                 syncMedicineExpiry(context)
