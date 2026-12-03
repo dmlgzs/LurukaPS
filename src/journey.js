@@ -4,6 +4,11 @@ import { crisisClearRule, crisisClearValue } from './crisis-clear-progress.js'
 import { crisisRevision } from './crisis-dungeons.js'
 import { petPuzzleJourneyProgressRule, petPuzzleJourneyProgressValue } from './pet-puzzle-progress.js'
 import { captureTalentProgressRule, captureTalentProgressValue } from './capture-talent-progress.js'
+import {
+    duelTeachingProgressRule,
+    duelTeachingProgressValue,
+    duelTeachingProgressSignature,
+} from './duel-teaching-progress.js'
 import { npcDuelConditionRule, npcDuelConditionValue, npcDuelConditionFacts } from './npc-duel-condition-progress.js'
 import { treePlantRule, treePlantValue, treePlantRevision } from './tree-plant-progress.js'
 import { levelUpSuccessFacts, levelUpSuccessRule, levelUpSuccessValue } from './level-up-success.js'
@@ -81,8 +86,10 @@ const direct = new Set([
     12058, 12100, 15000, 15001, 11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002,
     13005, 13006, 13035, 13036, 13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029,
     16038, 15030, 15038, 16074, 15033, 16018, 15044, 16042, 13071, 15071, 16016, 2503, 16073, 12253, 13110, 15040,
+    15070,
 ])
 function supportedShape(tokens, tables) {
+    if (tokens[0] === 15070) return duelTeachingProgressRule(tables, tokens)
     if (tokens[0] === 15040) return captureTalentProgressRule(tables, tokens)
     if (tokens[0] === 13110) return petPuzzleJourneyProgressRule(tokens)
     if (tokens[0] === 12253) return crisisClearRule(tables, tokens)
@@ -183,6 +190,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 12253 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 13110 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 15040 || tokens.at(-1) === row.targetParam) &&
+            (tokens[0] !== 15070 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 15012 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 15049 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 12026 || tokens.at(-1) === row.targetParam) &&
@@ -267,6 +275,7 @@ export function journeyModel(tables) {
         worldPointSignature: (state) => worldPointCompletionSignature(tables, state),
         duelAreaSignature: (state) => journeyDuelAreaSignature(tables, state),
         astraxiomLevelSignature: (state) => journeyAstraxiomLevelSignature(tables, state),
+        duelTeachingSignature: (state) => duelTeachingProgressSignature(tables, state),
         sourceAbyssIds: [
             ...new Set(targets.filter((row) => row.supported && row.tokens[0] === 13111).map((row) => row.tokens[1])),
         ].sort((a, b) => a - b),
@@ -332,6 +341,7 @@ function petTeamLevels(state, facts) {
     return facts.get(key)
 }
 export function journeyValue(tables, state, row, facts = new Map(), now) {
+    if (row.tokens[0] === 15070 && row.supported) return duelTeachingProgressValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 15040 && row.supported) return captureTalentProgressValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 13110 && row.supported) return petPuzzleJourneyProgressValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 12253 && row.supported) return crisisClearValue(tables, state, row.tokens, facts)
@@ -642,7 +652,7 @@ export function claimJourney(c, request) {
 }
 const dirtyKinds = [
     [/FieldPlant/, [12058]],
-    [/KiboDuel/, [12100, 13071, 15071]],
+    [/KiboDuel/, [12100, 13071, 15071, 15070]],
     [/OculusSubmit/, [16042]],
     [/Gift/, [12227, 12228]],
     [/Task|Story/, [2007, 12045]],
@@ -701,6 +711,7 @@ function sourceRevisions(state, model, now) {
         worldPoints: model.worldPointSignature(state),
         duelAreaLevels: model.duelAreaSignature(state),
         astraxiomLevels: model.astraxiomLevelSignature(state),
+        duelTeaching: model.duelTeachingSignature(state),
         homeSaleIncome: homeSaleIncomeSignature(state),
         systems: [...model.systemFacts(state)].map(([id, open]) => `${id}:${Number(open)}`).join(','),
         entrust: [...entrustFacts(model, state)].map(([id, stars]) => `${id}:${stars}`).join(','),
@@ -726,6 +737,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.duelAreaLevels !== revisions.duelAreaLevels) kinds.push(12100)
         if (ledger.observedSources?.npcDuelConditions !== revisions.npcDuelConditions) kinds.push(13071, 15071)
         if (ledger.observedSources?.astraxiomLevels !== revisions.astraxiomLevels) kinds.push(16042)
+        if (ledger.observedSources?.duelTeaching !== revisions.duelTeaching) kinds.push(15070)
         if (ledger.observedSources?.homeSaleIncome !== revisions.homeSaleIncome) kinds.push(16074)
         if (ledger.observedSources?.systems !== revisions.systems) kinds.push(12042)
         if (ledger.observedSources?.home !== revisions.home)

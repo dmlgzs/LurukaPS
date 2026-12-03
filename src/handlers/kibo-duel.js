@@ -368,6 +368,24 @@ export function registerKiboDuel(on, tables, protocol) {
             ErrorCode.KiboDuelConfArtMapNone,
         )
         npcDuelEntry(tables, duel.id)
+        // Current teaching opens petDuelOutside/pagePetDuelMain, builds slot98
+        // locally, then sends11702/11703 and9510 without the10751 query. Only a
+        // fresh configured trial lesson needs the same authoritative profiles
+        // and inside-arena slot0 projection as that optional query prepares.
+        const lessons = tables.get('train_task').filter((row) => row.groupType === 3 && row.dungeonId === duel.id)
+        ensure(lessons.length <= 1, 'Duel teaching entry is ambiguous', ErrorCode.GameConfig)
+        if (lessons.length && !c.state.multiCampaign) {
+            ensure(duel.levelType === 2, 'Duel teaching formation model is not implemented', ErrorCode.FunctionClosed)
+            const rule = String(lessons[0].unlockCondition).split('#').map(Number)
+            ensure(
+                rule.length === 2 && rule.every(Number.isSafeInteger) && rule[1] > 0,
+                'Duel teaching unlock configuration is malformed',
+                ErrorCode.GameConfig,
+            )
+            ensure(rule[0] === 2004, 'Duel teaching unlock model is not implemented', ErrorCode.FunctionClosed)
+            ensure(c.state.player.basic_info.lv >= rule[1], 'Duel teaching is locked', ErrorCode.TeachUnlock)
+            prepare(c, { u32: duel.id })
+        }
         // SceneData.Init(KiboArenaMapMono) takes the blue trainer position.
         // The generic dungeon.position is reused across different arenas.
         const trainerSpawn = arenaPoint(tables, map, 'nestBorthPos1', 100)
