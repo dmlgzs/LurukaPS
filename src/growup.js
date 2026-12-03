@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { hasGrowupAssistant } from './growup-assistant-state.js'
+import { recoverGrowupStamina } from './growup-recovery.js'
 import { ensure } from './handlers/common.js'
 import { randomInt as secureRandomInt } from 'node:crypto'
 import { assistantLevel, prepareGrowupCycle, populateGrowupEvents, growupCommonTriggers } from './growup-cycle.js'
@@ -175,10 +176,12 @@ export class GrowupSystem {
             if (row.type === 1 || row.type === 2) {
                 const n = Number(row.param)
                 ensure(Number.isFinite(n), 'Invalid cultivation stamina effect', ErrorCode.GameConfig)
-                g.growup_stamina.stamina = Math.max(
-                    0,
-                    Math.min(config.maxStamina, g.growup_stamina.stamina + (row.type === 1 ? n : -n)),
-                )
+                if (row.type === 1 && n > 0) recoverGrowupStamina(this.tables, g, id, n)
+                else
+                    g.growup_stamina.stamina = Math.max(
+                        0,
+                        Math.min(config.maxStamina, g.growup_stamina.stamina + (row.type === 1 ? n : -n)),
+                    )
             } else if (row.type === 3) {
                 for (const [attr, value, mode = 0] of pairs(row.param)) {
                     ensure(
@@ -575,7 +578,7 @@ export class GrowupSystem {
             'weight',
             randomInt,
         )
-        g.growup_stamina.stamina = Math.min(config.maxStamina, g.growup_stamina.stamina + row.addStamina)
+        recoverGrowupStamina(this.tables, g, id, row.addStamina)
         this.effects(g, id, row.effect)
         growupCommonTriggers(this, g, id, { kind: 2, variant: 1, result: 0, detail: 0 }, randomInt)
         if (row.type === 3) g.rest_interact_pending_id = row.rest

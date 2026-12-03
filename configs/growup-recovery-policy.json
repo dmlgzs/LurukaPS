@@ -1,0 +1,13 @@
+{
+    "version": 1,
+    "enabled": true,
+    "officiallyVerified": false,
+    "authorizedPolicy": "用户确认：不同状态万分比加成相加，作用于休息及事件的正向恢复；向下取整后按体力上限截断，负向消耗不变",
+    "stacking": "additive",
+    "rounding": "floor",
+    "consumers": ["rest", "positive-event-effect"],
+    "todo": [
+        "当前状态及type27参数由1.0.0表确认；客户端StageRest与RuntimeData只显示服务端结果，未恢复官方后台叠加和取整公式",
+        "该规则为已选择的本地政策，不改变负向消耗、训练扣体、状态期限或缺来源的60002开放门"
+    ]
+}
