@@ -587,6 +587,7 @@ export function registerKiboDuel(on, tables, protocol) {
         if (c.state.entrust?.run) return exitEntrust(c)
         const info = c.state.multiCampaign
         ensure(info && info.status >= 2, 'No active dungeon')
+        const soloNpc = !!c.state.combat?.npcDuel && c.state.combat.npcDuel.map_id === info.map_id
         clearArenaStageBuffs(c)
         info.status = 1
         info.end_time = String(c.now)
@@ -610,6 +611,7 @@ export function registerKiboDuel(on, tables, protocol) {
         delete c.state.kiboDuelLoadingCompleteAt
         delete c.state.kiboDuelFirstGuid
         delete c.state.kiboDuelFirstConfirmedAt
+        if (soloNpc) c.clearSoloCampaignMembers?.()
         return {}
     }
     on('MultiCampaignQuit', quit)

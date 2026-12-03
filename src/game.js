@@ -955,6 +955,20 @@ export class Game {
         call('PlayableFinish', { playId: 62026, score: 0, pos: {} })
         return true
     }
+    clearSoloCampaignMembers(c) {
+        // A solo scene's9567 also fills the client's global IsInMultiTeam map.
+        // Never blank the roster of a real persisted lobby/party.
+        if (this.legacyMatchTeams.roomFor(c.id) || this.teamV2.roomFor(c.id)) return false
+        c.pushBefore('CSProtoMultiCampaignBaseInfoSync', {
+            dungeon_id: 0,
+            dungeon_scene_id: 0,
+            player_list: [],
+            player_attr_list: [],
+            team_option_list: [],
+            player_status_list: [],
+        })
+        return true
+    }
     packet(id, value = {}, meta = {}) {
         const e = typeof id === 'number' ? this.protocol.byId.get(id) : this.protocol.byName.get(id)
         if (!e?.rsp) throw Error(`No response schema for ${id}`)
@@ -1274,6 +1288,15 @@ export class Game {
                     }
                 replayHeroFood(entryContext)
                 settlePetHandbookReports(this.tables, state)
+                if (
+                    !state.multiCampaign &&
+                    !state.entrust?.run &&
+                    !state.sharedTeamRun &&
+                    !state.storyCampaign &&
+                    !state.cultTrial &&
+                    !state.abyssRun
+                )
+                    this.clearSoloCampaignMembers(entryContext)
                 return this.teamV2.runs.withSessionEntry(entryContext, () => [
                     ...this.loginPackets(state, session, r, frame, e.id),
                     ...battle,
@@ -1865,6 +1888,7 @@ export class Game {
                         : undefined,
                 }
                 bindCurrencySpendingContext(context)
+                context.clearSoloCampaignMembers = () => this.clearSoloCampaignMembers(context)
                 if (!battleReport) {
                     prepareStamina(this.tables, state, now)
                     preparePetHandbook(this.tables, state)
