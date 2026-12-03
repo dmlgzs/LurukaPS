@@ -28,6 +28,13 @@ import { grantWorldPoint } from './world-point-rewards.js'
 import { ownedMountSaddles } from './mounts.js'
 import { recordSoulessenceAcquisition } from './soulessence-acquisition.js'
 export { validateRewardDefinitions } from './reward-definitions.js'
+function withProfileDisplayItem(reward) {
+    // Current RewardManager.FilterSpecialSrc routes hero/soul parents to
+    // profile presentation; AddVarItemsToFull reads only display_items for
+    // normal cards. This child is display metadata, never another grant.
+    if (reward.display_items !== undefined) return reward
+    return { ...reward, display_items: [{ ...reward }] }
+}
 export function parseRewards(value, allowZero = false) {
     if (!value) return []
     return String(value)
@@ -81,7 +88,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             }
             if (state.home) ensureHomeDormitories(tables, state)
             recordHeroAcquisition(state, itemid, previouslyOwned)
-            granted.push({ ...reward, guid: hero.guid })
+            granted.push(withProfileDisplayItem({ ...reward, guid: hero.guid }))
             continue
         }
         if (itemtype === 3) {
@@ -115,7 +122,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             for (let i = 0; i < itemnum; i++) {
                 const guid = next++
                 bag.push({ guid, id: itemid, lv: 1, rank: 1, advance: 1, exp: 0, lock: true, wear_hero: '0' })
-                granted.push({ itemtype, itemid, itemnum: 1, guid: String(guid) })
+                granted.push(withProfileDisplayItem({ itemtype, itemid, itemnum: 1, guid: String(guid) }))
             }
             state.nextEssenceGuid = next
             continue
