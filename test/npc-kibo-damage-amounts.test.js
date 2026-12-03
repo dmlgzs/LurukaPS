@@ -35,6 +35,9 @@ function fixture() {
         weaknessRatio: 1,
         levelPressure: 1,
         restraint: 0,
+        // Native CampType values, not the arena's formation side indices.
+        attackerCamp: C.CampType_Player,
+        targetCamp: C.CampType_Monster,
         inWeakState: false,
         fluentExit: false,
         useOneBreak: false,
@@ -104,6 +107,40 @@ test('current break modifiers use live direct damage and apply the common bonus 
     f.input.inWeakState = false
     assert.equal(arenaDamageAmounts(f.config, f.input).outputDamage, 150)
     assert.deepEqual(reads, [])
+})
+
+test('current positive restraint adds source and target modifiers before multiplication and honors native camps', () => {
+    const f = fixture(),
+        tables = new Tables(configuration().tables),
+        reads = [],
+        source = f.input.sourceProperty,
+        target = f.input.targetProperty
+    f.input.restraint = arenaElementRestraint(tables, 1, [5], true)
+    f.source.set(C.RESTRAINT_DAMAGE_RATE, 0.1)
+    f.target.set(C.BE_RESTRAINT_DAMAGE_RATE, 0.2)
+    f.input.sourceProperty = (id, normalized, phase, mode) => {
+        if (id === C.RESTRAINT_DAMAGE_RATE) reads.push(['source', normalized, phase, mode])
+        return source(id)
+    }
+    f.input.targetProperty = (id, normalized, phase, mode) => {
+        if (id === C.BE_RESTRAINT_DAMAGE_RATE) reads.push(['target', normalized, phase, mode])
+        return target(id)
+    }
+    assert.equal(arenaDamageAmounts(f.config, f.input).outputDamage, 82, '50 *(1 +.33 +(.1 +.2))')
+    assert.deepEqual(reads, [
+        ['source', true, 'after-critical', 'snapshot-aware'],
+        ['target', true, 'after-critical', 'live'],
+    ])
+    reads.length = 0
+    f.input.attackerCamp = C.CampType_Monster
+    f.input.targetCamp = C.CampType_Player
+    assert.equal(arenaDamageAmounts(f.config, f.input).outputDamage, 50)
+    assert.deepEqual(reads, [], 'monster-to-player suppression skips both positive-restraint modifiers')
+    f.input.attackerCamp = undefined
+    assert.throws(() => arenaDamageAmounts(f.config, f.input), /restraint camp/)
+    f.input.restraint = 0
+    assert.equal(arenaDamageAmounts(f.config, f.input).outputDamage, 50)
+    assert.deepEqual(reads, [], 'zero restraint needs no irrelevant camp or modifier provider')
 })
 
 test('critical chance is strict and piercing uses its pre-trigger value while crit damage is reread after the trigger', () => {

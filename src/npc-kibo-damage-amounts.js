@@ -51,6 +51,36 @@ export function arenaElementRestraint(tables, element, targetElements, inDuel) {
     return result
 }
 
+function restraintMultiplier(input, settings) {
+    const C = settings.constants
+    let restraint = finite(input.restraint, 'restraint')
+    // A zero table result is unaffected by camp suppression, and never reads
+    // either positive-restraint property. Do not invent missing camp values.
+    if (restraint !== 0) {
+        ensure(
+            [input.attackerCamp, input.targetCamp].every(
+                (value) => Number.isInteger(value) && value >= 0 && value <= 2147483647,
+            ),
+            'Arena restraint camp unavailable',
+            ErrorCode.GameConfig,
+        )
+        if (input.attackerCamp === C.CampType_Monster && input.targetCamp === C.CampType_Player) restraint = 0
+    }
+    let bonus = 0
+    if (restraint > 0)
+        bonus = add(
+            finite(
+                input.sourceProperty?.(C.RESTRAINT_DAMAGE_RATE, true, 'after-critical', 'snapshot-aware'),
+                'source restraint property',
+            ),
+            finite(
+                input.targetProperty?.(C.BE_RESTRAINT_DAMAGE_RATE, true, 'after-critical', 'live'),
+                'target restraint property',
+            ),
+        )
+    return add(add(1, restraint), bonus)
+}
+
 export function arenaOutputFormulaId(config, settings = arenaNumericalConfig) {
     const C = settings.constants
     // GetOutputRealDamage calls GetRealFunctionId on the config, ignoring the
@@ -280,7 +310,7 @@ export function arenaDamageAmounts(config, input, settings = arenaNumericalConfi
         amount = mul(mul(armored, elementMultiplier), damageMultiplier)
         amount = mul(mul(mul(amount, number('weaknessRatio')), criticalMultiplier), number('levelPressure'))
     }
-    amount = F(Math.max(mul(amount, add(1, number('restraint'))), 1))
+    amount = F(Math.max(mul(amount, restraintMultiplier(input, settings)), 1))
     if (!settings.blocked_miscellaneous_formulas.includes(config.formula_id))
         amount = mul(amount, settings.miscellaneous)
     if (boolean(input.inWeakState, 'weak state')) {
