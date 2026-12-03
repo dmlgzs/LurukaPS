@@ -11,6 +11,7 @@ import { planPlayerRename, validatePlayerSignBytes, validatePlayerNameBytes } fr
 import { setPlayerBirthday } from '../player-birthday.js'
 import { preparedSystemAccess } from '../system-access.js'
 import { ErrorCode } from '../error-codes.js'
+import { setRedPoint } from '../red-point-state.js'
 export function registerCore(on) {
     on('PresetWardrobeReq', (c, r) => {
         ensure([1, 2].includes(r.sex), 'Invalid preset sex')
@@ -151,8 +152,5 @@ export function registerCore(on) {
         c.state.player.custom_options = { entries: [...options].map(([key, val]) => ({ key, val })) }
     })
     on('GuideUpdate', (c, r) => recordGuideStep(c.tables, c.state, r))
-    on('RedPointSet', (c, r) => {
-        c.state.flags[`red:${r.id}:${r.sub_id || 0}`] = !!r.flag
-        return {}
-    })
+    on('RedPointSet', setRedPoint)
 }

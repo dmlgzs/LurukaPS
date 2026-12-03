@@ -1,4 +1,5 @@
 import { syncClientMenuAvailability } from './client-menu-availability.js'
+import { redPointSnapshot } from './red-point-state.js'
 import { enterHeroFoodSession, settleHeroFood, heroFoodDue, replayHeroFood, leaveHeroFoodSession } from './hero-food.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
@@ -2683,6 +2684,7 @@ export class Game {
                 },
                 { seq: frame.seq, pushSeq: frame.pushSeq },
             ),
+            this.packet('CSProtoRedPointSync', redPointSnapshot(state)),
             // PageAbbysMain.OnPreOpen reads mode lists immediately after its
             // asynchronous11449 request. Prime the registered11450 consumer
             // after player entry, including reconnects, before the first page.
