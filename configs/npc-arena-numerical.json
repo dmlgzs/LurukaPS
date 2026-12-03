@@ -1,5 +1,6 @@
 {
     "schema": 1,
+    "origin": "CURRENT_CLIENT_STATIC",
     "constants": {
         "ATK": 1,
         "DEF": 3,
@@ -23,6 +24,7 @@
         "NORMAL_SHOOTDMGUP": 51,
         "NORMAL_DEFENSE": 61,
         "WP_BREAK_DMGUP": 221,
+        "WP_BREAK_DIRECT_DMGUP": 234,
         "WDM_MIN": 215,
         "WDM_MAX": 216,
         "WDM_NORMAL": 205,
@@ -45,6 +47,9 @@
         "ULTRAATTACK_SUFFERDMGDOWN": 134,
         "BREAK_VALUE": 230,
         "MASTERY_INC": 231,
+        "RESTRAINT_DAMAGE_RATE": 232,
+        "BE_RESTRAINT_DAMAGE_RATE": 233,
+        "INTERRUPTION_LEVEL": 113,
         "DamageType_Real": 6,
         "DamageType_Dummy": 13,
         "DamageType_Heal": 5,
@@ -71,6 +76,7 @@
         "SEV_OVER_HEAL": -18,
         "SEV_CURRENT_TOTAL_HEALTH": -21,
         "SEV_TOTAL_MAX_HEALTH": -22,
+        "SEV_LINK_SKILL_DMG": -24,
         "DamageMinimun_SpecialMinimunValue": 1,
         "ETag_TriggerAccumulatedHit": 201,
         "ETag_System": 10000
@@ -189,12 +195,44 @@
         }
     ],
     "provenance": {
-        "environment_il_sha256": "4655473790e369675daa3734db718603690d76036ec793fb542f6d26ad9f6078",
-        "global_asset_sha256": "563d032ec4dc1019cb1bb468a7c580d5285047813281a0aa452ff65d3ec95510",
-        "global_bundle_sha256": "bc74818eeaea1c7ff0f1d729614af34b504b331d000888076deb593926983f3e",
-        "weakness_asset_sha256": "1d7e756d64eae61d0cfec9cd397308c4f0e1514d48b3599a0aa411b92f9bda1d",
-        "weakness_bundle_sha256": "988d477831d8b57afcc2cba525c64d000c101eca88f0df7e4b92f927a19636f9",
-        "blocks_sha256": "939d116d03833c38add0d11b2ff57eb1a6b01ee17d2db06d00b90286ac7e4d69",
-        "assembly_sha256": "5eedb27d0983532a8cc063e3ba465882c0b50589733eaf4392ae8cb89110cd6c"
+        "assets": {
+            "ast_globalBattleConfig": {
+                "assetPath": "Assets/ResourcesAssets/Config/Battle/ast_globalBattleConfig.asset",
+                "rawSha256": "7291a007a741fb5aff1867de6d67979cd4d25df7fcb374c63a750e1eacfd9b0c",
+                "dataSha256": "3837027262db721cb84ba05e54f3e852d4479f3bf3fbae3231d2c8ef0be8830d",
+                "containerVerified": true,
+                "resource": {
+                    "package": "default_package",
+                    "packageVersion": "3217420",
+                    "manifestSha256": "ce7bb0118ed6c1e0d71d0728f7fd0236d156a0f6a497908bc2b7fe5af02ba361",
+                    "pack": "7f7kmlasfpqzgyccoa16g.r",
+                    "offset": 3575221,
+                    "size": 420307,
+                    "crc32": 1356502248
+                }
+            },
+            "ast_weaknessRatioConfig": {
+                "assetPath": "Assets/ResourcesAssets/Config/Battle/ast_weaknessRatioConfig.asset",
+                "rawSha256": "6edfcb7b73b0bd3e49c8ae92e71c06597d85c30af3c6899680a6243aaf72a372",
+                "dataSha256": "c1d2e938d5779d29bb6839beba961c7454bc7349d2c57c09c6723fec3080a4f2",
+                "containerVerified": true,
+                "resource": {
+                    "package": "default_package",
+                    "packageVersion": "3217420",
+                    "manifestSha256": "ce7bb0118ed6c1e0d71d0728f7fd0236d156a0f6a497908bc2b7fe5af02ba361",
+                    "pack": "7f7kmlasfpqzgyccoa16g.r",
+                    "offset": 4000341,
+                    "size": 1766,
+                    "crc32": 211512705
+                }
+            }
+        },
+        "environment_il_sha256": "c53700c06884129b1eb2ddbcdf5d13dbe49669e7e1862c864cd6fd2672ab3d08",
+        "framework_il_sha256": "103fe300240e662ad6fbb1c1d78917a6de3c840b93ac2aaa7b9a258be43009c8",
+        "blocks_sha256": "1593880345df9409836dfb0316f94132e22db68e8b3e3dbd566a04a0a3047877",
+        "assembly_sha256": "7caa834e06c6b4bdc6a2d0300f20cc88314102895a9abbfd5342c339b3d74ae0",
+        "attribute_table_sha256": "9d5c91428e0dbee6ec2a1e5e777f4d86ece0f3cae2248e0d95f9e7c5c29e5327",
+        "generator_sha256": "75f06096265961cb73230452599448b698cc4bc6ae6a44fcc3d92d2ae2a362df",
+        "collector_sha256": "da68ae417bffaa0f5632bb4a99eb2c93731fa1c65bed088b73844bf4376d17aa"
     }
 }

@@ -71,7 +71,7 @@ export function arenaTrueDamageAmounts(config, input, settings = arenaNumericalC
     let amount = mul(mul(Math.max(number('formula'), 1), number('worldEventFactor')), number('weaknessRatio'))
     if (!settings.blocked_miscellaneous_formulas.includes(arenaOutputFormulaId(config, settings)))
         amount = mul(amount, settings.miscellaneous)
-    if (boolean(input.inWeakState, 'weak state'))
+    if (boolean(input.inWeakState, 'weak state')) {
         amount = mul(
             amount,
             add(
@@ -79,6 +79,20 @@ export function arenaTrueDamageAmounts(config, input, settings = arenaNumericalC
                 finite(input.targetProperty?.(C.WP_BREAK_DMGUP, true, 'snapshot-aware'), 'target weak-state property'),
             ),
         )
+        // Current GetOutputRealDamage uses GetValue for221, then reads234
+        // through GetAliveValue. Only the first lookup is snapshot-aware.
+        if (config.damageType !== C.DamageType_StackOverLimit)
+            amount = mul(
+                amount,
+                add(
+                    1,
+                    finite(
+                        input.targetProperty?.(C.WP_BREAK_DIRECT_DMGUP, true, 'live'),
+                        'target direct weak-state property',
+                    ),
+                ),
+            )
+    }
     if (boolean(input.fluentExit, 'fluent exit')) amount = 0
     // This branch tests zero before the minimum-HP clamp, unlike ordinary damage.
     if (amount === 0 && !boolean(input.useOneBreak, 'one-break state'))
@@ -269,8 +283,31 @@ export function arenaDamageAmounts(config, input, settings = arenaNumericalConfi
     amount = F(Math.max(mul(amount, add(1, number('restraint'))), 1))
     if (!settings.blocked_miscellaneous_formulas.includes(config.formula_id))
         amount = mul(amount, settings.miscellaneous)
-    if (boolean(input.inWeakState, 'weak state') && type !== C.DamageType_StackOverLimit)
-        amount = mul(amount, add(1, target(C.WP_BREAK_DMGUP, true)))
+    if (boolean(input.inWeakState, 'weak state')) {
+        // GetOutputDamage uses live values for both weak-state modifiers.
+        // Stack-overlimit receives221 but explicitly bypasses only234.
+        amount = mul(
+            amount,
+            add(
+                1,
+                finite(
+                    input.targetProperty?.(C.WP_BREAK_DMGUP, true, 'after-critical', 'live'),
+                    'target weak-state property',
+                ),
+            ),
+        )
+        if (type !== C.DamageType_StackOverLimit)
+            amount = mul(
+                amount,
+                add(
+                    1,
+                    finite(
+                        input.targetProperty?.(C.WP_BREAK_DIRECT_DMGUP, true, 'after-critical', 'live'),
+                        'target direct weak-state property',
+                    ),
+                ),
+            )
+    }
     if (boolean(input.fluentExit, 'fluent exit')) amount = F(0)
     const rounded = roundEven(amount)
     ensure(

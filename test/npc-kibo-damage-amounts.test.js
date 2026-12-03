@@ -64,6 +64,48 @@ test('native tag coefficients modify texFreeDamage separately from armor-reduced
     assert.equal(arenaDamageAmounts(f.config, f.input).texFreeDamage, 262.5, 'different tag groups multiply')
 })
 
+test('current break modifiers use live direct damage and apply the common bonus to stack overlimit', () => {
+    const f = fixture(),
+        rows = new Tables(configuration().tables).get('battle_info'),
+        direct = rows.find((row) => row.attrID === 'WP_BREAK_DIRECT_DMGUP').attrVal,
+        reads = [],
+        read = f.input.targetProperty
+    assert.equal(direct, 234)
+    f.input.inWeakState = true
+    f.target.set(C.WP_BREAK_DMGUP, 0.25)
+    f.target.set(direct, 0.5)
+    f.input.targetProperty = (id, normalized, phase, mode) => {
+        if ([C.WP_BREAK_DMGUP, direct].includes(id)) reads.push([id, normalized, phase, mode])
+        return read(id)
+    }
+    const ordinary = arenaDamageAmounts(f.config, f.input)
+    assert.equal(ordinary.outputDamage, 94, '50 *1.25 *1.5, rounded after both modifiers')
+    assert.equal(ordinary.texFreeDamage, 175)
+    assert.deepEqual(reads, [
+        [C.WP_BREAK_DMGUP, true, 'after-critical', 'live'],
+        [direct, true, 'after-critical', 'live'],
+    ])
+    reads.length = 0
+    const real = arenaTrueDamageAmounts({ ...f.config, damageType: C.DamageType_Real }, f.input)
+    assert.equal(real.outputDamage, 188)
+    assert.deepEqual(reads, [
+        [C.WP_BREAK_DMGUP, true, 'snapshot-aware', undefined],
+        [direct, true, 'live', undefined],
+    ])
+    reads.length = 0
+    f.config.damageType = C.DamageType_StackOverLimit
+    f.input.masteryConstant = 1000
+    f.input.criticalRandom = 500
+    f.source.set(C.MASTERY, 500)
+    f.source.set(C.MASTERY_INC, 1000)
+    assert.equal(arenaDamageAmounts(f.config, f.input).outputDamage, 188)
+    assert.deepEqual(reads, [[C.WP_BREAK_DMGUP, true, 'after-critical', 'live']])
+    reads.length = 0
+    f.input.inWeakState = false
+    assert.equal(arenaDamageAmounts(f.config, f.input).outputDamage, 150)
+    assert.deepEqual(reads, [])
+})
+
 test('critical chance is strict and piercing uses its pre-trigger value while crit damage is reread after the trigger', () => {
     const f = fixture()
     f.source.set(C.CRI, 1000)
@@ -100,7 +142,7 @@ test('critical chance is strict and piercing uses its pre-trigger value while cr
     assert.equal(result.texFreeDamage, 350)
 })
 
-test('stack-overlimit uses mastery chance and coefficient while excluding ordinary crit and weakness multipliers', () => {
+test('stack-overlimit uses mastery and common break bonus while excluding ordinary crit and direct break modifiers', () => {
     const f = fixture()
     f.config.damageType = C.DamageType_StackOverLimit
     f.input.criticalRandom = 500
@@ -114,7 +156,7 @@ test('stack-overlimit uses mastery chance and coefficient while excluding ordina
     const result = arenaDamageAmounts(f.config, f.input)
     assert.equal(result.isCritical, false)
     assert.equal(result.isMasteryCritical, true)
-    assert.equal(result.outputDamage, 150)
+    assert.equal(result.outputDamage, 1500)
     assert.equal(result.texFreeDamage, 175)
 })
 
@@ -239,6 +281,11 @@ test('real damage bypasses defense, crit and shields but retains world, weakness
     assert.equal(result.requestedHpDamage, 150)
     f.input.inWeakState = true
     f.input.targetProperty = (id, normalized, phase) => {
+        if (id === C.WP_BREAK_DIRECT_DMGUP) {
+            assert.equal(normalized, true)
+            assert.equal(phase, 'live')
+            return 0 // Explicitly neutral new modifier; retain the221 checks below.
+        }
         assert.equal(id, C.WP_BREAK_DMGUP)
         assert.equal(normalized, true)
         assert.equal(phase, 'snapshot-aware')
