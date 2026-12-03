@@ -1,3 +1,4 @@
+import { allocateWorldBuffGuid } from './world-buff-identities.js'
 import catalog from '../configs/medicine-effect-catalog.json' with { type: 'json' }
 import policy from '../configs/medicine-policy.json' with { type: 'json' }
 import { createHash } from 'node:crypto'
@@ -294,18 +295,13 @@ export function useMedicine(c, request, store) {
         }
     for (const target of dead) {
         const tracked = trackMedicineTarget(c.state, target.id, target.saved, receiptId, receipt.targets.length)
-        let guid
-        do {
-            try {
-                guid = store.nextSequence('personal-world-buff:' + c.id)
-            } catch (error) {
-                // Store's bounded wire-identity allocator has one explicit
-                // exhaustion branch. Unexpected SQL faults retain their identity.
-                if (error?.message === 'Sequence exhausted')
-                    ensure(false, 'Medicine personal effect identity exhausted', ErrorCode.GameConfig)
-                throw error
-            }
-        } while (c.state.personalBuffSources?.[guid] || c.state.medicine.issued[guid])
+        const guid = allocateWorldBuffGuid(
+            store,
+            c.id,
+            c.state,
+            c.tables,
+            'Medicine personal effect identity exhausted',
+        )
         receipt.targets.push({
             actorUuid: target.id,
             lifeToken: tracked.lifeToken,

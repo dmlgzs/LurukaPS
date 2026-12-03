@@ -1,3 +1,4 @@
+import { enterHeroFoodSession, settleHeroFood, heroFoodDue, replayHeroFood, leaveHeroFoodSession } from './hero-food.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
 import { preparePerennialCrops, perennialWaterDue, refreshPerennialWater } from './perennial-crops.js'
@@ -1060,6 +1061,7 @@ export class Game {
             }
             const packets = this.store.transact(session.id, e.id, (state, transaction) => {
                 requireProductionWorkModel(state, this.productionWorkPolicy)
+                enterHeroFoodSession(state, now, session.token)
                 restoreWorldTimeProjection(state)
                 ensurePlayerCardStandPlates(this.tables, state)
                 migratePetGuidIdentity(this.tables, state, this.protocol)
@@ -1249,6 +1251,7 @@ export class Game {
                         pushBefore: (name, value) => entryPushes.push(this.packet(name, value)),
                         pushTo: (recipient, name, value) => entryPushes.push(this.packet(name, value, { recipient })),
                     }
+                replayHeroFood(entryContext)
                 return this.teamV2.runs.withSessionEntry(entryContext, () => [
                     ...this.loginPackets(state, session, r, frame, e.id),
                     ...battle,
@@ -1872,6 +1875,7 @@ export class Game {
                     (e.name === 'CSProtoUseItem' && this.tables.find('common_item', r.itemid)?.useType === 17)
                 )
                     validateMedicineLedger(state)
+                if (!battleReport) settleHeroFood(context)
                 reconcileMedicine(context)
                 if (!battleReport) refreshPerennialWater(this.tables, state, now)
                 const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
@@ -1885,8 +1889,10 @@ export class Game {
                 if (
                     (e.name === 'CSProtoMultiCampaignPlayerLoaded' && state.abyssRun?.map_id !== state.world.map_id) ||
                     (e.name === 'CSProtoStartDungeonClientOk' && state.abyssRun?.map_id === state.world.map_id)
-                )
+                ) {
                     syncMedicineDelivery(context)
+                    replayHeroFood(context)
+                }
                 reconcileMedicine(context)
                 syncMedicineExpiry(context)
                 if (!battleReport) notifyEscBackground(context)
@@ -2219,6 +2225,12 @@ export class Game {
             }),
         )
     }
+    closeFoodSession(session) {
+        if (!session?.entered || !session.id || !this.store.load(session.id).state.heroFood) return
+        this.store.transact(session.id, 0, (state) =>
+            leaveHeroFoodSession({ state, now: this.clock(), combatSessionId: session.token }),
+        )
+    }
     tick(id, session) {
         const packets = this.tickRaw(id, session)
         return this.syncOptimization && session ? optimizeSyncPackets(this.protocol, session, packets, 'tick') : packets
@@ -2284,6 +2296,7 @@ export class Game {
             exact = arenaNowMs / 1000,
             current = this.store.load(id).state
         requireProductionWorkModel(current, this.productionWorkPolicy)
+        const foodReady = !!session?.entered && heroFoodDue(current, now, session.token)
         const medicineReady = medicineDue(current, now)
         const breakReady = serverBreakDue(current, arenaNowMs)
         const homeDue =
@@ -2305,6 +2318,7 @@ export class Game {
                     ? abyssTimeoutDue(this.tables, current, now)
                     : false,
             durable =
+                foodReady ||
                 medicineReady ||
                 homeDue ||
                 ranchReady ||
@@ -2319,6 +2333,7 @@ export class Game {
                 !!abyssDue ||
                 !!npcArenaOutcome(current, exact)
         if (
+            !foodReady &&
             !medicineReady &&
             !homeDue &&
             !ranchReady &&
@@ -2344,6 +2359,13 @@ export class Game {
                     eggRevision = state.eggRevision || 0,
                     petRevision = state.petRevision || 0,
                     handbookBonusesBefore = state.petHandbookBonuses
+                if (foodReady)
+                    settleHeroFood({
+                        state,
+                        now,
+                        combatSessionId: session.token,
+                        pushBefore: (name, value) => packets.push(this.packet(name, value)),
+                    })
                 if (perennialReady) {
                     const changed = refreshPerennialWater(this.tables, state, now)
                     if (changed.length) packets.push(this.packet('CSProtoHomeSync', { home_builds: changed }))

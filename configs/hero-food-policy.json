@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "enabled": true,
+    "approved": true,
+    "clock": "accepted-server-pause-and-offline-stop",
+    "replacement": "last-successful-same-group-reset-duration",
+    "quantity": "one-portion",
+    "checkpointSeconds": 5,
+    "TODO": [
+        "LOCAL: offline and accepted10786 pause stop duration; purely client-local pauses are not observable.",
+        "LOCAL: same group replaces, different groups coexist; repeated food resets duration without accumulation.",
+        "C# raw BuffStore writes by buffId but deletes by GUID; food avatar icons are currently empty. Raw cache remains unresolved.",
+        "Unknown extra food effects, nonzero charge/endurance/foodCharge and unequal priority/strength models remain unsupported.",
+        "Food world effects execute in the current native element system; catch-fortune server formulas and unknown additional effects are not inferred or added to permanent attributes."
+    ],
+    "officiallyVerified": false,
+    "approval": "用户于2026-12-03批准服务端已接受暂停与离线停计，同组覆盖、异组并存、重复重置时长"
+}

@@ -242,6 +242,11 @@ export async function startServer(config, logger = console) {
             sessions.delete(socket)
             if (session.entryChatNoticeTimer) clearTimeout(session.entryChatNoticeTimer)
             if (owners.get(session.id) === socket) {
+                try {
+                    game.closeFoodSession(session)
+                } catch (error) {
+                    logger.warn(`Food disconnect checkpoint: ${error.message}`)
+                }
                 owners.delete(session.id)
                 if (session.entered) {
                     notifyLegacyTeamPresence(session.id, false)

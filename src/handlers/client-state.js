@@ -1,3 +1,4 @@
+import { acceptHeroFoodPause } from '../hero-food.js'
 import { recordSpecialMiss } from '../special-miss-progress.js'
 import { recordLocalCampaignStory } from '../campaign-playable-story.js'
 import { isPreviousTrialActor } from './trial-groups.js'
@@ -18,15 +19,17 @@ import { recordWorldTime } from '../world-time.js'
 export function registerClientState(on, store) {
     on('GamePause', (c, r) => {
         const gameTime = String(r.game_time ?? '0')
-        if (updateNpcArenaPause(c, r))
+        const accepted = () => {
+            acceptHeroFoodPause(c)
             return { operate: c.state.world.pause.operate, game_time: c.state.world.pause.game_time }
+        }
+        if (updateNpcArenaPause(c, r)) return accepted()
         // Settle the final partial interval under the old pause state. This
         // also covers a resume after no periodic tick ran during the pause.
         tickServerBreaks(c, true)
-        if (updateAbyssPause(c, r))
-            return { operate: c.state.world.pause.operate, game_time: c.state.world.pause.game_time }
+        if (updateAbyssPause(c, r)) return accepted()
         c.state.world.pause = { operate: !!r.operate, game_time: gameTime, updated_at: c.now }
-        return { operate: !!r.operate, game_time: gameTime }
+        return accepted()
     })
     on('WorldTimeSync', (c, r) => {
         if (recordWorldTime(c.state, r.world_time)) c.state.world.world_time_updated_at = c.now

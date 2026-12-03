@@ -188,8 +188,8 @@ export function trackMedicineTarget(state, id, saved, receipt, index) {
     ledger.tracked = { ...ledger.tracked, [id]: tracked }
     return tracked
 }
-// Shared registry for all server-managed personal WorldBuff senders. Existing
-// 355 has no sender; future senders must use this API before encoding 9131.
+// Shared registry for server-managed personal WorldBuff senders. Hero food
+// uses a separate global ledger; every personal sender reserves its history.
 export function registerPersonalBuffSource(state, tables, info, source = 'external') {
     requireMedicineEnvelope(state)
     ensure(
@@ -205,11 +205,21 @@ export function registerPersonalBuffSource(state, tables, info, source = 'extern
     const id = String(info.target_id ?? '0')
     if (id === '0') return
     ensure(
+        !state.heroFood?.issued?.[info.guid],
+        'Personal WorldBuff GUID is reserved by food history',
+        ErrorCode.GameConfig,
+    )
+    ensure(
         /^[1-9]\d*$/.test(id) && BigInt(id) <= 0xffffffffffffffffn,
         'Malformed personal WorldBuff target',
         ErrorCode.GameConfig,
     )
     const element = tables.find('world_buff', info.buff_id)?.buffElementId
+    ensure(
+        !Object.values(state.heroFood?.issued ?? {}).some((row) => row.element === element),
+        'Personal WorldBuff element is reserved by food cleanup history',
+        ErrorCode.TargetBusy,
+    )
     ensure(
         Number.isSafeInteger(element) && element > 0,
         'Invalid personal WorldBuff configuration',
