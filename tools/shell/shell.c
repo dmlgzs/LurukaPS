@@ -67,7 +67,7 @@ static FieldOffsetFn field_offset;
 static ClassNameFn class_name,class_namespace;
 static RequestFn request_original,request_tt2_original;
 static GetJsonFn get_json_original;
-static BYTE *hook_pages[31];
+static BYTE *hook_pages[32];
 static wchar_t selected_open_id[129];
 static FILE *log_file;
 static wchar_t api_url[1024] = L"http://127.0.0.1:20001";
@@ -309,13 +309,10 @@ static void *checked_field(void *object,const char *type,const char *field,const
     if (actual) rt.free_memory(actual);
     return valid?info:NULL;
 }
-static int fill_login_identity(void *data) {
-    void *user=NULL,*identity,*field; size_t offset,size; wchar_t open_id[129];
+static int fill_user_identity(void *user) {
+    void *identity,*field; size_t offset,size; wchar_t open_id[129];
     AcquireSRWLockShared(&settings_lock); wcscpy(open_id,selected_open_id); ReleaseSRWLockShared(&settings_lock);
     if (!valid_open_id(open_id)) return 0;
-    field=checked_field(data,"MJSDKLoginData","userInfo","MJUnionSDK.MJSDKUserInfo");
-    if (!field) return 0;
-    rt.field_value(data,field,&user);
     field=checked_field(user,"MJSDKUserInfo","openId","System.String");
     if (!field) return 0;
     offset=field_offset(field); size=rt.object_size(user);
@@ -324,6 +321,31 @@ static int fill_login_identity(void *data) {
     if (!identity) return 0;
     write_barrier(user,(void **)((BYTE *)user+offset),identity);
     return 1;
+}
+static int fill_login_identity(void *data) {
+    void *user=NULL,*field=checked_field(data,"MJSDKLoginData","userInfo","MJUnionSDK.MJSDKUserInfo");
+    if (!field) return 0;
+    rt.field_value(data,field,&user);
+    return fill_user_identity(user);
+}
+typedef void (*SdkManagerLoginFn)(void *,void *,void *);
+typedef void *(*SdkUserInfoFn)(void *);
+static SdkManagerLoginFn sdk_manager_login_original;
+static SdkUserInfoFn sdk_cached_user_info;
+/* Re-entering from the login screen can reuse MJSDKManager.userInfo and invoke
+ * the callback directly, bypassing MJSDKHandler.Trigger and the strategy hook.
+ * Refresh only at an explicit SDK login, never on save or reconnect reads. */
+static void sdk_manager_login_replacement(void *param,void *callback,void *method_info) {
+    if (local_account) {
+        void *user=sdk_cached_user_info((void *)sites[SITE_SdkUserInfo].method);
+        if (user) {
+            if (!fill_user_identity(user)) {
+                log_line("Failed to refresh cached local login identity; Unity login stopped"); ExitProcess(1); return;
+            }
+            log_line("Cached local login identity refreshed at SDK login entry (value not logged)");
+        }
+    }
+    sdk_manager_login_original(param,callback,method_info);
 }
 static void trigger_replacement(void *handler,int32_t type,void *data,void *method_info) {
     if (type==login_event) { /* Runtime enum literal, not a hardcoded event ID. */
@@ -510,6 +532,8 @@ static int install_patches(HMODULE game) {
         case SITE_HttpSetUri: memcpy(&transport_http_set,&sites[i].address,sizeof(transport_http_set)); continue;
         case SITE_SdkRegister:
             memcpy(&sdk_register,&sites[i].address,sizeof(sdk_register)); continue;
+        case SITE_SdkUserInfo:
+            memcpy(&sdk_cached_user_info,&sites[i].address,sizeof(sdk_cached_user_info)); continue;
         case SITE_LuaDoString:
             memcpy(&lua_do_string,&sites[i].address,sizeof(lua_do_string)); continue;
         case SITE_Start: patches[n]=make_patch(base,i,3,(const void *)start_replacement); break;
@@ -525,6 +549,9 @@ static int install_patches(HMODULE game) {
         case SITE_RequestUrlTT2: hook=1; callback=(const void *)request_tt2_replacement; original_slot=&request_tt2_original; break;
         case SITE_HttpGetJson: hook=2; callback=(const void *)get_json_replacement; original_slot=&get_json_original; break;
         case SITE_SdkTrigger: hook=3; callback=(const void *)trigger_replacement; original_slot=&trigger_original; break;
+        case SITE_SdkManagerLogin:
+            if (!sites[SITE_SdkUserInfo].address || !sites[SITE_SdkUserInfo].method) return 0;
+            hook=31; callback=(const void *)sdk_manager_login_replacement; original_slot=&sdk_manager_login_original; break;
         case SITE_LuaStart:
             if (!sites[SITE_LuaDoString].address) return 0;
             hook=7; callback=(const void *)lua_start_replacement; original_slot=&lua_start_original; break;

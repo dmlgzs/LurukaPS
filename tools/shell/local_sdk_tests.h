@@ -108,6 +108,47 @@ static void *sdk_test_legacy_class(void *image,const char *space,const char *nam
     (void)image;
     return !strcmp(space,"MJUnionSDK") && !strcmp(name,"EditorStrategy")?(void *)888:NULL;
 }
+static void *sdk_test_cached_user;
+static int sdk_test_cached_reads,sdk_test_manager_calls;
+static const wchar_t *sdk_test_expected_identity;
+static void *sdk_test_cached_get(void *method) {
+    if (method!=(void *)13) sdk_test_fail=1;
+    ++sdk_test_cached_reads; return sdk_test_cached_user;
+}
+/* Model MJSDKManager.Login's cached-user branch: callback directly, no Trigger. */
+static void sdk_test_manager_login(void *param,void *callback,void *method) {
+    void *open=NULL;
+    if (param!=(void *)14 || callback!=(void *)15 || method!=(void *)16) sdk_test_fail=1;
+    ++sdk_test_manager_calls;
+    if (sdk_test_cached_user) sdk_test_value(sdk_test_cached_user,&sdk_test_open_field,&open);
+    if (sdk_test_expected_identity && (!open || wcscmp(open,sdk_test_expected_identity))) sdk_test_fail=1;
+    if (!sdk_test_expected_identity && open) sdk_test_fail=1;
+}
+static int sdk_cached_login_test(void) {
+    int enabled=local_account,events=sdk_test_event_count,reads,calls; void *open=NULL;
+    sdk_test_cached_user=sdk_test_new(local_classes[LOCAL_USER]);
+    sdk_cached_user_info=sdk_test_cached_get; sdk_manager_login_original=sdk_test_manager_login;
+    sites[SITE_SdkUserInfo].method=(void *)13;
+    local_account=1; wcscpy(selected_open_id,L"cache-before");
+    if (!fill_user_identity(sdk_test_cached_user)) return 0;
+    wcscpy(selected_open_id,L"cache-after"); /* Saving must leave the current SDK identity alone. */
+    sdk_test_value(sdk_test_cached_user,&sdk_test_open_field,&open);
+    if (!open || wcscmp(open,L"cache-before")) return 0;
+    sdk_test_expected_identity=L"cache-after";
+    sdk_manager_login_replacement((void *)14,(void *)15,(void *)16);
+    wcscpy(selected_open_id,L"cache-third"); sdk_test_expected_identity=L"cache-third";
+    sdk_manager_login_replacement((void *)14,(void *)15,(void *)16);
+    wcscpy(selected_open_id,L"cache-before"); sdk_test_expected_identity=L"cache-before";
+    sdk_manager_login_replacement((void *)14,(void *)15,(void *)16);
+    reads=sdk_test_cached_reads; calls=sdk_test_manager_calls;
+    local_account=0; wcscpy(selected_open_id,L"must-not-replace-official");
+    sdk_manager_login_replacement((void *)14,(void *)15,(void *)16);
+    if (sdk_test_cached_reads!=reads || sdk_test_manager_calls!=calls+1) return 0;
+    local_account=1; sdk_test_cached_user=NULL; sdk_test_expected_identity=NULL;
+    sdk_manager_login_replacement((void *)14,(void *)15,(void *)16);
+    local_account=enabled; wcscpy(selected_open_id,L"sdk-local-test");
+    return !sdk_test_fail && sdk_test_cached_reads==4 && sdk_test_manager_calls==5 && sdk_test_event_count==events;
+}
 static int local_sdk_self_test(void) {
     static const int expected[]={1101,2101,2102,1103,2103,1104,2104,2102,1103,2103};
     void *self,*handler,*other,*klass=(void *)999; size_t i; int ok=1,writes;
@@ -147,11 +188,14 @@ static int local_sdk_self_test(void) {
     local_sdk_login(other,(void *)2,(void *)3,(void *)4); local_sdk_logout(other,(void *)2,(void *)3,(void *)4);
     ok=ok && local_sdk_get_data(other,9,(void *)2,(void *)3)==(void *)88 && local_sdk_set_data(other,9,(void *)2,(void *)3);
     ok=ok && sdk_test_forward==8 && !sdk_test_fail && sdk_test_root_count==0 && sdk_test_constructors==10;
+    ok=ok && sdk_cached_login_test();
     rt.domain_get=fake_domain; rt.assemblies=fake_assemblies; rt.assembly_image=fake_image;
     rt.find_class=sdk_test_legacy_class; fake_image_count=1;
-    ok=ok && setup_local_sdk() && !local_sdk_enabled && !site_enabled(SITE_SdkFactory);
+    ok=ok && setup_local_sdk() && !local_sdk_enabled && !site_enabled(SITE_SdkFactory) &&
+        site_enabled(SITE_SdkManagerLogin) && site_enabled(SITE_SdkUserInfo);
     for (i=0;i<sdk_test_object_count;++i) free(sdk_test_objects[i]);
     memset(sites,0,sizeof(sites));
     log_line("Local release SDK: moved fields/enums, callback order, selected identity, GC roots, repeated login/logout and native passthrough: %s",ok?"PASS":"FAIL");
+    log_line("Cached SDK login: next-login identity, repeated account changes, direct callback and original-SDK passthrough: %s",ok?"PASS":"FAIL");
     return ok;
 }

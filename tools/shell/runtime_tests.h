@@ -8,6 +8,7 @@ static int launch_switches_test(void) {
     ok=!site_enabled(SITE_RequestUrl) && !site_enabled(SITE_RequestUrlTT2) && !site_enabled(SITE_HttpGetJson) &&
         !site_enabled(SITE_UriCtor) && !site_enabled(SITE_BestSend) && !site_enabled(SITE_HttpSend) && !site_enabled(SITE_UnityUrl) &&
         !site_enabled(SITE_InfoEnableSdk) && !site_enabled(SITE_AppEnableSdk) && !site_enabled(SITE_SdkTrigger) &&
+        !site_enabled(SITE_SdkManagerLogin) && !site_enabled(SITE_SdkUserInfo) &&
         !site_enabled(SITE_SdkFactory) && !site_enabled(SITE_SdkRegion) && !site_enabled(SITE_PersistentPath) &&
         site_enabled(SITE_RestartFullPath) && !site_enabled(SITE_NetKcp) && !site_enabled(SITE_CameraFade);
     ok=ok && setup_local_sdk() && !local_sdk_enabled;
@@ -18,6 +19,8 @@ static int launch_switches_test(void) {
     capture_messages=capture;
     redirect_api=api; local_account=account; redirect_appdata=data; tcp_only=tcp; camera_fade=fade;
     local_sdk_enabled=sdk; restart_routing_enabled=restart;
+    if (account) ok=ok && site_enabled(SITE_SdkManagerLogin) && site_enabled(SITE_SdkUserInfo) &&
+        !binding_only_site(SITE_SdkManagerLogin) && binding_only_site(SITE_SdkUserInfo) && bootstrap_required(SITE_SdkManagerLogin);
     log_line("Launcher switches: routing, original SDK, data path, camera and TCP hook gates: %s",ok?"PASS":"FAIL");
     return ok;
 }
