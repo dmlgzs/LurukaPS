@@ -91,6 +91,12 @@ test('current building bag levels select the owned tier, preserve legacy instanc
         const restored = bag(f.call('BuildUnlocate', { guid: high }))
         assert.deepEqual(restored.level_counts, entryBag.level_counts)
         assert.equal(f.state().home.storedBuilds.find((row) => row.guid === high).build_level, 2)
+        const legacy = f.call('BuildLocate', { ...request, build_level: 0, guid: low }),
+            legacyReply = f.protocol.decode('cs.WorldMapHomeBuild', legacy.find((p) => p.id === replyId).payload)
+        assert.equal(legacyReply.guid, low)
+        assert.equal(legacyReply.build_level, 1, 'the direct6105 reply must agree with the current6102 projection')
+        assert.equal(f.state().home.builds.find((row) => row.guid === low).build_level, undefined)
+        assert.deepEqual(bag(f.call('BuildUnlocate', { guid: low })).level_counts, entryBag.level_counts)
         f.call('EnterGame', { open_id: f.name }, {})
         assert.deepEqual(bag(f.call('EnterHome')).level_counts, entryBag.level_counts)
         assert.equal(f.state().home.inventory.find((row) => row.build_id === id).total_num, 3)

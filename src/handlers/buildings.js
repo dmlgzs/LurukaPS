@@ -65,7 +65,9 @@ export function registerBuildingPlacement(on, tables) {
         ensureHomeDormitories(tables, c.state)
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         if (group.type === 65) syncBattle({ ...c, tables, push: c.pushBefore })
-        return build
+        // The direct6105 ACK bypasses the home6102 presenter. Apply the same
+        // resolved level without rewriting a legacy instance just to reply.
+        return { ...build, build_level: level }
     }
     on('BuildLocate', placeBuild)
     on('BuildCreate', placeBuild)
