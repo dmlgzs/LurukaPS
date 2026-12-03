@@ -4,6 +4,7 @@ import { planPetEvolution } from '../pet-evolution.js'
 import { spend, spendCurrency } from '../inventory.js'
 import { recordPetAcquisition } from '../pet-catalog.js'
 import { mountPayload } from '../mounts.js'
+import { observePermanentPetAcquisition } from '../pet-acquisition-context.js'
 
 export function registerPetEvolution(on) {
     on('RankUpPet', (c, r) => {
@@ -38,6 +39,7 @@ export function registerPetEvolution(on) {
         history.push({ from: plan.from, to: plan.to, time: c.now })
         recordPetAcquisition(c.tables, c.state, plan.to)
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
+        observePermanentPetAcquisition(c.state, pet)
         // Game publishes the changed pet and battle cache before the ACK. The
         // CBT3 pet sync recreates its formation entity on config_id changes.
         c.pushBefore('CSProtoRideMountInfo', mountPayload(c.tables, c.state))

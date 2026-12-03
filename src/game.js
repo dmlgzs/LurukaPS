@@ -38,6 +38,8 @@ import { pushPermanent } from './growup-permanent.js'
 import { growupArchiveSnapshot } from './growup-archive.js'
 import { notifyBattlePassTasks } from './battle-pass-tasks.js'
 import { registerBattlePass } from './handlers/battle-pass.js'
+import { withPetAcquisitionRequest } from './pet-acquisition-context.js'
+import { settlePetHandbookReports, takePetHandbookReports } from './pet-handbook-report.js'
 import { battlePassSnapshot } from './battle-pass.js'
 import {
     withCurrencySpendingRequest,
@@ -997,7 +999,7 @@ export class Game {
         }
     }
     dispatch(session, frame) {
-        return withCurrencySpendingRequest(() => this.dispatchRequest(session, frame))
+        return withPetAcquisitionRequest(() => withCurrencySpendingRequest(() => this.dispatchRequest(session, frame)))
     }
     dispatchRequest(session, frame) {
         const packets = withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame))
@@ -1044,6 +1046,7 @@ export class Game {
                 }),
             ]
         if (['CSProtoLogin', 'CSProtoEnterGame', 'CSProtoRenterGame'].includes(e.name)) {
+            session.petHandbookReportReady = false
             session.entryAttempt = {
                 message_id: e.id,
                 sequence: frame.seq,
@@ -1262,6 +1265,7 @@ export class Game {
                         pushTo: (recipient, name, value) => entryPushes.push(this.packet(name, value, { recipient })),
                     }
                 replayHeroFood(entryContext)
+                settlePetHandbookReports(this.tables, state)
                 return this.teamV2.runs.withSessionEntry(entryContext, () => [
                     ...this.loginPackets(state, session, r, frame, e.id),
                     ...battle,
@@ -1890,6 +1894,7 @@ export class Game {
                 reconcileMedicine(context)
                 if (!battleReport) refreshPerennialWater(this.tables, state, now)
                 const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
+                if (e.name === 'CSProtoMultiCampaignPlayerLoaded') session.petHandbookReportReady = true
                 if (!battleReport) refreshPerennialWater(this.tables, state, now)
                 if (!battleReport) reconcileCultTrialPreparation(context)
                 this.teamV2.observe(context)
@@ -2004,7 +2009,13 @@ export class Game {
                 if (mountAcquisition) initializeFlightMount(this.tables, state)
                 const petExploration =
                     (state.petRevision ?? 0) !== petRevision ? observePetExploration(this.tables, state, now) : null
+                if (!battleReport) settlePetHandbookReports(this.tables, state)
                 if (!battleReport) preparePetHandbook(this.tables, state)
+                const reportSync = battleReport
+                    ? []
+                    : takePetHandbookReports(state, session.petHandbookReportReady).map((value) =>
+                          this.packet('SCProtoPetHandbookReportReward', value),
+                      )
                 const handbookPayload = battleReport ? null : takePetHandbookSync(state)
                 const handbookSync = handbookPayload ? [this.packet('CSProtoPetHandbookInfoSync', handbookPayload)] : []
                 // Mutation earning changes only the credited permanent records. Select
@@ -2176,6 +2187,7 @@ export class Game {
                     ...playerSync,
                     ...bookSync,
                     ...handbookSync,
+                    ...reportSync,
                     ...petSync,
                     ...(petExploration ? [this.packet('CSProtoWorldExplorationSync', petExploration)] : []),
                     ...saddleSync,
@@ -2251,7 +2263,7 @@ export class Game {
         )
     }
     tick(id, session) {
-        const packets = this.tickRaw(id, session)
+        const packets = withPetAcquisitionRequest(() => this.tickRaw(id, session))
         return this.syncOptimization && session ? optimizeSyncPackets(this.protocol, session, packets, 'tick') : packets
     }
     tickArena(id, session) {
@@ -2588,6 +2600,22 @@ export class Game {
                             pushBefore: (name, data) => packets.push(this.packet(name, data)),
                         },
                         handbookBonusesBefore,
+                    )
+                }
+                const reportRewardsChanged = settlePetHandbookReports(this.tables, state)
+                const reportPackets = takePetHandbookReports(state, session?.petHandbookReportReady).map((value) =>
+                    this.packet('SCProtoPetHandbookReportReward', value),
+                )
+                packets.unshift(...reportPackets)
+                if (reportRewardsChanged) {
+                    const handbook = takePetHandbookSync(state)
+                    if (handbook) packets.push(this.packet('CSProtoPetHandbookInfoSync', handbook))
+                    packets.push(
+                        this.packet('CSProtoSyncPlayerData', {
+                            basic_info: state.player.basic_info,
+                            attr_infos: state.player.attr_infos,
+                            sbag_infos: state.player.sbag_infos,
+                        }),
                     )
                 }
                 const systemPlan = state.systemUnlockProgress === undefined ? null : this.systemUnlocks.observe(state)

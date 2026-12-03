@@ -1,6 +1,7 @@
 import { readTable } from './table-source.js'
 import { ErrorCode } from './error-codes.js'
 import { recordPetAcquisition } from './pet-catalog.js'
+import { observePermanentPetAcquisition } from './pet-acquisition-context.js'
 import { randomInt } from 'node:crypto'
 import { initialPetSkills } from './skills.js'
 import { ensure } from './handlers/common.js'
@@ -245,6 +246,7 @@ function allocatePets(tables, state, configId, count, factory) {
     state.pets.push(...created)
     recordPetAcquisition(tables, state, configId)
     state.petRevision = (state.petRevision || 0) + 1
+    for (const pet of created) observePermanentPetAcquisition(state, pet)
     return created
 }
 export function createPets(tables, state, configId, count, builderRuleId = 1001, rng = undefined) {

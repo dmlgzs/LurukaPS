@@ -3,6 +3,8 @@ import { ErrorCode } from '../error-codes.js'
 import { purchaseMonthly, monthlyPayload } from '../monthly-card.js'
 import { giveAllRewards } from '../give-all.js'
 import { gmRosterCatalogue, gmHeroRewards, gmPetRewards } from '../gm-roster-catalogue.js'
+import { withPetAcquisitionRequest } from '../pet-acquisition-context.js'
+import { settlePetHandbookReports } from '../pet-handbook-report.js'
 import { unlockCurrentGmWorldPoints } from '../gm-world-points.js'
 import { ownedMountSaddles } from '../mounts.js'
 import { ensure, syncPlayer } from './common.js'
@@ -295,13 +297,16 @@ export function createGMRunner({ enabled = true } = {}) {
         if (history.length > 32) history.splice(0, history.length - 32)
         return result
     }
-    const run = (c, commands) => {
-        ensure(commands.length > 0 && commands.length <= 32, 'GM batch size must be 1..32')
-        markAdminAcquisitionDraft(c.state)
-        const results = commands.map((command) => execute(c, command))
-        c.push('CSProtoGMCommandsSync', { result: Buffer.from(results.join('\n')).toString('base64') })
-        return {}
-    }
+    const run = (c, commands) =>
+        withPetAcquisitionRequest(() => {
+            ensure(commands.length > 0 && commands.length <= 32, 'GM batch size must be 1..32')
+            markAdminAcquisitionDraft(c.state)
+            const results = commands.map((command) => execute(c, command))
+            // The same runner is used by the current offline administrative API.
+            settlePetHandbookReports(c.tables, c.state)
+            c.push('CSProtoGMCommandsSync', { result: Buffer.from(results.join('\n')).toString('base64') })
+            return {}
+        })
     const runText = (c, text) => {
         const result = run(c, [{ command: Buffer.from(text).toString('base64') }])
         if (text.trim().toLowerCase() === 'help')
