@@ -1,6 +1,32 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ReplayWindow } from '../src/replay.js'
+
+test('fresh full-reconnect epoch admits unseen lower arrivals within its bounded window and keeps their receipts', () => {
+    const window = new ReplayWindow(1024, 16),
+        entry = { seq: 21, id: 5001, payload: Buffer.from('full-entry') },
+        frame = (seq) => ({ seq, id: 10807, payload: Buffer.from('hatred') })
+    window.save(entry, [Buffer.from('entry')], { resetSequence: true })
+    assert.equal(window.find(entry)[0].toString(), 'entry')
+    for (const seq of [10, 11, 12, 13, 14, 15, 16, 8]) {
+        assert.equal(window.find(frame(seq)), null, 'first arrival must be admitted even below the first received10')
+        window.save(frame(seq), [Buffer.from(String(seq))])
+    }
+    assert.equal(window.high, 16)
+    assert.equal(window.floor, 0)
+    assert.equal(window.find(frame(8))[0].toString(), '8', 'cached last response remains a retry, not another mutation')
+    assert.throws(() => window.find({ ...frame(8), payload: Buffer.from('changed') }), /different/)
+    window.invalidate()
+    assert.throws(() => window.find(frame(8)), /outside/)
+    assert.throws(() => window.find(frame(0xffffffff)), /outside/)
+    assert.equal(window.find(frame(9)), null)
+    window.save(frame(26), [])
+    assert.throws(() => window.find(frame(9)), /outside/)
+    assert(window.processed.size <= 16)
+    assert(window.cache.size <= 16)
+    window.save(entry, [], { resetSequence: true })
+    assert.throws(() => window.find(frame(0xffffffff)), /outside/, 'a fresh positive counter cannot start behind zero')
+})
 test('replay window bounds memory and rejects reused/expired sequences', () => {
     const window = new ReplayWindow(8, 2),
         f = (n) => ({ seq: n, id: 1, payload: Buffer.from('x') })

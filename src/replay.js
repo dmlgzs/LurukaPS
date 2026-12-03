@@ -45,9 +45,9 @@ export class ReplayWindow {
             if (record.key !== key) throw Error('Sequence reused for a different request')
             return record.buffers
         }
+        if (this.floor !== null && !after(frame.seq, this.floor)) throw Error('Request is outside replay window')
         if (this.high !== null) {
-            if (this.processed.has(frame.seq) || !after(frame.seq, this.floor))
-                throw Error('Request is outside replay window')
+            if (this.processed.has(frame.seq)) throw Error('Request is outside replay window')
             if (!after(frame.seq, this.high) && (this.high - frame.seq) >>> 0 >= this.maxEntries)
                 throw Error('Request is outside replay window')
         }
@@ -58,7 +58,11 @@ export class ReplayWindow {
             this.cache.clear()
             this.processed.clear()
             this.bytes = 0
-            this.high = this.floor = this.last = null
+            // FullClientReconnect resets the sender to zero. The first packet
+            // received may have bypassed a lower-numbered pending message;
+            // keep that known lower bound instead of sealing at first arrival.
+            this.high = this.last = null
+            this.floor = 0
             this.entryRetry = null
             this.entryIdentity = null
             if (frame.seq) {
@@ -79,11 +83,11 @@ export class ReplayWindow {
         this.clearEntryRetry()
         if (this.high === null) {
             this.high = frame.seq
-            this.floor = frame.seq
+            this.floor ??= frame.seq
         } else if (after(frame.seq, this.high)) {
             this.high = frame.seq
-            if ((this.high - this.floor) >>> 0 >= this.maxEntries) this.floor = (this.high - this.maxEntries) >>> 0
         }
+        if ((this.high - this.floor) >>> 0 >= this.maxEntries) this.floor = (this.high - this.maxEntries) >>> 0
         this.last = frame.seq
         this.processed.add(frame.seq)
         // Receipt tombstones survive response-cache invalidation and byte eviction.
