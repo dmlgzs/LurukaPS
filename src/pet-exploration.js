@@ -32,6 +32,10 @@ function catalog(tables) {
     return rules
 }
 
+export function currentPetExplorationMissions(tables) {
+    return catalog(tables)
+}
+
 export function observePetExploration(tables, state, now) {
     const owner = petGuidOwner(state),
         rules = catalog(tables),
