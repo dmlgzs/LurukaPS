@@ -8,6 +8,9 @@ import { mergeWardrobeInfo } from '../appearance-wardrobe.js'
 import { selectNormalStarterAvatar } from '../normal-starter-avatar.js'
 import { recordGuideStep, setGuideSkipChoice } from '../guide-progress.js'
 import { planPlayerRename, validatePlayerSignBytes, validatePlayerNameBytes } from '../player-text.js'
+import { setPlayerBirthday } from '../player-birthday.js'
+import { preparedSystemAccess } from '../system-access.js'
+import { ErrorCode } from '../error-codes.js'
 export function registerCore(on) {
     on('PresetWardrobeReq', (c, r) => {
         ensure([1, 2].includes(r.sex), 'Invalid preset sex')
@@ -102,16 +105,12 @@ export function registerCore(on) {
     })
     on('ChangeBirthday', (c, r) => {
         ensure(
-            Number.isInteger(r.month) &&
-                r.month >= 1 &&
-                r.month <= 12 &&
-                Number.isInteger(r.day) &&
-                r.day >= 1 &&
-                r.day <= new Date(Date.UTC(2024, r.month, 0)).getUTCDate(),
-            'Invalid birthday',
+            preparedSystemAccess(c.tables, c.state, 194) === true,
+            'Birthday selection system is locked',
+            ErrorCode.SystemLock,
         )
-        c.state.player.basic_info.birthday = r
-        syncPlayer(c, { basic_info: c.state.player.basic_info })
+        setPlayerBirthday(c.state, r)
+        syncPlayer({ ...c, push: c.pushBefore }, { basic_info: c.state.player.basic_info })
         return {}
     })
     on('PlayerApparelInfoChange', (c, r) => {

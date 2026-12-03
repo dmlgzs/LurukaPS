@@ -109,7 +109,9 @@ function emptyStarterPlayer(tables, id, openId, mode) {
                 detail_info: {},
                 lend_info: { can_lend_num: 0, last_lend_time: 0 },
                 language: 1,
-                birthday: { month: 1, day: 1 },
+                // Current pagePlayerCard offers selection only for an empty
+                // birthday. Do not preselect January1 for normal new accounts.
+                birthday: sandbox ? { month: 1, day: 1 } : {},
                 // Preserve these two existing wire values until their current
                 // consumers are recovered; they are not aliases of skip_guide.
                 is_created: true,
