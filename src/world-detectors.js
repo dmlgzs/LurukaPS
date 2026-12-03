@@ -25,8 +25,8 @@ class WorldDetectors {
             this.types.get(row.markType).add(row.playableType)
         }
     }
-    candidates(map, track) {
-        const key = map + ':' + track
+    candidates(map, track, includeTaskObjects) {
+        const key = map + ':' + track + ':' + (includeTaskObjects ? 1 : 0)
         if (this.cache.has(key)) return this.cache.get(key)
         // The client examines the current scene before the global scene zero,
         // and takes the first matching no-showIf template, preserving table order.
@@ -46,14 +46,16 @@ class WorldDetectors {
                 .filter(
                     (r) =>
                         !r.referObject &&
-                        r.isstory !== 1 &&
+                        (includeTaskObjects || !(r.isstory > 0)) &&
                         types.has(this.world.find('world_spawner', r.spawnerId)?.objectType),
                 )
         } else {
             const ids = new Set(
                 this.marks.filter((r) => r.worldId === map && r.trackType === track).map((r) => r.worldmapId),
             )
-            rows = this.world.get('worldmap_' + map).filter((r) => ids.has(r.id) && !r.referObject && r.isstory !== 1)
+            rows = this.world
+                .get('worldmap_' + map)
+                .filter((r) => ids.has(r.id) && !r.referObject && (includeTaskObjects || !(r.isstory > 0)))
         }
         const result = rows.map((row) => {
             const { spawner, pos } = this.world.object(map, row.id)
@@ -86,7 +88,7 @@ export function detectorDefinition(tables, itemId) {
     )
     return { item, map, track }
 }
-export function detectorTarget(tables, state, itemId, now) {
+export function detectorTarget(tables, state, itemId, now, { includeTaskObjects = false } = {}) {
     const definition = detectorDefinition(tables, itemId),
         map = state.world.map_id
     ensure(map === definition.map, 'Detector cannot be used in this map', ErrorCode.UseItemLimitInMap)
@@ -99,7 +101,7 @@ export function detectorTarget(tables, state, itemId, now) {
     )
     let nearest = null,
         best = Infinity
-    for (const candidate of model(tables).candidates(map, definition.track)) {
+    for (const candidate of model(tables).candidates(map, definition.track, includeTaskObjects)) {
         const { row, spawner, pos } = candidate,
             record = state.worldObjects?.[map + ':' + row.id]
         const playable = spawner.objectType === 101
@@ -121,7 +123,11 @@ export function consumeDetector(c, itemId) {
     c.pushBefore('CSProtoSyncPlayerData', { sbag_infos: { items } })
 }
 export function findUncompletedWorldObject(c, request) {
-    const id = detectorTarget(c.tables, c.state, request.item_id, c.now)
+    // MapObjectDetect06028877 writes !includeTaskObjects into filter. Missing
+    // proto2 filter is0, so it has the same include semantics as explicit0.
+    const filter = request.filter ?? 0
+    ensure([0, 1].includes(filter), 'Invalid detector task-object filter', ErrorCode.ParamError)
+    const id = detectorTarget(c.tables, c.state, request.item_id, c.now, { includeTaskObjects: filter === 0 })
     // BagManager's callback explicitly treats successful objId zero as a
     // failed search. A failed search must leave the detector in the inventory.
     if (id) consumeDetector(c, request.item_id)

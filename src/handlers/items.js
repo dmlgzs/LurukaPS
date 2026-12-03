@@ -134,7 +134,10 @@ export function registerItems(on, store) {
         if (c.tables.find('common_item', r.itemid)?.useType === 17) return useMedicine(c, r, store)
         if (c.tables.find('common_item', r.itemid)?.useType !== 18) return use(c, [r])
         ensure(r.num === 1 && !r.args?.length, 'Detector use requires one item and no arguments', ErrorCode.ParamError)
-        const target = detectorTarget(c.tables, c.state, r.itemid, c.now)
+        // Local MapObjectDetect caches the target then sends6030 without its
+        // includeTaskObjects flag. Admit either native-legal search mode; the
+        // callback still uses its local target, not a server-selected object.
+        const target = detectorTarget(c.tables, c.state, r.itemid, c.now, { includeTaskObjects: true })
         ensure(target > 0, 'No incomplete detector target is available', ErrorCode.ParamError)
         consumeDetector(c, r.itemid)
         // Local MapObjectDetect already knows its target. Its UseItem callback
