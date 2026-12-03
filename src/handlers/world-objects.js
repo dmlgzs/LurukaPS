@@ -11,6 +11,7 @@ import { rewardSource } from '../reward-source.js'
 import { ensure, syncPlayer } from './common.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
 import { WorldObjectCatalog } from '../world-objects.js'
+import { isCurrentDynamicWorldObjectId, worldItemInteractionSource } from '../world-object-aoi.js'
 import { grantRewards, parseRewards } from '../rewards.js'
 import { spend, spendCurrency } from '../inventory.js'
 import { applyRepairVisuals } from '../world-repairs.js'
@@ -253,14 +254,24 @@ export function registerWorldObjects(on, tables) {
             regionalPuzzleChanged = false
         for (const input of requested) {
             const id = input.obj?.obj_id,
-                { row, spawner, pos } = catalog.object(c.state.world.map_id, id),
                 key = `${c.state.world.map_id}:${id}`,
+                dynamic = records[key]?.expand_data?.dynamic_obj,
+                sourceRegistered = !isCurrentDynamicWorldObjectId(id) || !!dynamic
+            ensure(sourceRegistered, 'Dynamic pickup source is not registered in current map', ErrorCode.WorldObjExist)
+            const { row, spawner, pos } = dynamic
+                    ? worldItemInteractionSource(tables, c.state, id)
+                    : catalog.object(c.state.world.map_id, id),
                 old = records[key] ?? {
                     obj_id: id,
                     complete: !!row.initialCompleteState,
                     last_reward_step: 0,
                     state_data: { step: 0, complete: false },
                 }
+            ensure(
+                !dynamic || spawner.objectType === 31,
+                'Dynamic pickup class is not implemented',
+                ErrorCode.FunctionClosed,
+            )
             ensure([0, 1, 2].includes(input.interact_type ?? 0), 'Unknown world interaction mode')
             const incoming = stateData(input.obj.state_data ?? {}),
                 step = incoming.step ?? old.state_data?.step ?? 0
@@ -332,7 +343,11 @@ export function registerWorldObjects(on, tables) {
                     input.element_id > 0 &&
                     nearObject(input.pos) &&
                     nearObject(input.obj?.pos)
-                ensure(delta <= worldInteractionRange(5000) ** 2 || remoteStateOnly, 'Object is too far away')
+                ensure(
+                    delta <= worldInteractionRange(5000) ** 2 || remoteStateOnly,
+                    'Object is too far away',
+                    ErrorCode.InteractDistanceTooFar,
+                )
                 ensure(
                     worldCondition(row.appearCond, c.state, c.tables) &&
                         (!row.disappearCond || !worldCondition(row.disappearCond, c.state, c.tables)),
@@ -378,11 +393,15 @@ export function registerWorldObjects(on, tables) {
                         (input.interact_type ?? 0) === 0 &&
                             (input.interact_id ?? 0) === 0 &&
                             (input.tool_type ?? 0) === 0 &&
-                            (input.tool_cfg_id ?? 0) === 0 &&
-                            worldCondition(row.appearCond, c.state, c.tables) &&
+                            (input.tool_cfg_id ?? 0) === 0,
+                        'Wild egg pickup arguments do not match the current sender',
+                        ErrorCode.InvalidArgument,
+                    )
+                    ensure(
+                        worldCondition(row.appearCond, c.state, c.tables) &&
                             (!row.disappearCond || !worldCondition(row.disappearCond, c.state, c.tables)),
-                        'Wild egg pickup does not match its current source',
-                        ErrorCode.CannotInteract,
+                        'Wild egg source is not currently available',
+                        ErrorCode.WorldObjExist,
                     )
                     wildEggPlan = wildEggReward(tables, spawner, c.randomInt)
                     rewards = [wildEggPlan.item]

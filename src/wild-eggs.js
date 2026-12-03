@@ -72,7 +72,7 @@ function model(tables) {
 }
 export function wildEggCandidatePool(tables, spawner) {
     ensure(requirePolicy(), 'LOCAL wild egg pickup is disabled', ErrorCode.FunctionClosed)
-    ensure(spawner?.objectType === 31 && positive(spawner.id), 'Not a wild egg source', ErrorCode.CannotInteract)
+    ensure(spawner?.objectType === 31 && positive(spawner.id), 'Not a wild egg source', ErrorCode.InvalidArgument)
     const data = model(tables),
         resource = data.resources.get(spawner.resourceId),
         direct = data.direct.get(spawner.resourceId),

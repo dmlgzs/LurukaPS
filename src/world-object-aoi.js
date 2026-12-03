@@ -211,6 +211,8 @@ export function worldItemServerSpawner(tables, spawnerId) {
     valid(uint(spawner.objectType) && uint(spawner.basicType), 'World-object presence spawner class is malformed')
     return itemOverrides.has(spawner.objectType) || (!otherOverrides.has(spawner.objectType) && spawner.basicType === 2)
 }
+export const isCurrentDynamicWorldObjectId = (objectId) =>
+    positive(objectId) && objectId >= 10000000 && objectId <= 99999999
 function worldSource(tables, state, objectId, deleting) {
     const map = state.world.map_id,
         world = catalog(tables),
@@ -221,7 +223,7 @@ function worldSource(tables, state, objectId, deleting) {
         // MapService.ApplyDynamicWorldObject06028894 admit only this range.
         // Remote9199 transport retains its separate typed-snapshot contract.
         ensure(
-            objectId >= 10000000 && objectId <= 99999999,
+            isCurrentDynamicWorldObjectId(objectId),
             'World-object identity is outside the current dynamic range',
             ErrorCode.InvalidTarget,
         )
@@ -257,6 +259,29 @@ function worldSource(tables, state, objectId, deleting) {
         ErrorCode.InvalidTarget,
     )
     return { ...result, record }
+}
+
+export function worldItemInteractionSource(tables, state, objectId) {
+    ensure(!state.sharedTeamRun, 'Shared dynamic pickup is deferred', ErrorCode.FunctionClosed)
+    const sources = scopedTables(tables, state),
+        saved = state.worldObjects?.[`${state.world.map_id}:${objectId}`]
+    // WorldObjExist is the current official "物件不存在" prompt despite its name.
+    ensure(
+        saved?.complete === true || saved?.active === true,
+        'Dynamic pickup source is not available',
+        ErrorCode.WorldObjExist,
+    )
+    const source = worldSource(sources, state, objectId, saved?.complete === true)
+    // A completed, known identity is resolvable only for an idempotent receipt;
+    // an unfinished dynamic object must still be active in this current map.
+    valid(source.record?.obj_id === objectId, 'Dynamic pickup source identity is malformed')
+    ensure(source.spawner, 'Dynamic pickup spawner is unavailable', ErrorCode.SpawnerConfIsNull)
+    ensure(
+        worldItemServerSpawner(sources, source.spawner.id),
+        'Dynamic pickup source does not own a world-item component',
+        ErrorCode.InvalidTarget,
+    )
+    return source
 }
 function describe(c, id, deleting = false) {
     ensure(

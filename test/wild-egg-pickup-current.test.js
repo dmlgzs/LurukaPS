@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { journeyModel, journeyValue } from '../src/journey.js'
+import { ErrorCode } from '../src/error-codes.js'
 
 test('LOCAL current wild egg pickup delivers before9133, counts only successful awards and rolls back failed delivery', async () => {
     const f = petModelFixture('wild-egg-pickup-current'),
@@ -39,6 +40,24 @@ test('LOCAL current wild egg pickup delivers before9133, counts only successful 
         move(sources[0])
         f.call('ClientBehaviourRecord', { key: 13008, args: [100, 0, 1] })
         assert.equal(count(), 0, 'client action telemetry alone is not an egg award')
+        const invalid = request(sources[0])
+        invalid.objs[0].interact_id = 1004
+        const ready = f.state()
+        assert.throws(
+            () => f.call('WorldObjInteract', invalid),
+            (error) => error.code === ErrorCode.InvalidArgument,
+        )
+        assert.deepEqual(f.state(), ready)
+        f.store.transact(f.session.id, 0, (s) => {
+            s.world.pos = { ...sources[0].pos, x: sources[0].pos.x + 100000 }
+        })
+        const far = f.state()
+        assert.throws(
+            () => f.call('WorldObjInteract', request(sources[0])),
+            (error) => error.code === ErrorCode.InteractDistanceTooFar,
+        )
+        assert.deepEqual(f.state(), far)
+        move(sources[0])
         const beforeEggs = eggCount(),
             frames = f.call('WorldObjInteract', request(sources[0])),
             ack = frames.find((p) => p.id === 9133),
