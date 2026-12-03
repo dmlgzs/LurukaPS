@@ -5,6 +5,7 @@ const standardFamilies = new Map([
     ['entrust', 'dungeon_entrust'],
     ['material', 'dungeon_material'],
     ['weekly', 'dungeon_weekly'],
+    ['crisis', 'dungeon_crisiscrusade'],
 ])
 
 // Current SquadAliveCountCond0602c530 counts myPlayerData.formationHeroes

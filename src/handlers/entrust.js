@@ -19,6 +19,8 @@ import { staminaChestExperience } from '../stamina-chest-experience.js'
 import { materialDungeonSnapshot, materialDungeonUnlocked } from '../material-dungeons.js'
 import { weeklyDungeonUnlocked, prepareWeeklyQuota, requireWeeklySystem } from '../weekly-dungeons.js'
 import { claimWeeklyChest } from '../weekly-chest.js'
+import { claimCrisisChest } from '../crisis-chest.js'
+import { requireCrisisPolicy, crisisOverStarRewardSnapshot, markCrisisOverStarRewardSent } from '../crisis-dungeons.js'
 import { ensure, syncPlayer } from './common.js'
 import { syncBattle } from '../battle.js'
 import { grantRewards, parseRewards } from '../rewards.js'
@@ -66,6 +68,16 @@ function unlocked(rule, state) {
 function claimEntrustChest(c, times = 1) {
     ensure(Number.isSafeInteger(times) && times > 0 && times <= 0xffffffff, 'Invalid entrust claim multiplier')
     const run = c.state.entrust?.run
+    if (run?.kind === 'crisis') {
+        const rewards = claimCrisisChest(c, {
+            box_id: getEntrustCatalog(c.tables).chest(run.entrust_id, 'crisis').id,
+            times,
+        })
+        run.stage_index = getEntrustCatalog(c.tables).stages(run.entrust_id, 'crisis').at(-1).index + 1
+        syncPlayer({ ...c, push: c.pushBefore })
+        syncEntrustStage(c)
+        return rewards
+    }
     // Weekly rewards are introduced by the independent 9974 continuation.
     ensure(run?.kind !== 'weekly', 'Weekly chest claim is not implemented', ErrorCode.FunctionClosed)
     if (run?.kind === 'repeat') {
@@ -269,7 +281,10 @@ export function validateEntrustObjectInteraction(c, objectId, completing) {
     if (!stage) return
     if (c.state.sharedTeamRun) return c.sharedTeamRuns.validateStageInteraction(c, objectId)
     ensure(stage.index <= context.run.stage_index, 'Entrust stage is not active')
-    if (stage.type === 50 && stage.index === context.run.stage_index)
+    if (
+        (stage.type === 50 || (context.run.kind === 'crisis' && [51, 53].includes(stage.type))) &&
+        stage.index === context.run.stage_index
+    )
         ensure(
             context.catalog
                 .victoryObjects(context.run.entrust_id, context.run.kind)
@@ -305,12 +320,12 @@ export function completeEntrustObject(c, objectId, completing) {
         if (prepareMaterialStory(c)) {
             // The weekly marker is its own actual 9133 SetComplete trigger.
             // The following beginMaterialStoryInteraction publishes the intro.
-            if (run.kind !== 'weekly') syncEntrustStage(c)
+            if (!['weekly', 'crisis'].includes(run.kind)) syncEntrustStage(c)
             return []
         }
         run.stage_index = stages[position + 1].index
-        run.battle_start_time = c.now
-        run.real_start_time = c.now
+        run.battle_start_time ??= c.now
+        run.real_start_time ??= c.now
         syncEntrustStage(c)
         return []
     }
@@ -329,7 +344,7 @@ export function advanceEntrustCombat(c, deadGroups = new Set()) {
     const { run, stages } = context
     const position = stages.findIndex((entry) => entry.index === run.stage_index)
     const stage = stages[position]
-    if (!stage || stage.type !== 50) return false
+    if (!stage || (stage.type !== 50 && !(run.kind === 'crisis' && [51, 53].includes(stage.type)))) return false
     const group = c.tables.find('world_enemy_group', stage.row.expandId),
         count = String(group?.enemyList ?? '')
             .split('|')
@@ -350,7 +365,7 @@ export function advanceEntrustCombat(c, deadGroups = new Set()) {
         if (value) c.state.worldObjects[key] = { ...value, state_data: { ...value.state_data } }
     }
     run.stage_index = stages[position + 1].index
-    if (stages[position + 1].type === 30) run.end_time = c.now
+    if ([30, 33].includes(stages[position + 1].type)) run.end_time = c.now
     const freshMaterialVictory =
         run.kind === 'material' &&
         stages[position + 1].type === 30 &&
@@ -369,11 +384,10 @@ export function advanceEntrustCombat(c, deadGroups = new Set()) {
         Array.from({ length: count }, (_, slot) =>
             ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
         ).some((uid) => deadGroups.has(uid))
-    // All twelve current weekly routes finish directly after this boss wave.
-    // Crisis remains closed at entry; its future producer must supply its own witness.
+    // Only the actual final wave supplies a fresh settlement witness.
     const freshActiveDungeonVictory =
-        run.kind === 'weekly' &&
-        stages[position + 1].type === 30 &&
+        ['weekly', 'crisis'].includes(run.kind) &&
+        [30, 33].includes(stages[position + 1].type) &&
         Array.from({ length: count }, (_, slot) =>
             ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
         ).some((uid) => deadGroups.has(uid))
@@ -392,6 +406,15 @@ export function syncEntrust(c, run) {
         'Shared dungeon snapshot authority is unavailable',
         ErrorCode.GameConfig,
     )
+    if (run.kind === 'crisis') {
+        const rewards = crisisOverStarRewardSnapshot(c.state, run)
+        if (rewards) {
+            // Populate the distinct settlement reward cache before status4
+            // makes MultipleSettlementComponent open its result page.
+            c.pushBefore('CSProtoEntrustOverStarRewardSync', rewards)
+            markCrisisOverStarRewardSent(c.state, run)
+        }
+    }
     const participants =
             c.state.sharedTeamRun && run.map_id === c.state.world.map_id
                 ? c.sharedTeamRuns.requireCurrent(c).run.members.length
@@ -413,8 +436,15 @@ export function syncEntrust(c, run) {
                     states: c.sharedTeamStates,
                 }),
             )
-        const record = run.kind === 'weekly' ? c.state.weeklyDungeonRecords?.[run.entrust_id] : null
-        c.pushBefore('CSProtoMultiCampaignInfoSync', { camp: [{ ...multi, star: record?.star ?? multi.star }] })
+        const record =
+            run.kind === 'weekly'
+                ? c.state.weeklyDungeonRecords?.[run.entrust_id]
+                : run.kind === 'crisis'
+                  ? c.state.crisisDungeons?.records?.[run.entrust_id]
+                  : null
+        c.pushBefore('CSProtoMultiCampaignInfoSync', {
+            camp: [{ ...multi, star: record?.achieved_mask ?? record?.star ?? multi.star }],
+        })
         c.pushBefore('CSProtoCurMultiCampaignInfoSync', active ? multi : { ...multi, status: 1 })
     }
     c.pushBefore(
@@ -427,7 +457,8 @@ export function syncEntrust(c, run) {
         if (run.kind === 'material') c.pushBefore('SCProtoDungeonMaterialInfoSync', materialDungeonSnapshot(c.state))
         else if (run.kind === 'repeat')
             c.pushBefore('CSProtoRepeatEventSync', repeatSnapshot(c.state, c.activityCatalog, c.now))
-        else if (run.kind !== 'weekly') c.pushBefore('CSProtoEntrustInfoSync', entrustInfoSnapshot(c.state))
+        else if (!['weekly', 'crisis'].includes(run.kind))
+            c.pushBefore('CSProtoEntrustInfoSync', entrustInfoSnapshot(c.state))
         c.pushBefore('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state))
     }
     if (c.state.sharedTeamRun && run.map_id === c.state.world.map_id)
@@ -464,10 +495,12 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     ensure(
         (kind === 'material') === !!config.material &&
             (kind === 'repeat') === !!config.repeat &&
-            (kind === 'weekly') === !!config.weekly,
+            (kind === 'weekly') === !!config.weekly &&
+            (kind === 'crisis') === !!config.crisis,
         'Dungeon entry type does not match configuration',
     )
     if (kind === 'weekly') requireWeeklySystem(c)
+    if (kind === 'crisis') requireCrisisPolicy()
     ensure(
         kind === 'weekly'
             ? weeklyDungeonUnlocked(config.entrust.taskUnlock, c.state)
@@ -541,14 +574,24 @@ export function startMaterialDungeon(c, r) {
         ErrorCode.FunctionClosed,
     )
     const material = c.tables.get('dungeon_material').filter((row) => row.dungeonId === r.dungeon_id),
-        weekly = c.tables.get('dungeon_weekly').filter((row) => row.dungeonId === r.dungeon_id)
+        weekly = c.tables.get('dungeon_weekly').filter((row) => row.dungeonId === r.dungeon_id),
+        crisis = c.tables.get('dungeon_crisiscrusade').filter((row) => row.dungeonId === r.dungeon_id)
     ensure(
-        material.length + weekly.length > 0,
+        material.length + weekly.length + crisis.length > 0,
         'Dungeon entry configuration unavailable',
         ErrorCode.DungeonConfNotExist,
     )
-    ensure(material.length + weekly.length === 1, 'Dungeon entry configuration is ambiguous', ErrorCode.GameConfig)
-    return startEntrust(c, (weekly[0] ?? material[0]).id, false, weekly.length ? 'weekly' : 'material')
+    ensure(
+        material.length + weekly.length + crisis.length === 1,
+        'Dungeon entry configuration is ambiguous',
+        ErrorCode.GameConfig,
+    )
+    return startEntrust(
+        c,
+        (weekly[0] ?? material[0] ?? crisis[0]).id,
+        false,
+        weekly.length ? 'weekly' : material.length ? 'material' : 'crisis',
+    )
 }
 
 export function restartMaterialDungeon(c) {
@@ -558,7 +601,7 @@ export function restartMaterialDungeon(c) {
     }
     const run = c.state.entrust?.run
     ensure(
-        run && ['material', 'weekly'].includes(run.kind),
+        run && ['material', 'weekly', 'crisis'].includes(run.kind),
         'No active material or weekly dungeon',
         ErrorCode.NotInMultiCampaign,
     )
@@ -571,11 +614,14 @@ export function restartMaterialDungeon(c) {
         'Invalid saved dungeon restart identity',
         ErrorCode.GameConfig,
     )
-    const definition = c.tables.find(run.kind === 'weekly' ? 'dungeon_weekly' : 'dungeon_material', run.entrust_id)
+    const definition = c.tables.find(
+        run.kind === 'weekly' ? 'dungeon_weekly' : run.kind === 'crisis' ? 'dungeon_crisiscrusade' : 'dungeon_material',
+        run.entrust_id,
+    )
     ensure(definition, 'Dungeon restart configuration unavailable', ErrorCode.DungeonConfNotExist)
     const route = getEntrustCatalog(c.tables).get(run.entrust_id, run.kind)
     ensure(
-        (run.kind === 'weekly' ? route.weekly : route.material) &&
+        (run.kind === 'weekly' ? route.weekly : run.kind === 'crisis' ? route.crisis : route.material) &&
             definition.dungeonId === run.dungeon_id &&
             route.dungeon.id === run.dungeon_id &&
             route.scene.id === run.map_id,
@@ -877,11 +923,10 @@ export function registerEntrust(on, tables) {
         )
         const run = c.state.entrust?.run
         ensure(run, 'Stamina chest does not exist', ErrorCode.StaminaBoxNotExist)
-        // pageDungeonReward sends 9976 only for MaterialDungeon/WeeklyBoss.
-        // Normal commission dialog cancellation uses another local event;
-        // only the genuine material/weekly chest dialogs send this request.
+        // Current pageDungeonReward sends9979 for material/weekly/crisis.
+        // Ordinary commission cancellation uses its separate local event.
         ensure(
-            ['material', 'weekly'].includes(run.kind),
+            ['material', 'weekly', 'crisis'].includes(run.kind),
             'Unsupported stamina chest give-up mode',
             ErrorCode.FunctionClosed,
         )

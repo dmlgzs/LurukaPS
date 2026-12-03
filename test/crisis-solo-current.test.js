@@ -1,0 +1,241 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { configuration } from '../src/config.js'
+import { Tables } from '../src/player.js'
+import { Protocol } from '../src/protocol.js'
+import { Store } from '../src/store.js'
+import { Game } from '../src/game.js'
+import { getEntrustCatalog } from '../src/entrust.js'
+import { crisisBlueprintPlan } from '../src/crisis-blueprint-stages.js'
+import { crisisRevision } from '../src/crisis-dungeons.js'
+import { grantRewards } from '../src/rewards.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('current solo crisis9510 follows serial waves and mid-run story, settles once and atomically claims a paid multi-share chest', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crisis-solo-current-')),
+        file = path.join(dir, 'runtime.sqlite'),
+        cfg = configuration(),
+        tables = new Tables(cfg.tables),
+        protocol = new Protocol(cfg.base),
+        name = 'crisis-solo-current',
+        previousRewardLog = process.env.LURUKAPS_REWARD_SOURCE_LOG
+    process.env.LURUKAPS_REWARD_SOURCE_LOG = path.join(dir, 'reward-source-warnings.jsonl')
+    let store = new Store(file),
+        nowMs = 1800000000000,
+        seq = 1,
+        session = {},
+        game = new Game(protocol, store, tables, { clock: () => Math.floor(nowMs / 1000), rng: () => 0 })
+    const call = (name, data = {}) => {
+            const entry = protocol.byName.get('CSProto' + name)
+            assert(entry, 'current protocol ' + name)
+            return game.dispatch(session, {
+                id: entry.id,
+                seq: seq++,
+                payload: entry.req ? protocol.encode(entry.req, data) : Buffer.alloc(0),
+            })
+        },
+        state = () => store.load(session.id).state,
+        run = () => state().entrust?.run,
+        balance = (id) => BigInt(state().player.attr_infos.attrs.find((r) => r.attr_id === id)?.attr_val ?? 0),
+        sql = () => store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(session.id),
+        decode = (packet) => protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload),
+        interact = (id) => {
+            const row = tables.find('worldmap_' + run().map_id, id),
+                xyz = row.position.split('|').map(Number)
+            // A location checkpoint avoids replaying an unrelated map walk.
+            store.transact(session.id, Math.floor(nowMs / 1000), (s) => {
+                s.world.pos = { x: Math.round(xyz[0] * 100), y: Math.round(xyz[1] * 100), z: Math.round(xyz[2] * 100) }
+            })
+            return call('WorldObjInteract', {
+                objs: [{ obj: { obj_id: id, complete: true, state_data: { step: 0 } }, interact_type: 2 }],
+            })
+        },
+        hurt = (objectId) => {
+            const s = state(),
+                hero = s.player.heros_info.heros.find((h) => h.type === 1 && !h.trail),
+                enemies = Object.values(s.combat.entities).filter((e) => e.object_id === objectId && e.hp > 0)
+            assert(hero && enemies.length)
+            nowMs += 10
+            return call('BattleInfoReduce', {
+                base_time: String(nowMs),
+                uint64_dic: [hero.guid, ...enemies.map((e) => e.uuid)],
+                battle_info: enemies.map((e, i) => ({
+                    hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -e.hp },
+                })),
+            })
+        }
+    try {
+        call('EnterGame', { open_id: name })
+        store.transact(session.id, 0, (s) => {
+            s.tasks = []
+            s.player.basic_info.lv = 20
+            grantRewards(tables, s, [{ itemtype: 10, itemid: 411, itemnum: 10 }])
+        })
+        const origin = structuredClone(state().world),
+            catalog = getEntrustCatalog(tables),
+            route = catalog.get(10101, 'crisis'),
+            plan = crisisBlueprintPlan(tables, route.scene, route.crisis),
+            fee = balance(411),
+            stamina = balance(3),
+            stars = balance(413)
+        assert.equal(plan.stages.length, 7)
+        assert.deepEqual(
+            plan.stages.map((s) => s.type),
+            [13, 50, 13, 50, 13, 50, 33],
+        )
+        call('MultiCampaignCreate', { dungeon_id: 3000, scene_type: 12 })
+        assert.equal(run().kind, 'crisis')
+        assert.equal(balance(411), fee, 'entry does not charge the chest currency')
+        assert.equal(run().map_id, 620)
+        call('MultiCampaignPlayerLoadFinish')
+        assert.equal(run().battle_start_time, undefined)
+        interact(plan.stages[0].row.id)
+        const began = run().battle_start_time
+        nowMs += 10000
+        hurt(plan.stages[1].row.id)
+        assert.equal(run().stage_index, 3)
+        interact(plan.stages[2].row.id)
+        assert.equal(run().battle_start_time, began, 'intermediate marker retains timer origin')
+        nowMs += 10000
+        hurt(plan.stages[3].row.id)
+        const storyPackets = interact(plan.story.marker_id)
+        assert(storyPackets.some((p) => p.id === 11270))
+        assert.equal(run().materialStory.phase, 'playing')
+        assert.equal(run().battle_start_time, began)
+        const hp = Object.values(state().combat.entities)
+            .filter((e) => e.object_id === plan.story.boss_id)
+            .map((e) => e.hp)
+        hurt(plan.story.boss_id)
+        assert.deepEqual(
+            Object.values(state().combat.entities)
+                .filter((e) => e.object_id === plan.story.boss_id)
+                .map((e) => e.hp),
+            hp,
+            'preloaded boss is not damageable before story END',
+        )
+        const vote = call('WorldVotingStartReq', { type: 1, params: [String(plan.story.story_id)] })
+        assert(vote.some((p) => p.id === protocol.byName.get('SCProtoPlayerStoryStop').id))
+        assert.equal(run().materialStory.phase, 'playing', 'skip vote still requires the real story END callback')
+        nowMs += 5000
+        call('PlayerStoryStop', { story_id: plan.story.story_id, op: 1 })
+        assert.equal(run().materialStory.phase, 'done')
+        assert.equal(run().battle_start_time, began)
+        store.transact(session.id, Math.floor(nowMs / 1000), () => {}, { defer: true, fork: (base) => ({ ...base }) })
+        const pending = store.pending.get(session.id),
+            borrowed = structuredClone(pending.state),
+            before = state(),
+            saved = sql(),
+            encode = protocol.encode
+        protocol.encode = function (type, data) {
+            if (type === protocol.byId.get(9518).rsp) throw Error('crisis-star-codec')
+            return encode.call(this, type, data)
+        }
+        try {
+            assert.throws(() => hurt(plan.story.boss_id), /crisis-star-codec/)
+        } finally {
+            protocol.encode = encode
+        }
+        assert.deepEqual(state(), before)
+        assert.deepEqual(sql(), saved)
+        assert.strictEqual(store.pending.get(session.id), pending)
+        assert.deepEqual(pending.state, borrowed, 'failed settlement does not mutate borrowed pending receipts')
+        const victory = hurt(plan.story.boss_id)
+        assert(run().battle_complete)
+        assert(crisisRevision(state()) > 0)
+        assert.equal(balance(413), stars + 23n, 'three first-star rewards are separate from paid drops')
+        assert(victory.findIndex((p) => p.id === 9518) >= 0)
+        assert.equal(JSON.parse(sql().state).entrust.run.battle_complete, true, 'fresh victory is durably saved')
+        const chest = catalog.chest(10101, 'crisis'),
+            completed = state(),
+            paidSql = sql(),
+            sequenceBefore = store.db.prepare('SELECT name,value FROM sequences ORDER BY name').all()
+        protocol.encode = function (type, data) {
+            if (type === protocol.byName.get('CSProtoStaminaBoxGet').rsp) throw Error('crisis-chest-codec')
+            return encode.call(this, type, data)
+        }
+        try {
+            assert.throws(() => call('StaminaBoxGet', { box_id: chest.id, times: 2 }), /crisis-chest-codec/)
+        } finally {
+            protocol.encode = encode
+        }
+        assert.deepEqual(state(), completed)
+        assert.deepEqual(sql(), paidSql)
+        assert.deepEqual(store.db.prepare('SELECT name,value FROM sequences ORDER BY name').all(), sequenceBefore)
+        const paid = call('StaminaBoxGet', { box_id: chest.id, times: 2 }),
+            result = decode(paid.find((p) => p.id === protocol.byName.get('CSProtoStaminaBoxGet').id))
+        assert(result.reward.rewards.length > 0)
+        assert.equal(balance(411), fee - 2n)
+        assert.equal(balance(413), stars + 23n + 40n, 'paid base413 doubles while first-star23 does not')
+        assert.equal(balance(3), stamina, '411 is not original stamina and awards no stamina XP')
+        assert.equal(run().claim_times, 2)
+        const afterPaid = state()
+        const repeated = call('StaminaBoxGet', { box_id: chest.id, times: 2 })
+        assert.deepEqual(
+            decode(repeated.find((p) => p.id === protocol.byName.get('CSProtoStaminaBoxGet').id)).reward.rewards,
+            [],
+        )
+        assert.equal(balance(411), fee - 2n)
+        assert.deepEqual(state().ornaments, afterPaid.ornaments)
+        const instance = run().instance_id,
+            savedStars = balance(413)
+        call('MultiCampaignRestart', {})
+        assert(run().instance_id > instance)
+        assert.equal(run().materialStory, undefined)
+        assert(!run().battle_complete)
+        assert.equal(balance(413), savedStars)
+        // A second victory of this same entry is necessary to distinguish the
+        // selected first-per-condition policy from a per-clear reward. It also
+        // supplies the one unclaimed box needed for the real9979 give-up path.
+        call('MultiCampaignPlayerLoadFinish')
+        interact(plan.stages[0].row.id)
+        hurt(plan.stages[1].row.id)
+        interact(plan.stages[2].row.id)
+        hurt(plan.stages[3].row.id)
+        interact(plan.story.marker_id)
+        call('PlayerStoryStop', { story_id: plan.story.story_id, op: 1 })
+        nowMs += 400000
+        const slower = hurt(plan.story.boss_id)
+        assert(run().battle_complete)
+        assert.equal(run().star_mask, 1, 'second run exceeds both time-bonus thresholds')
+        assert.equal(
+            decode(slower.find((p) => p.id === protocol.byName.get('CSProtoMultiCampaignInfoSync').id)).camp[0].star,
+            7,
+            '9512 explicitly preserves earned history despite the LOCAL score staying zero',
+        )
+        assert.equal(
+            decode(slower.find((p) => p.id === protocol.byName.get('CSProtoCurMultiCampaignInfoSync').id)).star,
+            1,
+            '9513 still reports the actual slower current result',
+        )
+        assert.equal(balance(413), savedStars, 'previously earned stars are not awarded on another clear')
+        call('StaminaBoxGiveUp', { box_id: chest.id })
+        call('StaminaBoxGiveUp', { box_id: chest.id })
+        assert(run().chest_given_up)
+        assert.equal(balance(411), fee - 2n)
+        assert.equal(balance(413), savedStars)
+        assert.throws(
+            () => call('StaminaBoxGet', { box_id: chest.id, times: 1 }),
+            (e) => e.code === ErrorCode.StaminaBoxNotExist,
+        )
+        call('MultiCampaignQuit', {})
+        assert.equal(run(), undefined)
+        assert.equal(state().world.map_id, origin.map_id)
+        assert.deepEqual(state().world.pos, origin.pos)
+        store.close()
+        store = new Store(file)
+        game = new Game(protocol, store, tables, { clock: () => Math.floor(nowMs / 1000), rng: () => 0 })
+        session = {}
+        call('EnterGame', { open_id: name })
+        assert.equal(balance(411), fee - 2n)
+        assert.equal(balance(413), savedStars)
+        assert(crisisRevision(state()) > 0)
+    } finally {
+        store.close()
+        if (previousRewardLog === undefined) delete process.env.LURUKAPS_REWARD_SOURCE_LOG
+        else process.env.LURUKAPS_REWARD_SOURCE_LOG = previousRewardLog
+        fs.rmSync(dir, { recursive: true, force: true })
+    }
+})

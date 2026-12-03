@@ -2,6 +2,7 @@ import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { enterHeroFoodSession, settleHeroFood, heroFoodDue, replayHeroFood, leaveHeroFoodSession } from './hero-food.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
+import { crisisRevision, crisisDungeonSnapshot } from './crisis-dungeons.js'
 import { preparePerennialCrops, perennialWaterDue, refreshPerennialWater } from './perennial-crops.js'
 import { recoverSupersededStoryCampaign } from './story-campaign-source-recovery.js'
 import { restoreWorldTimeProjection } from './world-time.js'
@@ -2208,6 +2209,7 @@ export class Game {
                               (draft.materialClearRevision ?? 0) !== (base.materialClearRevision ?? 0) ||
                               (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||
                               (draft.repeatClearRevision ?? 0) !== (base.repeatClearRevision ?? 0) ||
+                              crisisRevision(draft) !== crisisRevision(base) ||
                               (draft.explorationKillRevision ?? 0) !== (base.explorationKillRevision ?? 0) ||
                               (draft.enemyBreakProgress?.revision ?? 0) !== (base.enemyBreakProgress?.revision ?? 0) ||
                               (draft.worldBossKillProgress?.revision ?? 0) !==
@@ -2746,7 +2748,9 @@ export class Game {
             this.packet('CSProtoRepeatEventTaskSync', repeatTaskSnapshot(this.tables, state)),
             ...repeatRewards,
             this.packet('SCProtoDungeonMaterialInfoSync', materialDungeonSnapshot(state)),
-            this.packet('CSProtoMultiCampaignInfoSync', { camp: weeklyDungeonSnapshot(this.tables, state) }),
+            this.packet('CSProtoMultiCampaignInfoSync', {
+                camp: [...weeklyDungeonSnapshot(this.tables, state), ...crisisDungeonSnapshot(this.tables, state).camp],
+            }),
             this.packet('CSProtoEntrustStarRewardSync', entrustStarRewardSnapshot(state)),
             ...(state.entrust?.run?.map_id === state.world.map_id
                 ? [

@@ -22,7 +22,7 @@ function boundStory(c, r) {
         s = run?.materialStory,
         storyId = Number(text)
     ensure(
-        run && s && ['material', 'weekly'].includes(run.kind) && run.map_id === c.state.world.map_id,
+        run && s && ['material', 'weekly', 'crisis'].includes(run.kind) && run.map_id === c.state.world.map_id,
         'No active local dungeon story',
         ErrorCode.DungeonNotIn,
     )

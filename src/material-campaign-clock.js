@@ -3,13 +3,13 @@ import { ErrorCode } from './error-codes.js'
 import { sceneModePayload } from './scene-mode.js'
 
 // MultiplePlayingData0602bf60/69 consumes MultiCampaignInfo.startTime in ms;
-// current solo material/weekly producers already send epoch milliseconds.
+// current solo material/weekly/crisis producers send epoch milliseconds.
 // No relative or default clock is assigned to unrelated dungeon families.
 export function materialCampaignClockSnapshot(tables, state, now) {
     const run = state.entrust?.run
     if (
         !run ||
-        !['material', 'weekly'].includes(run.kind) ||
+        !['material', 'weekly', 'crisis'].includes(run.kind) ||
         ![2, 3, 4].includes(run.status) ||
         run.map_id !== state.world.map_id ||
         state.sharedTeamRun ||

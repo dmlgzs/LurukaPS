@@ -488,7 +488,7 @@ export function registerKiboDuel(on, tables, protocol) {
         c.state.combat.npcDuel = { ...c.state.combat.npcDuel, entities_sent: true, restart_of: run.generation }
     }
     on('MultiCampaignRestart', (c) => {
-        if (['material', 'weekly'].includes(c.state.entrust?.run?.kind)) return restartMaterialDungeon(c)
+        if (['material', 'weekly', 'crisis'].includes(c.state.entrust?.run?.kind)) return restartMaterialDungeon(c)
         restart(c)
         return {}
     })

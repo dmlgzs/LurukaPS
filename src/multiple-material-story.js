@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import { weeklyDungeonPolicy } from './weekly-dungeons.js'
 import { worldInteractionRange } from './world-interaction-range.js'
 import { currentWeeklyStoryPlan } from './current-weekly-story.js'
+import { crisisBlueprintPlan } from './crisis-blueprint-stages.js'
 const caches = new WeakMap()
 const fields = (text) =>
     Object.fromEntries(
@@ -15,6 +16,12 @@ const fields = (text) =>
             }),
     )
 export function materialStoryPlan(tables, run) {
+    if (run?.kind === 'crisis') {
+        const scene = tables.find('dungeon_scene', run.map_id),
+            crisis = tables.find('dungeon_crisiscrusade', run.entrust_id)
+        ensure(scene && crisis?.dungeonId === run.dungeon_id, 'Crisis story route is unavailable', ErrorCode.GameConfig)
+        return crisisBlueprintPlan(tables, scene, crisis).story
+    }
     const weekly = run?.kind === 'weekly'
     if (run?.kind !== 'material' && !weekly) return null
     if (weekly) return currentWeeklyStoryPlan(tables, run)
@@ -176,7 +183,7 @@ export function prepareMaterialStory(c) {
         !plan ||
         run.status !== 2 ||
         run.map_id !== c.state.world.map_id ||
-        run.battle_start_time ||
+        (!plan.mid_run && run.battle_start_time) ||
         run.battle_complete
     )
         return false
@@ -203,7 +210,7 @@ export function beginMaterialStory(c, objectId) {
         plan = materialStoryPlan(c.tables, run)
     if (!plan || objectId !== plan.trigger_id || run.map_id !== c.state.world.map_id) return false
     ensure(!c.state.sharedTeamRun, 'Shared intro requires its participant barrier', ErrorCode.FunctionClosed)
-    if (run.materialStory?.phase === 'done' || run.battle_start_time) return false
+    if (run.materialStory?.phase === 'done' || (!plan.mid_run && run.battle_start_time)) return false
     ensure(run.status === 2, 'Material story run is not active', ErrorCode.InvalidLogic)
     ensure(run.loading_complete_at, 'Material scene has not finished loading', ErrorCode.InvalidLogic)
     ensure(
@@ -299,7 +306,7 @@ export function finishMaterialStory(c, r) {
         ErrorCode.InvalidLogic,
     )
     ensure(
-        run.stage_index === s.boss_index && !run.battle_start_time,
+        run.stage_index === s.boss_index && (s.mid_run ? !!run.battle_start_time : !run.battle_start_time),
         'Material story boss stage changed',
         ErrorCode.InvalidLogic,
     )
@@ -310,8 +317,10 @@ export function finishMaterialStory(c, r) {
     )
     s.phase = 'done'
     s.finished_at = c.now
-    run.battle_start_time = c.now
-    run.real_start_time = c.now
+    if (!s.mid_run) {
+        run.battle_start_time = c.now
+        run.real_start_time = c.now
+    }
     return true
 }
 export function applyMaterialStoryVisibility(run, row, record) {

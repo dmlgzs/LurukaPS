@@ -17,6 +17,8 @@ import { recordMaterialVictory } from './material-dungeons.js'
 import { materialBlueprintStages } from './material-blueprint-stages.js'
 import { recordWeeklyVictory } from './weekly-dungeons.js'
 import { entrustChallengeGoals, disabledFormationHeroCount } from './entrust-challenge-goals.js'
+import { crisisBlueprintPlan } from './crisis-blueprint-stages.js'
+import { recordCrisisVictory } from './crisis-dungeons.js'
 
 const catalogs = new WeakMap()
 export function getEntrustCatalog(tables) {
@@ -37,6 +39,40 @@ export class EntrustCatalog {
 
     get(id, kind) {
         ensure(Number.isInteger(id) && id > 0, 'Invalid entrust ID')
+        if (kind === 'crisis') {
+            const crisis = this.tables.find('dungeon_crisiscrusade', id),
+                dungeon = crisis && this.tables.find('dungeon', crisis.dungeonId)
+            ensure(crisis && dungeon, 'Crisis dungeon configuration unavailable', ErrorCode.DungeonConfNotExist)
+            const key = `crisis:${id}`
+            if (!this.scenes.has(key)) {
+                const boxes = this.tables
+                    .get('stamina_chest_drop')
+                    .filter((row) => row.worldFilter === `4|${dungeon.id}`)
+                ensure(boxes.length > 0, 'Crisis chest configuration unavailable', ErrorCode.NoStaminaBoxDropConf)
+                ensure(boxes.length === 1, 'Crisis chest configuration is ambiguous', ErrorCode.GameConfig)
+                const chest = boxes[0],
+                    city = this.tables.find('world_city', chest.worldmapcityid),
+                    scene = city && this.tables.find('dungeon_scene', city.id),
+                    points =
+                        city &&
+                        this.tables.get('world_borthpos').filter((row) => row.cityId === city.id && row.mainPoint === 1)
+                ensure(
+                    city?.type === 12 && scene?.mapId === city.id && points?.length === 1,
+                    'Crisis scene mapping unavailable',
+                    ErrorCode.InstanceSceneConfNotExist,
+                )
+                this.scenes.set(key, { city, scene, point: points[0], chest })
+            }
+            return {
+                entrust: crisis,
+                dungeon,
+                crisis,
+                material: null,
+                weekly: null,
+                repeat: null,
+                ...this.scenes.get(key),
+            }
+        }
         const weekly = kind === 'weekly' ? this.tables.find('dungeon_weekly', id) : null
         ensure(kind !== 'weekly' || weekly, 'Weekly dungeon configuration unavailable', ErrorCode.DungeonConfNotExist)
         const repeat = weekly ? null : repeatDungeon(this.tables, id)
@@ -80,6 +116,10 @@ export class EntrustCatalog {
     }
 
     victoryObjects(id, kind) {
+        if (kind === 'crisis') {
+            const { scene, crisis } = this.get(id, kind)
+            return crisisBlueprintPlan(this.tables, scene, crisis).victoryObjects
+        }
         const { scene, repeat } = this.get(id, kind)
         const source = repeat ? repeatEventTables(this.tables) : this.tables
         const [conditionKind, spawner, , , count, ...extra] = String(scene.victoryCondition).split('#').map(Number)
@@ -101,6 +141,10 @@ export class EntrustCatalog {
     }
 
     stages(id, kind) {
+        if (kind === 'crisis') {
+            const { scene, crisis } = this.get(id, kind)
+            return crisisBlueprintPlan(this.tables, scene, crisis).stages
+        }
         const key = `${kind === 'weekly' ? 'weekly' : 'legacy'}:${id}`
         if (!this.stageCache.has(key)) {
             const { scene, repeat, material } = this.get(id, kind)
@@ -138,11 +182,11 @@ export class EntrustCatalog {
     }
 
     chest(id, kind) {
-        const { dungeon, material, repeat, weekly } = this.get(id, kind)
+        const { dungeon, material, repeat, weekly, crisis } = this.get(id, kind)
         const source = repeat ? repeatEventTables(this.tables) : this.tables
         const row = source.get('stamina_chest_drop').find((entry) => {
             const [type, target] = String(entry.worldFilter).split('|').map(Number)
-            return type === (material || weekly ? 4 : 1) && target === dungeon.id
+            return type === (material || weekly || crisis ? 4 : 1) && target === dungeon.id
         })
         ensure(
             row && row.worldmapid === this.stages(id, kind).at(-1).row.id,
@@ -231,6 +275,10 @@ export function settleEntrustVictory(
         recordWeeklyVictory(tables, state, run, mask)
         return true
     }
+    if (run.kind === 'crisis') {
+        recordCrisisVictory(tables, state, run, mask, now, freshActiveDungeonVictory)
+        return true
+    }
     const old = state.entrust.records[run.entrust_id]
     const record = {
         ...old,
@@ -257,7 +305,7 @@ export function entrustChestGivenUp(tables, run) {
         receipt &&
             typeof receipt === 'object' &&
             !Array.isArray(receipt) &&
-            ['material', 'weekly'].includes(run.kind) &&
+            ['material', 'weekly', 'crisis'].includes(run.kind) &&
             run.battle_complete === true &&
             !run.chest_claimed &&
             Number.isSafeInteger(run.instance_id) &&
@@ -291,7 +339,7 @@ export function entrustChestSnapshot(tables, state) {
                     run.chest_claimed || entrustChestGivenUp(tables, run) ? 0 : (run.chest_ready_time ?? run.end_time),
                 map_id: run.map_id,
                 box_count: run.chest_claimed ? (run.claim_times ?? 1) : 0,
-                stage_type: ['material', 'weekly'].includes(run.kind) ? 4 : 1,
+                stage_type: ['material', 'weekly', 'crisis'].includes(run.kind) ? 4 : 1,
                 stage_id: run.dungeon_id,
             },
         ],
@@ -443,6 +491,16 @@ export function ensureEntrustSceneObjects(
         run.sceneObjectVersion = 4
         changed = true
     }
+    const crisisPlan = config.crisis && crisisBlueprintPlan(tables, config.scene, config.crisis),
+        crisisVisibility =
+            crisisPlan &&
+            (run.stage_index >= stages.at(-1).index
+                ? crisisPlan.visibility.complete
+                : materialStoryPending(run)
+                  ? crisisPlan.visibility.story_pending
+                  : crisisPlan.visibility.stages.find((row) => row.index === run.stage_index))
+    ensure(!crisisPlan || crisisVisibility, 'Crisis visibility stage is unavailable', ErrorCode.GameConfig)
+    const crisisActive = crisisVisibility && new Set(crisisVisibility.active_ids)
     for (const row of tables.get(`worldmap_${run.map_id}`)) {
         const key = `${run.map_id}:${row.id}`
         if (records[key]) continue
@@ -475,8 +533,10 @@ export function ensureEntrustSceneObjects(
         if (stage) {
             const finished = stage.index < run.stage_index
             const active =
-                (stage.index === run.stage_index || (stage.type === 30 && finished)) &&
-                !(stage.type === 30 && entrustChestGivenUp(tables, run))
+                (crisisActive
+                    ? crisisActive.has(row.id)
+                    : stage.index === run.stage_index || (stage.type === 30 && finished)) &&
+                !([30, 33].includes(stage.type) && entrustChestGivenUp(tables, run))
             if (
                 record.active !== active ||
                 record.complete !== finished ||
@@ -486,10 +546,14 @@ export function ensureEntrustSceneObjects(
             record.active = active
             record.complete = finished
             record.state_data = { ...record.state_data, step: finished ? 1 : 0, complete: finished }
+        } else if (crisisActive) {
+            const active = crisisActive.has(row.id)
+            if (record.active !== active) changed = true
+            record.active = active
         }
         if (applyMaterialStoryVisibility(run, row, record)) changed = true
         const spawner = tables.find('world_spawner', row.spawnerId)
-        if (spawner?.objectType !== 50) continue
+        if (spawner?.objectType !== 50 && !(config.crisis && [51, 53].includes(spawner?.objectType))) continue
         // An inactive group with omitted times becomes an expired refresh entry
         // on CBT3 (next_time + 10 > time). Keep its server death/visibility data
         // for this run; a fresh entry rebuilds the run and monsters separately.

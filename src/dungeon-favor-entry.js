@@ -28,7 +28,7 @@ function qualification(tables, id) {
 // This records reward recipients; it does not lock type12 teams or pet bindings.
 export function captureDungeonFavorEntry(tables, state, run, now) {
     ensure(
-        ['material', 'entrust', 'weekly'].includes(kindOf(run)),
+        ['material', 'entrust', 'weekly', 'crisis'].includes(kindOf(run)),
         'Unsupported dungeon favor entry kind',
         ErrorCode.GameConfig,
     )
@@ -92,7 +92,7 @@ export function captureDungeonFavorEntry(tables, state, run, now) {
 
 export function dungeonEntryFavorCandidates(tables, state) {
     const run = state.entrust?.run
-    if (!run || !['material', 'entrust', 'weekly'].includes(kindOf(run)))
+    if (!run || !['material', 'entrust', 'weekly', 'crisis'].includes(kindOf(run)))
         return { status: 'no-local-dungeon-run', hero_guids: [] }
     const entry = run.favor_entry
     if (!entry) return { status: 'legacy-entry-unverified', hero_guids: [] }
