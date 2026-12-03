@@ -15,6 +15,7 @@ import {
 } from '../multiple-material-story.js'
 import { ErrorCode } from '../error-codes.js'
 import { rewardSource } from '../reward-source.js'
+import { teachingGroupCompleted } from '../teaching-completion.js'
 import { staminaChestExperience } from '../stamina-chest-experience.js'
 import { materialDungeonSnapshot, materialDungeonUnlocked } from '../material-dungeons.js'
 import { weeklyDungeonUnlocked, prepareWeeklyQuota, requireWeeklySystem } from '../weekly-dungeons.js'
@@ -970,40 +971,92 @@ export function registerEntrust(on, tables) {
     })
     on('EntrustStarReward', (c, r) => {
         const ids = [...new Set([r.reward_id, ...(r.reward_id_list ?? [])].filter(Boolean))]
-        ensure(ids.length > 0 && ids.length <= 64, 'Invalid entrust reward selection')
+        const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
+        const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
+        ensure(
+            ids.length > 0 && ids.length <= 64 && ids.every((id) => uint(id) && id > 0),
+            'Invalid entrust reward selection',
+        )
         const entrust = (c.state.entrust ??= { records: {}, starRewards: {}, nextInstanceId: 1 }),
-            rewards = []
+            rewards = [],
+            plans = [],
+            counts = new Map(),
+            claims = entrust.starRewards ?? {}
+        ensure(object(entrust) && object(claims), 'Malformed entrust star reward ledger', ErrorCode.GameConfig)
+        for (const [key, receipt] of Object.entries(claims))
+            ensure(
+                object(receipt) &&
+                    receipt.reward_id === Number(key) &&
+                    String(receipt.reward_id) === key &&
+                    uint(receipt.reward_id) &&
+                    receipt.reward_id > 0 &&
+                    uint(receipt.reward_time),
+                'Malformed entrust star claim receipt',
+                ErrorCode.GameConfig,
+            )
         for (const id of ids) {
             const row = tables.find('dungeon_entrust_reward', id)
             ensure(row, 'Entrust star reward unavailable', ErrorCode.EntrustStarConfigNone)
             ensure(
-                row.dungeonEntrustType === 1,
-                'Entrust reward belongs to another mode',
-                ErrorCode.EntrustStarConfigNone,
+                uint(row.dungeonEntrustType) && row.dungeonEntrustType > 0,
+                'Malformed entrust reward mode',
+                ErrorCode.GameConfig,
             )
-            const total = Object.values(entrust.records).reduce(
-                (sum, record) => sum + (record.group_id === row.dungeonEntrustGroup ? record.entrust_star : 0),
-                0,
+            ensure(
+                [1, 3].includes(row.dungeonEntrustType),
+                'Entrust star reward mode is not implemented',
+                ErrorCode.FunctionClosed,
             )
+            if (claims[id]) {
+                ensure(
+                    row.dungeonEntrustType === 3,
+                    'Entrust star reward already claimed',
+                    ErrorCode.EntrustStarAlready,
+                )
+                continue
+            }
+            ensure(
+                uint(row.starNum) &&
+                    uint(row.dungeonEntrustGroup) &&
+                    row.dungeonEntrustGroup > 0 &&
+                    Number.isSafeInteger(row.timelimit ?? 0) &&
+                    typeof row.reward === 'string',
+                'Malformed entrust star reward definition',
+                ErrorCode.GameConfig,
+            )
+            ensure(!(row.timelimit ?? 0), 'Timed star reward model is not implemented', ErrorCode.FunctionClosed)
+            let total
+            if (row.dungeonEntrustType === 3) {
+                if (!counts.has(row.dungeonEntrustGroup))
+                    counts.set(
+                        row.dungeonEntrustGroup,
+                        teachingGroupCompleted(tables, c.state, row.dungeonEntrustGroup),
+                    )
+                total = counts.get(row.dungeonEntrustGroup)
+            } else {
+                ensure(object(entrust.records ?? {}), 'Malformed area entrust star records', ErrorCode.GameConfig)
+                total = Object.values(entrust.records ?? {}).reduce((sum, record) => {
+                    ensure(object(record), 'Malformed area entrust completion record', ErrorCode.GameConfig)
+                    const value = record.group_id === row.dungeonEntrustGroup ? record.entrust_star : 0
+                    ensure(uint(value), 'Malformed area entrust star total', ErrorCode.GameConfig)
+                    return sum + value
+                }, 0)
+            }
+            ensure(uint(total), 'Malformed entrust star completion total', ErrorCode.GameConfig)
             ensure(total >= row.starNum, 'Entrust star requirement not reached', ErrorCode.EntrustStarNotReached)
-            ensure(!entrust.starRewards[id], 'Entrust star reward already claimed', ErrorCode.EntrustStarAlready)
-            rewards.push(
-                ...grantRewards(
-                    tables,
-                    c.state,
-                    String(row.reward)
-                        .split('|')
-                        .map((item) => {
-                            const [itemtype, itemid, itemnum] = item.split('#').map(Number)
-                            return { itemtype, itemid, itemnum }
-                        }),
-                ),
-            )
-            entrust.starRewards[id] = { reward_id: id, reward_time: c.now }
+            plans.push({ id, rewards: parseRewards(row.reward) })
         }
+        if (plans.length)
+            ensure(uint(c.now), 'Entrust star reward time is outside its wire range', ErrorCode.InvalidTime)
+        const nextClaims = { ...claims }
+        for (const plan of plans) {
+            rewards.push(...grantRewards(tables, c.state, plan.rewards))
+            nextClaims[plan.id] = { reward_id: plan.id, reward_time: c.now }
+        }
+        c.state.entrust = { ...entrust, starRewards: nextClaims }
         syncPlayer({ ...c, push: c.pushBefore })
         c.pushBefore('CSProtoEntrustStarRewardSync', entrustStarRewardSnapshot(c.state))
-        return { rewards }
+        return { rewards, src: rewards.length ? rewardSource(tables, 'entrustStarReward') : undefined }
     })
 }
 

@@ -60,6 +60,9 @@ function successfulRecord(record, duelId) {
     // Entry, loss, surrender and a placeholder zero are not completion facts.
     return value > 0n
 }
+// The training-star reader uses the same sealed NPC win source. Do not turn
+// an arbitrary dictionary key or a zero-time placeholder into a completion.
+export { successfulRecord as teachingDuelRecordComplete }
 
 function completion(tables, state) {
     const explicit = state.teachingRecords === undefined ? [] : state.teachingRecords,
