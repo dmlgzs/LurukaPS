@@ -41,9 +41,13 @@ export function advanceNpcArenaAI(c) {
     let replace
     if (active.length >= duel.KiboNumber) {
         if (run.energy[2].points < rules.replacement_points * 100 - 1e-7) return
+        // AliveProperty.hpPercent divides float operands. PickReplacedKibo
+        // accepts equality with its float threshold, including35%.
+        const hpPercent = (actor) =>
+            Math.fround(Math.fround(battle.entities[actor.uuid].hp) / Math.fround(actor.max_hp))
         replace = active
-            .filter((actor) => battle.entities[actor.uuid].hp / actor.max_hp < rules.replacement_hp_ratio)
-            .sort((a, b) => battle.entities[a.uuid].hp / a.max_hp - battle.entities[b.uuid].hp / b.max_hp)[0]
+            .filter((actor) => hpPercent(actor) <= Math.fround(rules.replacement_hp_ratio))
+            .sort((a, b) => hpPercent(a) - hpPercent(b))[0]
         if (!replace) return
     }
     if (rules.prefer_unused !== false) {
