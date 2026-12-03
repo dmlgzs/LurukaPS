@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "approved": true,
+    "victory": "first-credited-win-per-duel-entry",
+    "participation": "natural-settlement-after-real-start",
+    "duelType": 1,
+    "duelMode": 1,
+    "backfill": false,
+    "approval": "用户2026-12-03因同NPC有不同难度而改为具体对决条目首胜；参与仅自然结算，主动退出不计",
+    "TODO": [
+        "LOCAL: 13071 four zero filters accept supported single-player NPC wins; official filter semantics remain unconfirmed.",
+        "LOCAL: victories use the current duel entry ID; different difficulty/task entries of the same NPC may each count once. The NPC spawner is source metadata, not the deduplication key.",
+        "LOCAL: 15071 selector1 maps to type1/duelMode1 natural score or timeout settlement; surrender is excluded.",
+        "Invitational/crown selectors2/4 and other filter shapes require their own source; no historical wins or periodic counts are backfilled."
+    ]
+}

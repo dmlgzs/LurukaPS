@@ -1,3 +1,5 @@
+import { naturalNpcConditionSettlement, recordNpcDuelConditionSettlement } from './npc-duel-condition-progress.js'
+import { recordActiveProgress, notifyActive } from './daily-active.js'
 import { ErrorCode } from './error-codes.js'
 import { recordNoviceDuelVictory } from './novice-duel-victory.js'
 import { recordNoviceNpcEventWin } from './novice-duel-events.js'
@@ -79,13 +81,20 @@ export function settleNpcArena(c, outcome) {
     c = arenaContext(c)
     advanceArenaScores(c)
     outcome = npcArenaOutcome(c.state, c.now) ?? outcome
-    if (c.memoryDraft && outcome?.result === 1) Object.assign(c.state, structuredClone(c.state))
+    if (c.memoryDraft && (outcome?.result === 1 || naturalNpcConditionSettlement(c, outcome)))
+        Object.assign(c.state, structuredClone(c.state))
     const run = c.state.combat?.npcDuel
     ensure(run && run.map_id === c.state.world.map_id, 'No active NPC arena')
     if (run.result) return run.result
     ensure(outcome && [1, 2, 3].includes(outcome.result), 'NPC arena result is not proven')
     publishArenaStatistics(c, true)
     const duel = c.tables.find('kibo_duel', run.duel_id)
+    const conditionChanged = recordNpcDuelConditionSettlement(c, duel, outcome)
+    if (conditionChanged && !run.active_task_join_recorded) {
+        recordActiveProgress(c.tables, c.state, 15071, 1, c.now)
+        c.state.combat.npcDuel = { ...c.state.combat.npcDuel, active_task_join_recorded: true }
+        notifyActive(c)
+    }
     const timing = arenaOutcomeTime(c, outcome)
     const activeNow = timing.known ? timing.atMs / 1000 : (run.pause?.server_at ?? c.now)
     const elapsed = Math.max(0, activeNow - (run.regular_started_at ?? activeNow))
@@ -139,7 +148,7 @@ export function settleNpcArena(c, outcome) {
         }
         ;(c.state.kiboDuelChallengeClaims ??= {})[duel.id] = previousMask | mask
         notifyProgress(c)
-    }
+    } else if (conditionChanged) notifyProgress(c)
     const result = {
         ...outcome,
         star: mask,

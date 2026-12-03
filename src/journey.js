@@ -1,3 +1,4 @@
+import { npcDuelConditionRule, npcDuelConditionValue, npcDuelConditionFacts } from './npc-duel-condition-progress.js'
 import { treePlantRule, treePlantValue, treePlantRevision } from './tree-plant-progress.js'
 import { levelUpSuccessFacts, levelUpSuccessRule, levelUpSuccessValue } from './level-up-success.js'
 import { journeyDuelAreaRule, journeyDuelAreaValue, journeyDuelAreaSignature } from './journey-duel-area.js'
@@ -73,9 +74,10 @@ const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     12058, 12100, 15000, 15001, 11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002,
     13005, 13006, 13035, 13036, 13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029,
-    16038, 15030, 15038, 16074, 15033, 16018, 15044, 16042,
+    16038, 15030, 15038, 16074, 15033, 16018, 15044, 16042, 13071, 15071,
 ])
 function supportedShape(tokens, tables) {
+    if ([13071, 15071].includes(tokens[0])) return npcDuelConditionRule(tokens)
     if (tokens[0] === 12058) return treePlantRule(tables, tokens)
     if (tokens[0] === 12100) return journeyDuelAreaRule(tables, tokens)
     if (tokens[0] === 16042) return journeyAstraxiomLevelRule(tables, tokens)
@@ -160,6 +162,7 @@ export function journeyModel(tables) {
             supportedShape(tokens, tables) &&
             (tokens[0] !== 12058 || tokens[2] === row.targetParam) &&
             (tokens[0] !== 12100 || tokens[2] === row.targetParam) &&
+            (![13071, 15071].includes(tokens[0]) || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 13111 || row.targetParam === 1) &&
             (tokens[0] !== 12092 || row.targetParam === 1) &&
             (tokens[0] !== 13124 || row.targetParam === 1) &&
@@ -314,6 +317,7 @@ function petTeamLevels(state, facts) {
     return facts.get(key)
 }
 export function journeyValue(tables, state, row, facts = new Map(), now) {
+    if ([13071, 15071].includes(row.tokens[0]) && row.supported) return npcDuelConditionValue(row.tokens, state)
     if (row.tokens[0] === 12058 && row.supported) return treePlantValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 12100 && row.supported) return journeyDuelAreaValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 16042 && row.supported) return journeyAstraxiomLevelValue(tables, state, row.tokens, facts)
@@ -618,7 +622,7 @@ export function claimJourney(c, request) {
 }
 const dirtyKinds = [
     [/FieldPlant/, [12058]],
-    [/KiboDuel/, [12100]],
+    [/KiboDuel/, [12100, 13071, 15071]],
     [/OculusSubmit/, [16042]],
     [/Gift/, [12227, 12228]],
     [/Task|Story/, [2007, 12045]],
@@ -634,6 +638,7 @@ const dirtyKinds = [
 ]
 function sourceRevisions(state, model, now) {
     const sources = {
+        npcDuelConditions: npcDuelConditionFacts(state).revision,
         treePlant: treePlantRevision(state),
         levelUpSuccess: levelUpSuccessFacts(state).revision,
         pet: state.petRevision ?? 0,
@@ -692,6 +697,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.heroFormation !== revisions.heroFormation) kinds.push(15038)
         if (ledger.observedSources?.worldPoints !== revisions.worldPoints) kinds.push(15029, 16038)
         if (ledger.observedSources?.duelAreaLevels !== revisions.duelAreaLevels) kinds.push(12100)
+        if (ledger.observedSources?.npcDuelConditions !== revisions.npcDuelConditions) kinds.push(13071, 15071)
         if (ledger.observedSources?.astraxiomLevels !== revisions.astraxiomLevels) kinds.push(16042)
         if (ledger.observedSources?.homeSaleIncome !== revisions.homeSaleIncome) kinds.push(16074)
         if (ledger.observedSources?.systems !== revisions.systems) kinds.push(12042)

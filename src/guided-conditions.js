@@ -1,3 +1,4 @@
+import { npcDuelConditionValue } from './npc-duel-condition-progress.js'
 import { readTable } from './table-source.js'
 import { acquiredResourceCount } from './item-acquisition.js'
 import fs from 'node:fs'
@@ -100,6 +101,8 @@ export function guidedConditionValue(id, state, context, providedRow) {
     const parts = String(row.condition || '')
         .split('|')
         .map(Number)
+    const npcDuel = npcDuelConditionValue(parts, state)
+    if (npcDuel !== null) return Math.min(parts.at(-1), npcDuel)
     const homeTransaction = homeGuidedConditionValue(parts, state)
     if (homeTransaction !== null) return homeTransaction
     if (guidedKillRule(id))
