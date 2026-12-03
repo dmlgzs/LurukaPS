@@ -1,6 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { hasGrowupAssistant } from './growup-assistant-state.js'
+import { growupAssistantCount, hasGrowupAssistant } from './growup-assistant-state.js'
 import { cultRankOwnValue } from './activity-cult-rank.js'
 import { observedCultRank } from './cult-rank-context.js'
 
@@ -9,7 +9,7 @@ const positive = (n) => uint(n) && n > 0
 
 function source(tables, tokens) {
     const [kind, system, selector, rank] = tokens ?? []
-    if (![80003, 80005, 80008, 80009].includes(kind) || !positive(system)) return null
+    if (![80003, 80005, 80008, 80009, 80011].includes(kind) || !positive(system)) return null
     const activities = tables.get('game_events').filter((r) => r.type === 60 && r.systemId === system)
     if (activities.length !== 1) return null
     const config = tables.get('game_events_cul').find((r) => r.Id === system)
@@ -24,6 +24,18 @@ function source(tables, tokens) {
             .get('game_events_cul_assist')
             .filter((r) => r.systemId === system && r.assistId === selector)
         return assistants.length === 1 ? { kind, activity: activities[0].id, assistant: selector, target: 1 } : null
+    }
+    if (kind === 80011 && tokens.length === 3 && positive(selector)) {
+        const assistants = tables.get('game_events_cul_assist').filter((row) => row.systemId === system)
+        const definitions = new Set(assistants.map((row) => row.assistId))
+        if (
+            !assistants.length ||
+            !assistants.every((row) => positive(row.assistId)) ||
+            definitions.size !== assistants.length ||
+            selector > definitions.size
+        )
+            return null
+        return { kind, activity: activities[0].id, definitions, target: selector }
     }
     if (kind === 80008 && tokens.length === 3 && positive(selector) && selector <= 10000) {
         if (!tables.get('game_events_cul_serverrank').some((row) => row.gameeventid === system && row.isrank === 1))
@@ -55,7 +67,7 @@ function source(tables, tokens) {
 export function compileCultAchievement(tables, ast, param) {
     if (ast?.type === 'leaf') {
         const leaf = source(tables, ast.tokens)
-        return [80003, 80005, 80008].includes(leaf?.kind) && leaf.target === param
+        return [80003, 80005, 80008, 80011].includes(leaf?.kind) && leaf.target === param
             ? { leaves: [leaf], alternative: false }
             : null
     }
@@ -102,6 +114,7 @@ export function cultAchievementValue(state, rule, { tables, now } = {}) {
         }
         const g = state.activities?.[leaf.activity]?.growup
         if (!g) return 0
+        if (leaf.kind === 80011) return growupAssistantCount(g, leaf.definitions)
         if (leaf.kind === 80005) {
             return Number(hasGrowupAssistant(g, leaf.assistant))
         }

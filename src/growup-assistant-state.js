@@ -5,8 +5,8 @@ const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
 
 // Current GrowUpAssistCharInner0602c3af checks the current run dictionary.
 // Permanent80010 unlocks and archived endings are different sources.
-export function hasGrowupAssistant(g, assistantId) {
-    if (!g || !positive(g.cur_starting_id)) return false
+function currentAssistants(g) {
+    if (!g || !positive(g.cur_starting_id)) return []
     const rows = g.assist_chars ?? []
     ensure(
         Array.isArray(rows) &&
@@ -15,5 +15,15 @@ export function hasGrowupAssistant(g, assistantId) {
         'Cultivation runtime assistants are damaged',
         ErrorCode.GameConfig,
     )
-    return rows.some((row) => row.assist_char_id === assistantId)
+    return rows
+}
+
+export function hasGrowupAssistant(g, assistantId) {
+    return currentAssistants(g).some((row) => row.assist_char_id === assistantId)
+}
+
+// Current GrowUpAssistNum0602c3c6 counts this same run dictionary. Unknown
+// retired IDs may remain in storage, but are not current assistant definitions.
+export function growupAssistantCount(g, definitions) {
+    return currentAssistants(g).filter((row) => definitions.has(row.assist_char_id)).length
 }
