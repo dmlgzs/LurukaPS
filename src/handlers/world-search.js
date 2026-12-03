@@ -54,8 +54,9 @@ export function registerWorldSearch(on, tables) {
             [filter, count, range].every((value) => Number.isInteger(value) && value >= 0 && value <= 0xffffffff),
             'Invalid world object search parameters',
         )
-        // TODO: verify nonzero attribute_filter semantics against a client caller/capture.
-        // CBT3 MapStore.BuildBattleExploreSearchReq never sets it; do not guess a bitmask.
+        // Current MapStore.BuildBattleExploreSearchReq0601c01e sets only type,
+        // optional count and ceil(metres). Nonzero attribute_filter still has
+        // no proven caller/semantics; do not guess an elemental bitmask.
         ensure(filter === 0, 'World search attribute filter is not implemented', ErrorCode.FunctionClosed)
         ensure(positionValid(state.world.pos), 'Search position unavailable', ErrorCode.InvalidTarget)
         // A zero count is used by the client's overload. The local response bound
