@@ -181,6 +181,7 @@ import { repeatFormationBefore, validateRepeatFormation } from './repeat-formati
 import { repeatSnapshot, repeatTaskSnapshot, observeRepeatStamina } from './repeat-event.js'
 import { registerPetCatch } from './handlers/pet-catch.js'
 import { refundPendingCatchCards } from './handlers/pet-catch.js'
+import { repairCaptureCardOrigins } from './capture-card-origin-repair.js'
 import { repairCharacterCreationMarker } from './character-creation.js'
 import { reconcileFormationPets } from './formation-pets.js'
 import { repairPetModelBindings } from './pet-model-eligibility.js'
@@ -1202,6 +1203,7 @@ export class Game {
                 syncLinkPower(this.tables, state)
                 restoreMissingStamina(this.tables, state)
                 repairPetProfiles(this.tables, state, now)
+                repairCaptureCardOrigins(this.tables, state)
                 repairPetCatalog(this.tables, state)
                 repairPetModelBindings(this.tables, state)
                 repairMountSelection(this.tables, state)
