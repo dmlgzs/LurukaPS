@@ -7,6 +7,19 @@ const time = (c) =>
     BigInt(c.state.combat.npcDuel.pause ? secondsToArenaMs(c.state.combat.npcDuel.pause.server_at) : arenaMillis(c))
 const active = (c, effect) => effect.expires_ms === null || BigInt(effect.expires_ms) > time(c)
 
+function reportedExpiry(c, begin, duration, paused) {
+    if (BigInt(duration) === 0n) return null
+    const wall = BigInt(arenaMillis(c)),
+        start = BigInt(begin) || wall,
+        elapsed = wall > start ? wall - start : 0n,
+        difference = elapsed - BigInt(paused),
+        effective = difference < 0n ? -difference : difference
+    // MultipleSyncElementNtf reconstructs elapsed as abs(wallAge-pauseTime).
+    // Keep the server's existing frozen clock while its world is paused;
+    // resume shifts this deadline, independently of the reported pause total.
+    return (time(c) + BigInt(duration) - effective).toString()
+}
+
 //10706's receive path differs from the client's report encoder: op10 keeps
 // an absolute begin_time and cfg_id is indexed only for op1/10. Replay op10
 // deliberately executes the local control, rather than its visual-only remote
@@ -182,14 +195,20 @@ export function recordArenaControlEvent(c, event) {
         return
     }
     const begin = u64(buff.begin_time),
-        duration = u64(buff.total_time)
-    const same = previous?.config_id === buff.cfg_id && previous.begin_ms === begin && previous.duration_ms === duration
-    const expires = BigInt(duration) > 0n ? ((BigInt(begin) || time(c)) + BigInt(duration)).toString() : null
+        duration = u64(buff.total_time),
+        paused = u64(buff.pause_time)
+    const same =
+        previous?.config_id === buff.cfg_id &&
+        previous.begin_ms === begin &&
+        previous.duration_ms === duration &&
+        (previous.reported_pause_ms ?? '0') === paused
+    const expires = reportedExpiry(c, begin, duration, paused)
     const effect = {
         config_id: buff.cfg_id,
         target,
         begin_ms: begin,
         duration_ms: duration,
+        reported_pause_ms: paused,
         expires_ms:
             restoreEcho && replayed.awaiting && previous ? previous.expires_ms : same ? previous.expires_ms : expires,
         layer: buff.layer ?? previous?.layer ?? 1,
