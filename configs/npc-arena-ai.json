@@ -1,7 +1,7 @@
 {
     "source": "Config/Battle/BehaviorTree/ast_battleKiboRing_npc.asset",
-    "bundle_sha256": "e4cf194a02c3b3d807c808c95ed38005ad733636fe0c30161adf26049c2fc949",
-    "graph_sha256": "79a2153a30c5ee1115931092f4a9e070da0508249b01bc108eafd3c3c8053245",
+    "bundle_sha256": "6a15f78478f7e07b62378f1e0f31e86954c87a9b3b7d1f4a05d327870bdd142b",
+    "graph_sha256": "f05e3a952b0caeaac05e5e3cec9d523ca601da24e62e9eeda4270cb3cc32c0a2",
     "wait_min_ms": 3000,
     "wait_max_ms": 5000,
     "replacement_hp_ratio": 0.35,
@@ -10,5 +10,21 @@
         "x": 2,
         "y": 2
     },
-    "element_selection": 2
+    "element_selection": 2,
+    "prefer_unused": true,
+    "variants": [
+        {
+            "source": "Config/Battle/BehaviorTree/ast_battleKiboRing_npc_hard.asset",
+            "bundle_sha256": "a7fd9af0a0996bb6a6418fbf89bf0680a04ecfb5ae9916b3e42f349c049cdde4",
+            "graph_sha256": "64de454371c8dcd624f980bf92a0b9b54da618b03fb3119f31b2147798df81b4",
+            "wait_min_ms": 100,
+            "wait_max_ms": 200,
+            "replacement_hp_ratio": 0.35,
+            "replacement_points": 3,
+            "spawn_offset": { "x": 2, "y": 2 },
+            "element_selection": 0,
+            "prefer_unused": false,
+            "card_order": [0, 1, 2, 3, 4, 5, 6, 7]
+        }
+    ]
 }

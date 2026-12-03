@@ -2,7 +2,9 @@ import { arenaContext, arenaMillis } from './npc-kibo-time.js'
 import fs from 'node:fs'
 import { consumeArenaPoint } from './npc-kibo-clock.js'
 import { setArenaInFight } from './npc-kibo-battle.js'
-const rules = JSON.parse(fs.readFileSync(new URL('../configs/npc-arena-ai.json', import.meta.url), 'utf8'))
+const configuration = JSON.parse(fs.readFileSync(new URL('../configs/npc-arena-ai.json', import.meta.url), 'utf8'))
+const profiles = new Map([configuration, ...(configuration.variants ?? [])].map((profile) => [profile.source, profile]))
+const unsupported = new Set()
 
 export function advanceNpcArenaAI(c) {
     c = arenaContext(c)
@@ -19,7 +21,14 @@ export function advanceNpcArenaAI(c) {
         return
     if (Object.keys(run.npc_queue ?? {}).length || arenaMillis(c) < (run.ai_next_at ?? 0)) return
     const duel = c.tables.find('kibo_duel', run.duel_id)
-    if (duel.behaviortree !== rules.source) return
+    const rules = profiles.get(duel.behaviortree)
+    if (!rules) {
+        if (!unsupported.has(duel.behaviortree)) {
+            unsupported.add(duel.behaviortree)
+            console.warn(`[npc-arena] Trainer AI model unavailable: ${duel.behaviortree}`)
+        }
+        return
+    }
     const active = Object.keys(run.in_fight)
         .map((id) => run.actors[id])
         .filter((actor) => actor.camp === 2)
@@ -37,8 +46,10 @@ export function advanceNpcArenaAI(c) {
             .sort((a, b) => battle.entities[a.uuid].hp / a.max_hp - battle.entities[b.uuid].hp / b.max_hp)[0]
         if (!replace) return
     }
-    const unused = candidates.filter((actor) => !run.ever_summoned?.[actor.uuid])
-    if (unused.length) candidates = unused
+    if (rules.prefer_unused !== false) {
+        const unused = candidates.filter((actor) => !run.ever_summoned?.[actor.uuid])
+        if (unused.length) candidates = unused
+    }
     const counts = new Map()
     for (const id of Object.keys(run.in_fight))
         if (run.actors[id].camp === 1) {
@@ -60,6 +71,18 @@ export function advanceNpcArenaAI(c) {
         }
         const best = Math.max(...candidates.map(score))
         candidates = candidates.filter((actor) => score(actor) === best)
+    }
+    if (rules.card_order) {
+        // Current KiboCardSelecByOrder resolves configured enemy indices to
+        // pet IDs and returns the first available card, before RandomOutSelect.
+        // It does not use the ordinary trainer's unused/element preference.
+        const enemy = String(duel.enemy).split('|').map(Number)
+        const selected = rules.card_order
+            .map((index) => enemy[index])
+            .map((id) => candidates.find((actor) => actor.config_id === id))
+            .find(Boolean)
+        if (!selected) return
+        candidates = [selected]
     }
     const actor = candidates[c.randomInt(0, candidates.length)]
     consumeArenaPoint(c, 2)
