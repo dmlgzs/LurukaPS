@@ -6,6 +6,7 @@ import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { cultRankOwnValue } from './activity-cult-rank.js'
+import { scopedCultRankSnapshot } from './cult-rank-context.js'
 import { activityTables } from './activity-tables.js'
 import { productionTables } from './production-tables.js'
 import { GrowupSystem } from './growup.js'
@@ -137,7 +138,8 @@ export class ActivityCatalog {
             c.cultRankReadCache = cache
         }
         for (const id of ids)
-            if (!cache.facts.has(id)) cache.facts.set(id, this.cultRankReader(c.state, c.id, id, c.now))
+            if (!cache.facts.has(id))
+                cache.facts.set(id, scopedCultRankSnapshot(this.cultRankReader, c.state, c.id, id, c.now))
         return cache.facts
     }
     condition(text, state, activityId, rankFacts, now) {

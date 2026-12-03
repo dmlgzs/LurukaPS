@@ -101,7 +101,13 @@ import {
     notifyWorldBossJourney,
     notifyCrisisJourney,
 } from './journey.js'
-import { achievementSnapshot, notifyAchievements, notifyWorldBossAchievements } from './achievements.js'
+import {
+    achievementSnapshot,
+    notifyAchievements,
+    notifyWorldBossAchievements,
+    notifyCultRankAchievements,
+} from './achievements.js'
+import { withCultRankSource } from './cult-rank-context.js'
 import { recordLoginDay } from './login-day-progress.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
 import { abyssDataSnapshot } from './abyss-data.js'
@@ -999,7 +1005,9 @@ export class Game {
         }
     }
     dispatch(session, frame) {
-        return withPetAcquisitionRequest(() => withCurrencySpendingRequest(() => this.dispatchRequest(session, frame)))
+        return withCultRankSource(this.activities.cultRankReader, () =>
+            withPetAcquisitionRequest(() => withCurrencySpendingRequest(() => this.dispatchRequest(session, frame))),
+        )
     }
     dispatchRequest(session, frame) {
         const packets = withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame))
@@ -1792,6 +1800,7 @@ export class Game {
                 const explorationKillRevision = state.explorationKillRevision ?? 0
                 const worldBossKillRevision = state.worldBossKillProgress?.revision ?? 0
                 const beforeCrisisRevision = crisisRevision(state)
+                const beforeCultRankRevision = state.cultRankRevision ?? 0
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = state.petHandbookBonuses
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
@@ -2162,6 +2171,11 @@ export class Game {
                     const push = (name, value) => crisisProgressPackets.push(this.packet(name, value))
                     notifyCrisisJourney({ ...context, push, pushBefore: push })
                 }
+                const cultRankProgressPackets = []
+                if (battleReport && (state.cultRankRevision ?? 0) !== beforeCultRankRevision) {
+                    const push = (name, value) => cultRankProgressPackets.push(this.packet(name, value))
+                    notifyCultRankAchievements({ ...context, push, pushBefore: push })
+                }
                 const systemPackets = [
                     ...medicineCleanup,
                     ...((state.appearanceRevision ?? 0) !== appearanceRevision
@@ -2202,6 +2216,7 @@ export class Game {
                     ...pushes,
                     ...worldKillProgressPackets,
                     ...crisisProgressPackets,
+                    ...cultRankProgressPackets,
                     ...((state.explorationKillRevision ?? 0) !== explorationKillRevision
                         ? [this.packet('CSProtoWorldExplorationSync', killExplorationSnapshot(this.tables, state))]
                         : []),
@@ -2322,6 +2337,9 @@ export class Game {
         return this.syncOptimization && session ? optimizeSyncPackets(this.protocol, session, packets, 'tick') : packets
     }
     tickRaw(id, session) {
+        return withCultRankSource(this.activities.cultRankReader, () => this.tickRequest(id, session))
+    }
+    tickRequest(id, session) {
         const now = this.clock(),
             arenaNowMs = this.arenaTime(now),
             exact = arenaNowMs / 1000,
@@ -2388,6 +2406,7 @@ export class Game {
             (state) => {
                 const packets = [],
                     eggRevision = state.eggRevision || 0,
+                    beforeCultRankRevision = state.cultRankRevision ?? 0,
                     petRevision = state.petRevision || 0,
                     handbookBonusesBefore = state.petHandbookBonuses
                 if (foodReady)
@@ -2601,6 +2620,14 @@ export class Game {
                         },
                         handbookBonusesBefore,
                     )
+                }
+                if ((state.cultRankRevision ?? 0) !== beforeCultRankRevision) {
+                    notifyCultRankAchievements({
+                        state,
+                        tables: this.tables,
+                        now,
+                        pushBefore: (name, value) => packets.push(this.packet(name, value)),
+                    })
                 }
                 const reportRewardsChanged = settlePetHandbookReports(this.tables, state)
                 const reportPackets = takePetHandbookReports(state, session?.petHandbookReportReady).map((value) =>

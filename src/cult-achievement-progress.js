@@ -1,13 +1,15 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { hasGrowupAssistant } from './growup-assistant-state.js'
+import { cultRankOwnValue } from './activity-cult-rank.js'
+import { observedCultRank } from './cult-rank-context.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
 
 function source(tables, tokens) {
     const [kind, system, selector, rank] = tokens ?? []
-    if (![80003, 80005, 80009].includes(kind) || !positive(system)) return null
+    if (![80003, 80005, 80008, 80009].includes(kind) || !positive(system)) return null
     const activities = tables.get('game_events').filter((r) => r.type === 60 && r.systemId === system)
     if (activities.length !== 1) return null
     const config = tables.get('game_events_cul').find((r) => r.Id === system)
@@ -22,6 +24,11 @@ function source(tables, tokens) {
             .get('game_events_cul_assist')
             .filter((r) => r.systemId === system && r.assistId === selector)
         return assistants.length === 1 ? { kind, activity: activities[0].id, assistant: selector, target: 1 } : null
+    }
+    if (kind === 80008 && tokens.length === 3 && positive(selector) && selector <= 10000) {
+        if (!tables.get('game_events_cul_serverrank').some((row) => row.gameeventid === system && row.isrank === 1))
+            return null
+        return { kind, activity: activities[0].id, tokens: [...tokens], threshold: selector, target: 1 }
     }
     if (kind !== 80009 || tokens.length !== 4 || !positive(selector) || !positive(rank)) return null
     const rates = tables.get('game_events_cul_attrRate').filter((r) => r.eventid === system && r.rating === rank)
@@ -48,7 +55,7 @@ function source(tables, tokens) {
 export function compileCultAchievement(tables, ast, param) {
     if (ast?.type === 'leaf') {
         const leaf = source(tables, ast.tokens)
-        return [80003, 80005].includes(leaf?.kind) && leaf.target === param
+        return [80003, 80005, 80008].includes(leaf?.kind) && leaf.target === param
             ? { leaves: [leaf], alternative: false }
             : null
     }
@@ -73,8 +80,26 @@ export function compileCultAchievement(tables, ast, param) {
     return { leaves, alternative: true }
 }
 
-export function cultAchievementValue(state, rule) {
+export function cultAchievementValue(state, rule, { tables, now } = {}) {
     const values = rule.leaves.map((leaf) => {
+        if (leaf.kind === 80008) {
+            if (!tables || !Number.isSafeInteger(now)) return null
+            // The existing approved LOCAL80008 qualification uses permyriad.
+            // The client's GetHighestGlobalRank helper mixes percent units.
+            const own = cultRankOwnValue(tables, state, leaf.tokens, leaf.activity, now)
+            if (own !== null) return Number(own >= leaf.threshold)
+            const current = observedCultRank(state, leaf.activity, now)
+            if (current === undefined) return null
+            if (!current) return 0
+            ensure(
+                Number.isSafeInteger(current.qualification) &&
+                    current.qualification > 0 &&
+                    current.qualification <= 10000,
+                'Cultivation ranking qualification is damaged',
+                ErrorCode.GameConfig,
+            )
+            return Number(current.qualification <= leaf.threshold)
+        }
         const g = state.activities?.[leaf.activity]?.growup
         if (!g) return 0
         if (leaf.kind === 80005) {

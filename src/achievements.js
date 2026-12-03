@@ -206,10 +206,10 @@ export function achievementLedger(state) {
     return ledger
 }
 
-function observedValue(tables, model, row, state, completedTasks, facts) {
+function observedValue(tables, model, row, state, completedTasks, facts, now) {
     const rule = model.rules.get(row.id)
     if (!rule.supported) return null
-    if (rule.cultivation) return cultAchievementValue(state, rule.cultivation)
+    if (rule.cultivation) return cultAchievementValue(state, rule.cultivation, { tables, now })
     if (rule.tokens?.[0] === 16014) return petAreaAchievementValue(tables, state, rule.tokens, facts)
     if (rule.shopPurchaseAlternative) return firstShopPurchaseValue(state, rule.shopPurchaseAlternative)
     if ([12212, 13005, 13036, 15033, 16018].includes(rule.tokens?.[0]))
@@ -394,7 +394,7 @@ export function observeAchievements(tables, state, now, selection) {
             continue
         }
         if (saved?.finishTime) continue
-        const raw = observedValue(tables, model, row, state, completedTasks, facts)
+        const raw = observedValue(tables, model, row, state, completedTasks, facts, now)
         if (raw === null) continue
         ensure(Number.isSafeInteger(raw) && raw >= 0, 'Invalid achievement progress', ErrorCode.GameConfig)
         const value = authoritative ? Math.min(row.param, raw) : Math.max(saved?.value ?? 0, Math.min(row.param, raw))
@@ -458,6 +458,19 @@ export function notifyWorldBossAchievements(c) {
     if (!selection.size) return
     // Battle reports borrow unrelated branches. Observe only this verified
     // source family and clone its receipt branch before mutating it.
+    c.state.achievements = structuredClone(c.state.achievements)
+    const changed = observeAchievements(c.tables, c.state, c.now, selection)
+    if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
+}
+
+export function notifyCultRankAchievements(c) {
+    const model = achievementCatalogue(c.tables),
+        selection = new Set(
+            model.rows
+                .filter((row) => model.rules.get(row.id)?.cultivation?.leaves.some((leaf) => leaf.kind === 80008))
+                .map((row) => row.id),
+        )
+    if (!selection.size) return
     c.state.achievements = structuredClone(c.state.achievements)
     const changed = observeAchievements(c.tables, c.state, c.now, selection)
     if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
