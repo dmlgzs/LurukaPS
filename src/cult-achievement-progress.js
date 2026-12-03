@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { hasGrowupAssistant } from './growup-assistant-state.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
@@ -77,18 +78,7 @@ export function cultAchievementValue(state, rule) {
         const g = state.activities?.[leaf.activity]?.growup
         if (!g) return 0
         if (leaf.kind === 80005) {
-            if (!positive(g.cur_starting_id)) return 0
-            const assistants = g.assist_chars ?? []
-            ensure(
-                Array.isArray(assistants) &&
-                    assistants.every((r) => positive(r?.assist_char_id)) &&
-                    new Set(assistants.map((r) => r.assist_char_id)).size === assistants.length,
-                'Cultivation runtime assistants are damaged',
-                ErrorCode.GameConfig,
-            )
-            // Current GrowUpAssistCharInner0602c3af checks RuntimeData's
-            // assistant dictionary, not permanent80010 or past ending books.
-            return Number(assistants.some((r) => r.assist_char_id === leaf.assistant))
+            return Number(hasGrowupAssistant(g, leaf.assistant))
         }
         if (leaf.kind === 80003) {
             const rows = g.end_data?.complete_end ?? []

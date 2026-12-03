@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { hasGrowupAssistant } from './growup-assistant-state.js'
 import { ensure } from './handlers/common.js'
 import { randomInt as secureRandomInt } from 'node:crypto'
 import { assistantLevel, prepareGrowupCycle, populateGrowupEvents, growupCommonTriggers } from './growup-cycle.js'
@@ -131,10 +132,19 @@ export class GrowupSystem {
         return String(rule)
             .split('|')
             .every((text) => {
-                const [kind, activity, a, b] = text.split('#').map(Number)
+                const [kind, activity, a, b, ...extra] = text.split('#').map(Number)
                 if (kind === 80001) return (g.growup_train_attr.find((x) => x.attr_id === a)?.attr_value ?? 0) >= b
                 if (kind === 80003) return new Set(g.end_data.complete_end.map((x) => x.id)).size >= a
                 if (kind === 80004) return g.end_data.complete_end.some((x) => x.id === a)
+                if (kind === 80005) {
+                    // Current tables use the selected-assistant boolean form;
+                    // do not silently treat ID0 as a generic count condition.
+                    if (b !== undefined || extra.length || !Number.isSafeInteger(a) || a <= 0) return false
+                    const definitions = this.tables
+                        .get('game_events_cul_assist')
+                        .filter((row) => row.systemId === activity && row.assistId === a)
+                    return definitions.length === 1 && hasGrowupAssistant(g, a)
+                }
                 if (kind === 80006) return g.end_data.complete_end.some((x) => BigInt(x.top_rating ?? 0) >= BigInt(a))
                 if (kind === 80009) {
                     const rank = this.tables
