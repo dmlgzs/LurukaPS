@@ -10,6 +10,7 @@ import { scopedCultRankSnapshot } from './cult-rank-context.js'
 import { activityTables } from './activity-tables.js'
 import { productionTables } from './production-tables.js'
 import { GrowupSystem } from './growup.js'
+import { growupPresentation } from './growup-status-presentation.js'
 import { activityAbyssStarValue } from './activity-abyss-star.js'
 import { activityRepeatStarValue } from './activity-repeat-star.js'
 import { staticTimeRows, shopTimeDefinitions, mergeCommonTime } from './time-definitions.js'
@@ -289,7 +290,8 @@ export class ActivityCatalog {
                     data_list: (entry.submissions ?? []).map((id) => ({ id, state: 2 })),
                 }
             } else if (row.type === 40) data.double_drop = { data: [], reset_time: String(now) }
-            else if (row.type === 60) data.grow_up = this.growup.ensure(entry, row.systemId)
+            else if (row.type === 60)
+                data.grow_up = growupPresentation(this.tables, this.growup.ensure(entry, row.systemId))
             else if (row.type === 80) data.tour_group = this.tours.snapshot(entry, row, now)
             else if (row.type === 150) data.activity_follow = followActivitySnapshot(this.tables, entry, row)
             // Complex activities don't receive made-up grow-up/party/tour state.

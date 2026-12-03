@@ -1,0 +1,31 @@
+import { ErrorCode } from './error-codes.js'
+import { ensure } from './handlers/common.js'
+
+function statusPresentation(tables, statuses = []) {
+    return statuses.map((status) => {
+        const source = tables.get('game_events_cul_status').find((row) => row.statusID === status.status_id)
+        if (!source || source.duration <= 0 || source.duration >= 999) return { ...status }
+        ensure(
+            Number.isSafeInteger(status.cur_duration_time) &&
+                status.cur_duration_time >= 0 &&
+                status.cur_duration_time <= 0xffffffff,
+            'Cultivation status remaining lifetime is damaged',
+            ErrorCode.GameConfig,
+        )
+        // Saves retain remaining days. Current UI instead displays duration
+        // minus curDurationTime. Project only the wire, including old snapshots.
+        // A shorter current table lifetime must not rewrite an old saved clock.
+        return { ...status, cur_duration_time: Math.max(0, source.duration - status.cur_duration_time) }
+    })
+}
+
+export function growupDayStartPresentation(tables, snapshot) {
+    if (!snapshot) return snapshot
+    return { ...snapshot, statuses: statusPresentation(tables, snapshot.statuses) }
+}
+
+export function growupPresentation(tables, g) {
+    const data = { ...g, growup_status: statusPresentation(tables, g.growup_status) }
+    if (g.day_start_snapshot) data.day_start_snapshot = growupDayStartPresentation(tables, g.day_start_snapshot)
+    return data
+}

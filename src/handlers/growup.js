@@ -4,6 +4,7 @@ import { preparePermanent } from '../growup-permanent.js'
 import { upgradePermanent } from '../growup-permanent-upgrade.js'
 import { pushPermanent } from '../growup-permanent.js'
 import { ErrorCode } from '../error-codes.js'
+import { growupDayStartPresentation } from '../growup-status-presentation.js'
 export function registerGrowup(on, catalog) {
     on('ActivityGrowUpExcultivationReq', (c, r) => upgradePermanent(c, r, catalog))
     on('ArchiveGrowupData', (c, r) => archiveGrowupData(c, r, catalog))
@@ -27,7 +28,7 @@ export function registerGrowup(on, catalog) {
         if (result?.dayChanged)
             c.pushBefore('CSProtoActivityGrowUpDayChangeSync', {
                 activity_id: id,
-                snapshot: result.daySnapshot ?? g.day_start_snapshot,
+                snapshot: growupDayStartPresentation(c.tables, result.daySnapshot ?? g.day_start_snapshot),
             })
     }
     on('ActivityGrowUpEnterReq', (c, r) => {
