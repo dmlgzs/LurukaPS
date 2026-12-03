@@ -386,7 +386,9 @@ export async function startServer(config, logger = console) {
                             reader.setGcmCipher(packet.installGate)
                         }
                     }
-                    replay.save(frame, encoded)
+                    replay.save(frame, encoded, {
+                        resetSequence: packets.some((packet) => packet.resetRequestSequence === true),
+                    })
                     for (const buffer of encoded) socket.write(buffer)
                     if (session.close) {
                         socket.end()

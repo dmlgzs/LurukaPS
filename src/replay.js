@@ -13,18 +13,33 @@ export class ReplayWindow {
         this.last = null
         this.cache = new Map()
         this.processed = new Set()
+        this.entryRetry = null
+        this.entryIdentity = null
     }
     invalidate() {
         this.cache.clear()
         this.bytes = 0
+        // An unsolicited state update cannot make an accepted entry safe to
+        // execute twice. Keep its identity until post-entry traffic arrives.
+        if (this.entryRetry) this.entryRetry = { ...this.entryRetry, buffers: null, size: 0 }
+    }
+    clearEntryRetry() {
+        if (!this.entryRetry) return
+        this.bytes -= this.entryRetry.size
+        this.entryRetry = null
     }
     fingerprint(frame) {
         return createHash('sha256').update(String(frame.id)).update(':').update(frame.payload).digest('hex')
     }
     find(frame) {
         if (!frame.seq) return null
-        const key = this.fingerprint(frame),
-            record = this.cache.get(frame.seq)
+        const key = this.fingerprint(frame)
+        if (frame.seq === this.entryIdentity?.seq && key === this.entryIdentity.key) {
+            if (!this.entryRetry?.buffers) throw Error('Entry retry requires state resynchronization')
+            return this.entryRetry.buffers
+        }
+        this.clearEntryRetry()
+        const record = this.cache.get(frame.seq)
         if (record) {
             if (frame.seq !== this.last) throw Error('Stale retry requires state resynchronization')
             if (record.key !== key) throw Error('Sequence reused for a different request')
@@ -38,8 +53,30 @@ export class ReplayWindow {
         }
         return null
     }
-    save(frame, buffers) {
+    save(frame, buffers, { resetSequence = false } = {}) {
+        if (resetSequence) {
+            this.cache.clear()
+            this.processed.clear()
+            this.bytes = 0
+            this.high = this.floor = this.last = null
+            this.entryRetry = null
+            this.entryIdentity = null
+            if (frame.seq) {
+                const size = buffers.reduce((n, b) => n + b.length, 0),
+                    fits = size <= this.maxBytes
+                this.entryRetry = {
+                    seq: frame.seq,
+                    key: this.fingerprint(frame),
+                    buffers: fits ? buffers : null,
+                    size: fits ? size : 0,
+                }
+                this.entryIdentity = { seq: frame.seq, key: this.entryRetry.key }
+                this.bytes = this.entryRetry.size
+            }
+            return
+        }
         if (!frame.seq) return
+        this.clearEntryRetry()
         if (this.high === null) {
             this.high = frame.seq
             this.floor = frame.seq

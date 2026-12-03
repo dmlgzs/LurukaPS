@@ -65,3 +65,32 @@ test('evicted late responses retain mutation receipts and window bounds across u
     assert(w.processed.size <= 8)
     assert(w.cache.size <= 8)
 })
+
+test('full entry resets the client sequence epoch while entry retries stay bounded and ordinary replay protection remains', () => {
+    const window = new ReplayWindow(16, 8),
+        entry = { seq: 921, id: 5001, payload: Buffer.from('full-entry') },
+        next = { seq: 6, id: 9948, payload: Buffer.alloc(0) }
+    window.save(entry, [Buffer.from('full')], { resetSequence: true })
+    assert.equal(window.find(entry)[0].toString(), 'full')
+    assert.equal(window.high, null, 'the prior entry number does not seed the new client counter')
+    assert.equal(window.find(next), null)
+    assert.equal(window.bytes, 0, 'first post-entry traffic releases the old response')
+    assert.throws(() => window.find(entry), /resynchronization/, 'old entry cannot seed the fresh counter again')
+    window.save(next, [Buffer.from('query')])
+    assert.equal(window.high, 6)
+    assert.throws(() => window.find({ ...next, id: 6110, payload: Buffer.from('spend') }), /different/)
+    window.invalidate()
+    assert.throws(() => window.find(next), /outside/)
+    assert.equal(window.find({ ...next, seq: 7 }), null)
+
+    // A full response too large for the byte budget retains only a receipt.
+    const tiny = new ReplayWindow(1, 8)
+    tiny.save(entry, [Buffer.from('large')], { resetSequence: true })
+    assert.equal(tiny.bytes, 0)
+    assert.throws(() => tiny.find(entry), /resynchronization/)
+    assert.equal(tiny.find(next), null)
+    window.save(entry, [Buffer.from('full')], { resetSequence: true })
+    window.invalidate()
+    assert.throws(() => window.find(entry), /resynchronization/)
+    assert.equal(window.find(next), null)
+})

@@ -2691,7 +2691,12 @@ export class Game {
             }),
             // Type3 begins full task recovery before any task snapshot; type2
             // would admit a replay-only reconnect and discard the new9853 data.
-            ...(r.reconnect ? [this.packet('CSProtoEnterGameType', { enter_type: 3 })] : []),
+            // Current FullClientReconnect resets MainChannel.m_SeqNo to0.
+            // This private delivery metadata resets only the server's matching
+            // replay epoch, after the full response has encoded successfully.
+            ...(r.reconnect
+                ? [this.packet('CSProtoEnterGameType', { enter_type: 3 }, { resetRequestSequence: true })]
+                : []),
             ...personalBuffFrames(medicineCleanupPayload(state, true)).map((value) =>
                 this.packet('CSProtoWorldBuffSync', value),
             ),
