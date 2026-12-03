@@ -52,7 +52,7 @@ export function registerLocalPayments(on, tables, store, { enabled = true } = {}
                 )
                 .digest('hex')
         const previous = orders[nonce]
-        const notify = (order) => {
+        const notify = (order, replayed = false) => {
             c.push(isMall ? 'SCProtoPlayerMallCreatePayOrderNtf' : 'SCProtoNonMallCreatePayOrderNtf', {
                 errcode: LOCAL_CALLBACK_NOTICE,
                 order_id: order.id,
@@ -74,7 +74,10 @@ export function registerLocalPayments(on, tables, store, { enabled = true } = {}
                         'SCProtoBattlePassLevelExpPaySync',
                         battlePassLevelInfo(current.season, current.ledger),
                     )
-                    c.push('SCProtoBattlePassPayRewards', order.battlepass.data)
+                    // 18008 arms the current client's new-upgrade animation.
+                    // A fulfilled order replay only restores current state;
+                    // its old upgrade amount is not another purchase event.
+                    if (!replayed) c.push('SCProtoBattlePassPayRewards', order.battlepass.data)
                 }
             }
             if (!isMall)
@@ -87,7 +90,7 @@ export function registerLocalPayments(on, tables, store, { enabled = true } = {}
         }
         if (previous) {
             ensure(previous.fingerprint === fingerprint, 'Offline order nonce reused with different product')
-            notify(previous)
+            notify(previous, true)
             notifyRechargePopup(c)
             return {}
         }
