@@ -10,7 +10,9 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { getEntrustCatalog } from '../src/entrust.js'
 import { crisisBlueprintPlan } from '../src/crisis-blueprint-stages.js'
-import { crisisRevision } from '../src/crisis-dungeons.js'
+import { crisisRevision, crisisClearCount } from '../src/crisis-dungeons.js'
+import { crisisClearRule, crisisClearValue } from '../src/crisis-clear-progress.js'
+import { journeyModel } from '../src/journey.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
 
@@ -81,6 +83,20 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
             fee = balance(411),
             stamina = balance(3),
             stars = balance(413)
+        const countGoals = [1320205, 5040201, 5040202],
+            model = journeyModel(tables)
+        assert(countGoals.every((id) => model.byTarget.get(id).supported))
+        assert(
+            [5040204, 5040205, 5040206].every((id) => !model.byTarget.get(id).supported),
+            'nonzero difficulty selection remains a separate contract',
+        )
+        assert(crisisClearRule(tables, [12253, 0, 1, 2]))
+        assert(!crisisClearRule(tables, [12253, 0, 2, 2]))
+        assert.equal(
+            crisisClearValue(tables, { entrust: { records: { 10101: { entrust_star: 3 } } } }, [12253, 0, 1, 2]),
+            0,
+            'ordinary commission stars are not crisis victory history',
+        )
         assert.equal(plan.stages.length, 7)
         assert.deepEqual(
             plan.stages.map((s) => s.type),
@@ -145,6 +161,8 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
         const victory = hurt(plan.story.boss_id)
         assert(run().battle_complete)
         assert(crisisRevision(state()) > 0)
+        assert.equal(crisisClearCount(state()), 1)
+        assert.equal(state().journey.targets[1320205].value, 1)
         assert.equal(balance(413), stars + 23n, 'three first-star rewards are separate from paid drops')
         assert(victory.findIndex((p) => p.id === 9518) >= 0)
         assert.equal(JSON.parse(sql().state).entrust.run.battle_complete, true, 'fresh victory is durably saved')
@@ -179,6 +197,7 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
         )
         assert.equal(balance(411), fee - 2n)
         assert.deepEqual(state().ornaments, afterPaid.ornaments)
+        assert.equal(crisisClearCount(state()), 1, 'paid shares and replay are not additional victories')
         const instance = run().instance_id,
             savedStars = balance(413)
         call('MultiCampaignRestart', {})
@@ -197,8 +216,40 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
         interact(plan.story.marker_id)
         call('PlayerStoryStop', { story_id: plan.story.story_id, op: 1 })
         nowMs += 400000
+        store.transact(session.id, Math.floor(nowMs / 1000), () => {}, { defer: true, fork: (base) => ({ ...base }) })
+        const beforeJourney = state(),
+            beforeJourneySql = sql(),
+            journeyPending = store.pending.get(session.id),
+            borrowedJourney = structuredClone(journeyPending.state)
+        protocol.encode = function (type, data) {
+            if (type === protocol.byId.get(11880).rsp) throw Error('crisis-journey-codec')
+            return encode.call(this, type, data)
+        }
+        try {
+            assert.throws(() => hurt(plan.story.boss_id), /crisis-journey-codec/)
+        } finally {
+            protocol.encode = encode
+        }
+        assert.deepEqual(state(), beforeJourney)
+        assert.deepEqual(sql(), beforeJourneySql)
+        assert.strictEqual(store.pending.get(session.id), journeyPending)
+        assert.deepEqual(
+            journeyPending.state,
+            borrowedJourney,
+            'failed11880 does not write through a borrowed journey or victory receipt',
+        )
         const slower = hurt(plan.story.boss_id)
         assert(run().battle_complete)
+        assert.equal(crisisClearCount(state()), 2)
+        assert.equal(state().journey.targets[1320205].complete, true)
+        assert.equal(state().journey.targets[5040201].value, 2)
+        assert.equal(state().journey.targets[5040202].value, 2)
+        const journeyPacket = slower.find((p) => p.id === 11880)
+        assert(journeyPacket, 'real second victory publishes11880 in the same response')
+        assert.equal(
+            decode(journeyPacket).journey_target.find((r) => r.target_id === 1320205).target_progress[0].condition_val,
+            2,
+        )
         assert.equal(run().star_mask, 1, 'second run exceeds both time-bonus thresholds')
         assert.equal(
             decode(slower.find((p) => p.id === protocol.byName.get('CSProtoMultiCampaignInfoSync').id)).camp[0].star,
@@ -216,6 +267,7 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
         assert(run().chest_given_up)
         assert.equal(balance(411), fee - 2n)
         assert.equal(balance(413), savedStars)
+        assert.equal(crisisClearCount(state()), 2)
         assert.throws(
             () => call('StaminaBoxGet', { box_id: chest.id, times: 1 }),
             (e) => e.code === ErrorCode.StaminaBoxNotExist,
@@ -232,6 +284,8 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
         assert.equal(balance(411), fee - 2n)
         assert.equal(balance(413), savedStars)
         assert(crisisRevision(state()) > 0)
+        assert.equal(crisisClearCount(state()), 2)
+        assert.equal(state().journey.targets[1320205].complete, true)
     } finally {
         store.close()
         if (previousRewardLog === undefined) delete process.env.LURUKAPS_REWARD_SOURCE_LOG

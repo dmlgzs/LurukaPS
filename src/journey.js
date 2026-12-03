@@ -1,5 +1,7 @@
 import { petFruitUseFacts, petFruitUseRule, petFruitUseValue } from './pet-fruit-use-progress.js'
 import { heroPhotoRule, heroPhotoValue, heroPhotoRevision } from './hero-photo-progress.js'
+import { crisisClearRule, crisisClearValue } from './crisis-clear-progress.js'
+import { crisisRevision } from './crisis-dungeons.js'
 import { npcDuelConditionRule, npcDuelConditionValue, npcDuelConditionFacts } from './npc-duel-condition-progress.js'
 import { treePlantRule, treePlantValue, treePlantRevision } from './tree-plant-progress.js'
 import { levelUpSuccessFacts, levelUpSuccessRule, levelUpSuccessValue } from './level-up-success.js'
@@ -76,9 +78,10 @@ const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     12058, 12100, 15000, 15001, 11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002,
     13005, 13006, 13035, 13036, 13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029,
-    16038, 15030, 15038, 16074, 15033, 16018, 15044, 16042, 13071, 15071, 16016, 2503, 16073,
+    16038, 15030, 15038, 16074, 15033, 16018, 15044, 16042, 13071, 15071, 16016, 2503, 16073, 12253,
 ])
 function supportedShape(tokens, tables) {
+    if (tokens[0] === 12253) return crisisClearRule(tables, tokens)
     if (tokens[0] === 16073) return heroPhotoRule(tables, tokens)
     if ([16016, 2503].includes(tokens[0])) return petFruitUseRule(tables, tokens)
     if ([13071, 15071].includes(tokens[0])) return npcDuelConditionRule(tokens)
@@ -173,6 +176,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 12061 || row.targetParam === 1) &&
             (![15000, 15001].includes(tokens[0]) || row.targetParam === 1) &&
             (tokens[0] !== 16073 || row.targetParam === 1) &&
+            (tokens[0] !== 12253 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 15012 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 15049 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 12026 || tokens.at(-1) === row.targetParam) &&
@@ -322,6 +326,7 @@ function petTeamLevels(state, facts) {
     return facts.get(key)
 }
 export function journeyValue(tables, state, row, facts = new Map(), now) {
+    if (row.tokens[0] === 12253 && row.supported) return crisisClearValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 16073 && row.supported) return heroPhotoValue(tables, state, row.tokens)
     if ([16016, 2503].includes(row.tokens[0]) && row.supported) return petFruitUseValue(tables, state, row.tokens)
     if ([13071, 15071].includes(row.tokens[0]) && row.supported) return npcDuelConditionValue(row.tokens, state)
@@ -650,6 +655,7 @@ function sourceRevisions(state, model, now) {
         levelUpSuccess: levelUpSuccessFacts(state).revision,
         petFruitUse: petFruitUseFacts(state).revision,
         heroPhoto: heroPhotoRevision(state),
+        crisisClears: crisisRevision(state),
         pet: state.petRevision ?? 0,
         home: state.homeRevision ?? 0,
         chest: state.worldChestHistory?.total ?? 0,
@@ -737,6 +743,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.levelUpSuccess !== revisions.levelUpSuccess) kinds.push(15000, 15001)
         if (ledger.observedSources?.petFruitUse !== revisions.petFruitUse) kinds.push(16016, 2503)
         if (ledger.observedSources?.heroPhoto !== revisions.heroPhoto) kinds.push(16073)
+        if (ledger.observedSources?.crisisClears !== revisions.crisisClears) kinds.push(12253)
         if (!kinds.length && !/Journey/.test(protocolName)) return
         observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds, c.now)
     }
@@ -752,6 +759,14 @@ export function notifyWorldBossJourney(c) {
     // rather than cloning all journey data for every ordinary damage report.
     c.state.journey = structuredClone(c.state.journey)
     if (observeJourney(c.tables, c.state, [15049], c.now).length) publishJourney(c)
+}
+export function notifyCrisisJourney(c) {
+    // Only a new committed victory reaches this branch. Combat drafts borrow
+    // the old journey tree; copy it before changing target/reward receipts.
+    c.state.journey = structuredClone(c.state.journey)
+    if (observeJourney(c.tables, c.state, [12253], c.now).length) publishJourney(c)
+    const ledger = journeyLedger(c.state)
+    ledger.observedSources = { ...ledger.observedSources, crisisClears: crisisRevision(c.state) }
 }
 export function publishJourney(c) {
     const model = journeyModel(c.tables),

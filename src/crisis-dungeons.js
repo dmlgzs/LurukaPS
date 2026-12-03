@@ -79,6 +79,12 @@ function ledger(state) {
 export function crisisRevision(state) {
     return ledger(state).revision
 }
+export function crisisClearCount(state) {
+    let count = 0
+    for (const [id, row] of Object.entries(ledger(state).records))
+        count = Math.min(0xffffffff, count + validateRecord(row, id).clear_count)
+    return count
+}
 function draft(state) {
     const old = ledger(state)
     state.crisisDungeons = {

@@ -96,6 +96,7 @@ import {
     notifyJourney,
     notifyJourneySystemUnlock,
     notifyWorldBossJourney,
+    notifyCrisisJourney,
 } from './journey.js'
 import { achievementSnapshot, notifyAchievements, notifyWorldBossAchievements } from './achievements.js'
 import { recordLoginDay } from './login-day-progress.js'
@@ -1783,6 +1784,7 @@ export class Game {
                 const worldPointRewardRevision = state.worldPointRewardRevision ?? 0
                 const explorationKillRevision = state.explorationKillRevision ?? 0
                 const worldBossKillRevision = state.worldBossKillProgress?.revision ?? 0
+                const beforeCrisisRevision = crisisRevision(state)
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = state.petHandbookBonuses
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
@@ -2141,6 +2143,11 @@ export class Game {
                     notifyWorldBossJourney({ ...context, push, pushBefore: push })
                     notifyWorldBossAchievements({ ...context, push, pushBefore: push })
                 }
+                const crisisProgressPackets = []
+                if (battleReport && crisisRevision(state) !== beforeCrisisRevision) {
+                    const push = (name, value) => crisisProgressPackets.push(this.packet(name, value))
+                    notifyCrisisJourney({ ...context, push, pushBefore: push })
+                }
                 const systemPackets = [
                     ...medicineCleanup,
                     ...((state.appearanceRevision ?? 0) !== appearanceRevision
@@ -2179,6 +2186,7 @@ export class Game {
                     ...packets,
                     ...pushes,
                     ...worldKillProgressPackets,
+                    ...crisisProgressPackets,
                     ...((state.explorationKillRevision ?? 0) !== explorationKillRevision
                         ? [this.packet('CSProtoWorldExplorationSync', killExplorationSnapshot(this.tables, state))]
                         : []),
