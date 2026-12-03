@@ -251,6 +251,8 @@ function renderPlayer() {
         !!state.assetSelection.item.deleteReason
     for (const node of document.querySelectorAll('#asset-fields input,#asset-fields select'))
         node.disabled = !player || player.online || state.accountBusy || !state.assetSelection?.item.canEdit
+    const palette = $('#asset-editor').elements.namedItem('colorful')
+    if (palette) palette.disabled ||= ![4, 5].includes(Number($('#asset-editor').elements.special.value))
     $('#account-status').textContent = player?.online
         ? '玩家在线，可导出实时备份；编辑与恢复需先退出游戏。'
         : '编辑与恢复下次登录生效。备份仅恢复到当前UID。'
@@ -484,42 +486,59 @@ async function loadAsset(id, kind, key) {
     $('#asset-note').textContent =
         item.note + (result.online ? ' 玩家在线，仅可查看。' : ' 保存需下载修改前备份，下次登录生效。')
     $('#asset-delete-reason').textContent = item.deleteReason
-    $('#asset-fields').replaceChildren(
-        ...item.fields.map((field) => {
-            const label = el('label', '', field.label),
-                input = el(field.type === 'select' ? 'select' : 'input')
-            input.name = field.key
-            if (field.type === 'boolean') {
-                input.type = 'checkbox'
-                input.checked = item.values[field.key]
-                label.className = 'check-row'
+    const groups = new Map()
+    const renderedFields = item.fields.map((field) => {
+        const label = el('label', '', field.label),
+            input = el(field.type === 'select' ? 'select' : 'input')
+        input.name = field.key
+        if (field.type === 'boolean') {
+            input.type = 'checkbox'
+            input.checked = item.values[field.key]
+            label.className = 'check-row'
+        } else {
+            if (field.type === 'select') {
+                input.replaceChildren(
+                    ...field.options.map((option) => {
+                        const node = el('option', '', option.name + (option.enabled ? '' : `（${option.reason}）`))
+                        node.value = String(option.id)
+                        node.disabled = !option.enabled
+                        return node
+                    }),
+                )
             } else {
-                if (field.type === 'select') {
-                    input.replaceChildren(
-                        ...field.options.map((option) => {
-                            const node = el('option', '', option.name + (option.enabled ? '' : `（${option.reason}）`))
-                            node.value = String(option.id)
-                            node.disabled = !option.enabled
-                            return node
-                        }),
-                    )
-                } else {
-                    input.type = field.type
-                    if (field.type === 'number') {
-                        input.min = String(field.min)
-                        input.max = String(field.max)
-                        input.step = '1'
-                    }
-                    if (field.maxLength) input.maxLength = field.maxLength
+                input.type = field.type
+                if (field.type === 'number') {
+                    input.min = String(field.min)
+                    input.max = String(field.max)
+                    input.step = '1'
                 }
-                input.value = String(item.values[field.key])
-                input.required = true
+                if (field.maxLength) input.maxLength = field.maxLength
             }
-            input.disabled = !item.canEdit || result.online
-            label.append(input)
-            return label
-        }),
-    )
+            input.value = String(item.values[field.key])
+            input.required = true
+        }
+        input.disabled = !item.canEdit || result.online
+        label.append(input)
+        if (field.group) {
+            if (!groups.has(field.group)) {
+                const details = el('details', 'asset-field-group'),
+                    body = el('div', 'account-fields')
+                details.append(el('summary', '', field.group), body)
+                groups.set(field.group, { details, body })
+            }
+            groups.get(field.group).body.append(label)
+            return null
+        }
+        return label
+    })
+    $('#asset-fields').replaceChildren(...renderedFields.filter(Boolean), ...[...groups.values()].map((g) => g.details))
+    const special = form.elements.namedItem('special'),
+        palette = form.elements.namedItem('colorful')
+    if (special && palette)
+        special.addEventListener('change', () => {
+            if (![4, 5].includes(Number(special.value))) palette.value = '0'
+            renderPlayer()
+        })
     for (const [key, exp] of [
         ['level', 'experience'],
         ['favor', 'favorExperience'],

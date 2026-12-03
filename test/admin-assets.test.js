@@ -231,6 +231,122 @@ test('owned pets edit exact appearance once and guard lock and live references; 
     }
 })
 
+test('deep pet edits retain exact palette, genes, talents and skills across backup, reopen and TCP login', async () => {
+    const database = path.join(dir, 'deep-pet.sqlite')
+    let f = await fixture(database),
+        client
+    try {
+        assert.equal(f.grant(5, 500023).status, 200)
+        const before = structuredClone(f.server.store.load(f.id).state.pets[0]),
+            key = before.guid,
+            detail = (await f.request(`players/${f.id}/assets?kind=pets&key=${key}`)).data.item,
+            gene = detail.fields
+                .find((r) => r.key === 'gene8')
+                .options.find((r) => r.enabled && r.id && !before.gene_infos.some((g) => g.gene_id === r.id)).id,
+            talent = f.server.game.tables
+                .get('home_talent')
+                .find(
+                    (r) =>
+                        r.talentLevel === 2 &&
+                        !before.talent_id
+                            .slice(1)
+                            .some(
+                                (id) =>
+                                    f.server.game.tables.get('home_talent').find((t) => t.talentId === id)
+                                        .talentGroupId === r.talentGroupId,
+                            ),
+                ).talentId
+        const preview = await f.preview({
+            kind: 'pets',
+            key,
+            action: 'update',
+            changes: { special: 5, colorful: 1007, gene8: gene, talent0: talent, potential1: 9, petSkill206: 2 },
+        })
+        assert.equal(preview.status, 200, JSON.stringify(preview.data))
+        assert.equal(f.server.store.load(f.id).state.pets[0].colorful ?? 0, 0)
+        const requestId = randomUUID()
+        assert.equal((await f.commit(preview.data.token, requestId)).status, 200)
+        assert.equal((await f.commit(preview.data.token, requestId)).data.repeated, true)
+        const exported = (await f.request(`players/${f.id}/backup`)).data
+        const verify = (pet) => {
+            assert.equal(pet.colorful, 1007)
+            assert.equal(pet.special, 5)
+            assert.equal(pet.gene_infos.find((g) => g.pos === 8).gene_id, gene)
+            assert.equal(pet.gene_state, 4)
+            assert.equal(pet.talent_id[0], talent)
+            assert.equal(pet.comprehension.find((r) => r.attr_id === 1).level, 9)
+            assert.equal(pet.comprehension.find((r) => r.attr_id === 1).cur_exp, 0)
+            assert.equal(
+                pet.comprehension.find((r) => r.attr_id === 1).init_level,
+                before.comprehension.find((r) => r.attr_id === 1).init_level,
+            )
+            assert.equal(pet.inherent_skills.find((s) => s.skill_slot === 206).skill_lv, 2)
+            assert.equal(pet.guid, key)
+        }
+        verify(f.server.store.load(f.id).state.pets[0])
+        const profile = (await f.request(`players/${f.id}/profile`)).data
+        const restore = await f.request(`players/${f.id}/restore-preview`, {
+            version: profile.version,
+            backup: exported,
+        })
+        assert.equal(restore.status, 200, JSON.stringify(restore.data))
+        assert.equal((await f.commit(restore.data.token)).status, 200)
+        await f.server.close()
+        f = await fixture(database)
+        client = await connectObtClient(f.server)
+        await client.login('asset-player')
+        verify(f.server.store.load(f.id).state.pets[0])
+        const sync = client.trace.find((p) => p.id === f.server.protocol.byName.get('CSProtoPetInfoSync').id)
+        assert(sync)
+        const body = f.server.protocol.decode(f.server.protocol.byId.get(sync.id).rsp, sync.payload)
+        verify(body.pet_infos.pets.find((p) => p.guid === key))
+    } finally {
+        await client?.close()
+        await f.server.close()
+    }
+})
+
+test('invalid deep pet changes and pending mutation reject without partial data or audit writes', async () => {
+    const f = await fixture()
+    try {
+        f.grant(5, 500023)
+        const key = (await f.list('pets')).data.items[0].key,
+            before = f.server.store.load(f.id).state,
+            count = f.server.store.db.prepare('SELECT COUNT(*) AS n FROM admin_operations').get().n
+        for (const changes of [
+            { special: 4, colorful: 9999 },
+            { colorful: 1001 },
+            { gene1: 9999 },
+            { gene2: before.pets[0].gene_infos[0].gene_id },
+            { gene1: 0 },
+            { talent1: before.pets[0].talent_id[0] },
+            { petSkill206: 999 },
+            { potential1: 99 },
+        ]) {
+            const p = await f.preview({ kind: 'pets', key, action: 'update', changes })
+            assert.equal(p.status, 400, JSON.stringify(p.data))
+            assert.deepEqual(f.server.store.load(f.id).state, before)
+        }
+        assert.equal(f.server.store.db.prepare('SELECT COUNT(*) AS n FROM admin_operations').get().n, count)
+        f.server.store.transact(f.id, 0, (s) => {
+            s.pets[0].mutation_info = { pos: 1 }
+        })
+        assert.equal(
+            (
+                await f.preview({
+                    kind: 'pets',
+                    key,
+                    action: 'update',
+                    changes: { gene8: before.pets[0].gene_infos[7].gene_id },
+                })
+            ).status,
+            400,
+        )
+    } finally {
+        await f.server.close()
+    }
+})
+
 test('hero properties persist to login, protected heroes and equipment references reject deletion', async () => {
     const database = path.join(dir, 'actors.sqlite')
     let f = await fixture(database),

@@ -6,7 +6,8 @@ import { pruneAutoCropShortcuts } from './home.js'
 import { heroSkillUpgrade } from './hero-skill-upgrades.js'
 import { syncBattle } from './battle.js'
 import { petGrade } from './pets.js'
-import { applyGMPetAppearance, parseGMPetSpecial, gmPetAppearanceOptions } from './gm-pet-appearance.js'
+import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
+import { petEditFields, applyPetEdits } from './admin-pets.js'
 import { mainHeroConfigId } from './main-hero.js'
 import { migratePetPresetWire } from './pet-guid-preset-wire.js'
 
@@ -232,6 +233,7 @@ export class AdminAssets {
                     }
             }
         }
+        if (kind === 'pets') petEditFields(this.tables, row, add)
         const canEdit = !((kind === 'heroes' && (row.trail || row.type === 2)) || (kind === 'pets' && row.type === 2))
         return {
             ...brief,
@@ -356,12 +358,9 @@ export class AdminAssets {
                         check(typeof changes.locked === 'boolean', '锁定状态无效')
                         row.is_lock = changes.locked
                     }
-                    if (Object.hasOwn(changes, 'special')) {
-                        check(integer(changes.special, 0, 5), '特殊类型无效')
-                        if (changes.special !== (row.special ?? 0))
-                            applyGMPetAppearance(this.tables, row, parseGMPetSpecial(String(changes.special)))
-                    }
-                    if (Object.hasOwn(changes, 'level')) row.grade = petGrade(this.tables, row)
+                    if (Object.hasOwn(changes, 'special')) check(integer(changes.special, 0, 5), '特殊类型无效')
+                    const genesChanged = applyPetEdits(this.tables, state, row, changes, before.fields)
+                    if (Object.hasOwn(changes, 'level') || genesChanged) row.grade = petGrade(this.tables, row)
                 } else {
                     const count = String(this.tables.find('hero', row.conf_id)?.skillSystem ?? '')
                         .split('|')
@@ -409,7 +408,7 @@ export class AdminAssets {
                         `${display(field, before.values[field.key])} → ${display(field, after.values[field.key])}`,
                     ]),
             ]
-            if (kind === 'pets' && Object.hasOwn(changes, 'special'))
+            if (kind === 'pets' && (Object.hasOwn(changes, 'special') || Object.hasOwn(changes, 'colorful')))
                 summary.push(['保存配色', `模型 ${row.color ?? 0} · 星彩 ${row.colorful ?? 0}`])
         }
         if (kind === 'items') pruneAutoCropShortcuts(state)

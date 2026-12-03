@@ -125,6 +125,7 @@ function palettes(tables, id, allowAbsent = false) {
     )
     return list
 }
+export { palettes as hatchStarPalettes }
 export function validateHatchEffects(tables, egg, constraints, { baseEnabled = true } = {}) {
     const plan = { ...hatchEffects(tables, egg), eggId: egg.configid, baseEnabled }
     // Do not filter or reweight species to hide missing appearance resources.
