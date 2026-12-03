@@ -1,6 +1,7 @@
 import { specialMissRule, specialMissValue } from './special-miss-progress.js'
 import { captureTalentProgressRule, captureTalentProgressValue } from './capture-talent-progress.js'
 import { canteenFoodAdditionRule, canteenFoodAdditionValue } from './canteen-food-additions.js'
+import { journeyAstraxiomLevelRule, journeyAstraxiomLevelValue } from './journey-astraxiom-level.js'
 import { materialClearRule, materialClearValue } from './material-clear-progress.js'
 import { enemyBreakRule, enemyBreakValue } from './enemy-break-progress.js'
 import { worldPointCompletionRule, worldPointCompletionValue } from './world-point-completion-progress.js'
@@ -154,6 +155,7 @@ export function achievementCatalogue(tables) {
                 (tokens.at(-1) === row.param && specialMissRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && captureTalentProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && canteenFoodAdditionRule(tables, tokens)) ||
+                (tokens.at(-1) === row.param && journeyAstraxiomLevelRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && ornamentProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && materialClearRule(tables, tokens)) ||
                 readingScalar ||
@@ -209,6 +211,7 @@ function observedValue(tables, model, row, state, completedTasks, facts) {
     if (kind === 13089) return specialMissValue(tables, state, rule.tokens)
     if (kind === 15040) return captureTalentProgressValue(tables, state, rule.tokens, facts)
     if (kind === 15013) return canteenFoodAdditionValue(tables, state, rule.tokens)
+    if (kind === 16042) return journeyAstraxiomLevelValue(tables, state, rule.tokens, facts)
     if (kind === 2007) return completedTasks.has(p[0]) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
     if (kind === 2004) return state.player.basic_info.lv
@@ -265,7 +268,7 @@ export function observeAchievements(tables, state, now, selection) {
         const pointRule = [15029, 16038].includes(rule.tokens?.[0]) && rule.supported
         const playableStar = rule.tokens?.[0] === 15030 && rule.supported
         const authoritative =
-            (rule.supported && [13086, 13089, 15040, 15013].includes(rule.tokens?.[0])) ||
+            (rule.supported && [13086, 13089, 15040, 15013, 16042].includes(rule.tokens?.[0])) ||
             !!rule.shopPurchaseAlternative ||
             rule.readingScalar ||
             rule.bossScalar ||
@@ -327,7 +330,8 @@ export function observeAchievements(tables, state, now, selection) {
             rule.bossScalar ||
             rule.bossCompound ||
             rule.playableCompound ||
-            (rule.supported && [13086, 13089, 15033, 16018, 15044, 15026, 15040, 15013].includes(rule.tokens?.[0]))
+            (rule.supported &&
+                [13086, 13089, 15033, 16018, 15044, 15026, 15040, 15013, 16042].includes(rule.tokens?.[0]))
         )
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
