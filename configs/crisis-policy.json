@@ -6,13 +6,16 @@
     "officiallyVerified": false,
     "challengeRewards": "first-victory-per-condition",
     "paidClaims": "one-paid-claim",
+    "missingBossTrigger": "automatic-after-two-waves",
     "approvedChoices": {
         "challengeRewards": "first-victory-per-condition",
-        "paidClaims": "one-paid-claim"
+        "paidClaims": "one-paid-claim",
+        "missingBossTrigger": "automatic-after-two-waves"
     },
     "score": "zero-until-authoritative-formula",
     "approval": "用户于2026-12-03选择胜利时每条件首次星奖，基础宝箱按本次倍数，每run仅一次成功开箱；评分暂为0",
     "TODO": [
+        "LOCAL approved 2026-12-03: routes with no boss trigger and exactly two serial waves automatically use the configured boss transfer and story after both waves die; official backend transition remains unverified.",
         "LOCAL: challenge rewards are paid once per first achieved condition at victory, independently of paid chest shares.",
         "LOCAL: one successful chest claim per run may choose multiple shares; transport/new-request repeats never spend or grant again.",
         "Official score production is not recovered. Contributionvalue and percompletetime are not used to invent a score; nonzero12253 remains unsupported.",

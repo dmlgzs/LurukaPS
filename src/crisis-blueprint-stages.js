@@ -2,6 +2,7 @@ import contract from '../configs/current-crisis-execution.json' with { type: 'js
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { observeArtifactSource } from './source-diagnostics.js'
+import crisisPolicy from '../configs/crisis-policy.json' with { type: 'json' }
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
@@ -213,27 +214,45 @@ export function crisisBlueprintPlan(tables, scene, crisisRow) {
         trigger = rowById.get(params[boss.triggerId]),
         bossRow = rowById.get(params[boss.relativeId]),
         point = tables.find('world_borthpos', params[boss.pointId])
-    supported(marker && trigger, 'Crisis route without a boss interaction marker requires another execution model')
+    const automatic = !marker && params[boss.triggerId] === 0
+    supported(
+        !automatic ||
+            (crisisPolicy.enabled &&
+                crisisPolicy.approved &&
+                crisisPolicy.origin === 'LOCAL' &&
+                crisisPolicy.missingBossTrigger === 'automatic-after-two-waves' &&
+                crisisPolicy.approvedChoices?.missingBossTrigger === crisisPolicy.missingBossTrigger),
+        'Crisis automatic boss transition requires an approved local policy',
+    )
+    supported(automatic || (marker && trigger), 'Crisis boss interaction marker is missing or inconsistent')
+    supported(
+        !automatic ||
+            (stages.length === 3 &&
+                stages[0].type === model.markerObjectType &&
+                stages.slice(1).every((stage) => groupTypes.has(stage.type))),
+        'Crisis automatic transition requires the supported two-wave serial route',
+    )
     valid(
-        marker?.type === model.markerObjectType &&
-            marker.row === trigger &&
+        (automatic || (marker?.type === model.markerObjectType && marker.row === trigger)) &&
             bossRow &&
             point?.cityId === scene.id &&
             positive(params[boss.storyId]) &&
             tables.find('story', params[boss.storyId]),
         'Crisis boss story route is invalid',
     )
-    const interactIds = String(trigger.interactOptions || spawners.get(trigger.id).interactOps)
-            .split('|')
-            .map(Number),
+    const interactIds = automatic
+            ? []
+            : String(trigger.interactOptions || spawners.get(trigger.id).interactOps)
+                  .split('|')
+                  .map(Number),
         interactions = interactIds
             .map((id) => tables.find('world_interact', id))
             .filter((row) => row?.interactAction === model.markerInteractAction)
-    valid(interactions.length === 1, 'Crisis boss marker interaction is ambiguous')
-    const range = interactions[0].interactRange,
-        xyz = String(trigger.position).split('|').map(Number)
+    valid(automatic || interactions.length === 1, 'Crisis boss marker interaction is ambiguous')
+    const range = automatic ? undefined : interactions[0].interactRange,
+        xyz = automatic ? undefined : String(trigger.position).split('|').map(Number)
     valid(
-        Number.isFinite(range) && range > 0 && xyz.length === 3 && xyz.every(Number.isFinite),
+        automatic || (Number.isFinite(range) && range > 0 && xyz.length === 3 && xyz.every(Number.isFinite)),
         'Invalid crisis story position',
     )
     createTag(boss.enemyTag)
@@ -273,13 +292,18 @@ export function crisisBlueprintPlan(tables, scene, crisisRow) {
             map_id: scene.id,
             story_id: params[boss.storyId],
             boss_id: bossRow.id,
-            trigger_id: trigger.id,
             point_id: point.id,
-            marker_id: marker.row.id,
-            marker_index: marker.index,
+            transition: automatic ? 'automatic-after-two-waves' : 'interaction',
+            marker_index: automatic ? bossStage.index : marker.index,
+            ...(automatic
+                ? { predecessor_index: stages.at(-3).index }
+                : {
+                      trigger_id: trigger.id,
+                      marker_id: marker.row.id,
+                      range: range * 100,
+                      pos: { x: Math.round(xyz[0] * 100), y: Math.round(xyz[1] * 100), z: Math.round(xyz[2] * 100) },
+                  }),
             boss_index: bossStage.index,
-            range: range * 100,
-            pos: { x: Math.round(xyz[0] * 100), y: Math.round(xyz[1] * 100), z: Math.round(xyz[2] * 100) },
             mid_run: true,
             local_transport: contract.policy.storyTransport,
         },

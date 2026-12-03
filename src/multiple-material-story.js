@@ -208,7 +208,29 @@ export function prepareMaterialStory(c) {
 export function beginMaterialStory(c, objectId) {
     const run = c.state.entrust?.run,
         plan = materialStoryPlan(c.tables, run)
-    if (!plan || objectId !== plan.trigger_id || run.map_id !== c.state.world.map_id) return false
+    if (
+        !plan ||
+        plan.transition === 'automatic-after-two-waves' ||
+        objectId !== plan.trigger_id ||
+        run.map_id !== c.state.world.map_id
+    )
+        return false
+    return startMaterialStory(c, plan, false)
+}
+export function beginAutomaticCrisisStory(c, completedIndex) {
+    const run = c.state.entrust?.run
+    if (run?.kind !== 'crisis' || run.materialStory || run.map_id !== c.state.world.map_id) return false
+    const plan = materialStoryPlan(c.tables, run)
+    if (plan.transition !== 'automatic-after-two-waves' || run.stage_index !== plan.boss_index) return false
+    ensure(
+        completedIndex === plan.predecessor_index,
+        'Crisis boss transition has no completed wave',
+        ErrorCode.InvalidLogic,
+    )
+    return startMaterialStory(c, plan, true)
+}
+function startMaterialStory(c, plan, automatic) {
+    const run = c.state.entrust.run
     ensure(!c.state.sharedTeamRun, 'Shared intro requires its participant barrier', ErrorCode.FunctionClosed)
     if (run.materialStory?.phase === 'done' || (!plan.mid_run && run.battle_start_time)) return false
     ensure(run.status === 2, 'Material story run is not active', ErrorCode.InvalidLogic)
@@ -223,12 +245,14 @@ export function beginMaterialStory(c, objectId) {
         'Saved player position is invalid',
         ErrorCode.GameConfig,
     )
-    const distance = ['x', 'y', 'z'].reduce((n, k) => n + (c.state.world.pos[k] - plan.pos[k]) ** 2, 0)
-    ensure(
-        distance <= worldInteractionRange(plan.range, { hud: true }) ** 2,
-        'Material story trigger is too far away',
-        ErrorCode.InvalidArgument,
-    )
+    if (!automatic) {
+        const distance = ['x', 'y', 'z'].reduce((n, k) => n + (c.state.world.pos[k] - plan.pos[k]) ** 2, 0)
+        ensure(
+            distance <= worldInteractionRange(plan.range, { hud: true }) ** 2,
+            'Material story trigger is too far away',
+            ErrorCode.InvalidArgument,
+        )
+    }
     ensure(prepareMaterialStory(c), 'Material story is not at its configured entrance', ErrorCode.InvalidLogic)
     const story = run.materialStory
     ensure(Array.isArray(story.participants), 'Saved story participant list is invalid', ErrorCode.GameConfig)
@@ -247,7 +271,7 @@ export function beginMaterialStory(c, objectId) {
     story.started_at = c.now
     story.playback_started_at = c.now
     story.connection_key = c.combatSessionId
-    Object.assign(c.state.world, c.tables.position(c.tables.find('world_borthpos', story.point_id)))
+    c.state.world = { ...c.state.world, ...c.tables.position(c.tables.find('world_borthpos', story.point_id)) }
     return true
 }
 export function materialStoryStartPayload(story) {

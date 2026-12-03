@@ -9,6 +9,7 @@ import { repeatSnapshot } from '../repeat-event.js'
 import {
     prepareMaterialStory,
     beginMaterialStory,
+    beginAutomaticCrisisStory,
     materialStoryStartPayload,
     materialStoryPending,
     replayMaterialStory,
@@ -392,12 +393,19 @@ export function advanceEntrustCombat(c, deadGroups = new Set()) {
         Array.from({ length: count }, (_, slot) =>
             ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
         ).some((uid) => deadGroups.has(uid))
+    // Only the authoritative death path can cross the no-marker boundary.
+    // Prepare before publishing so the boss is preloaded without combat control.
+    const automaticStory = beginAutomaticCrisisStory(c, stage.index)
     syncEntrustStage(c, stage.row.id, {
         freshMaterialVictory,
         freshMainVictory,
         freshRepeatVictory,
         freshActiveDungeonVictory,
     })
+    if (automaticStory) {
+        worldSync(c, {}, 19, false)
+        c.push('SCProtoPlayerStoryStart', materialStoryStartPayload(run.materialStory))
+    }
     return true
 }
 
