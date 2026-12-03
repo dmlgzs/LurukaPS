@@ -524,13 +524,16 @@ export function registerNpcArenaSummons(on) {
         c = arenaContext(c)
         const run = c.state.combat?.npcDuel,
             uuid = String(r.uuid ?? '0')
-        ensure(
+        const current =
             run &&
-                (uuid === String(run.npc_id) ||
-                    run.actors[uuid] ||
-                    uuid === c.state.kiboDuelGroups?.[c.state.multiCampaign?.formation_slot]?.hero),
-            'Unknown arena summon animation actor',
-        )
+            (uuid === String(run.npc_id) ||
+                run.actors[uuid] ||
+                uuid === c.state.kiboDuelGroups?.[c.state.multiCampaign?.formation_slot]?.hero)
+        // Current NpcPlaySummonKiboActionBt.OnStop sends even when a scene
+        // teardown stopped the action. A proven retired actor cannot reopen
+        // its duel or write into a different current run.
+        if (!current && retiredSummonActor(c, uuid)) return
+        ensure(current, 'Unknown arena summon animation actor')
         c.state.combat.npcDuel = { ...run, summon_actions: { ...run.summon_actions, [uuid]: c.now } }
     })
     on('ControlMapAI', (c, r) => {
@@ -603,6 +606,39 @@ export function retireNpcArenaActors(state) {
     for (const actor of Object.values(run.actors))
         entries[actor.uuid] = { camp: actor.camp, source_guid: actor.source_guid }
     state.retiredNpcArenaActors = Object.fromEntries(Object.entries(entries).slice(-64))
+    const trainer = {
+        version: 1,
+        uuid: String(run.npc_id),
+        account_id: state.player.basic_info.id,
+        generation: run.generation,
+        map_id: run.map_id,
+    }
+    // One trainer identity per local account is reused across runs. Retain
+    // only its latest proven retirement, not an unbounded event history.
+    if (validTrainerRetirement(trainer, state.player.basic_info.id)) state.retiredNpcArenaSummonTrainer = trainer
+}
+
+const retirementUint = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
+const retirementGuid = (value) =>
+    typeof value === 'string' &&
+    value.length <= 20 &&
+    /^[1-9][0-9]*$/.test(value) &&
+    BigInt(value) <= 0xffffffffffffffffn
+function validTrainerRetirement(row, owner) {
+    return (
+        row?.version === 1 &&
+        row.account_id === owner &&
+        retirementUint(row.account_id) &&
+        retirementUint(row.generation) &&
+        retirementUint(row.map_id) &&
+        retirementGuid(row.uuid)
+    )
+}
+function retiredSummonActor(c, uuid) {
+    const pet = c.state.retiredNpcArenaActors?.[uuid]
+    if ([1, 2].includes(pet?.camp) && retirementGuid(pet.source_guid)) return true
+    const trainer = c.state.retiredNpcArenaSummonTrainer
+    return validTrainerRetirement(trainer, c.id) && trainer.uuid === uuid
 }
 
 export function recordNpcArenaMovement(c, item) {
