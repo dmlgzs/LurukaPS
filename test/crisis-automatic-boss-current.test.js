@@ -136,6 +136,17 @@ test('current no-marker crisis advances from real second-wave deaths into config
         assert(!finished.some((p) => p.id === 11270))
         assert(run().battle_complete)
         assert.equal(run().stage_index, plan.stages.at(-1).index)
+        const victory = structuredClone(state().crisisDungeons.victories[String(run().instance_id)])
+        assert.equal(route.crisis.difficulty, 3)
+        assert.equal(route.crisis.difftype, 1, 'the selected route distinguishes difficulty from entrust type')
+        assert.equal(victory.difficulty, route.crisis.difficulty)
+        assert.equal(victory.entrust_type, route.crisis.difftype)
+        store.close()
+        store = new Store(file)
+        game = new Game(protocol, store, tables, { clock: () => Math.floor(nowMs / 1000), rng: () => 0 })
+        session = {}
+        call('EnterGame', { open_id: name })
+        assert.deepEqual(state().crisisDungeons.victories[String(victory.instance_id)], victory)
         const plans = tables.get('dungeon_crisiscrusade').map((r) => {
             const route = catalog.get(r.id, 'crisis')
             return crisisBlueprintPlan(tables, route.scene, route.crisis)

@@ -143,6 +143,8 @@ function victoryReceipt(state, run) {
     if (row === undefined) return undefined
     ensure(
         matchesRun(row, run) &&
+            ((row.difficulty === undefined && row.entrust_type === undefined) ||
+                (positive(row.difficulty) && positive(row.entrust_type))) &&
             uint(row.star_mask) &&
             row.star_mask <= 7 &&
             (run.star_mask === undefined || row.star_mask === run.star_mask) &&
@@ -241,6 +243,8 @@ export function recordCrisisVictory(tables, state, run, mask, now, fresh = false
         config = crisisDefinition(tables, run.entrust_id)
     ensure(
         config.dungeon.id === run.dungeon_id &&
+            positive(config.entry.difficulty) &&
+            positive(config.entry.difftype) &&
             config.chest.worldmapcityid === run.map_id &&
             run.battle_complete === true &&
             uint(mask) &&
@@ -308,6 +312,10 @@ export function recordCrisisVictory(tables, state, run, mask, now, fresh = false
         map_id: run.map_id,
         entry_id: run.entrust_id,
         dungeon_id: run.dungeon_id,
+        // Current Lua and native DifficultyStr use difficulty, not difftype.
+        // Keep the actual winning definition; old receipts remain untouched.
+        difficulty: config.entry.difficulty,
+        entrust_type: config.entry.difftype,
         star_mask: mask,
         score: 0,
         clearance_time: String(elapsed),
