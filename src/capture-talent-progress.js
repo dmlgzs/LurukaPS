@@ -1,0 +1,271 @@
+import { ensure } from './handlers/common.js'
+import { ErrorCode } from './error-codes.js'
+import policy from '../configs/capture-talent-progress-policy.json' with { type: 'json' }
+
+const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
+const positive = (value) => uint(value) && value > 0
+const guid = (value) => typeof value === 'string' && /^[1-9][0-9]*$/.test(value) && BigInt(value) <= 0xffffffffffffffffn
+const models = new WeakMap()
+const empty = Object.freeze({ version: 1, revision: 0, captures: Object.freeze({}) })
+
+function model(tables) {
+    if (models.has(tables)) return models.get(tables)
+    const constants = new Map(tables.get('game').map((row) => [row.title, row]))
+    const integer = (title) => {
+        const row = constants.get(title)
+        ensure(
+            row?.type === 'int' && /^-?\d+$/.test(row.value),
+            'Capture potential constant is malformed',
+            ErrorCode.GameConfig,
+        )
+        const value = Number(row.value)
+        ensure(Number.isSafeInteger(value), 'Capture potential constant exceeds integer range', ErrorCode.GameConfig)
+        return value
+    }
+    const weights = (title) => {
+        const row = constants.get(title)
+        ensure(row?.type === 'list<list<int>>', 'Capture potential weights are missing', ErrorCode.GameConfig)
+        const parts = String(row.value)
+            .split('|')
+            .map((part) => part.split('#').map(Number))
+        ensure(
+            parts.length === 2 &&
+                parts[0].length > 0 &&
+                parts[0].length === parts[1].length &&
+                parts.flat().every(Number.isSafeInteger) &&
+                parts[1].every((value) => value >= 0) &&
+                parts[0].every((value, index) => index === 0 || value > parts[0][index - 1]),
+            'Capture potential weight shape is malformed',
+            ErrorCode.GameConfig,
+        )
+        return parts
+    }
+    const attributes = tables.get('pet_learningenum').map((row) => row.attributeEnum)
+    const tiers = tables
+        .get('pet_talent')
+        .map((row) => ({ id: row.id, range: String(row.grade).split('|').map(Number) }))
+    ensure(
+        attributes.length === 6 && attributes.every(positive) && new Set(attributes).size === attributes.length,
+        'Capture six-dimension configuration is malformed',
+        ErrorCode.GameConfig,
+    )
+    ensure(
+        tiers.length > 0 &&
+            new Set(tiers.map((row) => row.id)).size === tiers.length &&
+            tiers.every(
+                (row) =>
+                    positive(row.id) &&
+                    row.range.length === 2 &&
+                    row.range.every(Number.isSafeInteger) &&
+                    row.range[0] <= row.range[1],
+            ) &&
+            tiers.every((a, index) =>
+                tiers.every((b, other) => index === other || a.range[1] < b.range[0] || b.range[1] < a.range[0]),
+            ),
+        'Capture potential tier configuration is malformed',
+        ErrorCode.GameConfig,
+    )
+    const value = {
+        attributes,
+        tiers,
+        average: integer('KIBO_AVERAGE_POTENTIAL_LEVEL'),
+        minimum: integer('KIBO_MIN_POTENTIAL_LEVEL'),
+        main: weights('ARRAY_MAIN_POTENTIAL_WEIGHT'),
+        second: weights('ARRAY_SECOND_POTENTIAL_WEIGHT'),
+        only: weights('ARRAY_ONLY_POTENTIAL_WEIGHT'),
+    }
+    models.set(tables, value)
+    return value
+}
+
+// Current petState.lua uses effective comprehension.level, not init_level,
+// pet.grade, species rarity, evolution stars, home talents or gene rarity.
+export function captureTalentSnapshot(tables, pet) {
+    const rules = model(tables),
+        species = tables.find('pet', pet.config_id)
+    ensure(
+        species && Array.isArray(pet.comprehension),
+        'Captured pet potential profile is unavailable',
+        ErrorCode.GameConfig,
+    )
+    const recommended = String(species.attrRecommend || '')
+        .split('|')
+        .filter(Boolean)
+        .map(Number)
+    ensure(
+        new Set(recommended).size === recommended.length && recommended.every((id) => rules.attributes.includes(id)),
+        'Captured pet recommended dimensions are malformed',
+        ErrorCode.GameConfig,
+    )
+    ensure(
+        pet.comprehension.length === rules.attributes.length &&
+            new Set(pet.comprehension.map((row) => row.attr_id)).size === rules.attributes.length &&
+            rules.attributes.every((id) =>
+                pet.comprehension.some(
+                    (row) =>
+                        row.attr_id === id &&
+                        positive(row.level) &&
+                        tables
+                            .get('pet_talent_upgrade')
+                            .some((upgrade) => upgrade.attrId === id && upgrade.level === row.level),
+                ),
+            ),
+        'Captured pet potential levels are malformed',
+        ErrorCode.GameConfig,
+    )
+    const weight = (level, config) => config[1][config[0].findIndex((upper) => level <= upper)] ?? config[1].at(-1)
+    let total = 0
+    for (const id of rules.attributes) {
+        const level = pet.comprehension.find((row) => row.attr_id === id).level
+        total +=
+            id === recommended[0]
+                ? (level - rules.average) * weight(level, recommended.length === 1 ? rules.only : rules.main)
+                : id === recommended[1]
+                  ? (level - rules.average) * weight(level, rules.second)
+                  : Math.max(level - rules.average, rules.minimum)
+    }
+    ensure(Number.isSafeInteger(total), 'Captured pet potential score exceeds integer range', ErrorCode.GameConfig)
+    const tier = rules.tiers.find((row) => total >= row.range[0] && total <= row.range[1])
+    ensure(tier, 'Captured pet potential tier is unavailable', ErrorCode.GameConfig)
+    return {
+        talent_id: tier.id,
+        total_iv: total,
+        tier_range: [...tier.range],
+        attr_recommend: [...recommended],
+        comprehension: structuredClone(pet.comprehension),
+        formula: {
+            average: rules.average,
+            minimum: rules.minimum,
+            main: structuredClone(rules.main),
+            second: structuredClone(rules.second),
+            only: structuredClone(rules.only),
+        },
+    }
+}
+
+export function captureTalentFacts(state) {
+    const value = state.captureTalentProgress
+    if (value === undefined) return empty
+    ensure(
+        object(value) && value.version === 1 && uint(value.revision) && object(value.captures),
+        'Malformed captured potential facts',
+        ErrorCode.GameConfig,
+    )
+    ensure(
+        Object.entries(value.captures).every(
+            ([id, row]) =>
+                guid(id) &&
+                object(row) &&
+                row.pet_guid === id &&
+                positive(row.pet_id) &&
+                guid(row.target_id) &&
+                positive(row.map_id) &&
+                uint(row.captured_at) &&
+                positive(row.talent_id) &&
+                Number.isSafeInteger(row.total_iv) &&
+                Array.isArray(row.comprehension) &&
+                row.comprehension.length === 6 &&
+                new Set(row.comprehension.map((r) => r?.attr_id)).size === 6 &&
+                row.comprehension.every((r) => object(r) && positive(r.attr_id) && positive(r.level)) &&
+                Array.isArray(row.tier_range) &&
+                row.tier_range.length === 2 &&
+                row.tier_range.every(Number.isSafeInteger) &&
+                row.total_iv >= row.tier_range[0] &&
+                row.total_iv <= row.tier_range[1],
+        ) && value.revision === Object.keys(value.captures).length,
+        'Malformed captured potential receipt',
+        ErrorCode.GameConfig,
+    )
+    return value
+}
+
+// Only the validated first-success CatchPet leaf calls this. It never scans
+// current pets or old catch receipts to manufacture an earlier talent fact.
+export function recordCaptureTalent(c, pet, targetId) {
+    const id = String(targetId),
+        receipt = c.state.petCaptureResults?.[id]
+    ensure(
+        guid(id) &&
+            guid(pet?.guid) &&
+            c.state.pets?.includes(pet) &&
+            receipt?.guid === pet.guid &&
+            receipt.pet_id === pet.config_id &&
+            receipt.map_id === c.state.world.map_id &&
+            receipt.time === c.now &&
+            uint(c.now),
+        'Capture potential has no matching successful source',
+        ErrorCode.GameConfig,
+    )
+    const previous = captureTalentFacts(c.state),
+        old = previous.captures[pet.guid]
+    if (old) {
+        ensure(
+            old.target_id === id &&
+                old.pet_id === receipt.pet_id &&
+                old.map_id === receipt.map_id &&
+                old.captured_at === receipt.time,
+            'Captured potential identity conflicts with its source',
+            ErrorCode.GameConfig,
+        )
+        return false
+    }
+    ensure(previous.revision < 0xffffffff, 'Capture potential history is full', ErrorCode.GameConfig)
+    const fact = {
+        pet_guid: pet.guid,
+        pet_id: receipt.pet_id,
+        target_id: id,
+        map_id: receipt.map_id,
+        captured_at: receipt.time,
+        capture_scope: structuredClone(receipt.capture_scope ?? null),
+        ...captureTalentSnapshot(c.tables, pet),
+    }
+    c.state.captureTalentProgress = {
+        version: 1,
+        revision: previous.revision + 1,
+        captures: { ...previous.captures, [pet.guid]: fact },
+    }
+    return true
+}
+
+// Current text names tiers but does not say "or above". Exact comparison is
+// the user's explicit LOCAL choice, not a restored official backend formula.
+export function captureTalentExactCount(state, talentId) {
+    ensure(positive(talentId), 'Invalid captured potential tier', ErrorCode.GameConfig)
+    return Object.values(captureTalentFacts(state).captures).filter((row) => row.talent_id === talentId).length
+}
+export function captureTalentProgressRule(tables, tokens) {
+    ensure(
+        policy.version === 1 &&
+            policy.origin === 'LOCAL' &&
+            policy.officiallyVerified === false &&
+            policy.history === 'successful-capture-snapshot-only',
+        'Captured potential policy is malformed',
+        ErrorCode.GameConfig,
+    )
+    ensure(
+        policy.comparison === 'exact-tier',
+        'Captured potential comparison is not implemented',
+        ErrorCode.FunctionClosed,
+    )
+    return (
+        Array.isArray(tokens) &&
+        tokens.length === 3 &&
+        tokens[0] === 15040 &&
+        [4, 5, 6].includes(tokens[1]) &&
+        positive(tokens[2]) &&
+        tables.find('common_condition', 15040)?.name === 'LinkKiboTalentLevel' &&
+        !!tables.find('pet_talent', tokens[1])
+    )
+}
+export function captureTalentProgressValue(tables, state, tokens, facts = new Map()) {
+    if (!captureTalentProgressRule(tables, tokens)) return null
+    const key = 'capture:committed-talent-tiers'
+    if (!facts.has(key)) {
+        const counts = new Map()
+        for (const row of Object.values(captureTalentFacts(state).captures))
+            counts.set(row.talent_id, (counts.get(row.talent_id) ?? 0) + 1)
+        facts.set(key, counts)
+    }
+    return facts.get(key).get(tokens[1]) ?? 0
+}

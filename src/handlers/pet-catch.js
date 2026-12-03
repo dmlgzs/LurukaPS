@@ -8,6 +8,7 @@ import { addItems, spend } from '../inventory.js'
 import { retireCapturedEnemy } from './world-combat.js'
 import { catchCardDefinition, petCatchOutcome } from '../pet-catch-policy.js'
 import { captureSpawnScope, currentCaptureResult } from '../pet-capture-scope.js'
+import { recordCaptureTalent } from '../capture-talent-progress.js'
 
 // A disconnected client cannot finish its thrown-card animation. Restore any
 // unconsumed reservations before sending the next login inventory snapshot.
@@ -218,6 +219,7 @@ export function registerPetCatch(on) {
             time: c.now,
             capture_scope: captureSpawnScope(c.state, id),
         }
+        recordCaptureTalent(c, pet, id)
         // The SCCatchPet success response drives CBT3's local catch result state
         // (SingleReceivePetCatch / OnRealTimeCatchResult). Single-player has no
         // server AOI despawn; SCProtoObjDisappearNtf is MultiTeam-only.
