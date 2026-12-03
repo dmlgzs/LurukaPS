@@ -47,6 +47,7 @@ import { farmHarvestProgressRule, farmHarvestProgressValue } from './farm-harves
 import { loginDayProgressRule, loginDayProgressValue } from './login-day-progress.js'
 import { parseAchievementExpression } from './achievement-expression.js'
 import { compileFirstShopPurchase, firstShopPurchaseValue } from './shop-first-purchase-progress.js'
+import { compileCultAchievement, cultAchievementValue } from './cult-achievement-progress.js'
 import {
     readingAchievementRule,
     readingAchievementValue,
@@ -121,6 +122,9 @@ export function achievementCatalogue(tables) {
             !chain && !tokens
                 ? compileFirstShopPurchase(tables, parseAchievementExpression(row.finishCondition), row.param)
                 : null
+        const cultivation = !chain
+            ? compileCultAchievement(tables, parseAchievementExpression(row.finishCondition), row.param)
+            : null
         const scalarSupported =
             !chain &&
             !!tokens &&
@@ -161,7 +165,12 @@ export function achievementCatalogue(tables) {
                 readingScalar ||
                 bossScalar)
         const supported =
-            scalarSupported || !!readingCompound || !!bossCompound || !!playableCompound || !!shopPurchaseAlternative
+            scalarSupported ||
+            !!readingCompound ||
+            !!bossCompound ||
+            !!playableCompound ||
+            !!shopPurchaseAlternative ||
+            !!cultivation
         rules.set(row.id, {
             tokens,
             supported,
@@ -172,6 +181,7 @@ export function achievementCatalogue(tables) {
             bossCompound,
             playableCompound,
             shopPurchaseAlternative,
+            cultivation,
         })
     }
     const model = { rows, byId, groups, rules }
@@ -197,6 +207,7 @@ export function achievementLedger(state) {
 function observedValue(tables, model, row, state, completedTasks, facts) {
     const rule = model.rules.get(row.id)
     if (!rule.supported) return null
+    if (rule.cultivation) return cultAchievementValue(state, rule.cultivation)
     if (rule.shopPurchaseAlternative) return firstShopPurchaseValue(state, rule.shopPurchaseAlternative)
     if ([12212, 13005, 13036, 15033, 16018].includes(rule.tokens?.[0]))
         return ornamentProgressValue(tables, state, rule.tokens, facts)
@@ -270,6 +281,7 @@ export function observeAchievements(tables, state, now, selection) {
         const authoritative =
             (rule.supported && [13086, 13089, 15040, 15013, 16042].includes(rule.tokens?.[0])) ||
             !!rule.shopPurchaseAlternative ||
+            !!rule.cultivation ||
             rule.readingScalar ||
             rule.bossScalar ||
             pointRule ||
@@ -325,6 +337,7 @@ export function observeAchievements(tables, state, now, selection) {
             )
         if (
             rule.shopPurchaseAlternative ||
+            rule.cultivation ||
             rule.readingScalar ||
             rule.readingCompound ||
             rule.bossScalar ||
