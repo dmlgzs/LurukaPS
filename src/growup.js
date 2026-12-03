@@ -488,9 +488,10 @@ export class GrowupSystem {
                 if (effect.type === 15)
                     for (const [attr, bonus] of pairs(effect.param))
                         statusModifiers.set(attr, (statusModifiers.get(attr) ?? 10000) + bonus)
-                else if (effect.type === 28)
-                    for (const attr of statusModifiers.keys())
-                        statusModifiers.set(attr, statusModifiers.get(attr) + Number(effect.param))
+                // Travel rewards, recovery and exam rewards have independent
+                // contexts. Current ScenarioEffect.Excute does not apply these
+                // types to the ordinary training attribute preview/result.
+                else if ([26, 27, 28].includes(effect.type)) continue
                 else if (effect.type === 23) failureModifier += Number(effect.param) - 10000
                 else if (effect.type === 24) staminaModifier += Number(effect.param) - 10000
                 else if (effect.type === 25) bondPointsModifier += Number(effect.param.split('#').at(-1))
