@@ -498,7 +498,7 @@ static int install_patches(HMODULE game) {
         if (memcmp(sites[i].address,sites[i].expected,sizeof(sites[i].expected))) return 0;
         staged[i]=1;
         switch (i) {
-        case SITE_TouchMultiPlatform: case SITE_TouchBehaviorPlatform: case SITE_TouchUIPlatform: continue;
+        case SITE_TouchMultiPlatform: case SITE_TouchBehaviorPlatform: case SITE_TouchUIPlatform: case SITE_TouchUIContext: continue;
         case SITE_LaunchOptionStart: continue;
         case SITE_CameraClear: memcpy(&live_camera_clear,&sites[i].address,sizeof(live_camera_clear)); continue;
         case SITE_UriCtor: memcpy(&transport_uri_ctor,&sites[i].address,sizeof(transport_uri_ctor)); continue;

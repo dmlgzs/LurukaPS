@@ -8,7 +8,7 @@ enum { SITE_Start,SITE_LaunchOptionStart,SITE_InfoEnableSdk,SITE_AppEnableSdk,
     SITE_UriCtor,SITE_UriAbsolute,SITE_UriIsAbsolute,SITE_BestGetUri,SITE_BestSetUri,SITE_BestSend,
     SITE_HttpGetUri,SITE_HttpSetUri,SITE_HttpSend,SITE_UnityUrl,SITE_PersistentPath,SITE_RestartFullPath,
     SITE_CapturePack,SITE_CaptureUnpack,SITE_CameraClear,
-    SITE_TouchMultiPlatform,SITE_TouchBehaviorPlatform,SITE_TouchUIPlatform,SITE_COUNT };
+    SITE_TouchMultiPlatform,SITE_TouchBehaviorPlatform,SITE_TouchUIPlatform,SITE_TouchUIContext,SITE_COUNT };
 static Site sites[SITE_COUNT];
 static BYTE site_installed[SITE_COUNT];
 static int32_t hybrid_load_ok;
@@ -138,5 +138,6 @@ static const MethodSpec method_specs[SITE_COUNT]={
     {"CameraColliderMain.ClearCameraColliderData","Gameplay.Utility.CinemachineExtensions","CameraColliderMain","ClearCameraColliderData","System.Void",0,0,{0}},
     {"MultiPlatformMgr.platformInt","Lens.Framework.Utility","MultiPlatformMgr","set_platformInt","System.Void",1,1,{"System.Int32"}},
     {"BehaviorOnPlatform.platformInt","Lens.Framework.Utility","BehaviorOnPlatform","set_platformInt","System.Void",1,1,{"System.Int32"}},
-    {"AppConfigManager.SetUIPlatformOverride","Lens.Framework.Managers","AppConfigManager","SetUIPlatformOverride","System.Void",1,1,{"Lens.Framework.Managers.EAppPlatform"}}
+    {"AppConfigManager.SetUIPlatformOverride","Lens.Framework.Managers","AppConfigManager","SetUIPlatformOverride","System.Void",1,1,{"Lens.Framework.Managers.EAppPlatform"}},
+    {"RuntimeConfigurationManager.ApplyClientUiPlatform","Lens.Framework.Managers","RuntimeConfigurationManager","ApplyClientUiPlatform","System.Void",1,1,{"Lens.Framework.Managers.EAppPlatform"}}
 };
