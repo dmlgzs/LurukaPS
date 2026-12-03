@@ -10,6 +10,7 @@ import { HERO_ACCESSORY_SLOT_COUNT } from './hero-accessory-slots.js'
 import { ensurePlayerCardStandPlates } from './player-card-items.js'
 import { starterWelcomeMail } from './starter-mail.js'
 import { syncLinkPower } from './currency.js'
+import { initializeSoulessenceAcquisition } from './soulessence-acquisition.js'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -231,6 +232,7 @@ export function seedPlayer(tables, id, openId, options = {}) {
     ensurePlayerCardStandPlates(tables, state)
     if (mode === 'normal') seedNormalAssets(tables, state, id)
     else seedSandboxAssets(tables, state, id)
+    initializeSoulessenceAcquisition(state)
     syncLinkPower(tables, state)
     return state
 }

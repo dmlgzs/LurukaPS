@@ -26,6 +26,7 @@ import { grantEntryHeroFavor } from './hero-favor-rewards.js'
 import { grantVehicle } from './vehicles.js'
 import { grantWorldPoint } from './world-point-rewards.js'
 import { ownedMountSaddles } from './mounts.js'
+import { recordSoulessenceAcquisition } from './soulessence-acquisition.js'
 export { validateRewardDefinitions } from './reward-definitions.js'
 export function parseRewards(value, allowZero = false) {
     if (!value) return []
@@ -110,6 +111,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             ensure(itemnum <= 1000 && bag.length + itemnum <= 10000, 'Equipment bag limit')
             let next = Math.max(state.nextEssenceGuid ?? 1, ...bag.map((e) => e.guid + 1))
             ensure(next + itemnum - 1 <= 0xffffffff, 'Equipment identity space exhausted')
+            recordSoulessenceAcquisition(state, itemid)
             for (let i = 0; i < itemnum; i++) {
                 const guid = next++
                 bag.push({ guid, id: itemid, lv: 1, rank: 1, advance: 1, exp: 0, lock: true, wear_hero: '0' })

@@ -16,6 +16,7 @@ import { nextSoulRank } from '../soul-rank.js'
 import { soulLevelLimit } from '../soul-level.js'
 import { planSoulStar } from '../soul-star.js'
 import { soulDecomposePlan } from '../soul-decompose.js'
+import { retainSoulessenceAcquisitions } from '../soulessence-acquisition.js'
 import { nextOrnamentLevel } from '../ornament-upgrade.js'
 import { ornamentStarPlan } from '../ornament-star.js'
 import { ornamentInheritPlan } from '../ornament-inherit.js'
@@ -107,6 +108,7 @@ function composedRuneCosts(c, itemIds, reserved = new Map()) {
 export function registerHeroEquipment(on, publishEquipment) {
     on('DecomposeSoulEssence', (c, r) => {
         const plan = soulDecomposePlan(c.tables, c.state, r.guids ?? [])
+        retainSoulessenceAcquisitions(c.state)
         c.state.player.soulessence_infos.soulessences = c.state.player.soulessence_infos.soulessences.filter(
             (item) => !plan.selected.has(item.guid),
         )
@@ -120,6 +122,7 @@ export function registerHeroEquipment(on, publishEquipment) {
     on('RisingStarSoulEssence', (c, r) => {
         const plan = planSoulStar(c.tables, c.state, r)
         spend(c.state, plan.costs, 0, c.now)
+        retainSoulessenceAcquisitions(c.state)
         c.state.player.soulessence_infos.soulessences = c.state.player.soulessence_infos.soulessences.filter(
             (item) => !plan.consumed.has(item.guid),
         )
@@ -599,6 +602,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         }
         ensure(Number.isSafeInteger(added) && added > 0 && Number.isSafeInteger(gold), 'Invalid soul experience total')
         spend(c.state, bag, gold, c.now)
+        retainSoulessenceAcquisitions(c.state)
         c.state.player.soulessence_infos.soulessences = all.filter((x) => !used.has(x.guid))
         const previousLevel = target.lv
         const total = current.exp_all + target.exp + added

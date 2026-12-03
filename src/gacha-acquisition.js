@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { nextHeroAcquisitionCount, recordHeroAcquisition } from './hero-acquisition.js'
+import { firstSoulessenceAcquisition } from './soulessence-acquisition.js'
 
 // Gacha.proto: GachaSurprise.SurpriseType.SURPRISE_TYPE_UNSPECIFIED.
 const SURPRISE_TYPE_UNSPECIFIED = 0
@@ -94,6 +95,7 @@ export function grantGachaAcquisition(tables, state, item, { extra = true } = {}
         ErrorCode.GameConfig,
     )
     let transform,
+        firstGet,
         count = 0,
         newHero = false,
         delivered = []
@@ -113,12 +115,16 @@ export function grantGachaAcquisition(tables, state, item, { extra = true } = {}
             'Hero acquisition counter mismatch',
             ErrorCode.GameConfig,
         )
-    } else delivered.push(...grantRewards(tables, state, [item]))
+        firstGet = newHero
+    } else {
+        firstGet = firstSoulessenceAcquisition(state, item.itemid)
+        delivered.push(...grantRewards(tables, state, [item]))
+    }
     const additions = extra ? extraRewards(tables, item.itemtype === 1 ? 1 : 2, config.rarity, count) : []
     delivered.push(...grantRewards(tables, state, additions))
     return {
         result: gachaPresentationResult({
-            main_item: gachaWireItem(item),
+            main_item: { ...gachaWireItem(item), ...(firstGet === undefined ? {} : { first_get: firstGet }) },
             extra_item: additions.map(gachaWireItem),
             ...(transform ? { transform_item: gachaWireItem(transform) } : {}),
         }),
