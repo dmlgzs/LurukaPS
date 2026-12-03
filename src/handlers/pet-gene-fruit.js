@@ -4,6 +4,7 @@ import { planGeneFruit } from '../pet-gene-fruit.js'
 import { petInActiveNpcDuel } from '../npc-kibo-duel.js'
 import { petFavorPlan, applyPetFavorPlan } from '../pet-favor.js'
 import { spend } from '../inventory.js'
+import { recordSuccessfulPetFruitUse } from '../pet-fruit-use-progress.js'
 export function registerGeneFruit(on) {
     on('UseGeneFruitReq', (c, r) => {
         const pet = c.state.pets.find((p) => p.guid === String(r.pet_id))
@@ -16,6 +17,7 @@ export function registerGeneFruit(on) {
         pet.gene_infos = plan.genes
         pet.grade = plan.grade
         applyPetFavorPlan(c.state, pet, favor)
+        recordSuccessfulPetFruitUse(c.tables, c.state, pet, new Map([[r.item_id, 1]]), 'gene')
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
         return {}
     })

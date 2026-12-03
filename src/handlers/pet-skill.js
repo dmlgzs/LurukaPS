@@ -4,6 +4,7 @@ import { isRetiredTrialActor, temporaryPets } from '../trial-actors.js'
 import { petComprehensionPlan } from '../pet-comprehension-training.js'
 import { spend } from '../inventory.js'
 import { petFavorPlan, applyPetFavorPlan } from '../pet-favor.js'
+import { recordSuccessfulPetFruitUse } from '../pet-fruit-use-progress.js'
 export function skillFailureRate(tables, state, p) {
     const suppression = p.suppress_lv ?? 0,
         force = BigInt(state.player.attr_infos.attrs.find((a) => a.attr_id === 22)?.attr_val ?? '0')
@@ -28,6 +29,7 @@ export function registerPetSkill(on) {
         spend(c.state, training.costs, 0, c.now)
         target.comprehension = training.comprehension
         applyPetFavorPlan(c.state, target, favor)
+        recordSuccessfulPetFruitUse(c.tables, c.state, target, training.costs, 'potential')
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
         return {}
     })
