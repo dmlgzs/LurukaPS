@@ -3,6 +3,7 @@ import { ensureHome } from '../home.js'
 import { spend, addItems } from '../inventory.js'
 import { ensure } from './common.js'
 import { canteenFoodScore, readCanteenFoodLedger } from '../canteen-food-ledger.js'
+import { recordCanteenFoodAddition } from '../canteen-food-additions.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const positive = (value) => uint(value) && value > 0
@@ -121,6 +122,7 @@ export function registerCanteen(on, tables) {
             food_value: Number(foodValue),
             foods: [...foods].map(([itemid, itemnum]) => ({ itemid, itemnum, itemtype: 3 })),
         }
+        if (r.operate_type === 1) recordCanteenFoodAddition(tables, c.state, build, canteen, items)
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return {}
     })

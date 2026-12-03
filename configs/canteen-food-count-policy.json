@@ -1,0 +1,16 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "enabled": true,
+    "approved": true,
+    "scope": "cooking-output-at-addition",
+    "approval": "2026-12-03用户选择只计添加时的当前烹饪配方产物，排除野果和原料",
+    "producer": "successful-6540-addition-itemnum",
+    "choices": ["all-legal-table-food", "cooking-output-at-addition"],
+    "TODO": [
+        "Official backend food filtering is not recovered; current scope is the explicit selected LOCAL rule.",
+        "Recipe membership is recorded at each genuine addition, so later recipe changes cannot backfill old non-cooking contributions.",
+        "Only successful operate_type1 deposits count;6030 manual food, work feeding, withdrawal, stock and prior inventory never create this source."
+    ]
+}
