@@ -121,7 +121,20 @@ test('pure:28 proven retired ownership rows stay raw; wire omits only those IDs 
     assert.equal(retired.size, 28)
     assert.deepEqual(
         result.builds,
-        payload.builds.filter((row) => !retired.has(row.build_id)),
+        payload.builds
+            .filter((row) => !retired.has(row.build_id))
+            .map((row) => ({
+                ...row,
+                level_counts:
+                    row.total_num > row.used_num
+                        ? [
+                              {
+                                  level: tables.find('home_building', row.build_id).level,
+                                  count: row.total_num - row.used_num,
+                              },
+                          ]
+                        : [],
+            })),
     )
     assert.deepEqual(result.shortcut_bars[0].item_id, [10000, 0, -1, ...Array(28).fill(0), 10000])
     assert.equal(result.shortcut_bars[0].item_id.length, payload.shortcut_bars[0].item_id.length)
@@ -130,7 +143,7 @@ test('pure:28 proven retired ownership rows stay raw; wire omits only those IDs 
     assert.equal(state.home.inventory.filter((r) => retired.has(r.build_id)).length, 28)
 })
 
-test('pure: ordinary rows and valid negative sentinel are identical; unknown missing/current broken objects remain strict', () => {
+test('pure: ordinary ownership and valid negative sentinel stay intact with current level counts; missing/broken objects remain strict', () => {
     const state = seedPlayer(tables, 1, 'compat-normal')
     homePayload(tables, state)
     state.home.shortcuts = [
@@ -138,7 +151,20 @@ test('pure: ordinary rows and valid negative sentinel are identical; unknown mis
         { type: 2, item_id: [2, 0] },
     ]
     const payload = { builds: state.home.inventory, shortcut_bars: state.home.shortcuts }
-    assert.equal(homeBuildingPresentation(tables, state, payload), payload)
+    const before = hash(state),
+        result = homeBuildingPresentation(tables, state, payload)
+    assert.deepEqual(
+        result.builds,
+        payload.builds.map((row) => ({
+            ...row,
+            level_counts:
+                row.total_num > row.used_num
+                    ? [{ level: tables.find('home_building', row.build_id).level, count: row.total_num - row.used_num }]
+                    : [],
+        })),
+    )
+    assert.equal(result.shortcut_bars, payload.shortcut_bars)
+    assert.equal(hash(state), before)
     state.home.inventory.push({ build_id: 9999999, total_num: 1, used_num: 0, unlock: true })
     assert.throws(() => homeBuildingPresentation(tables, state, payload), { code: ErrorCode.BuildConfNotFound })
     const broken = new Tables(cfg.tables)
@@ -153,7 +179,14 @@ test('pure: ordinary rows and valid negative sentinel are identical; unknown mis
         { ...tables.find('home_building', 10000), id: 9999998 },
     ])
     assert.equal(homeBuildingAvailability(additional, 10000).available, true)
-    assert.throws(() => homeBuildingAvailability(additional, 30251), { code: ErrorCode.GameConfig })
+    assert.equal(homeBuildingAvailability(additional, 9999998).available, true)
+    // Catalog fingerprints are provenance, not a fixed-version whitelist.
+    // Adding a valid current definition must not unblock a known retired ID
+    // or reject its existing ownership merely because the digest changed.
+    const hidden = homeBuildingAvailability(additional, 30251)
+    assert.equal(hidden.available, false)
+    assert.equal(hidden.identity.id, 30251)
+    assert.equal(hidden.reason, 'retired-current-catalog')
 })
 
 test('current consumer source retains unknown bag IDs; the finite presenter avoids its missing-tpl dereference', () => {

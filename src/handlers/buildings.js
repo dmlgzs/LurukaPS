@@ -5,6 +5,8 @@ import { allocateHomeGuid } from '../home-identities.js'
 import { ensureHomeDormitories, syncDormResidents, activeDormVisit } from '../home-dorm.js'
 import { detachDisplayedPet, displayedPetGuid } from '../home-pet-show-state.js'
 import { syncBattle } from '../battle.js'
+import { homeBuildingLevel, selectHomeBuildingLevel } from '../home-building-levels.js'
+import { ErrorCode } from '../error-codes.js'
 function inactive(build) {
     return (
         build.status === 1 &&
@@ -29,14 +31,27 @@ export function registerBuildingPlacement(on, tables) {
         ensure(id && (!build || build.build_id === id), 'Building identity mismatch')
         const inventory = home.inventory.find((x) => x.build_id === id)
         ensure(inventory?.unlock, 'Building not unlocked or owned')
+        const requestedLevel = r.build_level ?? 0
+        ensure(
+            Number.isSafeInteger(requestedLevel) && requestedLevel >= 0 && requestedLevel <= 0xffffffff,
+            'Invalid requested home building level',
+            ErrorCode.InvalidArgument,
+        )
+        if (build)
+            ensure(
+                !requestedLevel || homeBuildingLevel(tables, build) === requestedLevel,
+                'Requested level does not match the owned building instance',
+                ErrorCode.InvalidArgument,
+            )
         const placed = !!build && home.builds.includes(build)
         ensure(placed || inventory.used_num < inventory.total_num, 'No building in inventory')
-        if (build) ensure(inactive(build), 'Building is busy')
         const group = validatePlacement(tables, c.state, id, r.locate, placed ? build.guid : 0)
-        if (!build) build = home.storedBuilds.find((b) => b.build_id === id)
+        let level = build && homeBuildingLevel(tables, build)
+        if (!build) ({ build, level } = selectHomeBuildingLevel(tables, home, inventory, requestedLevel))
+        if (build) ensure(inactive(build), 'Building is busy')
         if (!build) {
             const guid = allocateHomeGuid(home)
-            build = { guid, build_id: id, build_type: group.type, status: 1 }
+            build = { guid, build_id: id, build_type: group.type, build_level: level, status: 1 }
         }
         build.locate = { ...r.locate, direction: r.locate.direction ?? 0 }
         if (!placed) {

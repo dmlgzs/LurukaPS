@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeBuildingAvailability } from './home-building-availability.js'
+import { homeBuildingBagLevels, homeBuildingLevel } from './home-building-levels.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -170,7 +171,20 @@ export function homeBuildingPresentation(tables, state, payload) {
             )
             return false
         })
-        if (builds.length !== payload.builds.length) result = { ...result, builds }
+        result = {
+            ...result,
+            builds: builds.map((row) => ({ ...row, level_counts: homeBuildingBagLevels(tables, state.home, row) })),
+        }
+    }
+    if (payload.home_builds !== undefined) {
+        result = {
+            ...result,
+            home_builds: payload.home_builds.map((build) =>
+                tables.find('home_building', build.build_id)
+                    ? { ...build, build_level: homeBuildingLevel(tables, build) }
+                    : build,
+            ),
+        }
     }
     if (payload.shortcut_bars !== undefined) {
         const bars = shortcuts(tables, payload.shortcut_bars)
