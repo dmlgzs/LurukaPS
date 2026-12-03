@@ -7,6 +7,10 @@ $watermarkSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'watermark.lu
 $watermarkWords = foreach ($character in $watermarkSource.ToCharArray()) { '0x{0:x4}' -f [int]$character }
 $watermarkHeader = 'static const uint16_t watermark_script[] = {' + ($watermarkWords -join ',') + ',0};'
 [IO.File]::WriteAllText((Join-Path $outputDirectory 'watermark_script.h'), $watermarkHeader, [Text.Encoding]::ASCII)
+$touchSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'touch_mode.lua'), [Text.Encoding]::UTF8)
+$touchWords = foreach ($character in $touchSource.ToCharArray()) { '0x{0:x4}' -f [int]$character }
+$touchHeader = 'static const uint16_t touch_mode_script[] = {' + ($touchWords -join ',') + ',0};'
+[IO.File]::WriteAllText((Join-Path $outputDirectory 'touch_mode_script.h'), $touchHeader, [Text.Encoding]::ASCII)
 # Embed the application icon and original Unity host's DPI policy.
 $manifestObject = Join-Path $outputDirectory 'shell.res.o'
 & $ResourceCompiler '--include-dir' $PSScriptRoot '--input' (Join-Path $PSScriptRoot 'shell.rc') `

@@ -20,6 +20,7 @@ static volatile LONG ui_language_preference=UI_LANG_AUTO;
     X(TXT_FADE_TOGGLE,L"反虚化",L"Prevent character fading") \
     X(TXT_TCP_TOGGLE,L"仅使用 TCP",L"TCP only") \
     X(TXT_CAPTURE_TOGGLE,L"抓取协议消息",L"Capture messages") \
+    X(TXT_TOUCH_TOGGLE,L"启用触屏模式",L"Enable touch mode") \
     X(TXT_CANCEL,L"取消",L"Cancel") \
     X(TXT_MINIMIZE,L"最小化",L"Minimize") \
     X(TXT_START,L"启动游戏",L"Start Game") \

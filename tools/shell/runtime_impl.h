@@ -172,7 +172,7 @@ static int discover_method_layout(void) {
     return 1;
 }
 static int binding_only_site(size_t i) {
-    return i==SITE_LaunchOptionStart || i==SITE_LuaDoString || i==SITE_SdkRegister || i==SITE_CameraClear ||
+    return i>=SITE_TouchMultiPlatform || i==SITE_LaunchOptionStart || i==SITE_LuaDoString || i==SITE_SdkRegister || i==SITE_CameraClear ||
         (i>=SITE_UriCtor && i<=SITE_HttpSetUri && i!=SITE_BestSend);
 }
 static int resolve_site(size_t index) {
@@ -198,6 +198,7 @@ static int resolve_site(size_t index) {
     return 1;
 }
 static int site_enabled(size_t i) {
+    if (!touch_mode && i>=SITE_TouchMultiPlatform) return 0;
     if (!setting_enabled(&capture_messages) && !runtime_controls_enabled && (i==SITE_CapturePack || i==SITE_CaptureUnpack)) return 0;
     if (!setting_enabled(&redirect_api) && !runtime_controls_enabled && (i==SITE_RequestUrl || i==SITE_RequestUrlTT2 || i==SITE_HttpGetJson ||
         (i>=SITE_UriCtor && i<=SITE_UnityUrl))) return 0;
@@ -211,6 +212,7 @@ static int site_enabled(size_t i) {
     return 1;
 }
 static int bootstrap_required(size_t i) {
+    if (i>=SITE_TouchMultiPlatform) return 0; /* May reside in differential assemblies. */
     if (i==SITE_CapturePack || i==SITE_CaptureUnpack || i==SITE_CameraClear) return 0;
     return i==SITE_Start || i==SITE_LaunchOptionStart || i==SITE_InfoEnableSdk ||
         i==SITE_AppEnableSdk || i==SITE_InfoLogUrl || i==SITE_AppLogUrl ||

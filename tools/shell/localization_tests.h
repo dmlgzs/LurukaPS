@@ -62,6 +62,8 @@ static int localization_labels_match(HWND dialog,LauncherDialog *ui) {
         localization_text_is(dialog,IDCANCEL,ui->runtime?(english?L"Minimize":L"最小化"):(english?L"Cancel":L"取消")) &&
         localization_text_is(dialog,UI_TCP,english?L"TCP only":L"仅使用 TCP") &&
         localization_text_is(dialog,UI_CAPTURE,english?L"Capture messages":L"抓取协议消息") &&
+        localization_text_is(dialog,UI_TOUCH,english?L"Enable touch mode":L"启用触屏模式") &&
+        (!ui->runtime || !IsWindowEnabled(GetDlgItem(dialog,UI_TOUCH))) &&
         localization_text_is(dialog,UI_LANGUAGE_ZH,L"中文") && localization_text_is(dialog,UI_LANGUAGE_EN,L"English") && localization_controls_fit(dialog,ui);
 }
 static int localization_disk_unchanged(const wchar_t *config) {

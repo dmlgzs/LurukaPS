@@ -40,6 +40,7 @@ __declspec(dllexport) DWORD AmdPowerXpressRequestHighPerformance = 1;
 #include "runtime.h"
 #include "localization.h"
 #include "build/watermark_script.h"
+#include "build/touch_mode_script.h"
 
 typedef struct { HANDLE file, mapping; const BYTE *bytes; size_t size; } Image;
 typedef struct { BYTE *address, before[16], after[16]; size_t length; const char *name; } Patch;
@@ -73,6 +74,7 @@ static wchar_t api_url[1024] = L"http://127.0.0.1:20001";
 static wchar_t log_url[1024] = L"";
 static volatile LONG tcp_only=1,camera_fade=1,redirect_api=1,capture_messages=0;
 static int check_mode=0,local_account=1,redirect_appdata=1,redirect_registry=1;
+static int touch_mode;
 static int runtime_controls_enabled;
 static volatile LONG live_settings_ready;
 static SRWLOCK settings_lock=SRWLOCK_INIT;
@@ -344,10 +346,14 @@ static void *log_replacement(void *method_info) {
     return string_new((const uint16_t *)log_url, (int32_t)wcslen(log_url));
 }
 static void refresh_runtime_patches(const char *stage,int require_complete);
+static int prepare_touch_mode(void);
+static int finish_touch_mode(void);
 static void lua_start_replacement(void *self,void *main,BYTE debug,void *method_info) {
     void *script;
     refresh_runtime_patches("Lua startup",1);
+    if (!prepare_touch_mode()) { error("Cannot initialize touch UI/input mode; see client log"); ExitProcess(1); }
     lua_start_original(self,main,debug,method_info);
+    if (!finish_touch_mode()) { error("Cannot finalize touch UI layout; see client log"); ExitProcess(1); }
     script=string_new(watermark_script,(int32_t)(sizeof(watermark_script)/sizeof(watermark_script[0])-1));
     if (!script) { log_line("Watermark script allocation failed"); return; }
     lua_do_string(script,(void *)sites[SITE_LuaDoString].method);
@@ -490,6 +496,7 @@ static int prepare_hook(BYTE *base,size_t site,const void *callback,size_t index
 #include "portable_paths.h"
 #include "unity_registry.h"
 #include "runtime_impl.h"
+#include "touch_mode.h"
 #include "restart_routing.h"
 #include "protocol_capture.h"
 #include "live_hooks.h"
@@ -503,6 +510,7 @@ static int install_patches(HMODULE game) {
         if (memcmp(sites[i].address,sites[i].expected,sizeof(sites[i].expected))) return 0;
         staged[i]=1;
         switch (i) {
+        case SITE_TouchMultiPlatform: case SITE_TouchBehaviorPlatform: case SITE_TouchUIPlatform: continue;
         case SITE_LaunchOptionStart: continue;
         case SITE_CameraClear: memcpy(&live_camera_clear,&sites[i].address,sizeof(live_camera_clear)); continue;
         case SITE_UriCtor: memcpy(&transport_uri_ctor,&sites[i].address,sizeof(transport_uri_ctor)); continue;
@@ -680,6 +688,7 @@ static int read_config(const wchar_t *path) {
     tcp_only=read_boolean(path,L"tcp_only",1);
     camera_fade=read_boolean(path,L"disable_camera_fade",1);
     capture_messages=read_boolean(path,L"capture_messages",0);
+    touch_mode=read_boolean(path,L"touch_mode",0);
     /* One extra character distinguishes a valid 128-character identity from
      * truncated input. A bad prefill must not prevent correcting it in the UI. */
     n=GetPrivateProfileStringW(L"shell",L"open_id",L"",prefill,130,path);
@@ -687,7 +696,7 @@ static int read_config(const wchar_t *path) {
     if (n>=129 || (n && !valid_open_id(prefill)))
         log_line("Ignoring invalid prefilled open_id; enter an account in the dialog (value not logged)");
     else wcscpy(selected_open_id,prefill);
-    return capture_messages>=0 && tcp_only>=0 && camera_fade>=0 && redirect_api>=0 && local_account>=0 && redirect_appdata>=0 && redirect_registry>=0;
+    return touch_mode>=0 && capture_messages>=0 && tcp_only>=0 && camera_fade>=0 && redirect_api>=0 && local_account>=0 && redirect_appdata>=0 && redirect_registry>=0;
 }
 #include "live_settings.h"
 #include "launcher_ui.h"
@@ -877,6 +886,7 @@ static int identity_self_test(void) {
 #include "protocol_capture_tests.h"
 #include "live_settings_tests.h"
 #include "localization_tests.h"
+#include "touch_mode_tests.h"
 static int self_test(void) {
     BYTE *page=VirtualAlloc(NULL,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
     Patch patches[2]; DWORD previous; MEMORY_BASIC_INFORMATION info; int ok;
@@ -976,7 +986,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             GetPrivateProfileStringW(L"shell",L"open_id",L"",saved,129,fixture);
             rc=shown==1 && !wcscmp(selected_open_id,L"ui-smoke-account")?0:1;
             if (wcscmp(saved,L"ui-smoke-account") || !read_config(fixture) || !capture_messages || redirect_api || local_account ||
-                redirect_appdata || redirect_registry || camera_fade || tcp_only) rc=1;
+                redirect_appdata || redirect_registry || camera_fade || tcp_only || !touch_mode) rc=1;
             DeleteFileW(fixture);
             log_line("Native account dialog smoke test: %s",rc?"FAIL":"PASS"); goto done;
         }
@@ -987,6 +997,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
         if (!wcscmp(argv[i],L"--self-test")) { rc=self_test(); goto done; }
         if (!wcscmp(argv[i],L"--capture-test")) {
             rc=i+1<argc && protocol_capture_test(argv[i+1])?0:1; goto done;
+        }
+        if (!wcscmp(argv[i],L"--touch-mode-test")) {
+            rc=i+1<argc && touch_mode_test(argv[i+1])?0:1; goto done;
         }
         if (!wcscmp(argv[i],L"--portable-test")) {
             if (i+1<argc) { log_file=_wfopen(argv[i+1],L"wb"); if (!log_file) goto done; }
@@ -1003,6 +1016,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             log_line("Self-tests are not included in this build; use build.ps1 -SelfTest"); goto done;
         }
 #endif
+        if (!wcscmp(argv[i],L"--touch-mode-test")) {
+            log_line("Self-tests are not included in this build; use build.ps1 -SelfTest"); goto done;
+        }
         if (!wcscmp(argv[i],L"--help")) {
             log_line("Place LurukaPS.exe and LurukaPS-client.ini beside AzurPromilia_Data.\nAppData I/O is redirected into LuruksPSData in this directory.\n--check <game-directory>: validate without loading/executing DLLs\n--dpi-check: verify DPI awareness without loading Unity\n--console: show log console");
 #ifdef SHELL_SELF_TEST
