@@ -1,4 +1,5 @@
 import { petFruitUseFacts, petFruitUseRule, petFruitUseValue } from './pet-fruit-use-progress.js'
+import { heroPhotoRule, heroPhotoValue, heroPhotoRevision } from './hero-photo-progress.js'
 import { npcDuelConditionRule, npcDuelConditionValue, npcDuelConditionFacts } from './npc-duel-condition-progress.js'
 import { treePlantRule, treePlantValue, treePlantRevision } from './tree-plant-progress.js'
 import { levelUpSuccessFacts, levelUpSuccessRule, levelUpSuccessValue } from './level-up-success.js'
@@ -75,9 +76,10 @@ const shared = new Set([12027, 12033, 12040, 12067, 12070, 13020, 13044, 15013])
 const direct = new Set([
     12058, 12100, 15000, 15001, 11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002,
     13005, 13006, 13035, 13036, 13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029,
-    16038, 15030, 15038, 16074, 15033, 16018, 15044, 16042, 13071, 15071, 16016, 2503,
+    16038, 15030, 15038, 16074, 15033, 16018, 15044, 16042, 13071, 15071, 16016, 2503, 16073,
 ])
 function supportedShape(tokens, tables) {
+    if (tokens[0] === 16073) return heroPhotoRule(tables, tokens)
     if ([16016, 2503].includes(tokens[0])) return petFruitUseRule(tables, tokens)
     if ([13071, 15071].includes(tokens[0])) return npcDuelConditionRule(tokens)
     if (tokens[0] === 12058) return treePlantRule(tables, tokens)
@@ -170,6 +172,7 @@ export function journeyModel(tables) {
             (tokens[0] !== 13124 || row.targetParam === 1) &&
             (tokens[0] !== 12061 || row.targetParam === 1) &&
             (![15000, 15001].includes(tokens[0]) || row.targetParam === 1) &&
+            (tokens[0] !== 16073 || row.targetParam === 1) &&
             (tokens[0] !== 15012 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 15049 || tokens.at(-1) === row.targetParam) &&
             (tokens[0] !== 12026 || tokens.at(-1) === row.targetParam) &&
@@ -319,6 +322,7 @@ function petTeamLevels(state, facts) {
     return facts.get(key)
 }
 export function journeyValue(tables, state, row, facts = new Map(), now) {
+    if (row.tokens[0] === 16073 && row.supported) return heroPhotoValue(tables, state, row.tokens)
     if ([16016, 2503].includes(row.tokens[0]) && row.supported) return petFruitUseValue(tables, state, row.tokens)
     if ([13071, 15071].includes(row.tokens[0]) && row.supported) return npcDuelConditionValue(row.tokens, state)
     if (row.tokens[0] === 12058 && row.supported) return treePlantValue(tables, state, row.tokens, facts)
@@ -645,6 +649,7 @@ function sourceRevisions(state, model, now) {
         treePlant: treePlantRevision(state),
         levelUpSuccess: levelUpSuccessFacts(state).revision,
         petFruitUse: petFruitUseFacts(state).revision,
+        heroPhoto: heroPhotoRevision(state),
         pet: state.petRevision ?? 0,
         home: state.homeRevision ?? 0,
         chest: state.worldChestHistory?.total ?? 0,
@@ -731,6 +736,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.gift !== revisions.gift) kinds.push(12227, 12228)
         if (ledger.observedSources?.levelUpSuccess !== revisions.levelUpSuccess) kinds.push(15000, 15001)
         if (ledger.observedSources?.petFruitUse !== revisions.petFruitUse) kinds.push(16016, 2503)
+        if (ledger.observedSources?.heroPhoto !== revisions.heroPhoto) kinds.push(16073)
         if (!kinds.length && !/Journey/.test(protocolName)) return
         observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds, c.now)
     }
