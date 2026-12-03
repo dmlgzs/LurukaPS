@@ -43,9 +43,16 @@ test('all configured special skins unlock through shared type 37 awards and emit
 test('wear and restore update the same pet before ACK while keeping formation, skills, stats, mount and combat intact', () => {
     const f = petCosmeticsFixture('skin-wear')
     try {
-        const row = special(f)[0],
-            target = pet(f, row.kiboId)
-        assert(target, 'actual initial pet catalogue includes skin target')
+        const row = special(f)[0]
+        assert.equal(f.state().starterProfile.mode, 'normal')
+        assert(!pet(f, row.kiboId), 'normal new accounts do not receive the cosmetic target pet')
+        assert(!(f.state().petSkins ?? []).includes(row.id), 'special appearance is not a starter gift')
+        // Explicit fixture assets through the real reward protocols; keep the
+        // normal starter policy rather than restoring the full old catalogue.
+        command(f, `give 5 ${row.kiboId} 1`)
+        const target = pet(f, row.kiboId)
+        assert(target, 'actual pet award creates the current skin target')
+        assert(target.inherent_skills.length > 0)
         command(f, `give 37 ${row.id} 1`)
         const old = f.state(),
             packets = f.call('WearPetSkin', { pet_guid: target.guid, skin_id: row.id })
