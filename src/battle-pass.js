@@ -131,6 +131,14 @@ export function publishBattlePassRewards(c, ledger) {
         recved_pay_rewards: ledger.paid,
     })
 }
+export function isStoredBattlePassSoulGift(tables, row) {
+    if (row.soulessenceMark !== 1) return false
+    const rewards = parseRewards(row.advancedReward)
+    if (rewards.length !== 1 || rewards[0].itemtype !== 3 || rewards[0].itemnum <= 0) return false
+    // Current PageBattlePassSoulEssenceSelect consumes an already-owned
+    // useType28 item through6030. The tier mark no longer implies18011.
+    return tables.find('common_item', rewards[0].itemid)?.useType === 28
+}
 export function claimBattlePassLevel(c, r) {
     const { season, ledger } = requireBattlePass(c)
     ensure(
@@ -143,7 +151,11 @@ export function claimBattlePassLevel(c, r) {
     if (paid) {
         ensure(!ledger.is_refund, 'Battle pass premium is refunded', ErrorCode.BattlePassRefund)
         ensure(ledger.pay_state > 0, 'Battle pass premium is not purchased', ErrorCode.BattlePassNotPaid)
-        ensure(!row.soulessenceMark, 'Battle pass soul essence requires explicit selection', ErrorCode.InvalidArgument)
+        ensure(
+            !row.soulessenceMark || isStoredBattlePassSoulGift(c.tables, row),
+            'Battle pass soul essence requires explicit selection',
+            ErrorCode.InvalidArgument,
+        )
     }
     const received = paid ? ledger.paid : ledger.free
     if (received.includes(r.level)) {
