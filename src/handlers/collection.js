@@ -9,6 +9,7 @@ import { ErrorCode } from '../error-codes.js'
 import { isHomeMap } from '../home-formation.js'
 import { requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
 import { prepareFormationPet } from '../formation-pet-transfer.js'
+import { petBoxCount } from '../pet-box-locks.js'
 export function registerCollection(on) {
     const checkNormalPets = (c, formation, type) => {
         if (manager(c.state, type).type === 1 && formation.id !== 0)
@@ -241,17 +242,36 @@ export function registerCollection(on) {
         return {}
     })
     on('PetBoxRename', (c, r) => {
-        const box = c.state.petBoxes.find((b) => b.id === r.box_id)
-        ensure(box, 'Unknown pet box')
-        box.box_name = textValue(r.box_name, 20)
-        c.push('CSProtoPetBoxInfoSync', { box_infos: c.state.petBoxes })
+        ensure(r.box_id !== 0, 'Pet box index is zero', ErrorCode.PetBoxIdZero)
+        ensure(
+            Number.isInteger(r.box_id) && r.box_id >= 1 && r.box_id <= petBoxCount(c.tables),
+            'Pet box index is unavailable',
+            ErrorCode.PetBoxNotExist,
+        )
+        const boxes = c.state.petBoxes
+        ensure(
+            Array.isArray(boxes) && boxes.filter((box) => box.id === r.box_id).length <= 1,
+            'Saved pet box names are malformed',
+            ErrorCode.GameConfig,
+        )
+        const name = textValue(r.box_name, 20)
+        // Current getInitPetBox creates every configured index, including
+        // empty boxes with no saved custom name. Naming does not grant a pet.
+        c.state.petBoxes = boxes.some((box) => box.id === r.box_id)
+            ? boxes.map((box) => (box.id === r.box_id ? { ...box, box_name: name } : box))
+            : [...boxes, { id: r.box_id, box_name: name }]
+        c.pushBefore('CSProtoPetBoxInfoSync', { box_infos: c.state.petBoxes })
         return {}
     })
     on('ExchangePetBoxId', (c, r) => {
         const a = pet(c.state, r.guid),
             b = pet(c.state, r.target_guid)
-        ;[a.box_id, b.box_id] = [b.box_id, a.box_id]
-        syncPets(c)
+        if (a.box_id !== b.box_id) {
+            ;[a.box_id, b.box_id] = [b.box_id, a.box_id]
+            // onDragExchangeComplete immediately reads the new source box.
+            // The common revision sync publishes6517 before the success ACK.
+            c.state.petRevision = (c.state.petRevision ?? 0) + 1
+        }
         return {}
     })
 }
