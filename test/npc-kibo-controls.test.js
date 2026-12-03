@@ -100,11 +100,11 @@ function context() {
 }
 
 test('compiled control and target selectors cover the actual MMap classes and preserve native slot mapping', () => {
-    assert.equal(Object.values(catalog).filter((spec) => spec.kind === 'control').length, 103)
+    assert.equal(Object.values(catalog).filter((spec) => spec.kind === 'control').length, 124)
     assert.equal(Object.values(catalog).filter((spec) => spec.kind === 'lock').length, 9)
     assert.deepEqual(catalog[50300011].blocked_slots, [1, 2, 3, 4])
     assert.equal(catalog[50300011].block_skill, true)
-    const basic = catalog[byFlags(7)]
+    const basic = catalog[byFlags(8199)]
     assert.deepEqual(basic.blocked_slots, [1])
     assert.equal(basic.block_move, true)
     assert.equal(basic.block_skill, false)
@@ -117,12 +117,12 @@ test('independent control instances are reference counted, retries keep expiry, 
     f.add('901', 50300011)
     assert.ok(f.packets.some((packet) => packet.name === 'SCProtoKiboStopMove'))
     assert.equal(arenaControlState(f.c, id).can_skill, false)
-    f.add('902', byFlags(2818), id, '10000')
+    f.add('902', byFlags(11010), id, '10000')
     f.del('901')
     assert.equal(arenaControlState(f.c, id).can_skill, true)
     assert.equal(arenaControlState(f.c, id).can_move, false)
     f.c.now = 105
-    f.add('902', byFlags(2818), id, '10000')
+    f.add('902', byFlags(11010), id, '10000')
     assert.equal(f.run().controls['902'].expires_ms, '110000')
     f.c.now = 110
     advanceArenaControls(f.c)
@@ -153,7 +153,7 @@ test('silence prevents skill commands without HP/SP simulation; roots allow in-r
     assert.equal(f.c.state.combat.entities[id].sp, 0)
     f.del('910')
     f.packets.length = 0
-    f.add('911', byFlags(7), id, '5000', '200000')
+    f.add('911', byFlags(8199), id, '5000', '200000')
     advanceArenaPetAI(f.c)
     const cast = f.packets.find((packet) => packet.name === 'SCProtoSkillStartSync' && packet.data.unit_id === id)
     assert.equal(cast.data.skill.slot, 2, 'CannotAttack freezes slot1, not the second skill')
