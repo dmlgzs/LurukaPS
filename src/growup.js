@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { hasGrowupAssistant } from './growup-assistant-state.js'
 import { recoverGrowupStamina } from './growup-recovery.js'
+import { grantGrowupStatus, consumeGrowupTrainingCharges, retainGrowupStatusAfterDay } from './growup-status-charges.js'
 import { ensure } from './handlers/common.js'
 import { randomInt as secureRandomInt } from 'node:crypto'
 import { assistantLevel, prepareGrowupCycle, populateGrowupEvents, growupCommonTriggers } from './growup-cycle.js'
@@ -233,14 +234,7 @@ export class GrowupSystem {
                         .get('game_events_cul_status')
                         .find((x) => x.statusID === statusId && x.activityid === id)
                     ensure(status, 'Unknown cultivation status', ErrorCode.GameConfig)
-                    const old = g.growup_status.find((x) => x.status_id === statusId)
-                    if (old) old.cur_duration_time = status.duration
-                    else
-                        g.growup_status.push({
-                            status_id: statusId,
-                            cur_duration_time: status.duration,
-                            cur_enable_time: g.cur_growup_stage,
-                        })
+                    grantGrowupStatus(g, status, this.permanentEntries.get(g))
                 }
             } else
                 ensure(
@@ -276,7 +270,7 @@ export class GrowupSystem {
             for (const event of g.event_datas) event.duration = Math.max(0, event.duration - 1)
             for (const status of g.growup_status)
                 if (status.cur_duration_time < 999) status.cur_duration_time = Math.max(0, status.cur_duration_time - 1)
-            g.growup_status = g.growup_status.filter((x) => x.cur_duration_time > 0)
+            g.growup_status = g.growup_status.filter((x) => retainGrowupStatusAfterDay(this.tables, x, id, entry))
             growupCommonTriggers(this, g, id, { kind: 2, variant: 2, result: 1, detail: g.cur_growup_stage }, randomInt)
             runtime.eventsDay = g.cur_growup_stage
         }
@@ -564,6 +558,9 @@ export class GrowupSystem {
             const next = assistantLevel(this, assistant)
             if (next.bondLevel > previous) this.effects(g, id, next.lvlupeffect)
         }
+        // Use only statuses that affected this training. New statuses awarded
+        // by its completion triggers belong to the following action.
+        consumeGrowupTrainingCharges(this.tables, g, id, entry)
         growupCommonTriggers(this, g, id, { kind: 1, variant: optionId, result, detail: 0 }, randomInt)
         const dayChanged = this.advance(g, id)
         this.afterAction(entry, id, dayChanged, randomInt)

@@ -13,8 +13,10 @@ test('current cultivation exhausted stamina bypasses failure reduction while pos
     try {
         f.store.transact(f.session.id, 0, (state) => {
             // Trusted entry qualification, not a replay of the activity guide.
-            state.taskRecords = tables.get('task').map((row) => ({ task_id: row.id, count: 1 }))
             state.tasks = []
+            state.player.basic_info.lv = 20
+            state.taskRecords = [106010, 102025, 404002].map((task_id) => ({ task_id, count: 1 }))
+            f.game.systemUnlocks.prepare(state)
         })
         f.call('ActivityGrowUpStartSelectReq', { activity_id: 60001, starting_id: 101, select_assist_char_ids: [] })
         const status = tables.get('game_events_cul_status').find((row) => row.statusID === 10004),
