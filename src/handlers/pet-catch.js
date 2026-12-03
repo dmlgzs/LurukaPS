@@ -188,6 +188,9 @@ export function registerPetCatch(on) {
                 'Invalid catch position',
             )
         const pet = createPetFromSpecimen(c.tables, c.state, catchSpecimen(c, resolved).profile)
+        // Keep the actually paid card as this instance's capture origin. The
+        // current PetData/duel card view reads PetbaseInfo.catch_item directly.
+        pet.catch_item = card.item_id
         if (c.state.petCatchPreviews) delete c.state.petCatchPreviews[id]
         card.state = 'used'
         card.target_id = id
