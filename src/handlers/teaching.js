@@ -12,7 +12,8 @@ export function registerTeaching(on, tables) {
         const train = tables.get('train_task').find((row) => row.taskid === r.id)
         ensure(train, 'Unknown teaching task', ErrorCode.TrainTaskConfNone)
         // groupType is the UI's battle/hero/duel category; taskType has a
-        // different numbering. Keep the existing KiboDuelStart path separate.
+        // different numbering. The separately retained historical duel receiver
+        // is not evidence of a current group3 teaching entry.
         ensure([1, 2].includes(train.groupType), 'Unsupported teaching task type', ErrorCode.TeachTypeNotExit)
         ensure(!c.state.storyCampaign?.teaching_id, 'Another teaching task is active', ErrorCode.IsTeaching)
         ensure(

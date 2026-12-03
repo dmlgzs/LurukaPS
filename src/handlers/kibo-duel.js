@@ -449,9 +449,9 @@ export function registerKiboDuel(on, tables, protocol) {
         return {}
     }
     on('MultiCampaignCreate', (c, r) => (r.scene_type === 12 ? startMaterialDungeon(c, r) : createNpcArena(c, r)))
-    // The commission teaching panel directly sends10746, without opening
-    // the arena formation page. Its configured dungeon is still type400;
-    // publish the same native arena state, rather than a fabricated old win.
+    // Retained historical receiver. The current catalogue marks this name
+    // retired; its presence does not prove a current teaching-page sender.
+    // A current replacement must be traced before enabling that entry route.
     on('KiboDuelStart', (c, r) => {
         const { duel } = npcDuelEntry(tables, r.u32)
         ensure(
