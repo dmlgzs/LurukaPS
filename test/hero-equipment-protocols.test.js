@@ -189,6 +189,40 @@ test('QuickWear transfers five distinct equipment slots, rejects duplicate slots
         assert.ok(
             heroModules(t, f.state(), h).modules.find((x) => x.module_type === 2).sub_modules[0].attrs.attrs.length,
         )
+        // Current moduleAccessory.lua sends only changed GUIDs, without zero
+        // padding, and omits soulessence_guid when it is not being replaced.
+        // A type5 item at list position0 must still move to equipment slot4.
+        const partial = { hero_guid: from, ornament_guids: [request.ornament_guids[4]] },
+            before = structuredClone(f.state()),
+            disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+            saved = disk(),
+            encode = p.encode
+        p.encode = function (type, value) {
+            if (type === p.byName.get('CSProtoUpdateOrnament').rsp) throw Error('quick-wear-sync-codec')
+            return encode.call(this, type, value)
+        }
+        try {
+            assert.throws(() => f.call('QuickWear', partial), /quick-wear-sync-codec/)
+        } finally {
+            p.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        assert.deepEqual(disk(), saved)
+        const changed = f.call('QuickWear', partial),
+            current = f.state().player.heros_info.heros.find((x) => x.guid === request.hero_guid),
+            recipient = f.state().player.heros_info.heros.find((x) => x.guid === from),
+            moved = f.state().ornaments.find((x) => x.guid === partial.ornament_guids[0]),
+            ack = changed.findIndex((packet) => packet.id === p.byName.get('CSProtoQuickWear').id),
+            ornament = changed.findIndex((packet) => packet.id === p.byName.get('CSProtoUpdateOrnament').id),
+            player = changed.findIndex((packet) => packet.id === p.byName.get('CSProtoSyncPlayerData').id)
+        assert.deepEqual(current.oguid, [...request.ornament_guids.slice(0, 4), 0])
+        assert.deepEqual(recipient.oguid, [0, 0, 0, 0, moved.guid])
+        assert.equal(current.wguid, request.soulessence_guid, 'omitting soul selection preserves its actual owner')
+        assert.equal(recipient.wguid, 0)
+        assert.equal(moved.wear_hero, recipient.guid)
+        assert(ornament >= 0 && ornament < ack && player >= 0 && player < ack)
+        const cached = p.decode(p.byId.get(changed[ornament].id).rsp, changed[ornament].payload)
+        assert.equal(cached.ornaments.find((item) => item.guid === moved.guid).wear_hero, recipient.guid)
     } finally {
         f.store.close()
     }
