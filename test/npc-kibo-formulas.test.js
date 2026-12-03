@@ -10,7 +10,7 @@ const catalog = JSON.parse(fs.readFileSync(new URL('../configs/npc-arena-formula
 test('compiled client formula IDs cover the actual table and preserve source bytecode errors', () => {
     const tables = new Tables(configuration().tables),
         rows = tables.get('element_formula')
-    assert.equal(rows.length, 248)
+    assert.equal(rows.length, 266)
     assert.deepEqual(
         Object.keys(catalog.formulas)
             .map(Number)
@@ -24,7 +24,7 @@ test('compiled client formula IDs cover the actual table and preserve source byt
     assert.throws(() => calculate(1005), /invalid source stack/)
 })
 
-test('all 247 structurally valid formulas execute with explicit external inputs', () => {
+test('all 265 structurally valid formulas execute with explicit external inputs', () => {
     const context = {
         parameter: () => 100,
         entity: () => 1000,
@@ -38,7 +38,7 @@ test('all 247 structurally valid formulas execute with explicit external inputs'
         assert.ok(Number.isFinite(calculate(id, context)), `formula ${id}`)
         count++
     }
-    assert.equal(count, 247)
+    assert.equal(count, 265)
 })
 
 test('formula evaluation retains source/self/target roles and native property component selectors', () => {

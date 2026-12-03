@@ -1,10 +1,33 @@
 {
     "schema": 1,
-    "bundle_sha256": "0f7aa239f2dfdb80796f72114ac17437f67480ab3e6f1c51aec4c6339fce2db1",
-    "asset_sha256": "5daf22943dde78b05fbe7b3bc7a64febb0b65830064393e761fe0a31b24f77f5",
-    "table_sha256": "291b011934243ff6423ebfc69b405f35370dc846cedb5ed615d8336d5e500fb1",
-    "interpreter_il_sha256": "a7c83ce441fd35dbf83eb63ddb4fdfdb635feae5ae99f2546734d3db46d4311b",
-    "operator_il_sha256": "cec4b0f2e66083c446730298963fcb1f618348813d57ad2236e906be982a934e",
+    "origin": "CURRENT_CLIENT_SERIALIZED_RPN",
+    "source": {
+        "assetPath": "Assets/ResourcesAssets/Config/Battle/ast_elementFormulaConfig.asset",
+        "rawSha256": "f4a118b1dd30b48bcae2861fd4e6f8dc34fd44c93418d6021af866ff81ade34b",
+        "containerVerified": true,
+        "dataSha256": "93b7af54f697a9881fddd1ebd0a0552eecc1ca1b52c6e6457b3d2d23e2c94b0a",
+        "resource": {
+            "package": "default_package",
+            "packageVersion": "3217420",
+            "manifestSha256": "ce7bb0118ed6c1e0d71d0728f7fd0236d156a0f6a497908bc2b7fe5af02ba361",
+            "pack": "7f7kmlasfpqzgyccoa16g.r",
+            "offset": 3565359,
+            "size": 5677,
+            "crc32": 3011671129
+        }
+    },
+    "bundle_sha256": "f4a118b1dd30b48bcae2861fd4e6f8dc34fd44c93418d6021af866ff81ade34b",
+    "asset_sha256": "aa54f7828703cbfcb1f69b5fdab6cac63f6d212229b82067412bf7f1b74f737e",
+    "table_sha256": "ec408badff819683081404f3fea959f909854242ff9cc579d2edc0596b67ac37",
+    "interpreter_il_sha256": "b615b1744be221939e531e35c010bbcbbe08f8559cdb3e28e8596ab6d6cccc0f",
+    "operator_il_sha256": "1f7e60df99d0394bbd79532e8f43dc043acde6a5463e5dbe7f74521a0ee19628",
+    "framework_sha256": "378b1e3dfaaedf8f4b2040e82bcbb4db505dc78a9e8ce29eb1e70a22b11c7b26",
+    "policy_il_sha256": {
+        "InnerCalculate.il": "b615b1744be221939e531e35c010bbcbbe08f8559cdb3e28e8596ab6d6cccc0f",
+        "CalcByOperator.il": "1f7e60df99d0394bbd79532e8f43dc043acde6a5463e5dbe7f74521a0ee19628"
+    },
+    "generator_sha256": "627fad839fbbe23f4ba95c3feca7c1763e37bd4e7cf638a43970255b9dfe864d",
+    "collector_sha256": "c6ca344aa0734673b73af39f818f53273fe800944da464be1332f1d1c24f5f1a",
     "formulas": {
         "1": {
             "display": "G/10000",
@@ -2797,7 +2820,7 @@
             "stack_valid": true
         },
         "123": {
-            "display": "source.ATK[4]*A/10000",
+            "display": "(source.ATK[4]*A)/10000",
             "items": [
                 {
                     "kind": 1,
@@ -4032,6 +4055,105 @@
                     "kind": 2,
                     "target": 0,
                     "operation": 1,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "65536",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [
+                5
+            ],
+            "stack_valid": true
+        },
+        "227": {
+            "display": "IF(self.CURRENT_HEALTH/self.MAXHP[0]=Y/10000,1,0)",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 1,
+                    "operation": -2,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 1,
+                    "operation": 5,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 24,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 2,
                     "prefix": 0,
                     "custom_int": 0,
                     "constant_q16": "0",
@@ -5914,6 +6036,674 @@
             ],
             "stack_valid": true
         },
+        "273": {
+            "display": "IF(self.CURRENT_HEALTH>Z,1,0)",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 1,
+                    "operation": -2,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 25,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "65536",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "274": {
+            "display": "IF(self.CURRENT_HEALTH<Z,1,0)",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 1,
+                    "operation": -2,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 25,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 1,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "65536",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "275": {
+            "display": "IF(self.CURRENT_TOTAL_HEALTH/self.TOTAL_MAX_HEALTH<Z/10000,1,0)",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 1,
+                    "operation": -21,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 1,
+                    "operation": -22,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 25,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 1,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "65536",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "276": {
+            "display": "IF(self.CURRENT_TOTAL_HEALTH/self.TOTAL_MAX_HEALTH>Z/10000,1,0)",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 1,
+                    "operation": -21,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 1,
+                    "operation": -22,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 25,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "65536",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "300": {
+            "display": "IF(target.CURRENT_HEALTH<Z,10000,0)",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 2,
+                    "operation": -2,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 25,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 1,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "302": {
+            "display": "IF(target.CURRENT_HEALTH>Z,10000,0)",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 2,
+                    "operation": -2,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 25,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "303": {
+            "display": "IF(target.CURRENT_HEALTH=Z/10000,10000,0)",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 2,
+                    "operation": -2,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 25,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 2,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "301": {
+            "display": "IF(target.CURRENT_HEALTH/target.MAXHP[0]<=Z/10000,10000,0)",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 2,
+                    "operation": -2,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 2,
+                    "operation": 5,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 25,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 4,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "305": {
+            "display": "(self.MAXHP[0]*A)/10000",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 1,
+                    "operation": 5,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 0,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 8,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [
+                5
+            ],
+            "stack_valid": true
+        },
         "1001": {
             "display": "IF(target.ELEMENT_LAYERS[F]>E,G,0)",
             "items": [
@@ -6863,6 +7653,67 @@
                     "prefix": 0,
                     "custom_int": 0,
                     "constant_q16": "65536",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "1016": {
+            "display": "IF(self.ELEMENT_LAYERS[J]=K,10000,0)",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 1,
+                    "operation": -1,
+                    "prefix": 1,
+                    "custom_int": -9,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 10,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 2,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
                     "filter": false
                 },
                 {
@@ -11138,6 +11989,40 @@
             "used_properties": [
                 1
             ],
+            "stack_valid": true
+        },
+        "101012534": {
+            "display": "(self.ELEMENT_LAYERS[H])*A",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 1,
+                    "operation": -1,
+                    "prefix": 1,
+                    "custom_int": -7,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 0,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 8,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
             "stack_valid": true
         },
         "200001": {
@@ -19584,6 +20469,290 @@
             "used_properties": [],
             "stack_valid": true
         },
+        "110011": {
+            "display": "self.LINKSKILL_DMG*A/10000*B/10000",
+            "items": [
+                {
+                    "kind": 1,
+                    "target": 1,
+                    "operation": -24,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 0,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 8,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 1,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 8,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "110012": {
+            "display": "F_MIN(N,(sourceplayer.ELEMENT_LAYERS[150]+sourceplayer.ELEMENT_LAYERS[250]+sourceplayer.ELEMENT_LAYERS[350]+sourceplayer.ELEMENT_LAYERS[450]+sourceplayer.ELEMENT_LAYERS[550]+sourceplayer.ELEMENT_LAYERS[650]+sourceplayer.ELEMENT_LAYERS[750]+sourceplayer.ELEMENT_LAYERS[850]+sourceplayer.ELEMENT_LAYERS[950]))*A",
+            "items": [
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 13,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 4,
+                    "operation": -1,
+                    "prefix": 1,
+                    "custom_int": 150,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 4,
+                    "operation": -1,
+                    "prefix": 1,
+                    "custom_int": 250,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 6,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 4,
+                    "operation": -1,
+                    "prefix": 1,
+                    "custom_int": 350,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 6,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 4,
+                    "operation": -1,
+                    "prefix": 1,
+                    "custom_int": 450,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 6,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 4,
+                    "operation": -1,
+                    "prefix": 1,
+                    "custom_int": 550,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 6,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 4,
+                    "operation": -1,
+                    "prefix": 1,
+                    "custom_int": 650,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 6,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 4,
+                    "operation": -1,
+                    "prefix": 1,
+                    "custom_int": 750,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 6,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 4,
+                    "operation": -1,
+                    "prefix": 1,
+                    "custom_int": 850,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 6,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 1,
+                    "target": 4,
+                    "operation": -1,
+                    "prefix": 1,
+                    "custom_int": 950,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 6,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 2,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 0,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 8,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
         "107214": {
             "display": "IF(source.HERO_GRADE>=L,1,0)",
             "items": [
@@ -20603,6 +21772,466 @@
                     "prefix": 0,
                     "custom_int": 0,
                     "constant_q16": "6815744",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 10,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "52428800",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 7,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 1,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 0,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 8,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 1,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 6,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "130005": {
+            "display": "F_MAX((ACTIVITY_ATTR(201)-800),0)*A/10000+B",
+            "items": [
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "13172736",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 10,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "52428800",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 7,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 1,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 0,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 8,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 1,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 6,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "130006": {
+            "display": "F_MAX((ACTIVITY_ATTR(202)-800),0)*A/10000+B",
+            "items": [
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "13238272",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 10,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "52428800",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 7,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 1,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 0,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 8,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 1,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 6,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "130007": {
+            "display": "F_MAX((ACTIVITY_ATTR(203)-800),0)*A/10000+B",
+            "items": [
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "13303808",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 10,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "52428800",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 7,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 0,
+                    "target": 0,
+                    "operation": 1,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 0,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 8,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "655360000",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 9,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 3,
+                    "target": 1,
+                    "operation": 1,
+                    "prefix": 1,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                },
+                {
+                    "kind": 2,
+                    "target": 0,
+                    "operation": 6,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "0",
+                    "filter": false
+                }
+            ],
+            "used_properties": [],
+            "stack_valid": true
+        },
+        "130008": {
+            "display": "F_MAX((ACTIVITY_ATTR(204)-800),0)*A/10000+B",
+            "items": [
+                {
+                    "kind": 4,
+                    "target": 0,
+                    "operation": 0,
+                    "prefix": 0,
+                    "custom_int": 0,
+                    "constant_q16": "13369344",
                     "filter": false
                 },
                 {
