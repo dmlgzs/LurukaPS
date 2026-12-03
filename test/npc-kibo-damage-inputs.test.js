@@ -6,6 +6,7 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { npc501Fixture } from './npc-arena-501-fixture.js'
 import { arenaPetAttributes, arenaSkillLevels } from '../src/kibo-arena-attributes.js'
 import { initializeNpcDuelBattle } from '../src/npc-kibo-battle.js'
 import { mergeArenaProperties, arenaProperty } from '../src/npc-kibo-properties.js'
@@ -68,18 +69,19 @@ function context() {
 }
 
 test('actual normal/DOT input catalog preserves aliases and refuses conflicting client IDs', () => {
-    assert.equal(catalog.root_assets, 7652)
-    assert.equal(Object.keys(catalog.elements).length, 7644)
-    assert.deepEqual(Object.keys(catalog.conflicts).map(Number).sort(), [400065986, 500399005])
+    assert.equal(catalog.root_assets, 8008)
+    assert.equal(Object.keys(catalog.elements).length, 7999)
+    assert.deepEqual(Object.keys(catalog.conflicts).map(Number).sort(), [400065986, 500399003, 500399005])
     assert.equal(arenaDamageElement(503001101).formula_id, 101)
     assert.deepEqual(arenaDamageElement(503001101).tags, [22, 35, 309])
     assert.equal(catalog.elements[310839025].sources.length, 2)
     assert.equal(arenaDamageElement(400065986), null)
+    assert.equal(arenaDamageElement(500399003), null)
     assert.throws(() => arenaElementParameter(tables, 500399005, 0, 1, 0), /Ambiguous/)
 })
 
 test('native parameter lookup uses exact element/skill/level, last repeated row, one-based keys and zero fallback', () => {
-    assert.equal(arenaElementParameter(tables, 500022070, 50002208, 1, 0), 18130)
+    assert.equal(arenaElementParameter(tables, 500022070, 50002208, 1, 0), 65700)
     assert.equal(
         arenaElementParameter(tables, 500022070, 50002208, 2, 0),
         3500,
@@ -90,7 +92,10 @@ test('native parameter lookup uses exact element/skill/level, last repeated row,
     const custom = {
         get: (name) => {
             assert.equal(name, 'skillsub_ele_value')
-            return [{ elementId: 503001101, skillId: 5030012, level: 7, valueParam: '1#0|2#3' }]
+            return [
+                { elementId: 503001101, skillId: 5030012, level: 7, valueParam: '1#123|2#111' },
+                { elementId: 503001101, skillId: 5030012, level: 7, valueParam: '1#0|2#3' },
+            ]
         },
     }
     assert.equal(
@@ -387,25 +392,13 @@ test('dummy damage reports preserve real HP and scores, while ordinary reported 
 })
 
 test('real compressed Add/hit reports collect inputs transactionally without changing damage, SP or flush policy', () => {
-    let now = 1800000000,
-        seq = 1
-    const store = new Store(':memory:'),
-        game = new Game(p, store, tables, { clock: () => now }),
-        session = {}
-    const call = (name, data = {}) => {
-        const entry = p.byName.get('CSProto' + name)
-        return game.dispatch(session, { id: entry.id, seq: seq++, payload: p.encode(entry.req, data) })
-    }
-    const state = () => store.load(session.id).state
+    const fixture = npc501Fixture('npc-damage-inputs'),
+        { store, game, call, state } = fixture
     try {
-        call('EnterGame', { open_id: 'npc-damage-inputs' })
-        call('KiboDuelGetGroup', { u32: 501 })
-        call('MultiCampaignCreate', { dungeon_id: 40007 })
-        call('MultiCampaignPlayerLoaded')
-        call('MultiCampaignPlayerLoadFinish')
-        call('KiboDuelArenaFirstConfirmReq')
-        now = state().combat.npcDuel.intro_until
-        game.tick(session.id, session)
+        fixture.prepare()
+        call('MultiCampaignCreate', { dungeon_id: fixture.duel.dungeonId })
+        fixture.ready()
+        const now = Math.floor(fixture.nowMs / 1000)
         const run = state().combat.npcDuel,
             active = Object.values(run.actors).filter((actor) => run.in_fight[actor.uuid])
         const self = active.find((actor) => actor.camp === 1),
@@ -459,7 +452,7 @@ test('real compressed Add/hit reports collect inputs transactionally without cha
         assert.equal(state().combat.entities[enemy.uuid].sp, sp, 'input capture alone does not invent hit SP')
         assert.equal(store.db.prepare('SELECT total_changes() AS n').get().n, writes)
     } finally {
-        store.close()
+        fixture.close()
     }
 })
 
