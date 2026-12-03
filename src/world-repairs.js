@@ -28,6 +28,24 @@ export function isCurrentSavedWorldObject(tables, state, key) {
     const [map, id] = key.split(':').map(Number)
     return !unavailableSavedRepair(tables, map, id, state.worldObjects?.[key] ?? {})
 }
+
+function retainUntimedRepairState(record, spawner, repairTime) {
+    // Current ServerMap adds10 to next_time and queues inactive records when
+    // that value exceeds time. Untimed repair overrides must not look like a
+    // new epoch-zero timer. Recover only from the existing accepted receipt.
+    if (
+        String(spawner.spawnerReborn ?? '').trim() ||
+        !Number.isSafeInteger(repairTime) ||
+        repairTime <= 0 ||
+        repairTime > 0xffffffff
+    )
+        return
+    const previousTime =
+        Number.isSafeInteger(record.time) && record.time >= 0 && record.time <= 0xffffffff ? record.time : 0
+    record.time = Math.max(previousTime, repairTime)
+    record.next_time = 0
+}
+
 export function applyRepairVisuals(tables, state, map, objectId, catalog = new WorldObjectCatalog(tables)) {
     const records = (state.worldObjects ??= {}),
         root = records[`${map}:${objectId}`]
@@ -36,13 +54,15 @@ export function applyRepairVisuals(tables, state, map, objectId, catalog = new W
     root.active = true
     root.complete = true
     root.state_data = { ...root.state_data, step: 1, complete: true }
+    const repairTime = root.claims.repair.time
+    retainUntimedRepairState(root, spawner, repairTime)
     const fsm = tables.find('world_fsm', row.fsm || spawner.fsm)
     const output = [root]
     for (const token of String(fsm?.intParam ?? '').split('|')) {
         const [name, value] = token.split('#'),
             id = Number(value)
         if (!/^(repair_obj|damage_obj|repair_point)_\d+$/.test(name) || !Number.isSafeInteger(id) || id <= 0) continue
-        catalog.object(map, id)
+        const { spawner: childSpawner } = catalog.object(map, id)
         const key = `${map}:${id}`,
             old = records[key]
         const record = {
@@ -52,6 +72,7 @@ export function applyRepairVisuals(tables, state, map, objectId, catalog = new W
             complete: false,
             state_data: { ...old?.state_data, step: 0, complete: false },
         }
+        retainUntimedRepairState(record, childSpawner, repairTime)
         records[key] = record
         output.push(record)
     }
