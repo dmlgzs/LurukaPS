@@ -1,6 +1,7 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { activeAbyssRotation } from './abyss-rotation.js'
+import { lastAbyssChallengeMode } from './abyss-last-mode.js'
 const fields = ['newer', 'persistent', 'rotation']
 const ids = (value) =>
     String(value ?? '')
@@ -83,5 +84,6 @@ export function abyssDataSnapshot(tables, state, now, policy) {
         inherit_notify_flag: data.inheritNotify === true,
         last_rotation_heros: structuredClone(data.lastRotationHeroes ?? []),
         rotation_remind_mail_sent_rotation_id: data.rotationRemindMailSentRotationId ?? 0,
+        last_challenge_mode: lastAbyssChallengeMode(state),
     }
 }

@@ -5,6 +5,7 @@ import { ErrorCode } from './error-codes.js'
 import { preparedSystemAccess } from './system-access.js'
 import { ensure } from './handlers/common.js'
 import { validateAbyssCheckpoint, restoreAbyssCheckpoint } from './abyss-resume.js'
+import { recordLastAbyssChallengeMode } from './abyss-last-mode.js'
 export function abyssLevelRecord(state, mode, id, rotationId = 0) {
     return mode === 3
         ? state.abyss?.rotation?.id === rotationId
@@ -133,6 +134,7 @@ export function createAbyssRun(c, request) {
     }
     installAbyssFormation(s)
     Object.assign(s.world, tables.position(rooms[run.part_index].point))
+    recordLastAbyssChallengeMode(s, run.mode)
     return run
 }
 export function installAbyssFormation(state) {

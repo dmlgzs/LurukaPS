@@ -9,6 +9,7 @@ import { retireTrialActors } from './trial-actors.js'
 import { abyssModeRecord } from './abyss-run.js'
 import { publishAbyssHeroMapElements } from './abyss-buffs.js'
 import { clearAbyssEnemyPresence } from './abyss-presence.js'
+import { recordLastAbyssChallengeMode } from './abyss-last-mode.js'
 export function nextAbyssRoom(c) {
     const run = requireAbyssRun(c)
     if (run.phase === 'ready' && run.last_transition === 'next') return run
@@ -98,6 +99,9 @@ export function clearAbyssRuntime(c, { checkpoint = true } = {}) {
         run = s.abyssRun
     if (!run) return false
     if (checkpoint) saveAbyssCheckpoint(s)
+    // Preserve a known legacy active-run fact before retiring its runtime.
+    // Never infer recency from completed-level order or star totals.
+    if (s.abyss?.lastChallengeMode === undefined) recordLastAbyssChallengeMode(s, run.mode)
     clearAbyssEnemyPresence(c)
     // Clear the map cache early; the formation tombstone must wait until the
     // real destination WorldMapSync has selected the ordinary client proxy.

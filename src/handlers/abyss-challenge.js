@@ -139,6 +139,9 @@ export function registerAbyssChallenge(on) {
     on('AbyssChallenge', (c, r) => {
         createAbyssRun(c, r)
         publishAbyssEntry(c)
+        // Native GetCurrentDirectEnterMode reads only SCAbyssData's cached
+        // lastChallengeMode; a level-info delta cannot update that field.
+        c.pushBefore('SCProtoAbyssData', abyssDataSnapshot(abyssTables(c.tables), c.state, c.now))
         return {}
     })
 }
