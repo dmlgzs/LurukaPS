@@ -209,9 +209,22 @@ export function recordPetPuzzlePlayableCompletion(c, row, finish, context) {
 export function petPuzzleProgressRule(tokens) {
     return tokens?.length === 4 && tokens[0] === 12048 && tokens[1] === 0 && tokens[2] === 0 && positive(tokens[3])
 }
-export function petPuzzleProgressValue(tables, state, tokens, facts = new Map()) {
-    if (!petPuzzleProgressRule(tokens)) return null
+function acceptedPetPuzzleCount(tables, state, facts) {
     if (!facts.has('pet-puzzle-progress'))
         facts.set('pet-puzzle-progress', petPuzzleProgressFacts(tables, state).revision)
     return facts.get('pet-puzzle-progress')
+}
+export function petPuzzleProgressValue(tables, state, tokens, facts = new Map()) {
+    if (!petPuzzleProgressRule(tokens)) return null
+    return acceptedPetPuzzleCount(tables, state, facts)
+}
+// LOCAL interpretation of the four current "complete N pet puzzles" targets:
+// use accepted lifetime roots. Whether official PetRiddingAdd starts counting
+// after target activation is not recovered; do not invent a baseline or history.
+export function petPuzzleJourneyProgressRule(tokens) {
+    return tokens?.length === 4 && tokens[0] === 13110 && tokens[1] === 0 && tokens[2] === 0 && positive(tokens[3])
+}
+export function petPuzzleJourneyProgressValue(tables, state, tokens, facts = new Map()) {
+    if (!petPuzzleJourneyProgressRule(tokens)) return null
+    return acceptedPetPuzzleCount(tables, state, facts)
 }
