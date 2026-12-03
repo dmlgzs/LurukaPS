@@ -142,7 +142,10 @@ static TextId apply_live_settings(const wchar_t *path,const wchar_t *directory,c
     /* Wait for complete in-flight snapshots before closing a handle or enabling
      * another interval. Old snapshots cannot spill into a resumed capture. */
     AcquireSRWLockExclusive(&capture_session_lock);
-    if (!next->capture && capture_file!=INVALID_HANDLE_VALUE) { CloseHandle(capture_file); capture_file=INVALID_HANDLE_VALUE; }
+    if (!next->capture) {
+        if (capture_file!=INVALID_HANDLE_VALUE) { CloseHandle(capture_file); capture_file=INVALID_HANDLE_VALUE; }
+        release_capture_resources();
+    }
     if (prepared!=INVALID_HANDLE_VALUE) { capture_file=prepared; prepared=INVALID_HANDLE_VALUE; }
     AcquireSRWLockExclusive(&settings_lock);
     wcscpy(selected_open_id,next->open_id);
@@ -151,6 +154,7 @@ static TextId apply_live_settings(const wchar_t *path,const wchar_t *directory,c
     InterlockedExchange(&capture_messages,next->capture);
     ReleaseSRWLockExclusive(&settings_lock);
     ReleaseSRWLockExclusive(&capture_session_lock);
+    notify_runtime_status();
     log_line("Live settings saved/applied: tcp=%d capture=%d redirect_api=%d camera_fade=%d; identity applies to next login (value not logged)",
         next->tcp,next->capture,next->api,next->fade);
 done:

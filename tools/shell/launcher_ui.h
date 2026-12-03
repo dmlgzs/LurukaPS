@@ -17,7 +17,19 @@ typedef struct {
 static HANDLE runtime_window_thread,runtime_window_stop,runtime_window_started;
 static PVOID volatile runtime_window;
 static wchar_t runtime_window_config[32768];
-enum { UI_STOP_RUNTIME=WM_APP+41 };
+enum { UI_STOP_RUNTIME=WM_APP+41,UI_REFRESH_RUNTIME };
+#ifdef SHELL_SELF_TEST
+enum { UI_QUERY_RUNTIME=WM_APP+43 };
+#endif
+static volatile LONG runtime_status_pending;
+static void notify_runtime_status(void) {
+    HWND window=(HWND)InterlockedCompareExchangePointer(&runtime_window,NULL,NULL);
+    if (window && !InterlockedExchange(&runtime_status_pending,1)) {
+        /* Keep the dirty bit if a full queue rejects the post. The message
+         * loop consumes it while draining any already queued message. */
+        (void)PostMessageW(window,UI_REFRESH_RUNTIME,0,0);
+    }
+}
 #ifdef SHELL_SELF_TEST
 static int account_dialog_smoke,runtime_dialog_smoke,localization_dialog_smoke;
 static HANDLE runtime_window_created,runtime_smoke_continue,runtime_smoke_complete;
@@ -30,6 +42,16 @@ static void ui_finish_dialog(HWND dialog,LauncherDialog *ui,int result) {
 }
 static void ui_status(HWND dialog,LauncherDialog *ui,TextId id) {
     ui->status_id=id; wcsncpy(ui->status,ui_tr(id),255); ui->status[255]=0; InvalidateRect(dialog,NULL,FALSE);
+}
+static void ui_refresh_runtime_status(HWND dialog,LauncherDialog *ui) {
+    int ready=InterlockedCompareExchange(&live_settings_ready,0,0)!=0;
+    int failed=ready && setting_enabled(&capture_messages) && setting_enabled(&capture_failed);
+    if (ready!=ui->was_ready) {
+        EnableWindow(GetDlgItem(dialog,IDOK),ready); ui->was_ready=ready;
+        ui_status(dialog,ui,ready?TXT_STATUS_READY:TXT_STATUS_WAITING);
+    }
+    if (failed && !ui->capture_error_seen) ui_status(dialog,ui,TXT_STATUS_CAPTURE_ERROR);
+    ui->capture_error_seen=failed;
 }
 /* Retain normal focus/activation; only change whether Windows exposes cues. */
 static LRESULT CALLBACK ui_input_subclass(HWND control,UINT message,WPARAM wparam,LPARAM lparam,UINT_PTR id,DWORD_PTR reference) {
@@ -279,7 +301,7 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
             EnableWindow(GetDlgItem(dialog,UI_REGISTRY),FALSE); EnableWindow(GetDlgItem(dialog,IDOK),FALSE);
             EnableWindow(GetDlgItem(dialog,UI_TOUCH),FALSE);
             ui_status(dialog,ui,TXT_STATUS_WAITING);
-            SetTimer(dialog,2,200,NULL);
+            ui_refresh_runtime_status(dialog,ui);
         } else ui_status(dialog,ui,TXT_STATUS_STARTUP);
         ui_layout(dialog,ui); ui_enable_fields(dialog); ShowWindow(GetDlgItem(dialog,UI_TCP),ui->runtime?SW_SHOW:SW_HIDE);
         ShowWindow(GetDlgItem(dialog,UI_CAPTURE),ui->runtime?SW_SHOW:SW_HIDE);
@@ -294,6 +316,9 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         return FALSE;
     }
     if (!ui) return FALSE;
+#ifdef SHELL_SELF_TEST
+    if (message==UI_QUERY_RUNTIME) { SetWindowLongPtrW(dialog,DWLP_MSGRESULT,(LONG_PTR)ui->status_id); return TRUE; }
+#endif
     if (message==WM_ERASEBKGND) return TRUE;
     if (message==WM_PAINT) { ui_paint(dialog,ui); return TRUE; }
     if (message==WM_DPICHANGED) { ui_layout(dialog,ui); return TRUE; }
@@ -375,7 +400,9 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         if (runtime_smoke_continue && WaitForSingleObject(runtime_smoke_continue,0)!=WAIT_OBJECT_0) return TRUE;
         if (!ui->was_ready) {
             if (IsWindowEnabled(GetDlgItem(dialog,IDOK))) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
-            InterlockedExchange(&live_settings_ready,1); return TRUE;
+            InterlockedExchange(&live_settings_ready,1); notify_runtime_status();
+            if (ui->runtime!=UI_RUNTIME_BACKGROUND) SendMessageW(dialog,UI_REFRESH_RUNTIME,0,0);
+            return TRUE;
         }
         KillTimer(dialog,1);
         if (ui->runtime==UI_RUNTIME_BACKGROUND) {
@@ -414,18 +441,9 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
     }
 #endif
     if (message==UI_STOP_RUNTIME && ui->runtime) { ui_finish_dialog(dialog,ui,IDOK); return TRUE; }
-    if (message==WM_TIMER && wparam==2 && ui->runtime) {
-        int ready=InterlockedCompareExchange(&live_settings_ready,0,0)!=0;
-        if (runtime_window_stop && WaitForSingleObject(runtime_window_stop,0)==WAIT_OBJECT_0) { ui_finish_dialog(dialog,ui,IDOK); return TRUE; }
-        EnableWindow(GetDlgItem(dialog,IDOK),ready);
-        if (ready && !ui->was_ready) {
-            ui->was_ready=1; ui_status(dialog,ui,TXT_STATUS_READY);
-        }
-        {
-            int failed=ready && setting_enabled(&capture_messages) && setting_enabled(&capture_failed);
-            if (failed && !ui->capture_error_seen) ui_status(dialog,ui,TXT_STATUS_CAPTURE_ERROR);
-            ui->capture_error_seen=failed;
-        }
+    if (message==UI_REFRESH_RUNTIME && ui->runtime) {
+        InterlockedExchange(&runtime_status_pending,0);
+        ui_refresh_runtime_status(dialog,ui);
         return TRUE;
     }
     if (message==WM_COMMAND) {
@@ -508,6 +526,7 @@ static int show_settings_dialog_mode(HINSTANCE instance,const wchar_t *config,in
                 ShowWindow(dialog,SW_SHOWMINNOACTIVE);
                 log_line("Runtime settings available in taskbar immediately (minimized, no activation; no game/client readiness wait)");
                 InterlockedExchangePointer(&runtime_window,dialog);
+                InterlockedExchange(&runtime_status_pending,0); notify_runtime_status();
 #ifdef SHELL_SELF_TEST
                 SetEvent(runtime_window_created);
 #endif
@@ -515,6 +534,8 @@ static int show_settings_dialog_mode(HINSTANCE instance,const wchar_t *config,in
             while (IsWindow(dialog)) {
                 int received=GetMessageW(&message,NULL,0,0);
                 if (received<=0) { ui_finish_dialog(dialog,&ui,received<0?-1:IDCANCEL); break; }
+                if (message.message!=UI_REFRESH_RUNTIME && InterlockedCompareExchange(&runtime_status_pending,0,0))
+                    SendMessageW(dialog,UI_REFRESH_RUNTIME,0,0);
                 if (!IsDialogMessageW(dialog,&message)) { TranslateMessage(&message); DispatchMessageW(&message); }
             }
         }
@@ -537,6 +558,7 @@ static DWORD WINAPI runtime_settings_thread(void *unused) {
     result=show_settings_dialog_mode(GetModuleHandleW(NULL),runtime_window_config,UI_RUNTIME_BACKGROUND);
     if (result<0) log_line("Cannot create runtime settings window; game remains running");
     InterlockedExchangePointer(&runtime_window,NULL);
+    InterlockedExchange(&runtime_status_pending,0);
     return result<0?1:0;
 }
 static void stop_runtime_settings_window(void) {

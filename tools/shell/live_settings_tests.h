@@ -39,7 +39,7 @@ static int live_hook_test(void) {
     live_npc_fade((void *)1,(void *)2,(void *)3,(void *)4,(void *)5);
     ok=live_test_camera_calls==1 && live_test_npc_calls==1 && live_test_clear_calls==2 && live_test_arguments_ok;
 done:
-    if (hook_pages[25]) { VirtualFree(hook_pages[25],0,MEM_RELEASE); hook_pages[25]=NULL; }
+    release_hook_slot(25);
     if (page) VirtualFree(page,0,MEM_RELEASE);
     log_line("Live hooks: relocated RIP cmp, reversible four transport getters, camera/NPC argument forwarding and unchanged code after toggles: %s",ok?"PASS":"FAIL");
     return ok;

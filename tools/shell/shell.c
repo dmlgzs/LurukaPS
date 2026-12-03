@@ -79,6 +79,7 @@ static int runtime_controls_enabled;
 static volatile LONG live_settings_ready;
 static SRWLOCK settings_lock=SRWLOCK_INIT;
 static int setting_enabled(volatile LONG *value) { return InterlockedCompareExchange(value,0,0)!=0; }
+static void notify_runtime_status(void);
 static SRWLOCK log_lock=SRWLOCK_INIT;
 
 static void log_line(const char *fmt, ...) {
@@ -368,6 +369,7 @@ static int write_code(BYTE *address, const BYTE *bytes, size_t count) {
     }
     return VirtualProtect(address, count, previous, &ignored) != 0;
 }
+static int seal_hook_pages(void);
 static int apply_patches(Patch *patches, size_t count) {
     size_t i;
     /* Validate the whole transaction before changing any site. */
@@ -376,6 +378,7 @@ static int apply_patches(Patch *patches, size_t count) {
             log_line("Memory mismatch: %s", patches[i].name); return 0;
         }
     }
+    if (!seal_hook_pages()) return 0;
     for (i = 0; i < count; ++i) {
         if (!write_code(patches[i].address, patches[i].after, patches[i].length)) {
             /* Include the failing site: protection/flush can fail after memcpy. */
@@ -419,21 +422,6 @@ static Patch make_patch(BYTE *base, size_t index, int kind, const void *target) 
 static void absolute_jump(BYTE *out,const void *target) {
     memset(out,0,14); out[0]=0xff; out[1]=0x25; memcpy(out+6,&target,sizeof(target));
 }
-static BYTE *allocate_near(BYTE *address) {
-    SYSTEM_INFO system; uintptr_t origin,delta,step;
-    GetSystemInfo(&system); step=system.dwAllocationGranularity;
-    origin=(uintptr_t)address & ~(step-1);
-    for (delta=step;delta<0x7fff0000u;delta+=step) {
-        uintptr_t candidates[2]={origin+delta,origin>=delta?origin-delta:0}; size_t i;
-        for (i=0;i<2;++i) {
-            MEMORY_BASIC_INFORMATION info; BYTE *page;
-            if (!candidates[i] || !VirtualQuery((void *)candidates[i],&info,sizeof(info)) || info.State!=MEM_FREE) continue;
-            page=VirtualAlloc((void *)candidates[i],4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
-            if (page) return page;
-        }
-    }
-    return NULL;
-}
 static size_t prologue_instruction(const BYTE *code) {
     size_t pos=0,displacement=0; BYTE op,modrm,mod,rm;
     if (code[0]==0xf3 && code[1]==0x0f && code[2]==0x1e && code[3]==0xfa) return 4;
@@ -454,8 +442,10 @@ static size_t prologue_instruction(const BYTE *code) {
     if (op==0x83) displacement+=1;
     return pos+displacement;
 }
+#include "hook_allocator.h"
 static int prepare_hook_at(BYTE *entry,const Site *site,const void *callback,size_t index,Patch *patch) {
-    BYTE *page; DWORD previous; int64_t relative; size_t length=0,instruction,position;
+    BYTE *page; int64_t relative; size_t length=0,instruction,position;
+    if (index>=sizeof(hook_pages)/sizeof(hook_pages[0]) || hook_pages[index]) return 0;
     if (memcmp(entry,site->expected,16)) return 0;
     while (length<5) {
         /* Current static transport getters start with sub rsp,28 followed by
@@ -465,7 +455,7 @@ static int prepare_hook_at(BYTE *entry,const Site *site,const void *callback,siz
         length+=instruction;
     }
     if (!native_function_span(entry,length)) return 0;
-    page=allocate_near(entry);
+    page=allocate_hook_slot(entry,length);
     if (!page) return 0;
     memcpy(page,entry,length);
     for (position=0;position<length;position+=instruction) {
@@ -473,14 +463,12 @@ static int prepare_hook_at(BYTE *entry,const Site *site,const void *callback,siz
             int32_t displacement,replacement;
             instruction=7; memcpy(&displacement,entry+position+2,4);
             relative=(int64_t)(uintptr_t)(entry+position+7)+displacement-(int64_t)(uintptr_t)(page+position+7);
-            if (relative<INT32_MIN || relative>INT32_MAX) { VirtualFree(page,0,MEM_RELEASE); return 0; }
+            if (relative<INT32_MIN || relative>INT32_MAX) return 0;
             replacement=(int32_t)relative; memcpy(page+position+2,&replacement,4);
         } else instruction=prologue_instruction(entry+position);
     }
     absolute_jump(page+length,entry+length);
     absolute_jump(page+64,callback);
-    if (!VirtualProtect(page,4096,PAGE_EXECUTE_READ,&previous) ||
-        !FlushInstructionCache(GetCurrentProcess(),page,4096)) { VirtualFree(page,0,MEM_RELEASE); return 0; }
     hook_pages[index]=page;
     memset(patch,0,sizeof(*patch)); patch->address=entry; patch->name=site->name; patch->length=length;
     memcpy(patch->before,entry,length); memset(patch->after,0x90,length); patch->after[0]=0xe9;
@@ -589,7 +577,7 @@ static void refresh_runtime_patches(const char *stage,int require_complete) {
     if (valid) log_line("Runtime patch stage complete; pending=%llu",(unsigned long long)pending);
     ReleaseSRWLockExclusive(&runtime_patch_lock);
     if (!valid) { error("Runtime staged method/signature/prologue mismatch; game startup stopped"); ExitProcess(1); }
-    if (require_complete && runtime_controls_enabled) InterlockedExchange(&live_settings_ready,1);
+    if (require_complete && runtime_controls_enabled && !InterlockedExchange(&live_settings_ready,1)) notify_runtime_status();
 }
 static void finish_initialization(void) {
     LONG previous=InterlockedCompareExchange(&patches_ready,-1,0);
@@ -887,6 +875,7 @@ static int identity_self_test(void) {
 #include "live_settings_tests.h"
 #include "localization_tests.h"
 #include "touch_mode_tests.h"
+#include "optimization_tests.h"
 static int self_test(void) {
     BYTE *page=VirtualAlloc(NULL,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
     Patch patches[2]; DWORD previous; MEMORY_BASIC_INFORMATION info; int ok;
@@ -927,7 +916,7 @@ static int self_test(void) {
             ok=ok && apply_patches(&hook,1) && ((TestNineFn)page)((void *)1,(void *)2,(void *)3,(void *)4,(void *)5,6,7,(void *)8,(void *)9)==46;
             if (!write_code(page,hook.before,hook.length)) ok=0;
             ok=ok && ((TestNineFn)page)((void *)1,(void *)2,(void *)3,(void *)4,(void *)5,6,7,(void *)8,(void *)9)==45;
-            VirtualFree(hook_pages[0],0,MEM_RELEASE); hook_pages[0]=NULL;
+            release_hook_slot(0);
         }
     }
     ok=ok && client_config_name_test() && launch_switches_test() && prefill_config_self_test() && routing_self_test() && identity_self_test() && assembly_manifest_test() && runtime_resolution_test(page) && staged_loading_test(page+512) && local_sdk_self_test() && transport_routing_test(page) && bootstrap_trampoline_test(page+128);
@@ -998,6 +987,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
         if (!wcscmp(argv[i],L"--capture-test")) {
             rc=i+1<argc && protocol_capture_test(argv[i+1])?0:1; goto done;
         }
+        if (!wcscmp(argv[i],L"--optimization-test")) {
+            rc=i+1<argc && hook_pool_test() && capture_cache_test(argv[i+1]) && runtime_notifications_test(argv[i+1])?0:1; goto done;
+        }
         if (!wcscmp(argv[i],L"--touch-mode-test")) {
             rc=i+1<argc && touch_mode_test(argv[i+1])?0:1; goto done;
         }
@@ -1016,7 +1008,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             log_line("Self-tests are not included in this build; use build.ps1 -SelfTest"); goto done;
         }
 #endif
-        if (!wcscmp(argv[i],L"--touch-mode-test")) {
+        if (!wcscmp(argv[i],L"--touch-mode-test") || !wcscmp(argv[i],L"--optimization-test")) {
             log_line("Self-tests are not included in this build; use build.ps1 -SelfTest"); goto done;
         }
         if (!wcscmp(argv[i],L"--help")) {

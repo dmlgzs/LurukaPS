@@ -31,6 +31,17 @@ static const MethodSpec capture_specs[CAPTURE_METHOD_COUNT]={
         {"Newtonsoft.Json.Formatting","Newtonsoft.Json.JsonConverter[]"}}
 };
 typedef struct { char *text; size_t length,capacity; } CaptureText;
+enum { CAPTURE_SCRATCH_COUNT=4,CAPTURE_SCRATCH_LIMIT=65536,CAPTURE_FIELD_CACHE_LIMIT=262144 };
+typedef struct { CaptureText line; int busy; } CaptureScratch;
+typedef struct { void *field; size_t offset,length; } CaptureField;
+typedef struct CaptureFieldCache {
+    void *klass; struct CaptureFieldCache *next; CaptureField *fields; size_t count,capacity;
+    CaptureText names;
+} CaptureFieldCache;
+static SRWLOCK capture_cache_lock=SRWLOCK_INIT;
+static CaptureScratch capture_scratch[CAPTURE_SCRATCH_COUNT];
+static CaptureFieldCache *capture_field_cache[64];
+static size_t capture_field_cache_bytes;
 static int capture_append(CaptureText *out,const char *text,size_t length) {
     size_t needed,capacity; char *grown;
     if (length>SIZE_MAX-out->length-1) return 0;
@@ -45,10 +56,10 @@ static int capture_append(CaptureText *out,const char *text,size_t length) {
     return 1;
 }
 static int capture_literal(CaptureText *out,const char *text) { return capture_append(out,text,strlen(text)); }
-static int capture_name(CaptureText *out,const char *name) {
-    const unsigned char *p=(const unsigned char *)name;
+static int capture_name_slice(CaptureText *out,const char *name,size_t length) {
+    const unsigned char *p=(const unsigned char *)name,*end=p+length;
     if (!capture_literal(out,"\"")) return 0;
-    for (;*p;++p) {
+    for (;p<end;++p) {
         char escaped[7];
         if (*p<32) { snprintf(escaped,sizeof(escaped),"\\u%04x",*p); if (!capture_literal(out,escaped)) return 0; }
         else {
@@ -58,19 +69,52 @@ static int capture_name(CaptureText *out,const char *name) {
     }
     return capture_literal(out,"\":");
 }
+static int capture_name(CaptureText *out,const char *name) { return capture_name_slice(out,name,strlen(name)); }
 static int capture_managed_text(CaptureText *out,void *value) {
     int32_t length=rt.string_length(value); const uint16_t *chars=rt.string_chars(value); int bytes;
     if (length<0 || (!chars && length)) return 0;
     if (!length) return 1;
     bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,(const wchar_t *)chars,length,NULL,0,NULL,NULL);
     if (bytes<=0) return 0;
-    {
-        char *utf8=malloc((size_t)bytes); int ok;
-        if (!utf8) return 0;
-        ok=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,(const wchar_t *)chars,length,utf8,bytes,NULL,NULL)==bytes &&
-            capture_append(out,utf8,(size_t)bytes);
-        free(utf8); return ok;
+    /* Reserve directly in the record; avoid a second UTF-8 allocation/copy. */
+    { size_t start=out->length; char *grown;
+      if ((size_t)bytes>SIZE_MAX-start-1) return 0;
+      if (start+(size_t)bytes+1>out->capacity) {
+          size_t capacity=out->capacity?out->capacity:4096;
+          while (capacity<start+(size_t)bytes+1) {
+              if (capacity>SIZE_MAX/2) { capacity=start+(size_t)bytes+1; break; } capacity*=2;
+          }
+          grown=realloc(out->text,capacity); if (!grown) return 0;
+          out->text=grown; out->capacity=capacity;
+      }
+      if (WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,(const wchar_t *)chars,length,out->text+start,bytes,NULL,NULL)!=bytes) return 0;
+      out->length=start+(size_t)bytes; out->text[out->length]=0; return 1; }
+}
+static CaptureScratch *capture_take_scratch(void) {
+    CaptureScratch *result=NULL; size_t i;
+    AcquireSRWLockExclusive(&capture_cache_lock);
+    for (i=0;i<CAPTURE_SCRATCH_COUNT;++i) if (!capture_scratch[i].busy) {
+        result=capture_scratch+i; result->busy=1; result->line.length=0; break;
     }
+    ReleaseSRWLockExclusive(&capture_cache_lock); return result;
+}
+static void capture_return_scratch(CaptureScratch *scratch,CaptureText *line) {
+    if (!scratch || line->capacity>CAPTURE_SCRATCH_LIMIT) { free(line->text); memset(line,0,sizeof(*line)); }
+    if (scratch) {
+        AcquireSRWLockExclusive(&capture_cache_lock); scratch->line=*line; scratch->busy=0;
+        ReleaseSRWLockExclusive(&capture_cache_lock);
+    }
+}
+/* Caller owns the exclusive session lock: no snapshots can hold these pointers. */
+static void release_capture_resources(void) {
+    size_t i;
+    for (i=0;i<CAPTURE_SCRATCH_COUNT;++i) { free(capture_scratch[i].line.text); memset(capture_scratch+i,0,sizeof(capture_scratch[i])); }
+    for (i=0;i<64;++i) {
+        CaptureFieldCache *entry=capture_field_cache[i];
+        while (entry) { CaptureFieldCache *next=entry->next; free(entry->fields); free(entry->names.text); free(entry); entry=next; }
+        capture_field_cache[i]=NULL;
+    }
+    capture_field_cache_bytes=0;
 }
 static uint32_t capture_invoke(size_t index,void *self,void **args) {
     void *exception=NULL,*value=rt.invoke(capture_methods[index],self,args,&exception);
@@ -123,9 +167,64 @@ static int setup_protocol_capture(void) {
     log_line("Protocol capture ready: client ProtoJsonSerializer settings; Pack entry / UnPackPacket return; callback excluded");
     return 1;
 }
+static CaptureFieldCache *capture_cached_fields(void *type) {
+    size_t bucket=((uintptr_t)type>>4)%64; CaptureFieldCache *entry; void *klass;
+    AcquireSRWLockExclusive(&capture_cache_lock);
+    for (entry=capture_field_cache[bucket];entry;entry=entry->next) if (entry->klass==type) goto done;
+    if (capture_field_cache_bytes>=CAPTURE_FIELD_CACHE_LIMIT) goto done;
+    for (klass=type;klass && klass!=capture_message_class;klass=capture_parent(klass)) {}
+    if (!klass) goto done;
+    entry=calloc(1,sizeof(*entry)); if (!entry) goto done;
+    entry->klass=type; entry->names.text=malloc(128); entry->names.capacity=entry->names.text?128:0;
+    if (!entry->names.text) goto failed;
+    for (klass=type;klass;klass=capture_parent(klass)) {
+        void *iterator=NULL,*field;
+        while ((field=capture_fields(klass,&iterator))) {
+            const char *name=capture_field_name(field); size_t length,offset;
+            if (capture_field_flags(field)&0x10) continue;
+            if (!name) goto failed;
+            length=strlen(name);
+            if (length>17 && name[0]=='<' && !strcmp(name+length-16,">k__BackingField")) { ++name; length-=17; }
+            if (length==8 && !memcmp(name,"callback",8)) continue;
+            if (entry->count==entry->capacity) {
+                size_t capacity=entry->capacity?entry->capacity*2:16; CaptureField *grown;
+                if (capacity>CAPTURE_FIELD_CACHE_LIMIT/sizeof(*grown)) goto failed;
+                grown=realloc(entry->fields,capacity*sizeof(*grown)); if (!grown) goto failed;
+                entry->fields=grown; entry->capacity=capacity;
+            }
+            if (length>CAPTURE_FIELD_CACHE_LIMIT/6) goto failed;
+            offset=entry->names.length;
+            if (!capture_name_slice(&entry->names,name,length)) goto failed;
+            entry->fields[entry->count++]=(CaptureField){field,offset,entry->names.length-offset};
+            if (sizeof(*entry)+entry->capacity*sizeof(CaptureField)+entry->names.capacity>
+                CAPTURE_FIELD_CACHE_LIMIT-capture_field_cache_bytes) goto failed;
+        }
+    }
+    capture_field_cache_bytes+=sizeof(*entry)+entry->capacity*sizeof(CaptureField)+entry->names.capacity;
+    entry->next=capture_field_cache[bucket]; capture_field_cache[bucket]=entry; goto done;
+failed:
+    free(entry->fields); free(entry->names.text); free(entry); entry=NULL;
+done:
+    ReleaseSRWLockExclusive(&capture_cache_lock); return entry;
+}
 static int capture_json_message(CaptureText *out,void *message,void *serializer) {
     void *klass; int comma=0;
     if (!message) return capture_literal(out,"null");
+    { CaptureFieldCache *entry=capture_cached_fields(object_class(message)); size_t i;
+      if (entry) {
+          if (!capture_literal(out,"{")) return 0;
+          for (i=0;i<entry->count;++i) {
+              const CaptureField *field=entry->fields+i; void *value=capture_field_object(field->field,message);
+              uint32_t root=value?rt.gc_new(value,1):0; int ok;
+              if (value && !root) return 0;
+              ok=(!i || capture_literal(out,",")) && capture_append(out,entry->names.text+field->offset,field->length) &&
+                  capture_json_value(out,root?rt.gc_target(root):NULL,serializer);
+              if (root) rt.gc_free(root);
+              if (!ok) return 0;
+          }
+          return capture_literal(out,"}");
+      } }
+    /* Exhausted/oversized cache or allocation failure: retain the original walk. */
     for (klass=object_class(message);klass && klass!=capture_message_class;klass=capture_parent(klass)) {}
     if (!klass || !capture_literal(out,"{")) return 0;
     for (klass=object_class(message);klass;klass=capture_parent(klass)) {
@@ -163,7 +262,9 @@ static int capture_write(const CaptureText *line) {
     return ok;
 }
 static void capture_message(void *message,const char *direction,int success) {
+    if (!setting_enabled(&capture_messages)) return;
     DWORD saved_error=GetLastError(); SYSTEMTIME now; CaptureText line={0}; char prefix[160];
+    CaptureScratch *scratch=NULL;
     uint32_t message_root=0,serializer=0; void *args[1]; int ok=0;
     if (capture_busy) return;
     AcquireSRWLockShared(&capture_session_lock);
@@ -179,6 +280,7 @@ static void capture_message(void *message,const char *direction,int success) {
             if (msgid==CAPTURE_PROTO_PING || msgid==CAPTURE_PROTO_RECYCLE) { ok=1; goto done; }
         }
     }
+    scratch=capture_take_scratch(); if (scratch) line=scratch->line;
     if (message && !(message_root=rt.gc_new(message,1))) goto done;
     args[0]=rt.gc_target(capture_settings_root); serializer=capture_invoke(CAPTURE_CREATE,NULL,args);
     if (!serializer) goto done;
@@ -189,11 +291,13 @@ static void capture_message(void *message,const char *direction,int success) {
     ok=capture_literal(&line,"\"msg\":") && capture_json_message(&line,message_root?rt.gc_target(message_root):NULL,rt.gc_target(serializer)) &&
         capture_literal(&line,"}\n") && capture_write(&line);
 done:
-    if (!ok && InterlockedCompareExchange(&capture_failed,1,0)==0)
+    if (!ok && InterlockedCompareExchange(&capture_failed,1,0)==0) {
         log_line("ERROR: Protocol capture serialization/write failed; capture stopped, original network calls continue");
+        notify_runtime_status();
+    }
     if (serializer) rt.gc_free(serializer);
     if (message_root) rt.gc_free(message_root);
-    free(line.text); capture_busy=0; ReleaseSRWLockShared(&capture_session_lock); SetLastError(saved_error);
+    capture_return_scratch(scratch,&line); capture_busy=0; ReleaseSRWLockShared(&capture_session_lock); SetLastError(saved_error);
 }
 static void capture_pack(void *self,void *message,int32_t *length,void **data,const void *method) {
     capture_message(message,"send",-1);
@@ -245,6 +349,7 @@ static void close_protocol_capture(void) {
     AcquireSRWLockExclusive(&capture_lock);
     InterlockedExchange(&capture_failed,1); /* In-flight snapshots must not log after shutdown. */
     if (capture_file!=INVALID_HANDLE_VALUE) { CloseHandle(capture_file); capture_file=INVALID_HANDLE_VALUE; }
+    release_capture_resources();
     ReleaseSRWLockExclusive(&capture_lock);
     ReleaseSRWLockExclusive(&capture_session_lock);
 }

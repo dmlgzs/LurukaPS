@@ -155,7 +155,7 @@ static int staged_loading_test(BYTE *code) {
     for (i=0;i<5;++i) ok=ok && staged_load_arguments[i]==(void *)(i+1);
     queries=staged_queries;
     ok=ok && load_meta_callback((void *)1,(void *)2,(void *)3,(void *)4,(void *)5)==7 && staged_queries==queries && getter()==0;
-    if (hook_pages[27]) { VirtualFree(hook_pages[27],0,MEM_RELEASE); hook_pages[27]=NULL; }
+    release_hook_slot(27);
     memset(sites,0,sizeof(sites)); memset(site_installed,0,sizeof(site_installed));
     log_line("Deferred HybridCLR types, incompatible signatures, synchronous installation and loader ABI/results: %s",ok?"PASS":"FAIL");
     return ok;
@@ -182,7 +182,7 @@ static int bootstrap_trampoline_test(BYTE *code) {
     memcpy(&entry,&code,sizeof(entry));
     ok=apply_patches(&patch,1) && entry("test")==7 && test_init_calls==1;
     ok=ok && write_code(code,patch.before,patch.length) && entry("test")==7;
-    VirtualFree(hook_pages[5],0,MEM_RELEASE); hook_pages[5]=NULL;
+    release_hook_slot(5);
     return ok && !prologue_instruction((const BYTE *)"\x48\x8b\x05\x00\x00\x00\x00") &&
         !prologue_instruction((const BYTE *)"\xe8\x00\x00\x00\x00") &&
         !prologue_instruction((const BYTE *)"\xe9\x00\x00\x00\x00");
