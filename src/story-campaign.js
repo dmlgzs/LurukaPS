@@ -315,7 +315,11 @@ export function ensureStoryCampaignScene(tables, state, now) {
     const run = state.storyCampaign
     if (!run || state.world.map_id !== run.map_id) return false
     const rows = tables.get(`worldmap_${run.map_id}`),
-        records = (state.worldObjects ??= {})
+        records = (state.worldObjects ??= {}),
+        sceneTime =
+            Number.isSafeInteger(run.start_time) && run.start_time > 0 && run.start_time <= 0xffffffff
+                ? run.start_time
+                : null
     let changed = false
     if (run.initialized_scene !== run.map_id) {
         for (const key of Object.keys(records)) if (key.startsWith(`${run.map_id}:`)) delete records[key]
@@ -352,7 +356,24 @@ export function ensureStoryCampaignScene(tables, state, now) {
             }
             changed = true
         }
-        if (tables.find('world_spawner', row.spawnerId)?.objectType !== 50) continue
+        const spawner = tables.find('world_spawner', row.spawnerId)
+        // Current ServerMap adds10 to next_time. Restore persistent hidden
+        // props and dormant task groups before the inactive-group early return,
+        // without replacing any explicit timer or inventing an old run's date.
+        if (
+            sceneTime !== null &&
+            record.active === false &&
+            spawner &&
+            spawner.objectType !== 51 &&
+            (spawner.objectType === 50 || !String(spawner.spawnerReborn ?? '').trim()) &&
+            (record.time === undefined || record.time === 0) &&
+            (record.next_time === undefined || record.next_time === 0)
+        ) {
+            record.time = sceneTime
+            record.next_time = 0
+            changed = true
+        }
+        if (spawner?.objectType !== 50) continue
         const phase = campaignSceneGroupPhase(tables, state, run, row, record, waves)
         const group = tables.find('world_enemy_group', row.expandId)
         const packs = String(group?.enemyList ?? '')

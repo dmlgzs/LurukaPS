@@ -43,6 +43,10 @@ export function recordLocalCampaignStory(c, r) {
             const record = c.state.worldObjects?.[run.map_id + ':' + row.id]
             if (record) {
                 record.active = false
+                // This accepted graph deletion remains in force for the run;
+                // it is not an epoch-zero timer that should immediately expire.
+                record.time = c.now
+                record.next_time = 0
                 const { claims, ...wire } = record
                 objects.push(wire)
             }

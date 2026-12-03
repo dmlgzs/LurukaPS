@@ -126,14 +126,21 @@ test('loading omits inactive group monsters and HP, and preserves activated stat
     try {
         const s = store.load(session.id).state
         setup(s)
-        ensureStoryCampaignScene(tables, s, 2)
+        const now = 1800000001
+        s.storyCampaign.start_time = now - 1
+        ensureStoryCampaignScene(tables, s, now)
         assert.equal(s.worldObjects['6228:2100044'].expand_data?.battle_group, undefined)
+        assert.equal(s.worldObjects['6228:2100044'].time, s.storyCampaign.start_time)
+        assert(
+            (s.worldObjects['6228:2100044'].next_time ?? 0) + 10 <= s.worldObjects['6228:2100044'].time,
+            'dormant task groups must not enter an already-expired native refresh queue',
+        )
         assert.equal(s.combat.entities[root], undefined)
         s.combat.entities[root] = { uuid: root, hp: 214, alive_state: 0 }
         s.combat.hatred ??= { objects: {}, players: {} }
         s.combat.hatred.objects[root] = { id: root, target_obj_ids: [], player_obj_ids: [1] }
         const out = []
-        syncStoryCampaignEnemies({ state: s, tables, now: 2, pushBefore: (name, data) => out.push({ name, data }) })
+        syncStoryCampaignEnemies({ state: s, tables, now, pushBefore: (name, data) => out.push({ name, data }) })
         assert.ok(
             !out
                 .filter((p) => p.name === 'CSProtoObjBattleInfoSync')
