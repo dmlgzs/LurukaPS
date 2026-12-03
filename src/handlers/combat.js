@@ -703,7 +703,11 @@ export function registerCombat(on) {
                     })
                     if (trace.length > 48) trace.splice(0, trace.length - 48)
                 }
-                if (enemy?.hp !== undefined) enemyHurts.push({ source: rows.indexOf(row), hp: enemy.hp })
+                // Current DamageService only removes a target's predictive
+                // DamageIndex on10706, not on10009 or the request ACK. Heroes
+                // need the same accepted-hurt receipt as other local actors.
+                const acceptedHp = targetHero?.hp ?? enemy?.hp
+                if (acceptedHp !== undefined) enemyHurts.push({ source: rows.indexOf(row), hp: acceptedHp })
                 c.sharedBattle?.noteHurt(rows.indexOf(row), h)
             }
             if (row.attr_change) {
