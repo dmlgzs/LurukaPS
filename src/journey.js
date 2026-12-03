@@ -35,6 +35,7 @@ import { heroRankProgressRule, heroRankProgressValue } from './hero-rank-progres
 import { compileJourneyUnlocks, journeyReputationFacts, journeySystemFacts } from './journey-unlocks.js'
 import { petStarSoulProgressRule, petStarSoulProgressValue } from './pet-star-soul-progress.js'
 import { worldCollectionProgressRule, worldCollectionProgressValue } from './world-collection-progress.js'
+import { wildEggProgressRule, wildEggProgressValue, wildEggProgressRevision } from './wild-eggs.js'
 import { resourceBuildingProgressRule, resourceBuildingProgressValue } from './resource-building-progress.js'
 import { workerAssignmentProgressRule, workerAssignmentProgressValue } from './worker-assignment-progress.js'
 import { homeOrderProgressRule, homeOrderProgressValue } from './home-order-progress.js'
@@ -89,6 +90,7 @@ const direct = new Set([
     15070,
 ])
 function supportedShape(tokens, tables) {
+    if (tokens[0] === 13008) return wildEggProgressRule(tokens)
     if (tokens[0] === 15070) return duelTeachingProgressRule(tables, tokens)
     if (tokens[0] === 15040) return captureTalentProgressRule(tables, tokens)
     if (tokens[0] === 13110) return petPuzzleJourneyProgressRule(tokens)
@@ -174,9 +176,9 @@ export function journeyModel(tables) {
         row.supported =
             (direct.has(tokens[0]) ||
                 shared.has(tokens[0]) ||
-                [12018, 12055, 15045, 13039, 15003, 13099, 12227, 12228, 15072, 12062, 12016, 15010, 12247].includes(
-                    tokens[0],
-                )) &&
+                [
+                    12018, 12055, 15045, 13039, 13008, 15003, 13099, 12227, 12228, 15072, 12062, 12016, 15010, 12247,
+                ].includes(tokens[0])) &&
             supportedShape(tokens, tables) &&
             (tokens[0] !== 12058 || tokens[2] === row.targetParam) &&
             (tokens[0] !== 12100 || tokens[2] === row.targetParam) &&
@@ -199,8 +201,8 @@ export function journeyModel(tables) {
             (tokens[0] !== 15030 || row.targetParam === 1) &&
             (tokens[0] !== 16042 || tokens.at(-1) === row.targetParam) &&
             (![
-                11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 15003, 13099, 12227, 12228,
-                15072, 12062, 12016, 15010, 15027, 12247, 12275, 15038, 16074, 15033, 16018, 15044, 16016, 2503,
+                11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 13008, 15003, 13099, 12227,
+                12228, 15072, 12062, 12016, 15010, 15027, 12247, 12275, 15038, 16074, 15033, 16018, 15044, 16016, 2503,
             ].includes(tokens[0]) ||
                 tokens.at(-1) === row.targetParam)
         row.guidedId = guided.get(row.condition)?.id
@@ -398,6 +400,7 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (kind === 12055) return heroRankProgressValue(tables, state, row.tokens)
     if (kind === 15045) return petStarSoulProgressValue(tables, state, row.tokens, facts)
     if (kind === 13039) return worldCollectionProgressValue(tables, state, row.tokens, facts)
+    if (kind === 13008) return wildEggProgressValue(state, row.tokens)
     if (kind === 12016) return resourceBuildingProgressValue(tables, state, row.tokens, facts)
     if (kind === 12247) return workerAssignmentProgressValue(tables, state, row.tokens, facts)
     if (kind === 15010) return materialClearValue(tables, state, row.tokens, facts)
@@ -694,6 +697,7 @@ function sourceRevisions(state, model, now) {
         shopPurchase: shopPurchaseRevision(state),
         spending: resourceSpendingRevision(state),
         worldBossKill: worldBossKillRevision(state),
+        wildEggPickup: wildEggProgressRevision(state),
         playableCompletion: playableCompletionRevision(state),
     }
     ensure(

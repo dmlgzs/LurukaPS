@@ -4,6 +4,7 @@ import { activateWorldPoint, isWorldPointObject } from '../world-point-activatio
 import { observeWorldPointExploration } from '../world-point-exploration.js'
 import { recordRegionalPuzzleCompletion, observeRegionalPuzzleExploration } from '../regional-puzzle-exploration.js'
 import { astraxiomPickupReward } from '../astraxiom.js'
+import { wildEggReward, recordWildEggAward } from '../wild-eggs.js'
 import { petPuzzleRule } from '../pet-puzzles.js'
 import { registerWorldElevator } from './world-elevator.js'
 import { rewardSource } from '../reward-source.js'
@@ -307,7 +308,8 @@ export function registerWorldObjects(on, tables) {
             const claims = old.claims ?? {}
             let rewards = [],
                 dropIds = [],
-                astraxiomPresentation = false
+                astraxiomPresentation = false,
+                wildEggPlan
             const collecting = !drops.length ? collectingRows(catalog, spawner.id) : [],
                 collection = !drops.length ? collectionReward(catalog, spawner, collecting) : {},
                 collectionMode = !!collection.dropId || collecting.length > 0,
@@ -369,6 +371,21 @@ export function registerWorldObjects(on, tables) {
                             )
                         claims.complete = true
                     }
+                } else if (full && spawner.objectType === 31) {
+                    // Current ordinary EggTakeup passes zero interact/tool IDs
+                    // through TryInteractObject and marks WorldObj.complete.
+                    ensure(
+                        (input.interact_type ?? 0) === 0 &&
+                            (input.interact_id ?? 0) === 0 &&
+                            (input.tool_type ?? 0) === 0 &&
+                            (input.tool_cfg_id ?? 0) === 0 &&
+                            worldCondition(row.appearCond, c.state, c.tables) &&
+                            (!row.disappearCond || !worldCondition(row.disappearCond, c.state, c.tables)),
+                        'Wild egg pickup does not match its current source',
+                        ErrorCode.CannotInteract,
+                    )
+                    wildEggPlan = wildEggReward(tables, spawner, c.randomInt)
+                    rewards = [wildEggPlan.item]
                 } else if (full && spawner.objectType === 37) {
                     ensure(
                         String(row.interactOptions || spawner.interactOps)
@@ -394,6 +411,26 @@ export function registerWorldObjects(on, tables) {
                 }
                 if (rewards.length) {
                     rewards = grantRewards(c.tables, c.state, rewards)
+                    if (wildEggPlan) {
+                        ensure(
+                            rewards.length === 1 &&
+                                rewards[0].itemtype === 14 &&
+                                rewards[0].itemid === wildEggPlan.item.itemid &&
+                                rewards[0].itemnum === 1,
+                            'Wild egg reward did not create the selected instance',
+                            ErrorCode.GameConfig,
+                        )
+                        const receipt = {
+                            map_id: c.state.world.map_id,
+                            obj_id: id,
+                            spawner_id: spawner.id,
+                            egg_id: rewards[0].itemid,
+                            egg_guid: Number(rewards[0].guid),
+                            basis: wildEggPlan.basis,
+                        }
+                        recordWildEggAward(c.state, receipt)
+                        claims.wild_egg_v1 = receipt
+                    }
                     awarded = true
                 }
                 if (!collectionMode) claims[full ? 'complete' : stageKey] = true
