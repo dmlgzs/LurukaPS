@@ -766,6 +766,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.shopPurchase !== revisions.shopPurchase) kinds.push(12061)
         if (ledger.observedSources?.spending !== revisions.spending) kinds.push(15012)
         if (ledger.observedSources?.worldBossKill !== revisions.worldBossKill) kinds.push(15049)
+        if (ledger.observedSources?.wildEggPickup !== revisions.wildEggPickup) kinds.push(13008)
         if (ledger.observedSources?.playableCompletion !== revisions.playableCompletion) kinds.push(13060, 15030)
         if (ledger.observedSources?.gift !== revisions.gift) kinds.push(12227, 12228)
         if (ledger.observedSources?.levelUpSuccess !== revisions.levelUpSuccess) kinds.push(15000, 15001)

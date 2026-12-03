@@ -62,6 +62,13 @@ test('LOCAL current wild egg pickup delivers before9133, counts only successful 
             target = model.byTarget.get(3070310)
         assert.equal(target.supported, true)
         assert.equal(journeyValue(f.tables, f.state(), target), 1)
+        const journeySync = frames.find((p) => p.id === f.protocol.byName.get('SCProtoJourneySync').id)
+        assert(journeySync, 'successful pickup must immediately publish the journey change')
+        assert.equal(
+            decode(journeySync).journey_target.find((row) => row.target_id === 3070310).target_progress[0]
+                .condition_val,
+            1,
+        )
         const retry = f.call('WorldObjInteract', request(sources[0]))
         assert.deepEqual(decode(retry.find((p) => p.id === 9133)).objs[0].rewards.rewards, [])
         assert.equal(eggCount(), beforeEggs + 1)
