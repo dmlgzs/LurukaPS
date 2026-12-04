@@ -72,6 +72,28 @@ test('current difficulty V death credits III and V once using death facts, with 
         call('TryCreateWorldObj', { objs: [guid] })
         const definition = enemyDefinition(tables, state(), guid)
         assert.equal(definition.config_id, 400069)
+        assert.equal(tables.find('enemy_pack', definition.pack_id).RefreshLimitType, 1)
+        assert.equal(state().worldBossDeathFacts, undefined, 'appearance and old counters are not new death facts')
+        // An imported diagnostic row is not permission to reconstruct any
+        // achievement or quota. Keep it intact when appending the real death.
+        const historicalFact = {
+            sequence: 1,
+            map_id: 100,
+            object_id: 200507,
+            enemy_id: 400062,
+            enemy_pack_id: 400062,
+            actor_guid: ((3n << 56n) | 200507n).toString(),
+            time: 1799990000,
+            runtime_epoch: 1,
+        }
+        store.transact(session.id, 0, (s) => {
+            s.worldBossDeathFacts = { version: 1, revision: 1, entries: [historicalFact] }
+        })
+        assert.equal(
+            worldBossKillValue(tables, state(), tokens(0)),
+            0,
+            'diagnostic history is not replayed as kill credit',
+        )
         const hit = () => {
             millis += 2
             return call('BattleInfoReduce', {
@@ -107,6 +129,21 @@ test('current difficulty V death credits III and V once using death facts, with 
             assert(BigInt(entry.finish_time) > 0n)
         }
         assert.deepEqual(state().worldBossKillProgress.counts, { '100:5:1:400069': '1' })
+        const deathFacts = structuredClone(state().worldBossDeathFacts),
+            deathFact = deathFacts.entries.at(-1)
+        assert.equal(deathFacts.entries.length, 2)
+        assert.equal(deathFacts.revision, 2)
+        assert.deepEqual(deathFacts.entries[0], historicalFact)
+        assert.equal(deathFact.actor_guid, guid)
+        assert.equal(deathFact.enemy_id, 400069)
+        assert.equal(deathFact.enemy_pack_id, definition.pack_id)
+        assert.equal(deathFact.object_id, row.id)
+        assert.equal(deathFact.map_id, 100)
+        assert.equal(deathFact.time, Math.floor(millis / 1000))
+        assert.equal(deathFact.runtime_epoch, state().combat.runtimeEpoch)
+        assert.equal(deathFact.attacker_guid, hero)
+        assert.equal(deathFact.player_source, true)
+        assert.deepEqual(JSON.parse(disk().state).worldBossDeathFacts, deathFacts)
         const facts = new Map()
         for (const [difficulty, expected] of [
             [0, 1],
@@ -137,12 +174,18 @@ test('current difficulty V death credits III and V once using death facts, with 
         const revision = disk().revision
         hit()
         assert.equal(disk().revision, revision, 'a repeated corpse report cannot repeat any difficulty credit')
+        assert.deepEqual(state().worldBossDeathFacts, deathFacts, 'repeated corpse reports do not append death facts')
         assert.deepEqual(JSON.parse(disk().state).worldBossKillProgress, state().worldBossKillProgress)
         session = {}
         call('EnterGame', { open_id: 'world-boss-difficulty-current' })
         assert.deepEqual(state().achievements.entries[5010006], terminal)
         assert.equal(worldBossKillValue(tables, state(), tokens(3)), 1)
         assert.equal(worldBossKillValue(tables, state(), tokens(5)), 1)
+        assert.deepEqual(
+            state().worldBossDeathFacts,
+            deathFacts,
+            'login preserves the recorded source instead of backfilling',
+        )
     } finally {
         store.close()
     }

@@ -6,6 +6,7 @@ import { WorldObjectCatalog } from './world-objects.js'
 import { taskEnemyGroups } from './task-enemy-groups.js'
 import { recordExplorationKill } from './kill-exploration.js'
 import { recordWorldBossKill } from './world-boss-kill-progress.js'
+import { recordWorldBossDeathFact } from './world-boss-death-facts.js'
 const catalogs = new WeakMap()
 function catalog(tables) {
     let value = catalogs.get(tables)
@@ -72,6 +73,7 @@ export function recordGuidedKill(tables, state, entity, now) {
     if (now !== undefined) {
         recordExplorationKill(tables, state, entity, now)
         recordWorldBossKill(tables, state, entity)
+        recordWorldBossDeathFact(tables, state, entity, now)
         activityChanged = recordActiveProgress(tables, state, 12002, 1, now)
         if ([1, 2].includes(tables.find('enemy', entity.config_id)?.enemyType))
             activityChanged = recordActiveProgress(tables, state, 15014, 1, now) || activityChanged
