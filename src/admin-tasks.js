@@ -30,6 +30,33 @@ const check = (ok, message, status = 400) => {
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const object = (v) => v && typeof v === 'object' && !Array.isArray(v)
 
+export function taskFlowNodes(graph) {
+    const reachable = new Set(),
+        stack = [graph.start]
+    while (stack.length) {
+        const id = stack.pop()
+        if (reachable.has(id)) continue
+        reachable.add(id)
+        stack.push(...asList(graph.nodes.get(id).nextNodeIdList).slice().reverse())
+    }
+    const incoming = new Map([...reachable].map((id) => [id, 0]))
+    for (const id of reachable)
+        for (const next of new Set(asList(graph.nodes.get(id).nextNodeIdList)))
+            incoming.set(next, incoming.get(next) + 1)
+    const pending = new Set(reachable),
+        result = []
+    while (pending.size) {
+        // Cycles have no linear order; resume at the first discovered node.
+        const id = [...pending].find((id) => incoming.get(id) === 0) ?? pending.values().next().value
+        pending.delete(id)
+        result.push({ ...graph.nodes.get(id), reachable: true })
+        for (const next of new Set(asList(graph.nodes.get(id).nextNodeIdList)))
+            incoming.set(next, incoming.get(next) - 1)
+    }
+    for (const node of graph.nodes.values()) if (!reachable.has(node.id)) result.push({ ...node, reachable: false })
+    return result
+}
+
 export class AdminTasks {
     constructor(gm) {
         this.gm = gm
@@ -117,54 +144,53 @@ export class AdminTasks {
             trace: !!active?.client_trace,
             epoch: state.taskEpochs?.[id] ?? 0,
             suggestedActive: asList(graph.nodes.get(graph.start).nextNodeIdList),
-            nodes: [...graph.nodes.values()]
-                .map((node) => {
-                    const saved = active?.nodes.find((n) => n.node_id === node.id)
-                    return {
-                        id: node.id,
-                        type: node.nodeType,
-                        typeName: nodeTypes[node.nodeType] ?? `类型${node.nodeType}`,
-                        name: steps.find((s) => s.nodeId === node.id)?.desc || node.name || '',
-                        next: asList(node.nextNodeIdList),
-                        state: saved
-                            ? 'active'
-                            : active?.finish_nodes.includes(node.id) || (!active && result.status === 'completed')
-                              ? 'finished'
-                              : 'unstarted',
-                        canActivate:
-                            node.nodeType !== 10 && (node.id === graph.end || asList(node.nextNodeIdList).length > 0),
-                        canFinish: node.id !== graph.end,
-                        conditions: nodeConditions(node).map((condition, index) => {
-                            const override = state.taskGoalOverrides?.[deliveryKey(state, id, node.id, index)]
-                            let value = saved?.node_values?.[index] ?? 0
-                            try {
-                                value = conditionValue(condition, state, {
-                                    taskId: id,
-                                    nodeId: node.id,
-                                    index,
-                                    tables: this.tables,
-                                    nodeConfig: node,
-                                })
-                            } catch {}
-                            let target = null,
-                                error = ''
-                            try {
-                                target = conditionTargetValue(condition)
-                            } catch (e) {
-                                error = e.message
-                            }
-                            return {
+            nodes: taskFlowNodes(graph).map((node) => {
+                const saved = active?.nodes.find((n) => n.node_id === node.id)
+                return {
+                    id: node.id,
+                    reachable: node.reachable,
+                    type: node.nodeType,
+                    typeName: nodeTypes[node.nodeType] ?? `类型${node.nodeType}`,
+                    name: steps.find((s) => s.nodeId === node.id)?.desc || node.name || '',
+                    next: asList(node.nextNodeIdList),
+                    state: saved
+                        ? 'active'
+                        : active?.finish_nodes.includes(node.id) || (!active && result.status === 'completed')
+                          ? 'finished'
+                          : 'unstarted',
+                    canActivate:
+                        node.nodeType !== 10 && (node.id === graph.end || asList(node.nextNodeIdList).length > 0),
+                    canFinish: node.id !== graph.end,
+                    conditions: nodeConditions(node).map((condition, index) => {
+                        const override = state.taskGoalOverrides?.[deliveryKey(state, id, node.id, index)]
+                        let value = saved?.node_values?.[index] ?? 0
+                        try {
+                            value = conditionValue(condition, state, {
+                                taskId: id,
+                                nodeId: node.id,
                                 index,
-                                id: condition.conditionId,
-                                target,
-                                error,
-                                value,
-                                override: override ?? null,
-                            }
-                        }),
-                    }
-                })
-                .sort((a, b) => (a.state === 'active' ? -1 : 0) - (b.state === 'active' ? -1 : 0) || a.id - b.id),
+                                tables: this.tables,
+                                nodeConfig: node,
+                            })
+                        } catch {}
+                        let target = null,
+                            error = ''
+                        try {
+                            target = conditionTargetValue(condition)
+                        } catch (e) {
+                            error = e.message
+                        }
+                        return {
+                            index,
+                            id: condition.conditionId,
+                            target,
+                            error,
+                            value,
+                            override: override ?? null,
+                        }
+                    }),
+                }
+            }),
             rewardNote: '管理操作本身不发奖励，后续领奖沿用现有游戏行为。',
         }
     }

@@ -656,12 +656,17 @@ async function loadTask(id, taskId) {
     $('#task-status').value = item.status
     $('#task-trace').checked = item.trace
     $('#task-nodes').replaceChildren(
-        ...item.nodes.map((node) => {
+        ...item.nodes.flatMap((node, index) => {
             const row = el('div', 'task-node')
+            row.dataset.node = String(node.id)
             row.dataset.search = `${node.id} ${node.name} ${node.typeName}`.toLocaleLowerCase()
             row.append(
                 el('strong', '', `${node.id} · ${node.typeName}${node.name ? ' · ' + node.name : ''}`),
-                el('small', '', `后续：${node.next.join('、') || '无'}`),
+                el(
+                    'small',
+                    '',
+                    `${node.reachable === false ? '未连接起点 · ' : ''}后续：${node.next.join('、') || '无'}`,
+                ),
             )
             const select = el('select', 'task-node-state')
             select.dataset.node = String(node.id)
@@ -696,7 +701,16 @@ async function loadTask(id, taskId) {
                 goals.append(label)
             }
             row.append(goals)
-            return row
+            const previous = item.nodes[index - 1]
+            if (previous?.next.includes(node.id)) {
+                const connector = el('div', 'task-connector')
+                connector.append(svgIcon('task-flow-arrow', 'task-flow-arrow'))
+                connector.setAttribute('aria-hidden', 'true')
+                connector.dataset.from = String(previous.id)
+                connector.dataset.to = String(node.id)
+                return [connector, row]
+            }
+            return [row]
         }),
     )
     $('#task-detail').hidden = false
@@ -1260,7 +1274,13 @@ $('#task-status').addEventListener('change', () => {
 })
 $('#task-node-query').addEventListener('input', () => {
     const q = $('#task-node-query').value.toLocaleLowerCase()
-    for (const row of document.querySelectorAll('.task-node')) row.hidden = !row.dataset.search.includes(q)
+    const visible = new Set()
+    for (const row of document.querySelectorAll('.task-node')) {
+        row.hidden = !row.dataset.search.includes(q)
+        if (!row.hidden) visible.add(row.dataset.node)
+    }
+    for (const connector of document.querySelectorAll('.task-connector'))
+        connector.hidden = !visible.has(connector.dataset.from) || !visible.has(connector.dataset.to)
 })
 $('#task-editor').addEventListener('submit', (event) => {
     event.preventDefault()

@@ -6,13 +6,15 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-tasks-'))
 process.env.LURUKAPS_REWARD_SOURCE_LOG = path.join(dir, 'rewards.jsonl')
-const [{ configuration }, { startServer }, { seedPlayer }, { connectObtClient }, { taskUnlocked }] = await Promise.all([
-    import('../src/config.js'),
-    import('../src/server.js'),
-    import('../src/player.js'),
-    import('./helpers/obt-tcp-client.js'),
-    import('../src/tasks.js'),
-])
+const [{ configuration }, { startServer }, { seedPlayer }, { connectObtClient }, { taskUnlocked }, { taskFlowNodes }] =
+    await Promise.all([
+        import('../src/config.js'),
+        import('../src/server.js'),
+        import('../src/player.js'),
+        import('./helpers/obt-tcp-client.js'),
+        import('../src/tasks.js'),
+        import('../src/admin-tasks.js'),
+    ])
 const key = 'task-manager-only-test-admin-key-2026'
 async function fixture(database = ':memory:') {
     const server = await startServer(
@@ -73,6 +75,40 @@ async function fixture(database = ':memory:') {
             request(`players/${id}/account-commit`, { token, requestId, confirmed: true }),
     }
 }
+test('task display follows branch order, defers shared joins, retains disconnected nodes and terminates cycles', () => {
+    const graph = (rows) => ({
+        start: 1,
+        nodes: new Map(rows.map(([id, nextNodeIdList]) => [id, { id, nextNodeIdList }])),
+    })
+    const branch = graph([
+        [2, []],
+        [4, [2]],
+        [1, [90, 4, 4]],
+        [90, [70]],
+        [70, [2]],
+        [99, []],
+    ])
+    const ordered = taskFlowNodes(branch)
+    assert.deepEqual(
+        ordered.map((r) => r.id),
+        [1, 90, 70, 4, 2, 99],
+    )
+    assert.equal(ordered.at(-1).reachable, false)
+    assert(ordered.slice(0, -1).every((r) => r.reachable))
+    assert.equal(branch.nodes.get(1).reachable, undefined)
+    assert.deepEqual(
+        taskFlowNodes(
+            graph([
+                [2, []],
+                [3, [9, 2]],
+                [9, [3]],
+                [1, [9]],
+            ]),
+        ).map((r) => r.id),
+        [1, 9, 3, 2],
+    )
+})
+
 test('all current main and branch tasks include unaccepted entries; authentication and CSRF still gate writes', async () => {
     const f = await fixture()
     try {
@@ -86,6 +122,22 @@ test('all current main and branch tasks include unaccepted entries; authenticati
             assert.equal(r.data.item.type, type)
             assert.equal(r.data.item.status, 'unaccepted')
             assert(r.data.item.nodes.length > 0)
+            const nodes = r.data.item.nodes
+            if (id === 102010) {
+                assert.deepEqual(
+                    nodes.slice(0, 4).map((r) => r.id),
+                    [1, 32, 4, 18],
+                )
+                assert.equal(nodes.filter((r) => r.reachable).at(-1).id, 2)
+                assert.deepEqual(
+                    nodes.filter((r) => !r.reachable).map((r) => r.id),
+                    [27, 28, 29, 35],
+                )
+            } else
+                assert.deepEqual(
+                    nodes.map((r) => r.id),
+                    [1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 2],
+                )
         }
         const list = await f.request(`players/${f.id}/tasks?type=2&status=unaccepted&q=202005`)
         assert.equal(list.data.items[0].id, 202005)
@@ -118,6 +170,9 @@ test('flow and goal edits persist to normal login; completion and reset do not r
         const requestId = randomUUID()
         assert.equal((await f.commit(preview.data.token, requestId)).status, 200)
         assert.equal((await f.commit(preview.data.token, requestId)).data.repeated, true)
+        const ordered = (await f.detail(102010)).data.item.nodes
+        assert.equal(ordered[0].id, 1)
+        assert.equal(ordered.find((r) => r.id === 6).state, 'active')
         let saved = f.server.store.load(f.id).state
         assert.equal(saved.tasks.find((t) => t.task_id === 102010).nodes[0].node_values[0], 1)
         assert.equal(saved.adminTaskControls, undefined)

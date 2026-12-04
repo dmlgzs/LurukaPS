@@ -754,6 +754,12 @@ main {
     padding: 1rem 0;
     color: var(--ink);
 }
+.task-layout #task-list {
+    max-height: 540px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+}
 .task-list-entry small {
     display: block;
     margin-top: 0.35rem;
@@ -773,6 +779,18 @@ main {
     padding: 1rem;
     border: 1px solid var(--line);
     border-radius: 8px;
+}
+.task-connector {
+    display: grid;
+    place-items: center;
+    height: 24px;
+    color: #c65f8b;
+    pointer-events: none;
+}
+.task-flow-arrow {
+    display: block;
+    width: 24px;
+    height: 24px;
 }
 .task-node small {
     display: block;
