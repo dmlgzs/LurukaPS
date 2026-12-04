@@ -17,6 +17,9 @@ import {
     plannedCombatInitialization,
     recordCombatInitialization,
 } from '../combat-scene-snapshots.js'
+// Current OnResetHatred0600e404/0600e405 brackets player-node removal
+// in enemy return-home suppression only for this response reason.
+const TASK_STORY_EXIT_NO_ENEMY_RESET = 1
 function runtime(c) {
     const state = combatState(c.state, c.now)
     state.summons ??= {}
@@ -342,7 +345,12 @@ export function registerWorldCombat(on) {
         const id = actor(c, r.obj_id),
             battle = runtime(c)
         clearHatred(battle, id, !!r.is_player)
-        return { is_player: !!r.is_player, obj_id: id }
+        const response = { is_player: !!r.is_player, obj_id: id }
+        // RequestExitBattleWithAllForTaskStory060092de is the current
+        // forced-player caller. Normal death/transfer/escape uses060092dd
+        // with force=false. Do not suppress object resets or foreign nodes.
+        if (r.is_player && r.force_reset && id === String(c.id)) response.reason = TASK_STORY_EXIT_NO_ENEMY_RESET
+        return response
     })
     on('HatredResetToHomeSync', (c, r) => {
         const id = actor(c, r.obj_id),

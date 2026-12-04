@@ -41,7 +41,7 @@ function nodes(value) {
     })
 }
 
-// CBT3 BattleManager.IsInBattle0600cb52 -> BattleRelationGraph0600cbc5:
+// Current1.0 BattleManager.IsInBattle0600e383 -> BattleRelationUtil0600e432:
 // the player's FightSet UUID is the account/player ID, not its current hero.
 // 10805/10806 are the existing authoritative relation-delta receivers. Do not
 // infer combat from a cast, recent damage, nearby enemies or nonempty entities.
@@ -75,7 +75,7 @@ export function playerIsInBattle(state) {
     const belongs = (initial) => {
         let id = initial
         const seen = new Set()
-        // GetFightSetInfoByEntity0600cbf7 follows summon/bullet owners with a
+        // GetFightSetInfoByEntity0600e42e/0600e42f follows summon/bullet owners with a
         // native recursion guard. Cycles/missing owners cannot invent a player.
         for (let depth = 0; depth < 5 && id && id !== '0' && !seen.has(id); depth++) {
             if (owned.has(id)) return true
