@@ -20,6 +20,7 @@ import { activeTaskWorldBattleSource } from './task-world-battle-source.js'
 import { worldCondition } from './handlers/world-objects.js'
 import { worldBossDailyExhausted, worldBossQuotaResetAt, publishWorldBossDaily } from './world-boss-daily.js'
 import { ownedBossRespawn, bossRespawnAvailableAt } from './world-boss-respawn-state.js'
+import { skillPositionSnapshot } from './skill-position-state.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -646,6 +647,8 @@ export function createWorldObjectAoi(c, request) {
             if (breakInfo) data.mon_base_data.break_info = breakInfo
             const combineInfo = breakCombineSnapshot(c, id)
             if (combineInfo) data.mon_base_data.break_combine_attack_state = combineInfo
+            const points = skillPositionSnapshot(c, id)
+            if (points.length) data.skill_points = points
         }
         c.push('SCProtoObjAppearNtf', {
             agent_uid: id,

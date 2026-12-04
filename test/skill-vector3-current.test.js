@@ -9,6 +9,8 @@ process.env.LURUKAPS_REWARD_SOURCE_LOG = path.join(artifacts, 'reward-source.jso
 process.env.LURUKAPS_WEEKLY_STORY_TRACE_DIR = path.join(artifacts, 'traces')
 const { createWeeklyStoryFixture } = await import('./weekly-story-current-fixture.js')
 const { ErrorCode } = await import('../src/error-codes.js')
+const { skillPositionSnapshot } = await import('../src/skill-position-state.js')
+const { combatEnemyRoot } = await import('../src/combat-enemy-lifecycle.js')
 
 test('current11246 weekly301 owner records named poses without movement and routes11247 with atomic ACK', () => {
     const f = createWeeklyStoryFixture('current-skill-vector3-301', { pastTaskIds: [106022] })
@@ -80,6 +82,45 @@ test('current11246 weekly301 owner records named poses without movement and rout
             f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session().id).state,
         )
         assert.deepEqual(disk.world.skillPositionRecords, saved.world.skillPositionRecords)
+        f.call('TryDeleteWorldObj', { u64s: [id] })
+        const beforeRebuild = structuredClone(f.state()),
+            beforeRebuildSQL = f.rawSQL(),
+            appear = f.protocol.byName.get('SCProtoObjAppearNtf')
+        f.protocol.encode = function (name, ...args) {
+            if (name === appear.rsp) throw Error('position-snapshot-codec')
+            return encode.call(this, name, ...args)
+        }
+        assert.throws(() => f.call('TryCreateWorldObj', { objs: [id] }), /position-snapshot-codec/)
+        assert.deepEqual(f.state(), beforeRebuild)
+        assert.deepEqual(f.rawSQL(), beforeRebuildSQL)
+        f.protocol.encode = encode
+        const rebuilt = f.call('TryCreateWorldObj', { objs: [id] }),
+            appearance = f.protocol.decode(appear.rsp, rebuilt.find((p) => p.id === appear.id).payload),
+            snapshot = appearance.obj.obj_data.find((r) => r.cli_battle_data?.unit_id === id).cli_battle_data
+        assert.deepEqual(snapshot.skill_points, [saved.world.skillPositionRecords.actors[id].M])
+        assert.deepEqual(f.hp(), hp)
+        assert.deepEqual(f.state().world.pos, worldPos)
+        assert.deepEqual(f.state().combat.enemyActivations, saved.combat.enemyActivations)
+        const context = { state: f.state(), combatSessionId: f.session().token },
+            nextLife = structuredClone(context.state),
+            legacy = structuredClone(context.state)
+        nextLife.combat.enemyActivations[combatEnemyRoot(id)].generation++
+        assert.deepEqual(
+            skillPositionSnapshot({ ...context, state: nextLife }, id),
+            [],
+            'old-life poses cannot enter a new generation',
+        )
+        assert.deepEqual(
+            skillPositionSnapshot({ ...context, combatSessionId: 'another-connection' }, id),
+            [],
+            'old connection poses cannot be replayed after login',
+        )
+        delete legacy.world.skillPositionRecords.actorScopes
+        assert.deepEqual(
+            skillPositionSnapshot({ ...context, state: legacy }, id),
+            [],
+            'unknown legacy lifetime is not inferred from a UUID',
+        )
         f.call('MultiCampaignQuit')
         assert.equal(f.state().world.skillPositionRecords, undefined)
     } finally {

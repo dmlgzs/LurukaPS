@@ -4,33 +4,10 @@ import { ensure } from './handlers/common.js'
 import { requireSkillVisualActor } from './skill-timeline-sync.js'
 import { isRetiredTrialActor } from './trial-actors.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
+import { skillPositionPoint, skillPositionLifeScope } from './skill-position-state.js'
 
 const object = (v) => v && typeof v === 'object' && !Array.isArray(v)
 const positive = (v) => Number.isSafeInteger(v) && v > 0
-function vector(value) {
-    ensure(
-        object(value) &&
-            Object.entries(value).every(
-                ([key, n]) =>
-                    ['x', 'y', 'z'].includes(key) && Number.isInteger(n) && n >= -0x80000000 && n <= 0x7fffffff,
-            ),
-        'Invalid skill position record vector',
-        ErrorCode.InvalidArgument,
-    )
-    return { ...value }
-}
-function point(value) {
-    ensure(
-        object(value) &&
-            typeof value.index === 'string' &&
-            value.index.length > 0 &&
-            Buffer.byteLength(value.index, 'utf8') <= 128 &&
-            !value.index.includes('\0'),
-        'Invalid skill position record key',
-        ErrorCode.InvalidArgument,
-    )
-    return { index: value.index, pos: vector(value.pos), dir: vector(value.dir) }
-}
 // Current PositionRecorderBehavior.Start0600c646 writes local AliveData first,
 // then reports11246;11247 only updates that same named pose cache. These are
 // not movement, cast admission, hit reports or a request to perform a skill.
@@ -60,7 +37,7 @@ export function recordSkillPosition(c, request) {
         'Invalid skill position record list',
         ErrorCode.InvalidArgument,
     )
-    const points = request.skill_move_points.map(point)
+    const points = request.skill_move_points.map((value) => skillPositionPoint(value))
     if (requireSkillVisualActor(c, id) === false) return
     const world = c.state.world,
         epoch = world.eventEpoch ?? 0
@@ -76,9 +53,16 @@ export function recordSkillPosition(c, request) {
     )
     const connection = createHash('sha256').update(c.combatSessionId).digest('hex'),
         old = world.skillPositionRecords
-    const actors =
-        old?.map === world.map_id && old.epoch === epoch && old.connection === connection ? { ...old.actors } : {}
-    const records = { ...(actors[id] ?? {}) }
+    const same = old?.map === world.map_id && old.epoch === epoch && old.connection === connection
+    ensure(
+        !same || old.actorScopes === undefined || object(old.actorScopes),
+        'Skill position scopes are damaged',
+        ErrorCode.GameConfig,
+    )
+    const actors = same ? { ...old.actors } : {},
+        actorScopes = same ? { ...old.actorScopes } : {},
+        scope = skillPositionLifeScope(c.state, id),
+        records = { ...(scope && actorScopes[id] !== scope ? {} : (actors[id] ?? {})) }
     for (const item of points)
         Object.defineProperty(records, item.index, {
             value: item,
@@ -93,7 +77,9 @@ export function recordSkillPosition(c, request) {
         ErrorCode.InvalidArgument,
     )
     actors[id] = records
-    world.skillPositionRecords = { map: world.map_id, epoch, connection, actors }
+    if (scope) actorScopes[id] = scope
+    else delete actorScopes[id]
+    world.skillPositionRecords = { map: world.map_id, epoch, connection, actors, actorScopes }
     c.broadcast({ kind: 'map', map: world.map_id, sender: c.id }, 'SCProtoSkillMovePointSync', {
         unit_id: id,
         skill_move_points: points,
