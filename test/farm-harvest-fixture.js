@@ -67,8 +67,8 @@ export function farmHarvestFixture(name, file = ':memory:', options = {}) {
             ensureHomeFarmHouses(tables, s)
         })
         call('EnterHome', { creator_id: session.id })
-        call('ActivityGet')
-        call('ActivityGet')
+        // Current1.0 has no ActivityGet request. Keep actual home entry;
+        // its normal dispatch observes achievements after qualification.
     }
     const field = (guid = 100) => state().home.builds.find((row) => row.guid === guid)
     const grow = (seedId, guid = 100, { seedReturn = false } = {}) => {
