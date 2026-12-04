@@ -147,6 +147,50 @@ test('all current main and branch tasks include unaccepted entries; authenticati
         await f.server.close()
     }
 })
+test('main tasks reverse their prerequisite chain across statuses and pages, with active tasks first', async () => {
+    const f = await fixture()
+    try {
+        f.server.store.transact(f.id, 0, (s) => {
+            s.tasks = s.tasks.filter((t) => f.server.game.tables.find('task', t.task_id)?.type !== 1)
+            for (const task_id of [106013, 102010])
+                s.tasks.push({ task_id, nodes: [], finish_nodes: [], reward_nodes: [], client_trace: false })
+            ;(s.taskRecords ??= []).push({ task_id: 102035, count: 1, time: 1 })
+        })
+        const before = structuredClone(f.server.store.load(f.id).state)
+        const first = await f.request(`players/${f.id}/tasks?type=1`),
+            second = await f.request(`players/${f.id}/tasks?type=1&page=2`)
+        assert.equal(first.status, 200)
+        assert.equal(first.data.total, 28)
+        assert.equal(first.data.items.length, 20)
+        const rows = [...first.data.items, ...second.data.items],
+            ids = rows.map((r) => r.id)
+        assert.deepEqual(ids.slice(0, 4), [102010, 106013, 102035, 102030])
+        assert.equal(rows[2].status, 'completed')
+        assert.equal(rows[3].status, 'unaccepted')
+        for (const [later, earlier] of [
+            [102030, 102025],
+            [106027, 106017],
+            [106014, 996001],
+            [996001, 106012],
+        ])
+            assert(ids.indexOf(later) < ids.indexOf(earlier), `${later} must precede ${earlier} in reverse flow order`)
+        assert.equal(new Set(ids).size, 28)
+        const filtered = await f.request(`players/${f.id}/tasks?type=1&q=1020`)
+        assert.deepEqual(
+            filtered.data.items.map((r) => r.id),
+            [102010, 102035, 102030, 102025, 102019, 102015],
+        )
+        const branch = await f.request(`players/${f.id}/tasks?type=2`)
+        assert.deepEqual(
+            branch.data.items.map((r) => r.id),
+            branch.data.items.map((r) => r.id).sort((a, b) => a - b),
+        )
+        assert.deepEqual(f.server.store.load(f.id).state, before)
+    } finally {
+        await f.server.close()
+    }
+})
+
 test('flow and goal edits persist to normal login; completion and reset do not register rewards or alter original receipts', async () => {
     const database = path.join(dir, 'tasks.sqlite')
     let f = await fixture(database),

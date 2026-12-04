@@ -57,11 +57,44 @@ export function taskFlowNodes(graph) {
     return result
 }
 
+function mainTaskRanks(rows) {
+    const dependencies = new Map(
+        rows.map((row) => [
+            row.id,
+            String(row.unlockcondition ?? '')
+                .split('|')
+                .map((rule) => rule.split('#').map(Number))
+                .filter(([kind, id]) => [2007, 12045].includes(kind) && uint(id) && id > 0)
+                .map(([, id]) => id),
+        ]),
+    )
+    const ranks = new Map(),
+        visiting = new Set()
+    const depth = (id) => {
+        if (ranks.has(id)) return ranks.get(id)
+        if (visiting.has(id)) return 0
+        visiting.add(id)
+        const rank = Math.max(
+            0,
+            ...dependencies
+                .get(id)
+                .filter((id) => dependencies.has(id))
+                .map((id) => depth(id) + 1),
+        )
+        visiting.delete(id)
+        ranks.set(id, rank)
+        return rank
+    }
+    for (const row of rows) if (row.type === 1) depth(row.id)
+    return ranks
+}
+
 export class AdminTasks {
     constructor(gm) {
         this.gm = gm
         this.tables = gm.game.tables
         this.graphs = new TaskGraphs(this.tables)
+        this.mainRanks = mainTaskRanks(this.tables.get('task'))
     }
     base(state, config) {
         const active = (state.tasks ?? []).find((t) => t.task_id === config.id),
@@ -92,7 +125,17 @@ export class AdminTasks {
                     `${c.name} ${c.id}`.toLocaleLowerCase().includes(q),
             )
         const order = { active: 0, unaccepted: 1, completed: 2 }
+        const mains = all
+            .filter((row) => row.type === 1)
+            .sort(
+                (a, b) =>
+                    Number(b.status === 'active') - Number(a.status === 'active') ||
+                    this.mainRanks.get(b.id) - this.mainRanks.get(a.id),
+            )
         all.sort((a, b) => order[a.status] - order[b.status] || a.id - b.id)
+        // Replace only main-task positions, preserving other categories' order.
+        let mainIndex = 0
+        for (let i = 0; i < all.length; i++) if (all[i].type === 1) all[i] = mains[mainIndex++]
         return {
             items: all.slice((page - 1) * 20, page * 20),
             total: all.length,
