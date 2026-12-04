@@ -12,12 +12,16 @@
     "timezoneHours": 8,
     "legacy": "no-backfill",
     "admission": "deny-new-aoi-presence-when-exhausted",
+    "sourceModel": "current-marked-single-boss-world-group",
+    "quotaHold": "client-projection-until-next-business-boundary",
     "TODO": [
         "Official backend quota debit timing is not recovered; the user selected one debit per real defeat and none for unsuccessful challenges.",
         "Limit and reset hour follow the current game table; reviewed values are provenance, not runtime version allowlists.",
         "last_refresh_time publishes the accepted defeat time for the current client's business-day cache; this is a LOCAL timestamp interpretation.",
         "Do not reconstruct quotas from cumulative achievements, bounded death diagnostics, captures, old corpses or prior dates.",
         "Boss respawn intervals and new-life scheduling remain separate; do not interpret spawnerReborn6 parameters or the UI fallback as an approved timer.",
-        "Quota denies a new AOI admission, not retransmission of an already active same-source lease or the dead-state cache. It never heals, kills or resets a group to enforce a counter."
+        "Quota denies a new AOI admission, not retransmission of an already active same-source lease or the dead-state cache. It never heals, kills or resets a group to enforce a counter.",
+        "The current27 client marker bindings each have one boss slot; mixed or multi-slot quota hold/retirement needs a separately established model.",
+        "A rejected new presence receives a temporary inactive wire projection until the quota boundary; primary world state and paid or death receipts are never reset by that projection."
     ]
 }

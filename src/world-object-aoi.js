@@ -18,7 +18,7 @@ import { inactiveCampaignEnemyGroup } from './inactive-campaign-enemies.js'
 import { abyssTables } from './abyss-catalog.js'
 import { activeTaskWorldBattleSource } from './task-world-battle-source.js'
 import { worldCondition } from './handlers/world-objects.js'
-import { worldBossDailyExhausted, publishWorldBossDaily } from './world-boss-daily.js'
+import { worldBossDailyExhausted, worldBossQuotaResetAt, publishWorldBossDaily } from './world-boss-daily.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -516,19 +516,35 @@ export function createWorldObjectAoi(c, request) {
     const battle = combatState(c.state, c.now)
     const ids = requestIds(request.objs)
     for (const id of ids) clearSupersededCaptureTombstone(c.state, id.guid)
-    let blockedBoss = false
+    const heldBosses = new Map()
     const descriptors = ids
         .map((id) => describeCreation(c, id))
         .filter((descriptor) => {
             if (!descriptor) return false
             if (
                 descriptor.kind !== 3 ||
-                !worldBossDailyExhausted(c.tables, c.state, c.state.world.map_id, descriptor.definition, c.now)
+                !worldBossDailyExhausted(
+                    c.tables,
+                    c.state,
+                    c.state.world.map_id,
+                    descriptor.definition,
+                    c.now,
+                    descriptor.objId,
+                )
             )
                 return true
             const old = combatEntityStates(battle)[descriptor.guid],
                 admission = enemyAdmission(c, descriptor, battle),
                 lease = worldObjectAoiLeaseState(c.state, descriptor.guid, c.combatSessionId)
+            valid(
+                old == null ||
+                    (object(old) &&
+                        positive(old.pack_id) &&
+                        uint(old.hp) &&
+                        uint(old.sp ?? 0) &&
+                        [0, 1].includes(old.alive_state ?? (old.hp ? 0 : 1))),
+                'World enemy cached life state is malformed',
+            )
             // A same-source retry is not a new challenge. Preserve accepted HP,
             // dead caches and active leases; an empty success only drains a new
             // native pending batch and never fabricates an agent or death.
@@ -540,10 +556,30 @@ export function createWorldObjectAoi(c, request) {
                 (admission.sameActivation || !admission.current)
             )
                 return true
-            blockedBoss = true
+            ensure(
+                admission.packIds.length === 1 && descriptor.index === 0,
+                'Multi-slot limited boss quota hold is not implemented',
+                ErrorCode.FunctionClosed,
+            )
+            const record = c.state.worldObjects?.[`${c.state.world.map_id}:${descriptor.objId}`]
+            // Native queues inactive data only when next_time+10 > time. This is
+            // a quota hold, not a new-life timer: primary records remain untouched.
+            heldBosses.set(descriptor.objId, {
+                ...structuredClone(
+                    Object.fromEntries(
+                        worldFields
+                            .filter((field) => record?.[field] !== undefined)
+                            .map((field) => [field, record[field]]),
+                    ),
+                ),
+                obj_id: descriptor.objId,
+                active: false,
+                time: c.now,
+                next_time: worldBossQuotaResetAt(c.tables, c.now),
+            })
             return false
         })
-    if (blockedBoss) publishWorldBossDaily(c, true)
+    if (heldBosses.size) publishWorldBossDaily(c, true, [...heldBosses.values()])
     if (!descriptors.length) return { objs: [] }
     const leases = ledger(c, battle),
         objs = []

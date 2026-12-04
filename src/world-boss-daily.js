@@ -6,7 +6,8 @@ import { ErrorCode } from './error-codes.js'
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     positive = (n) => uint(n) && n > 0,
     settings = new WeakMap(),
-    catalogs = new WeakMap()
+    catalogs = new WeakMap(),
+    bindings = new WeakMap()
 ensure(
     policy.version === 1 &&
         policy.origin === 'LOCAL' &&
@@ -17,7 +18,9 @@ ensure(
         policy.resetHourSource === 'game.DAILY_REFRESH_TIME' &&
         policy.timezoneHours === 8 &&
         policy.legacy === 'no-backfill' &&
-        policy.admission === 'deny-new-aoi-presence-when-exhausted',
+        policy.admission === 'deny-new-aoi-presence-when-exhausted' &&
+        policy.sourceModel === 'current-marked-single-boss-world-group' &&
+        policy.quotaHold === 'client-projection-until-next-business-boundary',
     'Limited boss daily policy is unavailable',
     ErrorCode.GameConfig,
 )
@@ -47,6 +50,11 @@ function config(tables) {
 export function worldBossQuotaDay(tables, now) {
     ensure(uint(now), 'Boss daily timestamp is invalid', ErrorCode.GameConfig)
     return Math.floor((now + (policy.timezoneHours - config(tables).hour) * 3600) / 86400)
+}
+export function worldBossQuotaResetAt(tables, now) {
+    const at = (worldBossQuotaDay(tables, now) + 1) * 86400 - (policy.timezoneHours - config(tables).hour) * 3600
+    ensure(positive(at) && at > now, 'Boss quota boundary is invalid', ErrorCode.GameConfig)
+    return at
 }
 function ledger(state) {
     const value = state.worldBossDaily
@@ -82,7 +90,8 @@ function ledger(state) {
 }
 function markedBosses(tables) {
     if (!catalogs.has(tables)) {
-        const result = new Map()
+        const result = new Map(),
+            sources = new Map()
         // Same current mark types and pack->enemy lookup as native
         // MapBossRefreshInfo.EnsureBossEnemyPackCache06028873/6e.
         for (const mark of tables.get('world_filter_mark')) {
@@ -98,16 +107,22 @@ function markedBosses(tables) {
             ensure(positive(pack.enemyId), 'Boss marker enemy configuration is damaged', ErrorCode.GameConfig)
             if (!result.has(mark.worldId)) result.set(mark.worldId, new Set())
             result.get(mark.worldId).add(pack.enemyId)
+            sources.set(`${mark.worldId}:${mark.worldmapId}:${pack.id}`, pack.enemyId)
         }
         catalogs.set(tables, result)
+        bindings.set(tables, sources)
     }
     return catalogs.get(tables)
+}
+function markedSource(tables, map, objectId, pack, enemy) {
+    markedBosses(tables)
+    return bindings.get(tables).get(`${map}:${objectId}:${pack}`) === enemy
 }
 
 // Only the existing, qualified live death producer supplies this fact. Never
 // replay the bounded worldBossDeathFacts array or historical kill totals here.
 export function recordLimitedBossDefeat(tables, state, fact) {
-    if (!fact) return false
+    if (!fact || !markedSource(tables, fact.map_id, fact.object_id, fact.enemy_pack_id, fact.enemy_id)) return false
     const day = worldBossQuotaDay(tables, fact.time),
         { limit } = config(tables),
         old = ledger(state),
@@ -160,7 +175,7 @@ export function worldBossDailySnapshot(tables, state, map, now) {
         })
 }
 
-export function worldBossDailyExhausted(tables, state, map, definition, now) {
+export function worldBossDailyExhausted(tables, state, map, definition, now, objectId) {
     if (state.sharedTeamRun || definition?.npc_duel || tables.find('world_city', map)?.type !== 1) return false
     const pack = tables.find('enemy_pack', definition?.pack_id)
     if (
@@ -170,11 +185,12 @@ export function worldBossDailyExhausted(tables, state, map, definition, now) {
         pack.specialCreateType === 1
     )
         return false
+    if (!markedSource(tables, map, objectId, pack.id, pack.enemyId)) return false
     const row = ledger(state).records[`${map}:${pack.enemyId}`]
     return row?.day === worldBossQuotaDay(tables, now) && row.count >= config(tables).limit
 }
 
-export function publishWorldBossDaily(c, force = false) {
+export function publishWorldBossDaily(c, force = false, heldObjects = []) {
     const old = ledger(c.state),
         map = c.state.world.map_id
     const pending = old.pending_maps.includes(map)
@@ -182,7 +198,13 @@ export function publishWorldBossDaily(c, force = false) {
     c.push('CSProtoWorldMapSync', {
         cmd: 47,
         map_id: map,
-        map_info: { creator_id: c.id, map_id: map, exist: true, area_id: c.state.world.area_id },
+        map_info: {
+            creator_id: c.id,
+            map_id: map,
+            exist: true,
+            area_id: c.state.world.area_id,
+            ...(heldObjects.length ? { objs: heldObjects } : {}),
+        },
         boss_refresh_infos: worldBossDailySnapshot(c.tables, c.state, map, c.now),
     })
     if (pending) c.state.worldBossDaily = { ...old, pending_maps: old.pending_maps.filter((id) => id !== map) }
