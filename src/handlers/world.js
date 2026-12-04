@@ -1,4 +1,5 @@
 import { reconcileTaskRangeSignals } from '../task-range-signals.js'
+import { worldBossDailySnapshot } from '../world-boss-daily.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { savedWorldObjectSnapshot } from '../saved-world-objects.js'
@@ -269,6 +270,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
             player_id: c.id,
             notify_id: c.id,
             zone_id: 0,
+            boss_refresh_infos: worldBossDailySnapshot(c.tables, s, w.map_id, c.now),
             ...(cultivationExtra ? { extra_data: cultivationExtra } : {}),
             client_trans_data: r.client_trans_data || 0,
             map_info: {

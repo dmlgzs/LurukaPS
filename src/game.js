@@ -13,6 +13,7 @@ import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
+import { publishWorldBossDaily } from './world-boss-daily.js'
 import { registerTeamV2 } from './team-v2.js'
 import { withGmBattleSession } from './gm-session-battle.js'
 import { reconcilePetChoiceReceiptGroup } from './pet-choice-receipt-group.js'
@@ -1931,6 +1932,7 @@ export class Game {
                 // reconnects; login preparation must not consume it silently.
                 if (!battleReport) refreshWorldDailyCollections(context)
                 const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
+                publishWorldBossDaily(context)
                 if (e.name === 'CSProtoMultiCampaignPlayerLoaded') session.petHandbookReportReady = true
                 if (!battleReport) refreshPerennialWater(this.tables, state, now)
                 if (!battleReport) reconcileCultTrialPreparation(context)
@@ -2280,6 +2282,7 @@ export class Game {
                               (draft.enemyBreakProgress?.revision ?? 0) !== (base.enemyBreakProgress?.revision ?? 0) ||
                               (draft.worldBossKillProgress?.revision ?? 0) !==
                                   (base.worldBossKillProgress?.revision ?? 0) ||
+                              (draft.worldBossDaily?.revision ?? 0) !== (base.worldBossDaily?.revision ?? 0) ||
                               (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0)
                         : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
                           ? (draft, base) => {

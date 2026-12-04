@@ -9,6 +9,8 @@ import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-nor
 import { enemyDefinition } from '../src/enemy-state.js'
 import { worldBossKillRule, worldBossKillValue } from '../src/world-boss-kill-progress.js'
 import { achievementCatalogue, observeAchievements } from '../src/achievements.js'
+import { worldBossQuotaDay } from '../src/world-boss-daily.js'
+import { createHash } from 'node:crypto'
 
 test('current difficulty V death credits III and V once using death facts, with atomic sync and terminal preservation', () => {
     const cfg = configuration(),
@@ -23,7 +25,7 @@ test('current difficulty V death credits III and V once using death facts, with 
         arenaClockMs: () => millis,
     })
     const call = (name, data = {}) => {
-        const entry = protocol.byName.get('CSProto' + name)
+        const entry = protocol.byName.get(name) ?? protocol.byName.get('CSProto' + name)
         return game.dispatch(session, {
             id: entry.id,
             seq: sequence++,
@@ -89,6 +91,36 @@ test('current difficulty V death credits III and V once using death facts, with 
         store.transact(session.id, 0, (s) => {
             s.worldBossDeathFacts = { version: 1, revision: 1, entries: [historicalFact] }
         })
+        const quotaQuery = () => {
+            const frames = call('SCProtoDynamicObjInfosReq', { u32: 100 }),
+                packet = frames.find((p) => p.id === 9200)
+            assert(packet)
+            return decode(packet).extra.boss_refresh_infos.find((row) => row.boss_id === 400069)
+        }
+        assert.equal(quotaQuery().refresh_count, 0, 'historical diagnostics never backfill daily quota')
+        assert.equal(state().worldBossDaily, undefined)
+        // Four trusted current-day defeats are a quota checkpoint, not four
+        // replayed fights and not a conversion of the old diagnostic row.
+        store.transact(session.id, 0, (s) => {
+            s.worldBossDaily = {
+                version: 1,
+                revision: 4,
+                pending_maps: [],
+                records: {
+                    '100:400069': {
+                        day: worldBossQuotaDay(tables, Math.floor(millis / 1000)),
+                        count: 4,
+                        last_time: Math.floor(millis / 1000) - 1,
+                        receipts: Array.from({ length: 4 }, (_, i) =>
+                            createHash('sha256')
+                                .update('trusted-daily-defeat-' + i)
+                                .digest('hex'),
+                        ),
+                    },
+                },
+            }
+        })
+        assert.equal(quotaQuery().refresh_count, 4)
         assert.equal(
             worldBossKillValue(tables, state(), tokens(0)),
             0,
@@ -111,6 +143,21 @@ test('current difficulty V death credits III and V once using death facts, with 
                 return publisher.call(this, name, data, ...args)
             }
             assert.throws(hit, /difficulty-achievement-encode/)
+        } finally {
+            game.packet = publisher
+        }
+        assert.deepEqual(state(), before)
+        assert.deepEqual(disk(), beforeDisk)
+        try {
+            game.packet = function (name, data, ...args) {
+                if (
+                    name === 'CSProtoWorldMapSync' &&
+                    data.boss_refresh_infos?.some((r) => r.boss_id === 400069 && r.refresh_count === 5)
+                )
+                    throw Error('boss-daily-count-codec')
+                return publisher.call(this, name, data, ...args)
+            }
+            assert.throws(hit, /boss-daily-count-codec/)
         } finally {
             game.packet = publisher
         }
@@ -144,6 +191,18 @@ test('current difficulty V death credits III and V once using death facts, with 
         assert.equal(deathFact.attacker_guid, hero)
         assert.equal(deathFact.player_source, true)
         assert.deepEqual(JSON.parse(disk().state).worldBossDeathFacts, deathFacts)
+        const daily = structuredClone(state().worldBossDaily),
+            quotaUpdate = packets
+                .filter((p) => p.id === 9103)
+                .map(decode)
+                .flatMap((r) => r.boss_refresh_infos ?? [])
+                .find((r) => r.boss_id === 400069)
+        assert.equal(daily.records['100:400069'].count, 5)
+        assert.equal(daily.records['100:400069'].receipts.length, 5)
+        assert.deepEqual(daily.pending_maps, [])
+        assert.equal(quotaUpdate.refresh_count, 5)
+        assert.equal(quotaUpdate.last_refresh_time, String(Math.floor(millis / 1000)))
+        assert.equal(quotaQuery().refresh_count, 5)
         const facts = new Map()
         for (const [difficulty, expected] of [
             [0, 1],
@@ -175,6 +234,7 @@ test('current difficulty V death credits III and V once using death facts, with 
         hit()
         assert.equal(disk().revision, revision, 'a repeated corpse report cannot repeat any difficulty credit')
         assert.deepEqual(state().worldBossDeathFacts, deathFacts, 'repeated corpse reports do not append death facts')
+        assert.deepEqual(state().worldBossDaily, daily, 'a repeated corpse report never consumes quota again')
         assert.deepEqual(JSON.parse(disk().state).worldBossKillProgress, state().worldBossKillProgress)
         session = {}
         call('EnterGame', { open_id: 'world-boss-difficulty-current' })
@@ -185,6 +245,19 @@ test('current difficulty V death credits III and V once using death facts, with 
             state().worldBossDeathFacts,
             deathFacts,
             'login preserves the recorded source instead of backfilling',
+        )
+        assert.deepEqual(state().worldBossDaily, daily)
+        assert.equal(quotaQuery().refresh_count, 5)
+        const nextBoundary = (worldBossQuotaDay(tables, Math.floor(millis / 1000)) + 1) * 86400 - 4 * 3600
+        millis = (nextBoundary - 1) * 1000
+        assert.equal(quotaQuery().refresh_count, 5)
+        millis = nextBoundary * 1000
+        assert.equal(quotaQuery().refresh_count, 0)
+        assert.equal(quotaQuery().last_refresh_time, '0')
+        assert.deepEqual(
+            state().worldBossDaily,
+            daily,
+            'read-only business-day projection neither replays history nor revives a corpse',
         )
     } finally {
         store.close()
