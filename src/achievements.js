@@ -51,6 +51,7 @@ import { loginDayProgressRule, loginDayProgressValue } from './login-day-progres
 import { parseAchievementExpression } from './achievement-expression.js'
 import { compileFirstShopPurchase, firstShopPurchaseValue } from './shop-first-purchase-progress.js'
 import { compileShopClearAlternative, shopClearAlternativeValue } from './shop-clear-progress.js'
+import { homeShopUnitPriceRule, homeShopUnitPriceValue } from './home-shop-unit-price-progress.js'
 import { compileCultAchievement, cultAchievementValue } from './cult-achievement-progress.js'
 import { petAreaAchievementRule, petAreaAchievementValue } from './pet-area-achievements.js'
 import {
@@ -147,6 +148,7 @@ export function achievementCatalogue(tables) {
                 (row.param === 1 && worldPointCompletionRule(tables, tokens)) ||
                 (row.param === 1 && scenePlayableCompletionRule(tables, tokens)) ||
                 (row.param === 1 && maxPriceSaleRule(tables, tokens)) ||
+                (row.param === tokens[1] && homeShopUnitPriceRule(tables, tokens)) ||
                 (row.param === tokens[2] && playableStarRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && loginDayProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && farmHarvestProgressRule(tables, tokens)) ||
@@ -225,6 +227,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (rule.tokens?.[0] === 16014) return petAreaAchievementValue(tables, state, rule.tokens, facts)
     if (rule.shopPurchaseAlternative) return firstShopPurchaseValue(state, rule.shopPurchaseAlternative)
     if (rule.shopClearAlternative) return shopClearAlternativeValue(state, rule.shopClearAlternative, now, facts)
+    if (rule.tokens?.[0] === 15024) return homeShopUnitPriceValue(tables, state, rule.tokens)
     if ([12212, 13005, 13036, 15033, 16018].includes(rule.tokens?.[0]))
         return ornamentProgressValue(tables, state, rule.tokens, facts)
     if (rule.readingScalar) return readingAchievementValue(tables, state, rule.tokens, facts)
@@ -298,6 +301,7 @@ export function observeAchievements(tables, state, now, selection) {
         const playableStar = rule.tokens?.[0] === 15030 && rule.supported
         const scenePlayables = rule.tokens?.[0] === 15031 && rule.supported
         const maximumPriceSale = maxPriceSaleRule(tables, rule.tokens) && rule.supported
+        const homeShopPrice = homeShopUnitPriceRule(tables, rule.tokens) && rule.supported
         const authoritative =
             (rule.supported && [13086, 13089, 15040, 15013, 16042, 16014].includes(rule.tokens?.[0])) ||
             !!rule.shopPurchaseAlternative ||
@@ -309,6 +313,7 @@ export function observeAchievements(tables, state, now, selection) {
             playableStar ||
             scenePlayables ||
             maximumPriceSale ||
+            homeShopPrice ||
             loginRule ||
             materialRule ||
             heroCountRule ||
@@ -332,6 +337,12 @@ export function observeAchievements(tables, state, now, selection) {
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
                 'Maximum-price sale achievement has no complete terminal receipt',
+                ErrorCode.GameConfig,
+            )
+        if (homeShopPrice)
+            ensure(
+                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
+                'Home shop price achievement has no complete terminal receipt',
                 ErrorCode.GameConfig,
             )
         if (puzzleRule)

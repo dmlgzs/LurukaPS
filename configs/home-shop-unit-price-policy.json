@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "condition": 15024,
+    "predicateName": "HomeShopCost",
+    "currency": 103,
+    "source": "successful-ordinary-shop-unit-payment",
+    "comparison": "strictly-greater-than-text-threshold",
+    "legacyBackfill": false,
+    "TODO": [
+        "The current achievement says a single goods unit price exceeds the threshold. The private official backend predicate is not recovered; strict comparison is a LOCAL reading of that wording.",
+        "Use the actual costId quote before quantity, not basket total, strike-through original price, inventory ownership or old purchase quotas.",
+        "Only single-currency home-coin quotes are proven here. Mixed-currency goods need their own qualification model; skip the optional statistic without rejecting a valid purchase.",
+        "Keep already earned terminals. Unknown legacy purchase prices and future-format optional statistics are not overwritten or reconstructed.",
+        "Unity achievement presentation and official equality-at-threshold behavior remain unverified."
+    ]
+}
