@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "condition": 13106,
+    "predicateName": "RestoreBuildingTypeInCertain",
+    "objectType": 302,
+    "source": "configured-world-collection-repaired-state",
+    "targetModel": "complete-current-scene-working-point-pool",
+    "TODO": [
+        "Current native EWorldObjectType302 is WorkingPoint; this is not the unrelated Lua commonTag302. The private official13106 backend predicate is not recovered.",
+        "Join home_collection_world to its domain scene and actual unfixed worldmap/spawner. Require the all-facilities target to match that current nonempty pool, never freeze19/17 or source fingerprints.",
+        "Reuse valid permanent collect_id/build_id/GUID repair records. Missing or zero build_id, ordinary home buildings, dispatch and yield claims are not facility unlocks.",
+        "Current valid saved repairs may establish current unlocked facilities; do not invent missing repairs or earlier repair dates. Preserve earned achievement terminals.",
+        "Other object types, source-building transfers and actual Unity achievement display require separate evidence."
+    ]
+}
