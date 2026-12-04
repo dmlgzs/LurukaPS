@@ -2,6 +2,77 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
+import { tableExportManifest } from '../src/table-source.js'
+
+test('daily resource calendar skips only source-undeclared scenes and rolls back when a declared worldmap is unavailable', () => {
+    const f = petModelFixture('world-daily-collection-source'),
+        fruit = new WorldObjectCatalog(f.tables).object(100, 200874),
+        key = `100:${fruit.row.id}`,
+        boundary = Date.UTC(2027, 0, 17, 20) / 1000,
+        find = f.tables.find,
+        mapEntry = f.protocol.byName.get('CSProtoWorldMapSync'),
+        disk = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+        count = () =>
+            f
+                .state()
+                .player.sbag_infos.items.filter((row) => row.itemid === 400601)
+                .reduce((n, row) => n + row.itemnum, 0)
+    let now = boundary - 60,
+        damaged = false,
+        undeclaredLookups = 0
+    f.game.clock = () => now
+    try {
+        const manifest = tableExportManifest(f.tables)
+        assert(manifest.names.has('worldmap_100'))
+        assert(!manifest.names.has('worldmap_904'))
+        assert.equal(f.tables.find('world_city', 904).type, 1)
+        f.store.transact(f.session.id, 0, (s) => {
+            s.tasks = []
+            s.world.map_id = 100
+            s.world.client_loaded = true
+            s.world.pos = fruit.pos
+            s.worldObjects ??= {}
+            // Preserve an unknown legacy record in a city whose static table
+            // is not shipped. Do not manufacture an object or reward for it.
+            s.worldObjects['904:1'] = { obj_id: 1, active: false, complete: true, time: boundary - 100 }
+            delete s.worldDailyCollectionClock
+        })
+        f.call('WorldObjInteract', {
+            objs: [{ obj: { obj_id: fruit.row.id, complete: true, state_data: {} }, interact_type: 2 }],
+        })
+        assert.equal(f.state().worldObjects[key].next_time, boundary)
+        const initial = count(),
+            unknown = structuredClone(f.state().worldObjects['904:1'])
+        f.tables.find = function (name, id) {
+            if (name === 'worldmap_904') undeclaredLookups++
+            if (damaged && name === 'worldmap_100')
+                throw Object.assign(new Error('Declared daily collection worldmap missing'), { code: 'ENOENT' })
+            return find.call(this, name, id)
+        }
+        now = boundary
+        damaged = true
+        const before = f.state(),
+            beforeDisk = disk()
+        assert.throws(() => f.game.tick(f.session.id, f.session), /Declared daily collection worldmap missing/)
+        assert.equal(undeclaredLookups, 0, 'the complete source manifest settles an undeclared scene before lookup')
+        assert.deepEqual(f.state(), before)
+        assert.deepEqual(disk(), beforeDisk)
+        assert.equal(f.state().worldDailyCollectionClock.next_time, boundary, 'failed refresh remains due')
+        damaged = false
+        const frames = f.game.tick(f.session.id, f.session),
+            resetIds = frames
+                .filter((p) => p.id === mapEntry.id)
+                .flatMap((p) => f.protocol.decode(mapEntry.rsp, p.payload).map_info?.default_objs ?? [])
+        assert(resetIds.includes(fruit.row.id))
+        assert.equal(f.state().worldObjects[key].complete, false)
+        assert.deepEqual(f.state().worldObjects['904:1'], unknown)
+        assert.equal(count(), initial, 'retry resets the resource without granting a second reward')
+        assert.equal(undeclaredLookups, 0)
+    } finally {
+        f.tables.find = find
+        f.store.close()
+    }
+})
 
 test('ordinary daily resources reset complete and partial states at the current business boundary without rewards or offline accumulation', () => {
     const f = petModelFixture('world-daily-collection-current'),

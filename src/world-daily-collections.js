@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { tableExportManifest } from './table-source.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const day = 86400
@@ -119,13 +120,12 @@ export function initializeWorldDailyCollections(tables, state, now) {
         if (!/^[1-9]\d*:[1-9]\d*$/.test(key) || !record || typeof record !== 'object') continue
         const [map, id] = key.split(':').map(Number)
         if (tables.find('world_city', map)?.type !== 1) continue
-        let row
-        try {
-            row = tables.find('worldmap_' + map, id)
-        } catch (error) {
-            if (error.code === 'ENOENT') continue
-            throw error
-        }
+        const name = 'worldmap_' + map,
+            manifest = tableExportManifest(tables)
+        // Only a complete source directory proves this scene has no static
+        // subtable. A declared file disappearing must not consume the timer.
+        if (manifest && !manifest.names.has(name)) continue
+        const row = tables.find(name, id)
         const spawner = row && tables.find('world_spawner', row.spawnerId)
         if (!ordinary(tables, row, spawner, record) || !progress(record)) continue
         if (!(uint(record.time) && record.time > 0) && !(uint(record.next_time) && record.next_time > 0))
