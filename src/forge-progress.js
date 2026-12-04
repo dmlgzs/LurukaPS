@@ -110,7 +110,20 @@ function validCurrentSource(source) {
             })
     )
 }
-const sourceNamespace = (source) => `${policy.namespace}_v${source.resourceVersion}_${source.recipeFingerprint}`
+const legacySourceNamespace = (source) => `${policy.namespace}_v${source.resourceVersion}_${source.recipeFingerprint}`
+const sourceNamespace = (source) =>
+    /^[a-z0-9_]+$/.test(source.resourceVersion)
+        ? legacySourceNamespace(source)
+        : `${policy.namespace}_v2_${source.recipeFingerprint}`
+const matchesSourceNamespace = (namespace, source) =>
+    namespace === sourceNamespace(source) || namespace === legacySourceNamespace(source)
+// Historical raw metadata can contain ':' as well as '|'. Only an exact
+// validated source definition below can authorize such a legacy namespace.
+function counterParts(key) {
+    const parts = key.split(':'),
+        values = parts.splice(-3)
+    return [parts.join(':'), ...values]
+}
 const sourceDefinition = (source) => ({
     version: 2,
     catalogue: source.catalogue,
@@ -260,12 +273,22 @@ function history(state) {
         'Malformed forge progress ledger',
         ErrorCode.GameConfig,
     )
+    if (ledger.sources !== undefined) {
+        ensure(object(ledger.sources), 'Malformed forge source definitions', ErrorCode.GameConfig)
+        for (const [namespace, source] of Object.entries(ledger.sources))
+            ensure(
+                validCurrentSource(source) && matchesSourceNamespace(namespace, source),
+                'Malformed forge source definition',
+                ErrorCode.GameConfig,
+            )
+    }
     for (const [key, count] of Object.entries(ledger.counts)) {
-        const [namespace, id, difficulty, directed, ...rest] = key.split(':')
+        const [namespace, id, difficulty, directed] = counterParts(key)
         const numbers = [id, difficulty, directed].map(Number)
         ensure(
-            !rest.length &&
-                /^[a-z][a-z0-9_]*$/.test(namespace) &&
+            (/^[a-z][a-z0-9_]*$/.test(namespace) ||
+                (Object.hasOwn(ledger.sources ?? {}, namespace) &&
+                    matchesSourceNamespace(namespace, ledger.sources[namespace]))) &&
                 positive(numbers[0]) &&
                 positive(numbers[1]) &&
                 [0, 1].includes(numbers[2]) &&
@@ -274,15 +297,6 @@ function history(state) {
             'Malformed forge progress counter',
             ErrorCode.GameConfig,
         )
-    }
-    if (ledger.sources !== undefined) {
-        ensure(object(ledger.sources), 'Malformed forge source definitions', ErrorCode.GameConfig)
-        for (const [namespace, source] of Object.entries(ledger.sources))
-            ensure(
-                validCurrentSource(source) && namespace === sourceNamespace(source),
-                'Malformed forge source definition',
-                ErrorCode.GameConfig,
-            )
     }
     return ledger
 }
@@ -334,7 +348,7 @@ export function forgeProgressValue(tables, state, tokens, facts = new Map()) {
     let total = 0,
         classifiedTotal = 0
     for (const [selector, count] of Object.entries(ledger.counts)) {
-        const [namespace, id, difficulty, directed] = selector.split(':')
+        const [namespace, id, difficulty, directed] = counterParts(selector)
         const recipe = recipes.get(Number(id))
         const current = ledger.sources?.[namespace]
         const legacy = namespace === policy.namespace && recipe && recipe.difficulty === Number(difficulty)
