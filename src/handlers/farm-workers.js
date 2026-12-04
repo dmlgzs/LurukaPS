@@ -2,7 +2,7 @@ import { ErrorCode } from '../error-codes.js'
 import { registerFarmStorage } from '../farm-storage.js'
 import { farmWorkSlots } from '../farm-work-context.js'
 import { ensureHome, ensureHomeFarmHouses } from '../home.js'
-import { homeHubStationPets } from '../home-hub.js'
+import { homeHubStationAdmission, removeHomeHubStationPet } from '../home-hub.js'
 import { reconcileFormationPets } from '../formation-pets.js'
 import { repairMountSelection, mountPayload } from '../mounts.js'
 import { ensure } from './common.js'
@@ -72,6 +72,7 @@ export function registerFarmWorkers(on, tables) {
                 )
         }
         const oldId = build.auto_info[field] ?? '0'
+        let outHub = !!r.out_hub
         if (
             (!chosen && oldId === '0') ||
             (chosen &&
@@ -82,12 +83,15 @@ export function registerFarmWorkers(on, tables) {
         )
             return {}
         if (chosen) {
-            const stationed = homeHubStationPets(c.state)
-            if (!stationed.includes(chosen.guid)) {
-                const limit = ranchWorkerLimit(tables, c.state, 'worker_max')
-                const freed = r.out_hub && oldId !== '0' && stationed.includes(oldId) ? 1 : 0
-                ensure(stationed.length - freed < limit, 'Home-hub pet slots are full', ErrorCode.HomeHubFull)
-            }
+            const admission = homeHubStationAdmission(
+                c.state,
+                chosen.guid,
+                oldId,
+                ranchWorkerLimit(tables, c.state, 'worker_max'),
+                outHub,
+            )
+            ensure(admission.allowed, 'Home-hub pet slots are full', ErrorCode.HomeHubFull)
+            outHub = admission.outHub
             clearFarmPetSlots(c.state, chosen.guid)
             detachDisplayedPet(c, chosen.guid)
             clearRanchPetSlots(c.state, chosen.guid)
@@ -96,10 +100,10 @@ export function registerFarmWorkers(on, tables) {
             const old = c.state.pets.find((item) => item.guid === oldId)
             ensure(old, 'Saved farm worker is missing', ErrorCode.GameConfig)
             clearFarmPetSlots(c.state, oldId)
-            old.work_status = r.out_hub ? 0 : 7
+            old.work_status = outHub ? 0 : 7
             old.work_build = 0
             old.capacity_id = 0
-            if (r.out_hub) home.stationPets = (home.stationPets ?? []).filter((guid) => guid !== oldId)
+            if (outHub) removeHomeHubStationPet(c.state, oldId)
         }
         build.auto_info[field] = chosen?.guid ?? '0'
         if (chosen) {

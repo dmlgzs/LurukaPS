@@ -21,7 +21,7 @@ import { ranchStoreItems } from '../ranch-items.js'
 import { grantRewards } from '../rewards.js'
 import { rewardSource } from '../reward-source.js'
 import { playerIsInBattle } from '../player-battle-state.js'
-import { homeHubStationPets } from '../home-hub.js'
+import { homeHubStationAdmission, removeHomeHubStationPet } from '../home-hub.js'
 import { createHash } from 'node:crypto'
 import { detachDisplayedPet } from '../home-pet-show-state.js'
 import { preparedSystemAccess } from '../system-access.js'
@@ -174,6 +174,7 @@ export function registerRanch(on, tables) {
             chosen = null
             id = '0'
         }
+        let outHub = !!request.out_hub
         if (chosen) {
             requirePetModel(tables, chosen)
             ensure(
@@ -202,16 +203,17 @@ export function registerRanch(on, tables) {
                     'Pet lacks ranch harvesting ability',
                     ErrorCode.BuildPetAutoWorkInvalid,
                 )
-            const stationed = homeHubStationPets(c.state)
-            const freed =
-                request.out_hub && existing !== '0' && existing !== chosen.guid && stationed.includes(existing) ? 1 : 0
-            if (!producer)
-                ensure(
-                    stationed.includes(chosen.guid) ||
-                        stationed.length - freed < ranchWorkerLimit(tables, c.state, 'worker_max'),
-                    'Home hub worker capacity exceeded',
-                    ErrorCode.HomeRanchLvPosLimit,
+            if (!producer) {
+                const admission = homeHubStationAdmission(
+                    c.state,
+                    chosen.guid,
+                    existing,
+                    ranchWorkerLimit(tables, c.state, 'worker_max'),
+                    outHub,
                 )
+                ensure(admission.allowed, 'Home hub worker capacity exceeded', ErrorCode.HomeRanchLvPosLimit)
+                outHub = admission.outHub
+            }
         }
         if (
             existing === id &&
@@ -228,11 +230,10 @@ export function registerRanch(on, tables) {
             const previous = c.state.pets.find((pet) => pet.guid === existing)
             ensure(previous, 'Missing previous ranch worker', ErrorCode.GameConfig)
             clearRanchPetSlots(c.state, existing)
-            previous.work_status = producer || request.out_hub ? 0 : 7
+            previous.work_status = producer || outHub ? 0 : 7
             previous.work_build = 0
             previous.capacity_id = 0
-            if (producer || request.out_hub)
-                c.state.home.stationPets = (c.state.home.stationPets || []).filter((guid) => guid !== existing)
+            if (producer || outHub) removeHomeHubStationPet(c.state, existing)
         }
         if (chosen) {
             clearFarmPetSlots(c.state, chosen.guid)

@@ -1,7 +1,7 @@
 import { ErrorCode } from '../error-codes.js'
 import { requirePetModel } from '../pet-model-eligibility.js'
 import { ensureHome } from '../home.js'
-import { homeHubStationPets } from '../home-hub.js'
+import { homeHubStationAdmission, removeHomeHubStationPet } from '../home-hub.js'
 import { reconcileFormationPets } from '../formation-pets.js'
 import { repairMountSelection, mountPayload } from '../mounts.js'
 import { clearFarmPetSlots } from './farm-workers.js'
@@ -57,6 +57,7 @@ export function registerProductionWorkers(on, tables) {
         const id = String(r.pet_guid ?? '0')
         const current = String(build.station_pet_guid ?? '0')
         const chosen = id === '0' || id === current ? null : pet(c.state, id)
+        let outHub = !!r.out_hub
         if (chosen) {
             requirePetModel(tables, chosen)
             const labor = String(station.laborType).split('|').map(Number)
@@ -82,20 +83,23 @@ export function registerProductionWorkers(on, tables) {
             )
             ensure(!chosen.work_status || [1, 2, 5, 6, 7].includes(chosen.work_status), 'Pet is working elsewhere')
             ensure(!r.source_build || chosen.work_build === r.source_build, 'Pet source building does not match')
-            const stationed = homeHubStationPets(c.state)
-            if (!stationed.includes(chosen.guid)) {
-                const limit = ranchWorkerLimit(tables, c.state, 'worker_max')
-                const freed = r.out_hub && current !== '0' && stationed.includes(current) ? 1 : 0
-                ensure(stationed.length - freed < limit, 'Home-hub pet slots are full', ErrorCode.HomeHubFull)
-            }
+            const admission = homeHubStationAdmission(
+                c.state,
+                chosen.guid,
+                current,
+                ranchWorkerLimit(tables, c.state, 'worker_max'),
+                outHub,
+            )
+            ensure(admission.allowed, 'Home-hub pet slots are full', ErrorCode.HomeHubFull)
+            outHub = admission.outHub
         }
         if (current !== '0') {
             stopCollection(build, c.state, c.now)
             const old = pet(c.state, current)
-            old.work_status = r.out_hub ? 0 : 7
+            old.work_status = outHub ? 0 : 7
             old.work_build = 0
             old.capacity_id = 0
-            if (r.out_hub) home.stationPets = (home.stationPets ?? []).filter((guid) => guid !== old.guid)
+            if (outHub) removeHomeHubStationPet(c.state, old.guid)
         }
         build.station_pet_guid = chosen?.guid ?? '0'
         if (chosen) {

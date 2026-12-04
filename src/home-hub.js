@@ -19,6 +19,23 @@ export function homeHubStationPets(state) {
     }
     return stationed.filter((guid) => !producers.has(String(guid)))
 }
+// PageStation's full-hub confirmation withdraws the current target worker.
+// Its checkbox is only shown when selecting that same worker for removal;
+// a new replacement still sends the default out_hub=false. An empty target
+// supplies no withdrawal identity and must not evict an arbitrary resident.
+export function homeHubStationAdmission(state, incomingId, displacedId, limit, requestedOutHub = false) {
+    const members = homeHubStationPets(state).map(String),
+        incoming = String(incomingId),
+        displaced = String(displacedId ?? '0'),
+        added = !members.includes(incoming),
+        replacesMember = displaced !== '0' && displaced !== incoming && members.includes(displaced),
+        outHub = requestedOutHub || (added && members.length >= limit && replacesMember),
+        freed = outHub && replacesMember ? 1 : 0
+    return { allowed: !added || members.length - freed < limit, outHub: !!outHub }
+}
+export function removeHomeHubStationPet(state, id) {
+    state.home.stationPets = (state.home.stationPets ?? []).filter((guid) => String(guid) !== String(id))
+}
 // The wire build_type is HomeHubTabType; each build_guid is the outer owned
 // WorldMapHomeBuild identity, including fixed ranch and world-collection records.
 export function homeHubPayload(tables, state, builds) {
