@@ -6,6 +6,7 @@ import { findFarmWork } from './farm-work-context.js'
 import { spend } from './inventory.js'
 import { grantRewards } from './rewards.js'
 import { recordWorkerFarmClaim } from './farm-harvest-progress.js'
+import { allocateFarmSeedGuid, findFarmSeedIndex } from './farm-seed-identities.js'
 
 const seedSlots = 12 // pageHomeCropBox.refreshBoxes: boxNum = 12.
 export function farmHouse(tables, state, guid) {
@@ -44,12 +45,6 @@ function seedConfig(tables, id) {
 }
 function amount(count) {
     ensure(Number.isInteger(count) && count > 0 && count <= 0xffffffff, 'Invalid seed count', ErrorCode.InvalidArgument)
-}
-function allocate(state) {
-    const next = BigInt(state.nextItemGuid || '1')
-    ensure(next > 0n && next <= 0xffffffffffffffffn, 'Farm seed identity space exhausted', ErrorCode.InvalidLogic)
-    state.nextItemGuid = String(next + 1n)
-    return String(next)
 }
 function merge(list, items) {
     for (const item of items) {
@@ -137,7 +132,7 @@ export function registerFarmStorage(on, tables) {
         for (const [id, count] of costs) {
             let target = seeds.find((item) => item.itemid === id)
             if (!target) {
-                target = { itemtype: 3, itemid: id, itemnum: 0, guid: allocate(c.state) }
+                target = { itemtype: 3, itemid: id, itemnum: 0, guid: allocateFarmSeedGuid(c.state) }
                 seeds.push(target)
             }
             ensure(target.itemnum + count <= 0xffffffff, 'Farm seed count overflow', ErrorCode.InvalidArgument)
@@ -168,9 +163,8 @@ export function registerFarmStorage(on, tables) {
     on('ExchangeSeedLoc', (c, r) => {
         atHome(c)
         const seeds = farmHouse(tables, c.state, r.build_guid).auto_info.seeds
-        const a = seeds.findIndex((x) => String(x.guid) === String(r.guid)),
-            b = seeds.findIndex((x) => String(x.guid) === String(r.target_guid))
-        ensure(a >= 0 && b >= 0, 'Seed slot does not exist', ErrorCode.NoMatchSeed)
+        const a = findFarmSeedIndex(seeds, r.guid),
+            b = findFarmSeedIndex(seeds, r.target_guid)
         ;[seeds[a], seeds[b]] = [seeds[b], seeds[a]]
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return {}
