@@ -1,4 +1,6 @@
 import { starterProfileMode } from './starter-profile.js'
+import { ensure } from './handlers/common.js'
+import { ErrorCode } from './error-codes.js'
 
 // Explicit sandbox/legacy policy: make configured usable cosmetics available.
 // Ownership and equipped appearance are separate CBT3 data channels.
@@ -82,6 +84,36 @@ export function normalizeClothes(tables, info = {}) {
         else if (!parts[index].id) parts[index] = { ...parts[index], id: fallback.id }
     }
     return { ...info, parts }
+}
+export function validateClothingStocking(tables, info, part) {
+    // Current SaveData06015b4a writes type99 from GetSilkValue060299e2.
+    // It references clothing_stocking, not an owned clothing_item slot.
+    const costume = info.parts.find((entry) => entry.type === 1),
+        clothing = appearanceCatalog(tables).clothes.get(costume?.id)
+    ensure(clothing?.stocks === 1, 'Equipped costume does not support stockings', ErrorCode.ClothesTypeIdValid)
+    const choices = String(clothing.stockingRecommendIds ?? '')
+        .split('|')
+        .filter(Boolean)
+        .map(Number)
+    // EnsureStockingList06015b43 uses this exact current costume list for UI
+    // selection. Do not grant stocking IDs as separate clothing ownership.
+    ensure(
+        choices.length > 0 &&
+            choices.every((id) => Number.isInteger(id) && id > 0) &&
+            new Set(choices).size === choices.length,
+        'Costume stocking selection configuration is damaged',
+        ErrorCode.GameConfig,
+    )
+    ensure(choices.includes(part.id), 'Stocking does not belong to the equipped costume', ErrorCode.ClothesTypeIdValid)
+    ensure(tables.find('clothing_stocking', part.id), 'Configured stocking row is unavailable', ErrorCode.GameConfig)
+    // stocks is a packed uint32, not a normalized0..1 alpha. Preserve its raw
+    // value, including zero; no official server-side range was recovered.
+    const value = part.stocks ?? 0
+    ensure(
+        Number.isInteger(value) && value >= 0 && value <= 0xffffffff,
+        'Invalid stocking value',
+        ErrorCode.InvalidArgument,
+    )
 }
 export function clothesSnapshot(tables, state) {
     const catalog = appearanceCatalog(tables)

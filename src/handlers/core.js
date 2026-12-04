@@ -1,7 +1,7 @@
 import { syncBattle } from '../battle.js'
 import { mergeHomeSettings } from '../home-settings.js'
 import { ensure, textValue, syncPlayer, hero } from './common.js'
-import { ensureAppearance, appearanceCatalog, normalizeClothes } from '../appearance.js'
+import { ensureAppearance, appearanceCatalog, normalizeClothes, validateClothingStocking } from '../appearance.js'
 import { initializeCharacterFormation } from '../character-creation.js'
 import { repairMainHeroType } from '../main-hero.js'
 import { mergeWardrobeInfo } from '../appearance-wardrobe.js'
@@ -124,6 +124,10 @@ export function registerCore(on) {
         ensure(new Set(r.parts.map((part) => part.type)).size === r.parts.length, 'Duplicate clothing part')
         r = normalizeClothes(c.tables, r)
         for (const part of r.parts) {
+            if (part.type === 99) {
+                validateClothingStocking(c.tables, r, part)
+                continue
+            }
             const clothing = appearanceCatalog(c.tables).clothes.get(part.id)
             ensure(clothing?.typeId === part.type, 'Clothing does not match its slot')
             ensure(c.state.unlockedClothes.includes(part.id), 'Clothing is not unlocked')
