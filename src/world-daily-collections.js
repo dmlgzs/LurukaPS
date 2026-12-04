@@ -1,0 +1,221 @@
+import { ErrorCode } from './error-codes.js'
+import { ensure } from './handlers/common.js'
+
+const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
+const day = 86400
+// Current CN TimeUtility initializes timezone8; the reset hour comes from the
+// current game table, independently of the player's simulated world clock.
+const zone = 8 * 3600
+const collecting = new WeakMap()
+const calendar = new WeakMap()
+
+function clock(state) {
+    const value = state.worldDailyCollectionClock
+    ensure(
+        value === undefined || (value?.version === 1 && uint(value.next_time)),
+        'Daily world collection clock is damaged',
+        ErrorCode.GameConfig,
+    )
+    return value
+}
+function hour(tables) {
+    if (!calendar.has(tables)) {
+        const rows = tables.get('game').filter((row) => row.title === 'DAILY_REFRESH_TIME'),
+            value = rows.length === 1 ? Number(rows[0].value) : NaN
+        if (!Number.isInteger(value) || value < 0 || value > 23) {
+            console.warn('[world-daily-collection]', JSON.stringify({ event: 'calendar-unavailable' }))
+            calendar.set(tables, null)
+        } else calendar.set(tables, value)
+    }
+    return calendar.get(tables)
+}
+function nextBoundary(tables, time) {
+    const reset = hour(tables)
+    if (reset === null) return null
+    const offset = zone - reset * 3600,
+        next = (Math.floor((time + offset) / day) + 1) * day - offset
+    ensure(uint(next) && next > time, 'Daily world collection boundary is invalid', ErrorCode.GameConfig)
+    return next
+}
+function ordinary(tables, row, spawner, record) {
+    if (!collecting.has(tables))
+        collecting.set(
+            tables,
+            new Set(tables.get('world_collecting').flatMap((entry) => String(entry.spawnerId).split('|').map(Number))),
+        )
+    return (
+        !!row &&
+        !!spawner &&
+        tables.find('world_city', row.cityId)?.type === 1 &&
+        spawner.objectType === 12 &&
+        String(spawner.spawnerReborn) === '2' &&
+        collecting.get(tables).has(spawner.id) &&
+        row.initStatus === 0 &&
+        row.initialCompleteState === 0 &&
+        row.isstory === 0 &&
+        !row.referObject &&
+        !row.appearCond &&
+        !row.disappearCond &&
+        !row.statusReward &&
+        !row.commonTag &&
+        !row.randomEvtId &&
+        !row.fsm &&
+        !row.blueprint &&
+        !spawner.fsm &&
+        !spawner.blueprint &&
+        !record?.expand_data?.dynamic_obj &&
+        !record?.claims?.repair
+    )
+}
+function progress(record) {
+    const data = record.state_data
+    return (
+        record.complete ||
+        record.active === false ||
+        (data?.step ?? 0) > 0 ||
+        data?.complete ||
+        data?.cur_hp !== undefined ||
+        data?.children?.length ||
+        Object.keys(record.claims ?? {}).length ||
+        (record.next_time ?? 0) > 0
+    )
+}
+function deadline(tables, record, now) {
+    const time = uint(record.time) && record.time > 0 ? record.time : null,
+        explicit = uint(record.next_time) && record.next_time > 0 ? record.next_time : null
+    if (explicit && (!time || explicit > time)) return explicit
+    // An undated legacy completion cannot be backdated. Its next known daily
+    // boundary is safe: preserve its claims today, then regenerate normally.
+    return nextBoundary(tables, time ?? now)
+}
+function writeClock(state, next) {
+    const old = clock(state)
+    if (!old || old.next_time !== next) state.worldDailyCollectionClock = { ...old, version: 1, next_time: next }
+}
+
+export function worldDailyCollectionsDue(state, now) {
+    if (state.sharedTeamRun) return false
+    const value = clock(state)
+    return value === undefined || (value.next_time > 0 && value.next_time <= now)
+}
+
+export function initializeWorldDailyCollections(tables, state, now) {
+    if (state.sharedTeamRun) return { resets: [], updates: [] }
+    clock(state)
+    if (hour(tables) === null) {
+        // This is only a derived wake-up cache. Preserve primary records and
+        // avoid repeated durable ticks while the calendar model is unavailable.
+        writeClock(state, 0)
+        return { resets: [], updates: [] }
+    }
+    ensure(uint(now), 'Daily world collection time is invalid', ErrorCode.GameConfig)
+    const current = state.worldObjects ?? {},
+        resets = [],
+        updates = [],
+        undated = []
+    let records = current,
+        next = 0
+    for (const [key, record] of Object.entries(current)) {
+        if (!/^[1-9]\d*:[1-9]\d*$/.test(key) || !record || typeof record !== 'object') continue
+        const [map, id] = key.split(':').map(Number)
+        if (tables.find('world_city', map)?.type !== 1) continue
+        let row
+        try {
+            row = tables.find('worldmap_' + map, id)
+        } catch (error) {
+            if (error.code === 'ENOENT') continue
+            throw error
+        }
+        const spawner = row && tables.find('world_spawner', row.spawnerId)
+        if (!ordinary(tables, row, spawner, record) || !progress(record)) continue
+        if (!(uint(record.time) && record.time > 0) && !(uint(record.next_time) && record.next_time > 0))
+            undated.push(key)
+        const at = deadline(tables, record, now)
+        if (at === null) continue
+        if (at <= now) {
+            const position = String(row.position)
+                .split('|')
+                .map((value) => Math.round(Number(value) * 100))
+            ensure(
+                position.length === 3 && position.every(Number.isSafeInteger),
+                'Daily collection reset position is invalid',
+                ErrorCode.GameConfig,
+            )
+            const fresh = {
+                ...record,
+                obj_id: id,
+                active: true,
+                complete: false,
+                time: now,
+                next_time: 0,
+                pos: { x: position[0], y: position[1], z: position[2] },
+                state_data: { step: 0, complete: false },
+                claims: {},
+            }
+            if (records === current) records = { ...current }
+            records[key] = fresh
+            resets.push({ map_id: map, obj: fresh })
+        } else {
+            next = next ? Math.min(next, at) : at
+            if (record.next_time !== at) {
+                const scheduled = { ...record, next_time: at }
+                if (records === current) records = { ...current }
+                records[key] = scheduled
+                updates.push({ map_id: map, obj: scheduled })
+            }
+        }
+    }
+    if (records !== current) state.worldObjects = records
+    writeClock(state, next)
+    if (undated.length)
+        console.warn(
+            '[world-daily-collection]',
+            JSON.stringify({
+                event: 'undated-state-scheduled-without-backfill',
+                count: undated.length,
+                examples: undated.slice(0, 16),
+            }),
+        )
+    return { resets, updates }
+}
+
+export function refreshWorldDailyCollections(c) {
+    if (c.state.sharedTeamRun) return false
+    const value = clock(c.state)
+    if (value && !worldDailyCollectionsDue(c.state, c.now)) return false
+    const changes = initializeWorldDailyCollections(c.tables, c.state, c.now),
+        push = c.pushBefore ?? c.push
+    for (const [kind, cmd] of [
+        ['resets', 38],
+        ['updates', 47],
+    ]) {
+        const objs = changes[kind]
+            .filter((entry) => entry.map_id === c.state.world.map_id)
+            .map(({ obj: { claims, ...obj } }) => obj)
+        if (!objs.length) continue
+        push('CSProtoWorldMapSync', {
+            cmd,
+            map_id: c.state.world.map_id,
+            map_info: {
+                creator_id: c.id,
+                map_id: c.state.world.map_id,
+                exist: true,
+                area_id: c.state.world.area_id,
+                ...(kind === 'resets' ? { default_objs: objs.map((obj) => obj.obj_id) } : {}),
+                objs,
+            },
+        })
+    }
+    return changes.resets.length > 0 || changes.updates.length > 0
+}
+
+export function scheduleWorldDailyCollection(tables, state, row, spawner, record, now) {
+    if (state.sharedTeamRun) return
+    if (!ordinary(tables, row, spawner, record) || !progress(record)) return
+    if (hour(tables) === null) return
+    const at = deadline(tables, record, now)
+    if (at === null) return
+    record.next_time = at
+    const value = clock(state)
+    writeClock(state, value?.next_time ? Math.min(value.next_time, at) : at)
+}

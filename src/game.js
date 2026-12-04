@@ -12,6 +12,7 @@ import { currentCaptureResult } from './pet-capture-scope.js'
 import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
+import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
 import { registerTeamV2 } from './team-v2.js'
 import { withGmBattleSession } from './gm-session-battle.js'
 import { reconcilePetChoiceReceiptGroup } from './pet-choice-receipt-group.js'
@@ -1926,6 +1927,9 @@ export class Game {
                 if (!battleReport) settleHeroFood(context)
                 reconcileMedicine(context)
                 if (!battleReport) refreshPerennialWater(this.tables, state, now)
+                // Publish a calendar reset from a live context, including warm
+                // reconnects; login preparation must not consume it silently.
+                if (!battleReport) refreshWorldDailyCollections(context)
                 const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
                 if (e.name === 'CSProtoMultiCampaignPlayerLoaded') session.petHandbookReportReady = true
                 if (!battleReport) refreshPerennialWater(this.tables, state, now)
@@ -2372,6 +2376,7 @@ export class Game {
         const foodReady = !!session?.entered && heroFoodDue(current, now, session.token)
         const medicineReady = medicineDue(current, now)
         const breakReady = serverBreakDue(current, arenaNowMs)
+        const worldCollectionReady = worldDailyCollectionsDue(current, now)
         const homeDue =
                 productionDue(current, now) ||
                 (this.productionWorkPolicy && productionWorkDue(this.tables, current, now, this.productionWorkPolicy)),
@@ -2391,6 +2396,7 @@ export class Game {
                     ? abyssTimeoutDue(this.tables, current, now)
                     : false,
             durable =
+                worldCollectionReady ||
                 foodReady ||
                 medicineReady ||
                 homeDue ||
@@ -2406,6 +2412,7 @@ export class Game {
                 !!abyssDue ||
                 !!npcArenaOutcome(current, exact)
         if (
+            !worldCollectionReady &&
             !foodReady &&
             !medicineReady &&
             !homeDue &&
@@ -2433,6 +2440,14 @@ export class Game {
                     beforeCultRankRevision = state.cultRankRevision ?? 0,
                     petRevision = state.petRevision || 0,
                     handbookBonusesBefore = state.petHandbookBonuses
+                if (worldCollectionReady)
+                    refreshWorldDailyCollections({
+                        id,
+                        state,
+                        tables: this.tables,
+                        now,
+                        pushBefore: (name, value) => packets.push(this.packet(name, value)),
+                    })
                 if (foodReady)
                     settleHeroFood({
                         state,

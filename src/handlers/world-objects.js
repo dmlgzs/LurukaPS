@@ -23,6 +23,7 @@ import { worldInteractionRange } from '../world-interaction-range.js'
 import { abyssStartMarkerInteraction } from '../abyss-start-marker.js'
 import { startAbyssBattle } from '../abyss-battle.js'
 import { currentWorldHour } from '../world-time.js'
+import { scheduleWorldDailyCollection } from '../world-daily-collections.js'
 // Retained LOCAL resource-to-drop bindings, not recovered official foreign keys.
 // Current107 resource bindings/103 prefab containers did not yield the final
 // drop selector. Do not infer new bindings from similar IDs or item names;
@@ -512,6 +513,7 @@ export function registerWorldObjects(on, tables) {
             // Publish the existing abyss phase/first-wave producer only after
             // the validated marker completion has entered this transaction.
             if (abyssStart) startAbyssBattle(c)
+            scheduleWorldDailyCollection(c.tables, c.state, row, spawner, records[key], c.now)
             const { claims: currentClaims, ...currentWire } = records[key]
             if (isWorldPointObject(spawner) && currentWire.complete && currentClaims?.complete) {
                 records[key].active = true
