@@ -13,6 +13,8 @@ import {
     playableCompletionConjunctionCounts,
     playableStarRule,
     playableStarValue,
+    scenePlayableCompletionRule,
+    scenePlayableCompletionValue,
 } from './playable-completion-progress.js'
 import { ErrorCode } from './error-codes.js'
 import { ornamentProgressRule, ornamentProgressValue } from './ornament-progress.js'
@@ -137,6 +139,7 @@ export function achievementCatalogue(tables) {
                 achievementStateRule(tokens) ||
                 (row.param === 1 && petAreaAchievementRule(tables, tokens)) ||
                 (row.param === 1 && worldPointCompletionRule(tables, tokens)) ||
+                (row.param === 1 && scenePlayableCompletionRule(tables, tokens)) ||
                 (row.param === tokens[2] && playableStarRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && loginDayProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && farmHarvestProgressRule(tables, tokens)) ||
@@ -219,6 +222,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (rule.tokens?.[0] === 15044) return petGeneProgressValue(tables, state, rule.tokens, facts)
     if (rule.tokens?.[0] === 15026) return petLaborScoreValue(tables, state, rule.tokens, facts)
     if (rule.tokens?.[0] === 15030) return playableStarValue(tables, state, rule.tokens, facts)
+    if (rule.tokens?.[0] === 15031) return scenePlayableCompletionValue(tables, state, rule.tokens, facts)
     if ([15029, 16038].includes(rule.tokens?.[0])) return worldPointCompletionValue(tables, state, rule.tokens, facts)
     const [kind, ...p] = rule.tokens
     if (kind === 13086) return enemyBreakValue(tables, state, rule.tokens)
@@ -281,6 +285,7 @@ export function observeAchievements(tables, state, now, selection) {
         const homeCurrencyRule = rule.tokens?.[0] === 12029 && rule.supported
         const pointRule = [15029, 16038].includes(rule.tokens?.[0]) && rule.supported
         const playableStar = rule.tokens?.[0] === 15030 && rule.supported
+        const scenePlayables = rule.tokens?.[0] === 15031 && rule.supported
         const authoritative =
             (rule.supported && [13086, 13089, 15040, 15013, 16042, 16014].includes(rule.tokens?.[0])) ||
             !!rule.shopPurchaseAlternative ||
@@ -289,6 +294,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.bossScalar ||
             pointRule ||
             playableStar ||
+            scenePlayables ||
             loginRule ||
             materialRule ||
             heroCountRule ||
@@ -302,10 +308,10 @@ export function observeAchievements(tables, state, now, selection) {
                 'Home currency achievement has no valid terminal receipt',
                 ErrorCode.GameConfig,
             )
-        if (pointRule || playableStar)
+        if (pointRule || playableStar || scenePlayables)
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'World point or playable-star achievement has no complete terminal receipt',
+                'World point or playable achievement has no complete terminal receipt',
                 ErrorCode.GameConfig,
             )
         if (puzzleRule)

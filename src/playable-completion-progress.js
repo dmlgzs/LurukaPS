@@ -1,10 +1,95 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import scenePolicy from '../configs/scene-playable-completion-policy.json' with { type: 'json' }
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
 const warned = new WeakMap()
 const starModels = new WeakMap()
+const sceneModels = new WeakMap(),
+    sceneWarnings = new WeakMap()
+ensure(
+    scenePolicy.version === 1 &&
+        scenePolicy.origin === 'LOCAL' &&
+        scenePolicy.condition === 15031 &&
+        scenePolicy.predicateName === 'SceneBigWorldPlayable' &&
+        scenePolicy.sourceModel === 'current-map-type-query' &&
+        scenePolicy.completionSource === 'committed-playable-completion-progress' &&
+        scenePolicy.legacyBackfill === false &&
+        scenePolicy.officiallyVerified === false,
+    'Scene playable completion policy is unavailable',
+    ErrorCode.GameConfig,
+)
+
+export function scenePlayableCompletionTargets(tables, map, type) {
+    if (!positive(map) || !positive(type) || tables.find('world_city', map)?.type !== 1) return null
+    let maps = sceneModels.get(tables)
+    if (!maps) sceneModels.set(tables, (maps = new Map()))
+    if (!maps.has(map)) {
+        const constants = tables.get('game').filter((r) => r.title === 'EXCLUDE_PLAYABLE_TYPES')
+        ensure(
+            constants.length === 1 && constants[0].type === 'list<int>',
+            'Scene playable exclusion configuration is unavailable',
+            ErrorCode.GameConfig,
+        )
+        const values = String(constants[0].value).split('|').filter(Boolean).map(Number)
+        ensure(values.every(uint), 'Scene playable exclusions are malformed', ErrorCode.GameConfig)
+        const excluded = new Set(values),
+            groups = new Map(),
+            objects = new Set()
+        for (const row of tables.get('worldmap_' + map)) {
+            if (tables.find('world_spawner', row.spawnerId)?.objectType !== 101) continue
+            ensure(
+                row.cityId === map && positive(row.id) && !objects.has(row.id) && uint(row.isstory),
+                'Scene playable world source is malformed',
+                ErrorCode.GameConfig,
+            )
+            objects.add(row.id)
+            // Current BuildObjectsIdByTypeBase060288c1 uses060288c4/c5:
+            // skip story objects and require a displayed, nonexcluded type.
+            const play = tables.find('playable', row.expandId)
+            if (
+                row.isstory === 1 ||
+                !play ||
+                excluded.has(play.type) ||
+                tables.find('playable_type', play.type)?.isShowOnMap !== 1
+            )
+                continue
+            let group = groups.get(play.type)
+            if (!group) groups.set(play.type, (group = { ids: new Set(), ambiguous: false }))
+            if (group.ids.has(play.id)) group.ambiguous = true
+            group.ids.add(play.id)
+        }
+        maps.set(map, groups)
+    }
+    const group = maps.get(map).get(type)
+    if (!group || !group.ids.size) return null // Empty is not "all complete".
+    if (group.ambiguous) {
+        let seen = sceneWarnings.get(tables)
+        if (!seen) sceneWarnings.set(tables, (seen = new Set()))
+        const key = `${map}:${type}`
+        if (!seen.has(key)) {
+            seen.add(key)
+            console.warn(
+                '[playable-completion]',
+                JSON.stringify({ event: 'ambiguous-scene-playable-source', map, type }),
+            )
+        }
+        return null
+    }
+    return [...group.ids].sort((a, b) => a - b)
+}
+
+export function scenePlayableCompletionRule(tables, tokens) {
+    return (
+        Array.isArray(tokens) &&
+        tokens.length === 3 &&
+        tokens.every(positive) &&
+        tokens[0] === scenePolicy.condition &&
+        tables.find('common_condition', tokens[0])?.name === scenePolicy.predicateName &&
+        !!scenePlayableCompletionTargets(tables, tokens[1], tokens[2])
+    )
+}
 function starThresholds(row) {
     const parts = String(row?.playScore ?? '')
         .split('|')
@@ -142,6 +227,18 @@ export function playableCompletionValue(tables, state, tokens, facts = new Map()
     const key = 'committed-playable-completion-types'
     if (!facts.has(key)) facts.set(key, new Set(Object.values(progress(state).entries).map((r) => r.type)))
     return Number(facts.get(key).has(tokens[2]))
+}
+export function scenePlayableCompletionValue(tables, state, tokens, facts = new Map()) {
+    if (!scenePlayableCompletionRule(tables, tokens)) return null
+    const key = 'committed-playable-completion-identities'
+    if (!facts.has(key))
+        facts.set(key, new Map(Object.entries(progress(state).entries).map(([id, row]) => [id, row.type])))
+    const completed = facts.get(key)
+    return Number(
+        scenePlayableCompletionTargets(tables, tokens[1], tokens[2]).every(
+            (id) => completed.get(`${tokens[1]}:${id}`) === tokens[2],
+        ),
+    )
 }
 export function playableStarRule(tables, tokens) {
     if (
