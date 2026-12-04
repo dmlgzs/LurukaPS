@@ -1,0 +1,22 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "userApproved": true,
+    "officiallyVerified": false,
+    "enabled": true,
+    "cooldownSource": "game.BOSS_ELITE_INTO_CD",
+    "cooldownUnit": "minutes",
+    "reviewedMinutes": 60,
+    "sourceModel": "current-marked-static-single-boss",
+    "quota": "later-of-cooldown-and-next-business-boundary",
+    "legacy": "no-backfill",
+    "offline": "one-observed-new-life-no-rewards",
+    "TODO": [
+        "The user selected the current client's UI fallback as a LOCAL cooldown. This does not recover the unit of spawnerReborn6|N.",
+        "Schedule only new accepted source-qualified deaths with an activation identity; never reconstruct pending timers from old corpses or diagnostic history.",
+        "Retain accepted pending deadlines if table cooldown values later change; validate current semantic source references instead of client-version allowlists.",
+        "Rebirth preserves process-wide damage receipts and unrelated actors or effects; timed old actor reports remain subject to the existing activation barrier.",
+        "Mixed groups, scripted/dynamic/foreign owners and complete rejection of timeless legacy replay are outside this model.",
+        "Unity animation, collision, corpse disposal and actual waiting/recovery still require real-client verification."
+    ]
+}

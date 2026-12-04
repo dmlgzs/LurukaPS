@@ -273,7 +273,7 @@ test('current difficulty V death credits III and V once using death facts, with 
         assert.deepEqual(
             state().worldBossDaily,
             daily,
-            'read-only business-day projection neither replays history nor revives a corpse',
+            'business-day quota projection never replays old defeat receipts',
         )
     } finally {
         store.close()

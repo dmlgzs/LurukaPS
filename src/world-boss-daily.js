@@ -118,6 +118,7 @@ function markedSource(tables, map, objectId, pack, enemy) {
     markedBosses(tables)
     return bindings.get(tables).get(`${map}:${objectId}:${pack}`) === enemy
 }
+export { markedSource as worldBossMarkedSource }
 
 // Only the existing, qualified live death producer supplies this fact. Never
 // replay the bounded worldBossDeathFacts array or historical kill totals here.

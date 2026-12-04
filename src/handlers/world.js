@@ -1,5 +1,6 @@
 import { reconcileTaskRangeSignals } from '../task-range-signals.js'
 import { worldBossDailySnapshot } from '../world-boss-daily.js'
+import { refreshWorldBossRespawns } from '../world-boss-respawn.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { savedWorldObjectSnapshot } from '../saved-world-objects.js'
@@ -242,6 +243,14 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
     // publishing scene data. Capture mutable state here;resolve the shared
     // roster/encounter only when the prepared publisher actually runs.
     const publish = () => {
+        let bossBorn = false
+        refreshWorldBossRespawns(c, {
+            force: true,
+            publish: false,
+            onBorn: () => {
+                bossBorn = true
+            },
+        })
         const cultivationExtra = cultActivityAttrExtra(s)
         c.push('CSProtoWorldMapPointSync', { u32s: w.points })
         if (includeMarks) c.push('CSProtoWorldMapMarkListSync', worldMarkPayload(s))
@@ -285,8 +294,8 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
             },
         })
         if (shared) c.push('CSProtoObjBattleInfoSync', shared.battle)
-        if (!c.combatSnapshotsHandled) {
-            pushSceneMode(c)
+        if (!c.combatSnapshotsHandled) pushSceneMode(c)
+        if (!c.combatSnapshotsHandled || bossBorn) {
             // 9103 can discard the client's nonbattle EntitySyncBlock cache.
             // Restore destination state after that packet, in the same stream.
             const ready = { ...c, pushBefore: c.push }

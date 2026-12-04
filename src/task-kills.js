@@ -8,6 +8,7 @@ import { recordExplorationKill } from './kill-exploration.js'
 import { recordWorldBossKill } from './world-boss-kill-progress.js'
 import { recordWorldBossDeathFact } from './world-boss-death-facts.js'
 import { recordLimitedBossDefeat } from './world-boss-daily.js'
+import { recordWorldBossRespawn } from './world-boss-respawn-state.js'
 const catalogs = new WeakMap()
 function catalog(tables) {
     let value = catalogs.get(tables)
@@ -74,7 +75,9 @@ export function recordGuidedKill(tables, state, entity, now) {
     if (now !== undefined) {
         recordExplorationKill(tables, state, entity, now)
         recordWorldBossKill(tables, state, entity)
-        recordLimitedBossDefeat(tables, state, recordWorldBossDeathFact(tables, state, entity, now))
+        const fact = recordWorldBossDeathFact(tables, state, entity, now)
+        recordLimitedBossDefeat(tables, state, fact)
+        recordWorldBossRespawn(tables, state, fact)
         activityChanged = recordActiveProgress(tables, state, 12002, 1, now)
         if ([1, 2].includes(tables.find('enemy', entity.config_id)?.enemyType))
             activityChanged = recordActiveProgress(tables, state, 15014, 1, now) || activityChanged

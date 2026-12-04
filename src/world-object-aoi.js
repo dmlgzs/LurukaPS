@@ -19,6 +19,7 @@ import { abyssTables } from './abyss-catalog.js'
 import { activeTaskWorldBattleSource } from './task-world-battle-source.js'
 import { worldCondition } from './handlers/world-objects.js'
 import { worldBossDailyExhausted, worldBossQuotaResetAt, publishWorldBossDaily } from './world-boss-daily.js'
+import { ownedBossRespawn, bossRespawnAvailableAt } from './world-boss-respawn-state.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -467,6 +468,21 @@ function describeCreation(c, id) {
             describe(c, id, true)
             return null
         }
+        if (c.state.worldBossRespawns?.entries?.[`${c.state.world.map_id}:${id.objectId}`]?.phase === 'cooling') {
+            const descriptor = describe(c, id, true),
+                definition = descriptor.definition
+            if (
+                ownedBossRespawn(
+                    c.tables,
+                    c.state,
+                    c.state.world.map_id,
+                    id.objectId,
+                    definition.pack_id,
+                    definition.config_id,
+                )
+            )
+                return descriptor
+        }
         const tables = scopedTables(c.tables, c.state),
             row = catalog(tables).find('worldmap_' + c.state.world.map_id, id.objectId)
         const campaign = c.state.storyCampaign,
@@ -521,16 +537,28 @@ export function createWorldObjectAoi(c, request) {
         .map((id) => describeCreation(c, id))
         .filter((descriptor) => {
             if (!descriptor) return false
+            const cooling =
+                descriptor.kind === 3
+                    ? ownedBossRespawn(
+                          c.tables,
+                          c.state,
+                          c.state.world.map_id,
+                          descriptor.objId,
+                          descriptor.definition.pack_id,
+                          descriptor.definition.config_id,
+                      )
+                    : null
             if (
                 descriptor.kind !== 3 ||
-                !worldBossDailyExhausted(
-                    c.tables,
-                    c.state,
-                    c.state.world.map_id,
-                    descriptor.definition,
-                    c.now,
-                    descriptor.objId,
-                )
+                (!cooling &&
+                    !worldBossDailyExhausted(
+                        c.tables,
+                        c.state,
+                        c.state.world.map_id,
+                        descriptor.definition,
+                        c.now,
+                        descriptor.objId,
+                    ))
             )
                 return true
             const old = combatEntityStates(battle)[descriptor.guid],
@@ -575,7 +603,9 @@ export function createWorldObjectAoi(c, request) {
                 obj_id: descriptor.objId,
                 active: false,
                 time: c.now,
-                next_time: worldBossQuotaResetAt(c.tables, c.now),
+                next_time: cooling
+                    ? Math.max(c.now, bossRespawnAvailableAt(c.tables, c.state, cooling, c.now))
+                    : worldBossQuotaResetAt(c.tables, c.now),
             })
             return false
         })
