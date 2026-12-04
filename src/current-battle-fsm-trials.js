@@ -1,12 +1,13 @@
 import index from '../configs/current-battle-fsm-trials.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { resolveCurrentTrialGroup } from './current-scene-trials.js'
+import { resolveCurrentTrialGroup, currentDungeonTrialTaskId } from './current-scene-trials.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { enemyDefinition } from './enemy-state.js'
 import { TaskGraphs, nodeConditions } from './tasks.js'
 import { taskPackageEligible } from './task-package-scope.js'
 import { observeArtifactSource } from './source-diagnostics.js'
+import { sceneCombatGroupScope } from './scene-combat-group-lifecycle.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff,
     positive = (value) => uint(value) && value > 0,
@@ -78,7 +79,42 @@ function model(tables) {
     if (!value) models.set(tables, (value = { world: new WorldObjectCatalog(tables), graphs: new TaskGraphs(tables) }))
     return value
 }
-function targetSource(tables, state, catalog, row, terminal) {
+// Current dungeon task targets can omit their map. Bind that inherited scene
+// to the configured task chain and the exact server-published run/activation;
+// a bare map0 selector or an unrelated active task grants no authority.
+function inheritedDungeonScene(tables, state, taskId, row, activation) {
+    const run = state.storyCampaign
+    if (run?.status !== 2 || run.map_id !== state.world.map_id || !activation) return false
+    ensure(
+        Array.isArray(run.task_ids) &&
+            run.task_ids.every(positive) &&
+            Array.isArray(run.scenes) &&
+            run.scenes.every(positive),
+        'Battle-FSM dungeon task context is malformed',
+        ErrorCode.GameConfig,
+    )
+    if (!run.task_ids.includes(taskId) || !run.scenes.includes(run.map_id)) return false
+    const mappings = tables.get('dungeon_task').filter((r) => r.dungeonId === run.dungeon_id)
+    ensure(mappings.length <= 1, 'Battle-FSM dungeon task binding is ambiguous', ErrorCode.GameConfig)
+    if (!mappings.length) return false
+    const ids = String(mappings[0].taskIds).split('|').map(Number),
+        points = String(mappings[0].taskTeleportIds).split('|').map(Number)
+    ensure(
+        ids.length > 0 &&
+            ids.length === points.length &&
+            ids.every(positive) &&
+            points.every(positive) &&
+            new Set(ids).size === ids.length,
+        'Battle-FSM dungeon task binding is malformed',
+        ErrorCode.GameConfig,
+    )
+    if (ids.length !== run.task_ids.length || ids.some((id, i) => id !== run.task_ids[i])) return false
+    const point = tables.find('world_borthpos', points[ids.indexOf(taskId)])
+    ensure(point, 'Battle-FSM dungeon task entry point is unavailable', ErrorCode.NotFoundBirthPoint)
+    if (!run.scenes.includes(point.cityId)) return false
+    return activation.scopeKey === sceneCombatGroupScope(run, row, { kind: 'story', phase: 'task-scene' })
+}
+function targetSource(tables, state, catalog, row, terminal, activation) {
     const matches = []
     for (const task of state.tasks ?? []) {
         const graph = catalog.graphs.get(task.task_id)
@@ -105,10 +141,15 @@ function targetSource(tables, state, catalog, row, terminal) {
                     condition.conditionId !== 2500 ||
                     data?.checkNameType !== 5 ||
                     data.count !== 1 ||
-                    data.npcId !== row.id ||
-                    base.mapData?.sceneId !== state.world.map_id
+                    data.npcId !== row.id
                 )
                     continue
+                const inherited =
+                    base.mapData?.sceneId === 0 &&
+                    graph.config.type === 11 &&
+                    (!node || node.client_before === true) &&
+                    inheritedDungeonScene(tables, state, task.task_id, row, activation)
+                if (base.mapData?.sceneId !== state.world.map_id && !inherited) continue
                 if (node) {
                     ensure(
                         Array.isArray(node.node_values) && uint(node.node_values[index]),
@@ -119,7 +160,13 @@ function targetSource(tables, state, catalog, row, terminal) {
                         continue
                     if (terminal && node.node_values[index] > 1) continue
                 }
-                matches.push({ taskId: task.task_id, nodeId: declared.id, index, successorNodeIds })
+                matches.push({
+                    taskId: task.task_id,
+                    nodeId: declared.id,
+                    index,
+                    successorNodeIds,
+                    ...(inherited ? { inheritedDungeonScene: true } : {}),
+                })
             }
         }
     }
@@ -186,7 +233,7 @@ export function currentBattleFsmTrialAdmission(tables, state, groupId) {
         if (binding.status !== 'parsed') {
             // A globally referenced but absent current asset is never treated
             // as a proven empty set. Only a relevant declared target errors.
-            if (targetSource(tables, state, catalog, row, false))
+            if (targetSource(tables, state, catalog, row, false, activation))
                 ensure(false, 'Current bound battle FSM asset is unavailable', ErrorCode.GameConfig)
             continue
         }
@@ -224,7 +271,7 @@ export function currentBattleFsmTrialAdmission(tables, state, groupId) {
             active = activation.active && members.some((member) => member.active)
         if (!active && !terminal) continue
         if (record?.complete && !terminal) continue
-        const owner = targetSource(tables, state, catalog, row, terminal)
+        const owner = targetSource(tables, state, catalog, row, terminal, activation)
         if (!owner) continue
         candidates.push({
             ...owner,
@@ -247,7 +294,7 @@ export function currentBattleFsmTrialAdmission(tables, state, groupId) {
     return {
         roster: resolveCurrentTrialGroup(tables, groupId),
         source: 'battle-fsm',
-        taskId: source.taskId,
+        taskId: source.inheritedDungeonScene ? currentDungeonTrialTaskId(state, catalog.graphs) : source.taskId,
         battleFsmSource: source,
     }
 }

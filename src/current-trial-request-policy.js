@@ -1,5 +1,5 @@
-import { resolveCurrentTrialGroup, currentSceneTrialRoster } from './current-scene-trials.js'
-import { TaskGraphs, nodeConditions, asList } from './tasks.js'
+import { resolveCurrentTrialGroup, currentSceneTrialRoster, currentDungeonTrialTaskId } from './current-scene-trials.js'
+import { TaskGraphs, asList } from './tasks.js'
 import { taskOverrideNodeIds } from './task-action-data.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -10,19 +10,7 @@ export function currentTrialAdmission(tables, state, groupId) {
         scene = currentSceneTrialRoster(tables, state.world.map_id)
     const graphs = new TaskGraphs(tables)
     if (scene?.groupId === groupId) {
-        const parent =
-            state.storyCampaign?.map_id === state.world.map_id
-                ? (state.tasks ?? []).find((task) =>
-                      task.nodes.some((node) =>
-                          nodeConditions(graphs.get(task.task_id).nodes.get(node.node_id)).some(
-                              (condition) =>
-                                  condition.__type_TaskConditionBaseData?.__type_TaskCondDungeonData?.dungeonId ===
-                                  state.storyCampaign.dungeon_id,
-                          ),
-                      ),
-                  )
-                : null
-        return { roster, source: 'scene', taskId: parent?.task_id ?? state.storyCampaign?.teaching_id }
+        return { roster, source: 'scene', taskId: currentDungeonTrialTaskId(state, graphs) }
     }
     const tasks = (state.tasks ?? []).filter((task) =>
         graphs.get(task.task_id).controllers.some((controller) => {

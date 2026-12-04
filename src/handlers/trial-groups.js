@@ -302,7 +302,12 @@ export function registerTrialGroups(on, tables) {
     // Dungeon TrialFormationSPC instead treats ACK as loading complete; its
     // new actors and active group must be installed before that callback runs.
     // Attribute/skill caches precede TrialDatas because it can recreate entities.
-    const publish = (c, sceneTrial = c.state.trialGroup?.story_campaign) => {
+    // A scene-owned battle FSM still uses ChangeTrialFormation's ACK-first
+    // callback. Formation lifetime and the requesting consumer are distinct.
+    const publish = (
+        c,
+        sceneTrial = c.state.trialGroup?.story_campaign && c.state.trialGroup.current_source !== 'battle-fsm',
+    ) => {
         const output = sceneTrial ? { ...c, push: c.pushBefore } : c
         refreshTrialPetBindings(c.state)
         syncBattle(output)

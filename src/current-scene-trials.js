@@ -1,7 +1,28 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { nodeConditions } from './tasks.js'
 
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
+
+// Scene entry and later battle-FSM replacements share the same parent trial
+// lifetime. The scene-local dungeon task proves the enemy target, not a new
+// permanent formation owner halfway through that same dungeon run.
+export function currentDungeonTrialTaskId(state, graphs) {
+    const run = state.storyCampaign
+    if (run?.map_id !== state.world.map_id) return undefined
+    const parents = (state.tasks ?? []).filter((task) =>
+        task.nodes.some((node) => {
+            const config = graphs.get(task.task_id).nodes.get(node.node_id)
+            ensure(config, 'Current dungeon trial parent task node is missing', ErrorCode.TaskNoNodeId)
+            return nodeConditions(config).some(
+                (condition) =>
+                    condition.__type_TaskConditionBaseData?.__type_TaskCondDungeonData?.dungeonId === run.dungeon_id,
+            )
+        }),
+    )
+    ensure(parents.length <= 1, 'Current dungeon trial has ambiguous parent task ownership', ErrorCode.GameConfig)
+    return parents[0]?.task_id ?? run.teaching_id
+}
 
 function members(tables, text, kind) {
     ensure(typeof text === 'string', 'Invalid current trial member list', ErrorCode.GameConfig)

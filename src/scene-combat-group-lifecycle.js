@@ -5,7 +5,7 @@ import { activateCombatGroup } from './combat-enemy-lifecycle.js'
 // All four admitted scene-run producers assign instance_id. Older persisted
 // runs used the existing dungeon/start-time tuple; retain that stable identity
 // rather than minting one from the clock on each login/projection.
-export function activateSceneCombatGroup(state, run, row, packs, { kind, phase, active, now }) {
+export function sceneCombatGroupScope(run, row, { kind, phase }) {
     const positive = (value) => Number.isSafeInteger(value) && value > 0
     const identity = positive(run.instance_id)
         ? ['instance', run.instance_id]
@@ -17,15 +17,22 @@ export function activateSceneCombatGroup(state, run, row, packs, { kind, phase, 
             positive(row.id) &&
             (positive(run.instance_id) || (positive(run.dungeon_id) && positive(run.start_time))) &&
             typeof phase === 'string' &&
-            phase.length > 0 &&
-            Number.isSafeInteger(now) &&
-            now >= 0,
+            phase.length > 0,
+        'Scene combat activation identity is unavailable',
+        ErrorCode.GameConfig,
+    )
+    return JSON.stringify([kind, identity, run.map_id, row.id, phase])
+}
+export function activateSceneCombatGroup(state, run, row, packs, { kind, phase, active, now }) {
+    const scopeKey = sceneCombatGroupScope(run, row, { kind, phase })
+    ensure(
+        Number.isSafeInteger(now) && now >= 0,
         'Scene combat activation identity is unavailable',
         ErrorCode.GameConfig,
     )
     return activateCombatGroup(state, {
         root: ((3n << 56n) | BigInt(row.id)).toString(),
-        scopeKey: JSON.stringify([kind, identity, run.map_id, row.id, phase]),
+        scopeKey,
         packIds: packs.map(Number),
         active,
         activatedAtMs: BigInt(now) * 1000n,
