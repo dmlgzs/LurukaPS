@@ -50,6 +50,7 @@ import { farmHarvestProgressRule, farmHarvestProgressValue } from './farm-harves
 import { loginDayProgressRule, loginDayProgressValue } from './login-day-progress.js'
 import { parseAchievementExpression } from './achievement-expression.js'
 import { compileFirstShopPurchase, firstShopPurchaseValue } from './shop-first-purchase-progress.js'
+import { compileShopClearAlternative, shopClearAlternativeValue } from './shop-clear-progress.js'
 import { compileCultAchievement, cultAchievementValue } from './cult-achievement-progress.js'
 import { petAreaAchievementRule, petAreaAchievementValue } from './pet-area-achievements.js'
 import {
@@ -126,6 +127,10 @@ export function achievementCatalogue(tables) {
             !chain && !tokens
                 ? compileFirstShopPurchase(tables, parseAchievementExpression(row.finishCondition), row.param)
                 : null
+        const shopClearAlternative =
+            !chain && !tokens
+                ? compileShopClearAlternative(tables, parseAchievementExpression(row.finishCondition), row.param)
+                : null
         const cultivation = !chain
             ? compileCultAchievement(tables, parseAchievementExpression(row.finishCondition), row.param)
             : null
@@ -177,6 +182,7 @@ export function achievementCatalogue(tables) {
             !!bossCompound ||
             !!playableCompound ||
             !!shopPurchaseAlternative ||
+            !!shopClearAlternative ||
             !!cultivation
         rules.set(row.id, {
             tokens,
@@ -188,6 +194,7 @@ export function achievementCatalogue(tables) {
             bossCompound,
             playableCompound,
             shopPurchaseAlternative,
+            shopClearAlternative,
             cultivation,
         })
     }
@@ -217,6 +224,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (rule.cultivation) return cultAchievementValue(state, rule.cultivation, { tables, now })
     if (rule.tokens?.[0] === 16014) return petAreaAchievementValue(tables, state, rule.tokens, facts)
     if (rule.shopPurchaseAlternative) return firstShopPurchaseValue(state, rule.shopPurchaseAlternative)
+    if (rule.shopClearAlternative) return shopClearAlternativeValue(state, rule.shopClearAlternative, now, facts)
     if ([12212, 13005, 13036, 15033, 16018].includes(rule.tokens?.[0]))
         return ornamentProgressValue(tables, state, rule.tokens, facts)
     if (rule.readingScalar) return readingAchievementValue(tables, state, rule.tokens, facts)
@@ -293,6 +301,7 @@ export function observeAchievements(tables, state, now, selection) {
         const authoritative =
             (rule.supported && [13086, 13089, 15040, 15013, 16042, 16014].includes(rule.tokens?.[0])) ||
             !!rule.shopPurchaseAlternative ||
+            !!rule.shopClearAlternative ||
             !!rule.cultivation ||
             rule.readingScalar ||
             rule.bossScalar ||
@@ -357,6 +366,7 @@ export function observeAchievements(tables, state, now, selection) {
             )
         if (
             rule.shopPurchaseAlternative ||
+            rule.shopClearAlternative ||
             rule.cultivation ||
             rule.readingScalar ||
             rule.readingCompound ||
