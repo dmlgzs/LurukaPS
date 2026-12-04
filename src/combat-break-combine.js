@@ -12,6 +12,9 @@ import { observeArtifactSource } from './source-diagnostics.js'
 
 observeArtifactSource('combat-break-link', link)
 const time = (c) => c.arena_now_ms ?? c.now * 1000
+// Current SkillService.SendSkillStart060007b4 sets bit0 only from
+// SkillStartInfo.breakCombine, copied from SkillTransmitArgs by0600c3c0.
+const BREAK_COMBINE_CAST_MASK = 1
 const active = (row) => row && ['window', 'attacking', 'finisher'].includes(row.phase)
 const setting = (tables, title) => Number(tables.get('game').find((row) => row.title === title)?.value)
 function valid(state, id, row) {
@@ -118,7 +121,12 @@ export function observeBreakCombineCast(c, actor, request, stopped = false) {
         ms = time(c)
     for (const [id, row] of Object.entries(c.state.combat.breakCombines ?? {})) {
         if (!active(row) || row.hero_guid !== actor || !valid(c.state, id, row)) continue
-        if (row.phase === 'attacking' && !stopped && !row.initial_skill) {
+        if (
+            row.phase === 'attacking' &&
+            !stopped &&
+            !row.initial_skill &&
+            ((request.skill?.cast_mask ?? 0) & BREAK_COMBINE_CAST_MASK) !== 0
+        ) {
             const timing = timings.skills[skill],
                 index = request.skill?.index ?? 0,
                 frames = timing?.frames[index]

@@ -374,7 +374,14 @@ test('ordinary hurt, partial lock, recovery, pause and current solo dynamic toug
             battle_info: [{ element_info: { op: 2, tar_id: '1', uniqueId: '2' } }],
         })
         call('BreakCombineAttackBegin', { target_uuid: boss, uuid: hero })
+        const waitingCast = structuredClone(state().combat.breakCombines[boss])
         call('SkillStart', { unit_id: hero, skill: { skill_id: 19900101 }, op_time: String(ms) })
+        assert.deepEqual(
+            state().combat.breakCombines[boss],
+            waitingCast,
+            'an unmarked ordinary cast cannot establish the accepted Break-combine timeline',
+        )
+        call('SkillStart', { unit_id: hero, skill: { skill_id: 19900101, cast_mask: 1 }, op_time: String(ms) })
         // Actual current useOneBreak effect, supplied as a numerical fixture;
         // this is not a claim that the starter hero equips this pet effect.
         call('BattleInfoReduce', add(18005110, 206))
@@ -448,7 +455,7 @@ test('ordinary hurt, partial lock, recovery, pause and current solo dynamic toug
         assert(notification, 'native single-player combine admission must be acknowledged')
         assert.equal(protocol.decode(protocol.byId.get(11241).rsp, notification.payload).obj_info.uuid, hero)
         assert(!call('BreakCombineAttackBegin', { target_uuid: boss, uuid: hero }).some((p) => p.id === 11241))
-        call('SkillStart', { unit_id: hero, skill: { skill_id: 19900101 }, op_time: String(ms) })
+        call('SkillStart', { unit_id: hero, skill: { skill_id: 19900101, cast_mask: 1 }, op_time: String(ms) })
         const combineHurt = structuredClone(hurt)
         combineHurt.base_time = String(ms)
         combineHurt.battle_info[0].hurt_info.dmg_inc_id = 2
