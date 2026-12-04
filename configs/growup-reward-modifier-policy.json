@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "userApproved": true,
+    "officiallyVerified": false,
+    "sources": { "2": 26, "3": 28 },
+    "stacking": "add-basis-points",
+    "rounding": "floor-each-positive-attribute",
+    "limit": "current-system-maxAttr",
+    "settlement": "current-active-status-at-reward-execution",
+    "TODO": [
+        "Official backend reward stacking and rounding are not recovered; this is the explicitly selected LOCAL rule.",
+        "Only travel source2 and examination source3 receive their matching status bonus; training, zero and negative changes do not.",
+        "Trial claim recomputes from the configured base reward, not an already amplified preview; legal sweeps follow the same rule.",
+        "Preserve effect execution order and existing claim receipts; never reprice old rewards, scores, stars or final-score bonuses.",
+        "Charged reward-bonus statuses are not present in this supported model and require a separately established consumption contract."
+    ]
+}

@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { hasGrowupAssistant } from './growup-assistant-state.js'
 import { recoverGrowupStamina } from './growup-recovery.js'
+import { growupAttributeReward } from './growup-reward-modifiers.js'
 import { grantGrowupStatus, consumeGrowupTrainingCharges, retainGrowupStatusAfterDay } from './growup-status-charges.js'
 import { ensure } from './handlers/common.js'
 import { randomInt as secureRandomInt } from 'node:crypto'
@@ -192,7 +193,8 @@ export class GrowupSystem {
                     )
                     const target = g.growup_train_attr.find((x) => x.attr_id === attr)
                     ensure(target, 'Unknown cultivation attribute', ErrorCode.GameConfig)
-                    target.attr_value = Math.max(0, Math.min(config.maxAttr, target.attr_value + value))
+                    const reward = growupAttributeReward(this.tables, g, id, mode, value)
+                    target.attr_value = Math.max(0, Math.min(config.maxAttr, target.attr_value + reward))
                 }
             } else if (row.type === 13) {
                 for (const [assistantId, points] of pairs(row.param)) {

@@ -13,6 +13,7 @@ import { recordCultArchiveResult, cultArchiveEnemyDefinition } from './cult-arch
 import { growupArchiveSnapshot } from './growup-archive.js'
 import { recordCultTrialHistory } from './cult-trial-history.js'
 import { cultActivityAttrExtra } from './cult-activity-attributes.js'
+import { cultTrialAttributeChanges } from './growup-reward-modifiers.js'
 import { cultExecutionPlan, validateCultExecutionRun } from './cult-execution.js'
 const routes = new Map(
     JSON.parse(fs.readFileSync(new URL('../configs/cult-trial-routes.json', import.meta.url))).routes.map((x) => [
@@ -97,17 +98,7 @@ export function refreshCultTrialResult(tables, state) {
                 .get('game_events_cul_effect')
                 .find((x) => x.Id === Number(String(trial.effect1).split('|')[run.star - 1]))
             ensure(effect?.type === 3, 'Cultivation trial reward effect unavailable', ErrorCode.GameConfig)
-            run.attr_changes = String(effect.param)
-                .split('|')
-                .map((x) => {
-                    const [attr_id, attr_value, source] = x.split('#').map(Number)
-                    ensure(
-                        source === 3 && growup.growup_train_attr.some((x) => x.attr_id === attr_id),
-                        'Unsupported cultivation trial attribute reward',
-                        ErrorCode.GameConfig,
-                    )
-                    return { attr_id, attr_value }
-                })
+            run.attr_changes = cultTrialAttributeChanges(current, growup, trial.systemId, effect.Id)
         }
     }
     return old !== score

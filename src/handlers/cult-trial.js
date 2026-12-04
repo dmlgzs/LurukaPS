@@ -18,6 +18,7 @@ import { takePresentationReturn } from '../presentation-return.js'
 import { selectCultArchive } from '../cult-archive-trial.js'
 import { growupArchiveSnapshot } from '../growup-archive.js'
 import { sweepCultTrial } from '../cult-trial-sweep.js'
+import { cultTrialAttributeChanges } from '../growup-reward-modifiers.js'
 export function enterCultTrialScene(c, r = {}) {
     const run = c.state.cultTrial
     ensure(
@@ -223,7 +224,9 @@ export function registerCultTrial(on, tables, catalog) {
         )
         const { trial } = cultTrialRoute(tables, catalog, r.activity_id, r.trial_id)
         ensure(g.cur_stage === trial.phase, 'Cultivation trial does not match current phase')
-        for (const change of run.attr_changes ?? []) {
+        const effectId = Number(String(trial.effect1).split('|')[run.star - 1])
+        run.attr_changes = cultTrialAttributeChanges(c.tables, g, row.systemId, effectId)
+        for (const change of run.attr_changes) {
             const target = g.growup_train_attr.find((x) => x.attr_id === change.attr_id)
             target.attr_value = Math.min(
                 catalog.growup.config(row.systemId).maxAttr,

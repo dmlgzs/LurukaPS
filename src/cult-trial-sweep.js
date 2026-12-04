@@ -2,6 +2,7 @@ import { commitPermanentEnding } from './growup-permanent.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { growupArchiveSnapshot } from './growup-archive.js'
+import { cultTrialAttributeChanges } from './growup-reward-modifiers.js'
 
 export function sweepCultTrial(c, r, catalog) {
     ensure(!r.archive_id, 'Archived endless cultivation cannot be swept', ErrorCode.CultTrailCannotSweep)
@@ -65,21 +66,7 @@ export function sweepCultTrial(c, r, catalog) {
         'Cultivation sweep settlement configuration unavailable',
         ErrorCode.ActivityInvalidGrowUpConf,
     )
-    const changes = String(effect.param)
-        .split('|')
-        .map((text) => {
-            const [attr_id, value, source, ...extra] = text.split('#').map(Number),
-                attr = g.growup_train_attr.find((x) => x.attr_id === attr_id)
-            ensure(
-                !extra.length && source === 3 && attr && Number.isSafeInteger(value) && value >= 0,
-                'Cultivation sweep attribute configuration unavailable',
-                ErrorCode.ActivityInvalidGrowUpConf,
-            )
-            return {
-                attr_id,
-                attr_value: Math.min(system.config(row.systemId).maxAttr, attr.attr_value + value) - attr.attr_value,
-            }
-        })
+    const changes = cultTrialAttributeChanges(c.tables, g, row.systemId, effectId)
     for (const change of changes)
         g.growup_train_attr.find((x) => x.attr_id === change.attr_id).attr_value += change.attr_value
     // 06005073 uses the table's third skipScore and a three-star UI result.
