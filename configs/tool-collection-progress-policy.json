@@ -1,0 +1,20 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "condition": 12047,
+    "predicateName": "CollectNum",
+    "source": "accepted-tool-resource-material-units",
+    "classification": "collection-tool-type-action",
+    "systemId": 1506,
+    "rarityBuffId": 5027,
+    "legacyBackfill": false,
+    "TODO": [
+        "Current achievement wording counts material units from logging/mining. The private official CollectNum backend is not recovered; map selectors1/2 to the current tool type action1/2 as a LOCAL interpretation.",
+        "Current tools are chosen by system unlock and base rarity1 plus current technology5027 bonuses, not legacy tool inventory or endurance.",
+        "Credit only newly granted type3 material quantities from a matching current static ordinary resource and the native best-tool quote. Do not credit GM, chests, non-tool rewards, old claims or inventory balances.",
+        "This authenticates the source model and accepted reward, not Unity hit timing or the full official anti-cheat contract. Unproven optional sources skip only this statistic.",
+        "Do not reuse this unit count as the still-unselected BigWorldCollect12003 count policy. Unknown statistic versions are preserved and do not block ordinary rewards.",
+        "Real-client tool animation and achievement display remain unverified."
+    ]
+}

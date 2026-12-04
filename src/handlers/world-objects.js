@@ -25,6 +25,7 @@ import { startAbyssBattle } from '../abyss-battle.js'
 import { currentWorldHour } from '../world-time.js'
 import { scheduleWorldDailyCollection } from '../world-daily-collections.js'
 import { elementalWorldDropSource, elementalWorldDrop } from '../world-elemental-drops.js'
+import { toolCollectionSource, recordToolCollection } from '../tool-collection-progress.js'
 // Retained LOCAL resource-to-drop bindings, not recovered official foreign keys.
 // Current107 resource bindings/103 prefab containers did not yield the final
 // drop selector. Do not infer new bindings from similar IDs or item names;
@@ -441,6 +442,12 @@ export function registerWorldObjects(on, tables) {
                 }
                 if (rewards.length) {
                     rewards = grantRewards(c.tables, c.state, rewards)
+                    if (collectionMode)
+                        recordToolCollection(
+                            c.state,
+                            toolCollectionSource(c.tables, c.state, row, spawner, input),
+                            rewards,
+                        )
                     if (wildEggPlan) {
                         ensure(
                             rewards.length === 1 &&
