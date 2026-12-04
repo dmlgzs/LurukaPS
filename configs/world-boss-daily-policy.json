@@ -11,11 +11,13 @@
     "reviewedResetHour": 4,
     "timezoneHours": 8,
     "legacy": "no-backfill",
+    "admission": "deny-new-aoi-presence-when-exhausted",
     "TODO": [
         "Official backend quota debit timing is not recovered; the user selected one debit per real defeat and none for unsuccessful challenges.",
         "Limit and reset hour follow the current game table; reviewed values are provenance, not runtime version allowlists.",
         "last_refresh_time publishes the accepted defeat time for the current client's business-day cache; this is a LOCAL timestamp interpretation.",
         "Do not reconstruct quotas from cumulative achievements, bounded death diagnostics, captures, old corpses or prior dates.",
-        "Boss respawn intervals and new-life scheduling remain separate; do not interpret spawnerReborn6 parameters or the UI fallback as an approved timer."
+        "Boss respawn intervals and new-life scheduling remain separate; do not interpret spawnerReborn6 parameters or the UI fallback as an approved timer.",
+        "Quota denies a new AOI admission, not retransmission of an already active same-source lease or the dead-state cache. It never heals, kills or resets a group to enforce a counter."
     ]
 }

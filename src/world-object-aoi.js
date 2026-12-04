@@ -18,6 +18,7 @@ import { inactiveCampaignEnemyGroup } from './inactive-campaign-enemies.js'
 import { abyssTables } from './abyss-catalog.js'
 import { activeTaskWorldBattleSource } from './task-world-battle-source.js'
 import { worldCondition } from './handlers/world-objects.js'
+import { worldBossDailyExhausted, publishWorldBossDaily } from './world-boss-daily.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -354,7 +355,7 @@ function describe(c, id, deleting = false) {
         sourceKey: JSON.stringify([6, id.objectId, id.index, row.spawnerId, run?.time ?? 0]),
     }
 }
-function prepareEnemy(c, descriptor, battle) {
+function enemyAdmission(c, descriptor, battle) {
     const id = descriptor.guid,
         root = combatEnemyRoot(id),
         definition = descriptor.definition
@@ -413,6 +414,16 @@ function prepareEnemy(c, descriptor, battle) {
                 (entity) => positive(entity?.pack_id) && entity.pack_id !== pack,
             )
         })
+    return { root, packIds, current, scopeKey, sourceKind, activatedAtMs, sameActivation }
+}
+function prepareEnemy(c, descriptor, battle) {
+    const id = descriptor.guid,
+        definition = descriptor.definition,
+        { root, packIds, current, scopeKey, sourceKind, activatedAtMs, sameActivation } = enemyAdmission(
+            c,
+            descriptor,
+            battle,
+        )
     // A repeated lease is not a roster projection/rebuild. Avoid needless
     // terminal rehydration into the512-entry mutation cache on simple reentry.
     if (!sameActivation)
@@ -505,7 +516,34 @@ export function createWorldObjectAoi(c, request) {
     const battle = combatState(c.state, c.now)
     const ids = requestIds(request.objs)
     for (const id of ids) clearSupersededCaptureTombstone(c.state, id.guid)
-    const descriptors = ids.map((id) => describeCreation(c, id)).filter(Boolean)
+    let blockedBoss = false
+    const descriptors = ids
+        .map((id) => describeCreation(c, id))
+        .filter((descriptor) => {
+            if (!descriptor) return false
+            if (
+                descriptor.kind !== 3 ||
+                !worldBossDailyExhausted(c.tables, c.state, c.state.world.map_id, descriptor.definition, c.now)
+            )
+                return true
+            const old = combatEntityStates(battle)[descriptor.guid],
+                admission = enemyAdmission(c, descriptor, battle),
+                lease = worldObjectAoiLeaseState(c.state, descriptor.guid, c.combatSessionId)
+            // A same-source retry is not a new challenge. Preserve accepted HP,
+            // dead caches and active leases; an empty success only drains a new
+            // native pending batch and never fabricates an agent or death.
+            if (lease.active && admission.sameActivation) return true
+            if (
+                old?.hp === 0 &&
+                old.alive_state === 1 &&
+                old.pack_id === descriptor.definition.pack_id &&
+                (admission.sameActivation || !admission.current)
+            )
+                return true
+            blockedBoss = true
+            return false
+        })
+    if (blockedBoss) publishWorldBossDaily(c, true)
     if (!descriptors.length) return { objs: [] }
     const leases = ledger(c, battle),
         objs = []

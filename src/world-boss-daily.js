@@ -16,7 +16,8 @@ ensure(
         policy.limitSource === 'game.BOSS_RESPAWN_LIMIT' &&
         policy.resetHourSource === 'game.DAILY_REFRESH_TIME' &&
         policy.timezoneHours === 8 &&
-        policy.legacy === 'no-backfill',
+        policy.legacy === 'no-backfill' &&
+        policy.admission === 'deny-new-aoi-presence-when-exhausted',
     'Limited boss daily policy is unavailable',
     ErrorCode.GameConfig,
 )
@@ -159,15 +160,30 @@ export function worldBossDailySnapshot(tables, state, map, now) {
         })
 }
 
-export function publishWorldBossDaily(c) {
+export function worldBossDailyExhausted(tables, state, map, definition, now) {
+    if (state.sharedTeamRun || definition?.npc_duel || tables.find('world_city', map)?.type !== 1) return false
+    const pack = tables.find('enemy_pack', definition?.pack_id)
+    if (
+        pack?.RefreshLimitType !== 1 ||
+        pack.enemyId !== definition.config_id ||
+        pack.ECampType === 2 ||
+        pack.specialCreateType === 1
+    )
+        return false
+    const row = ledger(state).records[`${map}:${pack.enemyId}`]
+    return row?.day === worldBossQuotaDay(tables, now) && row.count >= config(tables).limit
+}
+
+export function publishWorldBossDaily(c, force = false) {
     const old = ledger(c.state),
         map = c.state.world.map_id
-    if (!old.pending_maps.includes(map)) return
+    const pending = old.pending_maps.includes(map)
+    if (!pending && !force) return
     c.push('CSProtoWorldMapSync', {
         cmd: 47,
         map_id: map,
         map_info: { creator_id: c.id, map_id: map, exist: true, area_id: c.state.world.area_id },
         boss_refresh_infos: worldBossDailySnapshot(c.tables, c.state, map, c.now),
     })
-    c.state.worldBossDaily = { ...old, pending_maps: old.pending_maps.filter((id) => id !== map) }
+    if (pending) c.state.worldBossDaily = { ...old, pending_maps: old.pending_maps.filter((id) => id !== map) }
 }

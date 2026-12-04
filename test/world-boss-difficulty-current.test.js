@@ -203,6 +203,22 @@ test('current difficulty V death credits III and V once using death facts, with 
         assert.equal(quotaUpdate.refresh_count, 5)
         assert.equal(quotaUpdate.last_refresh_time, String(Math.floor(millis / 1000)))
         assert.equal(quotaQuery().refresh_count, 5)
+        call('TryDeleteWorldObj', { u64s: [guid] })
+        const corpse = call('TryCreateWorldObj', { objs: [guid] }),
+            corpseState = corpse
+                .filter((p) => p.id === protocol.byName.get('CSProtoObjBattleInfoSync').id)
+                .flatMap((p) => decode(p).infos)
+                .find((row) => row.uuid === guid)
+        assert(
+            corpseState && corpseState.hp === 0 && corpseState.alive_state === 1,
+            'quota permits the current dead-state cache, not a revived actor',
+        )
+        assert(
+            !corpse
+                .filter((p) => p.id === protocol.byName.get('SCProtoControlChangeByAddNtf').id)
+                .some((p) => decode(p).agent_uid === guid),
+        )
+        assert.deepEqual(state().worldBossDaily, daily)
         const facts = new Map()
         for (const [difficulty, expected] of [
             [0, 1],
