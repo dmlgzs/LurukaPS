@@ -24,6 +24,7 @@ import { abyssStartMarkerInteraction } from '../abyss-start-marker.js'
 import { startAbyssBattle } from '../abyss-battle.js'
 import { currentWorldHour } from '../world-time.js'
 import { scheduleWorldDailyCollection } from '../world-daily-collections.js'
+import { elementalWorldDropSource, elementalWorldDrop } from '../world-elemental-drops.js'
 // Retained LOCAL resource-to-drop bindings, not recovered official foreign keys.
 // Current107 resource bindings/103 prefab containers did not yield the final
 // drop selector. Do not infer new bindings from similar IDs or item names;
@@ -322,9 +323,13 @@ export function registerWorldObjects(on, tables) {
                 dropIds = [],
                 astraxiomPresentation = false,
                 wildEggPlan
-            const collecting = !drops.length ? collectingRows(catalog, spawner.id) : [],
+            // Tool collection bypasses CheckElementType and can report zero;
+            // preserve its ordinary path. Nonzero outcomes use the explicit
+            // current elemental mapping, not the generic collecting directory.
+            const elemental = !drops.length && input.drop_type > 0 ? elementalWorldDropSource(catalog, spawner) : null,
+                collecting = !drops.length ? collectingRows(catalog, spawner.id) : [],
                 collection = !drops.length ? collectionReward(catalog, spawner, collecting) : {},
-                collectionMode = !!collection.dropId || collecting.length > 0,
+                collectionMode = !elemental && (!!collection.dropId || collecting.length > 0),
                 stageKey = `step:${step}`,
                 pending = collectionMode
                     ? (!full && (stage || stageAdvanced) && !claims[stageKey]) || (full && !claims.complete)
@@ -363,6 +368,11 @@ export function registerWorldObjects(on, tables) {
                         rewards = catalog.drops(drops[index], c.randomInt)
                         claims[`drop:${index}`] = true
                     }
+                } else if (elemental && full) {
+                    const selected = elementalWorldDrop(elemental, input)
+                    dropIds = [selected.dropId]
+                    rewards = catalog.drops(selected.dropId, c.randomInt)
+                    claims.elemental_drop_v1 = selected.receipt
                 } else if (collectionMode) {
                     const { dropId, ordinary } = collection
                     if (!full && (stage || stageAdvanced) && !claims[stageKey]) {
