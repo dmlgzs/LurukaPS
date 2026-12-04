@@ -9,23 +9,37 @@ import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import * as model from '../src/story-campaign-story-receipts.js'
 import * as taskModel from '../src/tasks.js'
+import { activeFormationManager } from '../src/trial-actors.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables)
 
 function fixture(name, { prewatch = false } = {}) {
     const protocol = new Protocol(cfg.base),
         store = new Store(':memory:'),
-        game = new Game(protocol, store, tables, { clock: () => Math.floor(nowMs / 1000) })
+        game = new Game(protocol, store, tables, { clock: () => Math.floor(nowMs / 1000) }),
+        wireHp = new Map(),
+        wirePhase = new Map()
     let session = {},
         sequence = 1,
         nowMs = 1800000000000
     const call = (name, value = {}) => {
         const row = protocol.byName.get('CSProto' + name)
-        return game.dispatch(session, {
+        const packets = game.dispatch(session, {
             id: row.id,
             seq: sequence++,
             payload: row.req ? protocol.encode(row.req, value) : Buffer.alloc(0),
         })
+        // Consume the actual phase/base and current-HP packets in order. A
+        // native hit reports only this bar's loss, never all remaining bars.
+        for (const packet of packets)
+            if (packet.id === 10010 || packet.id === 10009)
+                for (const info of protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload).infos) {
+                    if (packet.id === 10010) {
+                        wirePhase.set(info.uuid, info.phase)
+                        wireHp.set(info.uuid, info.base_hp)
+                    } else if (info.hp !== undefined) wireHp.set(info.uuid, info.hp)
+                }
+        return packets
     }
     // Coherent independent chapter-entry baseline, installed before the first
     // real login. Derive prerequisites from current tables so a reconnect
@@ -94,14 +108,33 @@ function fixture(name, { prewatch = false } = {}) {
             assert.equal(state().worldObjects['6214:1500000'].active, true)
         },
         kill = () => {
-            const source = state().player.heros_info.heros.find((row) => row.type === 1 && !row.trail).guid,
-                hp = boss().hp
-            assert(hp > 0)
-            call('BattleInfoReduce', {
-                base_time: String(++nowMs),
-                uint64_dic: [source, boss().uuid],
-                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -hp } }],
-            })
+            const manager = activeFormationManager(state()),
+                source = manager.groups.find((group) => group.id === manager.cur_group).control,
+                id = boss().uuid,
+                bars = Math.max(
+                    1,
+                    String(tables.find('enemy', boss().config_id).hpIndex ?? '')
+                        .split('|')
+                        .filter(Boolean).length,
+                )
+            assert(boss().hp > 0)
+            for (let hit = 0; boss().hp > 0 && hit < bars; hit++) {
+                const hp = wireHp.get(id),
+                    phase = wirePhase.get(id),
+                    before = boss().hp
+                assert(Number.isSafeInteger(hp) && hp > 0, 'current client cache has a positive current-bar HP')
+                call('BattleInfoReduce', {
+                    base_time: String(++nowMs),
+                    uint64_dic: [source, id],
+                    battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -hp } }],
+                })
+                assert(boss().hp < before)
+                if (boss().hp > 0) {
+                    assert.equal(boss().alive_state, 0, 'non-final bar is not a kill')
+                    assert(wirePhase.get(id) > phase)
+                    assert.equal(state().tasks.find((task) => task.task_id === 500030).nodes[0].node_values[0], 0)
+                }
+            }
             assert.equal(boss().hp, 0)
             assert.equal(boss().alive_state, 1)
         },
@@ -142,6 +175,12 @@ const experience = (f) => f.state().player.basic_info.exp
 test('LOCAL2506 actual task completion commits before ending6060, then earns one typed clear and parent12017 proof', () => {
     const f = fixture('candidate-story2506-task-first')
     try {
+        f.call('TrialGroupChange', { open: true, trial_id: 621401 })
+        f.call('MultiCampaignPlayerLoaded')
+        f.call('TryCreateWorldObj', { objs: [f.boss().uuid] })
+        f.call('TrialGroupChange', { open: true, trial_id: 621402 })
+        assert.equal(f.state().trialGroup.current_group_id, 621402)
+        assert.equal(f.state().trialGroup.task_id, 106022)
         f.kill()
         f.prepareFinish()
         const before = experience(f)
