@@ -172,6 +172,70 @@ function fixture(name, { prewatch = false } = {}) {
 const finishedInternal = (f) => f.state().taskRecords?.find((row) => row.task_id === 500030)?.count ?? 0
 const experience = (f) => f.state().player.basic_info.exp
 
+test('current captured101575 ending and9503 exit earn the declared story victory with the protected boss alive and no fabricated task finish', () => {
+    const f = fixture('captured-calamity-story-only'),
+        original = f.protocol.encode
+    try {
+        f.call('TrialGroupChange', { open: true, trial_id: 621401 })
+        f.call('MultiCampaignPlayerLoaded')
+        f.call('TryCreateWorldObj', { objs: [f.boss().uuid] })
+        f.call('TrialGroupChange', { open: true, trial_id: 621402 })
+        f.edit((s) => {
+            // Trusted current accepted post-battle checkpoint from the real
+            // capture: native story protection retained1023 HP, not a death.
+            const target = Object.values(s.combat.entities).find((e) => e.object_id === 1500000)
+            target.hp = 1023
+            target.alive_state = 0
+        })
+        assert.equal(finishedInternal(f), 0)
+        assert.equal(f.state().tasks.find((t) => t.task_id === 500030).nodes[0].node_values[0], 0)
+        const before = f.state(),
+            disk = f.sql(),
+            exp = experience(f),
+            response = f.protocol.byName.get('CSProtoCampaignInfoSync').rsp,
+            ending = { story_id: 101575, story_type: 0, tag: 0, is_skip: false, param: 3 }
+        f.protocol.encode = function (name, ...args) {
+            if (name === response) throw Error('captured-story-victory-codec')
+            return original.call(this, name, ...args)
+        }
+        assert.throws(() => f.call('SetStoryId', ending), /captured-story-victory-codec/)
+        assert.deepEqual(f.state(), before)
+        assert.deepEqual(f.sql(), disk)
+        f.protocol.encode = original
+        const accepted = f.call('SetStoryId', ending)
+        assert(accepted.some((p) => p.id === 6060))
+        assert.equal(f.state().storyCampaign.status, 3)
+        assert.equal(f.boss().hp, 1023)
+        assert.equal(f.boss().alive_state, 0)
+        assert.equal(finishedInternal(f), 0, 'dungeon task completion is not invented to satisfy the story victory')
+        assert.equal(f.state().storyCampaignClears[10022].story_proof.kind, 2506)
+        assert.equal(experience(f), exp + tables.find('dungeon', 10022).userExp)
+        f.call('SetStoryId', { story_id: 101576, story_type: 0, tag: 0, is_skip: true, param: 2 })
+        f.call('ClientBehaviourRecord', { key: 1004, args: [101576, 1] })
+        f.call('SetStoryId', { story_id: 101577, story_type: 3, tag: 0, is_skip: true, param: 1 })
+        f.call('ClientBehaviourRecord', { key: 1004, args: [101577, 1] })
+        f.call('CampaignQuit')
+        f.call('TrialGroupChange', { open: false, trial_id: 0 })
+        assert.equal(f.state().storyCampaign, undefined)
+        assert.equal(
+            f.state().tasks.some((t) => t.task_id === 500030),
+            false,
+        )
+        assert.equal(finishedInternal(f), 0)
+        assert.equal(taskModel.hasVerifiedTaskDungeonClear(tables, f.state(), 10022), true)
+        assert.equal(f.state().tasks.find((t) => t.task_id === 106022).nodes[0].node_values[0], 1)
+        const earned = experience(f)
+        f.call('SetStoryId', ending)
+        assert.equal(f.state().storyCampaignClears[10022].count, 1)
+        assert.equal(experience(f), earned)
+        f.call('TaskClientCondAfter', { task_id: 106022, node_id: 10, indexes: [0] })
+        assert.equal(f.state().tasks.find((t) => t.task_id === 106022).nodes[0].client_cond_after[0], true)
+    } finally {
+        f.protocol.encode = original
+        f.store.close()
+    }
+})
+
 test('LOCAL2506 actual task completion commits before ending6060, then earns one typed clear and parent12017 proof', () => {
     const f = fixture('candidate-story2506-task-first')
     try {
@@ -213,7 +277,7 @@ test('LOCAL2506 actual task completion commits before ending6060, then earns one
     }
 })
 
-test('LOCAL2506 actual ending6060 receipt survives reconnect while real task is pending; skip is completion metadata', () => {
+test('LOCAL2506 actual ending6060 victory survives reconnect while its auxiliary task is pending; skip is completion metadata', () => {
     const f = fixture('candidate-story2506-story-first')
     try {
         f.kill()
@@ -223,7 +287,9 @@ test('LOCAL2506 actual ending6060 receipt survives reconnect while real task is 
         const receipt = f.state().storyCampaign.story_victory_receipt
         assert.equal(receipt.is_skip, true)
         assert.equal(f.state().storyWatches['101575:0:0'].full_watch, false)
-        assert.equal(f.state().storyCampaign.status, 2)
+        assert.equal(f.state().storyCampaign.status, 3, 'declared story victory does not require auxiliary TaskFinish')
+        assert.equal(finishedInternal(f), 0)
+        const earned = experience(f)
         f.reload()
         assert.deepEqual(f.state().storyCampaign.story_victory_receipt, receipt)
         assert.equal(f.state().world.map_id, 6214)
@@ -232,6 +298,7 @@ test('LOCAL2506 actual ending6060 receipt survives reconnect while real task is 
         f.call('TaskFinish', { u32: 500030 })
         assert.equal(f.state().storyCampaign.status, 3)
         assert.equal(f.state().storyCampaignClears[10022].story_proof.receipt.is_skip, true)
+        assert.equal(experience(f), earned)
     } finally {
         f.store.close()
     }
@@ -345,12 +412,14 @@ test('CANDIDATE6060 campaign-sync codec failure rolls back actual watch, scoped 
     }
 })
 
-test('LOCAL2506 finalTask ACK codec failure retains the legitimate pending story receipt and can retry', () => {
+test('LOCAL2506 late auxiliaryTask ACK codec failure retains the legitimate earned story receipt and can retry', () => {
     const f = fixture('candidate-story2506-task-codec'),
         original = f.protocol.encode
     try {
         f.kill()
         f.end()
+        assert.equal(f.state().storyCampaign.status, 3)
+        assert.equal(finishedInternal(f), 0)
         f.prepareFinish()
         const before = f.state(),
             sql = f.sql(),

@@ -11,6 +11,8 @@ export const storyCampaignStoryReceiptPolicy = Object.freeze({
     officiallyVerified: false,
     shape: '2506#storyId#0#1',
     scope: 'server-active-campaign-instance',
+    completion: 'accepted-declared-story-tag',
+    auxiliaryTasks: 'scope-declaration-only',
     skippedCompletionAccepted: true,
     autoExit: 0,
 })
@@ -115,7 +117,7 @@ function checkReceipt(receipt, expected, rule) {
 
 export function recordStoryCampaignStoryReceipt(c, request) {
     const run = c.state.storyCampaign
-    if (!run || run.status !== 2 || run.map_id !== c.state.world.map_id) return false
+    if (!run || ![2, 3].includes(run.status) || run.map_id !== c.state.world.map_id) return false
     const rule = storyCampaignStoryRule(c.tables, run.dungeon_id)
     if (
         !rule ||
@@ -130,6 +132,7 @@ export function recordStoryCampaignStoryReceipt(c, request) {
         checkReceipt(run.story_victory_receipt, expected, rule)
         return false
     }
+    if (run.status !== 2) return false
     ensure(
         typeof (request.is_skip ?? false) === 'boolean' && positive(c.now),
         'Invalid story campaign completion receipt',
@@ -158,17 +161,11 @@ export function storyCampaignStorySatisfied(tables, state) {
     const expected = scope(state, run, rule)
     if (run.story_victory_receipt === undefined) return false
     checkReceipt(run.story_victory_receipt, expected, rule)
-    const records = state.taskRecords ?? []
-    ensure(Array.isArray(records), 'Story campaign task completion records are damaged', ErrorCode.GameConfig)
-    return rule.taskIds.every((id) => {
-        const matches = records.filter((row) => row.task_id === id)
-        ensure(
-            matches.length <= 1 && matches.every((row) => Number.isSafeInteger(row.count) && row.count >= 0),
-            'Story campaign task completion record is damaged',
-            ErrorCode.GameConfig,
-        )
-        return matches.length === 1 && matches[0].count > 0
-    })
+    //2506 is TaskStoryTagCheck. dungeon_task identifies this run's scene and
+    // auxiliary task, not an additional victory predicate. The current ending
+    // blueprint reports6060 then exits via9503 while its protected boss lives;
+    // requiring9852/HP0 here waits for a callback this path does not issue.
+    return true
 }
 
 export function storyCampaignStoryProof(tables, state) {
@@ -181,6 +178,7 @@ export function storyCampaignStoryProof(tables, state) {
     return {
         version: 1,
         kind: 2506,
+        completion_basis: 'declared-story-tag',
         task_ids: [...rule.taskIds],
         receipt: structuredClone(state.storyCampaign.story_victory_receipt),
     }
@@ -192,7 +190,11 @@ export function verifiedStoryCampaignStoryClear(tables, state, dungeonId) {
     if (!clear || !positive(clear.count) || !rule || clear.story_proof === undefined) return false
     const proof = clear.story_proof
     ensure(
-        object(proof) && proof.version === 1 && proof.kind === 2506 && same(proof.task_ids, rule.taskIds),
+        object(proof) &&
+            proof.version === 1 &&
+            proof.kind === 2506 &&
+            same(proof.task_ids, rule.taskIds) &&
+            (proof.completion_basis === undefined || proof.completion_basis === 'declared-story-tag'),
         'Saved story campaign proof is damaged',
         ErrorCode.GameConfig,
     )
