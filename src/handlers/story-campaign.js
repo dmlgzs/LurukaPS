@@ -1,3 +1,4 @@
+import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
 import { currentEmptyVictoryTaskChain, currentTaskChainFinished } from '../task-chain-completion.js'
 import {
     storyCampaignStoryRule,
@@ -54,7 +55,7 @@ export function syncStoryCampaignEnemies(c) {
             reason: 1,
             ...(enemy.final_blow_guid ? { final_blow_guid: enemy.final_blow_guid } : {}),
         }))
-    if (infos.length) c.pushBefore('CSProtoObjBattleInfoSync', { infos })
+    if (infos.length) pushEnemyBattleInfo(c, { infos }, { before: true })
     pruneInactiveCampaignRelations({ ...c, push: c.pushBefore })
     // Loading recovery uses the same all-slots proof as the death event.
     for (const enemy of Object.values(c.state.combat.entities ?? {}))
@@ -255,7 +256,7 @@ export function settleStoryCampaignScene(c) {
                 alive_state: enemy.alive_state ?? 0,
                 reason: 1,
             }))
-        if (infos.length) c.push('CSProtoObjBattleInfoSync', { infos })
+        if (infos.length) pushEnemyBattleInfo(c, { infos })
     }
     return true
 }

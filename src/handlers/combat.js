@@ -18,6 +18,8 @@ import { arenaNumericalConfig } from '../npc-kibo-damage-amounts.js'
 import { arenaHurtIsDuplicate } from '../npc-kibo-hurt-receipts.js'
 import { combatHurtIsDuplicate } from '../combat-hurt-receipts.js'
 import { acceptedHurtNotification } from '../combat-hurt-notifications.js'
+import { changeEnemyHp, enemyHpView } from '../enemy-hp-phases.js'
+import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
 import { currentServerTransform, inactivePlayerTransform, changePlayerTransformHp } from '../player-transform-vitals.js'
 import { recordArenaSkillOrigin, recordArenaBulletOrigin, recordArenaElementOrigin } from '../npc-kibo-origins.js'
 import {
@@ -546,7 +548,7 @@ export function registerCombat(on) {
                         ? (previous.hp ?? definition.max_hp)
                         : previous.hp === 0
                           ? 0
-                          : Math.max(0, Math.min(definition.max_hp, (previous.hp ?? definition.max_hp) + values.delta))
+                          : changeEnemyHp(definition, previous.hp ?? definition.max_hp, values.delta)
                     const value = {
                         ...previous,
                         ...definition,
@@ -634,7 +636,13 @@ export function registerCombat(on) {
                     // The client removes its pending DamageIndex on the hurt
                     // ACK. A retry still needs authoritative HP, without a
                     // second HP/statistics/SP application.
-                    if (hp !== undefined) enemyHurts.push({ source: rows.indexOf(row), hp })
+                    if (hp !== undefined)
+                        enemyHurts.push({
+                            source: rows.indexOf(row),
+                            hp,
+                            definition: c.sharedBattle ? null : targetDefinition,
+                            duplicate: true,
+                        })
                     c.sharedBattle?.noteHurt(rows.indexOf(row), h)
                     continue
                 }
@@ -718,7 +726,16 @@ export function registerCombat(on) {
                 // DamageIndex on10706, not on10009 or the request ACK. Heroes
                 // need the same accepted-hurt receipt as other local actors.
                 const acceptedHp = targetHero?.hp ?? enemy?.hp
-                if (acceptedHp !== undefined) enemyHurts.push({ source: rows.indexOf(row), hp: acceptedHp })
+                if (acceptedHp !== undefined)
+                    enemyHurts.push({
+                        source: rows.indexOf(row),
+                        hp: acceptedHp,
+                        definition: c.sharedBattle ? null : targetDefinition,
+                        transition:
+                            targetDefinition?.hp_phases &&
+                            enemyHpView(targetDefinition, prior ?? targetDefinition.max_hp).phase !==
+                                enemyHpView(targetDefinition, acceptedHp).phase,
+                    })
                 c.sharedBattle?.noteHurt(rows.indexOf(row), h)
             }
             if (row.attr_change) {
@@ -792,21 +809,53 @@ export function registerCombat(on) {
             BigInt(receivedBase) > BigInt(c.state.combatReportHighWaterMs)
         )
             c.state.combatReportHighWaterMs = receivedBase
-        // HurtInfo updates HP only; publish alive state before its HP callback.
-        if (changed.size) c.push('CSProtoObjBattleInfoSync', { infos: [...changed.values()] })
-        if (enemyHurts.length)
+        // Preserve row order across phase edges:10010 resets phase HP and
+        // pending indexes. An older10706 must never overwrite a newer phase.
+        const phased = new Set(
+                enemyHurts.filter((h) => h.definition?.hp_phases).map((h) => rows[h.source].hurt_info.tar_id),
+            ),
+            ordinary = [...changed.values()].filter((info) => !phased.has(info.uuid))
+        if (ordinary.length) pushEnemyBattleInfo(c, { infos: ordinary })
+        let notifications = []
+        const flush = () => {
+            if (!notifications.length) return
             c.push('SCProtoBattleInfoReduceNtf', {
                 uint64_dic: r.uint64_dic ?? [],
                 base_time: r.base_time ?? '0',
-                battle_info: enemyHurts.map(({ source, hp }) => ({
-                    hurt_info: acceptedHurtNotification(
-                        r.battle_info[source].hurt_info,
-                        rows[source].hurt_info,
-                        hp,
-                        currentSp,
-                    ),
-                })),
+                battle_info: notifications,
             })
+            notifications = []
+        }
+        for (const { source, hp, definition, transition, duplicate } of enemyHurts) {
+            const hurt = rows[source].hurt_info,
+                view = enemyHpView(definition, hp),
+                accepted = acceptedHurtNotification(r.battle_info[source].hurt_info, hurt, view.hp, currentSp)
+            if (definition?.hp_phases) {
+                flush()
+                pushEnemyBattleInfo(
+                    c,
+                    {
+                        infos: [
+                            {
+                                uuid: hurt.tar_id,
+                                hp,
+                                sp: currentSp(hurt.tar_id) ?? 0,
+                                alive_state: hp > 0 ? 0 : 1,
+                                reason: 0,
+                                ...(hp === 0 && entity(hurt.tar_id)?.final_blow_guid
+                                    ? { final_blow_guid: entity(hurt.tar_id).final_blow_guid }
+                                    : {}),
+                            },
+                        ],
+                    },
+                    { transitions: transition && !duplicate ? new Map([[hurt.tar_id, hurt.from_id]]) : undefined },
+                )
+                accepted.cur_phase = view.phase
+                notifications.push({ hurt_info: accepted })
+                flush()
+            } else notifications.push({ hurt_info: accepted })
+        }
+        flush()
         if (c.sharedBattle) return
         recordNpcArenaDeaths(c)
         publishArenaStatistics(c)

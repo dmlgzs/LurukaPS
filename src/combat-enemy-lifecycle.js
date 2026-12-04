@@ -189,6 +189,7 @@ export function recordCombatEnemyDeath(state, id, entity) {
         sp: entity.sp ?? 0,
         level: entity.level,
         max_hp: entity.max_hp,
+        ...(entity.hp_phases ? { hp_phases: [...entity.hp_phases] } : {}),
         object_id: entity.object_id,
         slot: entity.slot,
         group_size: entity.group_size,

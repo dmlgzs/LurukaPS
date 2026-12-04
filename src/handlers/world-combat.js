@@ -10,6 +10,7 @@ import { inactiveCampaignEnemyGroup } from '../inactive-campaign-enemies.js'
 import { arenaNativeSummonOwner } from '../npc-kibo-unit-grade.js'
 import { requirePetModel } from '../pet-model-eligibility.js'
 import { enemyDefinition } from '../enemy-state.js'
+import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
 import { serverBreakSnapshot } from '../combat-break.js'
 import { combatEntityStates, combatEnemyRoot, rememberCombatEnemyPresentation } from '../combat-enemy-lifecycle.js'
 import {
@@ -188,7 +189,7 @@ export function replayCombatEnemyTerminals(c) {
         })
     }
     for (let index = 0; index < infos.length; index += 256)
-        c.pushBefore('CSProtoObjBattleInfoSync', { infos: infos.slice(index, index + 256) })
+        pushEnemyBattleInfo(c, { infos: infos.slice(index, index + 256) }, { before: true })
     return infos.length
 }
 // Call after destination WorldMapSync/SceneMode in the same output stream:
@@ -204,6 +205,12 @@ export function publishCombatEnemyActivations(c) {
     const states = combatEntityStates(battle),
         infos = [],
         consumed = []
+    // A full scene rebuild discards the client's cached phase, even when the
+    // logical encounter/runtime is unchanged. Restore accepted aggregate HP.
+    for (const [id, cached] of Object.entries(states)) {
+        if (cached.hp > 0 && enemyDefinition(c.tables, c.state, id)?.hp_phases && pending[id] === undefined)
+            pending[id] = { runtime: true }
+    }
     for (const [id, event] of Object.entries(pending)) {
         const activation = battle.enemyActivations?.[combatEnemyRoot(id)]
         consumed.push(id)
@@ -242,7 +249,7 @@ export function publishCombatEnemyActivations(c) {
     for (const id of consumed) delete battle.enemyAlivePending[id]
     for (let index = 0; index < infos.length; index += 256) {
         const chunk = infos.slice(index, index + 256)
-        c.pushBefore('CSProtoObjBattleInfoSync', { infos: chunk })
+        pushEnemyBattleInfo(c, { infos: chunk }, { before: true })
         recordCombatInitialization(c, chunk)
     }
     return infos.length

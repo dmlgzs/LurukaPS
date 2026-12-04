@@ -1,3 +1,4 @@
+import { enemyWireHp, enemyPhaseInfo, pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { createHash } from 'node:crypto'
 import { abyssBattlePlan } from './abyss-battle-config.js'
 import { ensure } from './handlers/common.js'
@@ -135,7 +136,7 @@ export function publishAbyssEnemyPresence(c) {
             if (!existed) {
                 // These are the accepted current vitals, never template/full HP.
                 // Prime them before Appear opens the client creation gate.
-                c.push('CSProtoObjBattleInfoSync', {
+                pushEnemyBattleInfo(c, {
                     infos: [
                         {
                             uuid: monster.uid,
@@ -149,9 +150,11 @@ export function publishAbyssEnemyPresence(c) {
                 })
                 const data = {
                     unit_id: agent_uid,
-                    fobj_base_data: { hp: monster.hp, sp: monster.sp },
+                    fobj_base_data: { hp: enemyWireHp(c, agent_uid, monster.hp).hp, sp: monster.sp },
                     mon_base_data: { enemy_pack: monster.enemy_pack, mob_cfg_id: monster.id },
                 }
+                const phaseInfo = enemyPhaseInfo(c, agent_uid, monster.hp)
+                if (phaseInfo) data.mon_base_data.info = phaseInfo
                 const breakInfo = serverBreakSnapshot(c, agent_uid),
                     combineInfo = breakCombineSnapshot(c, agent_uid)
                 if (breakInfo) data.mon_base_data.break_info = breakInfo

@@ -1,3 +1,4 @@
+import { pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { ErrorCode } from './error-codes.js'
 import { combatEntityStates } from './combat-enemy-lifecycle.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
@@ -311,7 +312,7 @@ export function syncCultTrialWave(c) {
         // appear/control messages are rejected by the CBT3 client in mode 5.
         infos.push(...monsters.map((x) => ({ uuid: x.uid, hp: x.hp, sp: 0, alive_state: 0, reason: 1 })))
     }
-    if (infos.length) c.push('CSProtoObjBattleInfoSync', { infos })
+    if (infos.length) pushEnemyBattleInfo(c, { infos })
 }
 function pushCultTrialLiveScore(c) {
     const run = c.state.cultTrial

@@ -85,7 +85,7 @@ export function dungeonEnemyScales(tables, dungeonId, mapId, groupId, participan
 
 // InitMonsterData0600e220 multiplies AttrInfo.baseValue before the wire HP
 // integer conversion. Do not multiply an already floored single-player HP.
-export function scaledEnemyHp(rawBaseHp, scales) {
+export function scaledEnemyHpValue(rawBaseHp, scales) {
     const scaled = Math.fround(rawBaseHp * Math.fround(Math.fround(scales.get(5) ?? 10000) / 10000)),
         hp = Math.floor(scaled)
     ensure(
@@ -93,5 +93,8 @@ export function scaledEnemyHp(rawBaseHp, scales) {
         'Scaled dungeon enemy HP is invalid',
         ErrorCode.GameConfig,
     )
-    return hp
+    return scaled
+}
+export function scaledEnemyHp(rawBaseHp, scales) {
+    return Math.floor(scaledEnemyHpValue(rawBaseHp, scales))
 }

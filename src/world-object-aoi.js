@@ -1,3 +1,4 @@
+import { enemyWireHp, enemyPhaseInfo, pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { currentCaptureResult, clearSupersededCaptureTombstone } from './pet-capture-scope.js'
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
@@ -626,7 +627,7 @@ export function createWorldObjectAoi(c, request) {
             entity = prepareEnemy(c, descriptor, battle)
             // The pending ACK is returned by the handler before these pushes.
             // HP/alive cache must precede Appear releasing the native waiter.
-            c.push('CSProtoObjBattleInfoSync', {
+            pushEnemyBattleInfo(c, {
                 infos: [
                     {
                         uuid: id,
@@ -638,11 +639,13 @@ export function createWorldObjectAoi(c, request) {
                     },
                 ],
             })
-            data.fobj_base_data = { hp: entity.hp, sp: entity.sp ?? 0 }
+            data.fobj_base_data = { hp: enemyWireHp(c, id, entity.hp).hp, sp: entity.sp ?? 0 }
             data.mon_base_data = {
                 enemy_pack: descriptor.definition.pack_id,
                 mob_cfg_id: descriptor.definition.config_id,
             }
+            const phaseInfo = enemyPhaseInfo(c, id, entity.hp)
+            if (phaseInfo) data.mon_base_data.info = phaseInfo
             const breakInfo = serverBreakSnapshot(c, id)
             if (breakInfo) data.mon_base_data.break_info = breakInfo
             const combineInfo = breakCombineSnapshot(c, id)

@@ -11,7 +11,8 @@ import { worldCondition } from './handlers/world-objects.js'
 import { trackingConditionResult } from './pet-tracking-conditions.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { dungeonEnemyScales, scaledEnemyHp } from './dungeon-enemy-scale.js'
+import { dungeonEnemyScales, scaledEnemyHpValue } from './dungeon-enemy-scale.js'
+import { enemyHpPhases } from './enemy-hp-phases.js'
 const catalogs = new WeakMap()
 export function enemyBaseHpValue(tables, definition) {
     const pack = tables.find('enemy_pack', definition.pack_id),
@@ -266,7 +267,8 @@ export function enemyDefinition(tables, state, uuid) {
     )
     const rawHp = enemyBaseHpValue(tables, { pack_id: packId, config_id: enemy.id, level })
     if (rawHp === null) return null
-    let maxHp = Math.floor(rawHp)
+    let phaseBase = rawHp,
+        maxHp = Math.floor(rawHp)
     // Current normal/multiple commission groups both apply the dungeon's
     // base group scale. A private run has one participant; the shared ledger
     // compiles its own actual-count definition from the same raw value.
@@ -278,16 +280,25 @@ export function enemyDefinition(tables, state, uuid) {
         state.entrust?.run?.map_id === state.world.map_id &&
         scaleGroupId > 0
     ) {
-        maxHp = scaledEnemyHp(rawHp, dungeonEnemyScales(tables, dungeon.id, state.world.map_id, scaleGroupId, 1))
+        phaseBase = scaledEnemyHpValue(
+            rawHp,
+            dungeonEnemyScales(tables, dungeon.id, state.world.map_id, scaleGroupId, 1),
+        )
+        maxHp = Math.floor(phaseBase)
     }
-    if (state.abyssRun?.map_id === state.world.map_id)
+    if (state.abyssRun?.map_id === state.world.map_id) {
         maxHp = Math.floor((maxHp * abyssEnemyHpScale(tables, state.abyssRun.dungeon_id, object)) / 10000)
+        phaseBase = maxHp
+    }
     if (!Number.isSafeInteger(maxHp) || maxHp <= 0 || maxHp > 0xffffffff) return null
     return {
         config_id: enemy.id,
         pack_id: packId,
         level,
         max_hp: maxHp,
+        ...(String(enemy.hpIndex ?? '').includes('|')
+            ? { hp_phases: enemyHpPhases(phaseBase, enemy.hpIndex, maxHp) }
+            : {}),
         object_id: object,
         slot,
         group_size: groupSize,

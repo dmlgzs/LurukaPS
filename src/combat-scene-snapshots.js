@@ -1,3 +1,4 @@
+import { pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { combatEnemyRoot } from './combat-enemy-lifecycle.js'
 
 // Per-output-stream transport metadata only. Weak keys never become player
@@ -75,5 +76,5 @@ export function publishCombatSceneSnapshot(c, infos, publishObjects) {
             Object.entries(info).every(([key, value]) => published.info[key] === value)
         )
     })
-    if (remaining.length) c.push('CSProtoObjBattleInfoSync', { infos: remaining })
+    if (remaining.length) pushEnemyBattleInfo(c, { infos: remaining })
 }

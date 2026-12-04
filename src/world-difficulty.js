@@ -1,3 +1,4 @@
+import { pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { taskNodeCompleted } from './tasks.js'
@@ -121,19 +122,28 @@ export function switchWorldDifficulty(c, request) {
         const next = enemyDefinition(c.tables, c.state, id)
         ensure(next, 'Enemy configuration disappeared during difficulty change', ErrorCode.GameConfig)
         if (entry.metadataOnly) {
-            Object.assign(saved, { max_hp: next.max_hp, level: next.level })
+            Object.assign(saved, {
+                max_hp: next.max_hp,
+                level: next.level,
+                ...(next.hp_phases ? { hp_phases: next.hp_phases } : {}),
+            })
             continue // Never spawn or heal a unit from a metadata-only record.
         }
         // Local policy: preserve the remaining HP ratio, rounding upward. The
         // native event rebuilds units, but official HP settlement is unproven.
         const hp = Number((BigInt(value.hp) * BigInt(next.max_hp) + BigInt(entry.oldMax) - 1n) / BigInt(entry.oldMax))
-        Object.assign(saved, { hp: Math.min(next.max_hp, Math.max(1, hp)), max_hp: next.max_hp, level: next.level })
+        Object.assign(saved, {
+            hp: Math.min(next.max_hp, Math.max(1, hp)),
+            max_hp: next.max_hp,
+            level: next.level,
+            ...(next.hp_phases ? { hp_phases: next.hp_phases } : {}),
+        })
         infos.push({ uuid: id, hp: saved.hp, alive_state: saved.alive_state ?? 0, reason: 0 })
     }
     // Lua sets the per-map global parameter and the native enemy change event
     // refreshes units. No invented teleport or whole-wave respawn is sent.
     c.pushBefore('SCProtoWorldDifficultyInfo', worldDifficultySnapshot(c.tables, c.state, [request.map_id]))
-    if (infos.length) c.pushBefore('CSProtoObjBattleInfoSync', { infos })
+    if (infos.length) pushEnemyBattleInfo(c, { infos }, { before: true })
     return {}
 }
 
