@@ -185,35 +185,40 @@ export class AdminGM {
         if (category && type !== 3) throw new AdminError(400, '物品分类仅适用于物品资源')
         const filter = this.resourceFilters.get(category)
         if (!filter) throw new AdminError(400, '当前物品分类不存在')
-        if (!this.catalogue) {
-            const roster = gmRosterCatalogue(this.game.tables)
-            const labels = new Map(metadata.types.map((row) => [row.id, row.name]))
-            this.catalogue = [
+        if (!this.catalogue) this.catalogue = new Map()
+        const labels = new Map(metadata.types.map((row) => [row.id, row.name])),
+            catalogue = [
                 [3, 'common_item'],
                 [10, 'currency'],
                 [1, 'hero'],
                 [5, 'pet'],
                 [9, 'soulessence'],
-            ].flatMap(([kind, table]) =>
-                this.game.tables
-                    .get(table)
-                    .filter(
-                        (row) =>
-                            (kind !== 1 && kind !== 5) || (kind === 1 ? roster.heroes : roster.pets).includes(row.id),
-                    )
-                    .map((row) => ({
-                        type: kind,
-                        id: row.id,
-                        name: row.name || `未命名 · ${row.id}`,
-                        rarity: row.rarity ?? 0,
-                        typeLabel: labels.get(kind),
-                        categoryName: kind === 3 ? this.resourceBagName(row) : labels.get(kind),
-                        ...(kind === 3 ? { bagType: row.bagType, subType: row.subType } : {}),
-                    })),
-            )
-        }
+            ]
+                .filter(([kind]) => !type || kind === type)
+                .flatMap(([kind, table]) => {
+                    if (!this.catalogue.has(kind)) {
+                        const roster =
+                            kind === 1 || kind === 5
+                                ? gmRosterCatalogue(this.game.tables, kind === 1 ? 'heroes' : 'pets')
+                                : null
+                        const rows = this.game.tables
+                            .get(table)
+                            .filter((row) => !roster || (kind === 1 ? roster.heroes : roster.pets).includes(row.id))
+                            .map((row) => ({
+                                type: kind,
+                                id: row.id,
+                                name: row.name || `未命名 · ${row.id}`,
+                                rarity: row.rarity ?? 0,
+                                typeLabel: labels.get(kind),
+                                categoryName: kind === 3 ? this.resourceBagName(row) : labels.get(kind),
+                                ...(kind === 3 ? { bagType: row.bagType, subType: row.subType } : {}),
+                            }))
+                        this.catalogue.set(kind, rows)
+                    }
+                    return this.catalogue.get(kind)
+                })
         const search = query.toLocaleLowerCase()
-        const rows = this.catalogue.filter(
+        const rows = catalogue.filter(
             (row) =>
                 (!type || row.type === type) &&
                 (!category || filter(row)) &&

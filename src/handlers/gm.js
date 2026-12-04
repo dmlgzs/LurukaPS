@@ -125,7 +125,7 @@ export function createGMRunner({ enabled = true } = {}) {
         } else if (['giveallheroes', 'allheroes', 'giveallpets', 'allpets'].includes(name)) {
             count(0)
             const heroes = name === 'giveallheroes' || name === 'allheroes'
-            const catalogue = gmRosterCatalogue(c.tables)
+            const catalogue = gmRosterCatalogue(c.tables, heroes ? 'heroes' : 'pets')
             const rewards = heroes ? gmHeroRewards(c.tables, c.state) : gmPetRewards(c.tables, c.state)
             if (rewards.length) {
                 grantRewards(c.tables, c.state, rewards)

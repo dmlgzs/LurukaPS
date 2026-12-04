@@ -26,18 +26,23 @@ function definitions(tables, name) {
     return [...rows].sort((a, b) => a.id - b.id)
 }
 
-export function gmRosterCatalogue(tables) {
+function context(tables) {
     if (catalogues.has(tables)) return catalogues.get(tables)
     const state = {
         player: { basic_info: { id: 1, sex: 2 }, heros_info: { heros: [] }, soulessence_infos: { soulessences: [] } },
         pets: [],
         ornaments: [],
     }
-    const heroes = [],
-        pets = [],
-        excludedHeroes = [],
-        excludedPets = []
     const units = new Map(definitions(tables, 'unit').map((row) => [row.id, row]))
+    const result = { state, units }
+    catalogues.set(tables, result)
+    return result
+}
+function heroCatalogue(tables, cache) {
+    if (cache.heroes) return cache.heroes
+    const { state, units } = cache,
+        heroes = [],
+        excludedHeroes = []
     for (const row of definitions(tables, 'hero')) {
         ensure([0, 1].includes(row.isUsable), 'GM hero usability is malformed', ErrorCode.GameConfig)
         if (row.isUsable !== 1) continue
@@ -58,6 +63,15 @@ export function gmRosterCatalogue(tables) {
         }
         heroes.push(row.id)
     }
+    ensure(heroes.length > 0, 'GM usable hero catalogue is empty', ErrorCode.GameConfig)
+    cache.heroes = Object.freeze({ heroes: Object.freeze(heroes), excludedHeroes: Object.freeze(excludedHeroes) })
+    return cache.heroes
+}
+function petCatalogue(tables, cache) {
+    if (cache.pets) return cache.pets
+    const { state } = cache,
+        pets = [],
+        excludedPets = []
     for (const row of definitions(tables, 'pet')) {
         const status = petModelEligibility(tables, row.id)
         const reason = !status.eligible
@@ -77,15 +91,29 @@ export function gmRosterCatalogue(tables) {
         }
         pets.push(row.id)
     }
-    ensure(heroes.length > 0 && pets.length > 0, 'GM usable roster catalogue is empty', ErrorCode.GameConfig)
-    const result = Object.freeze({
-        heroes: Object.freeze(heroes),
-        pets: Object.freeze(pets),
-        excludedHeroes: Object.freeze(excludedHeroes),
-        excludedPets: Object.freeze(excludedPets),
-    })
-    catalogues.set(tables, result)
-    return result
+    ensure(pets.length > 0, 'GM usable pet catalogue is empty', ErrorCode.GameConfig)
+    cache.pets = Object.freeze({ pets: Object.freeze(pets), excludedPets: Object.freeze(excludedPets) })
+    return cache.pets
+}
+// Default callers still request and strictly validate the complete catalogue.
+// Independent commands only compile the domain they are about to grant; a
+// failure in the other domain never authorizes skipping its own validation.
+export function gmRosterCatalogue(tables, kind = 'all') {
+    ensure(['all', 'heroes', 'pets'].includes(kind), 'Unknown GM roster catalogue kind', ErrorCode.GameConfig)
+    const cache = context(tables)
+    if (kind === 'heroes') return heroCatalogue(tables, cache)
+    if (kind === 'pets') return petCatalogue(tables, cache)
+    if (!cache.all) {
+        const heroes = heroCatalogue(tables, cache),
+            pets = petCatalogue(tables, cache)
+        cache.all = Object.freeze({
+            heroes: heroes.heroes,
+            pets: pets.pets,
+            excludedHeroes: heroes.excludedHeroes,
+            excludedPets: pets.excludedPets,
+        })
+    }
+    return cache.all
 }
 
 export function gmHeroRewards(tables, state) {
@@ -93,7 +121,7 @@ export function gmHeroRewards(tables, state) {
     // gift-recipient favor=1 qualification is deliberately not applied.
     const owned = new Set(permanentHeroFavorRecords(tables, state).map(({ actor }) => actor.conf_id))
     for (const id of normalStarterAvatarOwnedConfigIds(tables, state)) owned.add(id)
-    return gmRosterCatalogue(tables)
+    return gmRosterCatalogue(tables, 'heroes')
         .heroes.filter((id) => !owned.has(id))
         .map((id) => {
             ensure(
@@ -119,7 +147,7 @@ export function gmPetRewards(tables, state) {
         if ((identity.type === 2 && identity.ownerId === owner) || BigInt(identity.guid) <= 0xffffffffn)
             owned.add(pet.config_id)
     }
-    const rewards = gmRosterCatalogue(tables)
+    const rewards = gmRosterCatalogue(tables, 'pets')
         .pets.filter((id) => !owned.has(id))
         .map((id) => ({ itemtype: 5, itemid: id, itemnum: 1 }))
     if (!rewards.length) return rewards
