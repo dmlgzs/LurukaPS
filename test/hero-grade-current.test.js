@@ -35,7 +35,28 @@ test('current 103002 grade-up initializes new authored roots and replaces only t
         assert.equal(elements(f, request(id)).length, 0)
         const next = nextHeroGrade(f.tables, hero())
         for (const [item, count] of next.costs) f.call('GMCommand', modelCommand('give', [3, item, count]))
-        f.call('GradeUpHero', { u64: id })
+        const upgraded = f.call('GradeUpHero', { u64: id }),
+            syncEntry = f.protocol.byName.get('CSProtoSyncPlayerData'),
+            gradeEntry = f.protocol.byName.get('CSProtoGradeUpHero'),
+            syncIndex = upgraded.findIndex(
+                (p) =>
+                    p.id === syncEntry.id &&
+                    f.protocol.decode(syncEntry.rsp, p.payload).heros_info?.heros.some((row) => row.guid === id),
+            ),
+            replyIndex = upgraded.findIndex((p) => p.id === gradeEntry.id)
+        assert.equal(gradeEntry.id, 6055, 'the current grade-detail button uses ReqGradeUpHero, not retained6008')
+        assert(syncIndex >= 0 && replyIndex > syncIndex, 'current hero data precedes the successful grade reply')
+        const synced = f.protocol
+            .decode(syncEntry.rsp, upgraded[syncIndex].payload)
+            .heros_info.heros.find((row) => row.guid === id)
+        assert(synced)
+        // Current HeroData.Populate06029d6c gates the grade change/event117
+        // on ShouldSerializeHeroStar, including a present zero value. That
+        // event makes the live HeroEntity request11904; the UI ACK alone does not.
+        assert(Object.hasOwn(synced, 'hero_star'), 'zero star must remain explicitly present on the wire')
+        assert.equal(synced.hero_star, 0)
+        assert(Object.hasOwn(synced, 'hero_grade'))
+        assert.equal(synced.hero_grade, 1)
         assert.equal(hero().hero_grade, 1)
         const expected = heroGradeEffects(hero()).elements
         assert(expected.includes(103002453), 'current first-grade effect was absent from the old resource catalogue')
