@@ -54,6 +54,7 @@ import { compileShopClearAlternative, shopClearAlternativeValue } from './shop-c
 import { homeShopUnitPriceRule, homeShopUnitPriceValue } from './home-shop-unit-price-progress.js'
 import { worldCollectionRestoreRule, worldCollectionRestoreValue } from './world-collection-restore-progress.js'
 import { toolCollectionRule, toolCollectionValue } from './tool-collection-progress.js'
+import { wildEggProgressRule, wildEggProgressValue } from './wild-eggs.js'
 import { compileCultAchievement, cultAchievementValue } from './cult-achievement-progress.js'
 import { petAreaAchievementRule, petAreaAchievementValue } from './pet-area-achievements.js'
 import {
@@ -167,6 +168,7 @@ export function achievementCatalogue(tables) {
                 (tokens.at(-1) === row.param && fieldReclamationRule(tokens)) ||
                 (tokens.at(-1) === row.param && worldCollectionRestoreRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && toolCollectionRule(tables, tokens)) ||
+                (tokens.at(-1) === row.param && wildEggProgressRule(tokens)) ||
                 (tokens.at(-1) === row.param && petPuzzleProgressRule(tokens)) ||
                 (tokens.at(-1) === row.param && productionProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && productionCategoryRule(tables, tokens)) ||
@@ -234,6 +236,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (rule.tokens?.[0] === 15024) return homeShopUnitPriceValue(tables, state, rule.tokens)
     if (rule.tokens?.[0] === 13106) return worldCollectionRestoreValue(tables, state, rule.tokens, facts)
     if (rule.tokens?.[0] === 12047) return toolCollectionValue(tables, state, rule.tokens, facts)
+    if (rule.tokens?.[0] === 13008) return wildEggProgressValue(state, rule.tokens)
     if ([12212, 13005, 13036, 15033, 16018].includes(rule.tokens?.[0]))
         return ornamentProgressValue(tables, state, rule.tokens, facts)
     if (rule.readingScalar) return readingAchievementValue(tables, state, rule.tokens, facts)
@@ -311,7 +314,7 @@ export function observeAchievements(tables, state, now, selection) {
         const collectionRestore = worldCollectionRestoreRule(tables, rule.tokens) && rule.supported
         const toolCollection = toolCollectionRule(tables, rule.tokens) && rule.supported
         const authoritative =
-            (rule.supported && [13086, 13089, 15040, 15013, 16042, 16014].includes(rule.tokens?.[0])) ||
+            (rule.supported && [13008, 13086, 13089, 15040, 15013, 16042, 16014].includes(rule.tokens?.[0])) ||
             !!rule.shopPurchaseAlternative ||
             !!rule.shopClearAlternative ||
             !!rule.cultivation ||
@@ -407,7 +410,9 @@ export function observeAchievements(tables, state, now, selection) {
             rule.bossCompound ||
             rule.playableCompound ||
             (rule.supported &&
-                [13086, 13089, 15033, 16018, 15044, 15026, 15040, 15013, 16042, 16014].includes(rule.tokens?.[0]))
+                [13008, 13086, 13089, 15033, 16018, 15044, 15026, 15040, 15013, 16042, 16014].includes(
+                    rule.tokens?.[0],
+                ))
         )
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),

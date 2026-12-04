@@ -4,6 +4,7 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { journeyModel, journeyValue } from '../src/journey.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { achievementCatalogue, achievementSnapshot } from '../src/achievements.js'
 
 test('LOCAL current wild egg pickup delivers before9133, counts only successful awards and rolls back failed delivery', async () => {
     const f = petModelFixture('wild-egg-pickup-current'),
@@ -37,6 +38,11 @@ test('LOCAL current wild egg pickup delivers before9133, counts only successful 
         packet = f.game.packet
     try {
         assert.equal(sources.length, 4)
+        const achievementIds = [3020006, 3020007, 3020008],
+            achievement = (id) => f.state().achievements.entries[id],
+            achievementPacket = (frames) =>
+                frames.find((frame) => frame.id === f.protocol.byName.get('CSProtoAchievementSync').id)
+        assert(achievementIds.every((id) => achievementCatalogue(f.tables).rules.get(id).supported))
         move(sources[0])
         f.call('ClientBehaviourRecord', { key: 13008, args: [100, 0, 1] })
         assert.equal(count(), 0, 'client action telemetry alone is not an egg award')
@@ -58,6 +64,24 @@ test('LOCAL current wild egg pickup delivers before9133, counts only successful 
         )
         assert.deepEqual(f.state(), far)
         move(sources[0])
+        const preAward = f.state(),
+            preAwardSql = f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id)
+        let achievementIntercepted = false
+        f.game.packet = function (name, ...args) {
+            if (name === 'CSProtoAchievementSync') {
+                achievementIntercepted = true
+                throw Error('wild egg achievement encoding')
+            }
+            return packet.call(this, name, ...args)
+        }
+        assert.throws(() => f.call('WorldObjInteract', request(sources[0])), /wild egg achievement encoding/)
+        assert(achievementIntercepted)
+        f.game.packet = packet
+        assert.deepEqual(f.state(), preAward)
+        assert.deepEqual(
+            f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+            preAwardSql,
+        )
         const beforeEggs = eggCount(),
             frames = f.call('WorldObjInteract', request(sources[0])),
             ack = frames.find((p) => p.id === 9133),
@@ -77,6 +101,25 @@ test('LOCAL current wild egg pickup delivers before9133, counts only successful 
         assert(sync && frames.indexOf(sync) < frames.indexOf(ack))
         assert(decode(sync).egg_infos.eggs.some((e) => e.guid === egg.guid && e.configid === egg.configid))
         assert.equal(count(), 1)
+        const achievementSync = achievementPacket(frames)
+        assert(achievementSync && frames.indexOf(achievementSync) < frames.indexOf(ack))
+        const achievementRows = decode(achievementSync).achievements
+        for (const id of achievementIds) assert.deepEqual(achievementRows.find((row) => row.id === id).count, [1])
+        assert(achievement(achievementIds[0]).finishTime > 0)
+        assert.equal(achievement(achievementIds[1]).finishTime, 0)
+        const claimed = f.call('AchievementReward', { u32: achievementIds[0] })
+        assert(achievementPacket(claimed))
+        assert.equal(achievement(achievementIds[0]).claimed, true)
+        assert.deepEqual(decode(claimed.at(-1)).rewards, [])
+        const untrusted = structuredClone(f.state())
+        untrusted.achievements.entries[achievementIds[1]] = { value: 10, finishTime: 0, claimed: false }
+        assert.deepEqual(
+            achievementSnapshot(f.tables, untrusted, 1800000000).achievements.find(
+                (row) => row.id === achievementIds[1],
+            ).count,
+            [1],
+            'uncompleted legacy progress cannot override qualified successful award facts',
+        )
         const model = journeyModel(f.tables),
             target = model.byTarget.get(3070310)
         assert.equal(target.supported, true)
@@ -92,6 +135,7 @@ test('LOCAL current wild egg pickup delivers before9133, counts only successful 
         assert.deepEqual(decode(retry.find((p) => p.id === 9133)).objs[0].rewards.rewards, [])
         assert.equal(eggCount(), beforeEggs + 1)
         assert.equal(count(), 1)
+        assert.equal(achievement(achievementIds[1]).value, 1)
         f.call('ClientBehaviourRecord', { key: 13008, args: [100, 0, 100] })
         assert.equal(count(), 1)
 
@@ -116,6 +160,7 @@ test('LOCAL current wild egg pickup delivers before9133, counts only successful 
         )
         f.call('WorldObjInteract', request(sources[1]))
         assert.equal(count(), 2)
+        assert.equal(achievement(achievementIds[1]).value, 2)
         assert.equal(eggCount(), beforeEggs + 2)
 
         const savedEggs = f.state().petEggs,
@@ -148,6 +193,8 @@ test('LOCAL current wild egg pickup delivers before9133, counts only successful 
         const restored = f.store.load(cold.id).state
         assert.equal(restored.wildEggAcquisition.count, 2)
         assert.equal(restored.petEggs.length, beforeEggs + 2)
+        assert.equal(restored.achievements.entries[achievementIds[0]].claimed, true)
+        assert.equal(restored.achievements.entries[achievementIds[1]].value, 2)
 
         // Full-path fallback is a table component check, not a fabricated scene.
         const { wildEggCandidatePool } = await import('../src/wild-eggs.js')
