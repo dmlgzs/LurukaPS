@@ -234,7 +234,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (kind === 13007) return heroFavorProgressValue(tables, state, rule.tokens, facts)
     if (kind === 12055) return heroRankProgressValue(tables, state, rule.tokens, facts)
     if (kind === 12036) return heroCountProgressValue(tables, state, rule.tokens, facts)
-    if (kind === 12031) return fieldReclamationValue(state, rule.tokens, facts)
+    if (fieldReclamationRule(rule.tokens)) return fieldReclamationValue(state, rule.tokens, facts)
     if (kind === 12048) return petPuzzleProgressValue(tables, state, rule.tokens, facts)
     if (kind === 12018) return productionProgressValue(tables, state, rule.tokens, facts)
     if (kind === 15072) return forgeProgressValue(tables, state, rule.tokens, facts)
@@ -276,7 +276,7 @@ export function observeAchievements(tables, state, now, selection) {
         const loginRule = [15048, 20003].includes(rule.tokens?.[0]) && rule.supported
         const materialRule = rule.tokens?.[0] === 15010 && rule.supported
         const heroCountRule = rule.tokens?.[0] === 12036 && rule.supported
-        const reclamationRule = rule.tokens?.[0] === 12031 && rule.supported
+        const reclamationRule = fieldReclamationRule(rule.tokens) && rule.supported
         const puzzleRule = rule.tokens?.[0] === 12048 && rule.supported
         const homeCurrencyRule = rule.tokens?.[0] === 12029 && rule.supported
         const pointRule = [15029, 16038].includes(rule.tokens?.[0]) && rule.supported

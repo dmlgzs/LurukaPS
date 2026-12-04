@@ -8,6 +8,7 @@ const object = (value) => value && typeof value === 'object' && !Array.isArray(v
 ensure(
     policy.version === 1 &&
         policy.condition === 12031 &&
+        policy.cumulativeCultivatedLandCondition === 12066 &&
         policy.officiallyVerified === false &&
         policy.unit === 'accepted-new-server-field-build-guid' &&
         policy.zeroSelector === 'all-recorded-field-types' &&
@@ -94,6 +95,7 @@ export function recordFieldReclamation(tables, state, build) {
 
 export function fieldReclamationRule(tokens) {
     if (!Array.isArray(tokens)) return false
+    if (tokens[0] === policy.cumulativeCultivatedLandCondition) return tokens.length === 2 && positive(tokens[1])
     const [kind, selector, target] = tokens
     return kind === 12031 && tokens.length === 3 && selector === 0 && positive(target)
 }
