@@ -11,6 +11,8 @@ import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { currentBattleFsmTrialAdmission } from '../src/current-battle-fsm-trials.js'
 import { activeFormationManager } from '../src/trial-actors.js'
+import { createPets } from '../src/pets.js'
+import { syncBattle } from '../src/battle.js'
 
 test('current calamity dungeon inherits its zero-map child task target for the declared FSM trial switch without borrowing another run', () => {
     const cfg = configuration(),
@@ -45,6 +47,9 @@ test('current calamity dungeon inherits its zero-map child task target for the d
         const graphs = new TaskGraphs(tables),
             parent = graphs.get(106022)
         store.transact(session.id, 0, (s) => {
+            // One legitimate reserve pet proves trial publication does not
+            // recompute/transmit the whole owned collection on each FSM loop.
+            createPets(tables, s, tables.find('pet_customized', 621401).petId, 1)
             // Trusted real parent checkpoint; entry, child task, initial trial
             // formation, presence and the later switch use actual requests.
             s.tasks = [
@@ -123,6 +128,34 @@ test('current calamity dungeon inherits its zero-map child task target for the d
             pet = trial.pets.find((p) => Number((BigInt(p.guid) >> 32n) & 0xffffffn) === 621402),
             manager = activeFormationManager(state()),
             group = manager.groups.find((g) => g.id === manager.cur_group)
+        const reserve = state().pets.find((p) => !p.hero_id || p.hero_id === '0')
+        assert(reserve)
+        const attributes = protocol.decode(
+            protocol.byName.get('CSProtoHeroAttrInfoSync').rsp,
+            packets.find((p) => p.id === 10006).payload,
+        ).heros
+        assert(
+            !attributes.some((actor) => actor.hero_guid === reserve.guid),
+            'trial refresh excludes reserve pet attributes',
+        )
+        const full = []
+        syncBattle({ tables, state: structuredClone(state()), push: (name, value) => full.push({ name, value }) })
+        const complete = full.find((p) => p.name === 'CSProtoHeroAttrInfoSync').value.heros
+        assert(
+            complete.some((actor) => actor.hero_guid === reserve.guid),
+            'default full login/recovery sync remains complete',
+        )
+        for (const actor of attributes)
+            assert.deepEqual(
+                actor,
+                protocol.decode(
+                    protocol.byName.get('CSProtoHeroAttrInfoSync').rsp,
+                    protocol.encode(protocol.byName.get('CSProtoHeroAttrInfoSync').rsp, {
+                        heros: [complete.find((row) => row.hero_guid === actor.hero_guid)],
+                    }),
+                ).heros[0],
+                'scoped actor retains the full attributes and skills',
+            )
         assert.equal(trial.current_group_id, 621402)
         assert.equal(trial.current_source, 'battle-fsm')
         assert.equal(trial.task_id, 106022)
@@ -158,8 +191,32 @@ test('current calamity dungeon inherits its zero-map child task target for the d
         assert.deepEqual(owned(), assets)
         assert.equal(state().combat.entities[boss].hp, before.combat.entities[boss].hp)
         const petGuid = pet.guid
-        call('TrialGroupChange', { open: true, trial_id: 621402 })
+        const repeated = call('TrialGroupChange', { open: true, trial_id: 621402 })
+        assert(repeated.findIndex((p) => p.id === 5987) < repeated.findIndex((p) => p.id === 5988))
+        assert(
+            repeated.some((p) => p.id === 5988),
+            'repeat still publishes actors for a cold requesting consumer',
+        )
+        assert(
+            !protocol
+                .decode(
+                    protocol.byName.get('CSProtoHeroAttrInfoSync').rsp,
+                    repeated.find((p) => p.id === 10006).payload,
+                )
+                .heros.some((actor) => actor.hero_guid === reserve.guid),
+        )
         assert.equal(state().trialGroup.pets.filter((p) => p.guid === petGuid).length, 1)
+        assert.deepEqual(owned(), assets)
+        const closed = call('TrialGroupChange', { open: false, trial_id: 0 }),
+            restored = activeFormationManager(state()),
+            restoredGroup = restored.groups.find((g) => g.id === restored.cur_group),
+            restoredAttrs = protocol.decode(
+                protocol.byName.get('CSProtoHeroAttrInfoSync').rsp,
+                closed.find((p) => p.id === 10006).payload,
+            ).heros
+        assert.equal(state().trialGroup, undefined)
+        assert(restoredAttrs.some((actor) => actor.hero_guid === restoredGroup.control))
+        assert(!restoredAttrs.some((actor) => actor.hero_guid === reserve.guid))
         assert.deepEqual(owned(), assets)
     } finally {
         protocol.encode = encode

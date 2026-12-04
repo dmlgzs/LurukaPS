@@ -274,7 +274,11 @@ export function refreshBattleState(tables, state) {
     }
     return heros
 }
-export function syncBattle(c) {
+export function syncBattle(c, { actorIds = null } = {}) {
+    // Current10006 updates actors by GUID (BattleParser06014003), not by
+    // replacing the whole roster. Local formation changes can publish only
+    // their actors; omitted options retain complete login/recovery snapshots.
+    const selected = (id) => actorIds === null || actorIds.has(id)
     preparePetHandbook(c.tables, c.state)
     if (c.state.combat) {
         delete c.state.combat.energyActorKey
@@ -282,9 +286,13 @@ export function syncBattle(c) {
     }
     const heros = refreshBattleState(c.tables, c.state)
     const pets = [...c.state.pets, ...temporaryPets(c.state)]
-        .filter((p) => c.tables.find('template_value', p.config_id))
+        .filter((p) => selected(p.guid) && c.tables.find('template_value', p.config_id))
         .map((p) => petModules(c.tables, c.state, p, heros))
-    c.push('CSProtoHeroAttrInfoSync', { heros: [...heros, ...pets, ...vehicleBattleAttributes(c.tables, c.state)] })
+    c.push('CSProtoHeroAttrInfoSync', {
+        heros: [...heros, ...pets, ...vehicleBattleAttributes(c.tables, c.state)].filter((actor) =>
+            selected(actor.hero_guid),
+        ),
+    })
     const active = activeFormationManager(c.state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
         heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id)),
@@ -302,7 +310,7 @@ export function syncBattle(c) {
             ...[...c.state.pets, ...temporaryPets(c.state)]
                 .filter((pet) => heroIds.has(pet.hero_id))
                 .map((pet) => ({ uuid: pet.guid, sp: petSp[pet.guid] ?? 0, reason: 1 })),
-        ],
+        ].filter((actor) => selected(actor.uuid)),
     })
 }
 

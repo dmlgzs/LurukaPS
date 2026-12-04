@@ -310,8 +310,16 @@ export function registerTrialGroups(on, tables) {
     ) => {
         const output = sceneTrial ? { ...c, push: c.pushBefore } : c
         refreshTrialPetBindings(c.state)
-        syncBattle(output)
-        output.push('CSProtoTrialDatas', trialPayload(c.state))
+        const roster = trialPayload(c.state),
+            actorIds = new Set([
+                ...group(c.state).heros.flatMap((slot) => [slot.hero_id, slot.pet_id]),
+                ...roster.trial_heros.map((hero) => hero.guid),
+                ...roster.trial_pets.map((pet) => pet.guid),
+            ])
+        // Repeatable FSM actions still need ACK plus actor/formation readiness.
+        // Unrelated reserve pets have no role in that consumer's cache.
+        syncBattle(output, { actorIds })
+        output.push('CSProtoTrialDatas', roster)
         output.push('CSProtoSyncPlayerData', { heros_info: c.state.player.heros_info })
         output.push('CSProtoSyncPlayerData', { group_mgrs: c.state.player.group_mgrs })
     }
