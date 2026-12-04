@@ -246,7 +246,11 @@ export function observeServerBreakHurt(c, hurt) {
         id = hurt.tar_id,
         config = record && configFor(record.config_id),
         points = breakRecord(c, id),
-        eventTime = hurt.verify_info?.op_time
+        // Current AddDamageData leaves Hurt.verifyInfo unset. Its correlated
+        // damage-element report carries the actual expanded verification time.
+        // Keep explicit Hurt timing authoritative; never substitute wall time
+        // or an unverified begin_time when both verified sources are missing.
+        eventTime = hurt.verify_info?.op_time ?? record?.report_time
     if (
         !record ||
         !config ||
@@ -482,6 +486,9 @@ export function observeServerBreakElement(c, e, previous) {
                 source: buff.source_id,
                 skill: buff.from_params ?? 0,
                 begin_time: buff.begin_time,
+                ...(e.verify_info?.op_time && BigInt(e.verify_info.op_time) > 0n
+                    ? { report_time: e.verify_info.op_time }
+                    : {}),
                 snapshot,
                 generation: battle.enemyActivations?.[combatEnemyRoot(e.tar_id)]?.generation,
             },
