@@ -978,7 +978,14 @@ export class Game {
         if (!e?.rsp) throw Error(`No response schema for ${id}`)
         if (e.name === 'CSProtoTaskSync' && value.tasks !== undefined)
             value = projectTaskHistory((this.taskHistoryGraphs ??= new TaskGraphs(this.tables)), value)
-        return { id: e.id, payload: this.protocol.encode(e.rsp, playerDataWire(e.rsp, value)), ...meta }
+        return {
+            id: e.id,
+            payload: this.protocol.encode(
+                e.rsp,
+                playerDataWire(e.rsp, value, { tables: this.tables, protocol: this.protocol }),
+            ),
+            ...meta,
+        }
     }
     appendJourneySystemUnlock(packets, context, ids) {
         notifyJourneySystemUnlock(

@@ -1,7 +1,10 @@
+import { projectCurrentBag } from './current-bag-presentation.js'
+
 // The shared technology wallet is mirrored in server attributes for accounting.
 // The current client consumes it through SCHomeSync.technology.point instead:
 // its legacy Lua currency reader interprets 205 as technology category 5.
-function playerData(value) {
+function playerData(value, context) {
+    if (context) value = projectCurrentBag(context.tables, value, context.protocol)
     const attrs = value?.attr_infos?.attrs
     if (!Array.isArray(attrs) || !attrs.some((row) => row?.attr_id === 205)) return value
     return {
@@ -10,13 +13,13 @@ function playerData(value) {
     }
 }
 
-export function playerDataWire(schema, value) {
+export function playerDataWire(schema, value, context) {
     switch (schema.split('.').at(-1)) {
         case 'PlayerData':
-            return playerData(value)
+            return playerData(value, context)
         case 'SCEnterGame':
         case 'SCCreatePlayer': {
-            const data = playerData(value?.data)
+            const data = playerData(value?.data, context)
             return data === value?.data ? value : { ...value, data }
         }
         default:
