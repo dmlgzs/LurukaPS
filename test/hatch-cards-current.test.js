@@ -220,6 +220,34 @@ test('6506 binds each accepted queue entry, spends one card once, and current611
     }
 })
 
+test('actual scalar-only6518 keeps a nonnull egg bag when changing only the default card and suppresses duplicate settings', () => {
+    const f = fixture('hatch-card-empty-envelope'),
+        sync = protocol.byName.get('CSProtoPetEggInfoSync'),
+        ack = protocol.byName.get('CSProtoSetDefaultCatchCard')
+    try {
+        const original = structuredClone(f.state().petEggs),
+            stock = structuredClone(f.state().player.sbag_infos)
+        const first = f.call('SetDefaultCatchCard', { catch_card_id: 1000003 })
+        assert(first.find((frame) => frame.id === sync.id).data.egg_infos)
+        const second = f.call('SetDefaultCatchCard', { catch_card_id: 1000002 }),
+            delta = second.find((frame) => frame.id === sync.id)
+        assert(delta && delta.data.egg_infos, 'unchanged egg rows do not authorize dropping the mandatory message')
+        assert.deepEqual(delta.data.egg_infos.eggs, [])
+        assert.deepEqual(delta.data.egg_infos.guid, [])
+        assert.equal(delta.data.default_catch_card_id, 1000002)
+        assert(second.indexOf(delta) < second.findIndex((frame) => frame.id === ack.id))
+        assert.deepEqual(f.state().petEggs, original)
+        assert.deepEqual(f.state().player.sbag_infos, stock)
+        const duplicate = f.call('SetDefaultCatchCard', { catch_card_id: 1000002 })
+        assert(
+            !duplicate.some((frame) => frame.id === sync.id),
+            'a required empty envelope must not defeat suppression',
+        )
+    } finally {
+        f.close()
+    }
+})
+
 test('actual optimized6518 keeps the selected default through egg updates, queued ticks, claim and cold login', () => {
     const f = fixture('hatch-card-wire-default')
     const observe = (packets) => {

@@ -18,6 +18,7 @@ function consumer() {
         read(packets) {
             for (const frame of packets) {
                 const value = data(frame)
+                assert(value.egg_infos, 'current0601c51f dereferences the nested egg bag without a null guard')
                 // Current OnSocket6518/06029c19 reads both scalar getters
                 // unconditionally; protobuf's omitted uint32 getter is zero.
                 state.card = value.default_catch_card_id ?? 0

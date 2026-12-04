@@ -190,6 +190,9 @@ class Delta {
             if (nonempty(value)) out[field] = value
         }
         if (eggScalars && nonempty(out)) {
+            // OnSocket6518 calls SyncPetEggBaseInfo0601c51f even for metadata
+            // changes; it dereferences the message before checking either list.
+            out[field] ??= {}
             out.free_reward_num = metadata.free_reward_num
             out.default_catch_card_id = metadata.default_catch_card_id
         }
