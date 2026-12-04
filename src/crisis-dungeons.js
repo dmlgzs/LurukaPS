@@ -85,6 +85,22 @@ export function crisisClearCount(state) {
         count = Math.min(0xffffffff, count + validateRecord(row, id).clear_count)
     return count
 }
+export function crisisDifficultyClearCount(state, minimum) {
+    ensure(positive(minimum), 'Invalid crisis difficulty threshold', ErrorCode.GameConfig)
+    let count = 0
+    for (const [key, row] of Object.entries(ledger(state).victories)) {
+        ensure(String(row?.instance_id) === key, 'Crisis victory identity is damaged', ErrorCode.GameConfig)
+        const receipt = victoryReceipt(state, {
+            kind: 'crisis',
+            instance_id: row.instance_id,
+            entrust_id: row.entry_id,
+            dungeon_id: row.dungeon_id,
+            map_id: row.map_id,
+        })
+        if (receipt.difficulty !== undefined && receipt.difficulty >= minimum) count = Math.min(0xffffffff, count + 1)
+    }
+    return count
+}
 function draft(state) {
     const old = ledger(state)
     state.crisisDungeons = {

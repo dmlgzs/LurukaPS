@@ -87,8 +87,8 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
             model = journeyModel(tables)
         assert(countGoals.every((id) => model.byTarget.get(id).supported))
         assert(
-            [5040204, 5040205, 5040206].every((id) => !model.byTarget.get(id).supported),
-            'nonzero difficulty selection remains a separate contract',
+            [5040204, 5040205, 5040206].every((id) => model.byTarget.get(id).supported),
+            'nonzero difficulty selection uses the separately approved minimum-difficulty contract',
         )
         assert(crisisClearRule(tables, [12253, 0, 1, 2]))
         assert(!crisisClearRule(tables, [12253, 0, 2, 2]))
