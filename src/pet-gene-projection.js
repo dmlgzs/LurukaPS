@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto'
 import programs from '../configs/pet-gene-element-programs.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { observeArtifactSource } from './source-diagnostics.js'
+import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
 
 const caches = new WeakMap(),
-    validated = new WeakSet()
+    validated = new WeakMap()
 const canonical = (value) =>
     Array.isArray(value)
         ? value.map(canonical)
@@ -42,7 +42,8 @@ function data(tables) {
     return result
 }
 function elementProgram(tables, config, geneId) {
-    if (!validated.has(tables)) {
+    let validation = validated.get(tables)
+    if (!validation) {
         const bindings = [...config.dna.keys()]
             .sort((a, b) => a - b)
             .filter((id) => config.skills.get(id)?.skillType === 2 && !config.numeric.has(id))
@@ -63,40 +64,69 @@ function elementProgram(tables, config, geneId) {
             ErrorCode.GameConfig,
         )
         ensure(
-            programs.bindingsFingerprint === hash(bindings),
-            'Current gene element projection binding is unavailable',
-            ErrorCode.GeneConfIsNull,
+            programs.programs &&
+                typeof programs.programs === 'object' &&
+                !Array.isArray(programs.programs) &&
+                Object.entries(programs.programs).every(
+                    ([key, program]) =>
+                        Number.isSafeInteger(Number(key)) &&
+                        Number(key) > 0 &&
+                        String(Number(key)) === key &&
+                        program?.binding?.id === Number(key),
+                ),
+            'Invalid gene element projection source directory',
+            ErrorCode.GameConfig,
         )
+        // Check the exported artifact's own consistency, not an allowlist of
+        // the complete external table directory. Unrelated source changes are
+        // provenance notices; every actually used binding is checked below.
+        const exportedBindings = Object.values(programs.programs)
+            .map((program) => program.binding)
+            .sort((a, b) => a.id - b.id)
         ensure(
-            Object.keys(programs.programs).length === bindings.length &&
-                bindings.every((row) => {
-                    const program = programs.programs[row.id]
-                    return (
-                        program &&
-                        hash(program.binding) === hash(row) &&
-                        program.elements.length > 0 &&
-                        program.projection === 'native-slot0-elements-not-flat-attributes'
-                    )
-                }),
-            'Current gene element projection domain is incomplete',
-            ErrorCode.GeneConfIsNull,
+            programs.bindingsFingerprint === hash(exportedBindings),
+            'Gene element projection source directory is inconsistent',
+            ErrorCode.GameConfig,
         )
-        const formulae = new Map(tables.get('element_formula').map((row) => [row.id, row]))
-        for (const program of Object.values(programs.programs))
-            for (const element of program.elements) {
-                const current = formulae.get(element.formula.id)
-                ensure(current, 'Gene element formula is unavailable', ErrorCode.GeneConfIsNull)
-                ensure(typeof current.functionOutput === 'string', 'Invalid gene element formula', ErrorCode.GameConfig)
-                ensure(
-                    current.functionOutput === element.formula.functionOutput,
-                    'Current gene element formula changed since projection export',
-                    ErrorCode.GeneConfIsNull,
-                )
-            }
-        validated.add(tables)
+        noticeSourceFingerprint('pet-gene-projection.js:bindings', programs.bindingsFingerprint, hash(bindings))
+        validation = { genes: new Set(), formulae: new Map(tables.get('element_formula').map((row) => [row.id, row])) }
+        validated.set(tables, validation)
     }
     const program = programs.programs[geneId]
     ensure(program, 'Gene element projection is unavailable', ErrorCode.GeneConfIsNull)
+    if (!validation.genes.has(geneId)) {
+        const binding = {
+            id: geneId,
+            level: 1,
+            skillType: config.skills.get(geneId)?.skillType,
+            subSkillId: config.levels.get(geneId + ':1')?.subSkillId,
+            skillLogicType: config.logic.get(geneId)?.skillLogicType,
+        }
+        ensure(
+            hash(program.binding) === hash(binding) &&
+                Array.isArray(program.elements) &&
+                program.elements.length > 0 &&
+                program.projection === 'native-slot0-elements-not-flat-attributes',
+            'Current gene element projection binding is unavailable',
+            ErrorCode.GeneConfIsNull,
+        )
+        for (const element of program.elements) {
+            ensure(
+                element?.formula && Number.isSafeInteger(element.formula.id) && element.formula.id > 0,
+                'Invalid gene element source formula',
+                ErrorCode.GameConfig,
+            )
+            const current = validation.formulae.get(element.formula.id)
+            ensure(current, 'Gene element formula is unavailable', ErrorCode.GeneConfIsNull)
+            ensure(typeof current.functionOutput === 'string', 'Invalid gene element formula', ErrorCode.GameConfig)
+            ensure(
+                current.functionOutput === element.formula.functionOutput,
+                'Current gene element formula changed since projection export',
+                ErrorCode.GeneConfIsNull,
+            )
+        }
+        validation.genes.add(geneId)
+    }
     return program
 }
 
