@@ -165,6 +165,8 @@ test('main tasks reverse their prerequisite chain across statuses and pages, wit
         const rows = [...first.data.items, ...second.data.items],
             ids = rows.map((r) => r.id)
         assert.deepEqual(ids.slice(0, 4), [102010, 106013, 102035, 102030])
+        assert.deepEqual(ids.slice(-4), [106002, 106004, 106001, 106003])
+        assert.equal(rows.at(-1).name, '序章 星轨起始之迹')
         assert.equal(rows[2].status, 'completed')
         assert.equal(rows[3].status, 'unaccepted')
         for (const [later, earlier] of [
@@ -271,6 +273,14 @@ test('invalid nodes, stale previews and failed commits leave all task state inta
         const bad = await f.preview({ taskId: 102010, status: 'active', activeNodes: [9999999], finishedNodes: [] })
         assert.equal(bad.status, 400)
         assert.deepEqual(f.server.store.load(f.id).state, before)
+        const auditCount = f.server.store.db.prepare('SELECT COUNT(*) AS n FROM admin_operations').get().n
+        for (const activeNodes of [[], [6, 7]]) {
+            const invalid = await f.preview({ taskId: 102010, status: 'active', activeNodes, finishedNodes: [1] })
+            assert.equal(invalid.status, 400)
+            assert.match(invalid.data.message, /只能选择一个“当前节点”/)
+            assert.deepEqual(f.server.store.load(f.id).state, before)
+        }
+        assert.equal(f.server.store.db.prepare('SELECT COUNT(*) AS n FROM admin_operations').get().n, auditCount)
         const stale = await f.preview({ taskId: 102010, status: 'completed' })
         f.server.store.transact(
             f.id,

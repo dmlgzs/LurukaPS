@@ -682,7 +682,13 @@ async function loadTask(id, taskId) {
                 select.append(option)
             }
             select.value = node.state
-            select.addEventListener('change', taskControls)
+            select.addEventListener('change', () => {
+                if (select.value === 'active')
+                    for (const other of document.querySelectorAll('.task-node-state'))
+                        if (other !== select && other.value === 'active') other.value = 'unstarted'
+                $('#task-error').textContent = ''
+                taskControls()
+            })
             row.append(select)
             const goals = el('div', 'task-goals')
             for (const goal of node.conditions) {
@@ -714,6 +720,8 @@ async function loadTask(id, taskId) {
         }),
     )
     $('#task-detail').hidden = false
+    if (item.nodes.filter((node) => node.state === 'active').length > 1)
+        $('#task-error').textContent = '当前存档有多个当前节点，请重新选择一个后再预览保存。'
     taskControls()
 }
 async function previewTask(release = false) {
@@ -727,6 +735,7 @@ async function previewTask(release = false) {
             if (operation.status === 'active') {
                 const states = [...document.querySelectorAll('.task-node-state')]
                 operation.activeNodes = states.filter((n) => n.value === 'active').map((n) => Number(n.dataset.node))
+                if (operation.activeNodes.length !== 1) throw new Error('进行中的任务必须且只能选择一个“当前节点”。')
                 operation.finishedNodes = states
                     .filter((n) => n.value === 'finished')
                     .map((n) => Number(n.dataset.node))
@@ -1265,7 +1274,10 @@ $('#task-status').addEventListener('change', () => {
     const item = state.taskSelection?.item
     if (item && $('#task-status').value === 'active' && item.status !== 'active') {
         for (const select of document.querySelectorAll('.task-node-state'))
-            select.value = item.suggestedActive.includes(Number(select.dataset.node)) ? 'active' : 'unstarted'
+            select.value =
+                item.suggestedActive.length === 1 && item.suggestedActive[0] === Number(select.dataset.node)
+                    ? 'active'
+                    : 'unstarted'
         for (const node of item.nodes.filter((n) => n.type === 10))
             document.querySelector(`.task-node-state[data-node="${node.id}"]`).value = 'finished'
         $('#task-trace').checked = item.type === 1

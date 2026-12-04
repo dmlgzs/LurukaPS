@@ -293,18 +293,12 @@ export class AdminTasks {
                 if (record) record.count = 0
                 const active = operation.activeNodes ?? asList(graph.nodes.get(graph.start).nextNodeIdList),
                     finished = operation.finishedNodes ?? [graph.start]
-                check(
-                    Array.isArray(active) &&
-                        active.length > 0 &&
-                        active.length <= graph.nodes.size &&
-                        new Set(active).size === active.length,
-                    '至少选择一个正在进行的节点，且不能重复',
-                )
+                check(Array.isArray(active) && active.length === 1, '进行中的任务必须且只能选择一个“当前节点”')
                 check(
                     Array.isArray(finished) &&
                         new Set(finished).size === finished.length &&
                         finished.every((n) => graph.nodes.has(n) && n !== graph.end && !active.includes(n)),
-                    '已完成节点无效、重复或与进行中节点重叠',
+                    '已完成节点无效、重复或与当前节点重叠',
                 )
                 check(
                     active.every(
@@ -314,7 +308,7 @@ export class AdminTasks {
                             graph.nodes.get(n).nodeType !== 10 &&
                             (n === graph.end || asList(graph.nodes.get(n).nextNodeIdList).length > 0),
                     ),
-                    '进行中节点无效，请选择开始节点的后继或有效流程节点',
+                    '当前节点无效，请选择开始节点的后继或有效流程节点',
                 )
                 const task = acceptTask(graph, state, this.gm.game.clock(), active)
                 task.finish_nodes = [...finished]
@@ -331,7 +325,7 @@ export class AdminTasks {
                         object(goal) &&
                             Object.keys(goal).every((k) => ['nodeId', 'index', 'value'].includes(k)) &&
                             active.includes(goal.nodeId),
-                        '只能覆盖进行中节点的目标',
+                        '只能覆盖当前节点的目标',
                     )
                     const condition = nodeConditions(graph.nodes.get(goal.nodeId))[goal.index],
                         key = deliveryKey(state, id, goal.nodeId, goal.index)
@@ -354,7 +348,7 @@ export class AdminTasks {
                         }),
                     )
                 summary.push(
-                    ['进行中节点', active.join('、')],
+                    ['当前节点', active.join('、')],
                     ['已完成节点', finished.join('、') || '无'],
                     [
                         '目标覆盖',
