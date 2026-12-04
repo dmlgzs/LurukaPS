@@ -105,9 +105,9 @@ export function setupHatchWorker(name) {
     }
 }
 
-// Independent reference of current Lua PetStore.getEggIncubationTime673–714:
-// base*(1-percent)-fixed, EggTimeReduct labor component, then floor/minimum.
-export function luaHatchDuration(f, eggId = 20004001) {
+// Qualified-worker current IL model: PetStore.GetEggIncubationTime0601c526 and
+// GetQualityTimeReduct0601cd5b. Preserve native float32 operation boundaries.
+export function nativeHatchDuration(f, eggId = 20004001) {
     const state = f.state(),
         egg = f.tables.find('pet_egg', eggId),
         build = f.build(),
@@ -118,6 +118,8 @@ export function luaHatchDuration(f, eggId = 20004001) {
             .get('home_technology')
             .filter((row) => state.home.technology?.levels?.[row.type]?.level === row.level),
     )
+    const single = Math.fround
+    const base = single(egg.eggTime)
     let fixed = 0,
         percent = 0
     for (const row of rows) {
@@ -135,8 +137,8 @@ export function luaHatchDuration(f, eggId = 20004001) {
                 .split('|')
                 .map(Number)
         for (const [i, id] of ids.entries()) {
-            if (id === 4001) fixed += values[i]
-            if (id === 4002) percent += values[i] / 10000
+            if (id === 4001) fixed = single(fixed + single(values[i]))
+            if (id === 4002) percent = single(percent + single(single(values[i]) / 10000))
         }
     }
     let laborPercent = 0
@@ -146,16 +148,19 @@ export function luaHatchDuration(f, eggId = 20004001) {
                 .map(Number),
             labor = worker.labor_infos.filter((row) => allowed.includes(row.labor_id) && row.labor_grade > 0).at(-1)
         if (!labor) throw Error('No current hatch labor')
-        laborPercent = Math.max(0, f.tables.find('home_labor_efficiency', labor.labor_grade).EggTimeReduct) / 10000
+        let raw = single(f.tables.find('home_labor_efficiency', labor.labor_grade).EggTimeReduct)
         const constant = (title) => Number(f.tables.get('game').find((row) => row.title === title).value)
         if (worker.satiety_val < constant('PET_HOME_TIRED_SATIETY'))
-            laborPercent *= constant('HOME_LABOR_EGG_DECREASE') / 10000
-        percent += laborPercent
+            raw = single(single(raw * single(constant('HOME_LABOR_EGG_DECREASE'))) / 10000)
+        laborPercent = single(Math.max(0, raw) / 10000)
+        const qualityTime = single(base - single(base * laborPercent))
+        percent = single(percent + single(single(base - qualityTime) / base))
     }
     const minimum = Number(f.tables.get('game').find((row) => row.title === 'HOME_HATCH_BOTTOM_TIME').value)
     return {
-        seconds: Math.max(minimum, Math.floor(egg.eggTime * (1 - percent) - fixed)),
+        seconds: Math.max(minimum, Math.floor(single(single(base * single(1 - percent)) - fixed))),
         base: egg.eggTime,
+        calculationSource: 'current-native-0601c526',
         fixed,
         percent,
         laborPercent,

@@ -46,7 +46,8 @@ function value(tables, rows, id, element) {
     }
     return result
 }
-// Lua PetStore.getEggIncubationTime -> getQualityTimeReduct(buildType=12).
+// Current PetStore.GetEggIncubationTime0601c526 calls GetQualityTimeReduct
+// with buildType12 for its production/worker quote; the old Lua moved to IL.
 // The similarly named GetPetEggHatchTimeReduct is NOT this consumer's helper.
 export function hatchSeconds(tables, state, build, eggConfig) {
     ensure(

@@ -6,7 +6,7 @@ import path from 'node:path'
 const artifacts = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-hatching-workers-current-'))
 process.env.LURUKAPS_DIAGNOSTICS_FILE = path.join(artifacts, 'diagnostics.jsonl')
 process.env.LURUKAPS_REWARD_SOURCE_LOG = path.join(artifacts, 'reward-source.jsonl')
-const [{ setupHatchWorker, luaHatchDuration }, { ErrorCode }] = await Promise.all([
+const [{ setupHatchWorker, nativeHatchDuration }, { ErrorCode }] = await Promise.all([
     import('./hatching-workers-current-fixture.js'),
     import('../src/error-codes.js'),
 ])
@@ -21,7 +21,7 @@ test('current worker fixture really selects trusted Sandbox under the normal-def
     }
 })
 
-test('current BuildLocate,6532 worker and6574/6576 cards hatch ordinary20004001 using Lua duration and actual6111 reward', () => {
+test('current BuildLocate,6532 worker and6574/6576 cards hatch ordinary20004001 using current native duration and actual6111 reward', () => {
     const f = setupHatchWorker('hatch-worker-current-claim')
     try {
         const build = f.build()
@@ -37,7 +37,7 @@ test('current BuildLocate,6532 worker and6574/6576 cards hatch ordinary20004001 
             ),
         )
         assert.equal(f.state().pets.find((row) => row.guid === f.worker).capacity_id, 5001)
-        const expected = luaHatchDuration(f),
+        const expected = nativeHatchDuration(f),
             card = f.amount(1000001),
             packets = f.start(),
             job = f.jobs()[0]
@@ -87,7 +87,7 @@ test('current helper replacement preserves elapsed work and queue; cancellation 
         f.advance(Math.floor(original.seconds / 2))
         f.station()
         const shortened = f.jobs()[0]
-        assert.equal(shortened.seconds, luaHatchDuration(f).seconds)
+        assert.equal(shortened.seconds, nativeHatchDuration(f).seconds)
         assert(Math.abs((f.now() - shortened.start) / shortened.seconds - 0.5) < 0.001)
         assert.equal(f.jobs()[1].start, shortened.start + shortened.seconds)
         f.station('0')
@@ -107,11 +107,11 @@ test('current fatigue changes labor component without inventing old fire-egg fix
     const f = setupHatchWorker('hatch-worker-current-fatigue')
     try {
         f.station()
-        const fed = luaHatchDuration(f)
+        const fed = nativeHatchDuration(f)
         f.store.transact(f.session.id, 0, (state) => {
             state.pets.find((p) => p.guid === f.worker).satiety_val = 9
         })
-        const tired = luaHatchDuration(f)
+        const tired = nativeHatchDuration(f)
         assert(tired.seconds > fed.seconds)
         assert.equal(tired.fixed, fed.fixed)
         f.start()
@@ -161,7 +161,7 @@ test('current Lua strict fatigue boundary accepts full efficiency at10 and11 whi
             f.store.transact(f.session.id, 0, (state) => {
                 state.pets.find((p) => p.guid === f.worker).satiety_val = satiety
             })
-            const expected = luaHatchDuration(f)
+            const expected = nativeHatchDuration(f)
             f.start()
             rows.push({ satiety, expected: expected.seconds, actual: f.jobs()[0].seconds, reference: expected })
         } finally {
