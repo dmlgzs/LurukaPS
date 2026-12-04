@@ -28,12 +28,15 @@ export function giveProductionWorker(tables, state, buildId) {
     return createPets(tables, state, definition.id, 1)[0]
 }
 
-export function productionWorkGameFixture(name, { satiety = 2, file = ':memory:', laborGrade = 1 } = {}) {
+export function productionWorkGameFixture(
+    name,
+    { satiety = 2, file = ':memory:', laborGrade = 1, productionWorkPolicy = reviewPolicy } = {},
+) {
     const config = configuration(),
         tables = new Tables(config.tables),
         protocol = new Protocol(config.base),
         recipes = productionTables(tables),
-        policy = structuredClone(reviewPolicy),
+        policy = structuredClone(productionWorkPolicy),
         homeMap = Number(tables.get('game').find((row) => row.title === 'HOME_ID').value)
     let now = 1800000000,
         seq = 1,
