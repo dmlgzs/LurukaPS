@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure, pet } from './handlers/common.js'
 import { pushSceneMode } from './scene-mode.js'
 import { publishCombatEnemyActivations, replayCombatEnemyTerminals } from './handlers/world-combat.js'
+import { recordSceneFirstVisit } from './scene-first-visits.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 
@@ -76,6 +77,7 @@ export function registerClientReports(on, protocol) {
         // It reports scene presentation completion, not dungeon victory or the
         // multiplayer player-loaded handshake9601.
         c.state.world.map_load_finished = { map_id: c.state.world.map_id, time: c.now }
+        recordSceneFirstVisit(c.tables, c.state, c.now)
         pushSceneMode(c)
         const ready = { ...c, pushBefore: c.push }
         publishCombatEnemyActivations(ready)
