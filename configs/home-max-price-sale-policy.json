@@ -1,0 +1,16 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "condition": 15023,
+    "predicateName": "HomeOrderMaxValue",
+    "qualifier": "quoted-change-equals-configured-positive-upper",
+    "creditOn": "successful-shipment-settlement",
+    "legacyBackfill": false,
+    "officiallyVerified": false,
+    "TODO": [
+        "The private official HomeOrderMaxValue predicate is not recovered. The local qualifier uses the current HOME_EXCHANGE_EVENT_INCREASE upper endpoint; current achievement text and table both say35 percent.",
+        "Freeze a proven qualifying subset at accepted inventory reservation and credit only after real payout. Cancel removes all reservations for that exchange item; a future partial-cancellation model needs stronger quantity provenance.",
+        "Do not infer old percent changes from rounded unit prices, current market, wallet or financial history. Existing unknown quote/statistic versions remain untouched and must not prevent normal payouts.",
+        "Native market UI and actual scheduled/manual settlement presentation still need real-client verification."
+    ]
+}

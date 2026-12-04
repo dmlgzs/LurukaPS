@@ -10,6 +10,7 @@ import exchangePolicy from '../configs/home-exchange-policy.json' with { type: '
 import { recordHomeGuidedSale } from './home-guided-progress.js'
 import { homeExchangeCurrency } from './home-exchange-currency.js'
 import { recordHomeSaleIncome } from './home-sale-income-progress.js'
+import { captureMaxPriceQuote, recordMaxPriceSale } from './home-max-price-sale-progress.js'
 
 function settleShipment(tables, state, now, kind, shipment) {
     const exchange = state.homeExchange,
@@ -77,6 +78,7 @@ function settleShipment(tables, state, now, kind, shipment) {
         ...extras,
     ])
     recordHomeSaleIncome(state, config.currency, rewards)
+    recordMaxPriceSale(state, box, now, kind, config.currency, rewards)
     const dayTime = first.day * 86400 - 8 * 3600 + config.resetHour * 3600
     const history = (exchange.history ??= []),
         old = history.find((row) => row.history_time === dayTime)
@@ -329,6 +331,14 @@ export function reserveExchangeItem(c, r) {
         ErrorCode.GameConfig,
     )
     if (!old) exchange.box.push(entry)
+    captureMaxPriceQuote(
+        c.state,
+        entry,
+        exchange.market.changes[r.id] ?? 0,
+        exchangeCatalogue(c.tables).increase[1],
+        r.num,
+        c.now,
+    )
     delete exchange.cancelReceipts?.[r.id]
     delete exchange.manualReceipt
     return entry

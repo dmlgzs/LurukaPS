@@ -39,6 +39,7 @@ import {
 import { heroRankProgressRule, heroRankProgressValue } from './hero-rank-progress.js'
 import { heroCountProgressRule, heroCountProgressValue } from './hero-count-progress.js'
 import { fieldReclamationRule, fieldReclamationValue } from './field-reclamation-progress.js'
+import { maxPriceSaleRule, maxPriceSaleValue } from './home-max-price-sale-progress.js'
 import { petStarSoulProgressRule, petStarSoulProgressValue } from './pet-star-soul-progress.js'
 import { entrustStarProgressRule, entrustStarProgressValue } from './entrust-star-progress.js'
 import { captureCardStockRule, captureCardStockValue } from './capture-card-stock.js'
@@ -140,6 +141,7 @@ export function achievementCatalogue(tables) {
                 (row.param === 1 && petAreaAchievementRule(tables, tokens)) ||
                 (row.param === 1 && worldPointCompletionRule(tables, tokens)) ||
                 (row.param === 1 && scenePlayableCompletionRule(tables, tokens)) ||
+                (row.param === 1 && maxPriceSaleRule(tables, tokens)) ||
                 (row.param === tokens[2] && playableStarRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && loginDayProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && farmHarvestProgressRule(tables, tokens)) ||
@@ -239,6 +241,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (kind === 12055) return heroRankProgressValue(tables, state, rule.tokens, facts)
     if (kind === 12036) return heroCountProgressValue(tables, state, rule.tokens, facts)
     if (fieldReclamationRule(rule.tokens)) return fieldReclamationValue(state, rule.tokens, facts)
+    if (rule.tokens?.[0] === 15023) return maxPriceSaleValue(tables, state, rule.tokens)
     if (kind === 12048) return petPuzzleProgressValue(tables, state, rule.tokens, facts)
     if (kind === 12018) return productionProgressValue(tables, state, rule.tokens, facts)
     if (kind === 15072) return forgeProgressValue(tables, state, rule.tokens, facts)
@@ -286,6 +289,7 @@ export function observeAchievements(tables, state, now, selection) {
         const pointRule = [15029, 16038].includes(rule.tokens?.[0]) && rule.supported
         const playableStar = rule.tokens?.[0] === 15030 && rule.supported
         const scenePlayables = rule.tokens?.[0] === 15031 && rule.supported
+        const maximumPriceSale = maxPriceSaleRule(tables, rule.tokens) && rule.supported
         const authoritative =
             (rule.supported && [13086, 13089, 15040, 15013, 16042, 16014].includes(rule.tokens?.[0])) ||
             !!rule.shopPurchaseAlternative ||
@@ -295,6 +299,7 @@ export function observeAchievements(tables, state, now, selection) {
             pointRule ||
             playableStar ||
             scenePlayables ||
+            maximumPriceSale ||
             loginRule ||
             materialRule ||
             heroCountRule ||
@@ -312,6 +317,12 @@ export function observeAchievements(tables, state, now, selection) {
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
                 'World point or playable achievement has no complete terminal receipt',
+                ErrorCode.GameConfig,
+            )
+        if (maximumPriceSale)
+            ensure(
+                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
+                'Maximum-price sale achievement has no complete terminal receipt',
                 ErrorCode.GameConfig,
             )
         if (puzzleRule)
