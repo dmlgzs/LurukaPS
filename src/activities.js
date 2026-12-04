@@ -18,6 +18,7 @@ import { mallCommonTimeDefinitions } from './mall-time-policy.js'
 import { activityWindow, activityUnlocked, activityGuideIssues } from './activity-access.js'
 import { versionSignSnapshot } from './activity-version-sign.js'
 import { followActivitySnapshot } from './activity-follow.js'
+import { activityLoginDayValue } from './activity-login-days.js'
 
 export class ActivityCatalog {
     constructor(tables, { tourPolicy, cultRankReader } = {}) {
@@ -143,9 +144,10 @@ export class ActivityCatalog {
                 cache.facts.set(id, scopedCultRankSnapshot(this.cultRankReader, c.state, c.id, id, c.now))
         return cache.facts
     }
-    condition(text, state, activityId, rankFacts, now) {
+    condition(text, state, activityId, rankFacts, now, strict = false) {
         const tokens = String(text).split('|').map(Number),
             [kind, a, b] = tokens
+        if (kind === 16083) return activityLoginDayValue(this, state, tokens, activityId, now, strict)
         if (kind === 13123) return activityAbyssStarValue(this.external, state, tokens)
         if (kind === 81002) return activityRepeatStarValue(this.external, state, tokens, activityId)
         if (kind === 80008) {

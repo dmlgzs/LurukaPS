@@ -113,6 +113,7 @@ import {
 } from './achievements.js'
 import { withCultRankSource } from './cult-rank-context.js'
 import { recordLoginDay } from './login-day-progress.js'
+import { recordActivityLoginDays } from './activity-login-days.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
 import { abyssDataSnapshot } from './abyss-data.js'
 import { abyssClockSnapshot } from './abyss-clock.js'
@@ -1284,7 +1285,10 @@ export class Game {
                 syncBattle({ state, tables: this.tables, push: (name, value) => battle.push(this.packet(name, value)) })
                 //5009 is the gateway-to-GS alias,not an independent player entry.
                 // Main entry packets and the source fact commit in this transaction.
-                if (e.name === 'CSProtoEnterGame') recordLoginDay(this.tables, state, now)
+                if (e.name === 'CSProtoEnterGame') {
+                    recordLoginDay(this.tables, state, now)
+                    recordActivityLoginDays(this.activities, state, now)
+                }
                 technologyPoints(this.tables, state)
                 const entryPushes = [],
                     entryContext = {

@@ -39,6 +39,10 @@ function calendar(tables) {
     catalogues.set(tables, result)
     return result
 }
+export function loginDayCalendar(tables) {
+    const { hour, timezoneHours } = calendar(tables)
+    return { hour, timezoneHours }
+}
 export function loginDayFacts(tables, state) {
     const data = calendar(tables),
         saved = state.loginDayProgress

@@ -8,20 +8,28 @@ import { loginDayFacts, loginDayProgressValue, recordLoginDay } from '../src/log
 import { achievementCatalogue } from '../src/achievements.js'
 import { ErrorCode } from '../src/error-codes.js'
 const facts = (f) => loginDayFacts(f.tables, f.state())
-test('only actual5001 main entry records one canonical accepted-request day; auth,internal5009,ordinary,tick and same-day reconnect do not create more', () => {
+test('only actual5001 main entry records one canonical accepted-request day; auth,retired5009,ordinary,tick and same-day reconnect do not create more', () => {
     const f = loginDayFixture('login-source-entry')
+    const rejectRetiredEntry = () => {
+        assert.equal(f.protocol.byId.has(5009), false)
+        assert.throws(
+            () => f.game.dispatch(f.session(), { id: 5009, seq: 1, payload: Buffer.alloc(0) }),
+            (error) => error.code === ErrorCode.InvalidProtoID,
+        )
+    }
     try {
         assert.equal(f.state().loginDayProgress, undefined)
-        assert(
-            [0, 6].includes(
-                achievementCatalogue(f.tables).rows.filter(
-                    (r) =>
-                        [15048, 20003].includes(Number(r.finishCondition.split('#')[0])) &&
-                        achievementCatalogue(f.tables).rules.get(r.id).supported,
-                ).length,
-            ),
+        const catalogue = achievementCatalogue(f.tables),
+            expected = catalogue.rows.filter((row) =>
+                [15048, 20003].includes(Number(row.finishCondition.split('#')[0])),
+            )
+        assert(expected.length > 0, 'Current login conditions must be present')
+        assert.deepEqual(
+            expected.filter((row) => catalogue.rules.get(row.id).supported).map((row) => row.id),
+            expected.map((row) => row.id),
+            'Every current login-condition achievement is supported, including newly added thresholds',
         )
-        f.enter('RenterGame')
+        rejectRetiredEntry()
         assert.equal(f.state().loginDayProgress, undefined)
         f.enter()
         assert.equal(facts(f).totalDays, 1)
@@ -31,9 +39,11 @@ test('only actual5001 main entry records one canonical accepted-request day; aut
         f.time(f.now() + 86400)
         f.call('Ping')
         f.game.tick(f.id)
-        f.call('ActivityGet')
+        // Current activities are push-only; the retired ActivityGet ID must
+        // not be revived just to keep an old test request name working.
+        f.game.activities.snapshot(structuredClone(f.state()), f.now())
         assert.deepEqual(facts(f), before)
-        f.enter('RenterGame')
+        rejectRetiredEntry()
         assert.deepEqual(facts(f), before)
         f.enter('EnterGame', { reconnect: true })
         assert.equal(facts(f).totalDays, 2)

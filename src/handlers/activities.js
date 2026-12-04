@@ -140,11 +140,11 @@ export function registerActivities(on, tables, options = {}) {
         )
         for (const row of rows) {
             if (!entry.claims.includes(row.id)) {
-                const value = catalog.condition(row.finishCondition, c.state, r.activity_id, rankFacts, c.now)
+                const value = catalog.condition(row.finishCondition, c.state, r.activity_id, rankFacts, c.now, true)
                 ensure(
                     value !== null && value >= row.para,
                     'Activity reward conditions not complete',
-                    String(row.finishCondition).split('|')[0] === '80008'
+                    [80008, 16083].includes(Number(String(row.finishCondition).split('|')[0]))
                         ? ErrorCode.ActivityRewardStateError
                         : ErrorCode.InvalidArgument,
                 )
