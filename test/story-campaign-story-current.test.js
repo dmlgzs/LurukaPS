@@ -172,6 +172,60 @@ function fixture(name, { prewatch = false } = {}) {
 const finishedInternal = (f) => f.state().taskRecords?.find((row) => row.task_id === 500030)?.count ?? 0
 const experience = (f) => f.state().player.basic_info.exp
 
+test('LOCAL2506 identical9503 quits abort without this run ending and preserve a declared story victory after it', () => {
+    const f = fixture('calamity-quit-completion-boundary', { prewatch: true })
+    try {
+        const initial = experience(f),
+            firstInstance = f.state().storyCampaign.instance_id
+        assert(f.state().storyIds.includes(101575), 'an old watched-story flag already exists')
+        assert.equal(f.state().storyCampaign.story_victory_receipt, undefined)
+        f.call('CampaignQuit')
+        assert.equal(f.state().storyCampaign, undefined)
+        assert.equal(f.state().storyCampaignClears?.[10022], undefined)
+        assert.equal(experience(f), initial)
+        let parent = f
+            .state()
+            .tasks.find((row) => row.task_id === 106022)
+            .nodes.find((node) => node.node_id === 10)
+        assert.deepEqual(parent.node_values, [0])
+        assert.equal(parent.client_before, false)
+        assert.equal(
+            f.state().tasks.some((row) => row.task_id === 500030),
+            false,
+        )
+        assert.equal(f.state().world.map_id, 100)
+        f.call('TaskClientBefore', { task_id: 106022, node_id: 10 })
+        f.enter()
+        assert.notEqual(f.state().storyCampaign.instance_id, firstInstance)
+        assert.equal(f.state().storyCampaign.story_victory_receipt, undefined)
+        f.edit((state) => {
+            // Same trusted post-battle checkpoint as the captured ending case;
+            // this test does not replay AI, attacks or the chapter.
+            const target = Object.values(state.combat.entities).find((row) => row.object_id === 1500000)
+            target.hp = 1023
+            target.alive_state = 0
+        })
+        f.end()
+        assert.equal(f.state().storyCampaign.status, 3, 'victory is earned on6060, before either form of9503')
+        assert.equal(f.boss().hp, 1023)
+        const earned = experience(f)
+        assert.equal(earned, initial + tables.find('dungeon', 10022).userExp)
+        f.call('CampaignQuit')
+        assert.equal(f.state().storyCampaign, undefined)
+        assert.equal(f.state().storyCampaignClears[10022].count, 1)
+        assert.equal(experience(f), earned)
+        assert.equal(model.verifiedStoryCampaignStoryClear(tables, f.state(), 10022), true)
+        parent = f
+            .state()
+            .tasks.find((row) => row.task_id === 106022)
+            .nodes.find((node) => node.node_id === 10)
+        assert.deepEqual(parent.node_values, [1])
+        assert.equal(finishedInternal(f), 0)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('current captured101575 ending and9503 exit earn the declared story victory with the protected boss alive and no fabricated task finish', () => {
     const f = fixture('captured-calamity-story-only'),
         original = f.protocol.encode
