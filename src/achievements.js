@@ -144,6 +144,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'birthday-mail' ||
             rule.sourceKey === 'weekly-clears' ||
             rule.sourceKey === 'duel-victories' ||
+            rule.sourceKey === 'capture-specific' ||
             rule.sourceKey === 'world-material-collection' ||
             (rule.supported &&
                 [
@@ -248,6 +249,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'birthday-mail' ||
             rule.sourceKey === 'weekly-clears' ||
             rule.sourceKey === 'duel-victories' ||
+            rule.sourceKey === 'capture-specific' ||
             rule.sourceKey === 'world-material-collection' ||
             (rule.supported && rule.sourceKey === 'dorm') ||
             (rule.supported && rule.sourceKey === 'ui-event') ||

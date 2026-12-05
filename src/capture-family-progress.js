@@ -50,12 +50,11 @@ export function captureFamilyRule(tables, tokens) {
     const catalogue = model(tables)
     return !!catalogue && (tokens[1] === 0 || catalogue.groups.has(tokens[1]))
 }
-export function captureFamilyValue(tables, state, tokens, facts = new Map()) {
-    if (!captureFamilyRule(tables, tokens)) return null
-    const key = 'committed-capture-family-counts'
+function captureCounts(tables, state, facts) {
+    const key = JSON.stringify(['committed-capture-counts', state.player?.basic_info?.id])
     if (!facts.has(key)) {
         const owner = state.player?.basic_info?.id,
-            counts = new Map(),
+            counts = { family: new Map(), species: new Map() },
             catalogue = model(tables)
         let source
         try {
@@ -82,15 +81,41 @@ export function captureFamilyValue(tables, state, tokens, facts = new Map()) {
                     diagnose('historical-capture-family-unavailable', String(row.pet_id))
                     continue
                 }
-                counts.set(family, Math.min(0xffffffff, (counts.get(family) ?? 0) + 1))
+                counts.family.set(family, Math.min(0xffffffff, (counts.family.get(family) ?? 0) + 1))
+                const species = `${family}:${row.pet_id}`
+                counts.species.set(species, Math.min(0xffffffff, (counts.species.get(species) ?? 0) + 1))
             } catch {
                 diagnose('invalid-capture-identity', guid)
             }
         }
         facts.set(key, counts)
     }
-    const counts = facts.get(key)
+    return facts.get(key)
+}
+export function captureFamilyValue(tables, state, tokens, facts = new Map()) {
+    if (!captureFamilyRule(tables, tokens)) return null
+    const counts = captureCounts(tables, state, facts)
     if (!counts) return null
     // Zero selects the greatest one-family count, never the sum of families.
-    return tokens[1] ? (counts.get(tokens[1]) ?? 0) : Math.max(0, ...counts.values())
+    return tokens[1] ? (counts.family.get(tokens[1]) ?? 0) : Math.max(0, ...counts.family.values())
+}
+export function captureSpecificRule(tables, tokens) {
+    if (
+        !Array.isArray(tokens) ||
+        tokens.length !== 4 ||
+        !tokens.every(uint) ||
+        tokens[0] !== 12014 ||
+        !positive(tokens[1]) ||
+        !positive(tokens[2]) ||
+        !positive(tokens[3]) ||
+        tables.find('common_condition', 12014)?.name !== 'CatchPetGroup'
+    )
+        return false
+    const catalogue = model(tables)
+    return !!catalogue && !!tables.find('pet', tokens[2]) && catalogue.byPet.get(tokens[2]) === tokens[1]
+}
+export function captureSpecificValue(tables, state, tokens, facts = new Map()) {
+    if (!captureSpecificRule(tables, tokens)) return null
+    const counts = captureCounts(tables, state, facts)
+    return counts ? (counts.species.get(`${tokens[1]}:${tokens[2]}`) ?? 0) : null
 }

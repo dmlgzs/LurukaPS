@@ -23,7 +23,12 @@ import { achievementStateRule, achievementStateValue } from './achievement-state
 import { savedDifferentEyesRule, savedDifferentEyesValue } from './appearance-save-progress.js'
 import { manualFoodRule, manualFoodValue } from './manual-food-progress.js'
 import { petStateAchievementRule, petStateAchievementValue } from './pet-state-achievements.js'
-import { captureFamilyRule, captureFamilyValue } from './capture-family-progress.js'
+import {
+    captureFamilyRule,
+    captureFamilyValue,
+    captureSpecificRule,
+    captureSpecificValue,
+} from './capture-family-progress.js'
 import { dormClientRule, dormClientValue } from './dorm-client-progress.js'
 import { uiClientRule, uiClientValue } from './ui-client-progress.js'
 import { crisisAchievementRule, crisisAchievementValue } from './crisis-clear-progress.js'
@@ -142,6 +147,7 @@ function registry() {
     bind('world-boss', [15049], worldBossKillRule, worldBossKillValue)
     bind('pet-state', [15041, 13093, 16020], petStateAchievementRule, petStateAchievementValue)
     bind('capture-family', [15043], captureFamilyRule, captureFamilyValue)
+    bind('capture-specific', [12014], captureSpecificRule, captureSpecificValue)
     bind('dorm', [15075, 15076, 15077], dormClientRule, dormClientValue, (t) => (t[0] === 15076 ? 1 : tail(t)))
     bind('ui-event', [15073, 15080], uiClientRule, uiClientValue)
     bind('crisis', [15057, 15058], crisisAchievementRule, crisisAchievementValue)
