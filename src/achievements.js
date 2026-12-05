@@ -147,6 +147,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'capture-specific' ||
             rule.sourceKey === 'hero-skill-use' ||
             rule.sourceKey === 'pet-signature-use' ||
+            rule.sourceKey === 'pet-defeat' ||
             rule.sourceKey === 'world-material-collection' ||
             (rule.supported &&
                 [
@@ -254,6 +255,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'capture-specific' ||
             rule.sourceKey === 'hero-skill-use' ||
             rule.sourceKey === 'pet-signature-use' ||
+            rule.sourceKey === 'pet-defeat' ||
             rule.sourceKey === 'world-material-collection' ||
             (rule.supported && rule.sourceKey === 'dorm') ||
             (rule.supported && rule.sourceKey === 'ui-event') ||

@@ -80,6 +80,7 @@ test('current abyss pet hurts acknowledge predicted damage and apply each damage
             }
         assert.equal(run.phase, 'running')
         assert(maxHp > 30)
+        assert.equal(f.state().petDefeatProgress, undefined)
         const first = hit(1)
         assert.equal(f.state().abyssRun.pet_hp[target], maxHp - 7)
         acknowledged(first, 1, maxHp - 7)
@@ -115,8 +116,11 @@ test('current abyss pet hurts acknowledge predicted damage and apply each damage
         acknowledged(hit(4), 4, maxHp - 28)
         acknowledged(hit(5, -maxHp), 5, 0)
         assert.equal(f.state().abyssRun.pet_hp[target], 0)
+        assert.equal(f.state().petDefeatProgress.count, '1')
+        assert.equal(f.state().petDefeatProgress.last.lifecycle, 'abyss-formation')
         acknowledged(hit(5, -maxHp), 5, 0)
         assert.equal(f.state().abyssRun.pet_hp[target], 0)
+        assert.equal(f.state().petDefeatProgress.count, '1')
         assert.deepEqual(f.state().abyssRun.dead_hero_ids, [], 'Pet defeat is not a hero fall')
         assert.equal(f.state().pets.find((p) => p.guid === pet.guid).guid, pet.guid)
     } finally {

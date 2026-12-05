@@ -4,6 +4,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { heroModules, petModules, heroBattleLimits } from './battle.js'
+import { recordPetDefeat } from './pet-defeat-progress.js'
 import {
     friendlyPetLife,
     friendlyPetBattleInfo,
@@ -83,7 +84,7 @@ function running(c, source) {
     const hero = c.state.player.heros_info.battle_infos.find((row) => row.hero_id === source.hero.guid)
     return !c.state.world.pause?.operate && !!hero && hero.hp > 0 && hero.alive_state === 0
 }
-export function changeFriendlyPetHealth(c, target, delta) {
+export function changeFriendlyPetHealth(c, target, delta, hurt) {
     ensure(Number.isSafeInteger(delta), 'Friendly pet HP change is invalid', ErrorCode.GameConfig)
     rebaseFriendlyPetMax(c.state, target.id, target.max_hp)
     const previous = friendlyPetLife(c.state, target.id),
@@ -114,6 +115,15 @@ export function changeFriendlyPetHealth(c, target, delta) {
         duration: down && previous?.alive_state === 1 ? previous.duration : target.duration,
         remaining,
         clock,
+    })
+    recordPetDefeat(c, {
+        actorId: target.id,
+        previousHp: oldHp,
+        hp,
+        delta,
+        wasDown,
+        hurt,
+        lifecycle: 'normal-formation',
     })
     return friendlyPetBattleInfo(c.state, target.id)
 }

@@ -509,10 +509,10 @@ export function registerCombat(on) {
                 return
             }
             if (friendlyTarget && values.delta !== undefined) {
-                changed.set(id, changeFriendlyPetHealth(c, friendlyTarget, applyHp ? values.delta : 0))
+                changed.set(id, changeFriendlyPetHealth(c, friendlyTarget, applyHp ? values.delta : 0, hurt))
                 return
             }
-            const abyssPet = values.delta !== undefined && updateAbyssPetHealth(c, id, values.delta)
+            const abyssPet = values.delta !== undefined && updateAbyssPetHealth(c, id, values.delta, hurt)
             if (abyssPet) {
                 changed.set(id, abyssPet)
                 return

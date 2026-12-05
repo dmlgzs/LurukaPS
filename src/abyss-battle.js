@@ -12,6 +12,7 @@ import { beginAbyssIntro, publishAbyssIntro } from './abyss-intro.js'
 import { publishCombatSceneSnapshot } from './combat-scene-snapshots.js'
 import { abyssRoomElapsed, publishAbyssClock } from './abyss-clock.js'
 import { publishAbyssEnemyPresence } from './abyss-presence.js'
+import { recordPetDefeat } from './pet-defeat-progress.js'
 export function requireAbyssRun(c) {
     const run = c.state.abyssRun
     ensure(run && run.map_id === c.state.world.map_id, 'No current abyss challenge', ErrorCode.AbyssNoChallengeList)
@@ -175,12 +176,13 @@ export function abyssPetVitals(c, id) {
     const hp = saved.hp
     return { uuid: id, hp, sp: c.state.combat?.petSp?.[id] ?? 0, alive_state: hp > 0 ? 0 : 1, reason: 0 }
 }
-export function updateAbyssPetHealth(c, id, delta) {
+export function updateAbyssPetHealth(c, id, delta, hurt) {
     const previous = abyssPetHealth(c, id)
     if (!previous) return null
     const { run, max } = previous,
         hp = previous.hp === 0 ? 0 : Math.max(0, Math.min(max, previous.hp + delta))
     run.pet_hp = { ...run.pet_hp, [id]: hp }
+    recordPetDefeat(c, { actorId: id, previousHp: previous.hp, hp, delta, hurt, lifecycle: 'abyss-formation' })
     return { uuid: id, hp, sp: c.state.combat?.petSp?.[id] ?? 0, alive_state: hp > 0 ? 0 : 1, reason: 0 }
 }
 function settleAbyssRoom(c, win) {

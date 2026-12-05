@@ -73,6 +73,7 @@ import { playableCompletionRule, playableCompletionValue } from './playable-comp
 import { kiboSurveyScoreRule, kiboSurveyScoreValue } from './activity-kibo-survey.js'
 import { worldMaterialCountRule, worldMaterialCountValue } from './world-material-count.js'
 import { heroDefeatRule, heroDefeatValue } from './hero-defeat-progress.js'
+import { petDefeatRule, petDefeatValue } from './pet-defeat-progress.js'
 import { weeklyClearRule, weeklyClearValue } from './weekly-dungeons.js'
 import { birthdayMailRule, birthdayMailValue } from './mail-received-progress.js'
 import { duelVictoryRule, duelVictoryValue } from './novice-duel-victory.js'
@@ -171,6 +172,7 @@ function registry() {
     bind('capture-talent', [15040], captureTalentProgressRule, captureTalentProgressValue)
     bind('enemy-break', [13086], enemyBreakRule, enemyBreakValue)
     bind('hero-defeat', [15019], heroDefeatRule, heroDefeatValue)
+    bind('pet-defeat', [13085], petDefeatRule, petDefeatValue)
     bind('weekly-clears', [15004], weeklyClearRule, weeklyClearValue)
     bind('birthday-mail', [16040], birthdayMailRule, birthdayMailValue)
     bind('duel-victories', [15015], duelVictoryRule, duelVictoryValue)

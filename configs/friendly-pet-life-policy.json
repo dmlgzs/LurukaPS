@@ -13,6 +13,6 @@
         "Current client proves the HP cache/max fallback, PET_REBORN units and living-bound-hero requirement. Offline and unbound clock retention are LOCAL boundaries, not recovered official backend policy.",
         "A fresh combat runtime has no old entity HP cache and initializes from current maximum HP. Never infer old damage or defeats from raw delta/reported_hp fields.",
         "Recovery uses current injected static302 or its current table default, frozen at the accepted fall. Transient element-driven302 changes and arbitrary per-actor time scales still require separate execution support.",
-        "Abyss, NPC duel and shared battles retain their own life models. This does not enable PetDie achievements or infer historical falls."
+        "Abyss, NPC duel and shared battles retain their own life models. PetDie uses the separate accepted-fall source; this life model never infers historical falls."
     ]
 }

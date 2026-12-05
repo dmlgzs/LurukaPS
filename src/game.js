@@ -1863,6 +1863,7 @@ export class Game {
                 const beforeNpcWeatherRevision = state.npcDuelWeatherProgress?.revision ?? 0
                 const beforeCultRankRevision = state.cultRankRevision ?? 0
                 const beforeHeroDefeatRevision = state.heroDefeatProgress?.revision ?? 0
+                const beforePetDefeatRevision = state.petDefeatProgress?.revision ?? 0
                 const beforeWeeklyRecords = state.weeklyDungeonRecords
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = state.petHandbookBonuses
@@ -2245,7 +2246,7 @@ export class Game {
                 )
                 const systemPlan = state.systemUnlockProgress === undefined ? null : this.systemUnlocks.observe(state)
                 const worldKillProgressPackets = []
-                const heroDefeatProgressPackets = []
+                const defeatProgressPackets = []
                 const weeklyClearProgressPackets = []
                 // Weekly settlement replaces its receipt map copy-on-write.
                 // Ordinary hits keep that identity and do no achievement work.
@@ -2254,8 +2255,12 @@ export class Game {
                     notifyConditionAchievements({ ...context, push, pushBefore: push }, 'weekly-clears')
                 }
                 if (battleReport && (state.heroDefeatProgress?.revision ?? 0) !== beforeHeroDefeatRevision) {
-                    const push = (name, value) => heroDefeatProgressPackets.push(this.packet(name, value))
+                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
                     notifyConditionAchievements({ ...context, push, pushBefore: push }, 'hero-defeat')
+                }
+                if (battleReport && (state.petDefeatProgress?.revision ?? 0) !== beforePetDefeatRevision) {
+                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
+                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'pet-defeat')
                 }
                 if (battleReport && (state.worldBossKillProgress?.revision ?? 0) !== worldBossKillRevision) {
                     const push = (name, value) => worldKillProgressPackets.push(this.packet(name, value))
@@ -2316,7 +2321,7 @@ export class Game {
                         : []),
                     ...packets,
                     ...pushes,
-                    ...heroDefeatProgressPackets,
+                    ...defeatProgressPackets,
                     ...weeklyClearProgressPackets,
                     ...worldKillProgressPackets,
                     ...crisisProgressPackets,
@@ -2369,7 +2374,9 @@ export class Game {
                                   (draft.worldBossRespawns?.revision ?? 0) !==
                                       (base.worldBossRespawns?.revision ?? 0) ||
                                   (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0) ||
-                                  (draft.heroDefeatProgress?.revision ?? 0) !== (base.heroDefeatProgress?.revision ?? 0)
+                                  (draft.heroDefeatProgress?.revision ?? 0) !==
+                                      (base.heroDefeatProgress?.revision ?? 0) ||
+                                  (draft.petDefeatProgress?.revision ?? 0) !== (base.petDefeatProgress?.revision ?? 0)
                             : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
                               ? (draft, base) => {
                                     if ((draft.taskItemRevision ?? 0) !== (base.taskItemRevision ?? 0)) return true

@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 13085,
+    "model": "accepted-active-companion-fall-v1",
+    "event": "accepted-negative-hurt-alive-positive-hp-to-zero",
+    "scopes": ["normal-formation", "abyss-formation"],
+    "includeActiveTrials": true,
+    "historyBackfill": false,
+    "TODO": [
+        "Current PetDie/13085#0#1 text identifies a companion fall but does not expose official backend mode or temporary-actor exclusions. Active normal/trial and frozen abyss companions are the LOCAL scope; NPC duel simulation units and deferred shared battles are excluded.",
+        "Count only an accepted real HP transition after the existing damage receipt check. Recovery progress, reconnect snapshots, GM assets and old raw delta/HP records do not manufacture history.",
+        "The current native DamageService uses numbered hurt receipts. An unsequenced accepted hurt keeps the existing combat semantics; identical unsequenced payloads after a genuine recovery cannot be classified as old retries by this counter alone."
+    ]
+}
