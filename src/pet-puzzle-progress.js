@@ -218,6 +218,36 @@ export function petPuzzleProgressValue(tables, state, tokens, facts = new Map())
     if (!petPuzzleProgressRule(tokens)) return null
     return acceptedPetPuzzleCount(tables, state, facts)
 }
+
+export function petPuzzleElementRule(tables, tokens) {
+    return (
+        Array.isArray(tokens) &&
+        tokens.length === 3 &&
+        tokens[0] === 12244 &&
+        positive(tokens[1]) &&
+        positive(tokens[2]) &&
+        tables.find('common_condition', 12244)?.name === 'KiboPuzzleElement' &&
+        !!tables.find('element_type', tokens[1])
+    )
+}
+const elementFactsKey = Symbol('pet-puzzle-element-counts')
+export function petPuzzleElementValue(tables, state, tokens, facts = new Map()) {
+    if (!petPuzzleElementRule(tables, tokens)) return null
+    let cache = facts.get(elementFactsKey)
+    if (!cache) facts.set(elementFactsKey, (cache = new WeakMap()))
+    const root = state.petPuzzleProgress ?? state
+    if (!cache.has(root)) {
+        const counts = new Map()
+        // The accepted root already binds its actual puzzle element and actor.
+        // Inventory, pet ownership and the overall puzzle count are not proof
+        // of an elemental completion. Validate and scan once per observation,
+        // including when a compound condition reads several element leaves.
+        for (const entry of Object.values(petPuzzleProgressFacts(tables, state).facts))
+            counts.set(entry.attribute, (counts.get(entry.attribute) ?? 0) + 1)
+        cache.set(root, counts)
+    }
+    return cache.get(root).get(tokens[1]) ?? 0
+}
 // LOCAL interpretation of the four current "complete N pet puzzles" targets:
 // use accepted lifetime roots. Whether official PetRiddingAdd starts counting
 // after target activation is not recovered; do not invent a baseline or history.

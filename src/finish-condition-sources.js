@@ -6,7 +6,12 @@ import { journeyAstraxiomLevelRule, journeyAstraxiomLevelValue } from './journey
 import { materialClearRule, materialClearValue } from './material-clear-progress.js'
 import { enemyBreakRule, enemyBreakValue } from './enemy-break-progress.js'
 import { worldPointCompletionRule, worldPointCompletionValue } from './world-point-completion-progress.js'
-import { petPuzzleProgressRule, petPuzzleProgressValue } from './pet-puzzle-progress.js'
+import {
+    petPuzzleProgressRule,
+    petPuzzleProgressValue,
+    petPuzzleElementRule,
+    petPuzzleElementValue,
+} from './pet-puzzle-progress.js'
 import { petGeneProgressRule, petGeneProgressValue } from './pet-gene-progress.js'
 import { petLaborScoreRule, petLaborScoreValue } from './pet-labor-score-progress.js'
 import {
@@ -201,6 +206,7 @@ function registry() {
     )
     bind('max-price-sale', [15023], maxPriceSaleRule, maxPriceSaleValue, one)
     bind('pet-puzzles', [12048], (_, t) => petPuzzleProgressRule(t), petPuzzleProgressValue)
+    bind('pet-puzzle-elements', [12244], petPuzzleElementRule, petPuzzleElementValue)
     bind('production', [12018], productionProgressRule, productionProgressValue)
     bind('forge', [15072], forgeProgressRule, forgeProgressValue)
     bind('material-clears', [15010], materialClearRule, materialClearValue)

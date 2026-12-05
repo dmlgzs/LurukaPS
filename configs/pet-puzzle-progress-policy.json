@@ -2,6 +2,8 @@
     "version": 1,
     "officiallyVerified": false,
     "condition": "12048#0#0#count",
+    "elementCondition": "12244#element#count",
+    "elementProgress": "LOCAL: group existing qualified root facts by their explicit puzzle attribute; never infer element history from inventory or the scalar total. Existing qualified historical facts retain their recorded element. The official backend source boundary remains unverified.",
     "unit": "first-accepted-explicit-kibo-puzzle-root-completion",
     "actorAuthority": "canonical-owned-roster-or-active-registered-temporary-pet",
     "contextType": 1,
