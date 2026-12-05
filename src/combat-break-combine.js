@@ -8,9 +8,9 @@ import { isPlayerDamageSource } from './damage-owner.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { holdServerBreakUntil } from './combat-break.js'
-import { observeArtifactSource } from './source-diagnostics.js'
+import { observeArtifactSources } from './source-diagnostics.js'
 
-observeArtifactSource('combat-break-link', link)
+observeArtifactSources('combat-break-link', link.sources)
 const time = (c) => c.arena_now_ms ?? c.now * 1000
 // Current SkillService.SendSkillStart060007b4 sets bit0 only from
 // SkillStartInfo.breakCombine, copied from SkillTransmitArgs by0600c3c0.

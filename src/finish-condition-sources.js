@@ -161,7 +161,7 @@ function registry() {
         t[0] === 15032 ? 1 : tail(t),
     )
     bind('world-boss', [15049], worldBossKillRule, worldBossKillValue)
-    bind('pet-state', [15041, 13093, 16020], petStateAchievementRule, petStateAchievementValue)
+    bind('pet-state', [15041, 13093, 16020, 16021], petStateAchievementRule, petStateAchievementValue)
     bind('capture-family', [15043], captureFamilyRule, captureFamilyValue)
     bind('capture-specific', [12014], captureSpecificRule, captureSpecificValue)
     bind('dorm', [15075, 15076, 15077], dormClientRule, dormClientValue, (t) => (t[0] === 15076 ? 1 : tail(t)))

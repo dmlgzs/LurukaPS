@@ -161,6 +161,7 @@ export function observeAchievements(tables, state, now, selection) {
             (rule.supported &&
                 [
                     13008, 13086, 13089, 15040, 15013, 16042, 16014, 15092, 15081, 15039, 15041, 13093, 15043, 16020,
+                    16021,
                 ].includes(rule.tokens?.[0])) ||
             (rule.supported && rule.sourceKey === 'dorm') ||
             (rule.supported && rule.sourceKey === 'ui-event') ||
@@ -295,6 +296,7 @@ export function observeAchievements(tables, state, now, selection) {
             (rule.supported &&
                 [
                     12275, 13008, 13086, 13089, 15033, 15034, 16018, 15044, 15026, 15040, 15013, 16042, 16014, 15092,
+                    16021,
                 ].includes(rule.tokens?.[0]))
         )
             ensure(

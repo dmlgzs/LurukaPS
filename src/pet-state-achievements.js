@@ -38,6 +38,12 @@ function highestTalent(tables, id) {
     return !!target && rows.every((row) => row.id === id || row.range[1] < target.range[0])
 }
 export function petStateAchievementRule(tables, tokens) {
+    if (Array.isArray(tokens) && tokens[0] === 16021)
+        return (
+            tokens.length === 2 &&
+            tokens.every(positive) &&
+            tables.find('common_condition', 16021)?.name === 'KiboGeneNoUse'
+        )
     if (!Array.isArray(tokens) || tokens.length !== 3 || !tokens.every(positive)) return false
     if (tokens[0] === 13093)
         return (
@@ -88,6 +94,24 @@ export function petStateAchievementValue(tables, state, tokens, facts = new Map(
     if (!petStateAchievementRule(tables, tokens)) return null
     const pets = permanentPets(tables, state, facts)
     if (!pets) return null
+    if (tokens[0] === 16021) {
+        const key = 'owned-pet-unused-mutation-maximum'
+        if (!facts.has(key)) {
+            let maximum = 0
+            for (const pet of pets.values()) {
+                // The current PetbaseInfo field is uint32; native/Lua defaults
+                // an absent field to0. Do not sum pets or infer lifetime earnings.
+                const value = pet.mutation_times === undefined ? 0 : pet.mutation_times
+                if (!Number.isSafeInteger(value) || value < 0 || value > 0xffffffff) {
+                    diagnose('invalid-unused-mutation-counter', pet.guid)
+                    continue
+                }
+                maximum = Math.max(maximum, value)
+            }
+            facts.set(key, maximum)
+        }
+        return facts.get(key)
+    }
     if (tokens[0] === 16020) {
         const history = state.petEvolutionHistory,
             levels = new Set(tables.get('pet_level').map((row) => row.lv))

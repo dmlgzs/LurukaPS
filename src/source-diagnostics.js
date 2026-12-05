@@ -49,6 +49,19 @@ export function observeArtifactSource(component, getSource) {
     check(component, actual)
     return !!source && typeof source === 'object' && !Array.isArray(source)
 }
+// Compiled artifacts may bind several independent inputs under a sources map.
+// Observe each input, retaining its identity and the existing missing-label warning.
+export function observeArtifactSources(component, sourceMap) {
+    if (!sourceMap || typeof sourceMap !== 'object' || Array.isArray(sourceMap))
+        return observeArtifactSource(component, sourceMap)
+    const entries = Object.entries(sourceMap)
+    if (!entries.length) return observeArtifactSource(component, sourceMap)
+    let valid = true
+    for (const [name, source] of entries) {
+        if (!observeArtifactSource(`${component}:${name}`, source)) valid = false
+    }
+    return valid
+}
 export function configureSourceDiagnostics(config, logger = console) {
     context = {
         client: client(config.version),

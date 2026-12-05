@@ -15,11 +15,11 @@ import { pairs, specialAttributes } from './battle.js'
 import { enemyDefinition } from './enemy-state.js'
 import { combatEnemyRoot, combatEnemyReportIsCurrent } from './combat-enemy-lifecycle.js'
 import { boundedSet } from './combat-state.js'
-import { observeArtifactSource } from './source-diagnostics.js'
+import { observeArtifactSources } from './source-diagnostics.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
-observeArtifactSource('combat-break-effects', model)
+observeArtifactSources('combat-break-effects', model.sources)
 const F = Math.fround
 const warnings = new Set()
 function diagnostic(kind, id) {
@@ -30,7 +30,7 @@ function diagnostic(kind, id) {
     console.warn('[combat-break]', JSON.stringify({ event: kind, id }))
 }
 const configFor = (id) => catalogue.elements[id]?.config
-observeArtifactSource('combat-break-catalog', catalogue)
+observeArtifactSources('combat-break-catalog', catalogue.sources)
 // Current FormulaUtility.CalculateAttribute0600fa7b, BattlePropertyData
 // SetPropertyId0600b1b2/GetPropertyValue0600b1b3. Timing uses battle_info's
 // isCalRatio, not the display's isRatio or enemy.breakPoint (small-break %).
