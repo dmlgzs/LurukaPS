@@ -1,5 +1,5 @@
 import { u64, i64 } from './combat-state.js'
-import { arenaElementMetadata, arenaObservedNoSnapshot } from './npc-kibo-elements.js'
+import { arenaElementMetadata, arenaObservedNoSnapshot, arenaObservedWeatherSource } from './npc-kibo-elements.js'
 
 const parentKinds = new Map([
     [1, 'skill'],
@@ -131,7 +131,15 @@ function remember(c, data, verify) {
             ) {
                 node.conflicted = true
                 console.warn(`[npc-arena] Conflicting declared skill for combat origin ${index}`)
-            } else if (node.declared_skill_id !== undefined)
+            } else if (node.weather_source)
+                node.root = {
+                    skill_id: 0,
+                    actor: node.actor,
+                    index,
+                    via: 'weather-injection',
+                    weather_source: node.weather_source,
+                }
+            else if (node.declared_skill_id !== undefined)
                 node.root = { skill_id: node.declared_skill_id, actor: node.actor, index, via: 'source-param' }
             else if (resolved.status === 'resolved')
                 node.root = { skill_id: resolved.skill_id, actor: resolved.actor, index: resolved.index }
@@ -175,7 +183,12 @@ export function recordArenaElementOrigin(c, event) {
     if (![1, 7, 10].includes(event.op)) return
     const declared = arenaPackedSkillOrigin(event.buff?.source_behavior_id)
     const metadata = arenaElementMetadata(event.buff?.cfg_id ?? 0)
-    const snapshotState = arenaObservedNoSnapshot(c, event, metadata)
+    const weatherSource = arenaObservedWeatherSource(c, event)
+    const snapshotState =
+        arenaObservedNoSnapshot(c, event, metadata) ??
+        (weatherSource && !metadata.snapshot
+            ? { mode: 'none', key: '0', via: 'weather-injection', source_type: 6 }
+            : null)
     remember(
         c,
         {
@@ -183,6 +196,7 @@ export function recordArenaElementOrigin(c, event) {
             uid: u64(event.uniqueId),
             config_id: event.buff?.cfg_id ?? 0,
             actor: u64(event.buff?.source_id),
+            ...(weatherSource ? { weather_source: weatherSource } : {}),
             element_metadata_status: metadata.status,
             ...(snapshotState ? { snapshot_state: snapshotState } : {}),
             ...(metadata.status === 'resolved'

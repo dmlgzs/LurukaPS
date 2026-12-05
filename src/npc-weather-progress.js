@@ -4,7 +4,8 @@ import { arenaElementOrigin } from './npc-kibo-origins.js'
 import { arenaActionMillis, secondsToArenaMs } from './npc-kibo-time.js'
 import { GameError } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
-import { worldItemServerSpawner } from './world-object-aoi.js'
+import { npcWeatherEntityGuid } from './npc-weather-entity.js'
+export { npcWeatherEntityGuid } from './npc-weather-entity.js'
 
 const object = (v) => v && typeof v === 'object' && !Array.isArray(v),
     uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff,
@@ -29,29 +30,8 @@ function configured() {
         policy.goal === 'first-observed-owned-weather-controller-injection' &&
         policy.source === 'admitted-deployed-pet-or-trainer-known-skill' &&
         policy.proof === 'observed-parent-add-and-native-system6-configured-child' &&
-        policy.legacy === 'no-source-free-rebuild-or-completed-match-backfill' &&
-        positive(policy.weatherEntity?.objectId) &&
-        policy.weatherEntity.guidKind === 26
+        policy.legacy === 'no-source-free-rebuild-or-completed-match-backfill'
     )
-}
-export function npcWeatherEntityGuid(tables, state) {
-    if (!configured() || !positive(state.world?.map_id)) return null
-    try {
-        const row = tables.find('worldmap_' + state.world.map_id, policy.weatherEntity.objectId)
-        if (!row || row.cityId !== state.world.map_id || !worldItemServerSpawner(tables, row.spawnerId)) return null
-        // The Native API names the same shared world item in every arena.
-        // Validate its current map source, rather than admitting any actor as
-        // a weather target or guessing from a pet/config ID prefix.
-        return ((BigInt(policy.weatherEntity.guidKind) << 56n) | BigInt(row.id)).toString()
-    } catch (error) {
-        if (
-            error?.code !== 'ENOENT' &&
-            (!(error instanceof GameError) || ![ErrorCode.GameConfig, ErrorCode.SpawnerConfIsNull].includes(error.code))
-        )
-            throw error
-        diagnose('weather-world-item-source-unavailable')
-        return null
-    }
 }
 function progress(state) {
     const saved = state.npcDuelWeatherProgress,

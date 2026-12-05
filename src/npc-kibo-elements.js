@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { npcWeatherSource, matchesNpcWeatherSource } from './npc-weather-entity.js'
 
 const catalog = JSON.parse(fs.readFileSync(new URL('../configs/npc-arena-elements.json', import.meta.url), 'utf8'))
 
@@ -37,10 +38,15 @@ export function arenaObservedIndependentInjection(c, event) {
     const parents = Object.values(run.origin_nodes ?? {}).filter(
         (node) => node.kind === 'element' && node.uid === String(event.parentUniqueId),
     )
-    if (!parents.length || parents.some((node) => node.conflicted)) return null
-    const configs = new Set(parents.map((node) => node.config_id))
+    const liveParent = c.state.combat.elements?.[String(event.parentUniqueId)]
+    const retained = liveParent?.op === 1 && liveParent.uniqueId === String(event.parentUniqueId)
+    // Weather remains alive after its original battle index leaves bounded
+    // history. Its retained Add still proves this parent config; no old child
+    // snapshot is recreated. Conflicting indexes/configs remain unresolved.
+    if ((!parents.length && !retained) || parents.some((node) => node.conflicted)) return null
+    const configs = new Set([...parents.map((node) => node.config_id), ...(retained ? [liveParent.buff?.cfg_id] : [])])
     if (configs.size !== 1) return null
-    const parent = arenaElementMetadata(parents[0].config_id)
+    const parent = arenaElementMetadata([...configs][0])
     if (parent.status !== 'resolved' || parent.type !== 'ConfigTWeatherControlElementParams') return null
     const relation = arenaConfiguredInjections(parent.id, event.buff?.cfg_id)
     if (relation.status !== 'configured' || relation.paths.some((path) => path.policy !== 'own')) return null
@@ -51,6 +57,40 @@ export function arenaObservedIndependentInjection(c, event) {
         paths: relation.paths.map((path) => path.path),
         source_type: 6,
     }
+}
+
+export function arenaObservedWeatherSource(c, event) {
+    if (event.op !== 1 || ![2, 6].includes(event.verify_info?.source_type)) return null // Rebuilds cannot recover Parse.
+    const scope = npcWeatherSource(c),
+        buff = event.buff
+    if (
+        !scope ||
+        !buff ||
+        String(buff.source_id ?? '0') !== scope.executor ||
+        String(buff.attacker_id ?? '0') !== scope.executor ||
+        String(buff.executor_id ?? '0') !== String(event.tar_id) ||
+        !c.state.combat.npcDuel.actors[event.tar_id]
+    )
+        return null
+    const independent = arenaObservedIndependentInjection(c, event)
+    if (independent) {
+        const parent = c.state.combat.elements?.[independent.parent]
+        return parent?.op === 1 &&
+            parent.tar_id === scope.executor &&
+            parent.buff?.cfg_id === independent.parent_config &&
+            String(parent.buff.executor_id) === scope.executor &&
+            String(buff.creator_id) === String(event.tar_id)
+            ? scope
+            : null
+    }
+    const trigger = arenaObservedTriggerInjection(c, event)
+    if (!trigger) return null
+    const parent = c.state.combat.npcDuel.origin_nodes?.[trigger.parent_index]
+    // ElementInjectorExecutor copies parent.skillId/source. Only propagate a
+    // proven native zero-skill root along an observed configured Trigger edge.
+    return parent?.root?.skill_id === 0 && matchesNpcWeatherSource(c, parent.root.weather_source)
+        ? parent.root.weather_source
+        : null
 }
 
 export function arenaObservedNoSnapshot(c, event, metadata = arenaElementMetadata(event.buff?.cfg_id ?? 0)) {

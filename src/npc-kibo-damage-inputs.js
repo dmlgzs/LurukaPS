@@ -14,11 +14,13 @@ import { recordArenaSnapshotLifetime } from './npc-kibo-snapshots.js'
 import { arenaExecutionFormula } from './npc-kibo-formula-context.js'
 import { arenaOutputFormulaId } from './npc-kibo-damage-amounts.js'
 import { arenaUnitGrade } from './npc-kibo-unit-grade.js'
+import { matchesNpcWeatherSource } from './npc-weather-entity.js'
 
 const { elements, conflicts } = JSON.parse(
     fs.readFileSync(new URL('../configs/npc-arena-damage.json', import.meta.url), 'utf8'),
 )
 const catalogs = new WeakMap(),
+    weatherLevelOverrides = new WeakMap(),
     warnings = new Set()
 const key = (element, skill, level) => `${element}:${skill}:${level}`
 
@@ -35,6 +37,20 @@ function levelRow(tables, element, skill, level) {
     const entry = catalog.get(key(element, skill, level))
     if (entry && !entry.parameters) entry.parameters = pairs(entry.row.valueParam)
     return entry
+}
+
+function weatherHasLevelOverride(tables, element) {
+    let ids = weatherLevelOverrides.get(tables)
+    if (!ids) {
+        ids = new Set(
+            tables
+                .get('skillsub_ele_value')
+                .filter((row) => row.skillId === 0)
+                .map((row) => row.elementId),
+        )
+        weatherLevelOverrides.set(tables, ids)
+    }
+    return ids.has(element)
 }
 
 export function arenaDamageElement(id) {
@@ -150,6 +166,7 @@ export function recordArenaDamageElement(c, event) {
                     actor: record.source,
                     index: String(event.verify_info?.battle_index ?? '0'),
                     via: 'weather-injection',
+                    ...(origin.weather_source ? { weather_source: origin.weather_source } : {}),
                 }
             } else if (origin.status === 'resolved')
                 record.skill_origin = {
@@ -157,6 +174,7 @@ export function recordArenaDamageElement(c, event) {
                     actor: origin.actor,
                     index: origin.index,
                     via: origin.via,
+                    ...(origin.weather_source ? { weather_source: origin.weather_source } : {}),
                 }
             // Formula and critical-chance reads precede critical-trigger
             // attribute changes, even when native element.snapshot is false.
@@ -323,8 +341,19 @@ export function arenaElementExecutionInput(c, id) {
 function executionInput(c, record, skill, skillSource) {
     const run = c.state.combat.npcDuel
     const source = run.actors[record.source]
-    if (record.source !== '0' && !source?.skill_levels) return { status: 'source-skill-levels-unavailable', record }
-    const level = source?.skill_levels[skill] ?? 1
+    const weather =
+        skill === 0 &&
+        record.skill_origin?.skill_id === 0 &&
+        matchesNpcWeatherSource(c, record.skill_origin.weather_source) &&
+        record.source === record.skill_origin.weather_source.executor &&
+        record.attacker === record.source
+    if (!weather && record.source !== '0' && !source?.skill_levels)
+        return { status: 'source-skill-levels-unavailable', record }
+    // Native default SkillSource has no actor skill level. Current zero-skill
+    // weather reads config parameters, not an invented level1 roster entry.
+    if (weather && weatherHasLevelOverride(c.tables, record.config_id))
+        return { status: 'weather-skill-level-override-unavailable', record }
+    const level = weather ? null : (source?.skill_levels[skill] ?? 1)
     const baseConfig = arenaDamageElement(record.config_id),
         end = record.execution_kind === 'end'
     const config = end
@@ -344,6 +373,10 @@ function executionInput(c, record, skill, skillSource) {
         skill,
         skill_source: skillSource,
         level,
-        parameter: (index) => arenaElementParameter(c.tables, record.config_id, skill, level, index, end),
+        parameter: (index) => {
+            if (!weather) return arenaElementParameter(c.tables, record.config_id, skill, level, index, end)
+            ensure(Number.isInteger(index) && index >= 0, 'Invalid arena element parameter index')
+            return config.parameters[index] ?? 0
+        },
     }
 }
