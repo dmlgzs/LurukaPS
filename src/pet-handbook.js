@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { observeHandbookAppearance } from './pet-handbook-appearance.js'
+import { isPetSignatureSkill } from './skills.js'
 import { handbookObtainCount, handbookObtainSource } from './pet-handbook-obtains.js'
 
 const caches = new WeakMap()
@@ -360,7 +361,7 @@ export function recordHandbookSkill(c, pet, request) {
     // Provisional condition13081 rule: selected signature slot206. Ordinary
     // attacks, blink responses, hero skills and temporary actors do not count.
     // Keep this interpretation explicit pending official/event evidence.
-    if (!pet.inherent_skills?.some((s) => s.skill_id === request.skill?.skill_id && s.skill_slot === 206)) return false
+    if (!isPetSignatureSkill(pet, request.skill?.skill_id)) return false
     const count = c.state.petHandbookCasts?.[pet.config_id] ?? 0
     if (count >= plan.maxCasts) return false
     if (!c.state.pets.some((p) => p.guid === pet.guid)) return false

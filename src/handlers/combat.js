@@ -2,6 +2,7 @@ import { syncBulletLinkVisual } from '../bullet-link-visual-sync.js'
 import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-source-scope.js'
 import { recordSkillPosition } from '../skill-position-records.js'
 import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
+import { recordAcceptedPetSignature } from '../pet-signature-use-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
@@ -282,6 +283,7 @@ export function registerCombat(on) {
                 if (battle.energyRemainders) battle.energyRemainders[id] = 0
                 c.push('CSProtoObjBattleInfoSync', { infos: [{ uuid: id, sp: 0, reason: 0 }] })
             }
+            if (recordAcceptedPetSignature(c, p, r)) notifyConditionAchievements(c, 'pet-signature-use')
             recordAndSyncHandbookSkill(c, p, r)
         }
         if (recordAcceptedHeroSkill(c, hero, r)) notifyConditionAchievements(c, 'hero-skill-use')

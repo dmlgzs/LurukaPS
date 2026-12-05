@@ -1,5 +1,11 @@
 // CBT3 native: TDSoulessenceGradeTable.GetExclusiveSkillsByIdAndGrade
 import { initialPetComprehension } from './pet-comprehension.js'
+export function isPetSignatureSkill(pet, skillId) {
+    return (
+        Array.isArray(pet?.inherent_skills) &&
+        pet.inherent_skills.some((skill) => skill.skill_slot === 206 && skill.skill_id === skillId)
+    )
+}
 // RVA 0x37C56D0 selects subSkillId=1 at the highest unlocked grade.
 // GetNormalSkillsByIdAndGrade RVA 0x37C5A60 handles the other sub-skill groups.
 export function soulSkillsAtGrade(tables, id, grade) {

@@ -201,6 +201,7 @@ import { repeatSnapshot, repeatTaskSnapshot, observeRepeatStamina } from './repe
 import { registerPetCatch } from './handlers/pet-catch.js'
 import { refundPendingCatchCards } from './handlers/pet-catch.js'
 import { repairCaptureCardOrigins } from './capture-card-origin-repair.js'
+import { initializePetSignatureUse } from './pet-signature-use-progress.js'
 import { repairCharacterCreationMarker } from './character-creation.js'
 import { reconcileFormationPets } from './formation-pets.js'
 import { repairPetModelBindings } from './pet-model-eligibility.js'
@@ -1266,6 +1267,7 @@ export class Game {
                 observeRegionalPuzzleExploration(this.tables, state, now)
                 observePhotoExploration(this.tables, state, now)
                 upgradeSkillState(this.tables, state)
+                initializePetSignatureUse(state)
                 preparePetHandbook(this.tables, state, { force: true })
                 takePetHandbookSync(state)
                 upgradeEggState(state)
