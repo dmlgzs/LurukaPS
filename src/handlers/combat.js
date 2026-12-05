@@ -43,7 +43,7 @@ import { advanceEntrustCombat } from './entrust.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
 import { observeTeachingSkill, observeTeachingElement } from '../teaching-kill-conditions.js'
 import { advanceCultTrialCombat } from '../cult-trial.js'
-import { advanceAbyssCombat, updateAbyssPetHealth } from '../abyss-battle.js'
+import { advanceAbyssCombat, abyssPetVitals, updateAbyssPetHealth } from '../abyss-battle.js'
 import { isRetiredTrialActor, temporaryHeroes, temporaryPets, activeFormationManager } from '../trial-actors.js'
 import { ensure } from './common.js'
 import { observeServerBreakElement, observeServerBreakHurt, tickServerBreaks } from '../combat-break.js'
@@ -625,6 +625,7 @@ export function registerCombat(on) {
                 if (h.tar_id !== '0') actor(c, h.tar_id)
                 if (h.from_id !== '0') actor(c, h.from_id)
                 const targetHero = c.state.player.heros_info.battle_infos.find((value) => value.hero_id === h.tar_id),
+                    targetAbyssPet = abyssPetVitals(c, h.tar_id),
                     targetTransform = currentServerTransform(c.tables, c.state, h.tar_id),
                     intro = c.state.entrust?.run,
                     introBarrier =
@@ -638,10 +639,14 @@ export function registerCombat(on) {
                           ? arenaHurtIsDuplicate(c, h)
                           : h.hp_change !== undefined &&
                             !introBarrier &&
-                            (targetHero || targetDefinition || targetTransform) &&
+                            (targetHero || targetAbyssPet || targetDefinition || targetTransform) &&
                             combatHurtIsDuplicate(c, h)
                 if (duplicate) {
-                    const hp = targetHero?.hp ?? entity(h.tar_id)?.hp ?? c.sharedBattle?.spawned(h.tar_id)?.vitals?.hp
+                    const hp =
+                        targetHero?.hp ??
+                        targetAbyssPet?.hp ??
+                        entity(h.tar_id)?.hp ??
+                        c.sharedBattle?.spawned(h.tar_id)?.vitals?.hp
                     // The client removes its pending DamageIndex on the hurt
                     // ACK. A retry still needs authoritative HP, without a
                     // second HP/statistics/SP application.
@@ -735,8 +740,10 @@ export function registerCombat(on) {
                 }
                 // Current DamageService only removes a target's predictive
                 // DamageIndex on10706, not on10009 or the request ACK. Heroes
-                // need the same accepted-hurt receipt as other local actors.
-                const acceptedHp = targetHero?.hp ?? enemy?.hp
+                // and abyss pets need the same accepted-hurt receipt as other
+                // local actors, including vitals stored outside entities.
+                const acceptedHp =
+                    targetHero?.hp ?? (targetAbyssPet ? changed.get(h.tar_id)?.hp : undefined) ?? enemy?.hp
                 if (acceptedHp !== undefined)
                     enemyHurts.push({
                         source: rows.indexOf(row),

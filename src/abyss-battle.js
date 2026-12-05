@@ -162,12 +162,24 @@ export function startAbyssBattle(c) {
     publishAbyssIntro(c)
     return {}
 }
-export function updateAbyssPetHealth(c, id, delta) {
+function abyssPetHealth(c, id) {
     const run = c.state.abyssRun
     if (!run || run.map_id !== c.state.world.map_id || !run.petAttrs[id]) return null
     const max = heroBattleLimits(run.petAttrs[id]).hp,
-        old = run.pet_hp?.[id] ?? max,
-        hp = old === 0 ? 0 : Math.max(0, Math.min(max, old + delta))
+        hp = run.pet_hp?.[id] ?? max
+    return { run, max, hp }
+}
+export function abyssPetVitals(c, id) {
+    const saved = abyssPetHealth(c, id)
+    if (!saved) return null
+    const hp = saved.hp
+    return { uuid: id, hp, sp: c.state.combat?.petSp?.[id] ?? 0, alive_state: hp > 0 ? 0 : 1, reason: 0 }
+}
+export function updateAbyssPetHealth(c, id, delta) {
+    const previous = abyssPetHealth(c, id)
+    if (!previous) return null
+    const { run, max } = previous,
+        hp = previous.hp === 0 ? 0 : Math.max(0, Math.min(max, previous.hp + delta))
     run.pet_hp = { ...run.pet_hp, [id]: hp }
     return { uuid: id, hp, sp: c.state.combat?.petSp?.[id] ?? 0, alive_state: hp > 0 ? 0 : 1, reason: 0 }
 }
