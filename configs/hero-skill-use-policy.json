@@ -10,6 +10,7 @@
     "history": "new-accepted-starts-only",
     "TODO": [
         "Official backend attribution is not recovered. This counts accepted current SkillNetwork start reports of configured star-skill slots, not animation, cooldown or hit validation.",
+        "Current normal AliveSkillSystem.StartSkill writes SkillInfo.segment from CoolDown.currentChargeCount and index through CalcSkillIndex/body tags; neither field is a skill-slot hint or proof of a cast phase.",
         "The current native counter wraps before int32 max and resets on service disposal. A lower counter without a new known entry scope is ambiguous and is not credited; a fresh entry permits legitimate restart at1.",
         "SkillStart has no scene nonce. The reused server entry/connection scope cannot fully distinguish late or replayed messages across reconnects or map transitions.",
         "Non-grade runtime element skill replacements need recovered attribution; do not classify arbitrary skill IDs from a client-supplied slot.",
