@@ -1,3 +1,4 @@
+import { worldPositionPayload } from './world-position-payload.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure, GameError } from './handlers/common.js'
 import { worldCondition } from './handlers/world-objects.js'
@@ -145,34 +146,8 @@ export function registerPlayableResetPosition(on, tables, { world, graphs }) {
         ;(state.playableResetOrigins ??= {})[id] = receipt
         w.pos = destination
         resetFallRecoveryScope(state)
-        const move = {
-                pos: destination,
-                angle: w.angle,
-                area_id: w.area_id,
-                move_status: 1,
-                timestamp: String(c.now * 1000),
-            },
-            player = {
-                player_id: c.id,
-                move: [move],
-                status: w.status ?? 0,
-                mount: w.mount ?? '0',
-                mount_status: w.mount_status ?? 0,
-                ...(w.mount && w.mount !== '0' ? { mount_move: move } : {}),
-            }
-        // SceneService060287e2 -> PositionManager06029ccd and
-        // ProxyManager060285ca: cmd19 + last moveStatus1 transfers in place.
-        // Mirror mount/status explicitly: MyPlayerService06029933 reads them
-        // even on deltas. Never resend formation, actors or all_sync here.
-        c.pushWorldPosition({
-            cmd: 19,
-            creator_id: c.id,
-            map_id: w.map_id,
-            player_id: c.id,
-            notify_id: c.id,
-            zone_id: 0,
-            map_info: { creator_id: c.id, map_id: w.map_id, exist: true, area_id: w.area_id, players: [player] },
-        })
+        // Share the same pose-only contract as same-scene WorldPoint.
+        c.pushWorldPosition(worldPositionPayload(c))
         return {}
     })
     return remember

@@ -4,6 +4,7 @@ import { refreshWorldBossRespawns } from '../world-boss-respawn.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { savedWorldObjectSnapshot } from '../saved-world-objects.js'
+import { worldPositionPayload } from '../world-position-payload.js'
 import { beginMountActionLifecycle, endMountActionLifecycle, isExitedMountAction } from '../mount-action-lifecycle.js'
 import { recoverFallPosition, acceptFallRecoveryMovement, resetFallRecoveryScope } from '../fall-recovery.js'
 import {
@@ -477,8 +478,14 @@ export function registerWorld(on) {
                     currentAbyssEntranceTransferPoint(c.tables, c.state, p)),
             'Point is not unlocked',
         )
+        const sameScene = c.state.world.map_id === p.cityId
         rememberMap(c, p.cityId)
         Object.assign(c.state.world, c.tables.position(p))
+        if (sameScene && !c.state.sharedTeamRun) {
+            resetFallRecoveryScope(c.state)
+            c.pushWorldPosition(worldPositionPayload(c, r.client_trans_data ?? 0))
+            return {}
+        }
         worldSync(c, r, 19)
         syncBattle(c)
         return {}
