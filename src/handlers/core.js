@@ -5,6 +5,7 @@ import { ensureAppearance, appearanceCatalog, normalizeClothes, validateClothing
 import { initializeCharacterFormation } from '../character-creation.js'
 import { repairMainHeroType } from '../main-hero.js'
 import { mergeWardrobeInfo } from '../appearance-wardrobe.js'
+import { recordDifferentEyesSave } from '../appearance-save-progress.js'
 import { selectNormalStarterAvatar } from '../normal-starter-avatar.js'
 import { recordGuideStep, setGuideSkipChoice } from '../guide-progress.js'
 import { planPlayerRename, validatePlayerSignBytes, validatePlayerNameBytes } from '../player-text.js'
@@ -52,6 +53,7 @@ export function registerCore(on) {
         repairMainHeroType(c.tables, c.state)
         // The successful editor callback recreates the default hero immediately.
         if (avatar) ensureAppearance(c.tables, c.state)
+        recordDifferentEyesSave(c, r)
         const before = { ...c, push: c.pushBefore }
         syncPlayer(before, { basic_info: basic, heros_info: c.state.player.heros_info })
         if (avatar?.changed) syncBattle(before)

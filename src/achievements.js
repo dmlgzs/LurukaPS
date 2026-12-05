@@ -28,6 +28,7 @@ import { ensure } from './handlers/common.js'
 import { taskNodeCompleted } from './tasks.js'
 import { noviceTaskValue } from './novice-tasks.js'
 import { achievementStateRule, achievementStateValue } from './achievement-state-progress.js'
+import { savedDifferentEyesRule, savedDifferentEyesValue } from './appearance-save-progress.js'
 import {
     productionProgressRule,
     productionProgressValue,
@@ -148,6 +149,7 @@ export function achievementCatalogue(tables) {
                 (kind === 2004 && tokens.length === 2) ||
                 sharedRule(tokens) ||
                 achievementStateRule(tokens) ||
+                (row.param === 1 && savedDifferentEyesRule(tables, tokens)) ||
                 (row.param === 1 && petAreaAchievementRule(tables, tokens)) ||
                 (row.param === 1 && worldPointCompletionRule(tables, tokens)) ||
                 (row.param === 1 && scenePlayableCompletionRule(tables, tokens)) ||
@@ -278,6 +280,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (kind === 12005) return farmHarvestProgressValue(tables, state, rule.tokens, facts)
     if (kind === 15048 || kind === 20003) return loginDayProgressValue(tables, state, rule.tokens, facts)
     if (achievementStateRule(rule.tokens)) return achievementStateValue(tables, state, rule.tokens, facts)
+    if (savedDifferentEyesRule(tables, rule.tokens)) return savedDifferentEyesValue(tables, state, rule.tokens)
     return noviceTaskValue(tables, state, { finishCondition: row.finishCondition })
 }
 
@@ -317,7 +320,8 @@ export function observeAchievements(tables, state, now, selection) {
         const collectionRestore = worldCollectionRestoreRule(tables, rule.tokens) && rule.supported
         const toolCollection = toolCollectionRule(tables, rule.tokens) && rule.supported
         const authoritative =
-            (rule.supported && [13008, 13086, 13089, 15040, 15013, 16042, 16014, 15092].includes(rule.tokens?.[0])) ||
+            (rule.supported &&
+                [13008, 13086, 13089, 15040, 15013, 16042, 16014, 15092, 15081].includes(rule.tokens?.[0])) ||
             !!rule.shopPurchaseAlternative ||
             !!rule.shopClearAlternative ||
             !!rule.cultivation ||
