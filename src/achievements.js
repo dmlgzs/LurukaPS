@@ -36,6 +36,7 @@ import { dormClientRule, dormClientValue } from './dorm-client-progress.js'
 import { uiClientRule, uiClientValue } from './ui-client-progress.js'
 import { crisisAchievementRule, crisisAchievementValue } from './crisis-clear-progress.js'
 import { potentialTrainingProgressRule, potentialTrainingProgressValue } from './potential-training-progress.js'
+import { captureCardProgressRule, captureCardProgressValue } from './capture-card-progress.js'
 import {
     productionProgressRule,
     productionProgressValue,
@@ -162,6 +163,7 @@ export function achievementCatalogue(tables) {
                 (tokens.at(-1) === row.param && uiClientRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && crisisAchievementRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && potentialTrainingProgressRule(tables, tokens)) ||
+                (tokens.at(-1) === row.param && captureCardProgressRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && petStateAchievementRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && captureFamilyRule(tables, tokens)) ||
                 (row.param === 1 && petAreaAchievementRule(tables, tokens)) ||
@@ -277,6 +279,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (kind === 15073 || kind === 15080) return uiClientValue(tables, state, rule.tokens)
     if (kind === 15057 || kind === 15058) return crisisAchievementValue(tables, state, rule.tokens, facts)
     if (kind === 16043) return potentialTrainingProgressValue(tables, state, rule.tokens)
+    if (kind === 15084) return captureCardProgressValue(tables, state, rule.tokens, facts)
     if (kind === 16042) return journeyAstraxiomLevelValue(tables, state, rule.tokens, facts)
     if (kind === 2007) return completedTasks.has(p[0]) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
@@ -349,6 +352,7 @@ export function observeAchievements(tables, state, now, selection) {
             (rule.supported && uiClientRule(tables, rule.tokens)) ||
             (rule.supported && crisisAchievementRule(tables, rule.tokens)) ||
             (rule.supported && potentialTrainingProgressRule(tables, rule.tokens)) ||
+            (rule.supported && captureCardProgressRule(tables, rule.tokens)) ||
             !!rule.shopPurchaseAlternative ||
             !!rule.shopClearAlternative ||
             !!rule.cultivation ||
@@ -439,6 +443,7 @@ export function observeAchievements(tables, state, now, selection) {
             (rule.supported && uiClientRule(tables, rule.tokens)) ||
             (rule.supported && crisisAchievementRule(tables, rule.tokens)) ||
             (rule.supported && potentialTrainingProgressRule(tables, rule.tokens)) ||
+            (rule.supported && captureCardProgressRule(tables, rule.tokens)) ||
             rule.shopPurchaseAlternative ||
             rule.shopClearAlternative ||
             rule.cultivation ||
