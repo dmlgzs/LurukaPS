@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mailGuid, mailEffectValid } from './mail-lifetime.js'
 import { grantRewards } from './rewards.js'
+import { observeBirthdayMail } from './mail-received-progress.js'
 
 // Mail.proto/ProtoEnum.lua operation payload enums, not global protocol errors.
 export const MailOperationCode = Object.freeze({
@@ -153,7 +154,10 @@ export function observeMailbox(tables, state, now) {
         const converted = view(mail, now)
         config(!ids.has(converted.id), 'Duplicate saved mail identity')
         ids.add(converted.id)
-        if (converted.visible) next[converted.id] = converted.data
+        if (converted.visible) {
+            next[converted.id] = converted.data
+            observeBirthdayMail(tables, state, converted.data, now)
+        }
     }
     const changes = []
     for (const [id, mail] of Object.entries(next))
