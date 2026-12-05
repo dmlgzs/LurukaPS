@@ -8,6 +8,7 @@ import { recordBattleMessage } from '../battle-message-events.js'
 import { recordPhotoExploration } from '../photo-exploration.js'
 import { recordHeroPhoto } from '../hero-photo-progress.js'
 import { recordDormClientBehaviour } from '../dorm-client-progress.js'
+import { recordUiClientBehaviour } from '../ui-client-progress.js'
 import { storyCampaignSnapshot, traceStoryCampaignTask } from '../story-campaign.js'
 import { endSceneTransition } from '../scene-transition.js'
 import { startCultTrialBattle } from '../cult-trial.js'
@@ -89,6 +90,7 @@ export function registerClientState(on, store) {
     on('ClientBehaviourRecord', (c, r) => {
         ensure((r.args ?? []).length <= 64, 'Too many telemetry arguments')
         if (recordDormClientBehaviour(c, r)) return {}
+        if (recordUiClientBehaviour(c, r)) return {}
         if (recordSpecialMiss(c, r)) return {}
         if (recordPhotoExploration(c, r)) return {}
         if (recordHeroPhoto(c, r)) return {}
