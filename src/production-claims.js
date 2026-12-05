@@ -60,14 +60,21 @@ export function claimProductionStock(c, request, { cancel = false, allowEmpty = 
         ensure(includeHatch || job.kind !== 'hatch', 'Aggregate claim excludes incubation', ErrorCode.FunctionClosed)
         return job
     })
-    const rewards = []
+    const rewards = [],
+        triggeredAffixes = new Set()
     let claimed = 0
     for (const job of selected) {
-        if (job.kind === 'hatch-receipt') continue
+        if (job.kind === 'hatch-receipt') {
+            if (!cancel) for (const id of job.receipt.triggered) triggeredAffixes.add(id)
+            continue
+        }
         if (job.kind === 'hatch') {
             if (cancel) cancelHatch(c, job)
             else if (completed(job, c.now)) {
                 rewards.push(claimHatch(c, job))
+                const receipt = hatchProductReceipt(c.state, b.guid, job.guid)
+                ensure(receipt, 'Completed hatch receipt is unavailable', ErrorCode.GameConfig)
+                for (const id of receipt.triggered) triggeredAffixes.add(id)
                 claimed++
             }
             continue
@@ -136,5 +143,6 @@ export function claimProductionStock(c, request, { cancel = false, allowEmpty = 
             rewards,
             ...(operation ? { src: rewardSource(c.tables, operation) } : {}),
         },
+        ...(!cancel ? { triggered_affix_ids: [...triggeredAffixes] } : {}),
     }
 }

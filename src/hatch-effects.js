@@ -1,4 +1,5 @@
 import appearancePolicy from '../configs/hatch-appearance-policy.json' with { type: 'json' }
+import probabilityPolicy from '../configs/hatch-affix-probability-policy.json' with { type: 'json' }
 import { createHash, randomInt } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -32,6 +33,31 @@ export function hatchEffects(tables, egg) {
         ensure(row, 'Missing egg affix configuration', ErrorCode.GameConfig)
         ensure(!row.mutexgroup || !groups.has(row.mutexgroup), 'Conflicting egg affixes', ErrorCode.GameConfig)
         groups.add(row.mutexgroup)
+        if (row.type === 1 && [2, 3, 4].includes(row.affixtype) && !row.effectvalue2) {
+            ensure(
+                probabilityPolicy.version === 1 &&
+                    probabilityPolicy.origin === 'LOCAL' &&
+                    probabilityPolicy.approved === true &&
+                    probabilityPolicy.enabled === true &&
+                    probabilityPolicy.officiallyVerified === false &&
+                    probabilityPolicy.model === 'independent-permyriad-per-affix' &&
+                    probabilityPolicy.entropy === 'accepted-seed-isolated-affix-stream-v1' &&
+                    probabilityPolicy.preserveAcceptedParameters === true,
+                'Hatch probability policy is unavailable',
+                ErrorCode.FunctionClosed,
+            )
+            ensure(
+                uint(row.effectvalue1) && row.effectvalue1 <= 10000,
+                'Invalid hatch affix probability',
+                ErrorCode.GameConfig,
+            )
+            ;(result.probabilities ??= []).push({
+                id,
+                feature: row.affixtype === 2 ? 'variant' : row.affixtype === 3 ? 'flash' : 'star',
+                permyriad: row.effectvalue1,
+            })
+            continue
+        }
         ensure(
             row.type === 2 && [2, 3, 4].includes(row.affixtype) && !row.effectvalue2,
             'Affix probability/aptitude/rare generation is not yet implemented',
@@ -126,16 +152,27 @@ function palettes(tables, id, allowAbsent = false) {
     return list
 }
 export { palettes as hatchStarPalettes }
-export function validateHatchEffects(tables, egg, constraints, { baseEnabled = true } = {}) {
+export function validateHatchEffects(
+    tables,
+    egg,
+    constraints,
+    { baseEnabled = true, probabilityEnabled = baseEnabled } = {},
+) {
     const plan = { ...hatchEffects(tables, egg), eggId: egg.configid, baseEnabled }
+    ensure(
+        probabilityEnabled || !plan.probabilities?.length,
+        'Accepted legacy hatch has no probability-affix model',
+        ErrorCode.FunctionClosed,
+    )
+    const canTrigger = (feature) => plan.probabilities?.some((r) => r.feature === feature && r.permyriad > 0)
     // Do not filter or reweight species to hide missing appearance resources.
     const { groups } = constrainedEggPools(tables, egg.configid, constraints)
     for (const candidate of groups.flatMap((g) => g.candidates)) {
-        if (plan.variant) {
+        if (plan.variant || canTrigger('variant')) {
             if (!baseEnabled) legacyVariant(tables, candidate.id)
             else variantPool(tables, candidate.id)
         }
-        if (plan.star) palettes(tables, candidate.id)
+        if (plan.star || canTrigger('star')) palettes(tables, candidate.id)
         if (baseEnabled) hatchAppearanceProfile(tables, egg.configid, candidate.id)
     }
     return plan
@@ -382,23 +419,28 @@ export function hatchProductReceipt(state, buildGuid, productGuid) {
     return null
 }
 
-export function hatchGenerationVersion(state, eggGuid, starting = false) {
+export function hatchGenerationVersion(state, eggGuid, starting = false, probability = false) {
     const version = privateMap(state, 'eggGenerationVersions')[eggGuid]
     if (version !== undefined) {
-        ensure(version === 1 || version === 2, 'Invalid hatch generation version', ErrorCode.GameConfig)
+        ensure([1, 2, 3].includes(version), 'Invalid hatch generation version', ErrorCode.GameConfig)
         ensure(
-            version !== 2 ||
+            version === 1 ||
                 Object.prototype.hasOwnProperty.call(privateMap(state, 'eggGenerationSeeds'), String(eggGuid)),
-            'Missing v2 hatch generation seed',
+            'Missing v' + version + ' hatch generation seed',
+            ErrorCode.GameConfig,
+        )
+        ensure(
+            version !== 3 || privateMap(state, 'eggAffixProbabilityPlans')[eggGuid],
+            'Missing probability hatch plan',
             ErrorCode.GameConfig,
         )
         return version
     }
     const existing = Object.prototype.hasOwnProperty.call(privateMap(state, 'eggGenerationSeeds'), String(eggGuid))
-    return starting && !existing ? 2 : 1
+    return starting && !existing ? (probability ? 3 : 2) : 1
 }
-export function retainHatchSeed(c, eggGuid, job) {
-    const version = hatchGenerationVersion(c.state, eggGuid, job === undefined),
+export function retainHatchSeed(c, eggGuid, job, probability = false) {
+    const version = hatchGenerationVersion(c.state, eggGuid, job === undefined, probability),
         seed = hatchSeed(c, eggGuid, job)
     c.state.eggGenerationSeeds = { ...privateMap(c.state, 'eggGenerationSeeds'), [eggGuid]: seed }
     c.state.eggGenerationVersions = { ...privateMap(c.state, 'eggGenerationVersions'), [eggGuid]: version }

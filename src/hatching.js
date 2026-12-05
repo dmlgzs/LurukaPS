@@ -1,6 +1,8 @@
 import { reserveHatchCard, completeHatchCard } from './hatch-cards.js'
+import { sealHatchAffixProbability, resolvedHatchAffixProbability } from './hatch-affix-probability.js'
 import {
     validateHatchEffects,
+    hatchEffects,
     hatchSeed,
     hatchRandom,
     applyHatchEffects,
@@ -28,8 +30,12 @@ export function startHatch(c, buildGuid, eggGuid) {
     ensure(egg, 'Pet egg not owned', ErrorCode.EggNotExist)
     ensure(!egg.lock_state, 'Pet egg is locked', ErrorCode.EggIsLock)
     ensure(!egg.hatch_state && !egg.hatch_build_guid, 'Pet egg is already assigned', ErrorCode.EggInHatch)
-    const generation = hatchGenerationVersion(c.state, eggGuid, true)
-    validateHatchEffects(c.tables, egg, c.state.eggHatchConstraints?.[eggGuid], { baseEnabled: generation === 2 })
+    const probability = !!hatchEffects(c.tables, egg).probabilities?.length,
+        generation = hatchGenerationVersion(c.state, eggGuid, true, probability),
+        plan = validateHatchEffects(c.tables, egg, c.state.eggHatchConstraints?.[eggGuid], {
+            baseEnabled: generation >= 2,
+            probabilityEnabled: generation === 3,
+        })
     const config = c.tables.find('pet_egg', egg.configid),
         station = c.tables.find('home_building_production', b.build_id)
     ensure(config, 'Missing egg configuration', ErrorCode.EggConfNotExist)
@@ -58,7 +64,8 @@ export function startHatch(c, buildGuid, eggGuid) {
             c.randomInt,
             c.state.eggHatchConstraints?.[eggGuid],
         )
-    retainHatchSeed(c, eggGuid)
+    const seed = retainHatchSeed(c, eggGuid, undefined, probability)
+    sealHatchAffixProbability(c, egg, plan, seed)
     const start = Math.max(c.now, ...jobs.map((j) => j.start + j.seconds)),
         guid = home.nextProductGuid || 1
     ensure(start + seconds <= 0xffffffff && guid <= 0xffffffff, 'Hatch identity/timestamp exhausted')
@@ -91,10 +98,12 @@ export function claimHatch(c, job) {
     const builderRuleId = c.tables.find('pet_egg', egg.configid)?.petBuilderRuleId
     ensure(c.tables.find('pet_builder_rule', builderRuleId), 'Missing egg pet builder', ErrorCode.GameConfig)
     const generation = hatchGenerationVersion(c.state, job.eggGuid),
-        plan = validateHatchEffects(c.tables, egg, c.state.eggHatchConstraints?.[job.eggGuid], {
-            baseEnabled: generation === 2,
+        rawPlan = validateHatchEffects(c.tables, egg, c.state.eggHatchConstraints?.[job.eggGuid], {
+            baseEnabled: generation >= 2,
+            probabilityEnabled: generation === 3,
         }),
         seed = hatchSeed(c, job.eggGuid, job),
+        plan = resolvedHatchAffixProbability(c.state, egg, rawPlan, seed),
         rng = hatchRandom(seed),
         guarantee = planHatchGuarantee(
             c.state,
@@ -125,6 +134,7 @@ export function claimHatch(c, job) {
         ...(guarantee ? { guarantee } : {}),
         triggered: [...plan.triggered],
         generation_version: generation,
+        ...(plan.probabilityAudit ? { affix_probability: plan.probabilityAudit } : {}),
         ...(card ? { hatch_card: card } : {}),
         ...(appearance ? { appearance } : {}),
     })
@@ -134,6 +144,7 @@ export function claimHatch(c, job) {
     delete c.state.eggOutcomes[job.eggGuid]
     if (c.state.eggGenerationSeeds) delete c.state.eggGenerationSeeds[job.eggGuid]
     if (c.state.eggGenerationVersions) delete c.state.eggGenerationVersions[job.eggGuid]
+    if (c.state.eggAffixProbabilityPlans) delete c.state.eggAffixProbabilityPlans[job.eggGuid]
     if (c.state.eggHatchConstraints) delete c.state.eggHatchConstraints[job.eggGuid]
     c.state.eggRevision = (c.state.eggRevision || 0) + 1
     job.claimed = 1
