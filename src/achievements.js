@@ -31,6 +31,7 @@ import { achievementStateRule, achievementStateValue } from './achievement-state
 import { savedDifferentEyesRule, savedDifferentEyesValue } from './appearance-save-progress.js'
 import { manualFoodRule, manualFoodValue } from './manual-food-progress.js'
 import { petStateAchievementRule, petStateAchievementValue } from './pet-state-achievements.js'
+import { captureFamilyRule, captureFamilyValue } from './capture-family-progress.js'
 import {
     productionProgressRule,
     productionProgressValue,
@@ -154,6 +155,7 @@ export function achievementCatalogue(tables) {
                 (row.param === 1 && savedDifferentEyesRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && manualFoodRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && petStateAchievementRule(tables, tokens)) ||
+                (tokens.at(-1) === row.param && captureFamilyRule(tables, tokens)) ||
                 (row.param === 1 && petAreaAchievementRule(tables, tokens)) ||
                 (row.param === 1 && worldPointCompletionRule(tables, tokens)) ||
                 (row.param === 1 && scenePlayableCompletionRule(tables, tokens)) ||
@@ -262,6 +264,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (kind === 15013) return canteenFoodAdditionValue(tables, state, rule.tokens)
     if (kind === 15039) return manualFoodValue(tables, state, rule.tokens)
     if (kind === 15041 || kind === 13093) return petStateAchievementValue(tables, state, rule.tokens, facts)
+    if (kind === 15043) return captureFamilyValue(tables, state, rule.tokens, facts)
     if (kind === 16042) return journeyAstraxiomLevelValue(tables, state, rule.tokens, facts)
     if (kind === 2007) return completedTasks.has(p[0]) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
@@ -327,7 +330,7 @@ export function observeAchievements(tables, state, now, selection) {
         const toolCollection = toolCollectionRule(tables, rule.tokens) && rule.supported
         const authoritative =
             (rule.supported &&
-                [13008, 13086, 13089, 15040, 15013, 16042, 16014, 15092, 15081, 15039, 15041, 13093].includes(
+                [13008, 13086, 13089, 15040, 15013, 16042, 16014, 15092, 15081, 15039, 15041, 13093, 15043].includes(
                     rule.tokens?.[0],
                 )) ||
             !!rule.shopPurchaseAlternative ||

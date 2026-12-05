@@ -211,9 +211,14 @@ export function recordCaptureTalent(c, pet, targetId) {
         return false
     }
     ensure(previous.revision < 0xffffffff, 'Capture potential history is full', ErrorCode.GameConfig)
+    const family = c.tables.get('pet_rank').find((row) => row.petId === pet.config_id)?.petGroup
     const fact = {
         pet_guid: pet.guid,
         pet_id: receipt.pet_id,
+        // Optional current-table family snapshot for cumulative captures. Old
+        // sealed receipts remain readable; missing family data must not reject
+        // an otherwise valid catch or fabricate a group from a display name.
+        ...(positive(family) ? { family_id: family } : {}),
         target_id: id,
         map_id: receipt.map_id,
         captured_at: receipt.time,
