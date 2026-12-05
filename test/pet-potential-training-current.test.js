@@ -23,6 +23,8 @@ import policy from '../configs/pet-potential-training-policy.json' with { type: 
 import { ErrorCode } from '../src/error-codes.js'
 import { ranchFixture } from './ranch-fixture.js'
 import { technologyState, technologyPoints } from '../src/technology.js'
+import { achievementCatalogue, achievementLedger, achievementPoints } from '../src/achievements.js'
+import { potentialTrainingProgressRule, potentialTrainingProgressValue } from '../src/potential-training-progress.js'
 
 function tiers(tables, pet, level) {
     pet.comprehension = tables.get('pet_learningenum').map((row) => ({
@@ -144,6 +146,91 @@ function fixture(name, { file = ':memory:', count = 3, configId = 500001, profil
 const itemNum = (state, id) =>
     state.player.sbag_infos.items.filter((x) => x.itemid === id).reduce((sum, x) => sum + x.itemnum, 0)
 const currency = (state, id) => BigInt(state.player.attr_infos.attrs.find((row) => row.attr_id === id)?.attr_val ?? '0')
+
+test('current first potential-training goal follows a committed11913 receipt atomically and survives replay and cold login', () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-potential-goal-')), 'private.sqlite'),
+        f = fixture('first-training-goal', { file, profile: 'normal', count: 2 })
+    try {
+        const goal = f.tables.get('achievement').find((row) => row.finishCondition === '16043#0#0#1'),
+            entry = () => achievementLedger(f.state()).entries[goal.id],
+            originalEncode = f.protocol.encode,
+            schema = f.protocol.byName.get('CSProtoAchievementSync').rsp,
+            packet = f.frame('KiboTrain', f.request()),
+            before = f.snapshot(),
+            points = achievementPoints(f.tables, f.state())
+        assert(goal)
+        assert.equal(entry()?.value ?? 0, 0, 'owning partners and their high potential is not training')
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === schema) throw Error('first-training-goal-codec')
+                return originalEncode.call(this, type, ...args)
+            }
+            unchanged(f, () => f.dispatch(packet), /first-training-goal-codec/)
+        } finally {
+            f.protocol.encode = originalEncode
+        }
+        assert.deepEqual(f.snapshot(), before)
+        const packets = f.dispatch(packet),
+            sync = packets.findIndex((p) => p.id === f.protocol.byName.get('CSProtoAchievementSync').id),
+            ack = packets.findIndex((p) => p.id === 11913)
+        assert(achievementCatalogue(f.tables).rules.get(goal.id).supported)
+        published(f, packets, f.ids[1])
+        assert(sync >= 0 && sync < ack)
+        assert(f.protocol.decode(schema, packets[sync].payload).achievements.some((row) => row.id === goal.id))
+        assert.equal(entry().value, 1)
+        assert(entry().finishTime > 0)
+        assert.equal(achievementPoints(f.tables, f.state()), points + goal.achPoint)
+        const committed = f.snapshot()
+        f.dispatch(packet)
+        assert.deepEqual(f.state(), committed.state, 'same request frame does not train, consume or award twice')
+        assert.equal(f.state().petPotentialTrainReceipts.length, 1)
+        assert(!f.pet(f.ids[1]))
+        const known = f.state(),
+            retired = structuredClone(known),
+            unknown = structuredClone(known),
+            foreign = structuredClone(known),
+            noHistory = structuredClone(known),
+            changedInput = structuredClone(known),
+            tokens = [16043, 0, 0, 1]
+        retired.pets = []
+        assert.equal(
+            potentialTrainingProgressValue(f.tables, retired, tokens),
+            1,
+            'a consumed or later released pet is not required in current inventory',
+        )
+        unknown.petPotentialTrainReceipts[0].version = 2
+        assert.equal(potentialTrainingProgressValue(f.tables, unknown, tokens), null)
+        foreign.player.basic_info.id++
+        assert.equal(potentialTrainingProgressValue(f.tables, foreign, tokens), null)
+        delete noHistory.petPotentialTrainReceipts
+        assert.equal(
+            potentialTrainingProgressValue(f.tables, noHistory, tokens),
+            0,
+            'high potential alone does not backfill a training',
+        )
+        changedInput.petPotentialTrainReceipts[0].attribute++
+        assert.equal(
+            potentialTrainingProgressValue(f.tables, changedInput, tokens),
+            null,
+            'receipt identity must match the committed request hash',
+        )
+        assert(
+            !potentialTrainingProgressRule(f.tables, [16043, 0, 0, 2]),
+            'a bounded replay journal is not an all-time training count',
+        )
+        assert.deepEqual(f.state(), known)
+        f.call('AchievementReward', { u32: goal.id })
+        f.call('AchievementReward', { u32: goal.id })
+        const completed = structuredClone(entry()),
+            receipts = structuredClone(f.state().petPotentialTrainReceipts)
+        f.reopen()
+        assert.deepEqual(entry(), completed)
+        assert.deepEqual(f.state().petPotentialTrainReceipts, receipts)
+    } finally {
+        f.close()
+    }
+})
+
 function published(f, packets, removed) {
     const ack = packets.findIndex((x) => x.id === 11913),
         sync = packets.findIndex((x) => x.id === 6517)
