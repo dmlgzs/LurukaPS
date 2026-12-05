@@ -1877,6 +1877,7 @@ export class Game {
                 const beforeHeroDefeatRevision = state.heroDefeatProgress?.revision ?? 0
                 const beforePetDefeatRevision = state.petDefeatProgress?.revision ?? 0
                 const beforeHeroSkillKillRevision = state.heroSkillKillProgress?.revision ?? 0
+                const beforeBossBreakKillRevision = state.bossBreakKillProgress?.revision ?? 0
                 const beforeDamageNoticeRevision = state.playerDamageProgress?.noticeRevision ?? 0
                 const beforeDamagePeakNoticeRevision = state.playerDamagePeakProgress?.noticeRevision ?? 0
                 const beforeWeeklyRecords = state.weeklyDungeonRecords
@@ -2278,6 +2279,10 @@ export class Game {
                     const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
                     notifyConditionAchievements({ ...context, push, pushBefore: push }, 'pet-defeat')
                 }
+                if (battleReport && (state.bossBreakKillProgress?.revision ?? 0) !== beforeBossBreakKillRevision) {
+                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
+                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'boss-break-kill')
+                }
                 if (battleReport && (state.heroSkillKillProgress?.revision ?? 0) !== beforeHeroSkillKillRevision) {
                     const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
                     notifyConditionAchievements({ ...context, push, pushBefore: push }, 'hero-skill-kill')
@@ -2409,6 +2414,8 @@ export class Game {
                                       (base.heroDefeatProgress?.revision ?? 0) ||
                                   (draft.petDefeatProgress?.revision ?? 0) !==
                                       (base.petDefeatProgress?.revision ?? 0) ||
+                                  (draft.bossBreakKillProgress?.revision ?? 0) !==
+                                      (base.bossBreakKillProgress?.revision ?? 0) ||
                                   (draft.heroSkillKillProgress?.revision ?? 0) !==
                                       (base.heroSkillKillProgress?.revision ?? 0) ||
                                   (draft.playerDamageProgress?.noticeRevision ?? 0) !==

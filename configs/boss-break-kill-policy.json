@@ -1,0 +1,16 @@
+{
+    "version": 1,
+    "enabled": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "condition": 15050,
+    "source": "accepted-owned-negative-hurt-positive-boss-hp-to-zero",
+    "bossEnemyType": 1,
+    "breakStates": [1, 2],
+    "clock": "existing-server-break-snapshot-at-accepted-death",
+    "historyBackfill": false,
+    "todo": [
+        "Official backend attribution has not been recovered; use current single-player accepted damage ownership and server Break state.",
+        "Shared battles and NPC arena actors remain outside this source; do not infer history from old kills, Break totals or client is_break flags."
+    ]
+}

@@ -147,6 +147,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'capture-specific' ||
             rule.sourceKey === 'hero-skill-use' ||
             rule.sourceKey === 'hero-skill-kill' ||
+            rule.sourceKey === 'boss-break-kill' ||
             rule.sourceKey === 'player-damage-total' ||
             rule.sourceKey === 'pet-signature-window' ||
             rule.sourceKey === 'player-combo' ||
@@ -262,6 +263,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'capture-specific' ||
             rule.sourceKey === 'hero-skill-use' ||
             rule.sourceKey === 'hero-skill-kill' ||
+            rule.sourceKey === 'boss-break-kill' ||
             rule.sourceKey === 'player-damage-total' ||
             rule.sourceKey === 'pet-signature-window' ||
             rule.sourceKey === 'player-combo' ||

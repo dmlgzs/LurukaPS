@@ -3,6 +3,7 @@ import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-sourc
 import { recordSkillPosition } from '../skill-position-records.js'
 import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
 import { recordAcceptedHeroSkillKill } from '../hero-skill-kill-progress.js'
+import { recordBossBreakKill } from '../boss-break-kill-progress.js'
 import { recordPlayerDamageReport } from '../player-damage-progress.js'
 import { recordDamagePeakReport } from '../damage-peak-progress.js'
 import { recordAcceptedParry } from '../parry-progress.js'
@@ -598,6 +599,14 @@ export function registerCombat(on) {
                     if (died) deadGroups.add(id)
                     if (died) recordTrackingDeath(c.tables, c.state, value, c.now)
                     if (died && source && source !== '0') value.final_blow_guid = source
+                    if (died)
+                        recordBossBreakKill(c, {
+                            definition,
+                            hurt,
+                            previousHp: previous.hp ?? definition.max_hp,
+                            hp,
+                            ownedSource: ownedDamageSource(source),
+                        })
                     if (died && !definition.npc_duel) recordCombatEnemyDeath(c.state, id, value)
                     if (died)
                         recordAcceptedHeroSkillKill(c, {
