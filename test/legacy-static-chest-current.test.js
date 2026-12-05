@@ -106,6 +106,7 @@ test('a markerless legacy account can claim one current static puzzle chest and 
         assert.match(state().worldObjects['101:400788'].claims.regional_puzzle_source_v1, /^[a-f0-9]{64}$/)
         assert(!Object.hasOwn(decode(ack).objs[0].obj, 'claims'))
         assert(decode(ack).objs[0].rewards.rewards.length > 0)
+        assert.equal(decode(ack).objs[0].rewards.src, 120)
         assert.deepEqual(decode(ack).objs[0].drop_ids, [6005303])
         const completed = state(),
             persisted = JSON.parse(sql().state),

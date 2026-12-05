@@ -4,7 +4,8 @@ import { WorldObjectCatalog } from './world-objects.js'
 import { recordActiveProgress } from './daily-active.js'
 import policy from '../configs/world-chest-progress-policy.json' with { type: 'json' }
 
-// CBT3 EWorldObjectType: PuzzleChestItem, Chest, Wooden/Silver/Iron/Gold.
+// Current1.0.0 EWorldObjectType confirms the retained chest family:
+// PuzzleChestItem, Chest, ChestWooden/Silver/Iron/Gold.
 // Never classify generic Item(3), harvesting, or a chest-looking resource.
 const catalogs = new WeakMap()
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff

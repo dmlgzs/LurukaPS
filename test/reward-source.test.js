@@ -11,6 +11,9 @@ test('verified source IDs distinguish whole task, task node, world interaction a
     assert.equal(rewardSource(tables, 'taskComplete'), 26)
     assert.equal(rewardSource(tables, 'taskNodeComplete'), 88)
     assert.equal(rewardSource(tables, 'worldObjectInteract'), 84)
+    assert.equal(rewardSource(tables, 'worldChest'), 120)
+    assert.equal(rewardSource(tables, 'playableStep'), 120)
+    assert.equal(rewardSource(tables, 'playableScoreReward'), 120)
     assert.equal(rewardSource(tables, 'staminaChest'), 86)
 })
 test('source lookup needs no localization and falls back for absent rows or unknown operations', () => {

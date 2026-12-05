@@ -432,6 +432,10 @@ export function registerPlayableLifecycle(on, tables) {
             ;(c.state.playableScoreClaims ??= {})[row.id] = finish.reward_info
             sync(c)
         }
-        return { play_id: row.id, rewards: { rewards }, drop_id: awarded }
+        return {
+            play_id: row.id,
+            rewards: { rewards, ...(rewards.length ? { src: rewardSource(tables, 'playableScoreReward') } : {}) },
+            drop_id: awarded,
+        }
     })
 }

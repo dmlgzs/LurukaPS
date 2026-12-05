@@ -161,6 +161,7 @@ test('pet choice playable grants only the selected customized pet and completes 
         const step = p.decode('SCPlayableStep', first.find((x) => x.id === 9406).payload)
         assert.equal(step.rewards.rewards[0].itemtype, 30)
         assert.equal(step.rewards.rewards[0].itemid, 5002581)
+        assert.equal(step.rewards.src, 120)
         assert.deepEqual(step.drop_id, [16005])
         assert(first.findIndex((x) => x.id === 6517) < first.findIndex((x) => x.id === 9406))
         assert.deepEqual(

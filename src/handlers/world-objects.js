@@ -18,7 +18,7 @@ import { applyRepairVisuals } from '../world-repairs.js'
 import { randomInt } from 'node:crypto'
 import { completeEntrustObject, validateEntrustObjectInteraction, beginMaterialStoryInteraction } from './entrust.js'
 import { taskNodeCompleted } from '../tasks.js'
-import { recordWorldChestOpen } from '../world-chest-progress.js'
+import { isFieldChest, recordWorldChestOpen } from '../world-chest-progress.js'
 import { requireWorldInteractionRange } from '../world-interaction-range.js'
 import { abyssStartMarkerInteraction } from '../abyss-start-marker.js'
 import { startAbyssBattle } from '../abyss-battle.js'
@@ -319,7 +319,9 @@ export function registerWorldObjects(on, tables) {
                 complete: old.complete || full,
             }
             if (puzzle) record.active = record.complete ? !!row.keepOnComplete : (old.active ?? true)
-            if (spawner.objectType === 12 && row.keepOnComplete === 0 && record.complete) record.active = false
+            // Completion is authoritative for ordinary consumable objects.
+            // Activated transfer points retain their separate persistent state.
+            if (record.complete && row.keepOnComplete === 0 && !isWorldPointObject(spawner)) record.active = false
             const claims = old.claims ?? {}
             let rewards = [],
                 dropIds = [],
@@ -535,8 +537,13 @@ export function registerWorldObjects(on, tables) {
                 obj: wire,
                 pos,
                 rewards: {
-                    rewards: astraxiomPresentation ? [] : rewards,
-                    src: rewardSource(c.tables, 'worldObjectInteract'),
+                    // Current official book pickup publishes11025 ownership but
+                    // leaves type28 out of9133's drop/reward presentation list.
+                    rewards: astraxiomPresentation ? [] : rewards.filter((reward) => reward.itemtype !== 28),
+                    src: rewardSource(
+                        c.tables,
+                        isFieldChest(c.tables, c.state.world.map_id, spawner) ? 'worldChest' : 'worldObjectInteract',
+                    ),
                 },
                 drop_ids: dropIds,
                 interact_type: input.interact_type ?? 0,
@@ -584,6 +591,32 @@ export function registerWorldObjects(on, tables) {
                 },
             })
         }
+        // Official book/chest interactions publish a separate9103 after9133.
+        // Its obj field is what updates ServerMap;9133 only presents rewards.
+        // Deduplicate batched final reports and preserve the earlier point /
+        // breakable notifications without publishing them twice.
+        const alreadySynced = new Set(worldStateObjects.map((obj) => obj.obj_id)),
+            completedObjects = [
+                ...new Map(
+                    output
+                        .filter(({ obj }) => obj.complete && !alreadySynced.has(obj.obj_id))
+                        .map(({ obj }) => [obj.obj_id, obj]),
+                ).values(),
+            ]
+        if (completedObjects.length)
+            c.push(
+                'CSProtoWorldMapSync',
+                {
+                    cmd: 2,
+                    map_id: c.state.world.map_id,
+                    map_info: {
+                        creator_id: c.id,
+                        map_id: c.state.world.map_id,
+                        objs: completedObjects,
+                    },
+                },
+                { worldObjectsOnly: true },
+            )
         if (points.length) {
             const exploration = observeWorldPointExploration(c.tables, c.state, c.now)
             if (exploration) c.pushBefore('CSProtoWorldExplorationSync', exploration)
