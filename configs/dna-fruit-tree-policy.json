@@ -1,0 +1,24 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "approved": true,
+    "officiallyVerified": false,
+    "enabled": true,
+    "quality": "gold-first-purple-second-blue-remainder",
+    "gold": "table-base-failure-uniform-closed-increment-cap",
+    "purple": "table-list-reset-at-purple-or-gold",
+    "counterScope": "owner-and-seed",
+    "generation": "first-observed-ready-deadline-guid-order",
+    "entropy": "accepted-plant-root-cycle",
+    "cancel": "table-refund-no-generated-quality-credit-refund",
+    "starUpgrade": false,
+    "waterPenalty": false,
+    "additionalYield": false,
+    "TODO": [
+        "User-approved LOCAL approximation; the official gold/purple generation formula and pool consumer were not recovered.",
+        "Automatic star progression, harvestOthers beyond 0|0|10000, drought penalties, additional technology/talent yields and cross-star pity migration remain unsupported.",
+        "Keep every mapped ordinary blue/purple/gold candidate, including element-backed fruits whose separate live feeding reconciliation remains gated.",
+        "Do not infer wire dna_fruit_exp/drop_index meanings from private quality counters or fabricate old generation history.",
+        "Validate physical fruit rendering, worker behavior and long-running clocks in the actual client separately."
+    ]
+}

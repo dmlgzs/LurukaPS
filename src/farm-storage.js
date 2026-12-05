@@ -1,4 +1,5 @@
 import { perennialDefinition } from './perennial-crops.js'
+import { dnaTreeDefinition } from './dna-fruit-trees.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { ensureHome, ensureHomeFarmHouses } from './home.js'
@@ -30,11 +31,12 @@ function seedConfig(tables, id) {
     const config = tables.find('home_seeds', item.subId)
     ensure(config, 'Missing seed configuration', ErrorCode.HomeSeedIdNotInSeedConf)
     ensure(
-        [1, 2].includes(config.harvestType),
+        [1, 2, 3].includes(config.harvestType),
         'Perennial seed storage requires its dedicated lifecycle',
         ErrorCode.FunctionClosed,
     )
     if (config.harvestType === 2) perennialDefinition(tables, config)
+    if (config.harvestType === 3) dnaTreeDefinition(tables, config)
     const size = String(config.homeItemSize).split('|').map(Number)
     ensure(
         size.length === 2 && size.every((n) => n > 0 && n <= 2),

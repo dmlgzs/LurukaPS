@@ -1,5 +1,14 @@
 import { recordSuccessfulTreePlantings } from '../tree-plant-progress.js'
 import {
+    dnaTreeDefinition,
+    initializeDnaTree,
+    waterDnaTree,
+    dnaTreeReady,
+    dnaTreeHarvestPlan,
+    advanceDnaTree,
+    clearDnaTree,
+} from '../dna-fruit-trees.js'
+import {
     perennialDefinition,
     initializePerennialPlant,
     waterPerennialCrop,
@@ -57,6 +66,7 @@ function seed(tables, itemId, fieldType) {
         ErrorCode.FunctionClosed,
     )
     if (config.harvestType === 2) perennialDefinition(tables, config)
+    if (config.harvestType === 3) dnaTreeDefinition(tables, config)
     return config
 }
 
@@ -74,16 +84,21 @@ function harvest(tables, c, home, build, isPet = false) {
     ensure(crop?.seed_id, 'Farmland is empty')
     const config = tables.find('home_seeds', crop.seed_id)
     ensure(config, 'Missing planted crop configuration', ErrorCode.HomeSeedIdNotInSeedConf)
-    const perennial = config.harvestType === 2
+    const perennial = config.harvestType === 2,
+        dna = config.harvestType === 3
     ensure(
-        perennial
-            ? perennialReady(c.state, build, c.now)
-            : crop.state === 2 && c.now >= crop.state_finish_time + crop.pre_cost_time,
+        dna
+            ? dnaTreeReady(c.state, build, c.now)
+            : perennial
+              ? perennialReady(c.state, build, c.now)
+              : crop.state === 2 && c.now >= crop.state_finish_time + crop.pre_cost_time,
         'Crop is not ready to harvest',
     )
-    const plan = perennial
-        ? perennialHarvestPlan(tables, c.state, build, c.now)
-        : ensureCropOutcome(tables, c.state, build, c.randomInt)
+    const plan = dna
+        ? dnaTreeHarvestPlan(tables, c.state, build, c.now)
+        : perennial
+          ? perennialHarvestPlan(tables, c.state, build, c.now)
+          : ensureCropOutcome(tables, c.state, build, c.randomInt)
     ensure(plan, 'Perennial crops require their dedicated harvest lifecycle', ErrorCode.FunctionClosed)
     const house = isPet ? farmWorker(tables, c.state, build, 'harvest_pet') : null
     let granted = []
@@ -92,7 +107,8 @@ function harvest(tables, c, home, build, isPet = false) {
         granted = grantRewards(tables, c.state, plan.rewards)
         recordManualFarmHarvest(tables, c.state, build, plan.rewards)
     }
-    if (perennial) advancePerennialHarvest(tables, c.state, build, c.now, c.randomInt)
+    if (dna) advanceDnaTree(tables, c.state, build, c.now)
+    else if (perennial) advancePerennialHarvest(tables, c.state, build, c.now, c.randomInt)
     else {
         clearCrop(build)
         delete home.cropOutcomes[build.guid]
@@ -171,6 +187,7 @@ export function registerFarming(on, tables) {
         home.builds = home.builds.filter((item) => item.guid !== build.guid)
         if (home.cropOutcomes) delete home.cropOutcomes[build.guid]
         clearPerennialRoot(c.state, build.guid)
+        clearDnaTree(c.state, build.guid)
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return { rewards: [] }
     })
@@ -215,6 +232,7 @@ export function registerFarming(on, tables) {
             }
             if (home.cropOutcomes) delete home.cropOutcomes[build.guid]
             if (config.harvestType === 2) initializePerennialPlant(tables, c.state, build)
+            if (config.harvestType === 3) initializeDnaTree(tables, c.state, build, c.randomInt)
         }
         recordSuccessfulTreePlantings(tables, c.state, plantings)
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
@@ -228,6 +246,16 @@ export function registerFarming(on, tables) {
         ensure(crop?.seed_id, 'Crop does not need watering')
         const current = tables.find('home_seeds', crop.seed_id)
         ensure(current, 'Missing planted crop configuration', ErrorCode.HomeSeedIdNotInSeedConf)
+        if (current.harvestType === 3) {
+            const house = r.is_pet ? farmWorker(tables, c.state, build, 'water_pet') : null
+            waterDnaTree(tables, c.state, build, c.now)
+            crop.is_player_water = !r.is_pet
+            crop.water_pet = house?.auto_info.water_pet ?? '0'
+            if (!r.is_pet) home.manualWaterCount = (home.manualWaterCount ?? 0) + 1
+            if (house) house.auto_info.water_target = build.guid
+            c.state.homeRevision = (c.state.homeRevision ?? 0) + 1
+            return {}
+        }
         if (current.harvestType === 2) {
             const house = r.is_pet ? farmWorker(tables, c.state, build, 'water_pet') : null
             waterPerennialCrop(tables, c.state, build, c.now, c.randomInt)
@@ -310,6 +338,7 @@ export function registerFarming(on, tables) {
         const granted = rewards.length ? grantRewards(tables, c.state, rewards, 0, refundAcquisitionContext()) : []
         for (const target of fields) clearCrop(target)
         clearPerennialRoot(c.state, build.guid)
+        clearDnaTree(c.state, build.guid)
         if (home.cropOutcomes) delete home.cropOutcomes[build.guid]
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return { rewards: granted }
@@ -333,9 +362,11 @@ export function registerFarming(on, tables) {
             const crop = build.crop_info
             ensure(
                 crop?.seed_id &&
-                    (tables.find('home_seeds', crop.seed_id)?.harvestType === 2
-                        ? perennialReady(c.state, build, c.now)
-                        : crop.state === 2 && c.now >= crop.state_finish_time + crop.pre_cost_time),
+                    (tables.find('home_seeds', crop.seed_id)?.harvestType === 3
+                        ? dnaTreeReady(c.state, build, c.now)
+                        : tables.find('home_seeds', crop.seed_id)?.harvestType === 2
+                          ? perennialReady(c.state, build, c.now)
+                          : crop.state === 2 && c.now >= crop.state_finish_time + crop.pre_cost_time),
                 'Crop is not ready to harvest',
             )
         }

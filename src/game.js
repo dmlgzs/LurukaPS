@@ -5,6 +5,7 @@ import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
 import { crisisRevision, crisisDungeonSnapshot } from './crisis-dungeons.js'
 import { preparePerennialCrops, perennialWaterDue, refreshPerennialWater } from './perennial-crops.js'
+import { prepareDnaTrees, dnaTreesDue, refreshDnaTrees, dnaTreePersistence } from './dna-fruit-trees.js'
 import { recoverSupersededStoryCampaign } from './story-campaign-source-recovery.js'
 import { restoreWorldTimeProjection } from './world-time.js'
 import { playerDataWire } from './player-data-wire.js'
@@ -1268,6 +1269,7 @@ export class Game {
                 ensureHomeFarmHouses(this.tables, state)
                 prepareCropOutcomes(this.tables, state, this.rng)
                 preparePerennialCrops(this.tables, state, now)
+                prepareDnaTrees(this.tables, state, now)
                 ensureHomeDormitories(this.tables, state)
                 syncDormResidents(state)
                 dormTopics(this.tables, state, now)
@@ -1946,6 +1948,7 @@ export class Game {
                 if (!battleReport) settleHeroFood(context)
                 reconcileMedicine(context)
                 if (!battleReport) refreshPerennialWater(this.tables, state, now)
+                if (!battleReport) refreshDnaTrees(this.tables, state, now)
                 // Publish a calendar reset from a live context, including warm
                 // reconnects; login preparation must not consume it silently.
                 if (!battleReport) refreshWorldDailyCollections(context)
@@ -1955,6 +1958,7 @@ export class Game {
                 refreshWorldBossRespawns(context)
                 if (e.name === 'CSProtoMultiCampaignPlayerLoaded') session.petHandbookReportReady = true
                 if (!battleReport) refreshPerennialWater(this.tables, state, now)
+                if (!battleReport) refreshDnaTrees(this.tables, state, now)
                 if (!battleReport) reconcileCultTrialPreparation(context)
                 this.teamV2.observe(context)
                 if (e.name === 'CSProtoHomeTechnologyLevelUp') reconcileRanchTechnology(this.tables, state)
@@ -2288,48 +2292,55 @@ export class Game {
                 )
                 return delivered
             },
-            systemUnlockPersistence({
-                defer:
-                    deferredMessages.has(e.name) &&
-                    !(e.name === 'CSProtoBattleInfoReduce' && this.teamV2.runs.routingVersion.get(session.id)?.run_id),
-                skipUnchanged: unchangedReadQueries.has(e.name),
-                // Pure phase/trace acknowledgments do not require a disk commit.
-                // Item actions and newly granted After rewards remain durable.
-                logDeferred: deferredTaskProgress.has(e.name),
-                // Initialize requests also pass through common task recovery.
-                // Newly granted After items must not wait for the metadata flush.
-                persistWhen:
-                    e.name === 'CSProtoBattleInfoReduce'
-                        ? (draft, base) =>
-                              (draft.materialClearRevision ?? 0) !== (base.materialClearRevision ?? 0) ||
-                              (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||
-                              (draft.repeatClearRevision ?? 0) !== (base.repeatClearRevision ?? 0) ||
-                              crisisRevision(draft) !== crisisRevision(base) ||
-                              (draft.npcDuelWeatherProgress?.revision ?? 0) !==
-                                  (base.npcDuelWeatherProgress?.revision ?? 0) ||
-                              (draft.explorationKillRevision ?? 0) !== (base.explorationKillRevision ?? 0) ||
-                              (draft.enemyBreakProgress?.revision ?? 0) !== (base.enemyBreakProgress?.revision ?? 0) ||
-                              (draft.worldBossKillProgress?.revision ?? 0) !==
-                                  (base.worldBossKillProgress?.revision ?? 0) ||
-                              (draft.worldBossDaily?.revision ?? 0) !== (base.worldBossDaily?.revision ?? 0) ||
-                              (draft.worldBossRespawns?.revision ?? 0) !== (base.worldBossRespawns?.revision ?? 0) ||
-                              (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0)
-                        : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
-                          ? (draft, base) => {
-                                if ((draft.taskItemRevision ?? 0) !== (base.taskItemRevision ?? 0)) return true
-                                // Also cover another task completed by the normal recovery pass.
-                                return Object.entries(draft.taskAfterReceipts ?? {}).some(
-                                    ([key, rewards]) => !base.taskAfterReceipts?.[key] && rewards.length > 0,
-                                )
-                            }
-                          : undefined,
-                fork:
-                    e.name === 'CSProtoBattleInfoReduce'
-                        ? forkBattleReport
-                        : deferredMessages.has(e.name)
-                          ? forkWithoutPets
-                          : undefined,
-            }),
+            systemUnlockPersistence(
+                dnaTreePersistence({
+                    defer:
+                        deferredMessages.has(e.name) &&
+                        !(
+                            e.name === 'CSProtoBattleInfoReduce' &&
+                            this.teamV2.runs.routingVersion.get(session.id)?.run_id
+                        ),
+                    skipUnchanged: unchangedReadQueries.has(e.name),
+                    // Pure phase/trace acknowledgments do not require a disk commit.
+                    // Item actions and newly granted After rewards remain durable.
+                    logDeferred: deferredTaskProgress.has(e.name),
+                    // Initialize requests also pass through common task recovery.
+                    // Newly granted After items must not wait for the metadata flush.
+                    persistWhen:
+                        e.name === 'CSProtoBattleInfoReduce'
+                            ? (draft, base) =>
+                                  (draft.materialClearRevision ?? 0) !== (base.materialClearRevision ?? 0) ||
+                                  (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||
+                                  (draft.repeatClearRevision ?? 0) !== (base.repeatClearRevision ?? 0) ||
+                                  crisisRevision(draft) !== crisisRevision(base) ||
+                                  (draft.npcDuelWeatherProgress?.revision ?? 0) !==
+                                      (base.npcDuelWeatherProgress?.revision ?? 0) ||
+                                  (draft.explorationKillRevision ?? 0) !== (base.explorationKillRevision ?? 0) ||
+                                  (draft.enemyBreakProgress?.revision ?? 0) !==
+                                      (base.enemyBreakProgress?.revision ?? 0) ||
+                                  (draft.worldBossKillProgress?.revision ?? 0) !==
+                                      (base.worldBossKillProgress?.revision ?? 0) ||
+                                  (draft.worldBossDaily?.revision ?? 0) !== (base.worldBossDaily?.revision ?? 0) ||
+                                  (draft.worldBossRespawns?.revision ?? 0) !==
+                                      (base.worldBossRespawns?.revision ?? 0) ||
+                                  (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0)
+                            : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
+                              ? (draft, base) => {
+                                    if ((draft.taskItemRevision ?? 0) !== (base.taskItemRevision ?? 0)) return true
+                                    // Also cover another task completed by the normal recovery pass.
+                                    return Object.entries(draft.taskAfterReceipts ?? {}).some(
+                                        ([key, rewards]) => !base.taskAfterReceipts?.[key] && rewards.length > 0,
+                                    )
+                                }
+                              : undefined,
+                    fork:
+                        e.name === 'CSProtoBattleInfoReduce'
+                            ? forkBattleReport
+                            : deferredMessages.has(e.name)
+                              ? forkWithoutPets
+                              : undefined,
+                }),
+            ),
         )
     }
     closeFoodSession(session) {
@@ -2423,6 +2434,7 @@ export class Game {
                 productionDue(current, now) ||
                 (this.productionWorkPolicy && productionWorkDue(this.tables, current, now, this.productionWorkPolicy)),
             perennialReady = perennialWaterDue(this.tables, current, now),
+            dnaReady = dnaTreesDue(this.tables, current, now),
             ranchReady = ranchDue(this.tables, current, now),
             collectionReady = collectionDue(current, now),
             exchangeReady = homeExchangeDue(this.tables, current, now),
@@ -2438,6 +2450,7 @@ export class Game {
                     ? abyssTimeoutDue(this.tables, current, now)
                     : false,
             durable =
+                dnaReady ||
                 bossRespawnReady ||
                 worldCollectionReady ||
                 foodReady ||
@@ -2472,7 +2485,8 @@ export class Game {
             !arenaDue &&
             !abyssDue &&
             !breakReady &&
-            !perennialReady
+            !perennialReady &&
+            !dnaReady
         )
             return []
         return this.store.transact(
@@ -2511,6 +2525,10 @@ export class Game {
                     })
                 if (perennialReady) {
                     const changed = refreshPerennialWater(this.tables, state, now)
+                    if (changed.length) packets.push(this.packet('CSProtoHomeSync', { home_builds: changed }))
+                }
+                if (dnaReady) {
+                    const changed = refreshDnaTrees(this.tables, state, now)
                     if (changed.length) packets.push(this.packet('CSProtoHomeSync', { home_builds: changed }))
                 }
                 if (breakReady)

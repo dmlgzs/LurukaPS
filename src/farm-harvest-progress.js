@@ -1,4 +1,5 @@
-import { ensure } from './handlers/common.js'
+import { ensure, GameError } from './handlers/common.js'
+import { dnaTreeDefinition } from './dna-fruit-trees.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/farm-harvest-progress-policy.json' with { type: 'json' }
 
@@ -98,6 +99,23 @@ function catalogue(tables) {
     }
     // Seeds remain non-products even when an old sealed outcome returned a
     // different known seed. This does not implement its planting lifecycle.
+    for (const seed of tables.get('home_seeds').filter((row) => row.harvestType === 3)) {
+        let definition
+        try {
+            definition = dnaTreeDefinition(tables, seed)
+        } catch (error) {
+            if (!(error instanceof GameError)) throw error
+            console.warn(
+                '[farm-harvest-progress] DNA crop classification unavailable: ' + seed.id + ' ' + error.message,
+            )
+            continue
+        }
+        const fruit = new Set([...definition.byItem.keys()].map((id) => '3:' + id))
+        plants.set(seed.id, { products: fruit, ignored: new Set() })
+        for (const item of fruit) products.add(item)
+        // Gold-quality gene fruit is not a golden crop; do not add to the
+        // golden/ordinary crop roles used by the separate15090 condition.
+    }
     for (const item of tables.get('common_item')) {
         if (item.type !== 310) continue
         ensure(positive(item.id), 'Invalid known seed identity', ErrorCode.GameConfig)
