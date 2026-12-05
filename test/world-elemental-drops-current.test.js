@@ -41,8 +41,10 @@ test('current elemental collection selects the configured success or ordinary dr
             reward = decode(result.find((p) => p.id === f.protocol.byName.get('CSProtoWorldObjInteract').id)).objs[0]
         assert.deepEqual(reward.drop_ids, [dropByType.get(1)])
         assert.equal(count(special.itemId), initial[0] + 1)
+        assert.equal(f.state().worldMaterialCollectionProgress.count, 1)
         assert.equal(count(ordinary.itemId), initial[1], 'the ordinary collecting directory is not an extra reward')
         f.call('WorldObjInteract', request(rows[0], 2))
+        assert.equal(f.state().worldMaterialCollectionProgress.count, 1)
         assert.equal(count(special.itemId), initial[0] + 1)
         assert.equal(count(ordinary.itemId), initial[1])
         approach(rows[1])
@@ -67,6 +69,7 @@ test('current elemental collection selects the configured success or ordinary dr
                 .objs[0]
         assert.deepEqual(normalReward.drop_ids, [dropByType.get(2)])
         assert.equal(count(ordinary.itemId), initial[1] + 1)
+        assert.equal(f.state().worldMaterialCollectionProgress.count, 2)
         assert.equal(count(special.itemId), initial[0] + 1)
         const receipt = f.state().worldObjects[`${map}:${rows[1].id}`].claims.elemental_drop_v1
         assert.equal(receipt.drop_id, dropByType.get(2))
@@ -74,6 +77,7 @@ test('current elemental collection selects the configured success or ordinary dr
         approach(rows[2])
         f.call('WorldObjInteract', request(rows[2], 0))
         assert.equal(count(ordinary.itemId), initial[1] + 2, 'zero retains the existing ordinary tool path')
+        assert.equal(f.state().worldMaterialCollectionProgress.count, 3)
         assert.equal(f.state().worldObjects[`${map}:${rows[2].id}`].claims.elemental_drop_v1, undefined)
         f.call('EnterGame', { open_id: f.name }, {})
         assert.deepEqual(f.state().worldObjects[`${map}:${rows[1].id}`].claims.elemental_drop_v1, receipt)

@@ -133,6 +133,7 @@ export function observeAchievements(tables, state, now, selection) {
         const collectionRestore = rule.sourceKey === 'world-collection-restore' && rule.supported
         const toolCollection = rule.sourceKey === 'tool-collection' && rule.supported
         const authoritative =
+            rule.sourceKey === 'world-material-collection' ||
             (rule.supported &&
                 [
                     13008, 13086, 13089, 15040, 15013, 16042, 16014, 15092, 15081, 15039, 15041, 13093, 15043, 16020,
@@ -233,6 +234,7 @@ export function observeAchievements(tables, state, now, selection) {
                 ErrorCode.GameConfig,
             )
         if (
+            rule.sourceKey === 'world-material-collection' ||
             (rule.supported && rule.sourceKey === 'dorm') ||
             (rule.supported && rule.sourceKey === 'ui-event') ||
             (rule.supported && rule.sourceKey === 'crisis') ||

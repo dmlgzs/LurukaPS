@@ -1,0 +1,20 @@
+{
+    "version": 1,
+    "approved": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "condition": 12003,
+    "counting": "one-successful-material-object-completion",
+    "stages": "final-only",
+    "claimScope": "current-object-life",
+    "quantityMultiplier": false,
+    "historyBackfill": false,
+    "approval": "用户4A选择每个材料物件成功完成采集计一次；中间阶段和材料数量不放大次数，同一生命重试不再计",
+    "TODO": [
+        "The backend unit formula is not recovered; this is the explicitly approved local interpretation of12003.",
+        "Only accepted ordinary-world nonstory resource material grants are counted; inventory, GM, chests, home production and legacy repair payouts are not evidence.",
+        "Existing LOCAL resource-drop bindings remain a separate source gap; this counter does not certify those bindings as official.",
+        "The current collection directory references spawners11151,11141,40233,11490 that are absent from world_spawner. They are not guessed or admitted as resource sources.",
+        "Real client achievement display still requires validation."
+    ]
+}

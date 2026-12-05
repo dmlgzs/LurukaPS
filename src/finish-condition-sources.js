@@ -66,6 +66,7 @@ import { forgeProgressRule, forgeProgressValue } from './forge-progress.js'
 import { buildingPlacementRule, buildingPlacementValue } from './building-placement-progress.js'
 import { playableCompletionRule, playableCompletionValue } from './playable-completion-progress.js'
 import { kiboSurveyScoreRule, kiboSurveyScoreValue } from './activity-kibo-survey.js'
+import { worldMaterialCountRule, worldMaterialCountValue } from './world-material-count.js'
 
 const tail = (t) => t.at(-1),
     one = () => 1,
@@ -196,6 +197,9 @@ function registry() {
     bind('home-shop-unit-price', [15024], homeShopUnitPriceRule, homeShopUnitPriceValue, (t) => t[1])
     bind('world-collection-restore', [13106], worldCollectionRestoreRule, worldCollectionRestoreValue)
     bind('tool-collection', [12047], toolCollectionRule, toolCollectionValue)
+    bind('world-material-collection', [12003], worldMaterialCountRule, null, tail, ['achievement'], (c) =>
+        worldMaterialCountValue(c.state),
+    )
     bind(
         'wild-eggs',
         [13008],
