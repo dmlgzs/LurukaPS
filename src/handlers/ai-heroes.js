@@ -7,8 +7,86 @@ import { WorldObjectCatalog } from '../world-objects.js'
 import playableSource from '../../configs/playable-enemies.json' with { type: 'json' }
 import { observeArtifactSource } from '../source-diagnostics.js'
 import { combatEntityStates } from '../combat-enemy-lifecycle.js'
+import { hasPlayableHeroPreparation } from '../playable-hero-preparation.js'
 
 const playableAssets = new Map(playableSource.playables.map((entry) => [entry.id, entry]))
+const preparingPlacements = new WeakMap()
+
+function preparationObjectId(tables, mapId, playId, objectId) {
+    if (objectId) return objectId
+    let cache = preparingPlacements.get(tables)
+    if (!cache) preparingPlacements.set(tables, (cache = new Map()))
+    const key = mapId + ':' + playId
+    if (!cache.has(key)) {
+        const placements = tables
+            .get('worldmap_' + mapId)
+            .filter((row) => row.expandId === playId && tables.find('world_spawner', row.spawnerId)?.objectType === 101)
+        cache.set(key, placements.length === 1 ? placements[0].id : 0)
+    }
+    return cache.get(key)
+}
+
+function declaredPlayableHeroGroup(tables, mapId, objectId, playId, entry, entity) {
+    observeArtifactSource('ai-heroes:playable-source', playableSource)
+    const asset = playableAssets.get(playId)
+    if (!asset || asset.fingerprint !== entry.config_fingerprint) return null
+    const group = asset.groups.find(
+        (group) => group.index === entity.index && group.enemies[entity.slot] === entity.config_id,
+    )
+    if (
+        !group ||
+        String(tables.find('world_enemy_group', group.enemy_group)?.enemyList ?? '')
+            .split('|')
+            .map(Number)[entity.slot] !== entity.config_id
+    )
+        return null
+    if (objectId) {
+        const object = tables.find('worldmap_' + mapId, objectId)
+        if (object?.expandId !== playId || tables.find('world_spawner', object.spawnerId)?.objectType !== 101)
+            return null
+    }
+    return group
+}
+
+// Current CheckReqMonsterUuids06008b7a releases actor UUIDs during AOI
+// creation. AOIItemEnemy0600800c then needs9141 before gameplay can start.
+// Resolve only a declared placed source and its already-issued identity;
+// this lookup must not create a run, advance the task or mint another actor.
+function preparingPlayableHero(c, mapId, objectId, playId, entry, entity) {
+    const { tables, state } = c
+    const row = tables.find('playable', playId),
+        finish = state.playableFinishes?.[playId]
+    if (
+        !row ||
+        !hasPlayableHeroPreparation(c, entry) ||
+        (finish?.map_id === mapId && row.canRestart !== 1) ||
+        !Number.isSafeInteger(entry.created_at) ||
+        entry.created_at <= 0 ||
+        !Number.isSafeInteger(entity.container) ||
+        entity.container <= 0 ||
+        entity.container > 0xffffffff ||
+        !Number.isSafeInteger(entity.slot) ||
+        entity.slot < 0 ||
+        entity.slot > 0xffffff
+    )
+        return false
+    // A scene-owned node can leave its optional obj_id zero. It still needs
+    // a unique declared placement; a global pack or asset match is not enough.
+    const bindingId = preparationObjectId(tables, mapId, playId, objectId)
+    if (!bindingId) return false
+    const group = declaredPlayableHeroGroup(tables, mapId, bindingId, playId, entry, entity)
+    if (!group || entity.uuid !== ((7n << 56n) | (BigInt(entity.slot) << 32n) | BigInt(entity.container)).toString())
+        return false
+    return (
+        Array.isArray(entry.monsters) &&
+        entry.monsters.some(
+            (monster) =>
+                monster.uuid === entity.uuid &&
+                monster.index === entity.index &&
+                monster.enemy_group === group.enemy_group,
+        )
+    )
+}
 
 // Current SkipCreateAfterFinished06008abd does not skip restartable playables.
 // Completion is not cancellation: their already-declared scene actors can be
@@ -27,25 +105,7 @@ function retainedCompletedHero(tables, state, mapId, objectId, playId, run, entr
         finish.finished_at < run.time
     )
         return false
-    observeArtifactSource('ai-heroes:playable-source', playableSource)
-    const asset = playableAssets.get(playId)
-    if (!asset || asset.fingerprint !== entry.config_fingerprint) return false
-    const group = asset.groups.find(
-        (group) => group.index === entity.index && group.enemies[entity.slot] === entity.config_id,
-    )
-    if (
-        !group ||
-        String(tables.find('world_enemy_group', group.enemy_group)?.enemyList ?? '')
-            .split('|')
-            .map(Number)[entity.slot] !== entity.config_id
-    )
-        return false
-    if (objectId) {
-        const object = tables.find('worldmap_' + mapId, objectId)
-        if (object?.expandId !== playId || tables.find('world_spawner', object.spawnerId)?.objectType !== 101)
-            return false
-    }
-    return true
+    return !!declaredPlayableHeroGroup(tables, mapId, objectId, playId, entry, entity)
 }
 
 export function syncAIHeroBeforeCreate(c, uuid) {
@@ -82,12 +142,15 @@ export function registerAIHeroes(on, tables) {
         for (const [key, entry] of Object.entries(c.state.playableEnemies ?? {})) {
             const [mapId, objectId, playId] = key.split(':').map(Number)
             const run = c.state.playableRuns?.[playId]
-            if (mapId !== c.state.world.map_id || run?.map_id !== mapId) continue
+            if (mapId !== c.state.world.map_id) continue
+            const currentRun = run?.map_id === mapId ? run : undefined
             const entity = entry.entities.find((entity) => entity.config_id === pack.id)
             if (
                 !entity ||
-                (![1, 2].includes(run.status) &&
-                    !retainedCompletedHero(tables, c.state, mapId, objectId, playId, run, entry, entity))
+                !(currentRun
+                    ? [1, 2].includes(currentRun.status) ||
+                      retainedCompletedHero(tables, c.state, mapId, objectId, playId, currentRun, entry, entity)
+                    : preparingPlayableHero(c, mapId, objectId, playId, entry, entity))
             )
                 continue
             if (entity && enemyDefinition(tables, c.state, entity.uuid)?.pack_id === pack.id) {

@@ -1,4 +1,5 @@
 import { readTable } from '../table-source.js'
+import { revokePlayableHeroPreparation } from '../playable-hero-preparation.js'
 import { currentAutoRunPlayableSources } from '../auto-run-playable-source.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
 import { recordPetPuzzlePlayableCompletion } from '../pet-puzzle-progress.js'
@@ -265,6 +266,7 @@ export function registerPlayableLifecycle(on, tables) {
                 }
         }
         for (const id of removed) delete runs[id]
+        revokePlayableHeroPreparation(tables, c.state, removed)
         sync(c)
         return {}
     })

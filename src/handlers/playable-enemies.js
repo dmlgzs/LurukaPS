@@ -4,6 +4,7 @@ import { ensure } from './common.js'
 import { WorldObjectCatalog } from '../world-objects.js'
 import { syncAIHeroBeforeCreate } from './ai-heroes.js'
 import { observeArtifactSource } from '../source-diagnostics.js'
+import { playableHeroPreparationScope } from '../playable-hero-preparation.js'
 export function registerPlayableEnemies(on, tables, store) {
     const file = new URL('../../configs/playable-enemies.json', import.meta.url),
         source = JSON.parse(fs.readFileSync(file)),
@@ -46,9 +47,13 @@ export function registerPlayableEnemies(on, tables, store) {
             }
             cache[key] = entry
         }
+        let hasAIHero = false
         for (const entity of entry.entities)
-            if (tables.find('enemy_pack', entity.config_id)?.specialCreateType === 1)
+            if (tables.find('enemy_pack', entity.config_id)?.specialCreateType === 1) {
                 syncAIHeroBeforeCreate(c, entity.uuid)
+                hasAIHero = true
+            }
+        if (hasAIHero) cache[key] = { ...entry, hero_preparation_scope: playableHeroPreparationScope(c) }
         return { play_id: r.play_id, monster_info: { monsters: entry.monsters } }
     })
 }
