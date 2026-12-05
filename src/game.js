@@ -1711,6 +1711,7 @@ export class Game {
                             ? { combatSessionId: session.token, sharedTeamRuns: this.teamV2.runs }
                             : {}),
                         requestKey: frame.seq ? session.token + ':' + frame.id + ':' + frame.seq : null,
+                        requestSequence: frame.seq,
                         state,
                         now,
                         arena_now_ms: arenaNowMs,
@@ -1757,7 +1758,11 @@ export class Game {
                             ? (draft, base) =>
                                   (draft.petSkillWindowProgress?.noticeRevision ?? 0) !==
                                   (base.petSkillWindowProgress?.noticeRevision ?? 0)
-                            : undefined,
+                            : e.name === 'CSProtoPerfectDefense'
+                              ? (draft, base) =>
+                                    (draft.parryProgress?.milestoneRevision ?? 0) !==
+                                    (base.parryProgress?.milestoneRevision ?? 0)
+                              : undefined,
                     fork: (base) =>
                         ['CSProtoStateUpdate', 'CSProtoWorldMapPlayerPlayerAction'].includes(e.name)
                             ? forkMovement(base)
@@ -1897,6 +1902,7 @@ export class Game {
                     combatSessionId: session.token,
                     sharedTeamRuns: this.teamV2.runs,
                     requestKey: frame.seq ? session.token + ':' + frame.id + ':' + frame.seq : null,
+                    requestSequence: frame.seq,
                     activityCatalog: this.activities,
                     state,
                     now,

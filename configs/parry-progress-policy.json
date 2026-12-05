@@ -1,0 +1,19 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 15051,
+    "source": "accepted-native-perfect-defense-report",
+    "actors": "owned-defender-and-configured-or-admitted-hostile-target",
+    "dedup": "recent-nonzero-transport-sequences-per-entry",
+    "receiptLimit": 128,
+    "history": "new-qualified-reports-only",
+    "TODO": [
+        "LOCAL: current DispatchSkillRebound sends11233 for tags18/19, corresponding to the two reported defensive-counter skills. This is a successful native event report, not server-side collision or timing authority.",
+        "The request has only defender/target UUIDs, no attack nonce, skill tag or operation time. Deduplicate recent transport sequence IDs within connection/map/entry; a fresh sequence can represent a legitimate same-pair, same-time success.",
+        "Missing/zero sequence does not establish event identity and is logged without credit. The bounded receipt window cannot reject every old replay, fresh-sequence forgery or counter wrap; reconnect restarts sequence scope.",
+        "Keep an already admitted hostile target eligible after death so a queued reflected-kill report is not discarded merely for zero HP. Other target models and NPC arena/shared statistics remain separate contracts.",
+        "Do not infer a lifetime count from old bounded perfectDefenses pairs, current assets or skill starts. Preserve valid completed receipts; official backend attribution is not recovered."
+    ]
+}

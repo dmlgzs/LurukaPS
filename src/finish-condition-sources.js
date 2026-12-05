@@ -88,6 +88,7 @@ import { playerDamageProgressRule, playerDamageProgressValue } from './player-da
 import { petSignatureWindowRule, petSignatureWindowValue } from './pet-signature-window-progress.js'
 import { comboProgressRule, comboProgressValue } from './combo-progress.js'
 import { damagePeakRule, damagePeakValue } from './damage-peak-progress.js'
+import { parryProgressRule, parryProgressValue } from './parry-progress.js'
 import { petSignatureUseRule, petSignatureUseValue } from './pet-signature-use-progress.js'
 
 const tail = (t) => t.at(-1),
@@ -192,6 +193,7 @@ function registry() {
     bind('pet-signature-window', [13082], petSignatureWindowRule, petSignatureWindowValue)
     bind('player-combo', [15053, 15054], comboProgressRule, comboProgressValue)
     bind('player-damage-peak', [13087], damagePeakRule, damagePeakValue)
+    bind('parry-success', [15051], parryProgressRule, parryProgressValue)
     bind('pet-signature-use', [12262], petSignatureUseRule, petSignatureUseValue)
     bind('special-miss', [13089], specialMissRule, specialMissValue)
     bind('pet-gene', [15044], petGeneProgressRule, petGeneProgressValue)

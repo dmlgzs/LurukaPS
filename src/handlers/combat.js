@@ -5,6 +5,7 @@ import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
 import { recordAcceptedHeroSkillKill } from '../hero-skill-kill-progress.js'
 import { recordPlayerDamageReport } from '../player-damage-progress.js'
 import { recordDamagePeakReport } from '../damage-peak-progress.js'
+import { recordAcceptedParry } from '../parry-progress.js'
 import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
 import { recordAcceptedPetSignature } from '../pet-signature-use-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
@@ -1022,9 +1023,11 @@ export function registerCombat(on) {
         const defender = actor(c, r.uuid),
             target = actor(c, r.target_uuid),
             battle = combatState(c.state, c.now)
-        ensure(enemyDefinition(c.tables, c.state, target) || battle.entities[target], 'Unknown defense target')
+        const definition = enemyDefinition(c.tables, c.state, target)
+        ensure(definition || battle.entities[target], 'Unknown defense target')
         battle.perfectDefenses ??= {}
         boundedSet(battle.perfectDefenses, defender + ':' + target, { defender, target, time: c.now }, 128)
+        if (recordAcceptedParry(c, { defender, target, definition })) notifyConditionAchievements(c, 'parry-success')
     })
     for (const [name, phase, notification] of [
         ['CombineAttackBegin', 'begin', 'SCProtoCombineAttackBeginNtf'],
