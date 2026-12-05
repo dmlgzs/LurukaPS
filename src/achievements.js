@@ -248,7 +248,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (rule.tokens?.[0] === 12047) return toolCollectionValue(tables, state, rule.tokens, facts)
     if (rule.tokens?.[0] === 13008) return wildEggProgressValue(state, rule.tokens)
     if (rule.tokens?.[0] === 15092) return sceneFirstVisitValue(tables, state, rule.tokens)
-    if ([12212, 13005, 13036, 15033, 16018].includes(rule.tokens?.[0]))
+    if ([12212, 13005, 13036, 15033, 15034, 16018].includes(rule.tokens?.[0]))
         return ornamentProgressValue(tables, state, rule.tokens, facts)
     if (rule.readingScalar) return readingAchievementValue(tables, state, rule.tokens, facts)
     if (rule.bossScalar) return worldBossKillValue(tables, state, rule.tokens, facts)
@@ -351,7 +351,7 @@ export function observeAchievements(tables, state, now, selection) {
             reclamationRule ||
             puzzleRule ||
             homeCurrencyRule ||
-            ([13005, 13036, 15033, 16018, 15044, 15026].includes(rule.tokens?.[0]) && rule.supported)
+            ([13005, 13036, 15033, 15034, 16018, 15044, 15026].includes(rule.tokens?.[0]) && rule.supported)
         if (homeCurrencyRule)
             ensure(
                 (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
@@ -428,7 +428,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.bossCompound ||
             rule.playableCompound ||
             (rule.supported &&
-                [13008, 13086, 13089, 15033, 16018, 15044, 15026, 15040, 15013, 16042, 16014, 15092].includes(
+                [13008, 13086, 13089, 15033, 15034, 16018, 15044, 15026, 15040, 15013, 16042, 16014, 15092].includes(
                     rule.tokens?.[0],
                 ))
         )

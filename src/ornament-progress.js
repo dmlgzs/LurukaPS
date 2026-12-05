@@ -28,13 +28,23 @@ function catalog(tables) {
             )
             grades.get(row.rarity).add(row.grade)
         }
-        catalogs.set(tables, { items, levels, itemLevels, rarities, grades })
+        const maximumStar = Math.max(0, ...[...grades.values()].flatMap((values) => [...values]))
+        catalogs.set(tables, { items, levels, itemLevels, rarities, grades, maximumStar })
     }
     return catalogs.get(tables)
 }
 export function ornamentProgressRule(tables, tokens) {
     const [kind, a, b, count] = tokens
     if (kind === 12212) return tokens.length === 3 && a === 0 && uint(b) && b > 0
+    if (kind === 15034)
+        return (
+            tokens.length === 3 &&
+            a === HERO_ACCESSORY_SLOT_COUNT &&
+            uint(b) &&
+            b > 0 &&
+            tables.find('common_condition', kind)?.name === 'HeroEquipStarMax' &&
+            catalog(tables).maximumStar > 0
+        )
     if (
         ![12275, 13005, 13036, 15033, 16018].includes(kind) ||
         tokens.length !== 4 ||
@@ -148,7 +158,9 @@ export function ornamentProgressValue(tables, state, tokens, facts = new Map()) 
         return [...records.values()].filter(
             (row) => (!a || row.config.rarity === a) && row.grade !== null && row.grade >= b,
         ).length
-    const counted = new Set()
+    const counted = new Set(),
+        maximumStar = kind === 15034 ? catalog(tables).maximumStar : null,
+        needed = kind === 16018 || kind === 15034 ? a : b
     for (const { actor: hero } of permanentHeroFavorRecords(tables, state)) {
         const worn = new Set()
         ensure(
@@ -162,15 +174,17 @@ export function ornamentProgressValue(tables, state, tokens, facts = new Map()) 
                 row &&
                 row.config.type === slot + 1 &&
                 row.item.wear_hero === hero.guid &&
-                (kind === 12275
-                    ? row.config.rarity >= a
-                    : kind === 16018
-                      ? row.grade !== null && row.grade >= b
-                      : row.level >= a)
+                (kind === 15034
+                    ? row.grade !== null && row.grade === maximumStar
+                    : kind === 12275
+                      ? row.config.rarity >= a
+                      : kind === 16018
+                        ? row.grade !== null && row.grade >= b
+                        : row.level >= a)
             )
                 worn.add(guid)
         }
-        if (worn.size >= (kind === 16018 ? a : b)) counted.add(String(hero.guid))
+        if (worn.size >= needed) counted.add(String(hero.guid))
     }
     return counted.size
 }
