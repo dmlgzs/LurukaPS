@@ -30,6 +30,7 @@ import {
     publishArenaSp,
 } from '../npc-kibo-sp.js'
 import { enemyDefinition } from '../enemy-state.js'
+import { recordHeroDefeat } from '../hero-defeat-progress.js'
 import { recordTrackingDeath } from '../pet-tracking.js'
 import { recordGuidedKill } from '../task-kills.js'
 import { notifyActive } from '../daily-active.js'
@@ -478,7 +479,7 @@ export function registerCombat(on) {
             definition = enemyDefinition(c.tables, c.state, id)
             return definition
         }
-        const update = (id, values, source, applyHp = true) => {
+        const update = (id, values, source, applyHp = true, hurt, sourceDefinition) => {
             if (id === '0') return
             const transform = changePlayerTransformHp(
                 c.tables,
@@ -526,6 +527,8 @@ export function registerCombat(on) {
                     saved.hp = Math.max(0, Math.min(max.hp, saved.hp + values.delta))
                 saved.alive_state = c.sharedBattle?.heroAliveState(id, saved, previousHp) ?? (saved.hp > 0 ? 0 : 1)
                 observeAcceptedHeroVitals(c.state, id, saved, 'accepted-10705-row', c.now)
+                if (applyHp && hurt && previousHp > 0 && saved.hp === 0)
+                    recordHeroDefeat(c, { heroId: id, definition: sourceDefinition, hurt, previousHp, hp: saved.hp })
                 if (entrustRun && entrustRun.hero_deaths !== undefined && previousHp > 0 && saved.hp === 0)
                     entrustRun.hero_deaths++
                 changed.set(id, { uuid: id, hp: saved.hp, sp: saved.sp, alive_state: saved.alive_state, reason: 0 })
@@ -603,8 +606,8 @@ export function registerCombat(on) {
                 continue
             if (row.hurt_info) {
                 const h = row.hurt_info
-                const targetDefinition = prepareEnemy(h.tar_id)
-                prepareEnemy(h.from_id)
+                const targetDefinition = prepareEnemy(h.tar_id),
+                    sourceDefinition = prepareEnemy(h.from_id)
                 const eventTime = h.verify_info?.op_time ?? r.base_time ?? '0'
                 if (
                     !(c.sharedBattle
@@ -681,6 +684,8 @@ export function registerCombat(on) {
                     },
                     h.from_id,
                     !dummy,
+                    h,
+                    sourceDefinition,
                 )
                 reportSp(h.from_id, h.from_sp)
                 observeServerBreakHurt(c, h)

@@ -67,6 +67,7 @@ import { buildingPlacementRule, buildingPlacementValue } from './building-placem
 import { playableCompletionRule, playableCompletionValue } from './playable-completion-progress.js'
 import { kiboSurveyScoreRule, kiboSurveyScoreValue } from './activity-kibo-survey.js'
 import { worldMaterialCountRule, worldMaterialCountValue } from './world-material-count.js'
+import { heroDefeatRule, heroDefeatValue } from './hero-defeat-progress.js'
 
 const tail = (t) => t.at(-1),
     one = () => 1,
@@ -158,6 +159,7 @@ function registry() {
     bind('canteen-food', [15013], canteenFoodAdditionRule, canteenFoodAdditionValue)
     bind('capture-talent', [15040], captureTalentProgressRule, captureTalentProgressValue)
     bind('enemy-break', [13086], enemyBreakRule, enemyBreakValue)
+    bind('hero-defeat', [15019], heroDefeatRule, heroDefeatValue)
     bind('special-miss', [13089], specialMissRule, specialMissValue)
     bind('pet-gene', [15044], petGeneProgressRule, petGeneProgressValue)
     bind('pet-labor', [15026], petLaborScoreRule, petLaborScoreValue)

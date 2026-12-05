@@ -110,6 +110,7 @@ import {
 import {
     achievementSnapshot,
     notifyAchievements,
+    notifyConditionAchievements,
     notifyWorldBossAchievements,
     notifyCultRankAchievements,
     notifyCrisisAchievements,
@@ -1846,6 +1847,7 @@ export class Game {
                 const beforeCrisisRevision = crisisRevision(state)
                 const beforeNpcWeatherRevision = state.npcDuelWeatherProgress?.revision ?? 0
                 const beforeCultRankRevision = state.cultRankRevision ?? 0
+                const beforeHeroDefeatRevision = state.heroDefeatProgress?.revision ?? 0
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = state.petHandbookBonuses
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
@@ -2218,6 +2220,11 @@ export class Game {
                 )
                 const systemPlan = state.systemUnlockProgress === undefined ? null : this.systemUnlocks.observe(state)
                 const worldKillProgressPackets = []
+                const heroDefeatProgressPackets = []
+                if (battleReport && (state.heroDefeatProgress?.revision ?? 0) !== beforeHeroDefeatRevision) {
+                    const push = (name, value) => heroDefeatProgressPackets.push(this.packet(name, value))
+                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'hero-defeat')
+                }
                 if (battleReport && (state.worldBossKillProgress?.revision ?? 0) !== worldBossKillRevision) {
                     const push = (name, value) => worldKillProgressPackets.push(this.packet(name, value))
                     notifyWorldBossJourney({ ...context, push, pushBefore: push })
@@ -2277,6 +2284,7 @@ export class Game {
                         : []),
                     ...packets,
                     ...pushes,
+                    ...heroDefeatProgressPackets,
                     ...worldKillProgressPackets,
                     ...crisisProgressPackets,
                     ...npcWeatherProgressPackets,
@@ -2326,7 +2334,8 @@ export class Game {
                                   (draft.worldBossDaily?.revision ?? 0) !== (base.worldBossDaily?.revision ?? 0) ||
                                   (draft.worldBossRespawns?.revision ?? 0) !==
                                       (base.worldBossRespawns?.revision ?? 0) ||
-                                  (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0)
+                                  (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0) ||
+                                  (draft.heroDefeatProgress?.revision ?? 0) !== (base.heroDefeatProgress?.revision ?? 0)
                             : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
                               ? (draft, base) => {
                                     if ((draft.taskItemRevision ?? 0) !== (base.taskItemRevision ?? 0)) return true

@@ -72,7 +72,15 @@ export function achievementCatalogue(tables) {
             cultivation,
         })
     }
-    const model = { rows, byId, groups, rules }
+    const bySource = new Map()
+    for (const [id, rule] of rules) {
+        if (!rule.supported) continue
+        for (const leaf of rule.conditionProgram.leaves) {
+            if (!bySource.has(leaf.sourceKey)) bySource.set(leaf.sourceKey, new Set())
+            bySource.get(leaf.sourceKey).add(id)
+        }
+    }
+    const model = { rows, byId, groups, rules, bySource }
     catalogues.set(tables, model)
     return model
 }
@@ -369,6 +377,16 @@ export function notifyWorldBossAchievements(c) {
     if (!selection.size) return
     // Battle reports borrow unrelated branches. Observe only this verified
     // source family and clone its receipt branch before mutating it.
+    c.state.achievements = structuredClone(c.state.achievements)
+    const changed = observeAchievements(c.tables, c.state, c.now, selection)
+    if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
+}
+
+export function notifyConditionAchievements(c, sourceKey) {
+    const selection = achievementCatalogue(c.tables).bySource.get(sourceKey)
+    if (!selection?.size) return
+    // A deferred combat draft borrows the ledger. Own it only when this
+    // source actually changed, then use the same generic observer and wire.
     c.state.achievements = structuredClone(c.state.achievements)
     const changed = observeAchievements(c.tables, c.state, c.now, selection)
     if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
