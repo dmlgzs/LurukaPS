@@ -1984,7 +1984,6 @@ export class Game {
                     observeActiveCounters(context, activeCountersBefore)
                     observeRepeatStamina(context, activeCountersBefore)
                     notifyActive(context)
-                    notifyBattlePassTasks(context)
                 }
                 if ((state.reputationRevision ?? 0) !== reputationRevision)
                     context.pushBefore('CSProtoReputationInfo', reputationSnapshot(this.tables, state))
@@ -2040,14 +2039,6 @@ export class Game {
                         .map((task) => task.task_id)
                     context.push('CSProtoTaskSync', { ...taskSnapshot(this.tables, state), new_task_ids: newlyVisible })
                 }
-                if (
-                    !battleReport &&
-                    /^(CSProtoTask|CSProtoGMCommand|CSProtoAddChat|CSProtoLvUp|CSProtoEnterEntrust|CSProtoQuitEntrust|CSProtoCatchPet|CSProtoProductFinish)/.test(
-                        e.name,
-                    )
-                ) {
-                    this.activities.notify(context)
-                }
                 if (state.home?.technology && state.player.basic_info.lv !== playerLevelBefore) {
                     technologyPoints(this.tables, state)
                     state.homeRevision = (state.homeRevision || 0) + 1
@@ -2072,8 +2063,20 @@ export class Game {
                 if (mountAcquisition) initializeFlightMount(this.tables, state)
                 const petExploration =
                     (state.petRevision ?? 0) !== petRevision ? observePetExploration(this.tables, state, now) : null
-                if (!battleReport) settlePetHandbookReports(this.tables, state)
+                const reportRewardsChanged = !battleReport && settlePetHandbookReports(this.tables, state)
                 if (!battleReport) preparePetHandbook(this.tables, state)
+                if (!battleReport) notifyBattlePassTasks(context)
+                // Survey reads the same settled acquisition fact as11020.
+                // Publish after settlement, including hatch/evolution/reward
+                // producers that are not named CatchPet or GMCommand.
+                if (
+                    !battleReport &&
+                    (reportRewardsChanged ||
+                        /^(CSProtoTask|CSProtoGMCommand|CSProtoAddChat|CSProtoLvUp|CSProtoEnterEntrust|CSProtoQuitEntrust|CSProtoCatchPet|CSProtoProductFinish)/.test(
+                            e.name,
+                        ))
+                )
+                    this.activities.notify(context)
                 const reportSync = battleReport
                     ? []
                     : takePetHandbookReports(state, session.petHandbookReportReady).map((value) =>
@@ -2741,6 +2744,17 @@ export class Game {
                     })
                 }
                 const reportRewardsChanged = settlePetHandbookReports(this.tables, state)
+                if (reportRewardsChanged) {
+                    const acquisitionContext = {
+                        id,
+                        state,
+                        tables: this.tables,
+                        now,
+                        pushBefore: (name, value) => packets.push(this.packet(name, value)),
+                    }
+                    this.activities.notify(acquisitionContext)
+                    notifyBattlePassTasks(acquisitionContext)
+                }
                 const reportPackets = takePetHandbookReports(state, session?.petHandbookReportReady).map((value) =>
                     this.packet('SCProtoPetHandbookReportReward', value),
                 )

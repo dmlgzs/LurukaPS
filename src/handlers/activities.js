@@ -155,7 +155,7 @@ export function registerActivities(on, tables, options = {}) {
                 ensure(
                     result.complete === true,
                     'Activity reward conditions not complete',
-                    [80008, 16083].some((kind) => finishConditionHasKind(row.finishCondition, kind))
+                    [80008, 16083, 81011].some((kind) => finishConditionHasKind(row.finishCondition, kind))
                         ? ErrorCode.ActivityRewardStateError
                         : ErrorCode.InvalidArgument,
                 )

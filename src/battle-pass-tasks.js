@@ -17,6 +17,7 @@ import { rewardSource } from './reward-source.js'
 import { battlePassAbyssRule, battlePassAbyssValue } from './battle-pass-abyss.js'
 import { reconcileBattlePassGachaHistory } from './battle-pass-gacha-history.js'
 import { reconcileBattlePassOrderHistory } from './battle-pass-order-history.js'
+import { kiboSurveyTaskRule, kiboSurveyTaskValue } from './activity-kibo-survey.js'
 import {
     productionProgressRule,
     productionProgressPeriodKey,
@@ -108,6 +109,7 @@ export function battlePassTaskModel(tables) {
                 )
             const supported =
                 event ||
+                (row.type === 3 && tokens.at(-1) === row.param && kiboSurveyTaskRule(tables, tokens)) ||
                 battlePassAbyssRule(tables, row, tokens) ||
                 (row.type === 2 && tokens.at(-1) === row.param && materialClearRule(tables, tokens)) ||
                 (row.type === 2 && tokens.at(-1) === row.param && productionProgressRule(tables, tokens)) ||
@@ -133,6 +135,7 @@ export function battlePassTaskModel(tables) {
             taskIds = [],
             growupIds = [],
             abyssLevelIds = [],
+            surveyIds = new Set(),
             systemIds = new Set()
         for (const row of rows) {
             for (const [, id] of row.showRules ?? []) systemIds.add(id)
@@ -147,6 +150,7 @@ export function battlePassTaskModel(tables) {
                 if (event) growupIds.push(event.id)
             }
             if (row.kind === 13111 && row.supported) abyssLevelIds.push(row.args[0])
+            if (row.kind === 81012 && row.supported) surveyIds.add(row.args[0])
         }
         catalogues.set(tables, {
             rows,
@@ -157,6 +161,7 @@ export function battlePassTaskModel(tables) {
             taskIds,
             growupIds,
             abyssLevelIds,
+            surveyIds: [...surveyIds],
             systemIds: [...systemIds],
             visibilityTimes: rows
                 .flatMap((r) => [r.showTime, r.endTime])
@@ -244,6 +249,7 @@ function value(tables, state, row, taskPeriod, now) {
     if (row.kind === 15008) return state.dailyActive?.day?.active ?? 0
     if (row.kind === 15009) return state.dailyActive?.week?.active ?? 0
     if (row.kind === 13111) return battlePassAbyssValue(tables, state, row.args[0], now)
+    if (row.kind === 81012) return kiboSurveyTaskValue(tables, state, row.args[0], now)
     if (row.kind === 2007)
         return Number((state.taskRecords ?? []).some((r) => r.task_id === row.args[0] && r.count > 0))
     if (row.kind === 80003) {
@@ -378,6 +384,7 @@ export function notifyBattlePassTasks(c) {
             (id) => new Set((c.state.activities?.[id]?.growup?.end_data?.complete_end ?? []).map((x) => x.id)).size,
         ),
         ...model.abyssLevelIds.map((id) => battlePassAbyssValue(c.tables, c.state, id, c.now)),
+        ...model.surveyIds.map((id) => kiboSurveyTaskValue(c.tables, c.state, id, c.now)),
         ...[...model.resourceKeys].map((key) => c.state.battlePassResources?.[p.key]?.[key] ?? 0),
     ].join(':')
     if (source === p.ledger.observedSources) return

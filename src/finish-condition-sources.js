@@ -65,6 +65,7 @@ import { readingAchievementRule, readingAchievementValue } from './reading-achie
 import { forgeProgressRule, forgeProgressValue } from './forge-progress.js'
 import { buildingPlacementRule, buildingPlacementValue } from './building-placement-progress.js'
 import { playableCompletionRule, playableCompletionValue } from './playable-completion-progress.js'
+import { kiboSurveyScoreRule, kiboSurveyScoreValue } from './activity-kibo-survey.js'
 
 const tail = (t) => t.at(-1),
     one = () => 1,
@@ -89,6 +90,15 @@ function registry() {
         }
     }
     const all = ['achievement', 'daily', 'event-reward']
+    bind(
+        'kibo-survey-score',
+        [81011],
+        (t, a, c) => kiboSurveyScoreRule(t, a, c.activityId),
+        null,
+        tail,
+        ['event-reward'],
+        (c, l) => kiboSurveyScoreValue(c.tables, c.state, l.tokens, c.activityId, c.now, c.facts),
+    )
     bind(
         'level',
         [2004],
@@ -238,7 +248,7 @@ export function compileRegisteredFinishSource(ctx, tokens, root) {
         return definition ? { sourceKey: 'shop-clear', definition, target: 1 } : null
     }
     for (const spec of registry().kinds.get(tokens[0]) ?? []) {
-        if (!spec.scopes.includes(ctx.scope) || !spec.rule(ctx.tables, tokens)) continue
+        if (!spec.scopes.includes(ctx.scope) || !spec.rule(ctx.tables, tokens, ctx)) continue
         const target = spec.target(tokens, { ...ctx, root })
         if (positive(target)) return { sourceKey: spec.key, target }
     }

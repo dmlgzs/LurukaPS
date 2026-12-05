@@ -19,6 +19,7 @@ import { activityWindow, activityUnlocked, activityGuideIssues } from './activit
 import { versionSignSnapshot } from './activity-version-sign.js'
 import { followActivitySnapshot } from './activity-follow.js'
 import { activityLoginDayValue } from './activity-login-days.js'
+import { kiboSurveySnapshot } from './activity-kibo-survey.js'
 
 export class ActivityCatalog {
     constructor(tables, { tourPolicy, cultRankReader } = {}) {
@@ -297,6 +298,7 @@ export class ActivityCatalog {
             const entry = this.entry(state, row.id)
             entry.opened ||= now
             const data = {}
+            const facts = new Map()
             if ([1, 3].includes(row.type)) {
                 const days = this.tables.get('game_events_day_attendance').filter((x) => x.eventId === row.systemId)
                 if (
@@ -327,9 +329,9 @@ export class ActivityCatalog {
                 data.grow_up = growupPresentation(this.tables, this.growup.ensure(entry, row.systemId))
             else if (row.type === 80) data.tour_group = this.tours.snapshot(entry, row, now)
             else if (row.type === 150) data.activity_follow = followActivitySnapshot(this.tables, entry, row)
+            else if (row.type === 130) data.kibo_survey = kiboSurveySnapshot(this.external, state, row.id, now, facts)
             // Complex activities don't receive made-up grow-up/party/tour state.
             // Their configuration is visible; gameplay awaits its own implementation.
-            const facts = new Map()
             const rewards = (this.rewardsByGroup.get(row.id) ?? []).map((x) => {
                 const result = this.finishConditionResult(
                         x.finishCondition,
@@ -350,7 +352,7 @@ export class ActivityCatalog {
                 }
             })
             // Do not dereference null subtype data in the client's specialized stores.
-            if (![8, 20, 40, 50, 130].includes(row.type))
+            if (![8, 20, 40, 50].includes(row.type))
                 activitys.push({
                     id: row.id,
                     time: entry.opened,
