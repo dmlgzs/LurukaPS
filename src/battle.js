@@ -328,7 +328,7 @@ export function syncBattle(c, { actorIds = null, heroSyncReason = 1 } = {}) {
     })
     const active = activeFormationManager(c.state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
-        heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id)),
+        heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
         petSp = c.state.combat?.map_id === c.state.world.map_id ? (c.state.combat.petSp ?? {}) : {}
     c.push('CSProtoObjBattleInfoSync', {
         infos: [
