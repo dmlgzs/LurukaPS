@@ -32,6 +32,7 @@ import { savedDifferentEyesRule, savedDifferentEyesValue } from './appearance-sa
 import { manualFoodRule, manualFoodValue } from './manual-food-progress.js'
 import { petStateAchievementRule, petStateAchievementValue } from './pet-state-achievements.js'
 import { captureFamilyRule, captureFamilyValue } from './capture-family-progress.js'
+import { dormClientRule, dormClientValue } from './dorm-client-progress.js'
 import {
     productionProgressRule,
     productionProgressValue,
@@ -154,6 +155,7 @@ export function achievementCatalogue(tables) {
                 achievementStateRule(tokens) ||
                 (row.param === 1 && savedDifferentEyesRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && manualFoodRule(tables, tokens)) ||
+                ((kind === 15076 ? row.param === 1 : tokens.at(-1) === row.param) && dormClientRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && petStateAchievementRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && captureFamilyRule(tables, tokens)) ||
                 (row.param === 1 && petAreaAchievementRule(tables, tokens)) ||
@@ -265,6 +267,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (kind === 15039) return manualFoodValue(tables, state, rule.tokens)
     if ([15041, 13093, 16020].includes(kind)) return petStateAchievementValue(tables, state, rule.tokens, facts)
     if (kind === 15043) return captureFamilyValue(tables, state, rule.tokens, facts)
+    if ([15075, 15076, 15077].includes(kind)) return dormClientValue(tables, state, rule.tokens)
     if (kind === 16042) return journeyAstraxiomLevelValue(tables, state, rule.tokens, facts)
     if (kind === 2007) return completedTasks.has(p[0]) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
@@ -333,6 +336,7 @@ export function observeAchievements(tables, state, now, selection) {
                 [
                     13008, 13086, 13089, 15040, 15013, 16042, 16014, 15092, 15081, 15039, 15041, 13093, 15043, 16020,
                 ].includes(rule.tokens?.[0])) ||
+            (rule.supported && dormClientRule(tables, rule.tokens)) ||
             !!rule.shopPurchaseAlternative ||
             !!rule.shopClearAlternative ||
             !!rule.cultivation ||
@@ -419,6 +423,7 @@ export function observeAchievements(tables, state, now, selection) {
                 ErrorCode.GameConfig,
             )
         if (
+            (rule.supported && dormClientRule(tables, rule.tokens)) ||
             rule.shopPurchaseAlternative ||
             rule.shopClearAlternative ||
             rule.cultivation ||
