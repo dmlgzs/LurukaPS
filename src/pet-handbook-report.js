@@ -5,6 +5,7 @@ import { parseRewards, grantRewards } from './rewards.js'
 import { preparePetHandbook, markHandbookDirty } from './pet-handbook.js'
 import { parsePetGuid } from './pet-guid.js'
 import { takePermanentPetAcquisitions } from './pet-acquisition-context.js'
+import { recordHandbookObtain } from './pet-handbook-obtains.js'
 
 const valid = (condition, text) => ensure(condition, text, ErrorCode.GameConfig)
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
@@ -37,7 +38,18 @@ export function settlePetHandbookReports(tables, state) {
         if (row.iconographyshow !== 1 || !row.iconographyTaskId) continue
         const cap = row.iconographyreporttimes
         valid(uint(cap), 'Invalid pet handbook report limit')
+        preparePetHandbook(tables, state, { only: [event.configId] })
+        const previous = state.petHandbook?.[event.configId],
+            count = previous?.report_reward_times ?? 0
+        valid(previous && uint(count), 'Invalid saved pet handbook report count')
+        const obtained = recordHandbookObtain(previous, event.source)
+        state.petHandbook[event.configId] = obtained
+        markHandbookDirty(state, event.configId)
+        changed = true
+        // A zero payment limit is not a zero acquisition limit. These are
+        // independent client fields, including for current story species.
         if (!cap) continue
+        valid(count <= cap, 'Invalid saved pet handbook report count')
         ensure(
             !String(row.iconographyreportnormalreward ?? '').trim(),
             'Post-limit pet report rewards require support',
@@ -50,14 +62,9 @@ export function settlePetHandbookReports(tables, state) {
             'Pet handbook report instance rewards require support',
             ErrorCode.FunctionClosed,
         )
-        preparePetHandbook(tables, state, { only: [event.configId] })
-        const previous = state.petHandbook?.[event.configId],
-            count = previous?.report_reward_times ?? 0
-        valid(previous && uint(count) && count <= cap, 'Invalid saved pet handbook report count')
         if (count === cap) continue
         const granted = grantRewards(tables, state, [rewards[count]])
-        state.petHandbook[event.configId] = { ...previous, report_reward_times: count + 1 }
-        markHandbookDirty(state, event.configId)
+        state.petHandbook[event.configId] = { ...obtained, report_reward_times: count + 1 }
         const pending = state.petHandbookReportPending ?? []
         valid(Array.isArray(pending), 'Invalid pending handbook reports')
         state.petHandbookReportPending = [

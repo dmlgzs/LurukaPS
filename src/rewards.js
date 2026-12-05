@@ -27,6 +27,7 @@ import { grantVehicle } from './vehicles.js'
 import { grantWorldPoint } from './world-point-rewards.js'
 import { ownedMountSaddles } from './mounts.js'
 import { recordSoulessenceAcquisition } from './soulessence-acquisition.js'
+import { observePermanentPetAcquisition, PetAcquisitionSource } from './pet-acquisition-context.js'
 export { validateRewardDefinitions } from './reward-definitions.js'
 function withProfileDisplayItem(reward) {
     // Current RewardManager.FilterSpecialSrc routes hero/soul parents to
@@ -106,10 +107,12 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             changeTaskItem(tables, state, itemid, itemnum)
         } else if (itemtype === 5) {
             const pets = createPets(tables, state, itemid, itemnum)
+            for (const pet of pets) observePermanentPetAcquisition(state, pet, PetAcquisitionSource.Item)
             granted.push(...pets.map((p) => ({ itemtype: 5, itemid, itemnum: 1, guid: p.guid })))
             continue
         } else if (itemtype === 30) {
             const pets = createCustomizedPets(tables, state, itemid, itemnum)
+            for (const pet of pets) observePermanentPetAcquisition(state, pet, PetAcquisitionSource.Item)
             granted.push(...pets.map((p) => ({ itemtype: 30, itemid, itemnum: 1, guid: p.guid })))
             continue
         } else if (itemtype === 9) {

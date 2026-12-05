@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { observeHandbookAppearance } from './pet-handbook-appearance.js'
+import { handbookObtainCount, handbookObtainSource } from './pet-handbook-obtains.js'
 
 const caches = new WeakMap()
 const warnedAmbiguities = new Set()
@@ -153,6 +154,8 @@ function wire(row) {
         colors: row.colors ?? [],
         colorfuls: row.colorfuls ?? [],
         report_reward_times: row.report_reward_times ?? 0,
+        obtain_count: handbookObtainCount(row),
+        source: handbookObtainSource(row),
         selected_colorful: row.selected_colorful ?? 0,
     }
 }

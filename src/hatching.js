@@ -14,6 +14,7 @@ import { selectBaseHatchSpecies, constrainedEggPools } from './egg-pools.js'
 import { hatchGuaranteeRule, planHatchGuarantee, recordHatchGuarantee } from './hatch-guarantees.js'
 import { createPets } from './pets.js'
 import { hatchSeconds } from './hatching-time.js'
+import { observePermanentPetAcquisition, PetAcquisitionSource } from './pet-acquisition-context.js'
 export function hatchBuilding(state, guid) {
     const b = state.home?.builds.find((b) => b.guid === guid)
     ensure(b, 'An owned hatch building is required', ErrorCode.HomeNoBuild)
@@ -136,6 +137,7 @@ export function claimHatch(c, job) {
     if (c.state.eggHatchConstraints) delete c.state.eggHatchConstraints[job.eggGuid]
     c.state.eggRevision = (c.state.eggRevision || 0) + 1
     job.claimed = 1
+    observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.Hatch)
     return { itemtype: 5, itemid: job.petId, itemnum: 1, guid: pet.guid }
 }
 export function cancelHatch(c, job) {

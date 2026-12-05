@@ -3,7 +3,7 @@ import { ErrorCode } from '../error-codes.js'
 import { purchaseMonthly, monthlyPayload } from '../monthly-card.js'
 import { giveAllRewards } from '../give-all.js'
 import { gmRosterCatalogue, gmHeroRewards, gmPetRewards } from '../gm-roster-catalogue.js'
-import { withPetAcquisitionRequest } from '../pet-acquisition-context.js'
+import { withPetAcquisitionRequest, PetAcquisitionSource } from '../pet-acquisition-context.js'
 import { settlePetHandbookReports } from '../pet-handbook-report.js'
 import { unlockCurrentGmWorldPoints } from '../gm-world-points.js'
 import { ownedMountSaddles } from '../mounts.js'
@@ -306,7 +306,7 @@ export function createGMRunner({ enabled = true } = {}) {
             settlePetHandbookReports(c.tables, c.state)
             c.push('CSProtoGMCommandsSync', { result: Buffer.from(results.join('\n')).toString('base64') })
             return {}
-        })
+        }, PetAcquisitionSource.GM)
     const runText = (c, text) => {
         const result = run(c, [{ command: Buffer.from(text).toString('base64') }])
         if (text.trim().toLowerCase() === 'help')
