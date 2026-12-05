@@ -33,6 +33,7 @@ import { repairSavedElevatorVisibility } from './world-elevator.js'
 import { recordWorldDiscovery } from '../world-discovery.js'
 import { expireTaskTrialGroup, trialPayload } from './trial-groups.js'
 import { currentTaskTransferPoint, validateTaskTransfer } from '../task-scenes.js'
+import { currentWorldInteractionTransferPoint } from '../world-interaction-transfer.js'
 import { heroBattleLimits, heroModules, syncBattle } from '../battle.js'
 import { ensure, group, pet, syncGroupControl } from './common.js'
 import { mountPayload, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
@@ -475,7 +476,8 @@ export function registerWorld(on) {
                     currentTaskTransferPoint(c.tables, c.state, p) ||
                     currentPlayableTransferPoint(c.tables, c.state, p, r) ||
                     currentCampaignTaskTransferPoint(c.tables, c.state, p) ||
-                    currentAbyssEntranceTransferPoint(c.tables, c.state, p)),
+                    currentAbyssEntranceTransferPoint(c.tables, c.state, p) ||
+                    currentWorldInteractionTransferPoint(c, p, r)),
             'Point is not unlocked',
         )
         const sameScene = c.state.world.map_id === p.cityId
