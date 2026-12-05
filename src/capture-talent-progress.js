@@ -1,6 +1,7 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/capture-talent-progress-policy.json' with { type: 'json' }
+import { captureAppearanceSnapshot } from './capture-appearance-snapshot.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -212,6 +213,7 @@ export function recordCaptureTalent(c, pet, targetId) {
     }
     ensure(previous.revision < 0xffffffff, 'Capture potential history is full', ErrorCode.GameConfig)
     const family = c.tables.get('pet_rank').find((row) => row.petId === pet.config_id)?.petGroup
+    const appearance = captureAppearanceSnapshot(pet)
     const fact = {
         pet_guid: pet.guid,
         pet_id: receipt.pet_id,
@@ -224,6 +226,7 @@ export function recordCaptureTalent(c, pet, targetId) {
         captured_at: receipt.time,
         capture_scope: structuredClone(receipt.capture_scope ?? null),
         ...captureTalentSnapshot(c.tables, pet),
+        ...(appearance ? { appearance } : {}),
     }
     c.state.captureTalentProgress = {
         version: 1,

@@ -92,6 +92,8 @@ test('current phantom capture card applies its sealed special appearance before 
                 packets.indexOf(notice) <
                     packets.findIndex((p) => p.id === f.protocol.byName.get('CSProtoCatchPet').id),
         )
+        const captureAppearance = { version: 1, color: pet.color, colorful: pet.colorful, special: pet.special }
+        assert.deepEqual(state().captureTalentProgress.captures[pet.guid].appearance, captureAppearance)
         const synced = decode(notice).pet_infos.pets.find((r) => r.guid === pet.guid)
         assert.equal(synced.special, pet.special)
         assert.equal(synced.color, pet.color)
@@ -107,6 +109,7 @@ test('current phantom capture card applies its sealed special appearance before 
             committed,
         )
         assert.equal(response(f.call('CatchPet', request), 'CatchPet').guid, pet.guid)
+        assert.deepEqual(state().captureTalentProgress.captures[pet.guid].appearance, captureAppearance)
         assert.equal(count(), beforeCount - 1)
     } finally {
         f.store.close()
