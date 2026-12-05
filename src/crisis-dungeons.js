@@ -85,6 +85,18 @@ export function crisisClearCount(state) {
         count = Math.min(0xffffffff, count + validateRecord(row, id).clear_count)
     return count
 }
+export function crisisVictoryFacts(state) {
+    return Object.entries(ledger(state).victories).map(([key, row]) => {
+        ensure(String(row?.instance_id) === key, 'Crisis victory identity is damaged', ErrorCode.GameConfig)
+        return victoryReceipt(state, {
+            kind: 'crisis',
+            instance_id: row.instance_id,
+            entrust_id: row.entry_id,
+            dungeon_id: row.dungeon_id,
+            map_id: row.map_id,
+        })
+    })
+}
 export function crisisDifficultyClearCount(state, minimum) {
     ensure(positive(minimum), 'Invalid crisis difficulty threshold', ErrorCode.GameConfig)
     let count = 0
@@ -251,7 +263,7 @@ function grantStars(tables, state, rows) {
         rewards: { rewards: grantRewards(tables, state, row.rewards), src: rewardSource(tables, 'crisisChallenge') },
     }))
 }
-export function recordCrisisVictory(tables, state, run, mask, now, fresh = false) {
+export function recordCrisisVictory(tables, state, run, mask, now, fresh = false, { singlePlayer = false } = {}) {
     if (!fresh) return false
     const key = crisisRunKey(run),
         old = ledger(state),
@@ -332,6 +344,11 @@ export function recordCrisisVictory(tables, state, run, mask, now, fresh = false
         // Keep the actual winning definition; old receipts remain untouched.
         difficulty: config.entry.difficulty,
         entrust_type: config.entry.difftype,
+        // Only the live local settlement supplies this witness. A restored
+        // aggregate or missing canonical-team state alone is not old history.
+        ...(singlePlayer && state.entrust?.run === run && !state.sharedTeamRun
+            ? { player_mode: 1, ...(uint(run.hero_deaths) ? { hero_deaths: run.hero_deaths } : {}) }
+            : {}),
         star_mask: mask,
         score: 0,
         clearance_time: String(elapsed),

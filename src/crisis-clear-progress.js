@@ -1,4 +1,4 @@
-import { crisisClearCount, crisisDifficultyClearCount } from './crisis-dungeons.js'
+import { crisisClearCount, crisisDifficultyClearCount, crisisVictoryFacts } from './crisis-dungeons.js'
 import policy from '../configs/crisis-difficulty-progress-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -37,4 +37,46 @@ export function crisisClearValue(tables, state, tokens, facts = new Map()) {
     if (!facts.has(key))
         facts.set(key, tokens[1] === 0 ? crisisClearCount(state) : crisisDifficultyClearCount(state, tokens[1]))
     return facts.get(key)
+}
+
+export function crisisAchievementRule(tables, tokens) {
+    if (
+        !Array.isArray(tokens) ||
+        ![15057, 15058].includes(tokens[0]) ||
+        !tokens.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff)
+    )
+        return false
+    const row = tables.find('common_condition', tokens[0]),
+        difficulty = tokens[0] === 15057 ? tokens[1] : tokens[3]
+    if (!positive(difficulty) || !tables.get('dungeon_crisiscrusade').some((r) => r.difficulty === difficulty))
+        return false
+    if (tokens[0] === 15057)
+        return tokens.length === 3 && positive(tokens[2]) && row?.name === 'DungeonCrisiscrusadeHP' && row.type === 0
+    // Multiplayer remains deferred. The mode1 selector comes from the current
+    // single-player goal, not difftype or the client's PlayingManager class.
+    return (
+        tokens[0] === 15058 &&
+        tokens.length === 5 &&
+        tokens[1] === 1 &&
+        positive(tokens[2]) &&
+        positive(tokens[4]) &&
+        row?.name === 'DungeonCrisiscrusadeTimeDif' &&
+        row.type === 0
+    )
+}
+export function crisisAchievementValue(tables, state, tokens, facts = new Map()) {
+    if (!crisisAchievementRule(tables, tokens)) return null
+    const key = 'crisis:verified-victory-facts'
+    if (!facts.has(key)) facts.set(key, crisisVictoryFacts(state))
+    const minimum = tokens[0] === 15057 ? tokens[1] : tokens[3],
+        maximumTime = tokens[0] === 15058 ? BigInt(tokens[2]) * 1000n : null
+    return facts
+        .get(key)
+        .filter(
+            (row) =>
+                row.player_mode === 1 &&
+                positive(row.difficulty) &&
+                row.difficulty >= minimum &&
+                (tokens[0] === 15057 ? row.hero_deaths === 0 : BigInt(row.clearance_time) <= maximumTime),
+        ).length
 }

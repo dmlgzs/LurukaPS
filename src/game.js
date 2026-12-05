@@ -110,6 +110,7 @@ import {
     notifyAchievements,
     notifyWorldBossAchievements,
     notifyCultRankAchievements,
+    notifyCrisisAchievements,
 } from './achievements.js'
 import { withCultRankSource } from './cult-rank-context.js'
 import { recordLoginDay } from './login-day-progress.js'
@@ -2215,6 +2216,7 @@ export class Game {
                 if (battleReport && crisisRevision(state) !== beforeCrisisRevision) {
                     const push = (name, value) => crisisProgressPackets.push(this.packet(name, value))
                     notifyCrisisJourney({ ...context, push, pushBefore: push })
+                    notifyCrisisAchievements({ ...context, push, pushBefore: push })
                 }
                 const cultRankProgressPackets = []
                 if (battleReport && (state.cultRankRevision ?? 0) !== beforeCultRankRevision) {

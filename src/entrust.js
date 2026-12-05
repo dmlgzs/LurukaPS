@@ -276,7 +276,9 @@ export function settleEntrustVictory(
         return true
     }
     if (run.kind === 'crisis') {
-        recordCrisisVictory(tables, state, run, mask, now, freshActiveDungeonVictory)
+        recordCrisisVictory(tables, state, run, mask, now, freshActiveDungeonVictory, {
+            singlePlayer: !sharedVictory && !state.sharedTeamRun,
+        })
         return true
     }
     const old = state.entrust.records[run.entrust_id]

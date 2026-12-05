@@ -34,6 +34,7 @@ import { petStateAchievementRule, petStateAchievementValue } from './pet-state-a
 import { captureFamilyRule, captureFamilyValue } from './capture-family-progress.js'
 import { dormClientRule, dormClientValue } from './dorm-client-progress.js'
 import { uiClientRule, uiClientValue } from './ui-client-progress.js'
+import { crisisAchievementRule, crisisAchievementValue } from './crisis-clear-progress.js'
 import {
     productionProgressRule,
     productionProgressValue,
@@ -158,6 +159,7 @@ export function achievementCatalogue(tables) {
                 (tokens.at(-1) === row.param && manualFoodRule(tables, tokens)) ||
                 ((kind === 15076 ? row.param === 1 : tokens.at(-1) === row.param) && dormClientRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && uiClientRule(tables, tokens)) ||
+                (tokens.at(-1) === row.param && crisisAchievementRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && petStateAchievementRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && captureFamilyRule(tables, tokens)) ||
                 (row.param === 1 && petAreaAchievementRule(tables, tokens)) ||
@@ -271,6 +273,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (kind === 15043) return captureFamilyValue(tables, state, rule.tokens, facts)
     if ([15075, 15076, 15077].includes(kind)) return dormClientValue(tables, state, rule.tokens)
     if (kind === 15073 || kind === 15080) return uiClientValue(tables, state, rule.tokens)
+    if (kind === 15057 || kind === 15058) return crisisAchievementValue(tables, state, rule.tokens, facts)
     if (kind === 16042) return journeyAstraxiomLevelValue(tables, state, rule.tokens, facts)
     if (kind === 2007) return completedTasks.has(p[0]) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
@@ -341,6 +344,7 @@ export function observeAchievements(tables, state, now, selection) {
                 ].includes(rule.tokens?.[0])) ||
             (rule.supported && dormClientRule(tables, rule.tokens)) ||
             (rule.supported && uiClientRule(tables, rule.tokens)) ||
+            (rule.supported && crisisAchievementRule(tables, rule.tokens)) ||
             !!rule.shopPurchaseAlternative ||
             !!rule.shopClearAlternative ||
             !!rule.cultivation ||
@@ -429,6 +433,7 @@ export function observeAchievements(tables, state, now, selection) {
         if (
             (rule.supported && dormClientRule(tables, rule.tokens)) ||
             (rule.supported && uiClientRule(tables, rule.tokens)) ||
+            (rule.supported && crisisAchievementRule(tables, rule.tokens)) ||
             rule.shopPurchaseAlternative ||
             rule.shopClearAlternative ||
             rule.cultivation ||
@@ -578,6 +583,24 @@ export function notifyEnemyBreakAchievements(c) {
         )
     if (!selection.size) return
     // Battle reports borrow this branch; own it before updating only this family.
+    c.state.achievements = structuredClone(c.state.achievements)
+    const changed = observeAchievements(c.tables, c.state, c.now, selection)
+    if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
+}
+
+export function notifyCrisisAchievements(c) {
+    const model = achievementCatalogue(c.tables),
+        selection = new Set(
+            model.rows
+                .filter((row) => {
+                    const rule = model.rules.get(row.id)
+                    return rule.supported && [15057, 15058].includes(rule.tokens?.[0])
+                })
+                .map((row) => row.id),
+        )
+    if (!selection.size) return
+    // A combat draft borrows unrelated branches. Own the receipt tree before
+    // the scoped observer writes, so a later packet failure can roll it back.
     c.state.achievements = structuredClone(c.state.achievements)
     const changed = observeAchievements(c.tables, c.state, c.now, selection)
     if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
