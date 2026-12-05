@@ -19,7 +19,7 @@ import { randomInt } from 'node:crypto'
 import { completeEntrustObject, validateEntrustObjectInteraction, beginMaterialStoryInteraction } from './entrust.js'
 import { taskNodeCompleted } from '../tasks.js'
 import { recordWorldChestOpen } from '../world-chest-progress.js'
-import { worldInteractionRange } from '../world-interaction-range.js'
+import { requireWorldInteractionRange } from '../world-interaction-range.js'
 import { abyssStartMarkerInteraction } from '../abyss-start-marker.js'
 import { startAbyssBattle } from '../abyss-battle.js'
 import { currentWorldHour } from '../world-time.js'
@@ -337,7 +337,6 @@ export function registerWorldObjects(on, tables) {
                     ? (!full && (stage || stageAdvanced) && !claims[stageKey]) || (full && !claims.complete)
                     : !claims[full ? 'complete' : stageKey]
             if ((claim || (collectionMode && stageAdvanced)) && !old.complete && pending) {
-                const delta = ['x', 'y', 'z'].reduce((n, axis) => n + (c.state.world.pos[axis] - pos[axis]) ** 2, 0)
                 const nearObject = (value) =>
                     value &&
                     ['x', 'y', 'z'].every(
@@ -351,11 +350,17 @@ export function registerWorldObjects(on, tables) {
                     input.element_id > 0 &&
                     nearObject(input.pos) &&
                     nearObject(input.obj?.pos)
-                ensure(
-                    delta <= worldInteractionRange(5000) ** 2 || remoteStateOnly,
-                    'Object is too far away',
-                    ErrorCode.InteractDistanceTooFar,
-                )
+                requireWorldInteractionRange(c, {
+                    position: pos,
+                    baseCm: 5000,
+                    allowRemote: remoteStateOnly,
+                    scope: 'world-object',
+                    targetId: row.id,
+                    spawnerId: row.spawnerId,
+                    objectType: spawner.objectType,
+                    requestPosition: input.pos,
+                    requestObjectPosition: input.obj?.pos,
+                })
                 ensure(
                     worldCondition(row.appearCond, c.state, c.tables) &&
                         (!row.disappearCond || !worldCondition(row.disappearCond, c.state, c.tables)),

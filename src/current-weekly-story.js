@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { weeklyDungeonPolicy } from './weekly-dungeons.js'
+import materialIntroPolicy from '../configs/material-boss-intro-policy.json' with { type: 'json' }
 import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
 
 // Explicit LOCAL capability binding to the audited current3217420 compiler
@@ -118,7 +119,7 @@ function one(tables, name, id) {
 }
 
 function derivePlan(tables, run, profile) {
-    const weekly = one(tables, 'dungeon_weekly', run.entrust_id),
+    const weekly = one(tables, run.kind === 'material' ? 'dungeon_material' : 'dungeon_weekly', run.entrust_id),
         dungeon = one(tables, 'dungeon', run.dungeon_id),
         scene = one(tables, 'dungeon_scene', run.map_id),
         city = one(tables, 'world_city', run.map_id)
@@ -180,16 +181,13 @@ function derivePlan(tables, run, profile) {
     let triggerId = Number(params.bossTriggerID),
         localTriggerSource
     if (params.bossTriggerID === undefined) {
+        const markerPolicy = run.kind === 'material' ? materialIntroPolicy : weeklyDungeonPolicy.intro
         valid(
-            typeof weeklyDungeonPolicy.intro?.enabled === 'boolean' &&
-                weeklyDungeonPolicy.intro.missingBossTrigger === 'unique-initial-interaction-marker',
+            typeof markerPolicy?.enabled === 'boolean' &&
+                markerPolicy.missingBossTrigger === 'unique-initial-interaction-marker',
             'LOCAL weekly missing-trigger policy is invalid',
         )
-        ensure(
-            weeklyDungeonPolicy.intro.enabled,
-            'LOCAL weekly missing-trigger compatibility is disabled',
-            ErrorCode.FunctionClosed,
-        )
+        ensure(markerPolicy.enabled, 'LOCAL weekly missing-trigger compatibility is disabled', ErrorCode.FunctionClosed)
         valid(stages[0].index === 1, 'Weekly initial interaction marker is unavailable')
         triggerId = stages[0].row.id
         localTriggerSource = {
@@ -223,7 +221,7 @@ function derivePlan(tables, run, profile) {
     const boxes = tables.get('stamina_chest_drop').filter((row) => row.worldFilter === '4|' + dungeon.id)
     valid(
         boxes.length === 1 &&
-            boxes[0].type === 6 &&
+            (run.kind === 'material' || boxes[0].type === 6) &&
             boxes[0].worldmapcityid === run.map_id &&
             boxes[0].worldmapid === stages[2].row.id,
         'Weekly chest mapping is invalid',
@@ -265,15 +263,10 @@ function derivePlan(tables, run, profile) {
               }
             : {}),
     }
-    valid(digest(plan) === digest(profile.plan), 'Compiled weekly intro plan differs from its current source')
     return plan
 }
 
-export function currentWeeklyStoryPlan(tables, run, contract = currentContract()) {
-    valid(
-        plain(run) && run.kind === 'weekly' && [run.entrust_id, run.dungeon_id, run.map_id].every(positive),
-        'Weekly intro run identity is invalid',
-    )
+function requireBossStoryContract(contract) {
     valid(plain(contract), 'Current weekly intro contract is invalid')
     ensure(
         contract.schemaVersion === 1 &&
@@ -302,6 +295,14 @@ export function currentWeeklyStoryPlan(tables, run, contract = currentContract()
         Array.isArray(contract.profiles) && contract.profiles.length > 0,
         'Current weekly intro profile catalogue is invalid',
     )
+}
+
+export function currentWeeklyStoryPlan(tables, run, contract = currentContract()) {
+    valid(
+        plain(run) && run.kind === 'weekly' && [run.entrust_id, run.dungeon_id, run.map_id].every(positive),
+        'Weekly intro run identity is invalid',
+    )
+    requireBossStoryContract(contract)
     const matches = contract.profiles.filter(
         (profile) =>
             profile.weekly_id === run.entrust_id &&
@@ -326,5 +327,42 @@ export function currentWeeklyStoryPlan(tables, run, contract = currentContract()
             one(tables, 'world_blueprint', server.blueprintId).path === server.declaredPath,
         'Weekly intro declared source path changed',
     )
-    return derivePlan(tables, run, profile)
+    const plan = derivePlan(tables, run, profile)
+    valid(digest(plan) === digest(profile.plan), 'Compiled weekly intro plan differs from its current source')
+    return plan
+}
+
+export function currentMaterialBossStoryPlan(tables, run, contract) {
+    valid(
+        plain(run) && run.kind === 'material' && [run.entrust_id, run.dungeon_id, run.map_id].every(positive),
+        'Material boss intro run identity is invalid',
+    )
+    const scene = one(tables, 'dungeon_scene', run.map_id),
+        params = fields(scene.intParam)
+    if (params.bossTag === undefined) return null
+    const tag = Number(params.bossTag)
+    valid(Number.isSafeInteger(tag) && tag >= 0 && tag <= 0xffffffff, 'Material boss tag is malformed')
+    if (tag === 0) return null
+    contract ??= currentContract()
+    requireBossStoryContract(contract)
+    ensure(
+        materialIntroPolicy.version === 1 &&
+            materialIntroPolicy.enabled &&
+            materialIntroPolicy.model === 'current-nonzero-boss-intro-v1',
+        'Material boss intro policy is unavailable',
+        ErrorCode.FunctionClosed,
+    )
+    const front = contract.source.fronts.find((row) => row.blueprintId === scene.blueprintId),
+        server = contract.source.server
+    ensure(
+        front && server.blueprintId === scene.serverBlueprintId,
+        'Material boss intro blueprint model is unsupported',
+        ErrorCode.FunctionClosed,
+    )
+    valid(
+        one(tables, 'world_blueprint', front.blueprintId).path === front.declaredPath &&
+            one(tables, 'world_blueprint', server.blueprintId).path === server.declaredPath,
+        'Material boss intro declared source changed',
+    )
+    return derivePlan(tables, run, { blueprint_id: front.blueprintId, server_blueprint_id: server.blueprintId })
 }

@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
@@ -9,6 +12,8 @@ import { materialStoryPlan } from '../src/multiple-material-story.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { ErrorCode } from '../src/error-codes.js'
 import policy from '../configs/world-interaction-policy.json' with { type: 'json' }
+import { ProtocolDiagnostics } from '../src/diagnostics.js'
+import { SystemUnlocks } from '../src/system-unlocks.js'
 
 const config = configuration(),
     tables = new Tables(config.tables)
@@ -17,10 +22,12 @@ function fixture(dungeon) {
         store = new Store(':memory:'),
         session = {},
         game = new Game(protocol, store, tables, { clock: () => 1800000000 })
-    let seq = 1
+    let seq = 1,
+        lastFrame
     const call = (name, data = {}) => {
         const entry = protocol.byName.get('CSProto' + name)
-        return game.dispatch(session, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, data) })
+        lastFrame = { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, data) }
+        return game.dispatch(session, lastFrame)
     }
     call('EnterGame', { open_id: 'interaction-range-' + dungeon })
     const edit = (fn) => store.transact(session.id, 0, fn),
@@ -33,6 +40,9 @@ function fixture(dungeon) {
             starRewards: {},
             nextInstanceId: 1,
         }
+        // Independent qualified checkpoint; current normal accounts do not
+        // begin with the weekly system open. Evaluate its real table rules.
+        new SystemUnlocks(tables).prepare(s)
     })
     let plan
     if (dungeon) {
@@ -46,7 +56,7 @@ function fixture(dungeon) {
                 {
                     obj: {
                         obj_id: plan.trigger_id,
-                        complete: dungeon === 35750,
+                        complete: !!plan.local_trigger_source || dungeon === 35750,
                         pos: plan.pos,
                         state_data: { children: [] },
                     },
@@ -55,31 +65,90 @@ function fixture(dungeon) {
                 },
             ],
         })
-    return { protocol, store, session, call, edit, state, plan, interact, close: () => store.close() }
+    return {
+        protocol,
+        store,
+        session,
+        call,
+        edit,
+        state,
+        plan,
+        interact,
+        lastFrame: () => lastFrame,
+        close: () => store.close(),
+    }
 }
 
-test('material and weekly intro HUD clicks accept the configured LOCAL tolerance, but reject one centimetre beyond it atomically', () => {
+test('material and weekly intro HUD clicks accept the configured LOCAL tolerance, but reject one centimetre beyond it atomically', (t) => {
+    const parent = path.resolve(os.tmpdir()),
+        dir = fs.mkdtempSync(path.join(parent, 'interaction-range-')),
+        file = path.join(dir, 'errors.jsonl'),
+        diagnostics = new ProtocolDiagnostics(file)
+    t.after(() => {
+        assert.equal(path.dirname(path.resolve(dir)), parent)
+        assert(path.basename(dir).startsWith('interaction-range-'))
+        fs.rmSync(dir, { recursive: true, force: true })
+    })
     for (const dungeon of [312, 35750]) {
         const f = fixture(dungeon)
         try {
-            // The actual material table supplies 40m; the weekly table supplies 10m.
-            assert.equal(f.plan.range, dungeon === 312 ? 4000 : 1000)
+            // Current material and weekly initial markers select their actual
+            // world_interact row. The old material fixture used a40m action.
+            const op = tables.find('world_interact', f.plan.local_trigger_source.interact_id)
+            assert.equal(f.plan.range, op.interactRange * 100)
             f.edit((s) => {
                 s.world.pos = { ...f.plan.pos, x: f.plan.pos.x + f.plan.range + 1000 + policy.distanceToleranceCm + 1 }
             })
             const before = f.state()
+            let rejected
             assert.throws(
                 () => f.interact(),
-                (e) => e.code === ErrorCode.InvalidArgument && /too far/.test(e.message),
+                (e) => {
+                    rejected = e
+                    return e.code === ErrorCode.InteractDistanceTooFar && /too far/.test(e.message)
+                },
             )
             assert.deepEqual(f.state(), before, 'a rejected click cannot complete the marker or start the story')
+            assert.equal(rejected.interactionContext.scope, 'material-story')
+            assert.equal(rejected.interactionContext.target_id, f.plan.trigger_id)
+            assert.equal(rejected.interactionContext.units, 'centimetres')
+            assert.deepEqual(rejected.interactionContext.player_pos, before.world.pos)
+            assert.deepEqual(rejected.interactionContext.target_pos, f.plan.pos)
+            assert.equal(rejected.interactionContext.distance_cm, rejected.interactionContext.allowed_cm + 1)
             f.edit((s) => {
                 s.world.pos.x--
             })
+            diagnostics.record({ protocol: f.protocol, frame: f.lastFrame(), accountId: f.session.id, error: rejected })
+            const entry = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1))
+            assert.equal(entry.error_code, ErrorCode.InteractDistanceTooFar)
+            assert.equal(entry.protocol, 'CSProtoWorldObjInteract')
+            assert.deepEqual(
+                entry.interaction.player_pos,
+                before.world.pos,
+                'The log keeps rejection-time data after later movement',
+            )
+            assert.equal(entry.interaction.map_id, f.plan.map_id)
             const packets = f.interact()
             assert.equal(packets.filter((p) => p.id === 11270).length, 1)
             assert.equal(f.state().entrust.run.materialStory.phase, 'playing')
             assert.equal(f.state().entrust.run.battle_start_time, undefined, 'reach must not bypass real story END')
+            const control = f.protocol.byName.get('SCProtoControlChangeByAddNtf'),
+                boss = ((3n << 56n) | BigInt(f.plan.boss_id)).toString()
+            assert(
+                !packets.some(
+                    (p) => p.id === control.id && f.protocol.decode(control.rsp, p.payload).agent_uid === boss,
+                ),
+                'The intro must not grant boss battle control before END',
+            )
+            const stopped = f.call('PlayerStoryStop', { story_id: f.plan.story_id, op: 1 })
+            assert.equal(f.state().entrust.run.materialStory.phase, 'done')
+            assert.equal(f.state().entrust.run.battle_start_time, 1800000000)
+            assert(
+                stopped.some(
+                    (p) => p.id === control.id && f.protocol.decode(control.rsp, p.payload).agent_uid === boss,
+                ),
+                'The real END callback releases boss battle control',
+            )
         } finally {
             f.close()
         }
@@ -161,7 +230,18 @@ test('ordinary collection gains the configured LOCAL tolerance, with target coor
                 objs: [{ obj: { obj_id: source.id, complete: true, pos, state_data: {} }, pos, interact_type: 0 }],
             },
             before = f.state()
-        assert.throws(() => f.call('WorldObjInteract', request), /too far/)
+        assert.throws(
+            () => f.call('WorldObjInteract', request),
+            (e) => {
+                assert.equal(e.code, ErrorCode.InteractDistanceTooFar)
+                assert.equal(e.interactionContext.scope, 'world-object')
+                assert.equal(e.interactionContext.target_id, source.id)
+                assert.deepEqual(e.interactionContext.request_pos, pos)
+                assert.deepEqual(e.interactionContext.player_pos, before.world.pos)
+                assert.equal(e.interactionContext.allowed_cm, 5000 + policy.distanceToleranceCm)
+                return /too far/.test(e.message)
+            },
+        )
         assert.deepEqual(f.state(), before)
         f.edit((s) => {
             s.world.pos.x--

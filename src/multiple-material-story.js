@@ -1,20 +1,9 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { weeklyDungeonPolicy } from './weekly-dungeons.js'
-import { worldInteractionRange } from './world-interaction-range.js'
-import { currentWeeklyStoryPlan } from './current-weekly-story.js'
+import { requireWorldInteractionRange } from './world-interaction-range.js'
+import { currentWeeklyStoryPlan, currentMaterialBossStoryPlan } from './current-weekly-story.js'
 import { crisisBlueprintPlan } from './crisis-blueprint-stages.js'
 const caches = new WeakMap()
-const fields = (text) =>
-    Object.fromEntries(
-        String(text ?? '')
-            .split('|')
-            .filter(Boolean)
-            .map((t) => {
-                const [key, ...rest] = t.split('#')
-                return [key, rest.join('#')]
-            }),
-    )
 export function materialStoryPlan(tables, run) {
     if (run?.kind === 'crisis') {
         const scene = tables.find('dungeon_scene', run.map_id),
@@ -27,146 +16,11 @@ export function materialStoryPlan(tables, run) {
     if (weekly) return currentWeeklyStoryPlan(tables, run)
     let cache = caches.get(tables)
     if (!cache) caches.set(tables, (cache = new Map()))
-    const cacheKey = `${run.kind}:${run.map_id}`
-    if (cache.has(cacheKey)) return cache.get(cacheKey)
-    const invalid = (message) => {
-        ensure(!weekly, message, ErrorCode.GameConfig)
-        cache.set(cacheKey, null)
-        return null
-    }
-    const scene = tables.find('dungeon_scene', run.map_id),
-        city = tables.find('world_city', run.map_id),
-        bp = scene && tables.find('world_blueprint', scene.blueprintId)
-    // Bounded compatibility: the shipped table keeps an older resource alias;
-    // the single matching bundle and its port graph are recorded in evidence.
-    if (
-        city?.type !== 12 ||
-        typeof bp?.path !== 'string' ||
-        !bp.path.endsWith('/multiplayer_dungeon_common.asset') ||
-        fields(scene.boolParam).isBossOnly !== 'true'
-    ) {
-        return invalid('Weekly boss blueprint configuration unavailable')
-    }
-    const p = fields(scene.intParam),
-        storyId = Number(p.bossStoryID),
-        bossId = Number(p.bossID),
-        pointId = Number(p.bossTransferID)
-    let triggerId = Number(p.bossTriggerID)
-    const missingTrigger = weekly && p.bossTriggerID === undefined
-    if (
-        ![storyId, bossId, pointId].every((n) => Number.isInteger(n) && n > 0) ||
-        (!missingTrigger && !(Number.isInteger(triggerId) && triggerId > 0))
-    )
-        return invalid('Weekly boss intro parameters unavailable')
-    const rows = tables.get(`worldmap_${run.map_id}`),
-        boss = rows.find((r) => r.id === bossId),
-        point = tables.find('world_borthpos', pointId)
-    if (!boss || point?.cityId !== run.map_id) return invalid('Weekly boss intro route unavailable')
-    const stages = rows
-        .flatMap((row) => {
-            const t = String(row.expandParams ?? '')
-                .split('|')
-                .find((t) => t.toLowerCase().startsWith('autobattleindex#'))
-            return t
-                ? [
-                      {
-                          row,
-                          index: Number(t.split('#')[1]),
-                          type: tables.find('world_spawner', row.spawnerId)?.objectType,
-                      },
-                  ]
-                : []
-        })
-        .sort((a, b) => a.index - b.index)
-    let localTriggerSource
-    if (missingTrigger) {
-        ensure(
-            typeof weeklyDungeonPolicy.intro?.enabled === 'boolean' &&
-                weeklyDungeonPolicy.intro.missingBossTrigger === 'unique-initial-interaction-marker',
-            'LOCAL weekly missing-trigger policy is invalid',
-            ErrorCode.GameConfig,
-        )
-        ensure(
-            weeklyDungeonPolicy.intro.enabled,
-            'LOCAL weekly missing-trigger compatibility is disabled',
-            ErrorCode.FunctionClosed,
-        )
-        const candidates = stages.filter((s) => s.index === 1 && s.type === 13)
-        ensure(candidates.length === 1, 'Weekly initial interaction marker is ambiguous', ErrorCode.GameConfig)
-        triggerId = candidates[0].row.id
-        localTriggerSource = {
-            mode: 'local-inferred',
-            table: `worldmap_${run.map_id}`,
-            row_id: triggerId,
-            spawner_id: candidates[0].row.spawnerId,
-            field: 'autoBattleIndex#1',
-            policy: 'unique-initial-interaction-marker',
-        }
-    }
-    const trigger = rows.find((r) => r.id === triggerId)
-    if (!trigger) return invalid('Weekly boss trigger object unavailable')
-    const triggerSpawner = tables.find('world_spawner', trigger.spawnerId),
-        op = (String(trigger.interactOptions ?? '').trim() || String(triggerSpawner?.interactOps ?? ''))
-            .split('|')
-            .map(Number)
-            .map((id) => tables.find('world_interact', id))
-            .find(
-                (r) =>
-                    r?.interactAction === 75 ||
-                    (weekly && triggerSpawner?.objectType === 13 && r?.interactAction === 10019),
-            )
-    if (
-        stages.length !== 3 ||
-        stages[0].type !== 13 ||
-        stages[1].row.id !== bossId ||
-        stages[1].type !== 50 ||
-        stages[2].type !== 30 ||
-        !op ||
-        !(triggerSpawner?.objectType === 306 || (weekly && triggerSpawner?.objectType === 13))
-    ) {
-        return invalid('Weekly boss intro stage/interaction configuration invalid')
-    }
-    ensure(tables.find('story', storyId), 'Material intro story configuration unavailable', ErrorCode.StoryConfNotExist)
-    ensure(
-        Number.isFinite(op.interactRange) && op.interactRange > 0,
-        'Material story interaction range invalid',
-        ErrorCode.GameConfig,
-    )
-    const xyz = String(trigger.position).split('|').map(Number)
-    ensure(
-        xyz.length === 3 && xyz.every(Number.isFinite),
-        'Material story trigger position invalid',
-        ErrorCode.GameConfig,
-    )
-    const plan = {
-        map_id: run.map_id,
-        story_id: storyId,
-        boss_id: bossId,
-        trigger_id: triggerId,
-        point_id: pointId,
-        marker_id: stages[0].row.id,
-        marker_index: stages[0].index,
-        boss_index: stages[1].index,
-        range: op.interactRange * 100,
-        pos: { x: Math.round(xyz[0] * 100), y: Math.round(xyz[1] * 100), z: Math.round(xyz[2] * 100) },
-        ...(localTriggerSource
-            ? {
-                  local_trigger_source: {
-                      ...localTriggerSource,
-                      interact_id: op.id,
-                      interact_options_source: String(trigger.interactOptions || '').trim()
-                          ? 'worldmap'
-                          : 'world_spawner',
-                      override_params: String(trigger.interactOptions || '').trim()
-                          ? String(trigger.interactOverrideParams || '')
-                          : '',
-                  },
-              }
-            : {}),
-    }
-    cache.set(cacheKey, plan)
-    return plan
+    const key = `${run.kind}:${run.entrust_id}:${run.dungeon_id}:${run.map_id}`
+    if (!cache.has(key)) cache.set(key, currentMaterialBossStoryPlan(tables, run))
+    return cache.get(key)
 }
+
 export function materialStoryPending(run) {
     const s = run?.materialStory
     return (
@@ -246,12 +100,15 @@ function startMaterialStory(c, plan, automatic) {
         ErrorCode.GameConfig,
     )
     if (!automatic) {
-        const distance = ['x', 'y', 'z'].reduce((n, k) => n + (c.state.world.pos[k] - plan.pos[k]) ** 2, 0)
-        ensure(
-            distance <= worldInteractionRange(plan.range, { hud: true }) ** 2,
-            'Material story trigger is too far away',
-            ErrorCode.InvalidArgument,
-        )
+        requireWorldInteractionRange(c, {
+            position: plan.pos,
+            baseCm: plan.range,
+            hud: true,
+            scope: 'material-story',
+            targetId: plan.trigger_id,
+            dungeonId: run.dungeon_id,
+            message: 'Material story trigger is too far away',
+        })
     }
     ensure(prepareMaterialStory(c), 'Material story is not at its configured entrance', ErrorCode.InvalidLogic)
     const story = run.materialStory

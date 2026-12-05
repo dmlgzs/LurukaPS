@@ -61,6 +61,7 @@ export class ProtocolDiagnostics {
                 request,
             }
             if (error?.arenaSpContext) entry.arena_sp = redactRequest(error.arenaSpContext)
+            if (error?.interactionContext) entry.interaction = redactRequest(error.interactionContext)
             if (phase === 'framing') {
                 entry.replay_high = replayHigh ?? null
                 if (connection) entry.connection = redactRequest(connection)
