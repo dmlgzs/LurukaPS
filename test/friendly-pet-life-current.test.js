@@ -1,0 +1,145 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { petModelFixture } from './pet-model-fixture.js'
+import { qualifyCurrentCombatWorld, currentFixedGroup } from './combat-normal-current-fixture.js'
+import { activeFormationManager } from '../src/trial-actors.js'
+import { heroModules, petModules, heroBattleLimits } from '../src/battle.js'
+import { combatState } from '../src/combat-state.js'
+
+test('ordinary pet life shares accepted hurt, pause-aware recovery and explicit revival state', () => {
+    const f = petModelFixture('friendly-pet-life-current'),
+        encode = f.protocol.encode
+    let now = 1800000000,
+        session = f.session
+    f.game.clock = () => now
+    const call = (name, request = {}) => f.call(name, request, session),
+        state = () => f.state(),
+        decode = (packet) => f.protocol.decode(f.protocol.byId.get(packet.id).rsp, packet.payload),
+        life = (packets, id) =>
+            packets
+                .filter((p) => p.id === 10009)
+                .flatMap((p) => decode(p).infos)
+                .find((i) => i.uuid === id),
+        ack = (packets, index) =>
+            packets
+                .filter((p) => p.id === 10706)
+                .flatMap((p) => decode(p).battle_info)
+                .find((r) => r.hurt_info?.dmg_inc_id === index)?.hurt_info,
+        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+        sequences = () => f.store.db.prepare('SELECT * FROM sequences ORDER BY name').all()
+    try {
+        f.store.transact(session.id, 0, (s) => qualifyCurrentCombatWorld(f.tables, s))
+        call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        call('MapLoadFinish')
+        const pet = f.owned(500001),
+            manager = activeFormationManager(state()),
+            heroId = manager.groups.find((g) => g.id === manager.cur_group).control
+        call('WearPet', { hero_guid: heroId, pet_guid: pet.guid })
+        const hero = state().player.heros_info.heros.find((h) => h.guid === heroId),
+            bound = state().pets.find((p) => p.guid === pet.guid),
+            maxHp = heroBattleLimits(petModules(f.tables, state(), bound, [heroModules(f.tables, state(), hero)])).hp
+        let enemy
+        f.store.transact(session.id, 0, (s) => {
+            enemy = currentFixedGroup(f.tables, s, { minHp: 100 }).ids[0]
+            // Independent accepted SP checkpoint in the prior actor layout;
+            // HP remains absent so the first hurt uses the current max source.
+            combatState(s, now).entities[pet.guid] = { uuid: pet.guid, sp: 17 }
+        })
+        const hit = (index, delta, target = pet.guid) =>
+            call('BattleInfoReduce', {
+                base_time: String(now * 1000 + 1),
+                uint64_dic: [enemy, target],
+                battle_info: [
+                    { hurt_info: { from_id: '1', tar_id: '2', hp_change: delta, cur_hp: 0, dmg_inc_id: index } },
+                ],
+            })
+        assert(maxHp > 20)
+        const first = hit(1, -7)
+        assert(ack(first, 1), 'Ordinary friendly pets need10706, not only a raw delta in entities')
+        assert.equal(ack(first, 1).cur_hp, maxHp - 7)
+        assert.equal(life(first, pet.guid).hp, maxHp - 7)
+        assert.equal(life(first, pet.guid).sp, 17)
+        assert(first.findIndex((p) => p.id === 10009) < first.findIndex((p) => p.id === 10706))
+        assert.equal(ack(hit(1, -7), 1).cur_hp, maxHp - 7)
+        const before = structuredClone(state()),
+            beforeSql = sql(),
+            beforeSequences = sequences()
+        let intercepted = false
+        f.protocol.encode = function (type, ...args) {
+            if (type === f.protocol.byId.get(10706).rsp) {
+                intercepted = true
+                throw Error('friendly-pet-hurt-codec')
+            }
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => hit(2, -maxHp), /friendly-pet-hurt-codec/)
+        assert(intercepted)
+        assert.deepEqual(state(), before)
+        assert.deepEqual(sql(), beforeSql)
+        assert.deepEqual(sequences(), beforeSequences)
+        f.protocol.encode = encode
+        const death = hit(2, -maxHp)
+        assert.equal(life(death, pet.guid).alive_state, 1)
+        assert.equal(ack(death, 2).cur_hp, 0)
+        const beforeRead = structuredClone(state().combat.friendlyPets)
+        now += 5
+        call('SyncMailbox')
+        assert.deepEqual(
+            state().combat.friendlyPets,
+            beforeRead,
+            'A read-only query must not checkpoint the life clock',
+        )
+        call('GamePause', { operate: true, game_time: String(now * 1000) })
+        now += 100
+        assert(!life(f.game.tick(session.id, session), pet.guid), 'Pause does not complete recovery')
+        call('GamePause', { operate: false, game_time: String(now * 1000) })
+        now += 14
+        assert(!life(f.game.tick(session.id, session), pet.guid))
+        now++
+        const recovered = life(f.game.tick(session.id, session), pet.guid)
+        assert(recovered, 'The existing tick publishes the recovery completion')
+        assert.equal(recovered.hp, maxHp)
+        assert.equal(recovered.alive_state, 0)
+        assert.equal(recovered.sp, 17, 'Recovery preserves accepted SP from the prior actor layout')
+        assert(!life(f.game.tick(session.id, session), pet.guid), 'A completed recovery is not repeated')
+        assert.equal(ack(hit(3, -1), 3).cur_hp, maxHp - 1, 'Recovered and hurt HP use the same source')
+        hit(4, -maxHp)
+        const heroHp = state().player.heros_info.battle_infos.find((h) => h.hero_id === heroId).hp
+        hit(5, -heroHp, heroId)
+        now += 100
+        assert(!life(f.game.tick(session.id, session), pet.guid), 'A dead bound hero stops recovery')
+        call('ReviveHero', { hero_uuid: heroId, revive_val: heroHp })
+        now += 20
+        assert.equal(life(f.game.tick(session.id, session), pet.guid).alive_state, 0)
+        hit(6, -maxHp)
+        now += 5
+        f.game.closeFoodSession(session)
+        now += 1000
+        session = {}
+        const login = call('EnterGame', { open_id: f.name })
+        assert.equal(life(login, pet.guid).alive_state, 1, 'Offline time does not finish the LOCAL recovery')
+        call('MapLoadFinish')
+        now += 14
+        assert(!life(f.game.tick(session.id, session), pet.guid))
+        now++
+        assert.equal(life(f.game.tick(session.id, session), pet.guid).alive_state, 0)
+        hit(7, -maxHp)
+        // This is the current explicit HP revival protocol, not an artificial
+        // edit of the new life ledger or a manufactured recovery completion.
+        call('ReviveHero', { hero_uuid: pet.guid, revive_val: 10 })
+        assert.equal(ack(hit(8, -1), 8).cur_hp, 9)
+        now += 30
+        assert(!life(f.game.tick(session.id, session), pet.guid), 'Explicit revival cancels automatic recovery')
+        hit(9, -maxHp)
+        now += 5
+        call('WearPet', { hero_guid: heroId, pet_guid: '0' })
+        now += 100
+        assert(!life(f.game.tick(session.id, session), pet.guid), 'An unbound pet does not recover on the LOCAL clock')
+        call('WearPet', { hero_guid: heroId, pet_guid: pet.guid })
+        now += 15
+        assert.equal(life(f.game.tick(session.id, session), pet.guid).alive_state, 0)
+    } finally {
+        f.protocol.encode = encode
+        f.store.close()
+    }
+})

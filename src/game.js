@@ -2,6 +2,7 @@ import { deserialize, serialize } from 'node:v8'
 import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { redPointSnapshot } from './red-point-state.js'
 import { enterHeroFoodSession, settleHeroFood, heroFoodDue, replayHeroFood, leaveHeroFoodSession } from './hero-food.js'
+import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
 import { crisisRevision, crisisDungeonSnapshot } from './crisis-dungeons.js'
@@ -1315,6 +1316,7 @@ export class Game {
                         pushTo: (recipient, name, value) => entryPushes.push(this.packet(name, value, { recipient })),
                     }
                 replayHeroFood(entryContext)
+                settleFriendlyPetLife(entryContext, { enter: true })
                 settlePetHandbookReports(this.tables, state)
                 if (
                     !state.multiCampaign &&
@@ -1695,11 +1697,16 @@ export class Game {
                 (state, transaction) => {
                     const before = [],
                         after = []
+                    const petLifeEvent = ['CSProtoReviveHero', 'CSProtoRescueObj', 'CSProtoRescueCancel'].includes(
+                        e.name,
+                    )
                     const context = {
                         id: session.id,
                         editPlayer: transaction?.editPlayer,
                         connectionKey: session.token,
-                        ...(e.name === 'CSProtoReportSKillVector3' ? { combatSessionId: session.token } : {}),
+                        ...(e.name === 'CSProtoReportSKillVector3' || petLifeEvent
+                            ? { combatSessionId: session.token }
+                            : {}),
                         ...(state.sharedTeamRun
                             ? { combatSessionId: session.token, sharedTeamRuns: this.teamV2.runs }
                             : {}),
@@ -1728,7 +1735,9 @@ export class Game {
                             ),
                     }
                     reconcileMedicine(context)
+                    if (petLifeEvent) settleFriendlyPetLife(context)
                     const response = invokeResourceHandler(handler, context, r)
+                    if (petLifeEvent) settleFriendlyPetLife(context)
                     syncMedicineExpiry(context)
                     const cleanup = personalBuffFrames(takeMedicineCleanupPayload(state)).map((value) =>
                         this.packet('CSProtoWorldBuffSync', value),
@@ -1955,6 +1964,7 @@ export class Game {
                 )
                     validateMedicineLedger(state)
                 if (!battleReport) settleHeroFood(context)
+                if (!unchangedReadQueries.has(e.name)) settleFriendlyPetLife(context)
                 reconcileMedicine(context)
                 if (!battleReport) refreshPerennialWater(this.tables, state, now)
                 if (!battleReport) refreshDnaTrees(this.tables, state, now)
@@ -1963,6 +1973,14 @@ export class Game {
                 if (!battleReport) refreshWorldDailyCollections(context)
                 if (e.name === 'CSProtoTryCreateWorldObj') refreshWorldBossRespawns(context, { force: true })
                 const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
+                if (!unchangedReadQueries.has(e.name))
+                    settleFriendlyPetLife(context, {
+                        ready: [
+                            'CSProtoMapLoadFinish',
+                            'CSProtoMultiCampaignPlayerLoaded',
+                            'CSProtoStartDungeonClientOk',
+                        ].includes(e.name),
+                    })
                 publishWorldBossDaily(context)
                 refreshWorldBossRespawns(context)
                 if (e.name === 'CSProtoMultiCampaignPlayerLoaded') session.petHandbookReportReady = true
@@ -2372,10 +2390,24 @@ export class Game {
         )
     }
     closeFoodSession(session) {
-        if (!session?.entered || !session.id || !this.store.load(session.id).state.heroFood) return
-        this.store.transact(session.id, 0, (state) =>
-            leaveHeroFoodSession({ state, now: this.clock(), combatSessionId: session.token }),
+        if (!session?.entered || !session.id) return
+        const current = this.store.load(session.id).state
+        if (
+            !current.heroFood &&
+            !Object.values(current.combat?.friendlyPets ?? {}).some((row) => row.alive_state === 1)
         )
+            return
+        this.store.transact(session.id, 0, (state) => {
+            const c = {
+                state,
+                tables: this.tables,
+                now: this.clock(),
+                combatSessionId: session.token,
+                pushBefore: () => {},
+            }
+            leaveHeroFoodSession(c)
+            settleFriendlyPetLife(c, { leave: true })
+        })
     }
     tick(id, session) {
         const packets = withPetAcquisitionRequest(() => this.tickRaw(id, session))
@@ -2446,6 +2478,7 @@ export class Game {
             current = this.store.load(id).state
         requireProductionWorkModel(current, this.productionWorkPolicy)
         const foodReady = !!session?.entered && heroFoodDue(current, now, session.token)
+        const petLifeReady = !!session?.entered && friendlyPetLifeDue(current, now, session.token)
         const medicineReady = medicineDue(current, now)
         const breakReady = serverBreakDue(current, arenaNowMs)
         const worldCollectionReady = worldDailyCollectionsDue(current, now)
@@ -2482,6 +2515,7 @@ export class Game {
                 bossRespawnReady ||
                 worldCollectionReady ||
                 foodReady ||
+                petLifeReady ||
                 medicineReady ||
                 homeDue ||
                 ranchReady ||
@@ -2499,6 +2533,7 @@ export class Game {
             !bossRespawnReady &&
             !worldCollectionReady &&
             !foodReady &&
+            !petLifeReady &&
             !medicineReady &&
             !homeDue &&
             !ranchReady &&
@@ -2547,6 +2582,14 @@ export class Game {
                 if (foodReady)
                     settleHeroFood({
                         state,
+                        now,
+                        combatSessionId: session.token,
+                        pushBefore: (name, value) => packets.push(this.packet(name, value)),
+                    })
+                if (petLifeReady)
+                    settleFriendlyPetLife({
+                        state,
+                        tables: this.tables,
                         now,
                         combatSessionId: session.token,
                         pushBefore: (name, value) => packets.push(this.packet(name, value)),

@@ -8,6 +8,7 @@ import { Game } from '../src/game.js'
 import { heroModules, heroBattleLimits, petModules } from '../src/battle.js'
 import { populateParty } from './party-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { grantRewards } from '../src/rewards.js'
 function fixture(name) {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),
@@ -145,6 +146,11 @@ test('active temporary heroes revive in their own GUID record; retired actors ne
 test('owned pet AliveData is restored in the live map without changing pet SP or unrelated entities', () => {
     const f = fixture('revive-owned-pet')
     try {
+        // Current accounts no longer receive a legacy full pet roster.
+        // Produce one legal owned pet before the explicit old HP checkpoint.
+        f.store.transact(f.session.id, 0, (s) =>
+            grantRewards(f.tables, s, [{ itemtype: 5, itemid: 500001, itemnum: 1 }]),
+        )
         const pet = f.state().pets.find((x) => f.tables.find('template_value', x.config_id)),
             parent = f.state().player.heros_info.heros.find((x) => x.guid === pet.hero_id)
         const modules = parent ? [heroModules(f.tables, f.state(), parent)] : [],

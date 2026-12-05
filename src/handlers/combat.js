@@ -21,6 +21,8 @@ import { arenaNumericalConfig } from '../npc-kibo-damage-amounts.js'
 import { arenaHurtIsDuplicate } from '../npc-kibo-hurt-receipts.js'
 import { combatHurtIsDuplicate } from '../combat-hurt-receipts.js'
 import { acceptedHurtNotification } from '../combat-hurt-notifications.js'
+import { friendlyPetTarget, changeFriendlyPetHealth } from '../friendly-pet-life.js'
+import { friendlyPetBattleInfo, friendlyPetSp } from '../friendly-pet-state.js'
 import { changeEnemyHp, enemyHpView } from '../enemy-hp-phases.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
 import { currentServerTransform, inactivePlayerTransform, changePlayerTransformHp } from '../player-transform-vitals.js'
@@ -200,7 +202,7 @@ function advanceEnergy(c, battle, changed) {
     battle.energyUpdatedAt = c.now
     const set = (id, spec, milli) => {
         const hero = spec.kind === 'hero' && c.state.player.heros_info.battle_infos.find((info) => info.hero_id === id),
-            before = hero ? hero.sp : (battle.petSp[id] ?? 0),
+            before = hero ? hero.sp : friendlyPetSp(c.state, id),
             bounded = Math.max(0, Math.min(spec.maxSp * 1000, Math.floor(milli))),
             after = Math.floor(bounded / 1000)
         battle.energyRemainders[id] = bounded % 1000
@@ -217,7 +219,7 @@ function advanceEnergy(c, battle, changed) {
     const current = (id, spec) =>
         (spec.kind === 'hero'
             ? (c.state.player.heros_info.battle_infos.find((info) => info.hero_id === id)?.sp ?? 0)
-            : (battle.petSp[id] ?? 0)) *
+            : friendlyPetSp(c.state, id)) *
             1000 +
         (battle.energyRemainders[id] ?? 0)
     if (seconds) for (const [id, spec] of specs) set(id, spec, current(id, spec) + spec.rate * seconds)
@@ -398,6 +400,7 @@ export function registerCombat(on) {
             battle = combatState(c.state, c.now),
             changed = new Map(),
             maximums = new Map(),
+            friendlyTargets = new Map(),
             enemyHurts = [],
             deadGroups = new Set()
         const entrustRun =
@@ -484,7 +487,7 @@ export function registerCombat(on) {
             definition = enemyDefinition(c.tables, c.state, id)
             return definition
         }
-        const update = (id, values, source, applyHp = true, hurt, sourceDefinition) => {
+        const update = (id, values, source, applyHp = true, hurt, sourceDefinition, friendlyTarget) => {
             if (id === '0') return
             const transform = changePlayerTransformHp(
                 c.tables,
@@ -503,6 +506,10 @@ export function registerCombat(on) {
                     const value = c.sharedBattle.updateSpawned(id, values, source)
                     if (value) changed.set(id, value)
                 }
+                return
+            }
+            if (friendlyTarget && values.delta !== undefined) {
+                changed.set(id, changeFriendlyPetHealth(c, friendlyTarget, applyHp ? values.delta : 0))
                 return
             }
             const abyssPet = values.delta !== undefined && updateAbyssPetHealth(c, id, values.delta)
@@ -624,7 +631,9 @@ export function registerCombat(on) {
                 if (currentCaptureResult(c.state, h.from_id) || currentCaptureResult(c.state, h.tar_id)) continue
                 if (h.tar_id !== '0') actor(c, h.tar_id)
                 if (h.from_id !== '0') actor(c, h.from_id)
+                if (!friendlyTargets.has(h.tar_id)) friendlyTargets.set(h.tar_id, friendlyPetTarget(c, h.tar_id))
                 const targetHero = c.state.player.heros_info.battle_infos.find((value) => value.hero_id === h.tar_id),
+                    targetFriendlyPet = friendlyTargets.get(h.tar_id),
                     targetAbyssPet = abyssPetVitals(c, h.tar_id),
                     targetTransform = currentServerTransform(c.tables, c.state, h.tar_id),
                     intro = c.state.entrust?.run,
@@ -639,11 +648,16 @@ export function registerCombat(on) {
                           ? arenaHurtIsDuplicate(c, h)
                           : h.hp_change !== undefined &&
                             !introBarrier &&
-                            (targetHero || targetAbyssPet || targetDefinition || targetTransform) &&
+                            (targetHero ||
+                                targetFriendlyPet ||
+                                targetAbyssPet ||
+                                targetDefinition ||
+                                targetTransform) &&
                             combatHurtIsDuplicate(c, h)
                 if (duplicate) {
                     const hp =
                         targetHero?.hp ??
+                        friendlyPetBattleInfo(c.state, h.tar_id)?.hp ??
                         targetAbyssPet?.hp ??
                         entity(h.tar_id)?.hp ??
                         c.sharedBattle?.spawned(h.tar_id)?.vitals?.hp
@@ -696,6 +710,7 @@ export function registerCombat(on) {
                     !dummy,
                     h,
                     sourceDefinition,
+                    targetFriendlyPet,
                 )
                 reportSp(h.from_id, h.from_sp)
                 observeServerBreakHurt(c, h)
@@ -743,7 +758,9 @@ export function registerCombat(on) {
                 // and abyss pets need the same accepted-hurt receipt as other
                 // local actors, including vitals stored outside entities.
                 const acceptedHp =
-                    targetHero?.hp ?? (targetAbyssPet ? changed.get(h.tar_id)?.hp : undefined) ?? enemy?.hp
+                    targetHero?.hp ??
+                    (targetFriendlyPet || targetAbyssPet ? changed.get(h.tar_id)?.hp : undefined) ??
+                    enemy?.hp
                 if (acceptedHp !== undefined)
                     enemyHurts.push({
                         source: rows.indexOf(row),

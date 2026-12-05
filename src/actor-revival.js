@@ -12,6 +12,7 @@ import { u64, combatState } from './combat-state.js'
 import { heroModules, heroBattleLimits, petModules } from './battle.js'
 import { temporaryHeroes, temporaryPets, isRetiredTrialActor } from './trial-actors.js'
 import { currentMapFormation } from './current-map-member.js'
+import { friendlyPetLife, restoreFriendlyPetLife } from './friendly-pet-state.js'
 import rescuePolicy from '../configs/actor-rescue-policy.json' with { type: 'json' }
 
 export function restoreDungeonRestartHeroes(c) {
@@ -91,7 +92,7 @@ export function prepareRevival(c, request) {
     const max = heroBattleLimits(modules)
     const saved = hero
         ? c.state.player.heros_info.battle_infos.find((value) => value.hero_id === id)
-        : currentBattle?.entities?.[id]
+        : (friendlyPetLife(c.state, id) ?? currentBattle?.entities?.[id])
     ensure(!hero || saved, 'Hero battle state is unavailable', ErrorCode.GameConfig)
     const hp = saved?.hp ?? max.hp,
         alive = saved?.alive_state ?? (hp > 0 ? 0 : 1)
@@ -131,7 +132,7 @@ export function applyRevival(c, plan) {
                 final_blow_guid: '0',
                 updated_at: c.now,
             }
-    } else {
+    } else if (!restoreFriendlyPetLife(c.state, id, restored, max.hp)) {
         const battle = combatState(c.state, c.now)
         battle.entities[id] = {
             ...saved,

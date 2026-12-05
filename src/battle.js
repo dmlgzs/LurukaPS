@@ -14,6 +14,7 @@ import { petHandbookAttributes, preparePetHandbook } from './pet-handbook.js'
 import { currentHeroAvailable } from './hero-compatibility.js'
 import { actorTotemAttributes, isHomeTotemRecipient } from './home-totem.js'
 import { gmBattleBoostModule, isGmBattleSubmodule } from './gm-session-battle.js'
+import { friendlyPetBattleInfo, rebaseFriendlyPetMax } from './friendly-pet-state.js'
 // CBT3 client evidence: ui_configtpl_herotpl.lua:getHeroConfigAtt;
 // ui_store_hero_data_heroattrmoduleinfo.lua:addSub; const.lua:SpecialAttList.
 export const specialAttributes = new Set([1, 3, 5, 201, 229, 230])
@@ -321,6 +322,9 @@ export function syncBattle(c, { actorIds = null, heroSyncReason = 1 } = {}) {
     const pets = [...c.state.pets, ...temporaryPets(c.state)]
         .filter((p) => selected(p.guid) && c.tables.find('template_value', p.config_id))
         .map((p) => petModules(c.tables, c.state, p, heros))
+    for (const pet of pets)
+        if (c.state.combat?.friendlyPets?.[pet.hero_guid])
+            rebaseFriendlyPetMax(c.state, pet.hero_guid, heroBattleLimits(pet).hp)
     c.push('CSProtoHeroAttrInfoSync', {
         heros: [...heros, ...pets, ...vehicleBattleAttributes(c.tables, c.state)].filter((actor) =>
             selected(actor.hero_guid),
@@ -342,7 +346,14 @@ export function syncBattle(c, { actorIds = null, heroSyncReason = 1 } = {}) {
             })),
             ...[...c.state.pets, ...temporaryPets(c.state)]
                 .filter((pet) => heroIds.has(pet.hero_id))
-                .map((pet) => ({ uuid: pet.guid, sp: petSp[pet.guid] ?? 0, reason: 1 })),
+                .map(
+                    (pet) =>
+                        friendlyPetBattleInfo(c.state, pet.guid, 1) ?? {
+                            uuid: pet.guid,
+                            sp: petSp[pet.guid] ?? 0,
+                            reason: 1,
+                        },
+                ),
         ].filter((actor) => selected(actor.uuid)),
     })
 }
