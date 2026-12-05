@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "enabled": true,
+    "condition": 13091,
+    "slots": [4],
+    "source": "accepted-negative-hurt-positive-enemy-hp-to-zero",
+    "skill": "reported-damage-skill-uniquely-bound-to-current-equipped-slot",
+    "actors": "active-formation-heroes-including-active-trials",
+    "history": "new-accepted-final-blows-only",
+    "TODO": [
+        "The official backend attribution is not recovered. This uses committed enemy HP transitions and current client DamageRecord.dmgSkillId, not a guessed last SkillStart or inventory history.",
+        "Only the currently requested ultimate slot4 is supported. Pet or summon actor GUIDs do not inherit an owner's skill slot; NPC arena and shared multiplayer statistics remain separate.",
+        "Runtime element replacements without a recovered equipped-slot binding are not attributed. Missing skill IDs cannot be filled from the current combat.skills cache.",
+        "Existing combat generation and hurt-receipt checks prevent same-life retries. The wire has no scene nonce, so the old protocol cannot fully distinguish every late report across re-entry."
+    ]
+}

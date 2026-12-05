@@ -1864,6 +1864,7 @@ export class Game {
                 const beforeCultRankRevision = state.cultRankRevision ?? 0
                 const beforeHeroDefeatRevision = state.heroDefeatProgress?.revision ?? 0
                 const beforePetDefeatRevision = state.petDefeatProgress?.revision ?? 0
+                const beforeHeroSkillKillRevision = state.heroSkillKillProgress?.revision ?? 0
                 const beforeWeeklyRecords = state.weeklyDungeonRecords
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = state.petHandbookBonuses
@@ -2262,6 +2263,10 @@ export class Game {
                     const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
                     notifyConditionAchievements({ ...context, push, pushBefore: push }, 'pet-defeat')
                 }
+                if (battleReport && (state.heroSkillKillProgress?.revision ?? 0) !== beforeHeroSkillKillRevision) {
+                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
+                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'hero-skill-kill')
+                }
                 if (battleReport && (state.worldBossKillProgress?.revision ?? 0) !== worldBossKillRevision) {
                     const push = (name, value) => worldKillProgressPackets.push(this.packet(name, value))
                     notifyWorldBossJourney({ ...context, push, pushBefore: push })
@@ -2376,7 +2381,10 @@ export class Game {
                                   (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0) ||
                                   (draft.heroDefeatProgress?.revision ?? 0) !==
                                       (base.heroDefeatProgress?.revision ?? 0) ||
-                                  (draft.petDefeatProgress?.revision ?? 0) !== (base.petDefeatProgress?.revision ?? 0)
+                                  (draft.petDefeatProgress?.revision ?? 0) !==
+                                      (base.petDefeatProgress?.revision ?? 0) ||
+                                  (draft.heroSkillKillProgress?.revision ?? 0) !==
+                                      (base.heroSkillKillProgress?.revision ?? 0)
                             : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
                               ? (draft, base) => {
                                     if ((draft.taskItemRevision ?? 0) !== (base.taskItemRevision ?? 0)) return true

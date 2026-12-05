@@ -2,6 +2,7 @@ import { syncBulletLinkVisual } from '../bullet-link-visual-sync.js'
 import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-source-scope.js'
 import { recordSkillPosition } from '../skill-position-records.js'
 import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
+import { recordAcceptedHeroSkillKill } from '../hero-skill-kill-progress.js'
 import { recordAcceptedPetSignature } from '../pet-signature-use-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
@@ -580,6 +581,13 @@ export function registerCombat(on) {
                     if (died) recordTrackingDeath(c.tables, c.state, value, c.now)
                     if (died && source && source !== '0') value.final_blow_guid = source
                     if (died && !definition.npc_duel) recordCombatEnemyDeath(c.state, id, value)
+                    if (died)
+                        recordAcceptedHeroSkillKill(c, {
+                            definition,
+                            hurt,
+                            previousHp: previous.hp ?? definition.max_hp,
+                            hp,
+                        })
                     const lost = Math.max(0, (previous.hp ?? definition.max_hp) - hp)
                     if (entrustRun && lost > 0 && isPlayerDamageSource(c.state, source)) {
                         entrustRun.damage_total = String(BigInt(entrustRun.damage_total ?? '0') + BigInt(lost))
