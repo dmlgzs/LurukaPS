@@ -1752,6 +1752,12 @@ export class Game {
                 {
                     defer: !atomicSharedTelemetry,
                     skipUnchanged: atomicSharedTelemetry,
+                    persistWhen:
+                        e.name === 'CSProtoSkillStart'
+                            ? (draft, base) =>
+                                  (draft.petSkillWindowProgress?.noticeRevision ?? 0) !==
+                                  (base.petSkillWindowProgress?.noticeRevision ?? 0)
+                            : undefined,
                     fork: (base) =>
                         ['CSProtoStateUpdate', 'CSProtoWorldMapPlayerPlayerAction'].includes(e.name)
                             ? forkMovement(base)

@@ -287,7 +287,10 @@ export function registerCombat(on) {
                 if (battle.energyRemainders) battle.energyRemainders[id] = 0
                 c.push('CSProtoObjBattleInfoSync', { infos: [{ uuid: id, sp: 0, reason: 0 }] })
             }
+            const beforeWindowNotice = c.state.petSkillWindowProgress?.noticeRevision ?? 0
             if (recordAcceptedPetSignature(c, p, r)) notifyConditionAchievements(c, 'pet-signature-use')
+            if ((c.state.petSkillWindowProgress?.noticeRevision ?? 0) !== beforeWindowNotice)
+                notifyConditionAchievements(c, 'pet-signature-window')
             recordAndSyncHandbookSkill(c, p, r)
         }
         if (recordAcceptedHeroSkill(c, hero, r)) notifyConditionAchievements(c, 'hero-skill-use')

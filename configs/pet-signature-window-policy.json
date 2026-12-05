@@ -1,0 +1,21 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 13082,
+    "clock": "accepted-native-now-millisecond",
+    "entry": "same-connection-map-entry",
+    "boundary": "inclusive",
+    "actors": "reuse-selected-pet-signature-acceptance",
+    "history": "new-accepted-casts-only-no-count-backfill",
+    "maxDurationSeconds": 3600,
+    "maxSamples": 256,
+    "TODO": [
+        "LOCAL: use accepted native SkillStart operation times, the same selected slot206 acceptance as12262, and an inclusive time boundary. Official13082 backend attribution and boundary are not recovered.",
+        "TimeUtility.NowMillisecond uses unscaled monotonic server time. Pause time is not deducted; accepted events remain self-reported casts, not proof of animation, cooldown, SP or hits.",
+        "Reset unfinished samples across connection/map/entry changes and reject backward timestamps within one entry; retain lifetime best counts and completed receipts.",
+        "Do not infer a timed sequence from lifetime or handbook counters. Native-counter wrap and late reports without a scene nonce retain the existing accepted-skill-use limitations.",
+        "Derive windows and required sample capacity from current achievement conditions within these LOCAL memory budgets. Newly added thresholds cannot recover cast times that were never saved."
+    ]
+}

@@ -2,6 +2,7 @@ import policy from '../configs/pet-signature-use-policy.json' with { type: 'json
 import { countAcceptedSkillUse, readSkillUseProgress } from './accepted-skill-use.js'
 import { activeFormationManager } from './trial-actors.js'
 import { isPetSignatureSkill } from './skills.js'
+import { recordPetSignatureWindow } from './pet-signature-window-progress.js'
 
 const field = 'petSignatureUseProgress',
     uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff,
@@ -97,5 +98,6 @@ export function recordAcceptedPetSignature(c, pet, request) {
         slot: 206,
         readProgress: () => progress(c.state),
         diagnose,
+        onAccepted: (event) => recordPetSignatureWindow(c, event),
     })
 }

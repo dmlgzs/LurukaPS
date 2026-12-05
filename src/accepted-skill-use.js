@@ -26,7 +26,7 @@ export function readSkillUseProgress(state, field, initial, diagnose) {
     }
     return saved
 }
-export function countAcceptedSkillUse(c, { field, actor, request, slot, readProgress, diagnose }) {
+export function countAcceptedSkillUse(c, { field, actor, request, slot, readProgress, diagnose, onAccepted }) {
     try {
         const index = u64(request.verify_info?.battle_index),
             time = u64(request.op_time),
@@ -75,6 +75,12 @@ export function countAcceptedSkillUse(c, { field, actor, request, slot, readProg
             scope,
             markers: { ...(same ? saved.markers : {}), [actor]: { counter, op_time: String(time) } },
         }
+        if (onAccepted)
+            try {
+                onAccepted({ actor, scope, time, counter })
+            } catch {
+                diagnose('accepted-consumer-unavailable')
+            }
         return next !== previous
     } catch {
         diagnose('current-cast-source-unavailable')

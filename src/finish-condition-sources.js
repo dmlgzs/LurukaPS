@@ -85,6 +85,7 @@ import { duelVictoryRule, duelVictoryValue } from './novice-duel-victory.js'
 import { heroSkillUseRule, heroSkillUseValue } from './hero-skill-use-progress.js'
 import { heroSkillKillRule, heroSkillKillValue } from './hero-skill-kill-progress.js'
 import { playerDamageProgressRule, playerDamageProgressValue } from './player-damage-progress.js'
+import { petSignatureWindowRule, petSignatureWindowValue } from './pet-signature-window-progress.js'
 import { petSignatureUseRule, petSignatureUseValue } from './pet-signature-use-progress.js'
 
 const tail = (t) => t.at(-1),
@@ -186,6 +187,7 @@ function registry() {
     bind('hero-skill-use', [13090], heroSkillUseRule, heroSkillUseValue)
     bind('hero-skill-kill', [13091], heroSkillKillRule, heroSkillKillValue)
     bind('player-damage-total', [13088], playerDamageProgressRule, playerDamageProgressValue)
+    bind('pet-signature-window', [13082], petSignatureWindowRule, petSignatureWindowValue)
     bind('pet-signature-use', [12262], petSignatureUseRule, petSignatureUseValue)
     bind('special-miss', [13089], specialMissRule, specialMissValue)
     bind('pet-gene', [15044], petGeneProgressRule, petGeneProgressValue)
