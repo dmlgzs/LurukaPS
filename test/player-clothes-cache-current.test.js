@@ -8,6 +8,7 @@ import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { appearanceCatalog } from '../src/appearance.js'
 import { clothesPresetChannelCount } from '../src/appearance-presets.js'
+import { encodeAppearanceRgb } from './helpers/appearance-colors-current.js'
 
 test('5023 accepts the current default costume stocking part and publishes colors before native recreate/capture without changing face presets or assets', () => {
     const cfg = configuration(),
@@ -47,7 +48,7 @@ test('5023 accepts the current default costume stocking part and publishes color
                               ...part,
                               colors: Array.from({ length: count }, (_, index) => ({
                                   index,
-                                  color_id: 0xff336699 + index,
+                                  color_id: encodeAppearanceRgb(0x336699 + index),
                               })),
                           }
                         : structuredClone(part),

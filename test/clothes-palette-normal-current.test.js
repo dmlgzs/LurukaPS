@@ -11,6 +11,7 @@ import { appearanceCatalog } from '../src/appearance.js'
 import { clothesPresetChannelCount } from '../src/appearance-presets.js'
 import { starterProfileMode } from '../src/starter-profile.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { encodeAppearanceRgb } from './helpers/appearance-colors-current.js'
 
 test('normal owned costume palette saves without wearing, then applies with native stocking data and survives private Store/Game cold reopen', () => {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-clothes-palette-')), 'private.sqlite')
@@ -42,7 +43,7 @@ test('normal owned costume palette saves without wearing, then applies with nati
                 id: costume,
                 colors: Array.from({ length: clothesPresetChannelCount(tables, costume, sex) }, (_, index) => ({
                     index,
-                    color_id: 0xff556677 + index,
+                    color_id: encodeAppearanceRgb(0x556677 + index),
                 })),
             },
         ],
