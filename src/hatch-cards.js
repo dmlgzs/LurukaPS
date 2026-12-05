@@ -2,6 +2,8 @@ import { catchCardDefinition } from './pet-catch-policy.js'
 import { spend } from './inventory.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { constrainedEggPools } from './egg-pools.js'
+import { planHatchCardAppearance, applyHatchCardAppearance } from './hatch-card-appearance.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 export function hatchCardSyncFields(tables, state) {
@@ -99,44 +101,52 @@ function receipts(state) {
     )
     return value ?? {}
 }
-export function reserveHatchCard(c, egg, buildGuid, productGuid) {
+export function reserveHatchCard(c, egg, buildGuid, productGuid, seed) {
     const id = savedEggCard(c.tables, egg) || hatchCardSyncFields(c.tables, c.state).default_catch_card_id,
         card = hatchCardDefinition(c.tables, id)
     compatible(c.tables, egg, card)
-    ensure(
-        card.config.StarColorProb === 0 && card.config.StarColorParam === '' && card.config.colorParam === '',
-        'Special hatch card settlement is not recovered',
-        ErrorCode.FunctionClosed,
-    )
+    const special =
+        card.config.StarColorProb !== 0 || card.config.StarColorParam !== '' || card.config.colorParam !== ''
+    const appearance = special
+        ? planHatchCardAppearance(
+              c.tables,
+              card,
+              constrainedEggPools(c.tables, egg.configid, c.state.eggHatchConstraints?.[egg.guid]).groups.flatMap((g) =>
+                  g.candidates.map((p) => p.id),
+              ),
+              seed,
+          )
+        : null
     const key = buildGuid + ':' + productGuid,
         previous = receipts(c.state)[key]
     ensure(!previous, 'Hatch card product identity is already used', ErrorCode.GameConfig)
     spend(c.state, new Map([[id, 1]]), 0, c.now)
     const value = {
-        version: 1,
+        version: appearance ? 2 : 1,
         build_guid: buildGuid,
         product_guid: productGuid,
         egg_guid: egg.guid,
         item_id: id,
         consumed_at: c.now,
         status: 'queued',
+        ...(appearance ? { appearance_plan: appearance } : {}),
     }
     c.state.hatchCardReceipts = { ...receipts(c.state), [key]: value }
     egg.catch_card_id = id
-    return { version: 1, item_id: id, receipt_key: key }
+    return { version: value.version, item_id: id, receipt_key: key }
 }
-export function completeHatchCard(state, job, pet, buildGuid) {
+function boundRecord(state, job, buildGuid) {
     if (job.hatch_card === undefined) {
         // Explicit previous accepted-job contract; a marked current job cannot
         // silently fall back after losing its payment binding.
         ensure(job.hatch_card_version === undefined, 'Current hatch job lost its payment binding', ErrorCode.GameConfig)
         return null
     }
-    ensure(job.hatch_card_version === 1, 'Invalid hatch card job contract', ErrorCode.GameConfig)
+    ensure([1, 2].includes(job.hatch_card_version), 'Invalid hatch card job contract', ErrorCode.GameConfig)
     const binding = job.hatch_card
     ensure(
         binding &&
-            binding.version === 1 &&
+            binding.version === job.hatch_card_version &&
             uint(binding.item_id) &&
             binding.item_id > 0 &&
             typeof binding.receipt_key === 'string',
@@ -146,7 +156,7 @@ export function completeHatchCard(state, job, pet, buildGuid) {
     const record = receipts(state)[binding.receipt_key]
     ensure(
         record &&
-            record.version === 1 &&
+            record.version === binding.version &&
             uint(record.consumed_at) &&
             record.build_guid === buildGuid &&
             binding.receipt_key === record.build_guid + ':' + record.product_guid &&
@@ -157,10 +167,40 @@ export function completeHatchCard(state, job, pet, buildGuid) {
         'Hatch card payment receipt mismatch',
         ErrorCode.GameConfig,
     )
+    ensure(
+        record.version !== 2 || record.appearance_plan?.item_id === record.item_id,
+        'Special hatch card lost its accepted appearance plan',
+        ErrorCode.GameConfig,
+    )
+    return record
+}
+export function settleHatchCardAppearance(c, job, pet, buildGuid) {
+    const record = boundRecord(c.state, job, buildGuid)
+    return record?.version === 2 ? applyHatchCardAppearance(c.tables, pet, record.appearance_plan) : null
+}
+export function completeHatchCard(state, job, pet, buildGuid, appearance) {
+    const record = boundRecord(state, job, buildGuid)
+    if (!record) return null
+    const binding = job.hatch_card
     if (pet) {
+        ensure(
+            record.version !== 2 ||
+                (appearance?.model === record.appearance_plan.model && appearance.pet_id === pet.config_id),
+            'Special hatch card appearance was not settled',
+            ErrorCode.GameConfig,
+        )
         pet.catch_item = binding.item_id
         record.status = 'claimed'
         record.pet_guid = pet.guid
+        if (appearance) record.appearance_result = appearance
     } else record.status = 'cancelled'
+    if (record.version === 2) {
+        // Full per-species plans are needed only while this job can settle.
+        // Retain the source/model and result without an ever-growing copy of
+        // every possible species' color pool in terminal payment receipts.
+        record.appearance_model = record.appearance_plan.model
+        record.appearance_source = record.appearance_plan.source
+        delete record.appearance_plan
+    }
     return { ...record }
 }

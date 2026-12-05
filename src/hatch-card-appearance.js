@@ -1,0 +1,168 @@
+import { ErrorCode } from './error-codes.js'
+import { ensure } from './handlers/common.js'
+import { hatchStarPalettes, hatchVariantPool, hatchWeightedChoice, hatchRandom } from './hatch-effects.js'
+
+const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
+const model = 'table-guaranteed-single-family-v1'
+function weights(text) {
+    ensure(typeof text === 'string', 'Malformed hatch card color weights', ErrorCode.GameConfig)
+    const seen = new Set(),
+        rows = []
+    for (const part of text.split('|').filter(Boolean)) {
+        ensure(/^\d+#\d+$/.test(part), 'Malformed hatch card color pair', ErrorCode.GameConfig)
+        const [id, weight] = part.split('#').map(Number)
+        ensure(
+            uint(id) && id > 0 && uint(weight) && !seen.has(id),
+            'Invalid hatch card color pair',
+            ErrorCode.GameConfig,
+        )
+        seen.add(id)
+        if (weight > 0) rows.push({ id, weight })
+    }
+    return rows
+}
+function supported(tables, petId, family) {
+    const rows = family === 'star' ? hatchStarPalettes(tables, petId, true) : hatchVariantPool(tables, petId, true)
+    return new Set(rows.map((row) => row.id))
+}
+export function planHatchCardAppearance(tables, card, petIds, seed) {
+    const config = card.config
+    if (config.StarColorProb === 0 && config.StarColorParam === '' && config.colorParam === '') return null
+    ensure(
+        config.StarColorProb === 10000,
+        'Probabilistic special hatch card model is not recovered',
+        ErrorCode.FunctionClosed,
+    )
+    ensure(
+        typeof seed === 'string' && /^(?:[0-9a-f]{32}|[0-9a-f]{64})$/.test(seed),
+        'Invalid special hatch card seed',
+        ErrorCode.GameConfig,
+    )
+    const star = weights(config.StarColorParam),
+        variant = weights(config.colorParam),
+        ids = [...new Set(petIds)].sort((a, b) => a - b)
+    ensure(
+        ids.length > 0 && ids.every((id) => uint(id) && id > 0),
+        'Missing special hatch card species scope',
+        ErrorCode.GameConfig,
+    )
+    const profiles = ids.map((petId) => {
+        const starIds = supported(tables, petId, 'star'),
+            variantIds = supported(tables, petId, 'variant'),
+            stars = star.filter((row) => starIds.has(row.id)),
+            variants = variant.filter((row) => variantIds.has(row.id))
+        ensure(
+            stars.length || variants.length,
+            'Hatch card has no supported special appearance for a possible species',
+            ErrorCode.FunctionClosed,
+        )
+        // Both pending LOCAL alternatives agree on one available family.
+        // Mixed-family routing remains a separate unresolved choice.
+        ensure(
+            !(stars.length && variants.length),
+            'Mixed special hatch card routing is not selected',
+            ErrorCode.FunctionClosed,
+        )
+        const family = stars.length ? 'star' : 'variant',
+            options = stars.length ? stars : variants
+        return {
+            pet_id: petId,
+            family,
+            options,
+            selected_id: hatchWeightedChoice(
+                options,
+                hatchRandom(seed + ':card-appearance:' + petId),
+                'card appearance',
+            ),
+        }
+    })
+    return {
+        version: 1,
+        model,
+        item_id: card.item.id,
+        source: {
+            type: config.type,
+            probability: config.StarColorProb,
+            star: config.StarColorParam,
+            variant: config.colorParam,
+        },
+        profiles,
+    }
+}
+export function applyHatchCardAppearance(tables, pet, plan) {
+    ensure(
+        plan?.version === 1 &&
+            plan.model === model &&
+            uint(plan.item_id) &&
+            plan.item_id > 0 &&
+            plan.source?.probability === 10000 &&
+            Array.isArray(plan.profiles),
+        'Malformed special hatch card plan',
+        ErrorCode.GameConfig,
+    )
+    ensure(
+        plan.profiles.every((row) => uint(row?.pet_id) && row.pet_id > 0) &&
+            new Set(plan.profiles.map((row) => row.pet_id)).size === plan.profiles.length,
+        'Malformed special hatch card species scope',
+        ErrorCode.GameConfig,
+    )
+    const profile = plan.profiles.find((row) => row.pet_id === pet.config_id)
+    ensure(
+        profile &&
+            ['star', 'variant'].includes(profile.family) &&
+            uint(profile.selected_id) &&
+            profile.selected_id > 0 &&
+            Array.isArray(profile.options),
+        'Missing or malformed special hatch card profile',
+        ErrorCode.GameConfig,
+    )
+    const original = new Map(weights(plan.source[profile.family]).map((row) => [row.id, row.weight])),
+        available = supported(tables, pet.config_id, profile.family),
+        seen = new Set()
+    ensure(profile.options.length > 0, 'Empty accepted hatch card color weights', ErrorCode.GameConfig)
+    for (const row of profile.options) {
+        ensure(
+            uint(row?.id) &&
+                row.id > 0 &&
+                uint(row.weight) &&
+                row.weight > 0 &&
+                original.get(row.id) === row.weight &&
+                !seen.has(row.id),
+            'Special hatch card profile does not match its accepted weights',
+            ErrorCode.GameConfig,
+        )
+        seen.add(row.id)
+    }
+    ensure(
+        seen.has(profile.selected_id),
+        'Special hatch card selected color is outside its accepted pool',
+        ErrorCode.GameConfig,
+    )
+    ensure(
+        available.has(profile.selected_id),
+        'Accepted hatch card appearance resource is unavailable',
+        ErrorCode.FunctionClosed,
+    )
+    const before = { color: pet.color, colorful: pet.colorful, special: pet.special },
+        flash = [2, 3, 5].includes(pet.special),
+        alreadyStar = [4, 5].includes(pet.special)
+    ensure(
+        [before.color, before.colorful, before.special].every(uint) && before.special <= 5,
+        'Malformed hatch pet appearance before card settlement',
+        ErrorCode.GameConfig,
+    )
+    if (!alreadyStar) {
+        pet.color = profile.family === 'variant' ? profile.selected_id : 0
+        pet.colorful = profile.family === 'star' ? profile.selected_id : 0
+        pet.special = profile.family === 'star' ? (flash ? 5 : 4) : flash ? 3 : 1
+    }
+    return {
+        model,
+        pet_id: pet.config_id,
+        family: profile.family,
+        selected_id: profile.selected_id,
+        kept_existing_star: alreadyStar,
+        before,
+        after: { color: pet.color, colorful: pet.colorful, special: pet.special },
+    }
+}

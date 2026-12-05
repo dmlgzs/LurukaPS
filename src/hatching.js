@@ -1,4 +1,4 @@
-import { reserveHatchCard, completeHatchCard } from './hatch-cards.js'
+import { reserveHatchCard, completeHatchCard, settleHatchCardAppearance } from './hatch-cards.js'
 import { sealHatchAffixProbability, resolvedHatchAffixProbability } from './hatch-affix-probability.js'
 import {
     validateHatchEffects,
@@ -69,11 +69,11 @@ export function startHatch(c, buildGuid, eggGuid) {
     const start = Math.max(c.now, ...jobs.map((j) => j.start + j.seconds)),
         guid = home.nextProductGuid || 1
     ensure(start + seconds <= 0xffffffff && guid <= 0xffffffff, 'Hatch identity/timestamp exhausted')
-    const card = reserveHatchCard(c, egg, b.guid, guid)
+    const card = reserveHatchCard(c, egg, b.guid, guid, seed)
     home.nextProductGuid = guid + 1
     jobs.push({
         kind: 'hatch',
-        hatch_card_version: 1,
+        hatch_card_version: card.version,
         hatch_card: card,
         eggGuid,
         petId: c.state.eggOutcomes[eggGuid],
@@ -124,7 +124,8 @@ export function claimHatch(c, job) {
     }
     const [pet] = pets
     const appearance = applyHatchEffects(c.tables, pet, plan, rng)
-    const card = completeHatchCard(c.state, job, pet, egg.hatch_build_guid)
+    const cardAppearance = settleHatchCardAppearance(c, job, pet, egg.hatch_build_guid)
+    const card = completeHatchCard(c.state, job, pet, egg.hatch_build_guid, cardAppearance)
     recordHatchReceipt(c.state, {
         buildGuid: egg.hatch_build_guid,
         eggGuid: job.eggGuid,

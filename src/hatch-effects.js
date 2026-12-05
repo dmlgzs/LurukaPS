@@ -151,7 +151,7 @@ function palettes(tables, id, allowAbsent = false) {
     )
     return list
 }
-export { palettes as hatchStarPalettes }
+export { palettes as hatchStarPalettes, variantPool as hatchVariantPool, chooseHatchWeight as hatchWeightedChoice }
 export function validateHatchEffects(
     tables,
     egg,
