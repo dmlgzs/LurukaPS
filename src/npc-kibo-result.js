@@ -1,6 +1,6 @@
 import { naturalNpcConditionSettlement, recordNpcDuelConditionSettlement } from './npc-duel-condition-progress.js'
 import { recordNpcRosterElementCompletion } from './npc-duel-roster-progress.js'
-import { notifyNpcRosterAchievements } from './achievements.js'
+import { notifyNpcRosterAchievements, notifyConditionAchievements } from './achievements.js'
 import { recordActiveProgress, notifyActive } from './daily-active.js'
 import { ErrorCode } from './error-codes.js'
 import { recordNoviceDuelVictory } from './novice-duel-victory.js'
@@ -120,7 +120,7 @@ export function settleNpcArena(c, outcome) {
             )
             if (remaining >= seconds) mask |= 1 << index
         })
-        recordNoviceDuelVictory(c, duel, mask)
+        if (recordNoviceDuelVictory(c, duel, mask)) notifyConditionAchievements(c, 'duel-victories')
         recordNoviceNpcEventWin(c, duel, outcome)
         recordNoviceNpcSpeciesWin(c, duel, outcome)
         const previousMask = c.state.kiboDuelChallengeClaims?.[duel.id] ?? old?.star ?? 0

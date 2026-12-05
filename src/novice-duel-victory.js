@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
+let warnedVictorySource = false
 
 function ledger(state) {
     const value = state.noviceDuelVictory
@@ -54,6 +55,48 @@ export function noviceDuelVictoryValue(state, area, stars) {
     }
     ensure(uint(value), 'Novice duel victory total overflow', ErrorCode.GameConfig)
     return value
+}
+
+export function duelVictoryRule(tables, tokens) {
+    return (
+        Array.isArray(tokens) &&
+        tokens.length === 3 &&
+        tokens.every(uint) &&
+        tokens[0] === 15015 &&
+        tokens[1] === 0 &&
+        tokens[2] > 0 &&
+        tables.find('common_condition', 15015)?.name === 'PetDuelVictoryNum'
+    )
+}
+
+export function duelVictoryValue(tables, state, tokens, facts = new Map()) {
+    if (!duelVictoryRule(tables, tokens)) return null
+    const key = JSON.stringify(['duel-victory-total', state.player?.basic_info?.id])
+    if (!facts.has(key)) {
+        try {
+            const saved = ledger(state)
+            let total = 0
+            // These are disjoint exact-star buckets of real match victories,
+            // including new wins against an already cleared entry. First-clear
+            // masks, participation counts and current NPC definitions are not history.
+            for (const count of Object.values(saved?.counts ?? {})) {
+                total += count
+                ensure(uint(total), 'Duel victory total overflow', ErrorCode.GameConfig)
+            }
+            facts.set(key, total)
+        } catch {
+            facts.set(key, null)
+            if (!warnedVictorySource) {
+                warnedVictorySource = true
+                try {
+                    console.warn('[duel-victories] invalid-source; preserve-history-without-inventing-wins')
+                } catch {
+                    // Optional progress must not make an otherwise valid login fail.
+                }
+            }
+        }
+    }
+    return facts.get(key)
 }
 
 // Local configuration-equivalent policy: one genuinely new NPC win counts
