@@ -4,6 +4,7 @@ import { recordSkillPosition } from '../skill-position-records.js'
 import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
 import { recordAcceptedHeroSkillKill } from '../hero-skill-kill-progress.js'
 import { recordPlayerDamageReport } from '../player-damage-progress.js'
+import { recordDamagePeakReport } from '../damage-peak-progress.js'
 import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
 import { recordAcceptedPetSignature } from '../pet-signature-use-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
@@ -421,7 +422,9 @@ export function registerCombat(on) {
                 ? c.state.entrust.run
                 : null
         let entrustDamageChanged = false,
-            playerDamage = 0n
+            playerDamage = 0n,
+            effectiveDamagePeak = 0,
+            nativeDamagePeak = 0
         const ownedDamageSource = playerDamageSourceMatcher(c.state)
         tickServerBreaks(c)
         const entity = (id) => c.sharedBattle?.enemy(id) ?? battle.entities[id]
@@ -606,7 +609,23 @@ export function registerCombat(on) {
                     const ownedDamage = lost > 0 && ownedDamageSource(source)
                     if (ownedDamage && !definition.npc_duel && !c.sharedBattle) {
                         const pack = c.tables.find('enemy_pack', definition.pack_id)
-                        if (pack && pack.ECampType !== 2) playerDamage += BigInt(lost)
+                        if (pack && pack.ECampType !== 2) {
+                            playerDamage += BigInt(lost)
+                            if (hurt?.hp_change < 0) {
+                                effectiveDamagePeak = Math.max(effectiveDamagePeak, lost)
+                                // The current signed field is ExpectedHpChange
+                                // after HP locks, before truncation at zero HP.
+                                // Positive values are healing, not abs damage.
+                                const expected = hurt.real_damage
+                                if (
+                                    Number.isInteger(expected) &&
+                                    expected >= -0x80000000 &&
+                                    expected < 0 &&
+                                    -expected >= lost
+                                )
+                                    nativeDamagePeak = Math.max(nativeDamagePeak, -expected)
+                            }
+                        }
                     }
                     if (entrustRun && ownedDamage) {
                         entrustRun.damage_total = String(BigInt(entrustRun.damage_total ?? '0') + BigInt(lost))
@@ -921,6 +940,7 @@ export function registerCombat(on) {
         flush()
         if (c.sharedBattle) return
         recordPlayerDamageReport(c, playerDamage)
+        recordDamagePeakReport(c, { effective: effectiveDamagePeak, native: nativeDamagePeak })
         recordNpcArenaDeaths(c)
         publishArenaStatistics(c)
         publishArenaSp(c)

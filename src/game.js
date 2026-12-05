@@ -1872,6 +1872,7 @@ export class Game {
                 const beforePetDefeatRevision = state.petDefeatProgress?.revision ?? 0
                 const beforeHeroSkillKillRevision = state.heroSkillKillProgress?.revision ?? 0
                 const beforeDamageNoticeRevision = state.playerDamageProgress?.noticeRevision ?? 0
+                const beforeDamagePeakNoticeRevision = state.playerDamagePeakProgress?.noticeRevision ?? 0
                 const beforeWeeklyRecords = state.weeklyDungeonRecords
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = state.petHandbookBonuses
@@ -2278,6 +2279,13 @@ export class Game {
                     const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
                     notifyConditionAchievements({ ...context, push, pushBefore: push }, 'player-damage-total')
                 }
+                if (
+                    battleReport &&
+                    (state.playerDamagePeakProgress?.noticeRevision ?? 0) !== beforeDamagePeakNoticeRevision
+                ) {
+                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
+                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'player-damage-peak')
+                }
                 if (battleReport && (state.worldBossKillProgress?.revision ?? 0) !== worldBossKillRevision) {
                     const push = (name, value) => worldKillProgressPackets.push(this.packet(name, value))
                     notifyWorldBossJourney({ ...context, push, pushBefore: push })
@@ -2397,7 +2405,9 @@ export class Game {
                                   (draft.heroSkillKillProgress?.revision ?? 0) !==
                                       (base.heroSkillKillProgress?.revision ?? 0) ||
                                   (draft.playerDamageProgress?.noticeRevision ?? 0) !==
-                                      (base.playerDamageProgress?.noticeRevision ?? 0)
+                                      (base.playerDamageProgress?.noticeRevision ?? 0) ||
+                                  (draft.playerDamagePeakProgress?.noticeRevision ?? 0) !==
+                                      (base.playerDamagePeakProgress?.noticeRevision ?? 0)
                             : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
                               ? (draft, base) => {
                                     if ((draft.taskItemRevision ?? 0) !== (base.taskItemRevision ?? 0)) return true

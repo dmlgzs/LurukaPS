@@ -150,6 +150,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'player-damage-total' ||
             rule.sourceKey === 'pet-signature-window' ||
             rule.sourceKey === 'player-combo' ||
+            rule.sourceKey === 'player-damage-peak' ||
             rule.sourceKey === 'pet-signature-use' ||
             rule.sourceKey === 'pet-defeat' ||
             rule.sourceKey === 'pet-puzzle-elements' ||
@@ -263,6 +264,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'player-damage-total' ||
             rule.sourceKey === 'pet-signature-window' ||
             rule.sourceKey === 'player-combo' ||
+            rule.sourceKey === 'player-damage-peak' ||
             rule.sourceKey === 'pet-signature-use' ||
             rule.sourceKey === 'pet-defeat' ||
             rule.sourceKey === 'pet-puzzle-elements' ||
