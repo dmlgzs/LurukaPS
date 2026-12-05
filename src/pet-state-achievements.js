@@ -1,0 +1,111 @@
+import { captureTalentSnapshot } from './capture-talent-progress.js'
+import { effectiveFormationManager } from './formation-scope.js'
+import { parsePetGuid } from './pet-guid.js'
+
+const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff,
+    warned = new Set()
+function diagnose(reason, guid = '') {
+    const key = reason + ':' + guid
+    if (warned.has(key)) return
+    warned.add(key)
+    if (warned.size > 256) warned.delete(warned.values().next().value)
+    try {
+        console.warn(
+            '[pet-state-achievements] ' + JSON.stringify({ reason, guid, action: 'exclude-unproven-pet-state' }),
+        )
+    } catch {
+        // Optional achievement evaluation must not block roster/training use.
+    }
+}
+function highestTalent(tables, id) {
+    const rows = tables
+        .get('pet_talent')
+        .map((row) => ({ id: row.id, range: String(row.grade).split('|').map(Number) }))
+    if (
+        !rows.length ||
+        rows.some(
+            (row) =>
+                !positive(row.id) ||
+                row.range.length !== 2 ||
+                !row.range.every(Number.isSafeInteger) ||
+                row.range[0] > row.range[1],
+        )
+    )
+        return false
+    const target = rows.find((row) => row.id === id)
+    // Only the current top-tier shape is established. Lower named tiers would
+    // need an exact-vs-at-least interpretation not supplied by these goals.
+    return !!target && rows.every((row) => row.id === id || row.range[1] < target.range[0])
+}
+export function petStateAchievementRule(tables, tokens) {
+    if (!Array.isArray(tokens) || tokens.length !== 3 || !tokens.every(positive)) return false
+    if (tokens[0] === 13093)
+        return (
+            tables.find('common_condition', 13093)?.name === 'PetFavorability' &&
+            tables.get('pet_favorability').some((row) => row.level === tokens[1])
+        )
+    return (
+        tokens[0] === 15041 &&
+        tables.find('common_condition', 15041)?.name === 'TeamWithKiboTalentLevel' &&
+        highestTalent(tables, tokens[1])
+    )
+}
+function permanentPets(tables, state, facts) {
+    const key = 'owned-permanent-pets-for-state-achievements'
+    if (facts.has(key)) return facts.get(key)
+    const owner = state.player?.basic_info?.id,
+        pets = new Map(),
+        duplicates = new Set()
+    if (!positive(owner) || !Array.isArray(state.pets)) {
+        diagnose('missing-owned-pet-roster')
+        facts.set(key, null)
+        return null
+    }
+    for (const pet of state.pets) {
+        if (pet?.type !== 1 || pet.trail || pet.trial || pet.is_trial || pet.abyss) continue
+        try {
+            const id = parsePetGuid(pet.guid)
+            if (id.type !== 2 || id.ownerId !== owner || id.guid !== pet.guid || !tables.find('pet', pet.config_id))
+                continue
+            if (pets.has(id.guid) || duplicates.has(id.guid)) {
+                pets.delete(id.guid)
+                duplicates.add(id.guid)
+                diagnose('duplicate-owned-pet', id.guid)
+            } else pets.set(id.guid, pet)
+        } catch {
+            diagnose('invalid-owned-pet-identity', String(pet.guid))
+        }
+    }
+    facts.set(key, pets)
+    return pets
+}
+export function petStateAchievementValue(tables, state, tokens, facts = new Map()) {
+    if (!petStateAchievementRule(tables, tokens)) return null
+    const pets = permanentPets(tables, state, facts)
+    if (!pets) return null
+    if (tokens[0] === 13093)
+        return [...pets.values()].filter(
+            (pet) =>
+                positive(pet.favor_lv) &&
+                tables.get('pet_favorability').some((row) => row.level === pet.favor_lv) &&
+                pet.favor_lv >= tokens[1],
+        ).length
+    const manager = effectiveFormationManager(state),
+        group = manager?.groups?.find((row) => row.id === manager.cur_group),
+        heroes = new Map((state.player.heros_info?.heros ?? []).map((hero) => [hero.guid, hero])),
+        carried = new Set()
+    for (const slot of group?.heros ?? []) {
+        const pet = pets.get(slot.pet_id),
+            hero = heroes.get(slot.hero_id)
+        if (!pet || !hero || ![0, 1].includes(hero.type ?? 0) || hero.pet_id !== pet.guid || pet.hero_id !== hero.guid)
+            continue
+        try {
+            // Pure current six-dimension calculation; capture-only archived
+            // snapshots, species rarity and innate init_level are not used.
+            if (captureTalentSnapshot(tables, pet).talent_id === tokens[1]) carried.add(pet.guid)
+        } catch {
+            diagnose('invalid-carried-pet-potential', pet.guid)
+        }
+    }
+    return carried.size
+}
