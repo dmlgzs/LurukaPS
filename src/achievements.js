@@ -41,6 +41,10 @@ import { npcRosterElementRule, npcRosterElementValue } from './npc-duel-roster-p
 import { npcWeatherProgressRule, npcWeatherProgressValue } from './npc-weather-progress.js'
 import { starterFormationRule, starterFormationValue } from './starter-formation-progress.js'
 import {
+    compileAchievementConditionProgram,
+    achievementConditionProgramValue,
+} from './achievement-condition-program.js'
+import {
     productionProgressRule,
     productionProgressValue,
     productionCategoryRule,
@@ -70,12 +74,7 @@ import { wildEggProgressRule, wildEggProgressValue } from './wild-eggs.js'
 import { sceneFirstVisitRule, sceneFirstVisitValue } from './scene-first-visits.js'
 import { compileCultAchievement, cultAchievementValue } from './cult-achievement-progress.js'
 import { petAreaAchievementRule, petAreaAchievementValue } from './pet-area-achievements.js'
-import {
-    readingAchievementRule,
-    readingAchievementValue,
-    compileReadingConjunction,
-    readingConjunctionCounts,
-} from './reading-achievements.js'
+import { readingAchievementRule, readingAchievementValue } from './reading-achievements.js'
 
 import { forgeProgressRule, forgeProgressValue } from './forge-progress.js'
 
@@ -123,9 +122,9 @@ export function achievementCatalogue(tables) {
             !!tokens &&
             readingAchievementRule(tables, tokens) &&
             ((kind === 13064 && tokens.at(-1) === row.param) || (kind === 15032 && row.param === 1))
-        const readingCompound =
+        const conditionProgram =
             !chain && !tokens
-                ? compileReadingConjunction(tables, parseAchievementExpression(row.finishCondition), row.param)
+                ? compileAchievementConditionProgram(tables, parseAchievementExpression(row.finishCondition), row.param)
                 : null
         const bossScalar = !chain && !!tokens && tokens.at(-1) === row.param && worldBossKillRule(tables, tokens)
         const bossCompound =
@@ -212,7 +211,7 @@ export function achievementCatalogue(tables) {
                 bossScalar)
         const supported =
             scalarSupported ||
-            !!readingCompound ||
+            !!conditionProgram ||
             !!bossCompound ||
             !!playableCompound ||
             !!shopPurchaseAlternative ||
@@ -223,7 +222,14 @@ export function achievementCatalogue(tables) {
             supported,
             chain,
             readingScalar,
-            readingCompound,
+            conditionProgram,
+            // Historical catalogue consumers use this source tag. Execution
+            // and projection belong exclusively to the generic program.
+            readingCompound:
+                conditionProgram?.projection === 'all-one-vector' &&
+                conditionProgram.leaves.every((leaf) => leaf.tokens[0] === 15032)
+                    ? { leaves: conditionProgram.leaves.map((leaf) => leaf.tokens) }
+                    : null,
             bossScalar,
             bossCompound,
             playableCompound,
@@ -255,6 +261,8 @@ export function achievementLedger(state) {
 function observedValue(tables, model, row, state, completedTasks, facts, now) {
     const rule = model.rules.get(row.id)
     if (!rule.supported) return null
+    if (rule.conditionProgram)
+        return achievementConditionProgramValue(tables, state, rule.conditionProgram, facts)?.value ?? null
     if (rule.cultivation) return cultAchievementValue(state, rule.cultivation, { tables, now })
     if (rule.tokens?.[0] === 16014) return petAreaAchievementValue(tables, state, rule.tokens, facts)
     if (rule.shopPurchaseAlternative) return firstShopPurchaseValue(state, rule.shopPurchaseAlternative)
@@ -369,6 +377,7 @@ export function observeAchievements(tables, state, now, selection) {
             !!rule.shopPurchaseAlternative ||
             !!rule.shopClearAlternative ||
             !!rule.cultivation ||
+            !!rule.conditionProgram ||
             rule.readingScalar ||
             rule.bossScalar ||
             pointRule ||
@@ -465,7 +474,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.shopClearAlternative ||
             rule.cultivation ||
             rule.readingScalar ||
-            rule.readingCompound ||
+            rule.conditionProgram ||
             rule.bossScalar ||
             rule.bossCompound ||
             rule.playableCompound ||
@@ -479,7 +488,10 @@ export function observeAchievements(tables, state, now, selection) {
                 'Verified achievement has no complete terminal receipt',
                 ErrorCode.GameConfig,
             )
-        const conjunction = rule.readingCompound ?? rule.bossCompound ?? rule.playableCompound
+        const conjunction =
+            (rule.conditionProgram?.projection === 'all-one-vector' ? rule.conditionProgram : null) ??
+            rule.bossCompound ??
+            rule.playableCompound
         if (conjunction) {
             if (saved?.leafCounts !== undefined)
                 ensure(
@@ -489,12 +501,13 @@ export function observeAchievements(tables, state, now, selection) {
                     'Invalid verified achievement leaf progress shape',
                     ErrorCode.GameConfig,
                 )
-            const leafCounts = rule.readingCompound
-                    ? readingConjunctionCounts(tables, state, conjunction, facts)
-                    : rule.bossCompound
-                      ? worldBossConjunctionCounts(tables, state, conjunction, facts)
-                      : playableCompletionConjunctionCounts(tables, state, conjunction, facts),
-                sameCounts = JSON.stringify(saved?.leafCounts) === JSON.stringify(leafCounts)
+            const leafCounts = rule.conditionProgram
+                ? achievementConditionProgramValue(tables, state, rule.conditionProgram, facts)?.counts
+                : rule.bossCompound
+                  ? worldBossConjunctionCounts(tables, state, conjunction, facts)
+                  : playableCompletionConjunctionCounts(tables, state, conjunction, facts)
+            if (!leafCounts) continue
+            const sameCounts = JSON.stringify(saved?.leafCounts) === JSON.stringify(leafCounts)
             if (saved?.finishTime) {
                 // Preserve an existing terminal/import receipt, but never turn
                 // its scalar value into invented leaves or source records.
@@ -533,7 +546,10 @@ export function observeAchievements(tables, state, now, selection) {
 function wireAchievement(model, ledger, id) {
     const saved = ledger.entries[id]
     const rule = model.rules.get(id)
-    const conjunction = rule.readingCompound ?? rule.bossCompound ?? rule.playableCompound
+    const conjunction =
+        (rule.conditionProgram?.projection === 'all-one-vector' ? rule.conditionProgram : null) ??
+        rule.bossCompound ??
+        rule.playableCompound
     return {
         id,
         achievement_id: id,
