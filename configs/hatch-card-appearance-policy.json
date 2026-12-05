@@ -20,7 +20,7 @@
     "TODO": [
         "LOCAL: user's latest choice replaces combined weighting: choose star/variant50/50 when both are supported, then use the original relative card weights within the selected family. Official routing is not recovered.",
         "With15 legal star and3 legal variant entries each weighing50, per-color card probabilities are1/30 for star and1/6 for variant. With only one supported family, choose within it without an extra family draw, preserving prior single-family seed behavior.",
-        "No legal special candidate rejects before spending or queueing; do not replace special outcomes with ordinary pets or alter the species pool.",
+        "Hatching rejects missing special candidates before spending or queueing. Capture validates the resolved target before permanent allocation; an unsuccessful throw reservation remains refundable. Do not replace special outcomes with ordinary pets or alter the species pool.",
         "Existing flash and star appearances are retained. Ordinary-card and legacy accepted-job contracts remain unchanged.",
         "Future non-guaranteed special probabilities require separate verified producer/receipt integration. Capture and hatching share this family split; capture appearance is committed with the paid reservation and successful catch receipt, not with an aiming query."
     ]
