@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
+import { starterPetSync } from './starter-pet-choice.js'
 import { ensure } from './handlers/common.js'
 import { petModelEligibility } from './pet-model-eligibility.js'
 import { taskPetPresentation } from './task-pet-presentation.js'
@@ -116,5 +117,9 @@ export function petModelPresentation(tables, state, payload) {
 }
 
 export function petSyncPresentation(tables, state, payload) {
-    return taskPetPresentation(tables, state, petModelPresentation(tables, state, payload))
+    return starterPetSync(
+        tables,
+        state,
+        taskPetPresentation(tables, state, petModelPresentation(tables, state, payload)),
+    )
 }

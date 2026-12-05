@@ -1,4 +1,5 @@
 import { recordBattlePassAcquisition } from './battle-pass-tasks.js'
+import { starterEchoReward } from './starter-pet-choice.js'
 import { ErrorCode } from './error-codes.js'
 import { creditTechnologyPoints, reconcileTechnologyPoints } from './technology-points.js'
 import { grantReputation } from './reputation.js'
@@ -58,7 +59,8 @@ export function parseRewards(value, allowZero = false) {
 export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
     ensure(depth <= 100, 'Reward recursion limit', ErrorCode.GameConfig)
     const granted = []
-    for (const reward of rewards) {
+    for (const original of rewards) {
+        const reward = starterEchoReward(tables, state, original)
         const { itemtype, itemid, itemnum } = reward
         ensure(
             [itemtype, itemid, itemnum].every((x) => Number.isSafeInteger(x) && x > 0) && itemnum <= 0xffffffff,

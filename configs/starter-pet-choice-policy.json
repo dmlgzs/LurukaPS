@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "legacyReceiptRecovery": true,
+    "legacyOwnedItemRepair": true,
+    "proof": "single-consistent-fixed-choice-receipt-and-owned-original-customized-profile",
+    "TODO": [
+        "The client type441 mapping and firstChoosePet consumer are recovered; the official backend persistence and historical migration policy are not.",
+        "Never infer the first choice from inventory, pet-group membership, or a same-number record in another table.",
+        "Without a sealed witness, released/evolved/missing legacy pets or ambiguous receipts cannot reconstruct the choice. Preserve placeholder rewards and diagnose instead of granting an arbitrary echo.",
+        "Only proven nonexpiring owned placeholder stacks are converted quantity-for-quantity; no acquisition, consumption or task history is backfilled.",
+        "Unknown receipt versions, expiring stacks and quantity overflow remain unchanged. Current client rendering and original-server parity still need real-client verification."
+    ]
+}

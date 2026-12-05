@@ -12,6 +12,7 @@ import {
     playableWire,
 } from '../campaign-playable-ledger.js'
 import { ErrorCode } from '../error-codes.js'
+import { sealStarterPetChoice } from '../starter-pet-choice.js'
 import fs from 'node:fs'
 import { ensure, syncPlayer } from './common.js'
 import { spend, spendCurrency } from '../inventory.js'
@@ -170,6 +171,14 @@ export function registerPlayableLifecycle(on, tables) {
             ensure(Number.isInteger(group) && group > 0, 'Playable pet group unavailable', ErrorCode.GameConfig)
             receipt = { step, drop_id: drop, pet_guid: pet.guid, pet_group: group }
             receipts[key] = receipt
+            sealStarterPetChoice(
+                tables,
+                c.state,
+                task.task_id,
+                c.state.taskEpochs?.[task.task_id] ?? 0,
+                row.id,
+                receipt,
+            )
         }
         run.selected_step = receipt.step
         run.selected_pet_group = receipt.pet_group

@@ -19,6 +19,7 @@ import { worldBossRespawnDue } from './world-boss-respawn-state.js'
 import { registerTeamV2 } from './team-v2.js'
 import { withGmBattleSession } from './gm-session-battle.js'
 import { reconcilePetChoiceReceiptGroup } from './pet-choice-receipt-group.js'
+import { prepareStarterPetChoice } from './starter-pet-choice.js'
 import { sceneAudienceMetadata } from './scene-routing.js'
 import { SystemUnlocks, systemUnlockPersistence, systemUnlockPlayerPacket } from './system-unlocks.js'
 import { bootstrapHomeWishlistIdentity } from './home-wishlist.js'
@@ -852,6 +853,7 @@ export class Game {
     }
     recoverFailedPetChoice(state, accountId, now) {
         reconcilePetChoiceReceiptGroup(this.tables, state)
+        prepareStarterPetChoice(this.tables, state)
         const task = state.tasks.find((t) => t.task_id === 106010),
             node = task?.nodes.find((n) => n.node_id === 151),
             run = state.playableRuns?.[60001]
