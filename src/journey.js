@@ -1,4 +1,5 @@
 import { petFruitUseFacts, petFruitUseRule, petFruitUseValue } from './pet-fruit-use-progress.js'
+import { mutationChoiceRule, mutationChoiceValue, mutationChoiceRevision } from './mutation-choice-progress.js'
 import { heroPhotoRule, heroPhotoValue, heroPhotoRevision } from './hero-photo-progress.js'
 import { crisisClearRule, crisisClearValue } from './crisis-clear-progress.js'
 import { crisisRevision } from './crisis-dungeons.js'
@@ -87,9 +88,10 @@ const direct = new Set([
     12058, 12100, 15000, 15001, 11002, 12092, 13111, 2007, 12014, 12045, 12046, 12072, 12212, 12229, 12235, 13002,
     13005, 13006, 13035, 13036, 13104, 13124, 15017, 15027, 15042, 12061, 15012, 12275, 15049, 12026, 13060, 15029,
     16038, 15030, 15038, 16074, 15033, 16018, 15044, 16042, 13071, 15071, 16016, 2503, 16073, 12253, 13110, 15040,
-    15070,
+    15070, 12240,
 ])
 function supportedShape(tokens, tables) {
+    if (tokens[0] === 12240) return mutationChoiceRule(tables, tokens)
     if (tokens[0] === 13008) return wildEggProgressRule(tokens)
     if (tokens[0] === 15070) return duelTeachingProgressRule(tables, tokens)
     if (tokens[0] === 15040) return captureTalentProgressRule(tables, tokens)
@@ -203,6 +205,7 @@ export function journeyModel(tables) {
             (![
                 11002, 12018, 12055, 12070, 12072, 12212, 13005, 13036, 15042, 15045, 13039, 13008, 15003, 13099, 12227,
                 12228, 15072, 12062, 12016, 15010, 15027, 12247, 12275, 15038, 16074, 15033, 16018, 15044, 16016, 2503,
+                12240,
             ].includes(tokens[0]) ||
                 tokens.at(-1) === row.targetParam)
         row.guidedId = guided.get(row.condition)?.id
@@ -343,6 +346,7 @@ function petTeamLevels(state, facts) {
     return facts.get(key)
 }
 export function journeyValue(tables, state, row, facts = new Map(), now) {
+    if (row.tokens[0] === 12240 && row.supported) return mutationChoiceValue(state)
     if (row.tokens[0] === 15070 && row.supported) return duelTeachingProgressValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 15040 && row.supported) return captureTalentProgressValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 13110 && row.supported) return petPuzzleJourneyProgressValue(tables, state, row.tokens, facts)
@@ -551,7 +555,7 @@ export function observeJourney(tables, state, kinds, now) {
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
         const authoritativeResource = [
                 12100, 12016, 12026, 12070, 12092, 12275, 13005, 13036, 13060, 13124, 15010, 15029, 15030, 15038, 15042,
-                16038, 12247, 16074, 15033, 16018, 15044, 16042,
+                16038, 12247, 16074, 15033, 16018, 15044, 16042, 12240,
             ].includes(row.tokens[0]),
             value = authoritativeResource
                 ? Math.min(row.targetParam, raw)
@@ -675,6 +679,7 @@ function sourceRevisions(state, model, now) {
         treePlant: treePlantRevision(state),
         levelUpSuccess: levelUpSuccessFacts(state).revision,
         petFruitUse: petFruitUseFacts(state).revision,
+        mutationChoice: mutationChoiceRevision(state),
         heroPhoto: heroPhotoRevision(state),
         crisisClears: crisisRevision(state),
         // Full typed root validation belongs to evaluation after a real revision
@@ -771,6 +776,7 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.gift !== revisions.gift) kinds.push(12227, 12228)
         if (ledger.observedSources?.levelUpSuccess !== revisions.levelUpSuccess) kinds.push(15000, 15001)
         if (ledger.observedSources?.petFruitUse !== revisions.petFruitUse) kinds.push(16016, 2503)
+        if (ledger.observedSources?.mutationChoice !== revisions.mutationChoice) kinds.push(12240)
         if (ledger.observedSources?.heroPhoto !== revisions.heroPhoto) kinds.push(16073)
         if (ledger.observedSources?.crisisClears !== revisions.crisisClears) kinds.push(12253)
         if (ledger.observedSources?.petPuzzle !== revisions.petPuzzle) kinds.push(13110)

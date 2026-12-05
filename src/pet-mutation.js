@@ -4,6 +4,7 @@ import { petGrade } from './pets.js'
 import { mutationProposalProofGuid } from './pet-guid-aliases.js'
 import { petInActiveNpcDuel } from './npc-kibo-duel.js'
 import { geneStartupSkills } from './pet-dna-skills.js'
+import { recordMutationChoice } from './mutation-choice-progress.js'
 import {
     mutationCatalog,
     mutationProofCatalog,
@@ -280,5 +281,6 @@ export function confirmMutation(tables, state, guid, accept, now) {
         lastResolved: pending.generation,
         resolutions: { ...saved.row.resolutions, [pending.generation]: record },
     })
+    recordMutationChoice(state, record)
     return { kind: record.kind, generation: record.generation, projection }
 }
