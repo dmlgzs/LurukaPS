@@ -262,4 +262,35 @@ export function recordWeeklyVictory(tables, state, run, mask) {
         },
     }
 }
+
+export function weeklyClearRule(tables, tokens) {
+    return (
+        Array.isArray(tokens) &&
+        tokens.length === 4 &&
+        tokens[0] === 15004 &&
+        tokens[1] === 0 &&
+        tokens[2] === 0 &&
+        uint(tokens[3]) &&
+        tokens[3] > 0 &&
+        tables.find('common_condition', 15004)?.name === 'DungeonWeeklyStarFinishNum'
+    )
+}
+
+export function weeklyClearValue(tables, state, tokens, facts = new Map()) {
+    if (!weeklyClearRule(tables, tokens)) return null
+    const key = 'weekly-clear-total'
+    if (!facts.has(key)) {
+        const records = state.weeklyDungeonRecords
+        ensure(records === undefined || plain(records), 'Malformed weekly dungeon records', ErrorCode.GameConfig)
+        let count = 0
+        for (const [id, record] of Object.entries(records ?? {})) {
+            count += weeklyRecord(tables, id, record).success_count
+            ensure(Number.isSafeInteger(count), 'Weekly achievement count overflow', ErrorCode.GameConfig)
+        }
+        // The existing authoritative per-dungeon receipts are the only source.
+        // Best stars, reward quota and period counters cannot reconstruct wins.
+        facts.set(key, count)
+    }
+    return Math.min(tokens[3], facts.get(key))
+}
 export const weeklyDungeonPolicy = policy

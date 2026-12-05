@@ -141,6 +141,7 @@ export function observeAchievements(tables, state, now, selection) {
         const collectionRestore = rule.sourceKey === 'world-collection-restore' && rule.supported
         const toolCollection = rule.sourceKey === 'tool-collection' && rule.supported
         const authoritative =
+            rule.sourceKey === 'weekly-clears' ||
             rule.sourceKey === 'world-material-collection' ||
             (rule.supported &&
                 [
@@ -242,6 +243,7 @@ export function observeAchievements(tables, state, now, selection) {
                 ErrorCode.GameConfig,
             )
         if (
+            rule.sourceKey === 'weekly-clears' ||
             rule.sourceKey === 'world-material-collection' ||
             (rule.supported && rule.sourceKey === 'dorm') ||
             (rule.supported && rule.sourceKey === 'ui-event') ||

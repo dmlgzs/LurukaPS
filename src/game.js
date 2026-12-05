@@ -1848,6 +1848,7 @@ export class Game {
                 const beforeNpcWeatherRevision = state.npcDuelWeatherProgress?.revision ?? 0
                 const beforeCultRankRevision = state.cultRankRevision ?? 0
                 const beforeHeroDefeatRevision = state.heroDefeatProgress?.revision ?? 0
+                const beforeWeeklyRecords = state.weeklyDungeonRecords
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = state.petHandbookBonuses
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
@@ -2221,6 +2222,13 @@ export class Game {
                 const systemPlan = state.systemUnlockProgress === undefined ? null : this.systemUnlocks.observe(state)
                 const worldKillProgressPackets = []
                 const heroDefeatProgressPackets = []
+                const weeklyClearProgressPackets = []
+                // Weekly settlement replaces its receipt map copy-on-write.
+                // Ordinary hits keep that identity and do no achievement work.
+                if (battleReport && state.weeklyDungeonRecords !== beforeWeeklyRecords) {
+                    const push = (name, value) => weeklyClearProgressPackets.push(this.packet(name, value))
+                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'weekly-clears')
+                }
                 if (battleReport && (state.heroDefeatProgress?.revision ?? 0) !== beforeHeroDefeatRevision) {
                     const push = (name, value) => heroDefeatProgressPackets.push(this.packet(name, value))
                     notifyConditionAchievements({ ...context, push, pushBefore: push }, 'hero-defeat')
@@ -2285,6 +2293,7 @@ export class Game {
                     ...packets,
                     ...pushes,
                     ...heroDefeatProgressPackets,
+                    ...weeklyClearProgressPackets,
                     ...worldKillProgressPackets,
                     ...crisisProgressPackets,
                     ...npcWeatherProgressPackets,
@@ -2320,6 +2329,7 @@ export class Game {
                     persistWhen:
                         e.name === 'CSProtoBattleInfoReduce'
                             ? (draft, base) =>
+                                  draft.weeklyDungeonRecords !== base.weeklyDungeonRecords ||
                                   (draft.materialClearRevision ?? 0) !== (base.materialClearRevision ?? 0) ||
                                   (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||
                                   (draft.repeatClearRevision ?? 0) !== (base.repeatClearRevision ?? 0) ||

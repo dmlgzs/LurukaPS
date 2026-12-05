@@ -68,6 +68,7 @@ import { playableCompletionRule, playableCompletionValue } from './playable-comp
 import { kiboSurveyScoreRule, kiboSurveyScoreValue } from './activity-kibo-survey.js'
 import { worldMaterialCountRule, worldMaterialCountValue } from './world-material-count.js'
 import { heroDefeatRule, heroDefeatValue } from './hero-defeat-progress.js'
+import { weeklyClearRule, weeklyClearValue } from './weekly-dungeons.js'
 
 const tail = (t) => t.at(-1),
     one = () => 1,
@@ -160,6 +161,7 @@ function registry() {
     bind('capture-talent', [15040], captureTalentProgressRule, captureTalentProgressValue)
     bind('enemy-break', [13086], enemyBreakRule, enemyBreakValue)
     bind('hero-defeat', [15019], heroDefeatRule, heroDefeatValue)
+    bind('weekly-clears', [15004], weeklyClearRule, weeklyClearValue)
     bind('special-miss', [13089], specialMissRule, specialMissValue)
     bind('pet-gene', [15044], petGeneProgressRule, petGeneProgressValue)
     bind('pet-labor', [15026], petLaborScoreRule, petLaborScoreValue)
