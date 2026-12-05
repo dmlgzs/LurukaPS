@@ -6,7 +6,8 @@ import { tableExportManifest } from './table-source.js'
 import { requireWorldInteractionRange } from './world-interaction-range.js'
 import { playerIsInBattle } from './player-battle-state.js'
 
-const caches = new WeakMap()
+const caches = new WeakMap(),
+    transferActions = new Set([10, 11, 73])
 const integer = (value) => {
     const text = String(value ?? '').trim()
     if (!/^[+-]?\d+$/.test(text)) return null
@@ -48,8 +49,9 @@ function bindings(tables, map) {
             raw = spawner.interactParams
         }
         const actions = ids.map((id) => tables.find('world_interact', id))
-        // Current factory060282c3:10=TransferSceneAction,11=TransferPointAction.
-        if (!actions.some((action) => [10, 11].includes(action?.interactAction))) continue
+        // Current factory060282c3:10=TransferSceneAction,11=TransferPointAction,
+        // 73=TransferHomeRoadsignAction. All parse a point and send zero flags.
+        if (!actions.some((action) => transferActions.has(action?.interactAction))) continue
         ensure(
             raw === undefined || raw === null || typeof raw === 'string',
             'Transfer interaction parameters are malformed',
@@ -60,7 +62,7 @@ function bindings(tables, map) {
             .map((text) => text.split('#'))
         for (let index = 0; index < actions.length; index++) {
             const action = actions[index]
-            if (![10, 11].includes(action?.interactAction)) continue
+            if (!transferActions.has(action?.interactAction)) continue
             const tuple = tuples[index] ?? [],
                 pointId = integer(tuple[tuple.length > 1 ? 1 : 0])
             if (!(pointId > 0)) continue // Native Int32.TryParse/zero has no transfer.
@@ -75,7 +77,7 @@ function bindings(tables, map) {
     return byPoint
 }
 
-// TransferSceneAction/TransferPointAction.RequestTransfer sends zero presentation
+// Current point/scene/roadsign RequestTransfer sends zero presentation
 // and keep=false. A same-scene interactive door is not a waypoint unlock, task
 // action or blueprint return, even when the player is currently doing a quest.
 export function currentWorldInteractionTransferPoint(c, point, request) {
