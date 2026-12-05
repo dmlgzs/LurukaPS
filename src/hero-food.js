@@ -5,6 +5,7 @@ import { ensure, syncPlayer } from './handlers/common.js'
 import { spend } from './inventory.js'
 import { allocateWorldBuffGuid } from './world-buff-identities.js'
 import { personalBuffFrames } from './medicine-state.js'
+import { recordManualFoodUse } from './manual-food-progress.js'
 
 const object = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
@@ -285,6 +286,7 @@ export function useHeroFood(c, request, store) {
     }
     value.issued[guid] = row
     value.active[buff.group] = guid
+    recordManualFoodUse(c, request.itemid, 1, 'hero')
     syncPlayer({ ...c, push: c.pushBefore })
     emit(c, { ...(old ? { del_buffs: [old.guid] } : {}), update_buffs: [info(row)] })
     return { rewards: [] }

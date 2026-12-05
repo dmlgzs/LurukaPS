@@ -5,6 +5,7 @@ import { spend } from './inventory.js'
 import { mountCandidates } from './mounts.js'
 import { requirePetModel } from './pet-model-eligibility.js'
 import { creditManualPetSatiety } from './production-work.js'
+import { recordManualFoodUse } from './manual-food-progress.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 function argument(value) {
@@ -109,6 +110,7 @@ export function useManualPetFood(c, request) {
     creditManualPetSatiety(c.state, id, gain, cap)
     c.state.petRevision = revision + 1
     c.reconcileProductionWork?.()
+    recordManualFoodUse(c, item.id, request.num, 'pet')
     // The shared dispatcher publishes the final pet revision before the ACK.
     syncPlayer({ ...c, push: c.pushBefore })
     return { rewards: [] }
