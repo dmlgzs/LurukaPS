@@ -29,7 +29,7 @@ test('current phantom card starts the captured star-only egg, seals its color ac
         assert.equal(first.hatch_card.item_id, cardId)
         assert.equal(f.amount(cardId), initialCards - 1)
         assert.equal(profile.pet_id, 500064)
-        assert.equal(profile.family, 'star')
+        assert.equal(profile.selected_family, 'star')
         assert.equal(profile.options.length, 15)
         const assigned = f.raw()
         assert.throws(
@@ -50,12 +50,26 @@ test('current phantom card starts the captured star-only egg, seals its color ac
             firstRecord.appearance_plan,
             'cancel/requeue cannot reroll the color',
         )
+        // A previously accepted583 queue uses the published single-family
+        // plan shape. It must still settle after installing the LOCAL model.
+        const legacyPlan = {
+            version: 1,
+            model: 'table-guaranteed-single-family-v1',
+            item_id: accepted.appearance_plan.item_id,
+            source: accepted.appearance_plan.source,
+            profiles: accepted.appearance_plan.profiles.map((row) => ({
+                pet_id: row.pet_id,
+                family: row.selected_family,
+                selected_id: row.selected_id,
+                options: row.options.map(({ id, weight }) => ({ id, weight })),
+            })),
+        }
+        f.store.transact(f.session.id, 0, (s) => {
+            s.hatchCardReceipts[job.hatch_card.receipt_key].appearance_plan = legacyPlan
+        })
         for (const key of Object.keys(f.session)) delete f.session[key]
         f.call('EnterGame', { open_id: 'hatch-card-special-current', reconnect: true })
-        assert.deepEqual(
-            f.state().hatchCardReceipts[job.hatch_card.receipt_key].appearance_plan,
-            accepted.appearance_plan,
-        )
+        assert.deepEqual(f.state().hatchCardReceipts[job.hatch_card.receipt_key].appearance_plan, legacyPlan)
         f.advance(job.start + job.seconds - f.now())
         const claim = { guid: f.build().guid, product_guids: [job.guid] },
             before = f.raw(),
@@ -84,7 +98,7 @@ test('current phantom card starts the captured star-only egg, seals its color ac
         assert(profile.options.some((row) => row.id === pet.colorful))
         assert.equal(receipt.status, 'claimed')
         assert.equal(receipt.appearance_plan, undefined)
-        assert.equal(receipt.appearance_model, accepted.appearance_plan.model)
+        assert.equal(receipt.appearance_model, legacyPlan.model)
         assert.equal(receipt.pet_guid, pet.guid)
         assert.deepEqual(receipt.appearance_result.after, {
             color: pet.color,

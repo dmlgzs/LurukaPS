@@ -1,9 +1,39 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { hatchStarPalettes, hatchVariantPool, hatchWeightedChoice, hatchRandom } from './hatch-effects.js'
+import policy from '../configs/hatch-card-appearance-policy.json' with { type: 'json' }
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
-const model = 'table-guaranteed-single-family-v1'
+const legacyModel = 'table-guaranteed-single-family-v1'
+const model = 'local-equal-families-weighted-color-v1'
+function requirePolicy() {
+    ensure(
+        policy?.version === 1 &&
+            policy.origin === 'LOCAL' &&
+            policy.humanApproved === true &&
+            policy.officiallyVerified === false &&
+            typeof policy.enabled === 'boolean',
+        'Malformed hatch card appearance policy',
+        ErrorCode.GameConfig,
+    )
+    ensure(
+        policy.enabled &&
+            policy.model === 'equal-supported-families-then-weighted-color-v1' &&
+            policy.guaranteedProbability === 10000 &&
+            policy.selection === 'family-then-color' &&
+            policy.familyWeights?.star === 5000 &&
+            policy.familyWeights.variant === 5000 &&
+            policy.singleFamily === 'use-the-only-supported-family-without-family-draw' &&
+            policy.eligibility === 'current-species-models' &&
+            policy.missing === 'reject-before-payment-without-species-reweighting' &&
+            policy.preserveFlash === true &&
+            policy.preserveExistingStar === true &&
+            policy.randomness === 'independent-retained-egg-seed-per-species' &&
+            policy.acceptedJobs === 'honor-sealed-plan',
+        'Hatch card appearance policy is not implemented',
+        ErrorCode.FunctionClosed,
+    )
+}
 function weights(text) {
     ensure(typeof text === 'string', 'Malformed hatch card color weights', ErrorCode.GameConfig)
     const seen = new Set(),
@@ -28,6 +58,7 @@ function supported(tables, petId, family) {
 export function planHatchCardAppearance(tables, card, petIds, seed) {
     const config = card.config
     if (config.StarColorProb === 0 && config.StarColorParam === '' && config.colorParam === '') return null
+    requirePolicy()
     ensure(
         config.StarColorProb === 10000,
         'Probabilistic special hatch card model is not recovered',
@@ -56,43 +87,59 @@ export function planHatchCardAppearance(tables, card, petIds, seed) {
             'Hatch card has no supported special appearance for a possible species',
             ErrorCode.FunctionClosed,
         )
-        // Both pending LOCAL alternatives agree on one available family.
-        // Mixed-family routing remains a separate unresolved choice.
-        ensure(
-            !(stars.length && variants.length),
-            'Mixed special hatch card routing is not selected',
-            ErrorCode.FunctionClosed,
-        )
-        const family = stars.length ? 'star' : 'variant',
-            options = stars.length ? stars : variants
+        const options = [
+                ...stars.map((row) => ({ ...row, family: 'star' })),
+                ...variants.map((row) => ({ ...row, family: 'variant' })),
+            ],
+            rng = hatchRandom(seed + ':card-appearance:' + petId),
+            family =
+                stars.length && variants.length
+                    ? hatchWeightedChoice(
+                          [
+                              { id: 'star', weight: policy.familyWeights.star },
+                              { id: 'variant', weight: policy.familyWeights.variant },
+                          ],
+                          rng,
+                          'card family',
+                      )
+                    : stars.length
+                      ? 'star'
+                      : 'variant',
+            selectedId = hatchWeightedChoice(family === 'star' ? stars : variants, rng, 'card color')
         return {
             pet_id: petId,
-            family,
             options,
-            selected_id: hatchWeightedChoice(
-                options,
-                hatchRandom(seed + ':card-appearance:' + petId),
-                'card appearance',
-            ),
+            selected_family: family,
+            selected_id: selectedId,
         }
     })
     return {
-        version: 1,
+        version: 2,
         model,
+        origin: 'LOCAL',
+        policy_id: policy.model,
         item_id: card.item.id,
         source: {
             type: config.type,
             probability: config.StarColorProb,
             star: config.StarColorParam,
             variant: config.colorParam,
+            family_weights: { ...policy.familyWeights },
         },
         profiles,
     }
 }
 export function applyHatchCardAppearance(tables, pet, plan) {
     ensure(
-        plan?.version === 1 &&
-            plan.model === model &&
+        ((plan?.version === 1 && plan.model === legacyModel) ||
+            (plan?.version === 2 &&
+                plan.origin === 'LOCAL' &&
+                ((plan.model === model &&
+                    plan.policy_id === 'equal-supported-families-then-weighted-color-v1' &&
+                    plan.source?.family_weights?.star === 5000 &&
+                    plan.source.family_weights.variant === 5000) ||
+                    (plan.model === 'local-supported-weighted-v1' &&
+                        plan.policy_id === 'supported-weighted-candidates-v1')))) &&
             uint(plan.item_id) &&
             plan.item_id > 0 &&
             plan.source?.probability === 10000 &&
@@ -106,35 +153,43 @@ export function applyHatchCardAppearance(tables, pet, plan) {
         'Malformed special hatch card species scope',
         ErrorCode.GameConfig,
     )
-    const profile = plan.profiles.find((row) => row.pet_id === pet.config_id)
+    const profile = plan.profiles.find((row) => row.pet_id === pet.config_id),
+        family = plan.version === 1 ? profile?.family : profile?.selected_family
     ensure(
         profile &&
-            ['star', 'variant'].includes(profile.family) &&
+            ['star', 'variant'].includes(family) &&
             uint(profile.selected_id) &&
             profile.selected_id > 0 &&
             Array.isArray(profile.options),
         'Missing or malformed special hatch card profile',
         ErrorCode.GameConfig,
     )
-    const original = new Map(weights(plan.source[profile.family]).map((row) => [row.id, row.weight])),
-        available = supported(tables, pet.config_id, profile.family),
+    const originals = new Map(
+            ['star', 'variant'].map((kind) => [
+                kind,
+                new Map(weights(plan.source[kind]).map((row) => [row.id, row.weight])),
+            ]),
+        ),
+        available = supported(tables, pet.config_id, family),
         seen = new Set()
     ensure(profile.options.length > 0, 'Empty accepted hatch card color weights', ErrorCode.GameConfig)
     for (const row of profile.options) {
+        const kind = plan.version === 1 ? family : row?.family,
+            key = kind + ':' + row?.id
         ensure(
             uint(row?.id) &&
                 row.id > 0 &&
                 uint(row.weight) &&
                 row.weight > 0 &&
-                original.get(row.id) === row.weight &&
-                !seen.has(row.id),
+                originals.get(kind)?.get(row.id) === row.weight &&
+                !seen.has(key),
             'Special hatch card profile does not match its accepted weights',
             ErrorCode.GameConfig,
         )
-        seen.add(row.id)
+        seen.add(key)
     }
     ensure(
-        seen.has(profile.selected_id),
+        seen.has(family + ':' + profile.selected_id),
         'Special hatch card selected color is outside its accepted pool',
         ErrorCode.GameConfig,
     )
@@ -152,14 +207,14 @@ export function applyHatchCardAppearance(tables, pet, plan) {
         ErrorCode.GameConfig,
     )
     if (!alreadyStar) {
-        pet.color = profile.family === 'variant' ? profile.selected_id : 0
-        pet.colorful = profile.family === 'star' ? profile.selected_id : 0
-        pet.special = profile.family === 'star' ? (flash ? 5 : 4) : flash ? 3 : 1
+        pet.color = family === 'variant' ? profile.selected_id : 0
+        pet.colorful = family === 'star' ? profile.selected_id : 0
+        pet.special = family === 'star' ? (flash ? 5 : 4) : flash ? 3 : 1
     }
     return {
-        model,
+        model: plan.model,
         pet_id: pet.config_id,
-        family: profile.family,
+        family,
         selected_id: profile.selected_id,
         kept_existing_star: alreadyStar,
         before,

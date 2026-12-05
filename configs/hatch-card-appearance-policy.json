@@ -1,0 +1,26 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "humanApproved": true,
+    "approval": "2026-12-05用户最新选择：异色和星彩先各占50%，然后类别内部按表权重；覆盖先前的合并权重选项。",
+    "officiallyVerified": false,
+    "enabled": true,
+    "model": "equal-supported-families-then-weighted-color-v1",
+    "guaranteedProbability": 10000,
+    "selection": "family-then-color",
+    "familyWeights": { "star": 5000, "variant": 5000 },
+    "singleFamily": "use-the-only-supported-family-without-family-draw",
+    "eligibility": "current-species-models",
+    "missing": "reject-before-payment-without-species-reweighting",
+    "preserveFlash": true,
+    "preserveExistingStar": true,
+    "randomness": "independent-retained-egg-seed-per-species",
+    "acceptedJobs": "honor-sealed-plan",
+    "TODO": [
+        "LOCAL: user's latest choice replaces combined weighting: choose star/variant50/50 when both are supported, then use the original relative card weights within the selected family. Official routing is not recovered.",
+        "With15 legal star and3 legal variant entries each weighing50, per-color card probabilities are1/30 for star and1/6 for variant. With only one supported family, choose within it without an extra family draw, preserving prior single-family seed behavior.",
+        "No legal special candidate rejects before spending or queueing; do not replace special outcomes with ordinary pets or alter the species pool.",
+        "Existing flash and star appearances are retained. Ordinary-card and legacy accepted-job contracts remain unchanged.",
+        "Future non-guaranteed special probabilities and capture-side card appearance settlement require separate verified producer/receipt integration."
+    ]
+}
