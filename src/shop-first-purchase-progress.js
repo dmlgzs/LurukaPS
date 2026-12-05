@@ -1,9 +1,21 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { parseAchievementExpression } from './achievement-expression.js'
+import { finishConditionLeaves } from './finish-condition-engine.js'
 
 const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
 const tracked = new WeakMap()
+
+export function firstShopPurchaseRule(tables, tokens) {
+    return (
+        Array.isArray(tokens) &&
+        tokens.length === 3 &&
+        tokens[0] === 12013 &&
+        positive(tokens[1]) &&
+        tokens[2] === 1 &&
+        tables.find('common_condition', 12013)?.name === 'ShopPurchase' &&
+        tables.get('shop').some((row) => row.shopId === tokens[1])
+    )
+}
 
 // A presence goal over an OR of current shops. Other compound models and
 // quantity targets require their own source and count-vector contract.
@@ -37,8 +49,8 @@ function trackedShops(tables) {
         const ids = new Set()
         for (const row of tables.get('achievement')) {
             if (row.firstAchi !== row.id || (row.nextAchi_id ?? row.nextAchi ?? 0) !== 0) continue
-            const rule = compileFirstShopPurchase(tables, parseAchievementExpression(row.finishCondition), row.param)
-            for (const id of rule?.shops ?? []) ids.add(id)
+            for (const tokens of finishConditionLeaves(row.finishCondition))
+                if (firstShopPurchaseRule(tables, tokens)) ids.add(tokens[1])
         }
         tracked.set(tables, ids)
     }

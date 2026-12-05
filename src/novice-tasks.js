@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { parseFinishCondition } from './finish-condition-parser.js'
 import { ensure } from './handlers/common.js'
 import { noviceCounters } from './novice-counters.js'
 import { noviceDuelVictoryRule, noviceDuelVictoryValue } from './novice-duel-victory.js'
@@ -27,8 +28,9 @@ export function taskManualModel(tables) {
     return 'journey'
 }
 
-export function noviceTaskValue(tables, state, row) {
-    const [kind, ...p] = String(row.finishCondition).split('#').map(Number)
+export function noviceTaskValue(tables, state, row, conditionTokens) {
+    const ast = conditionTokens ? null : parseFinishCondition(row.finishCondition)
+    const [kind, ...p] = conditionTokens ?? (ast?.type === 'leaf' ? ast.tokens : [])
     ensure([kind, ...p].every(Number.isSafeInteger), 'Invalid novice condition', ErrorCode.GameConfig)
     const counters = noviceCounters(state)
     switch (kind) {

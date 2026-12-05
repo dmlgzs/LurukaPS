@@ -1,3 +1,4 @@
+import { compileCurrentFinishCondition, evaluateCurrentFinishCondition } from './finish-condition-service.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { repeatStarTrustedCount, repeatStarWireRecord, sealRepeatStarProgress } from './repeat-star-progress.js'
@@ -151,7 +152,8 @@ function repeatTaskRows(tables, eventId) {
     return current.get('repeat_event_task').filter((row) => row.group === activity.taskGroup)
 }
 export function repeatTaskSnapshot(tables, state) {
-    const finished_task_data = []
+    const finished_task_data = [],
+        current = repeatEventTables(tables)
     for (const event of repeatEventTables(tables).get('repeat_event_activity')) {
         const data = state.repeatEvent?.events?.[event.gameEventsId],
             stamina = data?.total_cost_stamina ?? 0
@@ -161,21 +163,30 @@ export function repeatTaskSnapshot(tables, state) {
             ErrorCode.GameConfig,
         )
         for (const task of repeatTaskRows(tables, event.gameEventsId)) {
-            const parts = String(task.finishCondition).split('#').map(Number)
-            const [kind, first, second, third] = parts
-            const dungeon = kind === 12017 ? repeatEventTables(tables).find('dungeon', second) : null
-            const target = kind === 11006 ? first : third
-            ensure(
-                ((kind === 11006 && parts.length === 2) ||
-                    (kind === 12017 && parts.length === 4 && dungeon?.groupId === first)) &&
-                    target > 0 &&
-                    Number.isSafeInteger(target),
-                'Unsupported repeat task condition',
-                ErrorCode.RepeatEventLevelTaskConfigError,
-            )
-            // Same 12017 DungeonClear proof used by the task system: an actual
-            // authoritative campaign receipt, never a client victory flag.
-            const value = kind === 11006 ? stamina : (state.storyCampaignClears?.[second]?.count ?? 0)
+            const program = compileCurrentFinishCondition(current, task.finishCondition, {
+                scope: 'repeat-task',
+                activityId: event.gameEventsId,
+                resolveScoped: (parts) => {
+                    const [kind, first, second, third] = parts
+                    const dungeon = kind === 12017 ? current.find('dungeon', second) : null
+                    const target = kind === 11006 ? first : third
+                    return ((kind === 11006 && parts.length === 2) ||
+                        (kind === 12017 && parts.length === 4 && dungeon?.groupId === first)) &&
+                        Number.isSafeInteger(target) &&
+                        target > 0
+                        ? { sourceKey: 'repeat-task-source', target }
+                        : null
+                },
+            })
+            ensure(program.supported, 'Unsupported repeat task condition', ErrorCode.RepeatEventLevelTaskConfigError)
+            const result = evaluateCurrentFinishCondition(program, {
+                    tables: current,
+                    state,
+                    activityId: event.gameEventsId,
+                    readScoped: (_, leaf) =>
+                        leaf.tokens[0] === 11006 ? stamina : (state.storyCampaignClears?.[leaf.tokens[2]]?.count ?? 0),
+                }),
+                value = result.rawValue
             ensure(
                 Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff,
                 'Invalid repeat dungeon clear receipt',
@@ -186,7 +197,7 @@ export function repeatTaskSnapshot(tables, state) {
                 event_id: event.gameEventsId,
                 task_id: task.id,
                 value,
-                status: claimed ? 2 : value >= target ? 1 : 0,
+                status: claimed ? 2 : result.complete === true ? 1 : 0,
             })
         }
     }

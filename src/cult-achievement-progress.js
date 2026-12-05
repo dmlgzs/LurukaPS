@@ -7,7 +7,7 @@ import { observedCultRank } from './cult-rank-context.js'
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
 
-function source(tables, tokens) {
+export function compileCultCondition(tables, tokens) {
     const [kind, system, selector, rank] = tokens ?? []
     if (![80003, 80005, 80008, 80009, 80011].includes(kind) || !positive(system)) return null
     const activities = tables.get('game_events').filter((r) => r.type === 60 && r.systemId === system)
@@ -66,7 +66,7 @@ function source(tables, tokens) {
 // sum of four attributes or a vector of earned endings.
 export function compileCultAchievement(tables, ast, param) {
     if (ast?.type === 'leaf') {
-        const leaf = source(tables, ast.tokens)
+        const leaf = compileCultCondition(tables, ast.tokens)
         return [80003, 80005, 80008, 80011].includes(leaf?.kind) && leaf.target === param
             ? { leaves: [leaf], alternative: false }
             : null
@@ -76,7 +76,7 @@ export function compileCultAchievement(tables, ast, param) {
     const visit = (node) => {
         if (node?.type === 'or') return visit(node.left) && visit(node.right)
         if (node?.type !== 'leaf') return false
-        const leaf = source(tables, node.tokens)
+        const leaf = compileCultCondition(tables, node.tokens)
         if (!leaf || ![80005, 80009].includes(leaf.kind) || (leaf.kind === 80005 ? param !== 1 : leaf.rank !== param))
             return false
         if (leaves.length && (leaf.kind !== leaves[0].kind || leaf.activity !== leaves[0].activity)) return false
@@ -92,7 +92,7 @@ export function compileCultAchievement(tables, ast, param) {
     return { leaves, alternative: true }
 }
 
-export function cultAchievementValue(state, rule, { tables, now } = {}) {
+export function cultAchievementValue(state, rule, { tables, now, facts } = {}) {
     const values = rule.leaves.map((leaf) => {
         if (leaf.kind === 80008) {
             if (!tables || !Number.isSafeInteger(now)) return null
@@ -119,11 +119,15 @@ export function cultAchievementValue(state, rule, { tables, now } = {}) {
             return Number(hasGrowupAssistant(g, leaf.assistant))
         }
         if (leaf.kind === 80003) {
+            const key = `finish-current-cult-endings:${leaf.activity}`
+            if (facts?.has(key)) return facts.get(key)
             const rows = g.end_data?.complete_end ?? []
             ensure(Array.isArray(rows), 'Cultivation ending book is damaged', ErrorCode.GameConfig)
             // Unknown retired IDs are preserved in storage, not invented as
             // current ending-book entries. Repeated completions count once.
-            return new Set(rows.filter((r) => leaf.endings.has(r?.id)).map((r) => r.id)).size
+            const count = new Set(rows.filter((r) => leaf.endings.has(r?.id)).map((r) => r.id)).size
+            facts?.set(key, count)
+            return count
         }
         if (!g.cur_starting_id) return 0
         const rows = g.growup_train_attr

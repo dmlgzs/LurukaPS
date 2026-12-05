@@ -1,11 +1,11 @@
+import { compileCurrentFinishCondition, evaluateCurrentFinishCondition } from './finish-condition-service.js'
+import { finishConditionLeaves } from './finish-condition-engine.js'
 import { KiboTourSystem } from './kibo-tours.js'
 import { createHash } from 'node:crypto'
 import { configTime } from './shops.js'
 import { TaskGraphs, nodeConditions, asList, acceptTask, taskUnlocked } from './tasks.js'
-import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
-import { cultRankOwnValue } from './activity-cult-rank.js'
 import { scopedCultRankSnapshot } from './cult-rank-context.js'
 import { activityTables } from './activity-tables.js'
 import { productionTables } from './production-tables.js'
@@ -32,6 +32,12 @@ export class ActivityCatalog {
         this.rows = tables.get('game_events')
         this.tours = new KiboTourSystem(tables, this.rows, tourPolicy)
         this.rewards = tables.get('game_events_reward')
+        this.rewardById = new Map(this.rewards.map((row) => [row.id, row]))
+        this.rewardsByGroup = new Map()
+        for (const row of this.rewards) {
+            if (!this.rewardsByGroup.has(row.groupId)) this.rewardsByGroup.set(row.groupId, [])
+            this.rewardsByGroup.get(row.groupId).push(row)
+        }
         this.resetHour = Number(tables.get('game').find((r) => r.title === 'DAILY_REFRESH_TIME')?.value ?? 4)
         this.productionTargets = new Map()
         this.guideIssues = new Map()
@@ -144,36 +150,61 @@ export class ActivityCatalog {
                 cache.facts.set(id, scopedCultRankSnapshot(this.cultRankReader, c.state, c.id, id, c.now))
         return cache.facts
     }
-    condition(text, state, activityId, rankFacts, now, strict = false) {
-        const tokens = String(text).split('|').map(Number),
-            [kind, a, b] = tokens
+    resolveFinishLeaf(tokens) {
+        const kind = tokens[0]
+        const shapes = { 16083: 3, 13123: 3, 81002: 3, 61014: 3, 80004: 3, 80006: 3, 13044: 3, 12046: 3, 13025: 4 }
+        if (tokens.length !== shapes[kind]) return null
+        if (!tokens.slice(1).every((n) => Number.isSafeInteger(n) && n >= 0)) return null
+        const target = [16083, 13123, 61014, 80004].includes(kind) ? 1 : tokens.at(-1)
+        return target > 0 ? { sourceKey: 'event-leaf', target } : null
+    }
+    finishConditionResult(text, state, activityId, rankFacts, now, strict = false, target, facts) {
+        const program = compileCurrentFinishCondition(this.external, text, {
+            scope: 'event-reward',
+            activityId,
+            target,
+            resolveScoped: (tokens) => this.resolveFinishLeaf(tokens),
+        })
+        const value = evaluateCurrentFinishCondition(program, {
+            tables: this.external,
+            state,
+            now,
+            activityId,
+            rankFacts,
+            facts,
+            readScoped: (_, leaf) => this.readFinishLeaf(leaf.tokens, state, activityId, rankFacts, now, strict),
+        })
+        const tokens = program.ast?.type === 'leaf' ? program.ast.tokens : null
+        const wireValue =
+            tokens?.[0] === 80008 && value.complete !== null ? (value.complete ? tokens[2] : 0) : value.rawValue
+        return { ...value, wireValue, program }
+    }
+    condition(text, state, activityId, rankFacts, now, strict = false, target) {
+        return this.finishConditionResult(text, state, activityId, rankFacts, now, strict, target).wireValue
+    }
+    conditionRewardRows(tokens, activityId) {
+        if (!this.finishRewardIndex) {
+            this.finishRewardIndex = new Map()
+            for (const reward of this.rewards)
+                for (const leaf of finishConditionLeaves(reward.finishCondition)) {
+                    const key = leaf.join('#')
+                    if (!this.finishRewardIndex.has(key)) this.finishRewardIndex.set(key, [])
+                    this.finishRewardIndex.get(key).push(reward)
+                }
+        }
+        return (this.finishRewardIndex.get(tokens.join('#')) ?? []).filter((row) => row.groupId === activityId)
+    }
+    readFinishLeaf(tokens, state, activityId, rankFacts, now, strict = false) {
+        const [kind, a, b] = tokens
         if (kind === 16083) return activityLoginDayValue(this, state, tokens, activityId, now, strict)
         if (kind === 13123) return activityAbyssStarValue(this.external, state, tokens)
         if (kind === 81002) return activityRepeatStarValue(this.external, state, tokens, activityId)
-        if (kind === 80008) {
+        if ([80004, 80006].includes(kind)) {
             const row = this.rows.find((x) => x.type === 60 && x.systemId === a)
-            ensure(
-                tokens.length === 3 && row && row.id === activityId && Number.isSafeInteger(b) && b > 0 && b <= 10000,
-                'Invalid cultivation rank reward selector',
-                ErrorCode.GameConfig,
-            )
-            if (rankFacts?.has(row.id)) {
-                const fact = rankFacts.get(row.id)
-                return fact && fact.qualification > 0 && fact.qualification <= b ? b : 0
-            }
-            return now === undefined ? 0 : cultRankOwnValue(this.external, state, tokens, activityId, now)
-        }
-        if ([80003, 80004, 80006].includes(kind)) {
-            const row = this.rows.find((x) => x.type === 60 && x.systemId === a)
-            const g = row && state.activities?.[row.id]?.growup
-            const ends = g?.end_data?.complete_end ?? []
-            if (kind === 80003) return new Set(ends.map((x) => x.id)).size
+            const ends = (row && state.activities?.[row.id]?.growup?.end_data?.complete_end) || []
             if (kind === 80004) return Number(ends.some((x) => x.id === b))
-            if (kind === 80006) return Math.max(0, ...ends.map((x) => Number(x.top_rating ?? 0)))
+            return Math.max(0, ...ends.map((x) => Number(x.top_rating ?? 0)))
         }
-        if (kind === 2004) return state.player.basic_info.lv
-        if (kind === 2007) return Number(this.taskDone(state, a))
-        if (kind === 12045) return Number(taskNodeFinishedCurrentAttempt(state, a, b))
         if (kind === 61014) return Number((state.activityTeachingCompleted ?? []).includes(b))
         if (kind === 13044) return (state.entrust?.records?.[a]?.entrust_star ?? 0) >= b ? b : 0
         if (kind === 12046)
@@ -298,18 +329,26 @@ export class ActivityCatalog {
             else if (row.type === 150) data.activity_follow = followActivitySnapshot(this.tables, entry, row)
             // Complex activities don't receive made-up grow-up/party/tour state.
             // Their configuration is visible; gameplay awaits its own implementation.
-            const rewards = this.rewards
-                .filter((x) => x.groupId === row.id)
-                .map((x) => {
-                    const value = this.condition(x.finishCondition, state, row.id, rankFacts, now),
-                        val = value ?? 0
-                    return {
-                        id: x.id,
-                        val,
-                        state: entry.claims.includes(x.id) ? 2 : value !== null && val >= x.para ? 1 : 0,
-                        flag: 0,
-                    }
-                })
+            const facts = new Map()
+            const rewards = (this.rewardsByGroup.get(row.id) ?? []).map((x) => {
+                const result = this.finishConditionResult(
+                        x.finishCondition,
+                        state,
+                        row.id,
+                        rankFacts,
+                        now,
+                        false,
+                        x.para,
+                        facts,
+                    ),
+                    val = result.wireValue ?? 0
+                return {
+                    id: x.id,
+                    val,
+                    state: entry.claims.includes(x.id) ? 2 : result.complete === true ? 1 : 0,
+                    flag: 0,
+                }
+            })
             // Do not dereference null subtype data in the client's specialized stores.
             if (![8, 20, 40, 50, 130].includes(row.type))
                 activitys.push({

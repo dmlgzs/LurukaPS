@@ -1,3 +1,4 @@
+import { finishConditionHasKind } from '../finish-condition-engine.js'
 import { registerKiboTours } from './kibo-tours.js'
 import { pushPermanent } from '../growup-permanent.js'
 import { ErrorCode } from '../error-codes.js'
@@ -87,7 +88,7 @@ export function registerActivities(on, tables, options = {}) {
         catalog.rankFacts(c, [
             ...new Set(
                 catalog.rewards
-                    .filter((row) => String(row.finishCondition).split('|')[0] === '80008')
+                    .filter((row) => finishConditionHasKind(row.finishCondition, 80008))
                     .map((row) => row.groupId),
             ),
         ])
@@ -128,23 +129,33 @@ export function registerActivities(on, tables, options = {}) {
         const { entry } = catalog.require(c.state, c.now, r.activity_id)
         ensure(r.reward_id_list?.length > 0 && r.reward_id_list.length <= 100, 'Missing activity reward selection')
         const rows = [...new Set(r.reward_id_list)].map((id) => {
-            const row = catalog.rewards.find((x) => x.id === id && x.groupId === r.activity_id)
-            ensure(row, 'Reward does not belong to activity')
+            const row = catalog.rewardById.get(id)
+            ensure(row && row.groupId === r.activity_id, 'Reward does not belong to activity')
             return row
         })
         const rankFacts = catalog.rankFacts(
             c,
-            rows.some((row) => !entry.claims.includes(row.id) && String(row.finishCondition).split('|')[0] === '80008')
+            rows.some((row) => !entry.claims.includes(row.id) && finishConditionHasKind(row.finishCondition, 80008))
                 ? [r.activity_id]
                 : [],
         )
+        const facts = new Map()
         for (const row of rows) {
             if (!entry.claims.includes(row.id)) {
-                const value = catalog.condition(row.finishCondition, c.state, r.activity_id, rankFacts, c.now, true)
+                const result = catalog.finishConditionResult(
+                    row.finishCondition,
+                    c.state,
+                    r.activity_id,
+                    rankFacts,
+                    c.now,
+                    true,
+                    row.para,
+                    facts,
+                )
                 ensure(
-                    value !== null && value >= row.para,
+                    result.complete === true,
                     'Activity reward conditions not complete',
-                    [80008, 16083].includes(Number(String(row.finishCondition).split('|')[0]))
+                    [80008, 16083].some((kind) => finishConditionHasKind(row.finishCondition, kind))
                         ? ErrorCode.ActivityRewardStateError
                         : ErrorCode.InvalidArgument,
                 )
@@ -167,7 +178,7 @@ export function registerActivities(on, tables, options = {}) {
                     rewards.push(...grant(c, rolled.ordinary), ...rolled.activity)
                 }
             } else rewards.push(...grant(c, parseRewards(row.reward)))
-            if (String(row.finishCondition).split('|')[0] === '80008') {
+            if (finishConditionHasKind(row.finishCondition, 80008)) {
                 const value = rankFacts.get(r.activity_id)
                 ensure(value, 'Cultivation rank claim has no current participation', ErrorCode.ActivityDataNone)
                 ensure(

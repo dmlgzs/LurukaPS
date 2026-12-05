@@ -1,3 +1,5 @@
+import { compileCurrentFinishCondition, evaluateCurrentFinishCondition } from './finish-condition-service.js'
+import { compilePeriodCounterSource, readPeriodCounterSource } from './period-counter-condition-source.js'
 import { recordBattlePassProgress } from './battle-pass-tasks.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -6,28 +8,19 @@ const catalogues = new WeakMap()
 // 12072 is produced only by a validated, newly completed field chest claim.
 // Generic Item(3), collection and puzzle-solved stages never supply this event.
 // All preceding filters in the current table are wildcard zeroes.
-const shapes = new Map([
-    [12001, 1],
-    [11006, 1],
-    [15000, 2],
-    [15001, 2],
-    [15002, 2],
-    [13109, 3],
-    [12002, 5],
-    [15007, 3],
-    [15071, 2],
-    [15011, 1],
-    [15014, 1],
-    [15003, 3],
-    [15004, 3],
-    [12072, 2],
-])
 export function activeCatalogue(tables) {
     if (catalogues.has(tables)) return catalogues.get(tables)
     const rows = tables.get('activity').map((row) => {
-        const [kind, ...args] = String(row.finishCondition).split('#').map(Number)
+        const conditionProgram = compileCurrentFinishCondition(tables, row.finishCondition, {
+            scope: 'daily',
+            taskType: row.taskType,
+            target: row.para,
+            resolveScoped: compilePeriodCounterSource,
+        })
+        const tokens = conditionProgram.ast?.type === 'leaf' ? conditionProgram.ast.tokens : null
+        const kind = tokens?.[0]
         ensure(
-            [row.id, row.para, row.reward, kind, ...args].every(Number.isSafeInteger) &&
+            [row.id, row.para, row.reward].every(Number.isSafeInteger) &&
                 row.id > 0 &&
                 row.para > 0 &&
                 row.reward >= 0 &&
@@ -35,18 +28,17 @@ export function activeCatalogue(tables) {
             'Invalid active task configuration',
             ErrorCode.GameConfig,
         )
+        ensure(conditionProgram.supported, 'Active task condition shape is not implemented', ErrorCode.FunctionClosed)
         ensure(
-            shapes.get(kind) === args.length && args.slice(0, -1).every((n) => n === 0),
-            'Active task condition shape is not implemented',
-            ErrorCode.FunctionClosed,
-        )
-        ensure(
-            args.at(-1) === row.para && tables.find('common_condition', kind),
+            (!tokens ||
+                conditionProgram.leaves[0].sourceKey !== 'period-counter' ||
+                conditionProgram.leaves[0].target === row.para) &&
+                conditionProgram.leaves.every((leaf) => tables.find('common_condition', leaf.tokens[0])),
             'Active task condition target is inconsistent',
             ErrorCode.GameConfig,
         )
         ensure(!row.system, 'Active task system gate is not implemented', ErrorCode.FunctionClosed)
-        return { ...row, kind }
+        return { ...row, kind, conditionProgram }
     })
     ensure(new Set(rows.map((r) => r.id)).size === rows.length, 'Duplicate active task IDs', ErrorCode.GameConfig)
     const hour = Number(tables.get('game').find((r) => r.title === 'DAILY_REFRESH_TIME')?.value)
@@ -56,7 +48,18 @@ export function activeCatalogue(tables) {
         'Invalid activity refresh calendar',
         ErrorCode.GameConfig,
     )
-    const data = { rows, byId: new Map(rows.map((r) => [r.id, r])), hour, weekday }
+    const caps = new Map([
+        [1, new Map()],
+        [2, new Map()],
+    ])
+    for (const row of rows)
+        for (const leaf of row.conditionProgram.leaves) {
+            if (leaf.sourceKey !== 'period-counter') continue
+            const map = caps.get(row.taskType),
+                kind = leaf.tokens[0]
+            map.set(kind, Math.max(map.get(kind) ?? 0, leaf.target))
+        }
+    const data = { rows, byId: new Map(rows.map((r) => [r.id, r])), hour, weekday, caps }
     catalogues.set(tables, data)
     return data
 }
@@ -129,7 +132,7 @@ export function recordActiveProgress(tables, state, kind, amount, now) {
         ['day', 1],
         ['week', 2],
     ]) {
-        const cap = Math.max(0, ...data.rows.filter((r) => r.taskType === type && r.kind === kind).map((r) => r.para))
+        const cap = data.caps.get(type).get(kind) ?? 0
         if (!cap) continue
         const old = ledger[name],
             count = Math.min(cap, (old.counts[kind] ?? 0) + amount)
@@ -155,9 +158,21 @@ export function observeActiveSession(tables, state, now) {
         week: { ...state.dailyActive.week, loginDays: [...days, ledger.day.key] },
     }
 }
+export function activeTaskCondition(tables, state, row, period, now, facts = new Map()) {
+    return evaluateCurrentFinishCondition(row.conditionProgram, {
+        tables,
+        state,
+        now,
+        facts,
+        period,
+        taskType: row.taskType,
+        readScoped: readPeriodCounterSource,
+    })
+}
 export function activeSnapshot(tables, state, now) {
     const data = activeCatalogue(tables),
-        ledger = ensureActivePeriods(tables, state, now)
+        ledger = ensureActivePeriods(tables, state, now),
+        facts = new Map()
     return {
         group_infos: [1, 2].map((type) => {
             const period = ledger[type === 1 ? 'day' : 'week']
@@ -168,11 +183,12 @@ export function activeSnapshot(tables, state, now) {
                 task_infos: data.rows
                     .filter((r) => r.taskType === type)
                     .map((r) => {
-                        const value = Math.min(r.para, period.counts[r.kind] ?? 0)
+                        const result = activeTaskCondition(tables, state, r, period, now, facts),
+                            value = result.value ?? 0
                         return {
                             task_id: r.id,
                             task_value: value,
-                            task_status: period.claimed.includes(r.id) ? 2 : value >= r.para ? 1 : 0,
+                            task_status: period.claimed.includes(r.id) ? 2 : result.complete === true ? 1 : 0,
                         }
                     }),
             }

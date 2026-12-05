@@ -33,18 +33,41 @@ export function compileConditionExpression(ast, resolve) {
     return root ? { root, leaves } : null
 }
 
-export function evaluateConditionExpression(program, read) {
-    const values = program.leaves.map((leaf) => read(leaf))
-    ensure(
-        values.every((v) => v === null || v === undefined || (Number.isSafeInteger(v) && v >= 0)),
-        'Invalid condition source value',
-        ErrorCode.GameConfig,
-    )
-    const passed = values.map((v, i) => (v === null || v === undefined ? null : v >= program.leaves[i].target))
+export function evaluateConditionExpression(program, read, { readAll = true } = {}) {
+    if (program.root.type === 'leaf') {
+        const leaf = program.leaves[program.root.index],
+            value = read(leaf)
+        ensure(
+            value === null || value === undefined || (Number.isSafeInteger(value) && value >= 0),
+            'Invalid condition source value',
+            ErrorCode.GameConfig,
+        )
+        const complete = value === null || value === undefined ? null : value >= leaf.target
+        return { complete, values: [value], passed: [complete] }
+    }
+    const values = new Array(program.leaves.length),
+        passed = new Array(program.leaves.length),
+        seen = new Array(program.leaves.length)
+    const at = (index) => {
+        if (!seen[index]) {
+            const value = read(program.leaves[index])
+            ensure(
+                value === null || value === undefined || (Number.isSafeInteger(value) && value >= 0),
+                'Invalid condition source value',
+                ErrorCode.GameConfig,
+            )
+            values[index] = value
+            passed[index] = value === null || value === undefined ? null : value >= program.leaves[index].target
+            seen[index] = true
+        }
+        return passed[index]
+    }
+    if (readAll) for (let i = 0; i < program.leaves.length; i++) at(i)
     const visit = (node) => {
-        if (node.type === 'leaf') return passed[node.index]
-        const left = visit(node.left),
-            right = visit(node.right)
+        if (node.type === 'leaf') return at(node.index)
+        const left = visit(node.left)
+        if (!readAll && ((node.type === 'and' && left === false) || (node.type === 'or' && left === true))) return left
+        const right = visit(node.right)
         if (node.type === 'and') {
             if (left === false || right === false) return false
             return left === null || right === null ? null : true

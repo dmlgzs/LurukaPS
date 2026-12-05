@@ -1,4 +1,4 @@
-import { activeCatalogue, ensureActivePeriods, notifyActive } from '../daily-active.js'
+import { activeCatalogue, ensureActivePeriods, notifyActive, activeTaskCondition } from '../daily-active.js'
 import { ensure } from './common.js'
 import { ErrorCode } from '../error-codes.js'
 import { grantRewards, parseRewards } from '../rewards.js'
@@ -18,13 +18,14 @@ export function registerDailyActive(on) {
         )
         const data = activeCatalogue(c.tables),
             ledger = ensureActivePeriods(c.tables, c.state, c.now)
+        const facts = new Map()
         const selected = r.u32s.map((id) => {
             const row = data.byId.get(id)
             ensure(row, 'Unknown active task', ErrorCode.InvalidArgument)
             const name = row.taskType === 1 ? 'day' : 'week',
                 period = ledger[name]
             ensure(
-                (period.counts[row.kind] ?? 0) >= row.para,
+                activeTaskCondition(c.tables, c.state, row, period, c.now, facts).complete === true,
                 'Active task conditions are not complete',
                 ErrorCode.kActiveTaskNotComplete,
             )

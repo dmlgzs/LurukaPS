@@ -1,3 +1,5 @@
+import { finishConditionLeaves } from './finish-condition-engine.js'
+import { parseFinishCondition } from './finish-condition-parser.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { loginDayCalendar, loginDayFacts } from './login-day-progress.js'
@@ -46,10 +48,16 @@ function model(catalog, activityId, tokens, now) {
         tokens[1] !== row.timelimit
     )
         return { error: 'Invalid limited-login condition source', code: ErrorCode.GameConfig }
-    const selected = catalog.rewards.find(
-        (reward) => reward.groupId === row.id && reward.finishCondition === tokens.join('|'),
-    )
-    if (!selected || selected.para !== 1)
+    const selected = catalog.conditionRewardRows
+        ? catalog.conditionRewardRows(tokens, row.id)[0]
+        : catalog.rewards.find(
+              (reward) =>
+                  reward.groupId === row.id &&
+                  finishConditionLeaves(reward.finishCondition).some(
+                      (t) => t.length === tokens.length && t.every((v, i) => v === tokens[i]),
+                  ),
+          )
+    if (!selected || (parseFinishCondition(selected.finishCondition)?.type === 'leaf' && selected.para !== 1))
         return { error: 'Limited-login reward predicate is not supported', code: ErrorCode.FunctionClosed }
     const { hour, timezoneHours } = loginDayCalendar(catalog.external),
         window = catalog.window(row, now),
@@ -111,11 +119,14 @@ export function recordActivityLoginDays(catalog, state, now) {
     }
     const windows = { ...saved.data.windows }
     let changed = false
-    for (const reward of catalog.rewards) {
-        if (!String(reward.finishCondition).startsWith('16083|')) continue
+    const sources = catalog.rewards.flatMap((reward) =>
+        finishConditionLeaves(reward.finishCondition)
+            .filter((t) => t[0] === 16083)
+            .map((tokens) => ({ reward, tokens })),
+    )
+    for (const { reward, tokens } of sources) {
         if (!catalog.rows.some((row) => row.id === reward.groupId && row.type === 350)) continue
-        const tokens = reward.finishCondition.split('|').map(Number),
-            current = model(catalog, reward.groupId, tokens, now)
+        const current = model(catalog, reward.groupId, tokens, now)
         if (current.error) {
             warn(catalog, state, current.error, reward.groupId)
             continue

@@ -98,6 +98,7 @@ function fixedShop(tables, id) {
         return reject()
     }
 }
+export { fixedShop as shopClearDefinition }
 export function compileShopClearAlternative(tables, ast, param) {
     if (
         param !== 1 ||
