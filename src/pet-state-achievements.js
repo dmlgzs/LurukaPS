@@ -44,6 +44,11 @@ export function petStateAchievementRule(tables, tokens) {
             tables.find('common_condition', 13093)?.name === 'PetFavorability' &&
             tables.get('pet_favorability').some((row) => row.level === tokens[1])
         )
+    if (tokens[0] === 16020)
+        return (
+            tables.find('common_condition', 16020)?.name === 'KiboNoEvoLevel' &&
+            tables.get('pet_level').some((row) => row.lv === tokens[1])
+        )
     return (
         tokens[0] === 15041 &&
         tables.find('common_condition', 15041)?.name === 'TeamWithKiboTalentLevel' &&
@@ -83,6 +88,27 @@ export function petStateAchievementValue(tables, state, tokens, facts = new Map(
     if (!petStateAchievementRule(tables, tokens)) return null
     const pets = permanentPets(tables, state, facts)
     if (!pets) return null
+    if (tokens[0] === 16020) {
+        const history = state.petEvolutionHistory,
+            levels = new Set(tables.get('pet_level').map((row) => row.lv))
+        if (history !== undefined && (!history || typeof history !== 'object' || Array.isArray(history))) {
+            diagnose('invalid-evolution-history-envelope')
+            return null
+        }
+        return [...pets.values()].filter((pet) => {
+            // Current permanent factories and catchSpecimen start rank1, and
+            // accepted RankUpPet adds one ancestry step. It is not petStage.
+            // Require the explicit zero-step counter, never default missing
+            // legacy rank to1 or infer "never" from an empty history alone.
+            if (pet.rank !== 1 || !levels.has(pet.lv) || pet.lv < tokens[1]) return false
+            const records = history?.[pet.guid]
+            if (records !== undefined && (!Array.isArray(records) || records.length > 0)) {
+                diagnose('zero-step-counter-conflicts-with-evolution-history', pet.guid)
+                return false
+            }
+            return true
+        }).length
+    }
     if (tokens[0] === 13093)
         return [...pets.values()].filter(
             (pet) =>

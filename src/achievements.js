@@ -263,7 +263,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (kind === 15040) return captureTalentProgressValue(tables, state, rule.tokens, facts)
     if (kind === 15013) return canteenFoodAdditionValue(tables, state, rule.tokens)
     if (kind === 15039) return manualFoodValue(tables, state, rule.tokens)
-    if (kind === 15041 || kind === 13093) return petStateAchievementValue(tables, state, rule.tokens, facts)
+    if ([15041, 13093, 16020].includes(kind)) return petStateAchievementValue(tables, state, rule.tokens, facts)
     if (kind === 15043) return captureFamilyValue(tables, state, rule.tokens, facts)
     if (kind === 16042) return journeyAstraxiomLevelValue(tables, state, rule.tokens, facts)
     if (kind === 2007) return completedTasks.has(p[0]) ? 1 : 0
@@ -330,9 +330,9 @@ export function observeAchievements(tables, state, now, selection) {
         const toolCollection = toolCollectionRule(tables, rule.tokens) && rule.supported
         const authoritative =
             (rule.supported &&
-                [13008, 13086, 13089, 15040, 15013, 16042, 16014, 15092, 15081, 15039, 15041, 13093, 15043].includes(
-                    rule.tokens?.[0],
-                )) ||
+                [
+                    13008, 13086, 13089, 15040, 15013, 16042, 16014, 15092, 15081, 15039, 15041, 13093, 15043, 16020,
+                ].includes(rule.tokens?.[0])) ||
             !!rule.shopPurchaseAlternative ||
             !!rule.shopClearAlternative ||
             !!rule.cultivation ||
