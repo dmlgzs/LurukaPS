@@ -1,3 +1,4 @@
+import { deserialize, serialize } from 'node:v8'
 import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { redPointSnapshot } from './red-point-state.js'
 import { enterHeroFoodSession, settleHeroFood, heroFoodDue, replayHeroFood, leaveHeroFoodSession } from './hero-food.js'
@@ -470,7 +471,10 @@ const fastCombatTelemetry = new Set([
 ])
 function forkWithoutPets(base) {
     const { pets, ...other } = base
-    return { ...structuredClone(other), pets }
+    // This is an in-memory copy, never a persisted V8 payload. Preserve the
+    // pending draft's aliases/undefined values without JSON canonicalization;
+    // pet mutations keep their existing separate copy-on-write path.
+    return { ...deserialize(serialize(other)), pets }
 }
 function forkMovement(base) {
     return { ...base, world: { ...base.world, pos: { ...base.world.pos } } }
