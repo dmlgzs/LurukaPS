@@ -39,6 +39,7 @@ import { potentialTrainingProgressRule, potentialTrainingProgressValue } from '.
 import { captureCardProgressRule, captureCardProgressValue } from './capture-card-progress.js'
 import { npcRosterElementRule, npcRosterElementValue } from './npc-duel-roster-progress.js'
 import { npcWeatherProgressRule, npcWeatherProgressValue } from './npc-weather-progress.js'
+import { starterFormationRule, starterFormationValue } from './starter-formation-progress.js'
 import {
     productionProgressRule,
     productionProgressValue,
@@ -168,6 +169,7 @@ export function achievementCatalogue(tables) {
                 (tokens.at(-1) === row.param && captureCardProgressRule(tables, tokens)) ||
                 (row.param === 1 && npcRosterElementRule(tables, tokens)) ||
                 (row.param === 1 && npcWeatherProgressRule(tables, tokens)) ||
+                starterFormationRule(tables, tokens, row.param) ||
                 (tokens.at(-1) === row.param && petStateAchievementRule(tables, tokens)) ||
                 (tokens.at(-1) === row.param && captureFamilyRule(tables, tokens)) ||
                 (row.param === 1 && petAreaAchievementRule(tables, tokens)) ||
@@ -286,6 +288,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (kind === 15084) return captureCardProgressValue(tables, state, rule.tokens, facts)
     if (kind === 15060) return npcRosterElementValue(tables, state, rule.tokens)
     if (kind === 15061) return npcWeatherProgressValue(tables, state, rule.tokens)
+    if (kind === 15082) return starterFormationValue(tables, state, rule.tokens, facts)
     if (kind === 16042) return journeyAstraxiomLevelValue(tables, state, rule.tokens, facts)
     if (kind === 2007) return completedTasks.has(p[0]) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
@@ -362,6 +365,7 @@ export function observeAchievements(tables, state, now, selection) {
             (rule.supported && rule.tokens?.[0] === 15090) ||
             (rule.supported && npcRosterElementRule(tables, rule.tokens)) ||
             (rule.supported && npcWeatherProgressRule(tables, rule.tokens)) ||
+            (rule.supported && starterFormationRule(tables, rule.tokens, row.param)) ||
             !!rule.shopPurchaseAlternative ||
             !!rule.shopClearAlternative ||
             !!rule.cultivation ||
@@ -456,6 +460,7 @@ export function observeAchievements(tables, state, now, selection) {
             (rule.supported && rule.tokens?.[0] === 15090) ||
             (rule.supported && npcRosterElementRule(tables, rule.tokens)) ||
             (rule.supported && npcWeatherProgressRule(tables, rule.tokens)) ||
+            (rule.supported && starterFormationRule(tables, rule.tokens, row.param)) ||
             rule.shopPurchaseAlternative ||
             rule.shopClearAlternative ||
             rule.cultivation ||

@@ -55,7 +55,7 @@ export function petStateAchievementRule(tables, tokens) {
         highestTalent(tables, tokens[1])
     )
 }
-function permanentPets(tables, state, facts) {
+export function permanentPets(tables, state, facts) {
     const key = 'owned-permanent-pets-for-state-achievements'
     if (facts.has(key)) return facts.get(key)
     const owner = state.player?.basic_info?.id,

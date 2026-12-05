@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "enabled": true,
+    "approved": true,
+    "officiallyVerified": false,
+    "scope": "current-permanent-formation",
+    "candidates": "starter-echo-custom-reference-to-pet-rank-family",
+    "count": "one-per-evolution-family",
+    "TODO": [
+        "LOCAL: user approved option1A on2026-12-05; evolved forms count as their starter family, not as additional starters.",
+        "The official backend predicate was not recovered. Preserve existing completed achievements and do not infer first-choice history from this formation.",
+        "Exclude trial/foreign pets, invalid or inconsistent bindings, inactive groups and NPC arena rosters. Actual client UI remains to be verified."
+    ]
+}
