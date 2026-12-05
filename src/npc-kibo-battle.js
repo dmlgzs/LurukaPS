@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { captureNpcRosterElements } from './npc-duel-roster-progress.js'
 import { recordNoviceNpcDeployment } from './novice-duel-events.js'
 import { arenaContext, arenaMillis, arenaActionMillis } from './npc-kibo-time.js'
 import { arenaScoreOutcome, sealArenaScoreOutcome } from './npc-kibo-outcome-time.js'
@@ -167,6 +168,7 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
         trainer_grade: selfAttributes.hero_info.hero_grade,
         trainer_skill_infos: structuredClone(selfAttributes.hero_info.skills ?? []),
         formation_snapshot: structuredClone(selectedArenaGroup(state)),
+        team_elements: captureNpcRosterElements(tables, state, selfAttributes.infos, generation),
         actors,
         enemy_attributes: { infos: enemyInfos, hero_info: { hero_guid: String(npcId), hero_lv: duel.recommendLevel } },
         positions,
