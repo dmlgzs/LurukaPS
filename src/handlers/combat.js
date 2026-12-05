@@ -1,6 +1,8 @@
 import { syncBulletLinkVisual } from '../bullet-link-visual-sync.js'
 import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-source-scope.js'
 import { recordSkillPosition } from '../skill-position-records.js'
+import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
+import { notifyConditionAchievements } from '../achievements.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { materialStoryPending } from '../multiple-material-story.js'
@@ -282,6 +284,7 @@ export function registerCombat(on) {
             }
             recordAndSyncHandbookSkill(c, p, r)
         }
+        if (recordAcceptedHeroSkill(c, hero, r)) notifyConditionAchievements(c, 'hero-skill-use')
     }
     on('SkillStart', (c, r) =>
         c.state.sharedTeamRun ? c.sharedTeamRuns.syncSkill(c, r, 'start', startSkill) : startSkill(c, r),

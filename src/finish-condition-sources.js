@@ -76,6 +76,7 @@ import { heroDefeatRule, heroDefeatValue } from './hero-defeat-progress.js'
 import { weeklyClearRule, weeklyClearValue } from './weekly-dungeons.js'
 import { birthdayMailRule, birthdayMailValue } from './mail-received-progress.js'
 import { duelVictoryRule, duelVictoryValue } from './novice-duel-victory.js'
+import { heroSkillUseRule, heroSkillUseValue } from './hero-skill-use-progress.js'
 
 const tail = (t) => t.at(-1),
     one = () => 1,
@@ -172,6 +173,7 @@ function registry() {
     bind('weekly-clears', [15004], weeklyClearRule, weeklyClearValue)
     bind('birthday-mail', [16040], birthdayMailRule, birthdayMailValue)
     bind('duel-victories', [15015], duelVictoryRule, duelVictoryValue)
+    bind('hero-skill-use', [13090], heroSkillUseRule, heroSkillUseValue)
     bind('special-miss', [13089], specialMissRule, specialMissValue)
     bind('pet-gene', [15044], petGeneProgressRule, petGeneProgressValue)
     bind('pet-labor', [15026], petLaborScoreRule, petLaborScoreValue)

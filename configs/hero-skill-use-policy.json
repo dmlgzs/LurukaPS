@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "enabled": true,
+    "model": "accepted-equipped-start-with-native-counter",
+    "slots": [3, 4],
+    "actors": "active-formation-heroes-including-active-trials",
+    "dedup": "per-actor-native-counter-high-water-per-scene-entry",
+    "history": "new-accepted-starts-only",
+    "TODO": [
+        "Official backend attribution is not recovered. This counts accepted current SkillNetwork start reports of configured star-skill slots, not animation, cooldown or hit validation.",
+        "The current native counter wraps before int32 max and resets on service disposal. A lower counter without a new known entry scope is ambiguous and is not credited; a fresh entry permits legitimate restart at1.",
+        "SkillStart has no scene nonce. The reused server entry/connection scope cannot fully distinguish late or replayed messages across reconnects or map transitions.",
+        "Non-grade runtime element skill replacements need recovered attribution; do not classify arbitrary skill IDs from a client-supplied slot.",
+        "Do not import the old bounded combat.skills cache as lifetime history. NPC duel trainer skills and shared multiplayer provenance remain separate."
+    ]
+}

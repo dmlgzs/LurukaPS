@@ -49,9 +49,14 @@ export function heroBattleConfig(tables, hero) {
     const clothing = tables.get('hero_clothing').find((row) => row.clothingid === (hero.hero_skin || hero.conf_id))
     return clothing && requireRow(tables, 'hero_battle_info', clothing.battleInfo)
 }
-function heroSkills(tables, config, hero) {
+function canonicalHeroSkillId(battleInfo, id) {
+    return battleInfo && Math.floor(id / 100) === battleInfo.id
+        ? Math.floor(battleInfo.id / 100) * 100 + (id % 100)
+        : id
+}
+function heroSkills(tables, config, hero, grade = heroGradeEffects(hero)) {
     const runeSkills = runeBonuses(tables, hero).skills
-    const gradeSources = new Map([...heroGradeEffects(hero).switches].map(([source, target]) => [target, source]))
+    const gradeSources = new Map([...grade.switches].map(([source, target]) => [target, source]))
     const battleInfo = heroBattleConfig(tables, hero)
     const selected = battleInfo || config
     const skills = new Map()
@@ -62,10 +67,7 @@ function heroSkills(tables, config, hero) {
         if (!id) return
         // CBT3 HeroSkinHelper.IsSkinnedSkill maps battleInfo*100+suffix
         // back to the base hero skill. Skin variants share its upgrade level.
-        const canonical =
-            battleInfo && Math.floor(id / 100) === battleInfo.id
-                ? Math.floor(battleInfo.id / 100) * 100 + (id % 100)
-                : id
+        const canonical = canonicalHeroSkillId(battleInfo, id)
         const index = system.indexOf(gradeSources.get(canonical) ?? canonical)
         skills.set(`${slot}:${id}`, {
             skill_id: id,
@@ -91,11 +93,42 @@ function heroSkills(tables, config, hero) {
         add(id)
     for (const skill of [...skills.values()]) {
         if (battleInfo && Math.floor(skill.skill_id / 100) === battleInfo.id) {
-            const canonical = Math.floor(battleInfo.id / 100) * 100 + (skill.skill_id % 100)
+            const canonical = canonicalHeroSkillId(battleInfo, skill.skill_id)
             if (![...skills.values()].some((entry) => entry.skill_id === canonical)) add(canonical)
         }
     }
     return [...skills.values()]
+}
+export function heroSkillSlotBindings(tables, state, hero) {
+    const grade = heroGradeEffects(hero),
+        skills = hero.abyss
+            ? heroModules(tables, state, hero).modules.flatMap((m) =>
+                  m.sub_modules.flatMap((s) => s.skills?.skills ?? []),
+              )
+            : heroSkills(tables, requireRow(tables, 'hero', hero.conf_id), hero, grade),
+        published = new Set(skills.map((s) => s.skill_id)),
+        battleInfo = heroBattleConfig(tables, hero),
+        bindings = new Map()
+    for (const skill of skills) {
+        if (!(skill.skill_slot > 0)) continue
+        const canonical = canonicalHeroSkillId(battleInfo, skill.skill_id),
+            ids = new Set([skill.skill_id])
+        if (published.has(canonical)) ids.add(canonical)
+        for (const start of [...ids]) {
+            let id = start
+            const seen = new Set()
+            while (grade.switches.has(id) && !seen.has(id)) {
+                seen.add(id)
+                id = grade.switches.get(id)
+                ids.add(id)
+            }
+        }
+        for (const id of ids) {
+            if (!bindings.has(id)) bindings.set(id, new Set())
+            bindings.get(id).add(skill.skill_slot)
+        }
+    }
+    return bindings
 }
 export function heroModules(tables, state, hero) {
     if (hero.abyss) {
