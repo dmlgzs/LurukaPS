@@ -5,6 +5,7 @@
     "approval": "2026-12-05用户最新选择：异色和星彩先各占50%，然后类别内部按表权重；覆盖先前的合并权重选项。",
     "officiallyVerified": false,
     "enabled": true,
+    "activities": ["hatching", "capture"],
     "model": "equal-supported-families-then-weighted-color-v1",
     "guaranteedProbability": 10000,
     "selection": "family-then-color",
@@ -21,6 +22,6 @@
         "With15 legal star and3 legal variant entries each weighing50, per-color card probabilities are1/30 for star and1/6 for variant. With only one supported family, choose within it without an extra family draw, preserving prior single-family seed behavior.",
         "No legal special candidate rejects before spending or queueing; do not replace special outcomes with ordinary pets or alter the species pool.",
         "Existing flash and star appearances are retained. Ordinary-card and legacy accepted-job contracts remain unchanged.",
-        "Future non-guaranteed special probabilities and capture-side card appearance settlement require separate verified producer/receipt integration."
+        "Future non-guaranteed special probabilities require separate verified producer/receipt integration. Capture and hatching share this family split; capture appearance is committed with the paid reservation and successful catch receipt, not with an aiming query."
     ]
 }

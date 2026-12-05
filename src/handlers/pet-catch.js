@@ -10,6 +10,8 @@ import { catchCardDefinition, petCatchOutcome } from '../pet-catch-policy.js'
 import { captureSpawnScope, currentCaptureResult } from '../pet-capture-scope.js'
 import { recordCaptureTalent } from '../capture-talent-progress.js'
 import { observePermanentPetAcquisition, PetAcquisitionSource } from '../pet-acquisition-context.js'
+import { randomBytes } from 'node:crypto'
+import { hasSpecialPetCardAppearance, planPetCardAppearance, applyPetCardAppearance } from '../hatch-card-appearance.js'
 
 // A disconnected client cannot finish its thrown-card animation. Restore any
 // unconsumed reservations before sending the next login inventory snapshot.
@@ -156,7 +158,7 @@ export function registerPetCatch(on) {
         const id = String(r.tar_id ?? '0'),
             outcome = petCatchOutcome(),
             card = c.state.petCatchCards?.[r.catch_key]
-        catchCardDefinition(c.tables, r.item_id)
+        const definition = catchCardDefinition(c.tables, r.item_id)
         if (card?.state === 'used') {
             ensure(
                 card.target_id === id && card.item_id === r.item_id,
@@ -188,7 +190,20 @@ export function registerPetCatch(on) {
                 ),
                 'Invalid catch position',
             )
-        const pet = createPetFromSpecimen(c.tables, c.state, catchSpecimen(c, resolved).profile)
+        const profile = structuredClone(catchSpecimen(c, resolved).profile)
+        if (hasSpecialPetCardAppearance(definition.config)) {
+            // Preview profiles may omit zero-valued proto appearance fields;
+            // null/invalid values are still rejected by the shared validator.
+            for (const field of ['color', 'colorful', 'special']) if (profile[field] === undefined) profile[field] = 0
+            // New throws retain their independent seed at reservation. An old
+            // in-flight reservation can first seal it in this same transaction;
+            // login still refunds every unconsumed reservation as before.
+            card.appearance_seed ??= randomBytes(16).toString('hex')
+            const plan = planPetCardAppearance(c.tables, definition, [petId], card.appearance_seed)
+            card.appearance_result = applyPetCardAppearance(c.tables, profile, plan)
+            card.appearance_source = plan.source
+        }
+        const pet = createPetFromSpecimen(c.tables, c.state, profile)
         // Keep the actually paid card as this instance's capture origin. The
         // current PetData/duel card view reads PetbaseInfo.catch_item directly.
         pet.catch_item = card.item_id
@@ -240,8 +255,7 @@ export function registerPetCatch(on) {
     })
     on('CatchPetCard', (c, r) => {
         if (r.is_create) {
-            const item = c.tables.find('common_item', r.item_id)
-            ensure(item?.type === 410, 'Unknown catch card')
+            const definition = catchCardDefinition(c.tables, r.item_id)
             const param = String(r.client_param ?? '0')
             const previous = Object.entries(c.state.petCatchCards ?? {}).find(
                 ([, card]) => card.state === 'reserved' && card.client_param === param && param !== '0',
@@ -257,6 +271,9 @@ export function registerPetCatch(on) {
                 client_param: param,
                 state: 'reserved',
                 created_at: c.now,
+                ...(hasSpecialPetCardAppearance(definition.config)
+                    ? { appearance_seed: randomBytes(16).toString('hex') }
+                    : {}),
             }
             return { catch_key: key, item_id: r.item_id, is_create: true, client_param: param }
         }

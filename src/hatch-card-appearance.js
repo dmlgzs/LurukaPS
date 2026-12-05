@@ -6,6 +6,9 @@ import policy from '../configs/hatch-card-appearance-policy.json' with { type: '
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const legacyModel = 'table-guaranteed-single-family-v1'
 const model = 'local-equal-families-weighted-color-v1'
+export function hasSpecialPetCardAppearance(config) {
+    return config.StarColorProb !== 0 || config.StarColorParam !== '' || config.colorParam !== ''
+}
 function requirePolicy() {
     ensure(
         policy?.version === 1 &&
@@ -57,7 +60,7 @@ function supported(tables, petId, family) {
 }
 export function planHatchCardAppearance(tables, card, petIds, seed) {
     const config = card.config
-    if (config.StarColorProb === 0 && config.StarColorParam === '' && config.colorParam === '') return null
+    if (!hasSpecialPetCardAppearance(config)) return null
     requirePolicy()
     ensure(
         config.StarColorProb === 10000,
@@ -129,6 +132,10 @@ export function planHatchCardAppearance(tables, card, petIds, seed) {
         profiles,
     }
 }
+
+// Capture and hatching share the same table weights, model eligibility and
+// approved LOCAL family split. The old exports remain accepted-job compatible.
+export { planHatchCardAppearance as planPetCardAppearance, applyHatchCardAppearance as applyPetCardAppearance }
 export function applyHatchCardAppearance(tables, pet, plan) {
     ensure(
         ((plan?.version === 1 && plan.model === legacyModel) ||
