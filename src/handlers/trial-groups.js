@@ -500,11 +500,18 @@ export function registerTrialGroups(on, tables) {
         const original = existing ? m.groups.find((g) => g.id === existing.previous_group) : group(c.state)
         ensure(original, 'Original formation unavailable')
         ensure(!existing || existing.task_id === active.task.task_id, 'Trial task changed')
-        const positions = existing
-            ? structuredClone(m.groups.find((g) => g.id === 0)?.heros ?? [])
-            : r.force
-              ? []
-              : structuredClone(original.heros)
+        // Current trial_id selects a complete table-defined roster. A smaller
+        // forced group must remove old slots; a mixed group starts from the
+        // saved owned formation rather than accumulating earlier trial actors.
+        const positions = currentAdmission
+            ? r.force
+                ? []
+                : structuredClone(original.heros)
+            : existing
+              ? structuredClone(m.groups.find((g) => g.id === 0)?.heros ?? [])
+              : r.force
+                ? []
+                : structuredClone(original.heros)
         const occupied = new Set()
         const resolvedHeroSlots = new Map()
         requested.forEach((item, index) => {
@@ -552,13 +559,19 @@ export function registerTrialGroups(on, tables) {
                 c.now,
             )
         }
+        const currentPetIds = new Set(requestedPets.map((item) => item.id)),
+            currentPetGuids = new Set([...currentPetIds].map((id) => trialPetGuid(c.id, id)))
         c.state.trialGroup = {
             previous_group: existing?.previous_group ?? m.cur_group,
             task_id: active.task.task_id,
             ids: requested.map((x) => x.id),
             heroes,
-            pets: existing?.pets ?? [],
-            petIds: existing?.petIds ?? [],
+            pets: currentAdmission
+                ? (existing?.pets ?? []).filter((pet) => currentPetGuids.has(pet.guid))
+                : (existing?.pets ?? []),
+            petIds: currentAdmission
+                ? (existing?.petIds ?? []).filter((id) => currentPetIds.has(id))
+                : (existing?.petIds ?? []),
             force: !!r.force,
             story_campaign: story,
             scene_trial_field: story ? sceneTrialField : undefined,
@@ -577,6 +590,14 @@ export function registerTrialGroups(on, tables) {
                 positions,
                 currentAdmission ? currentTrialPetSlots(currentAdmission.roster, resolvedHeroSlots) : requestedPets,
             )
+        if (currentAdmission && existing) {
+            const retained = new Set([
+                    ...c.state.trialGroup.heroes.map((hero) => hero.guid),
+                    ...c.state.trialGroup.pets.map((pet) => pet.guid),
+                ]),
+                removed = [...existing.heroes, ...(existing.pets ?? [])].filter((actor) => !retained.has(actor.guid))
+            if (removed.length) retireTrialActors(c.state, removed)
+        }
         m.groups = m.groups.filter((g) => g.id !== 0)
         m.groups.push({ id: 0, heros: positions, control })
         if (!existing) m.last_group = m.cur_group

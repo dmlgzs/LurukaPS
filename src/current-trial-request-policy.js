@@ -23,9 +23,17 @@ export function currentTrialAdmission(tables, state, groupId) {
         }),
     )
     ensure(tasks.length <= 1, 'Current trial group has ambiguous active task authority', ErrorCode.GameConfig)
-    return tasks.length
-        ? { roster, source: 'task-controller', taskId: tasks[0].task_id }
-        : currentBattleFsmTrialAdmission(tables, state, groupId)
+    if (!tasks.length) return currentBattleFsmTrialAdmission(tables, state, groupId)
+    const taskId = tasks[0].task_id,
+        run = state.storyCampaign
+    // A dungeon-local controller replaces the scene's temporary formation;
+    // it does not acquire a second lifetime owned by the internal task. The
+    // controller/node/map checks above remain the authority for this request.
+    const dungeonOwner =
+        run?.map_id === state.world.map_id && run.task_ids?.includes(taskId)
+            ? currentDungeonTrialTaskId(state, graphs)
+            : undefined
+    return { roster, source: 'task-controller', taskId: dungeonOwner ?? taskId }
 }
 
 export function currentTrialPetSlots(roster, resolvedHeroSlots) {

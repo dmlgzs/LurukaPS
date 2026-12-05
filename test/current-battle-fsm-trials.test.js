@@ -192,7 +192,11 @@ test('actual current5987 opens FSM template3 with Sif, Abi102 and control, ACK-f
         assert(ended, 'current callback/frame consumption model reaches EndAction; this is not Unity execution')
         const wireAttrs = f.decode(10006, packets).heros
         assert(wireAttrs.some((row) => row.hero_guid === pet.guid && row.type === 9))
-        f.call('TrialGroupChange', { open: false })
+        const retained = structuredClone(f.state().trialGroup.pets)
+        f.call('TrialGroupChange', { open: true, trial_id: 3 })
+        assert.deepEqual(f.state().trialGroup.pets, retained, 'repeated current roster retains existing pet data')
+        // RequestNew switches templates without an intervening close. Group2
+        // has no trial pet and must not inherit template3's previous one.
         f.call('TrialGroupChange', { open: true, trial_id: 2 })
         assert.equal(f.state().trialGroup.current_group_id, 2)
         assert(!f.state().trialGroup.pets.some((row) => row.guid === pet.guid))
