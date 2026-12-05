@@ -3,6 +3,7 @@ import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-sourc
 import { recordSkillPosition } from '../skill-position-records.js'
 import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
 import { recordAcceptedHeroSkillKill } from '../hero-skill-kill-progress.js'
+import { recordPlayerDamageReport } from '../player-damage-progress.js'
 import { recordAcceptedPetSignature } from '../pet-signature-use-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
@@ -41,7 +42,7 @@ import { recordTrackingDeath } from '../pet-tracking.js'
 import { recordGuidedKill } from '../task-kills.js'
 import { notifyActive } from '../daily-active.js'
 import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './world-combat.js'
-import { isPlayerDamageSource } from '../damage-owner.js'
+import { playerDamageSourceMatcher } from '../damage-owner.js'
 import { advanceEntrustCombat } from './entrust.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
 import { observeTeachingSkill, observeTeachingElement } from '../teaching-kill-conditions.js'
@@ -408,7 +409,9 @@ export function registerCombat(on) {
             c.state.entrust?.run?.map_id === c.state.world.map_id && c.state.entrust.run.status === 2
                 ? c.state.entrust.run
                 : null
-        let entrustDamageChanged = false
+        let entrustDamageChanged = false,
+            playerDamage = 0n
+        const ownedDamageSource = playerDamageSourceMatcher(c.state)
         tickServerBreaks(c)
         const entity = (id) => c.sharedBattle?.enemy(id) ?? battle.entities[id]
         const reportSp = advanceEnergy(c, battle, changed)
@@ -589,7 +592,12 @@ export function registerCombat(on) {
                             hp,
                         })
                     const lost = Math.max(0, (previous.hp ?? definition.max_hp) - hp)
-                    if (entrustRun && lost > 0 && isPlayerDamageSource(c.state, source)) {
+                    const ownedDamage = lost > 0 && ownedDamageSource(source)
+                    if (ownedDamage && !definition.npc_duel && !c.sharedBattle) {
+                        const pack = c.tables.find('enemy_pack', definition.pack_id)
+                        if (pack && pack.ECampType !== 2) playerDamage += BigInt(lost)
+                    }
+                    if (entrustRun && ownedDamage) {
                         entrustRun.damage_total = String(BigInt(entrustRun.damage_total ?? '0') + BigInt(lost))
                         entrustDamageChanged = true
                     }
@@ -901,6 +909,7 @@ export function registerCombat(on) {
         }
         flush()
         if (c.sharedBattle) return
+        recordPlayerDamageReport(c, playerDamage)
         recordNpcArenaDeaths(c)
         publishArenaStatistics(c)
         publishArenaSp(c)

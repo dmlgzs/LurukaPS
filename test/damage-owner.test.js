@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isPlayerDamageSource } from '../src/damage-owner.js'
+import { isPlayerDamageSource, playerDamageSourceMatcher } from '../src/damage-owner.js'
 
 test('damage attribution follows owned Kibo GUIDs and summon owners, not a type-bit whitelist', () => {
     const state = {
@@ -17,8 +17,15 @@ test('damage attribution follows owned Kibo GUIDs and summon owners, not a type-
             },
         },
     }
-    for (const id of ['72521454800863233', '146262980961501189', '500752', 'trial-pet', 'petSummon', 'child'])
+    const currentReport = playerDamageSourceMatcher(state)
+    for (const id of ['72521454800863233', '146262980961501189', '500752', 'trial-pet', 'petSummon', 'child']) {
         assert.equal(isPlayerDamageSource(state, id), true, id)
-    for (const id of ['0', 'enemySummon', '216172782114983826', 'a', 'unowned'])
+        assert.equal(currentReport(id), true, id)
+    }
+    for (const id of ['0', 'enemySummon', '216172782114983826', 'a', 'unowned']) {
         assert.equal(isPlayerDamageSource(state, id), false, id)
+        assert.equal(currentReport(id), false, id)
+    }
+    state.combat.summons.petSummon.owner_id = '216172782114983826'
+    assert.equal(currentReport('child'), false, 'the batch roster cache must not cache mutable owner links')
 })

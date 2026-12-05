@@ -1,19 +1,40 @@
 import { temporaryHeroes, temporaryPets } from './trial-actors.js'
 // GUID bit layouts are not an ownership check: older pet saves can still use
 // small GUIDs, and a summon may belong to either a player pet or an enemy.
-export function isPlayerDamageSource(state, source) {
+function resolvePlayerDamageSource(state, source, owned) {
     let id = String(source ?? '0')
     const seen = new Set()
     while (id !== '0' && !seen.has(id) && seen.size < 16) {
         seen.add(id)
-        if (
-            state.player.heros_info.heros.some((hero) => String(hero.guid) === id) ||
-            state.pets.some((pet) => String(pet.guid) === id) ||
-            temporaryHeroes(state).some((hero) => String(hero.guid) === id) ||
-            temporaryPets(state).some((pet) => String(pet.guid) === id)
-        )
-            return true
+        if (owned(id)) return true
         id = String(state.combat?.summons?.[id]?.owner_id ?? state.combat?.entities?.[id]?.owner_id ?? '0')
     }
     return false
+}
+export function isPlayerDamageSource(state, source) {
+    return resolvePlayerDamageSource(
+        state,
+        source,
+        (id) =>
+            state.player.heros_info.heros.some((hero) => String(hero.guid) === id) ||
+            state.pets.some((pet) => String(pet.guid) === id) ||
+            temporaryHeroes(state).some((hero) => String(hero.guid) === id) ||
+            temporaryPets(state).some((pet) => String(pet.guid) === id),
+    )
+}
+// A battle report cannot change the formation/owned roster during its hurt
+// rows. Build membership only on first use, and discard it after this report;
+// owner links still resolve against the current combat state on every call.
+export function playerDamageSourceMatcher(state) {
+    let heroIds, petIds
+    return (source) =>
+        resolvePlayerDamageSource(state, source, (id) => {
+            heroIds ??= new Set(
+                [...state.player.heros_info.heros, ...temporaryHeroes(state)].map((actor) => String(actor.guid)),
+            )
+            if (heroIds.has(id)) return true
+            // Hero-only reports need not scan a potentially large pet roster.
+            petIds ??= new Set([...state.pets, ...temporaryPets(state)].map((actor) => String(actor.guid)))
+            return petIds.has(id)
+        })
 }
