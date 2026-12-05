@@ -274,7 +274,7 @@ export function refreshBattleState(tables, state) {
     }
     return heros
 }
-export function syncBattle(c, { actorIds = null } = {}) {
+export function syncBattle(c, { actorIds = null, heroSyncReason = 1 } = {}) {
     // Current10006 updates actors by GUID (BattleParser06014003), not by
     // replacing the whole roster. Local formation changes can publish only
     // their actors; omitted options retain complete login/recovery snapshots.
@@ -305,7 +305,7 @@ export function syncBattle(c, { actorIds = null } = {}) {
                 sp: h.sp,
                 alive_state: h.alive_state,
                 ...(Object.hasOwn(h, 'rescue_val') ? { rescue_val: h.rescue_val } : {}),
-                reason: 1,
+                reason: heroSyncReason,
             })),
             ...[...c.state.pets, ...temporaryPets(c.state)]
                 .filter((pet) => heroIds.has(pet.hero_id))

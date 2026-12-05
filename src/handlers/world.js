@@ -559,7 +559,11 @@ export function registerWorld(on) {
             Object.assign(battle, { hp: max.hp, sp: max.sp, alive_state: 0 })
             observeAcceptedHeroVitals(c.state, hero.guid, battle, 'accepted-9118-revival', c.now)
         }
-        syncBattle(c)
+        // Current ReviveComponent0602a058 collects reason2 heroes only while
+        // waiting for9118 (status4). Its ACK0602a057 consumes that list before
+        // entering the revive procedure. Ordinary post-ACK reason1 updates
+        // heal the cache but skip client entry into phase5.
+        syncBattle({ ...c, push: c.pushBefore }, { heroSyncReason: 2 })
         return {}
     })
     on('WorldMapReturnLast', (c) => {
