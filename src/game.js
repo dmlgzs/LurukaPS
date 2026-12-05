@@ -1762,7 +1762,11 @@ export class Game {
                               ? (draft, base) =>
                                     (draft.parryProgress?.milestoneRevision ?? 0) !==
                                     (base.parryProgress?.milestoneRevision ?? 0)
-                              : undefined,
+                              : ['CSProtoObjHatredIncSync', 'CSProtoPlayerHatredIncSync'].includes(e.name)
+                                ? (draft, base) =>
+                                      (draft.petCombatSpeciesProgress?.revision ?? 0) !==
+                                      (base.petCombatSpeciesProgress?.revision ?? 0)
+                                : undefined,
                     fork: (base) =>
                         ['CSProtoStateUpdate', 'CSProtoWorldMapPlayerPlayerAction'].includes(e.name)
                             ? forkMovement(base)

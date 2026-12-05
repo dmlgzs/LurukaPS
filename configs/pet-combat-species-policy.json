@@ -1,0 +1,16 @@
+{
+    "version": 1,
+    "enabled": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "condition": 15047,
+    "source": "accepted-new-player-hostile-hatred-edge",
+    "identity": "distinct-current-pet-config-id-at-entry",
+    "party": "effective-formation-with-reciprocal-hero-pet-bindings",
+    "historyBackfill": false,
+    "todo": [
+        "Official backend participation and species-family normalization are not recovered; this local source records current pet configuration IDs, not instance GUIDs or rank families.",
+        "Explicitly bound active trial actors can participate; shared battles and NPC duel rosters remain outside this source.",
+        "Do not infer previous participation from GM grants, inventory, formation contents, old damage or current hatred snapshots."
+    ]
+}

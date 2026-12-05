@@ -1,4 +1,6 @@
 import { currentCaptureResult } from '../pet-capture-scope.js'
+import { recordPetCombatSpecies } from '../pet-combat-species-progress.js'
+import { notifyConditionAchievements } from '../achievements.js'
 import { ensure } from './common.js'
 import { ErrorCode } from '../error-codes.js'
 import { actor } from './combat.js'
@@ -346,6 +348,16 @@ export function registerWorldCombat(on) {
             ensure(value.target_obj_ids.length <= 256 && value.player_obj_ids.length <= 64, 'Hatred list too large')
             if (!value.target_obj_ids.length && !value.player_obj_ids.length) delete table[id]
             else boundedSet(table, id, value, 512)
+            if (
+                r.inc &&
+                recordPetCombatSpecies(c, {
+                    field,
+                    id,
+                    targets: targetIds.filter((target) => !previous.target_obj_ids.includes(target)),
+                    players: playerIds.filter((player) => !previous.player_obj_ids.includes(player)),
+                })
+            )
+                notifyConditionAchievements(c, 'pet-combat-species')
             return { inc: !!r.inc, info: { id, target_obj_ids: targetIds, player_obj_ids: playerIds } }
         })
     on('HatredResetSync', (c, r) => {

@@ -85,6 +85,7 @@ import { duelVictoryRule, duelVictoryValue } from './novice-duel-victory.js'
 import { heroSkillUseRule, heroSkillUseValue } from './hero-skill-use-progress.js'
 import { heroSkillKillRule, heroSkillKillValue } from './hero-skill-kill-progress.js'
 import { bossBreakKillRule, bossBreakKillValue } from './boss-break-kill-progress.js'
+import { petCombatSpeciesRule, petCombatSpeciesValue } from './pet-combat-species-progress.js'
 import { playerDamageProgressRule, playerDamageProgressValue } from './player-damage-progress.js'
 import { petSignatureWindowRule, petSignatureWindowValue } from './pet-signature-window-progress.js'
 import { comboProgressRule, comboProgressValue } from './combo-progress.js'
@@ -191,6 +192,7 @@ function registry() {
     bind('hero-skill-use', [13090], heroSkillUseRule, heroSkillUseValue)
     bind('hero-skill-kill', [13091], heroSkillKillRule, heroSkillKillValue)
     bind('boss-break-kill', [15050], bossBreakKillRule, bossBreakKillValue)
+    bind('pet-combat-species', [15047], petCombatSpeciesRule, petCombatSpeciesValue)
     bind('player-damage-total', [13088], playerDamageProgressRule, playerDamageProgressValue)
     bind('pet-signature-window', [13082], petSignatureWindowRule, petSignatureWindowValue)
     bind('player-combo', [15053, 15054], comboProgressRule, comboProgressValue)
