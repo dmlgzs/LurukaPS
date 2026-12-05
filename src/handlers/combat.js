@@ -4,6 +4,7 @@ import { recordSkillPosition } from '../skill-position-records.js'
 import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
 import { recordAcceptedHeroSkillKill } from '../hero-skill-kill-progress.js'
 import { recordPlayerDamageReport } from '../player-damage-progress.js'
+import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
 import { recordAcceptedPetSignature } from '../pet-signature-use-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
@@ -385,10 +386,16 @@ export function registerCombat(on) {
         c.state.sharedTeamRun ? c.sharedTeamRuns.changeBullets(c, r) : changeBullets(c, r),
     )
     on('ComboStart', (c) => {
-        combatState(c.state, c.now).combo = { active: true, started_at: c.now }
+        const scope = playerComboStartScope(c)
+        combatState(c.state, c.now).combo = {
+            active: true,
+            started_at: c.now,
+            ...(scope ? { source_scope: scope } : {}),
+        }
     })
     on('ComboEnd', (c, r) => {
         const battle = combatState(c.state, c.now)
+        const previous = battle.combo
         battle.combo = {
             ...battle.combo,
             active: false,
@@ -396,6 +403,7 @@ export function registerCombat(on) {
             count: r.combo_num ?? 0,
             reported_damage: u64(r.combo_damage),
         }
+        if (recordPlayerComboCompletion(c, previous, battle.combo)) notifyConditionAchievements(c, 'player-combo')
     })
     const reduceBattleInfo = (c, r) => {
         // The configured boss intro is a cinematic barrier, not a kill report.

@@ -1,0 +1,20 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "source": "matched-current-player-combo-start-end",
+    "aggregation": "lifetime-independent-count-and-damage-peaks",
+    "scope": "same-connection-map-entry-non-shared",
+    "damage": "native-end-reported-uint64-not-effective-hp-loss",
+    "history": "new-matched-completions-only",
+    "TODO": [
+        "LOCAL: use the current native11231/11232 lifecycle and its final count/damage report. Official backend ComboNum/ComboDamage validation is not recovered; this is not reconstructed hit or anti-cheat authority.",
+        "Use the shared engine's configured numeric thresholds; do not silently add1 based on prose saying over. The official backend's exact comparison has not been recovered.",
+        "All matched local non-shared player ComboSystem reports qualify. Shared multiplayer statistics remain deferred; do not infer a per-hero or per-pet selector absent from this request.",
+        "Keep native combo damage separate from13088 effective HP loss. The client accumulates a float and converts to uint64 before sending; preserve the received wire integer without claiming to restore prior float precision.",
+        "A combo can last longer than the client's inactivity cooldown while new hits continue. Do not expire it a fixed duration after its start.",
+        "The start/end requests have no combo nonce or actor/time fields. Reject unmatched, repeated closed and previous-entry ends, but an old end after another same-entry start cannot be fully distinguished.",
+        "Do not backfill from old combat.combo telemetry, current HP, or completed tasks. Existing valid terminal achievements remain preserved."
+    ]
+}
