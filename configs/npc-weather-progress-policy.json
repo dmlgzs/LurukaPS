@@ -1,0 +1,15 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "goal": "first-observed-owned-weather-controller-injection",
+    "source": "admitted-deployed-pet-or-trainer-known-skill",
+    "proof": "observed-parent-add-and-native-system6-configured-child",
+    "legacy": "no-source-free-rebuild-or-completed-match-backfill",
+    "weatherEntity": {
+        "objectId": 1000014,
+        "guidKind": 26,
+        "source": "KiboDuelAPI.GetWeatherEntity and KiboDuelArenaManager.FindWeatherEntity current client contract"
+    },
+    "TODO": "15061后台公式未恢复。主动按己方合法投卡/技能所产生的天气控制器及执行注入解释，不限制为手动施法按钮，包含合法入场被动。只支持首次，不推断视觉天气切换次数；NPC/场景无己方技能来源不计。实际Unity演出和官方是否排除自动/入场技能仍待核对。"
+}

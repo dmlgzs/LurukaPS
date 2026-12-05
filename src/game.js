@@ -111,6 +111,7 @@ import {
     notifyWorldBossAchievements,
     notifyCultRankAchievements,
     notifyCrisisAchievements,
+    notifyNpcWeatherAchievements,
 } from './achievements.js'
 import { withCultRankSource } from './cult-rank-context.js'
 import { recordLoginDay } from './login-day-progress.js'
@@ -1839,6 +1840,7 @@ export class Game {
                 const explorationKillRevision = state.explorationKillRevision ?? 0
                 const worldBossKillRevision = state.worldBossKillProgress?.revision ?? 0
                 const beforeCrisisRevision = crisisRevision(state)
+                const beforeNpcWeatherRevision = state.npcDuelWeatherProgress?.revision ?? 0
                 const beforeCultRankRevision = state.cultRankRevision ?? 0
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = state.petHandbookBonuses
@@ -2219,6 +2221,11 @@ export class Game {
                     notifyCrisisAchievements({ ...context, push, pushBefore: push })
                 }
                 const cultRankProgressPackets = []
+                const npcWeatherProgressPackets = []
+                if (battleReport && (state.npcDuelWeatherProgress?.revision ?? 0) !== beforeNpcWeatherRevision) {
+                    const push = (name, value) => npcWeatherProgressPackets.push(this.packet(name, value))
+                    notifyNpcWeatherAchievements({ ...context, push, pushBefore: push })
+                }
                 if (battleReport && (state.cultRankRevision ?? 0) !== beforeCultRankRevision) {
                     const push = (name, value) => cultRankProgressPackets.push(this.packet(name, value))
                     notifyCultRankAchievements({ ...context, push, pushBefore: push })
@@ -2263,6 +2270,7 @@ export class Game {
                     ...pushes,
                     ...worldKillProgressPackets,
                     ...crisisProgressPackets,
+                    ...npcWeatherProgressPackets,
                     ...cultRankProgressPackets,
                     ...((state.explorationKillRevision ?? 0) !== explorationKillRevision
                         ? [this.packet('CSProtoWorldExplorationSync', killExplorationSnapshot(this.tables, state))]
@@ -2295,6 +2303,8 @@ export class Game {
                               (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||
                               (draft.repeatClearRevision ?? 0) !== (base.repeatClearRevision ?? 0) ||
                               crisisRevision(draft) !== crisisRevision(base) ||
+                              (draft.npcDuelWeatherProgress?.revision ?? 0) !==
+                                  (base.npcDuelWeatherProgress?.revision ?? 0) ||
                               (draft.explorationKillRevision ?? 0) !== (base.explorationKillRevision ?? 0) ||
                               (draft.enemyBreakProgress?.revision ?? 0) !== (base.enemyBreakProgress?.revision ?? 0) ||
                               (draft.worldBossKillProgress?.revision ?? 0) !==

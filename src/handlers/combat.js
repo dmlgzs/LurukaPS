@@ -22,6 +22,7 @@ import { changeEnemyHp, enemyHpView } from '../enemy-hp-phases.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
 import { currentServerTransform, inactivePlayerTransform, changePlayerTransformHp } from '../player-transform-vitals.js'
 import { recordArenaSkillOrigin, recordArenaBulletOrigin, recordArenaElementOrigin } from '../npc-kibo-origins.js'
+import { observeNpcWeatherExecution } from '../npc-weather-progress.js'
 import {
     recordArenaSkillStart,
     recordArenaSkillStop,
@@ -794,6 +795,7 @@ export function registerCombat(on) {
                 recordArenaControlEvent(c, e)
                 recordArenaElementOrigin(c, e)
                 recordArenaDamageElement(c, e)
+                observeNpcWeatherExecution(c, e)
                 observeTeachingElement(c, e, priorTeachingElement)
                 observeServerBreakElement(c, e, priorTeachingElement)
             }
