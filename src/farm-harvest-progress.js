@@ -26,9 +26,12 @@ function catalogue(tables) {
     )
     const plants = new Map(),
         products = new Set(),
+        golden = new Set(),
+        ordinary = new Set(),
         ignored = new Set(),
         fields = new Map(),
         fieldTypes = new Set()
+    let goldenDefined = true
     for (const row of tables.get('home_fieldtype')) {
         const build = tables.find('home_building', row.homeBuildingId),
             group = build && tables.get('home_building_group').find((r) => r.groupId === build.groupId)
@@ -78,6 +81,18 @@ function catalogue(tables) {
             ErrorCode.GameConfig,
         )
         plants.set(seed.id, { products: crop, ignored: nonCrop })
+        // Current homeDropTpl classifies isSurprise products. A future
+        // ambiguous product ID closes only this optional progress model.
+        const surpriseIds = seed.harvestType === 1 ? ids(seed.harvestSurprise) : [],
+            surprise = new Set(drops(surpriseIds))
+        if (surpriseIds.some((id) => tables.find('home_drop', id)?.isSurprise !== 1)) goldenDefined = false
+        for (const value of surprise) golden.add(value)
+        for (const value of drops(
+            (seed.harvestType === 1 ? ['homeDropId', 'harvestUpgrade'] : ['homeDropId']).flatMap((name) =>
+                ids(seed[name]),
+            ),
+        ))
+            ordinary.add(value)
         for (const value of crop) products.add(value)
         for (const value of nonCrop) ignored.add(value)
     }
@@ -93,7 +108,15 @@ function catalogue(tables) {
         'Ambiguous ordinary crop role mapping',
         ErrorCode.GameConfig,
     )
-    const result = { plants, products, ignored, fields, fieldTypes }
+    const result = {
+        plants,
+        products,
+        ignored,
+        fields,
+        fieldTypes,
+        golden,
+        goldenSupported: goldenDefined && golden.size > 0 && [...golden].every((value) => !ordinary.has(value)),
+    }
     catalogues.set(tables, result)
     return result
 }
@@ -207,6 +230,18 @@ export function farmHarvestProgressRule(tables, tokens) {
     if (!Array.isArray(tokens) || !tokens.every(uint) || !positive(tokens.at(-1))) return false
     if (tokens[0] === 12005) return tokens.length === 3 && catalogue(tables).fieldTypes.has(tokens[1])
     if (tokens[0] === 12062) return tokens.length === 4 && catalogue(tables).products.has(tokens[1] + ':' + tokens[2])
+    if (tokens[0] === 15090) {
+        const condition = tables.find('common_condition', 15090),
+            selected = policy.goldenHarvest
+        return (
+            tokens.length === 2 &&
+            condition?.name === 'HarvestGoldCrops' &&
+            condition.type === 0 &&
+            selected?.countUnit === 'actually-granted-surprise-crop-products' &&
+            selected.creditAt === 'manual-grant-or-successful-worker-storage-claim' &&
+            catalogue(tables).goldenSupported
+        )
+    }
     return false
 }
 export function farmHarvestProgressValue(tables, state, tokens, facts = new Map()) {
@@ -225,7 +260,9 @@ export function farmHarvestProgressValue(tables, state, tokens, facts = new Map(
         if (
             tokens[0] === 12005
                 ? source === 'manual' && Number(type) === tokens[1]
-                : Number(resource) === tokens[1] && Number(item) === tokens[2]
+                : tokens[0] === 15090
+                  ? model.golden.has(resource + ':' + item)
+                  : Number(resource) === tokens[1] && Number(item) === tokens[2]
         )
             total += count
     }

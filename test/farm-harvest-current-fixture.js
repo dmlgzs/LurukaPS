@@ -81,17 +81,19 @@ export function farmHarvestFixture(name, file = ':memory:', options = {}) {
         call('EnterHome', { creator_id: session.id })
     }
     const field = (guid = 100) => state().home.builds.find((row) => row.guid === guid)
-    const grow = (seedId, guid = 100, { seedReturn = false } = {}) => {
+    const grow = (seedId, guid = 100, { seedReturn = false, harvestRng } = {}) => {
         const item = tables.get('common_item').find((row) => row.type === 310 && row.subId === seedId)
         if (!item) throw Error('Fixture requires an actual seed item')
         edit((s) => grantRewards(tables, s, [{ itemtype: 3, itemid: item.id, itemnum: 1 }]))
         call('FieldPlant', { plant_info: [{ build_guid: guid, seed_id: item.id }] })
-        game.rng = seedReturn ? (min, max) => (max === undefined && min === 10000 ? 1000 : high(min, max)) : high
+        game.rng =
+            harvestRng ??
+            (seedReturn ? (min, max) => (max === undefined && min === 10000 ? 1000 : high(min, max)) : high)
         call('FieldWater', { build_guid: guid })
         call('WaterFinish', { build_guid: guid })
         const crop = field(guid).crop_info
         now = Math.max(now, crop.state_finish_time + crop.pre_cost_time)
-        game.rng = high
+        game.rng = harvestRng ?? high
         return structuredClone(state().home.cropOutcomes[guid])
     }
     const harvest = (guid = 100, isPet = false) => call('FieldHarvest', { build_guid: guid, is_pet: isPet })

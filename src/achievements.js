@@ -301,7 +301,7 @@ function observedValue(tables, model, row, state, completedTasks, facts, now) {
     if (kind === 15022) return captureCardStockValue(tables, state, rule.tokens, facts)
     if (kind === 15003) return homeOrderProgressValue(tables, state, rule.tokens, facts)
     if (kind === 12029) return homeCurrencyProgressValue(tables, state, rule.tokens, facts)
-    if (kind === 12005) return farmHarvestProgressValue(tables, state, rule.tokens, facts)
+    if (kind === 12005 || kind === 15090) return farmHarvestProgressValue(tables, state, rule.tokens, facts)
     if (kind === 15048 || kind === 20003) return loginDayProgressValue(tables, state, rule.tokens, facts)
     if (achievementStateRule(rule.tokens)) return achievementStateValue(tables, state, rule.tokens, facts)
     if (savedDifferentEyesRule(tables, rule.tokens)) return savedDifferentEyesValue(tables, state, rule.tokens)
@@ -353,6 +353,7 @@ export function observeAchievements(tables, state, now, selection) {
             (rule.supported && crisisAchievementRule(tables, rule.tokens)) ||
             (rule.supported && potentialTrainingProgressRule(tables, rule.tokens)) ||
             (rule.supported && captureCardProgressRule(tables, rule.tokens)) ||
+            (rule.supported && rule.tokens?.[0] === 15090) ||
             !!rule.shopPurchaseAlternative ||
             !!rule.shopClearAlternative ||
             !!rule.cultivation ||
@@ -444,6 +445,7 @@ export function observeAchievements(tables, state, now, selection) {
             (rule.supported && crisisAchievementRule(tables, rule.tokens)) ||
             (rule.supported && potentialTrainingProgressRule(tables, rule.tokens)) ||
             (rule.supported && captureCardProgressRule(tables, rule.tokens)) ||
+            (rule.supported && rule.tokens?.[0] === 15090) ||
             rule.shopPurchaseAlternative ||
             rule.shopClearAlternative ||
             rule.cultivation ||
