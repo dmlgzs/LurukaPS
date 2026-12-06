@@ -145,16 +145,20 @@ export function registerCore(on) {
         c.state.player.home_settings = mergeHomeSettings(c.state.player.home_settings, r)
     })
     on('SetClientCustomOptions', (c, r) => {
-        // CBT3 sends individual option updates, not a complete settings snapshot.
+        // Current18060 sends individual updates, not a complete snapshot.
         // Keep unrelated keys and return the saved options in PlayerData on login.
         const entries = r.entries ?? []
         for (const entry of entries)
             ensure(
-                typeof entry.key === 'string' && entry.key.length > 0 && typeof entry.val === 'string',
+                typeof entry.key === 'string' &&
+                    entry.key.length > 0 &&
+                    (entry.val === undefined || typeof entry.val === 'string'),
                 'Invalid client custom option',
             )
         const options = new Map((c.state.player.custom_options?.entries ?? []).map((entry) => [entry.key, entry.val]))
-        for (const entry of entries) options.set(entry.key, entry.val)
+        // Current ClientCustomOptions.Entry.get_val returns "" when unset.
+        // Preserve the key: its presence also suppresses local legacy migration.
+        for (const entry of entries) options.set(entry.key, entry.val === undefined ? '' : entry.val)
         c.state.player.custom_options = { entries: [...options].map(([key, val]) => ({ key, val })) }
     })
     on('GuideUpdate', (c, r) => recordGuideStep(c.tables, c.state, r))
