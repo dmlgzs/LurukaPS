@@ -155,6 +155,43 @@ function info(row) {
         trigger_time: row.acceptedAt,
     }
 }
+// Aiming queries cannot advance the food clock or clone its whole history.
+// Inspect only currently active sources, projecting elapsed accepted time.
+export function activeHeroFoodElements(c) {
+    const value = c.state.heroFood,
+        result = new Set()
+    if (!value) return result
+    ensure(
+        value.version === 1 && object(value.active) && object(value.issued) && object(value.clock),
+        'Malformed active food sources',
+        ErrorCode.GameConfig,
+    )
+    const clock = value.clock
+    ensure(
+        typeof clock.online === 'boolean' &&
+            typeof clock.paused === 'boolean' &&
+            uint(clock.at) &&
+            uint(c.now) &&
+            c.now >= clock.at,
+        'Invalid food query clock',
+        ErrorCode.GameConfig,
+    )
+    if (!clock.online || clock.session !== scope(c.combatSessionId)) return result
+    const elapsed = clock.paused ? 0 : c.now - clock.at
+    for (const [group, guid] of Object.entries(value.active)) {
+        const row = value.issued[guid]
+        ensure(
+            row?.status === 'active' &&
+                String(row.group) === group &&
+                Number.isFinite(row.remaining) &&
+                uint(row.element),
+            'Invalid active food source',
+            ErrorCode.GameConfig,
+        )
+        if (row.remaining > elapsed) result.add(row.element)
+    }
+    return result
+}
 export function settleHeroFood(c) {
     const previous = ledger(c.state)
     if (

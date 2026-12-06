@@ -1,10 +1,13 @@
 import policy from '../configs/pet-catch-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { calculatePetCatchRate, currentPetCatchInputs } from './pet-catch-rate.js'
+import { catchAttemptCount } from './pet-catch-history.js'
+const realtime = new WeakMap()
 
 // 11914 uses integer basis points; the current client displays this value /100.
 // Keep the existing offline settlement policy and its information probe identical.
-export function petCatchOutcome(value = policy) {
+export function petCatchOutcome(value = policy, context = undefined) {
     ensure(
         value?.version === 1 &&
             value.origin === 'LOCAL' &&
@@ -16,8 +19,42 @@ export function petCatchOutcome(value = policy) {
         'Invalid local catch policy',
         ErrorCode.GameConfig,
     )
-    // A probabilistic failure path needs authoritative inputs, failure settlement
-    // and pity history. Changing only the displayed probability cannot enable it.
+    if (value.strategy === 'current-client') {
+        ensure(
+            value.currentModel?.approved === true &&
+                value.currentModel.roll === 'integer-basis-points' &&
+                value.currentModel.history === 'current-admitted-spawn' &&
+                value.currentModel.randRate === 'probability-ratio-realtime-only',
+            'Current catch local model is not approved',
+            ErrorCode.FunctionClosed,
+        )
+        ensure(context, 'Current catch inputs are unavailable', ErrorCode.FunctionClosed)
+        const { c, target, card, settle = false } = context
+        ensure(
+            !c.sharedBattle && !c.state.sharedTeamRun,
+            'Shared catch probability is not implemented',
+            ErrorCode.FunctionClosed,
+        )
+        if (!realtime.has(c.tables))
+            realtime.set(
+                c.tables,
+                c.tables.get('game').some((r) => r.title === 'PET_CATCH_REAL_TIME_ENABLE' && r.value === '1'),
+            )
+        ensure(realtime.get(c.tables), 'Current probability model requires real-time catch', ErrorCode.FunctionClosed)
+        const probability = calculatePetCatchRate(
+            c.tables,
+            card,
+            card.isFixed ? {} : currentPetCatchInputs(c, target, card, catchAttemptCount(c, target.id, card.type)),
+        )
+        if (!settle) return { probability }
+        const roll = probability === 10000 ? 0 : probability === 0 ? 10000 : c.randomInt(10000)
+        ensure(
+            Number.isSafeInteger(roll) && roll >= 0 && (roll < 10000 || (probability === 0 && roll === 10000)),
+            'Invalid catch random result',
+            ErrorCode.GameConfig,
+        )
+        return { probability, success: roll < probability, randRate: probability / 10000, roll }
+    }
     ensure(
         value.strategy === 'guaranteed-success' && value.probability === 10000,
         'Probabilistic catch settlement is not implemented',

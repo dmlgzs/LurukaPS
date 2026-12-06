@@ -30,16 +30,31 @@ export function createRebornDoorRuntime(tables, policy, options) {
             c.randomInt,
         )
     }
+    function publishedDoor(state, portal) {
+        if (!engine.enabled || !state.rebornDoors) return null
+        const ledger = state.rebornDoors,
+            active = ledger.active?.portalKey === portal.key ? ledger.active : null,
+            cycle = active?.cycle ?? ledger.current,
+            door = ledger.cycles[cycle]?.doors[portal.key]
+        return door && (!['defeated', 'captured'].includes(door.status) || active) ? door : null
+    }
+    // Match current MapStore.GetActiveDoorSceneBySceneId: first published
+    // scene entry, even when the aimed monster is not its registered pack.
+    function sceneWorldLevel(state) {
+        if (!engine.enabled || !state.rebornDoors) return undefined
+        for (const portal of engine.model().portals.values()) {
+            if (portal.entry.cityId !== state.world.map_id) continue
+            const door = publishedDoor(state, portal)
+            if (door) return door.worldLevel > 0 ? door.worldLevel : undefined
+        }
+    }
     function snapshot(state) {
         if (!engine.enabled || !state.rebornDoors) return {}
-        const ledger = state.rebornDoors,
-            rows = [],
+        const rows = [],
             deleted = []
         for (const portal of engine.model().portals.values()) {
-            const active = ledger.active?.portalKey === portal.key ? ledger.active : null,
-                cycle = active?.cycle ?? ledger.current,
-                door = ledger.cycles[cycle]?.doors[portal.key]
-            if (door && (!['defeated', 'captured'].includes(door.status) || active))
+            const door = publishedDoor(state, portal)
+            if (door)
                 rows.push({
                     door_obj_id: portal.row.id,
                     scene_id: portal.entry.cityId,
@@ -347,5 +362,17 @@ export function createRebornDoorRuntime(tables, policy, options) {
             })
         return true
     }
-    return { enabled: engine.enabled, engine, prepare, project, snapshot, transfer, depart, settle, due, refresh }
+    return {
+        enabled: engine.enabled,
+        engine,
+        prepare,
+        project,
+        snapshot,
+        sceneWorldLevel,
+        transfer,
+        depart,
+        settle,
+        due,
+        refresh,
+    }
 }

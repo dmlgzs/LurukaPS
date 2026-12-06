@@ -691,6 +691,7 @@ export class Game {
             syncOptimization = true,
             queryReadOptimization = true,
             gachaPolicy = undefined,
+            catchPolicy = undefined,
             tourPolicy = undefined,
             giftCodeConfig = undefined,
             productionWorkPolicy = undefined,
@@ -761,7 +762,7 @@ export class Game {
         registerCharKibo(on)
         on('WorldBossChestGetReq', claimBossFirstChest)
         registerDailyActive(on)
-        registerPetCatch(on)
+        registerPetCatch(on, catchPolicy)
         registerRepeatEvent(on)
         registerPetEvolution(on)
         registerPetCosmetics(on)
@@ -1527,7 +1528,20 @@ export class Game {
             return [reply(invokeResourceHandler(handler, { id: session.id, tables: this.tables }, r))]
         if (e.name === 'CSProtoWorldObjSearch' || e.name === 'CSProtoKiboCatchProbability')
             return this.store.read(session.id, (state) => [
-                reply(invokeResourceHandler(handler, { state, tables: this.tables }, r)),
+                reply(
+                    invokeResourceHandler(
+                        handler,
+                        {
+                            id: session.id,
+                            state,
+                            tables: this.tables,
+                            now,
+                            combatSessionId: session.token,
+                            rebornDoors: this.rebornDoors,
+                        },
+                        r,
+                    ),
+                ),
             ])
         if (e.name === 'CSProtoTrackPetReq')
             return this.store.read(session.id, (state) => {

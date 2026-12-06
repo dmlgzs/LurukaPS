@@ -7,11 +7,14 @@ import { createPetFromSpecimen, customizedPetData, customizedPetRewardDefinition
 import { addItems, spend } from '../inventory.js'
 import { retireCapturedEnemy } from './world-combat.js'
 import { catchCardDefinition, petCatchOutcome } from '../pet-catch-policy.js'
-import { captureSpawnScope, currentCaptureResult } from '../pet-capture-scope.js'
+import { captureSpawnScope, currentCaptureResult, sameCaptureSpawnScope } from '../pet-capture-scope.js'
+import { combatState } from '../combat-state.js'
 import { recordCaptureTalent } from '../capture-talent-progress.js'
 import { observePermanentPetAcquisition, PetAcquisitionSource } from '../pet-acquisition-context.js'
 import { randomBytes } from 'node:crypto'
 import { hasSpecialPetCardAppearance, planPetCardAppearance, applyPetCardAppearance } from '../hatch-card-appearance.js'
+import catchPolicy from '../../configs/pet-catch-policy.json' with { type: 'json' }
+import { catchAttemptSnapshot, recordCatchAttempt, hasCurrentCatchAttempt } from '../pet-catch-history.js'
 
 // A disconnected client cannot finish its thrown-card animation. Restore any
 // unconsumed reservations before sending the next login inventory snapshot.
@@ -77,15 +80,17 @@ function target(c, value, preview = false, probabilityQuery = false) {
     )
     return { id, enemy, petId: basePetId, customizedId }
 }
-function catchSpecimen(c, { id, enemy, petId, customizedId }) {
+function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
     c.state.petCatchPreviews ??= {}
     let specimen = c.state.petCatchPreviews[id]
+    const spawn = scoped ? captureSpawnScope(c.state, id) : undefined
     if (
         !specimen?.profile ||
         specimen.config_id !== petId ||
         specimen.map_id !== c.state.world.map_id ||
         specimen.enemy_id !== enemy.config_id ||
-        specimen.customized_id !== customizedId
+        specimen.customized_id !== customizedId ||
+        (scoped && !sameCaptureSpawnScope(specimen.capture_scope, spawn))
     ) {
         const rolled = customizedId ? customizedPetData(c.tables, customizedId) : petData(c.tables, petId, '0', 0)
         // Retain the attributes already published by the earlier normal-pet
@@ -93,6 +98,7 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }) {
         // those once and recompute grade from the retained actual attributes.
         if (
             !customizedId &&
+            (!scoped || sameCaptureSpawnScope(specimen?.capture_scope, spawn)) &&
             specimen?.config_id === petId &&
             !specimen.profile &&
             Array.isArray(specimen.gene_infos) &&
@@ -109,6 +115,7 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }) {
             map_id: c.state.world.map_id,
             enemy_id: enemy.config_id,
             profile: rolled,
+            ...(scoped ? { capture_scope: spawn } : {}),
             grade: rolled.grade,
             gene_infos: rolled.gene_infos,
             comprehension: rolled.comprehension,
@@ -119,55 +126,65 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }) {
     }
     return specimen
 }
-function info(c, resolved, len = 0) {
-    const specimen = catchSpecimen(c, resolved)
+function info(c, resolved, len = 0, history = false) {
+    const specimen = catchSpecimen(c, resolved, history)
     return {
         uuid: resolved.id,
         grade: specimen.grade,
         gene_size: specimen.gene_infos.length,
         gene_infos: specimen.gene_infos,
         rank: 1,
-        catch_pet_times: [],
+        catch_pet_times: history ? catchAttemptSnapshot(c, resolved.id) : [],
         pet_len_id: len,
         comprehension: specimen.comprehension,
     }
 }
-export function registerPetCatch(on) {
+export function registerPetCatch(on, policy = catchPolicy) {
     on('KiboCatchProbability', (c, r) => {
-        catchCardDefinition(c.tables, r.cardId)
+        const definition = catchCardDefinition(c.tables, r.cardId)
         const resolved = target(c, r.objId, true, true)
         // Aiming queries do not reserve a card, roll a specimen or mutate a pet.
         return {
             cardId: r.cardId,
             objId: String(r.objId),
-            probability: resolved ? petCatchOutcome().probability : 0,
+            probability: resolved
+                ? petCatchOutcome(policy, { c, target: resolved, card: definition.config }).probability
+                : 0,
         }
     })
     on('GetCatchPetInfo', (c, r) => {
         const ids = r.tar_id ?? []
         ensure(ids.length > 0 && ids.length <= 64, 'Invalid catch target list')
         ensure(Number.isInteger(r.day_weather) && r.day_weather >= 0 && r.day_weather <= 100, 'Invalid catch weather')
+        if (policy.strategy === 'current-client') combatState(c.state, c.now)
         const rows = [...new Set(ids)].flatMap((id) => {
             const resolved = target(c, id, true)
-            return resolved ? [info(c, resolved, r.pet_len_id ?? 0)] : []
+            return resolved ? [info(c, resolved, r.pet_len_id ?? 0, policy.strategy === 'current-client')] : []
         })
         c.pushBefore('CSProtoSyncCatchPetInfo', { pets: rows, reason: r.reason ?? 0 })
         return {}
     })
     on('CatchPet', (c, r) => {
         const id = String(r.tar_id ?? '0'),
-            outcome = petCatchOutcome(),
             card = c.state.petCatchCards?.[r.catch_key]
         const definition = catchCardDefinition(c.tables, r.item_id)
-        if (card?.state === 'used') {
+        if (card?.state === 'used' || card?.state === 'failed') {
             ensure(
                 card.target_id === id && card.item_id === r.item_id,
                 'Catch card replay target differs',
                 ErrorCode.CatchParamErr,
             )
-            const guid = card.result_guid ?? c.state.petCaptureResults?.[id]?.guid
-            ensure(guid, 'Successful catch receipt is unavailable', ErrorCode.GameConfig)
-            return { tar_id: id, success: outcome.success, guid, rand_rate: outcome.randRate, rewards: { rewards: [] } }
+            const success = card.state === 'used',
+                guid = success ? (card.result_guid ?? c.state.petCaptureResults?.[id]?.guid) : '0'
+            ensure(
+                guid &&
+                    (card.result === undefined
+                        ? success
+                        : card.result.success === success && Number.isFinite(card.result.randRate)),
+                'Catch result receipt is unavailable',
+                ErrorCode.GameConfig,
+            )
+            return { tar_id: id, success, guid, rand_rate: card.result?.randRate ?? 1, rewards: { rewards: [] } }
         }
         const resolved = target(c, r.tar_id),
             { petId, enemy } = resolved
@@ -176,9 +193,9 @@ export function registerPetCatch(on) {
             ensure(past.item_id === r.item_id, 'Catch card mismatch')
             return {
                 tar_id: id,
-                success: outcome.success,
+                success: true,
                 guid: past.guid,
-                rand_rate: outcome.randRate,
+                rand_rate: past.rand_rate ?? 1,
                 rewards: { rewards: [] },
             }
         }
@@ -190,7 +207,20 @@ export function registerPetCatch(on) {
                 ),
                 'Invalid catch position',
             )
-        const profile = structuredClone(catchSpecimen(c, resolved).profile)
+        const outcome = petCatchOutcome(policy, { c, target: resolved, card: definition.config, settle: true })
+        if (policy.strategy === 'current-client') recordCatchAttempt(c, id, definition.config.type, r.catch_key)
+        card.target_id = id
+        card.result = {
+            success: outcome.success,
+            randRate: outcome.randRate,
+            probability: outcome.probability,
+            ...(outcome.roll !== undefined ? { roll: outcome.roll } : {}),
+        }
+        if (!outcome.success) {
+            card.state = 'failed'
+            return { tar_id: id, success: false, guid: '0', rand_rate: outcome.randRate, rewards: { rewards: [] } }
+        }
+        const profile = structuredClone(catchSpecimen(c, resolved, policy.strategy === 'current-client').profile)
         if (hasSpecialPetCardAppearance(definition.config)) {
             // Preview profiles may omit zero-valued proto appearance fields;
             // null/invalid values are still rejected by the shared validator.
@@ -236,6 +266,7 @@ export function registerPetCatch(on) {
             pet_id: petId,
             map_id: c.state.world.map_id,
             time: c.now,
+            rand_rate: outcome.randRate,
             capture_scope: captureSpawnScope(c.state, id),
         }
         recordCaptureTalent(c, pet, id)
@@ -290,7 +321,7 @@ export function registerPetCatch(on) {
     })
     on('CatchPetPlayOver', (c, r) => {
         const id = String(r.tar_id ?? '0')
-        ensure(c.state.petCaptureResults?.[id], 'Catch target has no result')
+        ensure(c.state.petCaptureResults?.[id] || hasCurrentCatchAttempt(c, id), 'Catch target has no result')
         return { tar_id: id }
     })
 }

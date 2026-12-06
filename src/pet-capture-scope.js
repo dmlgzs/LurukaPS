@@ -3,6 +3,15 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
 const positive = (n) => Number.isSafeInteger(n) && n > 0
+export function sameCaptureSpawnScope(a, b) {
+    return !!(
+        a &&
+        b &&
+        a.runtime_epoch === b.runtime_epoch &&
+        a.generation === b.generation &&
+        a.scope_key === b.scope_key
+    )
+}
 export function captureSpawnScope(state, id) {
     const battle = state.combat
     if (battle?.map_id !== state.world.map_id || !positive(battle.runtimeEpoch)) return null

@@ -6,6 +6,12 @@
     "strategy": "guaranteed-success",
     "probability": 10000,
     "probabilityUnit": "basis-points",
+    "currentModel": {
+        "approved": false,
+        "roll": "integer-basis-points",
+        "history": "current-admitted-spawn",
+        "randRate": "probability-ratio-realtime-only"
+    },
     "description": "保留离线服现有合法捕捉必成策略；概率查询与捕捉结算共用，非官方概率模型。",
-    "todo": "当前客户端有完整本地概率计算，但服务端尚未闭合其权威捕捉修正、弧度、食物幸运、调查系数及逐目标逐卡失败保底输入；恢复官方模型时必须同时实现失败结算与历史，不能仅降低查询显示值。"
+    "todo": "当前客户端公式与实时失败闭环正在适配；切换前须完成最小定向验收并选择LOCAL抽样精度和按当前已准入生成期保存历史的规则。当前默认仍必成；不宣称官服后台公式、旧单人randRate含义或历史失败数据已恢复。"
 }
