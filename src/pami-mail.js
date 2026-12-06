@@ -172,11 +172,11 @@ function completionMode(options = {}) {
 }
 function finishInfo(data, entry, now) {
     if (!entry.latest_read || !visible(data, entry, now)) return undefined
-    const row = data.letters.get(entry.mail_id),
-        text = data.texts.get(row.firstId)
-    const record = entry.reply.find((r) => r.text_id === text.id)
-    if (!record) return undefined
-    if (text.reward && !entry.reward.includes(text.id)) return undefined
+    const record = entry.reply.at(-1),
+        text = data.texts.get(record.text_id),
+        readyAt = textAvailableAt(data, entry, record)
+    if (now < readyAt || (entry.read_at ?? now) < readyAt) return undefined
+    if (entry.reply.some((r) => data.texts.get(r.text_id).reward && !entry.reward.includes(r.text_id))) return undefined
     let terminal = false
     if (record.record) {
         const choice = data.replies.get(record.record)
@@ -185,12 +185,17 @@ function finishInfo(data, entry, now) {
     } else terminal = !text.teamId && text.isEnd === 1
     if (!terminal) return undefined
     return Math.max(
-        entry.timestamp + row.time,
-        record.timestamp,
-        record.record ? (record.reply_timestamp ?? 0) : 0,
+        readyAt,
+        ...entry.reply.map((r) => Math.max(r.timestamp, r.reply_timestamp ?? 0)),
         entry.read_at ?? now,
         entry.reward_at ?? 0,
     )
+}
+function textAvailableAt(data, entry, record) {
+    const text = data.texts.get(record.text_id),
+        at = Math.max(entry.timestamp + data.letters.get(entry.mail_id).time, record.timestamp) + text.time
+    ensure(uint(text.time) && uint(at), 'Invalid Pami text delivery time', ErrorCode.PamiLetterTextConfFail)
+    return at
 }
 export function preparePamiMail(tables, state, now, options = {}) {
     ensure(uint(now), 'Invalid Pami server time', ErrorCode.GameConfig)
@@ -241,19 +246,26 @@ function visible(data, entry, now) {
     )
     ensure(
         entry.reply.length > 0 &&
-            entry.reply.every((r) => {
+            entry.reply.every((r, index) => {
                 const text = data.texts.get(r.text_id),
-                    choice = r.record ? data.replies.get(r.record) : undefined
+                    choice = r.record ? data.replies.get(r.record) : undefined,
+                    previous = entry.reply[index - 1],
+                    nextId = choice?.textId ?? 0
                 return (
                     text?.letterId === entry.mail_id &&
                     uint(r.timestamp) &&
                     (r.reply_timestamp === undefined || uint(r.reply_timestamp)) &&
                     uint(r.record) &&
-                    (!r.record || choice?.teamId === text.teamId)
+                    (!r.record || (text.teamId > 0 && choice?.teamId === text.teamId && uint(nextId))) &&
+                    (index === 0
+                        ? r.text_id === row.firstId
+                        : data.replies.get(previous.record)?.textId === r.text_id &&
+                          r.timestamp >= previous.timestamp) &&
+                    (index + 1 === entry.reply.length ? nextId === 0 : nextId === entry.reply[index + 1].text_id)
                 )
             }) &&
             new Set(entry.reply.map((r) => r.text_id)).size === entry.reply.length &&
-            entry.reward.every((id) => data.texts.get(id)?.letterId === entry.mail_id && data.texts.get(id).reward) &&
+            entry.reward.every((id) => entry.reply.some((r) => r.text_id === id && data.texts.get(id)?.reward)) &&
             new Set(entry.reward).size === entry.reward.length,
         'Invalid saved Pami text, choice or attachment record',
         ErrorCode.GameConfig,
@@ -320,8 +332,9 @@ export function notifyPamiSystemUnlock(c, ids) {
 export function registerPamiMail(on) {
     on('PamiMailRead', (c, r) => {
         preparePamiMail(c.tables, c.state, c.now)
-        const { entry } = pamiLetter(c.tables, c.state, r.u32, c.now)
-        if (!entry.latest_read) {
+        const { data, entry } = pamiLetter(c.tables, c.state, r.u32, c.now),
+            readyAt = textAvailableAt(data, entry, entry.reply.at(-1))
+        if (!entry.latest_read || (c.now >= readyAt && (entry.read_at ?? 0) < readyAt)) {
             entry.latest_read = true
             entry.read_at = c.now
             stateData(c.state).revision++
@@ -337,29 +350,46 @@ export function registerPamiMail(on) {
             choice = data.replies.get(r.reply_id)
         ensure(text, 'Pami source text configuration not found', ErrorCode.PamiLetterTextConfFail)
         const { row, entry } = pamiLetter(c.tables, c.state, text.letterId, c.now)
-        ensure(text.id === row.firstId, 'Pami source text is not reached', ErrorCode.PamiLetterNotFound)
+        const record = entry.reply.find((t) => t.text_id === text.id)
+        ensure(record, 'Pami text is not delivered', ErrorCode.PamiLetterNotFound)
+        ensure(c.now >= textAvailableAt(data, entry, record), 'Pami text has not arrived', ErrorCode.PamiLetterNotFound)
         ensure(
             choice && choice.teamId === text.teamId && text.teamId > 0,
             'Pami reply does not belong to this text',
             ErrorCode.PamiLetterReplyConfFail,
         )
-        ensure(choice.textId === 0, 'Pami continuation text requires support', ErrorCode.FunctionClosed)
-        const record = entry.reply.find((t) => t.text_id === text.id)
-        ensure(record, 'Pami text is not delivered', ErrorCode.PamiLetterNotFound)
+        const next = choice.textId ? data.texts.get(choice.textId) : undefined
+        ensure(
+            uint(choice.textId) && (!choice.textId || next?.letterId === row.id),
+            'Pami continuation text configuration is invalid',
+            ErrorCode.PamiLetterTextConfFail,
+        )
         ensure(
             !record.record || record.record === choice.id,
             'Pami reply choice is already committed',
             ErrorCode.InvalidArgument,
         )
+        const isLatest = record === entry.reply.at(-1)
         let changed = false
         if (!record.record) {
+            if (next) {
+                ensure(
+                    !entry.reply.some((r) => r.text_id === next.id),
+                    'Pami continuation contains a cycle',
+                    ErrorCode.PamiLetterTextConfFail,
+                )
+                const delivered = { text_id: next.id, record: 0, timestamp: c.now }
+                textAvailableAt(data, entry, delivered)
+                entry.reply.push(delivered)
+                entry.latest_read = false
+            }
             record.record = choice.id
             record.reply_timestamp = c.now
             changed = true
         }
-        // A valid native reply callback also acknowledges the letter as read.
-        // Apply this only after all text/choice admission checks have passed.
-        if (!entry.latest_read) {
+        // The callback reads the replied source. A newly delivered continuation
+        // stays unread, and retrying an older choice cannot acknowledge it.
+        if (isLatest && !next && !entry.latest_read) {
             entry.latest_read = true
             entry.read_at = c.now
             changed = true
@@ -376,9 +406,10 @@ export function registerPamiMail(on) {
         const data = catalog(c.tables),
             text = data.texts.get(r.u32)
         ensure(text, 'Pami reward text configuration not found', ErrorCode.PamiLetterTextConfFail)
-        const { row, entry } = pamiLetter(c.tables, c.state, text.letterId, c.now)
+        const { entry } = pamiLetter(c.tables, c.state, text.letterId, c.now),
+            record = entry.reply.find((t) => t.text_id === text.id)
         ensure(
-            text.id === row.firstId && entry.reply.some((t) => t.text_id === text.id),
+            record && c.now >= textAvailableAt(data, entry, record),
             'Pami reward text is not reached',
             ErrorCode.PamiLetterNotFound,
         )
