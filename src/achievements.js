@@ -160,6 +160,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'duel-victories' ||
             rule.sourceKey === 'capture-specific' ||
             rule.sourceKey === 'hero-skill-use' ||
+            rule.sourceKey === 'character-skill' ||
             rule.sourceKey === 'hero-skill-kill' ||
             rule.sourceKey === 'boss-break-kill' ||
             rule.sourceKey === 'pet-combat-species' ||
@@ -283,6 +284,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'duel-victories' ||
             rule.sourceKey === 'capture-specific' ||
             rule.sourceKey === 'hero-skill-use' ||
+            rule.sourceKey === 'character-skill' ||
             rule.sourceKey === 'hero-skill-kill' ||
             rule.sourceKey === 'boss-break-kill' ||
             rule.sourceKey === 'pet-combat-species' ||

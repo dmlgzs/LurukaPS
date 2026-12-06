@@ -1757,7 +1757,9 @@ export class Game {
                         e.name === 'CSProtoSkillStart'
                             ? (draft, base) =>
                                   (draft.petSkillWindowProgress?.noticeRevision ?? 0) !==
-                                  (base.petSkillWindowProgress?.noticeRevision ?? 0)
+                                      (base.petSkillWindowProgress?.noticeRevision ?? 0) ||
+                                  (draft.characterSkillUseProgress?.noticeRevision ?? 0) !==
+                                      (base.characterSkillUseProgress?.noticeRevision ?? 0)
                             : e.name === 'CSProtoPerfectDefense'
                               ? (draft, base) =>
                                     (draft.parryProgress?.milestoneRevision ?? 0) !==

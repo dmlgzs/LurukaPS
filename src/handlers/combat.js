@@ -2,6 +2,8 @@ import { syncBulletLinkVisual } from '../bullet-link-visual-sync.js'
 import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-source-scope.js'
 import { recordSkillPosition } from '../skill-position-records.js'
 import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
+import { acceptedHeroSkillEvidence } from '../hero-skill-evidence.js'
+import { recordAcceptedCharacterSkill } from '../character-skill-progress.js'
 import { overlimitDamageElement, recordOverlimitDamageReport } from '../overlimit-damage-progress.js'
 import { recordAcceptedHeroSkillKill } from '../hero-skill-kill-progress.js'
 import { recordBossBreakKill } from '../boss-break-kill-progress.js'
@@ -298,7 +300,9 @@ export function registerCombat(on) {
                 notifyConditionAchievements(c, 'pet-signature-window')
             recordAndSyncHandbookSkill(c, p, r)
         }
-        if (recordAcceptedHeroSkill(c, hero, r)) notifyConditionAchievements(c, 'hero-skill-use')
+        const heroSkillProof = acceptedHeroSkillEvidence(c, hero, r)
+        if (recordAcceptedHeroSkill(c, hero, r, heroSkillProof)) notifyConditionAchievements(c, 'hero-skill-use')
+        if (recordAcceptedCharacterSkill(c, hero, r, heroSkillProof)) notifyConditionAchievements(c, 'character-skill')
     }
     on('SkillStart', (c, r) =>
         c.state.sharedTeamRun ? c.sharedTeamRuns.syncSkill(c, r, 'start', startSkill) : startSkill(c, r),

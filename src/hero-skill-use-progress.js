@@ -1,8 +1,6 @@
 import policy from '../configs/hero-skill-use-policy.json' with { type: 'json' }
-import { heroSkillSlotBindings } from './battle.js'
-import { activeFormationManager } from './trial-actors.js'
 import { countAcceptedSkillUse, readSkillUseProgress } from './accepted-skill-use.js'
-import { arenaSkillLogic } from './kibo-arena-attributes.js'
+import { acceptedHeroSkillEvidence, matchesHeroSkillEvidence } from './hero-skill-evidence.js'
 
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff,
     empty = Object.freeze({ version: 1, counts: Object.freeze({ 3: '0', 4: '0' }) }),
@@ -51,25 +49,13 @@ export function heroSkillUseValue(tables, state, tokens) {
 // Called only after the ordinary SkillStart handler accepted this actor/start.
 // The condition parameters are ESkillTagType, not ESkillSlotType. Reuse the
 // equipped layout for ownership, then the actual current logic row for tags.
-export function recordAcceptedHeroSkill(c, hero, request) {
+export function recordAcceptedHeroSkill(c, hero, request, suppliedProof) {
     if (!enabled() || !hero || c.state.sharedTeamRun || c.state.combat?.npcDuel) return false
-    const manager = activeFormationManager(c.state),
-        formation = manager?.groups.find((g) => g.id === manager.cur_group)
-    if (!formation?.heros.some((h) => h.hero_id === hero.guid)) return false
     try {
-        const bindings = heroSkillSlotBindings(c.tables, c.state, hero).get(request.skill.skill_id)
-        if (!bindings?.size || (request.skill.slot && !bindings.has(request.skill.slot))) return false
-        const raw = arenaSkillLogic(c.tables, request.skill.skill_id)?.skillTag
-        if (typeof raw !== 'string' || !/^(0|[1-9]\d*)(\|(0|[1-9]\d*))*$/.test(raw)) {
-            diagnose('current-skill-tags-unavailable')
-            return false
-        }
-        const tags = [...new Set(raw.split('|').map(Number))]
-        if (!tags.every(uint)) {
-            diagnose('current-skill-tags-malformed')
-            return false
-        }
-        const categories = tags.filter((tag) => policy.tags.includes(tag))
+        const proof =
+            suppliedProof === undefined ? acceptedHeroSkillEvidence(c, hero, request, diagnose) : suppliedProof
+        if (!matchesHeroSkillEvidence(proof, c, hero, request)) return false
+        const categories = proof.tags.filter((tag) => policy.tags.includes(tag))
         if (!categories.length) return false
         return countAcceptedSkillUse(c, {
             field: 'heroSkillUseProgress',

@@ -83,6 +83,7 @@ import { weeklyClearRule, weeklyClearValue } from './weekly-dungeons.js'
 import { birthdayMailRule, birthdayMailValue } from './mail-received-progress.js'
 import { duelVictoryRule, duelVictoryValue } from './novice-duel-victory.js'
 import { heroSkillUseRule, heroSkillUseValue } from './hero-skill-use-progress.js'
+import { characterSkillConditionKinds, characterSkillRule, characterSkillValue } from './character-skill-progress.js'
 import { heroSkillKillRule, heroSkillKillValue } from './hero-skill-kill-progress.js'
 import { bossBreakKillRule, bossBreakKillValue } from './boss-break-kill-progress.js'
 import { petCombatSpeciesRule, petCombatSpeciesValue } from './pet-combat-species-progress.js'
@@ -195,6 +196,7 @@ function registry() {
     bind('birthday-mail', [16040], birthdayMailRule, birthdayMailValue)
     bind('duel-victories', [15015], duelVictoryRule, duelVictoryValue)
     bind('hero-skill-use', [13090], heroSkillUseRule, heroSkillUseValue)
+    bind('character-skill', characterSkillConditionKinds, characterSkillRule, characterSkillValue)
     bind('hero-skill-kill', [13091], heroSkillKillRule, heroSkillKillValue)
     bind('boss-break-kill', [15050], bossBreakKillRule, bossBreakKillValue)
     bind('pet-combat-species', [15047], petCombatSpeciesRule, petCombatSpeciesValue)
