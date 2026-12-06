@@ -101,6 +101,7 @@ import { petSignatureUseRule, petSignatureUseValue } from './pet-signature-use-p
 import { abyssLevelStarRule, abyssLevelStarValue } from './abyss-level-star-progress.js'
 import { characterSummonDamageRule, characterSummonDamageValue } from './character-summon-damage.js'
 import { lumiDamageRule, lumiDamageValue } from './lumi-damage.js'
+import { xiangziSummonDamageRule, xiangziSummonDamageValue } from './xiangzi-summon-damage.js'
 import { characterHealRule, characterHealValue } from './character-heal-progress.js'
 import { teraraHealRule, teraraHealValue } from './terara-heal-progress.js'
 import { xiaoyuBuffRule, xiaoyuBuffValue } from './xiaoyu-buff-progress.js'
@@ -215,6 +216,7 @@ function registry() {
     bind('character-skill', characterSkillConditionKinds, characterSkillRule, characterSkillValue)
     bind('character-summon-damage', [16057], characterSummonDamageRule, characterSummonDamageValue)
     bind('lumi-damage', [16056], lumiDamageRule, lumiDamageValue)
+    bind('xiangzi-summon-damage', [16071], xiangziSummonDamageRule, xiangziSummonDamageValue)
     bind('character-heal', [16068], characterHealRule, characterHealValue)
     bind('terara-heal', [16055], teraraHealRule, teraraHealValue)
     bind('xiaoyu-buff', [16065], xiaoyuBuffRule, xiaoyuBuffValue)

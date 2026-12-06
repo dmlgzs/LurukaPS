@@ -1893,6 +1893,7 @@ export class Game {
                 const beforeDamageNoticeRevision = state.playerDamageProgress?.noticeRevision ?? 0
                 const beforeCharacterSummonNoticeRevision = state.characterSummonDamageProgress?.noticeRevision ?? 0
                 const beforeLumiNoticeRevision = state.lumiDamageProgress?.noticeRevision ?? 0
+                const beforeXiangziSummonNoticeRevision = state.xiangziSummonDamageProgress?.noticeRevision ?? 0
                 const beforeCharacterHealNoticeRevision = state.characterHealProgress?.noticeRevision ?? 0
                 const beforeTeraraHealNoticeRevision = state.teraraHealProgress?.noticeRevision ?? 0
                 const beforeXiaoyuBuffNoticeRevision = state.xiaoyuBuffProgress?.noticeRevision ?? 0
@@ -2338,6 +2339,13 @@ export class Game {
                 }
                 if (
                     battleReport &&
+                    (state.xiangziSummonDamageProgress?.noticeRevision ?? 0) !== beforeXiangziSummonNoticeRevision
+                ) {
+                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
+                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'xiangzi-summon-damage')
+                }
+                if (
+                    battleReport &&
                     (state.characterHealProgress?.noticeRevision ?? 0) !== beforeCharacterHealNoticeRevision
                 ) {
                     const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
@@ -2528,6 +2536,8 @@ export class Game {
                                       (base.characterSummonDamageProgress?.noticeRevision ?? 0) ||
                                   (draft.lumiDamageProgress?.noticeRevision ?? 0) !==
                                       (base.lumiDamageProgress?.noticeRevision ?? 0) ||
+                                  (draft.xiangziSummonDamageProgress?.noticeRevision ?? 0) !==
+                                      (base.xiangziSummonDamageProgress?.noticeRevision ?? 0) ||
                                   (draft.characterHealProgress?.noticeRevision ?? 0) !==
                                       (base.characterHealProgress?.noticeRevision ?? 0) ||
                                   (draft.teraraHealProgress?.noticeRevision ?? 0) !==

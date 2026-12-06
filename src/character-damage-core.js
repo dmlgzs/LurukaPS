@@ -65,7 +65,7 @@ export function createCharacterDamageSource(policy, definition) {
     return Object.freeze({ condition, heroId, stateKey, sourceKey, binding, rule, value, record })
 }
 
-// Both current sources are disjoint by hero. Resolve the live creator chain
+// Current sources are disjoint by hero. Resolve the live creator chain
 // and active roster only once per hurt, rather than once per achievement.
 export function characterDamageSourceMatcher(c, programs) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return () => 0

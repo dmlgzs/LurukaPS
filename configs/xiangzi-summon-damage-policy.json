@@ -1,0 +1,21 @@
+{
+    "version": 1,
+    "enabled": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "condition": 16071,
+    "conditionName": "XiangZiSpawnDamage",
+    "heroId": 101014,
+    "source": "current-registered-monster-item-creator-chain",
+    "anchorTypes": [1, 2],
+    "chainTypes": [1, 2, 3],
+    "actors": "active-formation-heroes-including-active-trials",
+    "amount": "accepted-effective-hostile-hp-loss",
+    "history": "new-accepted-reports-only",
+    "todo": [
+        "The official private16071 predicate is unrecovered. LOCAL classification uses the current accepted Monster/Item creator chain and descendants of an active Xiangzi hero.",
+        "Current skill and ultimate controls create battlefield item480141, whose own attacks are configured separately. Visual ghosts or direct hero bullets are not converted into registered summons by their names.",
+        "Kibo categories, multiplayer, NPC arena, missing dynamic sources and unregistered actors remain outside this source. Old damage, inventory and past summon receipts are not backfilled.",
+        "Natural coffin attacks, upgrades, creator propagation and client achievement presentation remain to be verified in game."
+    ]
+}

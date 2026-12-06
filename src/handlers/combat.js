@@ -11,6 +11,7 @@ import { settleLowHpBossDeaths } from '../boss-low-hp-progress.js'
 import { recordPlayerDamageReport } from '../player-damage-progress.js'
 import { characterSummonDamageSource } from '../character-summon-damage.js'
 import { lumiDamageSource } from '../lumi-damage.js'
+import { xiangziSummonDamageSource } from '../xiangzi-summon-damage.js'
 import { characterDamageSourceMatcher } from '../character-damage-core.js'
 import { characterHealSource } from '../character-heal-progress.js'
 import { teraraHealSource } from '../terara-heal-progress.js'
@@ -261,7 +262,7 @@ function advanceEnergy(c, battle, changed) {
     return reported
 }
 export function registerCombat(on) {
-    const characterDamagePrograms = [characterSummonDamageSource, lumiDamageSource]
+    const characterDamagePrograms = [characterSummonDamageSource, lumiDamageSource, xiangziSummonDamageSource]
     const characterHealingPrograms = [characterHealSource, teraraHealSource]
     registerBreakCombine(on)
     on('SkillTimelinePosInfo', syncSkillTimelinePosition)
