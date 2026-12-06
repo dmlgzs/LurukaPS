@@ -39,6 +39,7 @@ export class Store {
         this.pending = new Map()
         this.savedReadTokens = new Map()
         this.pendingReadTokens = new WeakMap()
+        this.readSnapshots = new WeakMap()
         this.flushTimer = setInterval(() => {
             try {
                 this.flushPending()
@@ -89,13 +90,33 @@ export class Store {
     }
     // Trusted synchronous queries must not mutate this borrowed state. In-memory
     // movement/combat can be read without cloning or scheduling a database write.
-    read(id, fn) {
-        const pending = this.pending.get(id),
-            row = pending ? null : this.playerById.get(id)
-        if (!pending && !row) throw Error('Player not found')
-        const result = fn(pending?.state ?? JSON.parse(row.state))
+    // A cacheKey opts a live owner into reusing an unchanged SQL snapshot;
+    // time-dependent predicates must still execute on every read.
+    read(id, fn, { cacheKey } = {}) {
+        const pending = this.pending.get(id)
+        let state
+        if (pending) {
+            state = pending.state
+            if (cacheKey) this.readSnapshots.delete(cacheKey)
+        } else {
+            const token = cacheKey ? this.readCacheToken(id) : undefined,
+                snapshot = cacheKey ? this.readSnapshots.get(cacheKey) : undefined
+            if (snapshot?.id === id && snapshot.token === token) state = snapshot.state
+            else {
+                const row = this.playerById.get(id)
+                if (!row) throw Error('Player not found')
+                state = JSON.parse(row.state)
+                // Opt-in snapshots belong to their live owner, not a global
+                // profile cache. Only trusted read-only callbacks may borrow them.
+                if (cacheKey) this.readSnapshots.set(cacheKey, { id, token, state })
+            }
+        }
+        const result = fn(state)
         if (result?.then) throw Error('Asynchronous player query is forbidden')
         return result
+    }
+    releaseReadSnapshot(cacheKey) {
+        this.readSnapshots.delete(cacheKey)
     }
     // Synchronous trusted ranking projection: no profile cap, no global flush, no borrowed writes.
     // The caller's current draft overrides both SQL and its older pending image.
@@ -320,6 +341,7 @@ export class Store {
     close() {
         clearInterval(this.flushTimer)
         this.flushPending()
+        this.readSnapshots = new WeakMap()
         this.db.close()
     }
 }

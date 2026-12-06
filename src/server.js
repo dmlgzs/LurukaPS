@@ -240,6 +240,7 @@ export async function startServer(config, logger = console) {
             session.wireKey?.fill(0)
             sockets.delete(socket)
             sessions.delete(socket)
+            store.releaseReadSnapshot(session)
             if (session.entryChatNoticeTimer) clearTimeout(session.entryChatNoticeTimer)
             if (owners.get(session.id) === socket) {
                 try {
