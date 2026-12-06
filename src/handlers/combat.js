@@ -6,6 +6,7 @@ import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
 import { acceptedHeroSkillEvidence } from '../hero-skill-evidence.js'
 import { recordAcceptedCharacterSkill } from '../character-skill-progress.js'
 import { recordCathbelleRelease } from '../cathbelle-release-progress.js'
+import { rubyConsumeObserver, clearRubyConsumeSource } from '../ruby-consume-progress.js'
 import { overlimitDamageElement, recordOverlimitDamageReport } from '../overlimit-damage-progress.js'
 import { recordAcceptedHeroSkillKill } from '../hero-skill-kill-progress.js'
 import { recordBossBreakKill } from '../boss-break-kill-progress.js'
@@ -281,6 +282,7 @@ export function registerCombat(on) {
     const startSkill = (c, r) => {
         if (isRetiredTrialActor(c.state, r.unit_id) || inactivePlayerTransform(c.tables, c.state, r.unit_id)) return
         const id = skillActorKey(c, r, r.skill?.skill_id)
+        clearRubyConsumeSource(c, id, r)
         if (currentCaptureResult(c.state, id)) return
         ensure(r.skill?.skill_id > 0, 'Missing skill')
         const battle = combatState(c.state, c.now)
@@ -471,6 +473,7 @@ export function registerCombat(on) {
             pursuitExecutions,
             automaticGuards,
             secondStages,
+            rubyConsumption,
             characterBreaks,
             continuousHits,
             characterDamageCounts,
@@ -983,6 +986,10 @@ export function registerCombat(on) {
                 recordArenaControlEvent(c, e)
                 recordArenaElementOrigin(c, e)
                 recordArenaDamageElement(c, e)
+                if (rubyConsumption || e.buff?.cfg_id === 103002049 || c.state.combat.rubyConsumeRuntime) {
+                    rubyConsumption ??= rubyConsumeObserver(c)
+                    rubyConsumption.element(e, priorTeachingElement)
+                }
                 observeNpcWeatherExecution(c, e)
                 observeTeachingElement(c, e, priorTeachingElement)
                 observeServerBreakElement(c, e, priorTeachingElement)
@@ -1073,6 +1080,7 @@ export function registerCombat(on) {
         pursuitExecutions?.finish()
         automaticGuards?.finish()
         secondStages?.finish()
+        if (rubyConsumption?.finish()) notifyConditionAchievements(c, 'ruby-consume')
         characterBreaks?.finish()
         continuousHits?.finish()
         if (characterHealingCounts)

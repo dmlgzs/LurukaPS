@@ -1,0 +1,22 @@
+{
+    "version": 1,
+    "enabled": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "condition": 16066,
+    "conditionName": "RubyUseElement",
+    "heroId": 103002,
+    "source": "ordered-consume-source-and-confirmed-layer-debit",
+    "sourceElement": 103002049,
+    "resources": [103002047, 103002411],
+    "displays": [103002087, 103002412],
+    "amount": "one-per-validated-source-with-one-observed-layer-debit",
+    "history": "new-observed-consumption-only",
+    "todo": [
+        "Official private16066 is not recovered. LOCAL attribution requires the current native049 source and the following actual absolute resource decrement; source Add, shots and hits alone never count.",
+        "Unrelated element operations, a source end, new SkillStart or scope change invalidate an unconfirmed source. No nearby-time or same-packet assumption is used.",
+        "Missing resource history, incomplete source fields, unknown overrides and unreported filtered resource creation are retained as unavailable evidence, not inferred consumption or old backfill.",
+        "The display counters087/412 are not additional ammunition. A repeated source/native counter cannot count a mirrored resource twice.",
+        "Natural cancellation, infinite ammunition and client display still require real client verification. This statistic never decrements resources or changes gameplay effects."
+    ]
+}

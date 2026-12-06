@@ -1,0 +1,102 @@
+{
+    "format": 1,
+    "heroId": 103002,
+    "elementId": 103002049,
+    "model": "ordered-consume-source-and-confirmed-layer-debit",
+    "direct": [
+        {
+            "skillId": 10300201,
+            "controlId": 10300201,
+            "executionOrdinal": 1,
+            "behaviorId": 1409591128,
+            "frame": 9
+        },
+        {
+            "skillId": 10300201,
+            "controlId": 10300201,
+            "executionOrdinal": 2,
+            "behaviorId": 97321861,
+            "frame": 15
+        },
+        {
+            "skillId": 10300201,
+            "controlId": 10300201,
+            "executionOrdinal": 3,
+            "behaviorId": -1630641733,
+            "frame": 22
+        },
+        {
+            "skillId": 10300202,
+            "controlId": 10300202,
+            "executionOrdinal": 1,
+            "behaviorId": -1292657676,
+            "frame": 9
+        },
+        {
+            "skillId": 10300202,
+            "controlId": 10300202,
+            "executionOrdinal": 2,
+            "behaviorId": 1756571565,
+            "frame": 16
+        },
+        {
+            "skillId": 10300202,
+            "controlId": 10300202,
+            "executionOrdinal": 3,
+            "behaviorId": 1550619674,
+            "frame": 22
+        },
+        {
+            "skillId": 10300203,
+            "controlId": 10300203,
+            "executionOrdinal": 1,
+            "behaviorId": 1643328792,
+            "frame": 9
+        },
+        {
+            "skillId": 10300203,
+            "controlId": 10300203,
+            "executionOrdinal": 2,
+            "behaviorId": 2102522908,
+            "frame": 10
+        },
+        {
+            "skillId": 10300203,
+            "controlId": 10300203,
+            "executionOrdinal": 3,
+            "behaviorId": -421474550,
+            "frame": 18
+        },
+        {
+            "skillId": 10300204,
+            "controlId": 10300204,
+            "executionOrdinal": 0,
+            "behaviorId": 1604703393,
+            "frame": 10
+        },
+        {
+            "skillId": 10300204,
+            "controlId": 10300204,
+            "executionOrdinal": 1,
+            "behaviorId": -1388065591,
+            "frame": 19
+        },
+        {
+            "skillId": 10300204,
+            "controlId": 10300204,
+            "executionOrdinal": 2,
+            "behaviorId": -2051228412,
+            "frame": 18
+        }
+    ],
+    "sources": {
+        "azurconfig": {
+            "packageVersion": "3217420",
+            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+        },
+        "vstring": {
+            "packageVersion": "3217420",
+            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+        }
+    }
+}

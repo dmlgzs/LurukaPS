@@ -2562,6 +2562,8 @@ export class Game {
                                       draft.abyss !== base.abyss ||
                                       (draft.npcFastKillProgress?.revision ?? 0) !==
                                           (base.npcFastKillProgress?.revision ?? 0) ||
+                                      (draft.rubyConsumeProgress?.noticeRevision ?? 0) !==
+                                          (base.rubyConsumeProgress?.noticeRevision ?? 0) ||
                                       (draft.rebornDoors?.settlementRevision ?? 0) !==
                                           (base.rebornDoors?.settlementRevision ?? 0) ||
                                       (draft.rebornDoors?.lootRevision ?? 0) !==

@@ -91,6 +91,7 @@ import { npcEndAliveRule, npcEndAliveValue } from './npc-end-alive-progress.js'
 import { npcFastKillRule, npcFastKillValue } from './npc-fast-kill-progress.js'
 import { mountNoFoodRule, mountNoFoodValue } from './mount-no-food-progress.js'
 import { cathbelleReleaseRule, cathbelleReleaseValue } from './cathbelle-release-progress.js'
+import { rubyConsumeRule, rubyConsumeValue } from './ruby-consume-progress.js'
 import { npcSingleKiboKillRule, npcSingleKiboKillValue } from './npc-single-kibo-kill-progress.js'
 import { overlimitDamageRule, overlimitDamageValue } from './overlimit-damage-progress.js'
 import { homeStationProgressRule, homeStationProgressValue } from './home-station-progress.js'
@@ -239,6 +240,7 @@ function registry() {
     bind('npc-fast-kill', [15067], npcFastKillRule, npcFastKillValue, one)
     bind('mount-no-food', [15083], mountNoFoodRule, mountNoFoodValue)
     bind('cathbelle-release', [16067], cathbelleReleaseRule, cathbelleReleaseValue)
+    bind('ruby-consume', [16066], rubyConsumeRule, rubyConsumeValue)
     bind('npc-single-kibo-kill', [15065], npcSingleKiboKillRule, npcSingleKiboKillValue, one)
     bind('overlimit-damage', [15052], overlimitDamageRule, overlimitDamageValue)
     bind('home-precise-station', [15025], homeStationProgressRule, homeStationProgressValue, one)
