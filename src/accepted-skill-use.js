@@ -26,8 +26,18 @@ export function readSkillUseProgress(state, field, initial, diagnose) {
     }
     return saved
 }
-export function countAcceptedSkillUse(c, { field, actor, request, slot, readProgress, diagnose, onAccepted }) {
+export function countAcceptedSkillUse(c, { field, actor, request, slot, slots, readProgress, diagnose, onAccepted }) {
     try {
+        const categories = slots ?? [slot]
+        if (
+            !Array.isArray(categories) ||
+            !categories.length ||
+            !categories.every((n) => uint(n) && n > 0) ||
+            new Set(categories).size !== categories.length
+        ) {
+            diagnose('invalid-cast-count-categories')
+            return false
+        }
         const index = u64(request.verify_info?.battle_index),
             time = u64(request.op_time),
             verifyTime = u64(request.verify_info?.op_time)
@@ -66,12 +76,18 @@ export function countAcceptedSkillUse(c, { field, actor, request, slot, readProg
                 return false
             }
         }
-        const previous = BigInt(saved.counts[slot] ?? '0'),
-            next = previous < maximum ? previous + 1n : previous
+        const counts = { ...saved.counts }
+        let changed = false
+        for (const category of categories) {
+            const previous = BigInt(counts[category] ?? '0'),
+                next = previous < maximum ? previous + 1n : previous
+            counts[category] = String(next)
+            changed ||= next !== previous
+        }
         c.state[field] = {
             ...saved,
             version: 1,
-            counts: { ...saved.counts, [slot]: String(next) },
+            counts,
             scope,
             markers: { ...(same ? saved.markers : {}), [actor]: { counter, op_time: String(time) } },
         }
@@ -81,7 +97,7 @@ export function countAcceptedSkillUse(c, { field, actor, request, slot, readProg
             } catch {
                 diagnose('accepted-consumer-unavailable')
             }
-        return next !== previous
+        return changed
     } catch {
         diagnose('current-cast-source-unavailable')
         return false
