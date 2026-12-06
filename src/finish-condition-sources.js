@@ -291,7 +291,14 @@ export function compileRegisteredFinishSource(ctx, tokens, root) {
     if ([80003, 80005, 80008, 80009, 80011].includes(tokens[0])) {
         const definition = compileCultCondition(ctx.tables, tokens)
         if (!definition || (ctx.activityId !== undefined && definition.activity !== ctx.activityId)) return null
-        return { sourceKey: 'cultivation', definition, target: definition.target ?? definition.rank }
+        return {
+            sourceKey: 'cultivation',
+            definition,
+            target: definition.target ?? definition.rank,
+            // Notification channels refine an event scope without changing
+            // the shared evaluator, read cache key or cultivation tags.
+            ...(definition.kind === 80008 ? { notificationSources: ['cult-rank'] } : {}),
+        }
     }
     if (tokens[0] === 15018 && ctx.scope === 'achievement') {
         if (

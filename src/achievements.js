@@ -78,8 +78,10 @@ export function achievementCatalogue(tables) {
     for (const [id, rule] of rules) {
         if (!rule.supported) continue
         for (const leaf of rule.conditionProgram.leaves) {
-            if (!bySource.has(leaf.sourceKey)) bySource.set(leaf.sourceKey, new Set())
-            bySource.get(leaf.sourceKey).add(id)
+            for (const key of [leaf.sourceKey, ...(leaf.notificationSources ?? [])]) {
+                if (!bySource.has(key)) bySource.set(key, new Set())
+                bySource.get(key).add(id)
+            }
         }
     }
     const model = { rows, byId, rowOrder, groups, rules, bySource }
@@ -435,16 +437,7 @@ export function notifyConditionAchievements(c, sourceKey) {
 }
 
 export function notifyCultRankAchievements(c) {
-    const model = achievementCatalogue(c.tables),
-        selection = new Set(
-            model.rows
-                .filter((row) => model.rules.get(row.id)?.cultivation?.leaves.some((leaf) => leaf.kind === 80008))
-                .map((row) => row.id),
-        )
-    if (!selection.size) return
-    c.state.achievements = structuredClone(c.state.achievements)
-    const changed = observeAchievements(c.tables, c.state, c.now, selection)
-    if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
+    notifyConditionAchievements(c, 'cult-rank')
 }
 
 export function notifyEnemyBreakAchievements(c) {
