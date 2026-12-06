@@ -14,6 +14,7 @@ import { characterDamageSourceMatcher } from '../character-damage-core.js'
 import { characterHealSource } from '../character-heal-progress.js'
 import { teraraHealSource } from '../terara-heal-progress.js'
 import { characterHealingSourceMatcher } from '../character-heal-core.js'
+import { noDamageHeroLossObserver, settleNoDamageBossDeaths } from '../world-boss-no-damage.js'
 import { recordDamagePeakReport } from '../damage-peak-progress.js'
 import { recordAcceptedParry } from '../parry-progress.js'
 import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
@@ -446,6 +447,7 @@ export function registerCombat(on) {
         const ownedDamageSource = playerDamageSourceMatcher(c.state)
         const characterDamageSource = characterDamageSourceMatcher(c, characterDamagePrograms)
         const characterHealingSource = characterHealingSourceMatcher(c, characterHealingPrograms)
+        const observeNoDamageHeroLoss = noDamageHeroLossObserver(c)
         tickServerBreaks(c)
         const entity = (id) => c.sharedBattle?.enemy(id) ?? battle.entities[id]
         const reportSp = advanceEnergy(c, battle, changed)
@@ -575,6 +577,7 @@ export function registerCombat(on) {
                 // a late ordinary heal must not bypass the downed contract.
                 if (values.delta !== undefined && !(c.sharedBattle && previousHp === 0))
                     saved.hp = Math.max(0, Math.min(max.hp, saved.hp + values.delta))
+                if (applyHp) observeNoDamageHeroLoss(id, previousHp, saved.hp)
                 const healingKind = applyHp && characterHealingSource(hurt, previousHp, saved.hp)
                 if (healingKind) {
                     characterHealingCounts ??= new Map()
@@ -1001,6 +1004,7 @@ export function registerCombat(on) {
         recordOverlimitDamageReport(c, overlimitCounts)
         recordDamagePeakReport(c, { effective: effectiveDamagePeak, native: nativeDamagePeak })
         recordNpcArenaDeaths(c)
+        settleNoDamageBossDeaths(c, deadGroups)
         publishArenaStatistics(c)
         publishArenaSp(c)
         for (const id of deadGroups) finishEnemyGroupRelations(c, id)

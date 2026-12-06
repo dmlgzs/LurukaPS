@@ -14,6 +14,7 @@ import { requirePetModel } from '../pet-model-eligibility.js'
 import { enemyDefinition } from '../enemy-state.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
 import { serverBreakSnapshot } from '../combat-break.js'
+import { noDamageBossRelationSnapshot, observeNoDamageBossRelations } from '../world-boss-no-damage.js'
 import { combatEntityStates, combatEnemyRoot, rememberCombatEnemyPresentation } from '../combat-enemy-lifecycle.js'
 import {
     beginCombatSnapshotPublication,
@@ -31,6 +32,7 @@ function runtime(c) {
     return state
 }
 function clearHatredWithDeltas(c, battle, id, isPlayer = false) {
+    const noDamageBefore = noDamageBossRelationSnapshot(c)
     // Clear only affected edges. A target reset may also reset its entire
     // monster group; full10808 would reset unrelated battles as well.
     const before = Object.fromEntries(
@@ -41,6 +43,7 @@ function clearHatredWithDeltas(c, battle, id, isPlayer = false) {
     )
     const changed = clearHatred(battle, id, isPlayer)
     if (!changed) return false
+    observeNoDamageBossRelations(c, noDamageBefore)
     for (const [field, entries] of Object.entries(before))
         for (const [key, old] of Object.entries(entries)) {
             const next = battle.hatred[field][key]
@@ -135,6 +138,7 @@ export function pruneInactiveCampaignRelations(c, ids = []) {
         if (group) groups.set(group.root, group)
     }
     if (!groups.size) return false
+    const noDamageBefore = noDamageBossRelationSnapshot(c)
     battle.hatred = Object.fromEntries(
         Object.entries(battle.hatred).map(([name, entries]) => [
             name,
@@ -145,6 +149,7 @@ export function pruneInactiveCampaignRelations(c, ids = []) {
         for (const id of group.members) clearHatred(battle, id)
         c.push('CSProtoHatredResetSync', { is_player: false, obj_id: group.root })
     }
+    observeNoDamageBossRelations(c, noDamageBefore)
     return true
 }
 export function finishEnemyGroupRelations(c, id, authoritativeGroup = null) {
@@ -312,6 +317,7 @@ export function registerWorldCombat(on) {
             )
             const battle = runtime(c)
             const root = (BigInt(id) & ~(0xffffffn << 32n)).toString()
+            const noDamageBefore = noDamageBossRelationSnapshot(c)
             if (inactive(id)) {
                 pruneInactiveCampaignRelations({ ...c, push: c.pushBefore }, [id])
                 return { inc: false, info: { id, target_obj_ids: targetIds, player_obj_ids: playerIds } }
@@ -358,12 +364,15 @@ export function registerWorldCombat(on) {
                 })
             )
                 notifyConditionAchievements(c, 'pet-combat-species')
+            observeNoDamageBossRelations(c, noDamageBefore)
             return { inc: !!r.inc, info: { id, target_obj_ids: targetIds, player_obj_ids: playerIds } }
         })
     on('HatredResetSync', (c, r) => {
         const id = actor(c, r.obj_id),
             battle = runtime(c)
+        const noDamageBefore = noDamageBossRelationSnapshot(c)
         clearHatred(battle, id, !!r.is_player)
+        observeNoDamageBossRelations(c, noDamageBefore)
         const response = { is_player: !!r.is_player, obj_id: id }
         // RequestExitBattleWithAllForTaskStory060092de is the current
         // forced-player caller. Normal death/transfer/escape uses060092dd
@@ -374,7 +383,9 @@ export function registerWorldCombat(on) {
     on('HatredResetToHomeSync', (c, r) => {
         const id = actor(c, r.obj_id),
             battle = runtime(c)
+        const noDamageBefore = noDamageBossRelationSnapshot(c)
         clearHatred(battle, id)
+        observeNoDamageBossRelations(c, noDamageBefore)
         return { obj_id: id }
     })
     on('CreateSummon', (c, r) => {

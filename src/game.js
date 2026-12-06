@@ -1877,6 +1877,7 @@ export class Game {
                 const worldPointRewardRevision = state.worldPointRewardRevision ?? 0
                 const explorationKillRevision = state.explorationKillRevision ?? 0
                 const worldBossKillRevision = state.worldBossKillProgress?.revision ?? 0
+                const worldBossNoDamageRevision = state.worldBossNoDamageProgress?.revision ?? 0
                 const beforeCrisisRevision = crisisRevision(state)
                 const beforeNpcWeatherRevision = state.npcDuelWeatherProgress?.revision ?? 0
                 const beforeCultRankRevision = state.cultRankRevision ?? 0
@@ -2341,7 +2342,11 @@ export class Game {
                     const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
                     notifyConditionAchievements({ ...context, push, pushBefore: push }, 'player-damage-peak')
                 }
-                if (battleReport && (state.worldBossKillProgress?.revision ?? 0) !== worldBossKillRevision) {
+                if (
+                    battleReport &&
+                    ((state.worldBossKillProgress?.revision ?? 0) !== worldBossKillRevision ||
+                        (state.worldBossNoDamageProgress?.revision ?? 0) !== worldBossNoDamageRevision)
+                ) {
                     const push = (name, value) => worldKillProgressPackets.push(this.packet(name, value))
                     notifyWorldBossJourney({ ...context, push, pushBefore: push })
                     notifyWorldBossAchievements({ ...context, push, pushBefore: push })
@@ -2450,6 +2455,8 @@ export class Game {
                                       (base.enemyBreakProgress?.revision ?? 0) ||
                                   (draft.worldBossKillProgress?.revision ?? 0) !==
                                       (base.worldBossKillProgress?.revision ?? 0) ||
+                                  (draft.worldBossNoDamageProgress?.revision ?? 0) !==
+                                      (base.worldBossNoDamageProgress?.revision ?? 0) ||
                                   (draft.worldBossDaily?.revision ?? 0) !== (base.worldBossDaily?.revision ?? 0) ||
                                   (draft.worldBossRespawns?.revision ?? 0) !==
                                       (base.worldBossRespawns?.revision ?? 0) ||

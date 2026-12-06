@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { selectedWorldDifficulty, worldDifficultyCatalogue } from './world-difficulty-catalogue.js'
 import policy from '../configs/world-boss-kill-policy.json' with { type: 'json' }
+import { worldBossNoDamageEnabled, worldBossNoDamageValue } from './world-boss-no-damage.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const maximum = 0xffffffffffffffffn
@@ -20,11 +21,11 @@ ensure(
 export function worldBossKillRule(tables, tokens) {
     if (!Array.isArray(tokens) || tokens.length !== 7 || !tokens.every(uint)) return false
     const [kind, selector, difficulty, map, type, enemy, count] = tokens
-    // Nonzero difficulty uses the user's local minimum policy. The first
-    // selector remains unknown; only declared per-map difficulty levels qualify.
+    // Selector1 uses the separately approved engagement/hero-HP model.
+    // Nonzero difficulty retains the user's existing minimum policy.
     return (
         kind === 15049 &&
-        selector === 0 &&
+        (selector === 0 || (selector === 1 && worldBossNoDamageEnabled())) &&
         (difficulty === 0 || worldDifficultyCatalogue(tables).maps.get(map)?.has(difficulty) === true) &&
         type === 1 &&
         count > 0 &&
@@ -65,6 +66,7 @@ export function worldBossKillRevision(state) {
 }
 export function worldBossKillValue(tables, state, tokens, facts = new Map()) {
     if (!worldBossKillRule(tables, tokens)) return null
+    if (tokens[1] === 1) return worldBossNoDamageValue(state, tokens, facts)
     const [, , difficulty, map, type, enemy] = tokens,
         key = `world-boss-kills:${difficulty}:${map}:${type}:${enemy}`
     if (!facts.has(key)) {

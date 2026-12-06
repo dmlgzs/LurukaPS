@@ -1,0 +1,21 @@
+{
+    "version": 1,
+    "enabled": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "userApproved": true,
+    "condition": 15049,
+    "selector": 1,
+    "start": "confirmed-player-boss-hatred-edge",
+    "subjects": "current-formation-heroes-only",
+    "damage": "accepted-actual-hp-loss-from-any-source",
+    "shield": "fully-absorbed-without-hp-loss-does-not-fail",
+    "interruptions": ["leave-battle", "change-scene", "reconnect"],
+    "history": "new-complete-engagements-only",
+    "TODO": [
+        "User approved heroes-only on2026-12-06. Official private selector1 predicate is not recovered. Current table descriptions identify nine no-damage world boss goals; pet damage does not fail the local attempt.",
+        "The accepted relation edge starts the engagement. Any accepted current-formation hero HP loss until report-complete death settlement fails it, including later rows in the same report. Healing never clears failure.",
+        "Leaving battle, changing scene or connection/runtime scope cancels the attempt. Existing connected relations after reconnect are not a new start; no old kills, full current HP or owned assets are backfilled.",
+        "Protocol acceptance order is the local observation boundary; unreported client events are not inferred. Natural client boss engagement and achievement display still require verification."
+    ]
+}

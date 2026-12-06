@@ -41,6 +41,54 @@ function nodes(value) {
     })
 }
 
+function playerRelations(state, includeBoundPets = true) {
+    const graph = state.combat?.hatred
+    if (graph === undefined) return null
+    ensure(object(graph), 'Malformed battle relation graph', ErrorCode.GameConfig)
+    const player = identity(state.player.basic_info.id),
+        manager = activeFormationManager(state),
+        formation = manager?.groups?.find((entry) => entry.id === manager.cur_group),
+        owned = new Set([player])
+    for (const entry of formation?.heros ?? [])
+        for (const id of [entry.hero_id, entry.pet_id]) if (id && id !== '0') owned.add(identity(id))
+    if (formation?.control && formation.control !== '0') owned.add(identity(formation.control))
+    for (const pet of includeBoundPets ? (state.pets ?? []) : [])
+        if (pet.hero_id && pet.hero_id !== '0' && owned.has(String(pet.hero_id))) owned.add(identity(pet.guid))
+    const belongs = (initial) => {
+        let id = initial
+        const seen = new Set()
+        // GetFightSetInfoByEntity0600e42e/0600e42f follows summon/bullet owners with a
+        // native recursion guard. Cycles/missing owners cannot invent a player.
+        for (let depth = 0; depth < 5 && id && id !== '0' && !seen.has(id); depth++) {
+            if (owned.has(id)) return true
+            seen.add(id)
+            id = String(state.combat?.summons?.[id]?.owner_id ?? state.combat?.bullets?.[id]?.unit_id ?? '0')
+        }
+        return false
+    }
+    const players = nodes(graph.players),
+        objects = nodes(graph.objects)
+    return { player, belongs, players, objects }
+}
+
+// Concrete actors connected to the current player, not a global in-battle
+// boolean. Current-formation mode avoids scanning all stored pet instances.
+export function playerBattleRelationTargets(state) {
+    if (state.combat?.map_id !== state.world.map_id) return new Set()
+    const context = playerRelations(state, false),
+        targets = new Set()
+    if (!context) return targets
+    const { player, belongs, players, objects } = context
+    for (const node of players)
+        if (node.id === player || node.players.includes(player))
+            for (const id of node.objects) if (!belongs(id)) targets.add(id)
+    for (const node of objects) {
+        if (!belongs(node.id) && (node.players.includes(player) || node.objects.some(belongs))) targets.add(node.id)
+        if (belongs(node.id)) for (const id of node.objects) if (!belongs(id)) targets.add(id)
+    }
+    return targets
+}
+
 // Current1.0 BattleManager.IsInBattle0600e383 -> BattleRelationUtil0600e432:
 // the player's FightSet UUID is the account/player ID, not its current hero.
 // 10805/10806 are the existing authoritative relation-delta receivers. Do not
@@ -60,32 +108,9 @@ export function playerIsInBattle(state) {
         [3, 4, 6].includes(campaign.arena_status)
     )
         return true
-    const graph = battle.hatred
-    if (graph === undefined) return false
-    ensure(object(graph), 'Malformed battle relation graph', ErrorCode.GameConfig)
-    const player = identity(state.player.basic_info.id),
-        manager = activeFormationManager(state),
-        formation = manager?.groups?.find((entry) => entry.id === manager.cur_group),
-        owned = new Set([player])
-    for (const entry of formation?.heros ?? [])
-        for (const id of [entry.hero_id, entry.pet_id]) if (id && id !== '0') owned.add(identity(id))
-    if (formation?.control && formation.control !== '0') owned.add(identity(formation.control))
-    for (const pet of state.pets ?? [])
-        if (pet.hero_id && pet.hero_id !== '0' && owned.has(String(pet.hero_id))) owned.add(identity(pet.guid))
-    const belongs = (initial) => {
-        let id = initial
-        const seen = new Set()
-        // GetFightSetInfoByEntity0600e42e/0600e42f follows summon/bullet owners with a
-        // native recursion guard. Cycles/missing owners cannot invent a player.
-        for (let depth = 0; depth < 5 && id && id !== '0' && !seen.has(id); depth++) {
-            if (owned.has(id)) return true
-            seen.add(id)
-            id = String(battle.summons?.[id]?.owner_id ?? battle.bullets?.[id]?.unit_id ?? '0')
-        }
-        return false
-    }
-    const players = nodes(graph.players),
-        objects = nodes(graph.objects)
+    const context = playerRelations(state)
+    if (!context) return false
+    const { player, belongs, players, objects } = context
     for (const node of players) {
         if (node.id === player && (node.objects.some((id) => !belongs(id)) || node.players.some((id) => id !== player)))
             return true
