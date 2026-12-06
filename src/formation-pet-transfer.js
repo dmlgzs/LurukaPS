@@ -40,6 +40,7 @@ export function prepareFormationPet(c, chosen) {
         chosen.work_status ||
         chosen.work_build ||
         chosen.capacity_id ||
+        chosen.station_lock ||
         stationed.includes(chosen.guid) ||
         referenced
     )
@@ -51,6 +52,7 @@ export function prepareFormationPet(c, chosen) {
         chosen.work_status = 0
         chosen.work_build = 0
         chosen.capacity_id = 0
+        chosen.station_lock = false
         c.state.homeRevision = (c.state.homeRevision ?? 0) + 1
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
     }

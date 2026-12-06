@@ -23,6 +23,7 @@ import { rewardSource } from '../reward-source.js'
 import { playerIsInBattle } from '../player-battle-state.js'
 import { homeHubStationAdmission, removeHomeHubStationPet } from '../home-hub.js'
 import { createHash } from 'node:crypto'
+import { isPreciseStationLocked } from '../home-station-lock.js'
 import { detachDisplayedPet } from '../home-pet-show-state.js'
 import { preparedSystemAccess } from '../system-access.js'
 
@@ -167,10 +168,10 @@ export function registerRanch(on, tables) {
         const existing = producer
             ? (ranch.product_pets.find((entry) => entry.slot === slot)?.pet_guid ?? '0')
             : ranch.harvest_pet
-        // Current UI sends the same slot and GUID for removal (6162), not a
-        // zero GUID. A new sequence is a new click; exact sequence replays above
-        // must not toggle the worker a second time.
-        if (producer && chosen && existing === id) {
+        // The producer page and the precision-locked collector's station page
+        // send the selected GUID for cancellation. Exact sequence replays above
+        // remain inert, including after a later successful re-assignment.
+        if (chosen && existing === id && (producer || isPreciseStationLocked(tables, c.state, chosen))) {
             chosen = null
             id = '0'
         }

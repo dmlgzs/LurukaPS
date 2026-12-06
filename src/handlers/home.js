@@ -124,6 +124,7 @@ export function registerHome(on, tables) {
                 p.capacity_id = 0
             }
         }
+        p.station_lock = false
         home.stationPets = station
         c.state.petRevision = (c.state.petRevision || 0) + 1
         if (repairMountSelection(tables, c.state)) c.push('CSProtoRideMountInfo', mountPayload(tables, c.state))

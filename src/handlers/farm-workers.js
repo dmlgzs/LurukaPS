@@ -19,6 +19,10 @@ export function clearFarmPetSlots(state, guid) {
             build.auto_info[field] = '0'
             changed = true
         }
+    if (changed) {
+        const chosen = state.pets.find((pet) => pet.guid === guid)
+        if (chosen) chosen.station_lock = false
+    }
     return changed
 }
 

@@ -217,7 +217,11 @@ export function clearRanchPetSlots(state, guid) {
             cleared = true
         }
     }
-    if (cleared) changed(state)
+    if (cleared) {
+        const chosen = state.pets.find((pet) => pet.guid === guid)
+        if (chosen) chosen.station_lock = false
+        changed(state)
+    }
     return cleared
 }
 

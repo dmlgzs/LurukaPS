@@ -12,11 +12,17 @@ import { playerIsInBattle } from '../player-battle-state.js'
 import { detachDisplayedPet } from '../home-pet-show-state.js'
 
 export function clearProductionPetSlots(state, guid, now) {
+    let cleared = false
     for (const build of state.home?.builds ?? [])
         if (build.station_pet_guid === guid) {
             build.station_pet_guid = '0'
             stopCollection(build, state, now)
+            cleared = true
         }
+    if (cleared) {
+        const chosen = state.pets.find((pet) => pet.guid === guid)
+        if (chosen) chosen.station_lock = false
+    }
 }
 
 export function registerProductionWorkers(on, tables) {
@@ -99,6 +105,7 @@ export function registerProductionWorkers(on, tables) {
             old.work_status = outHub ? 0 : 7
             old.work_build = 0
             old.capacity_id = 0
+            old.station_lock = false
             if (outHub) removeHomeHubStationPet(c.state, old.guid)
         }
         build.station_pet_guid = chosen?.guid ?? '0'

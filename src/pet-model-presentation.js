@@ -5,6 +5,7 @@ import { ensure } from './handlers/common.js'
 import { petModelEligibility } from './pet-model-eligibility.js'
 import { taskPetPresentation } from './task-pet-presentation.js'
 import { noticeSourceFingerprint } from './source-diagnostics.js'
+import { preciseStationPetPresentation } from './home-station-lock.js'
 
 const currentIdsHash = '42a449c72ed8e91cb4e88d5606c185dc1902d599496ea76a87d7950812383ebf'
 // Set difference of the complete historical259 and current258 pet catalogs.
@@ -117,9 +118,9 @@ export function petModelPresentation(tables, state, payload) {
 }
 
 export function petSyncPresentation(tables, state, payload) {
-    return starterPetSync(
+    return preciseStationPetPresentation(
         tables,
         state,
-        taskPetPresentation(tables, state, petModelPresentation(tables, state, payload)),
+        starterPetSync(tables, state, taskPetPresentation(tables, state, petModelPresentation(tables, state, payload))),
     )
 }
