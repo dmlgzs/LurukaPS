@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { acceptAvailableSideTasks, clearDevelopmentTasks } from '../src/tasks.js'
-const row = (id, extra = {}) => ({ id, type: 2, unlockcondition: '', ...extra })
+import { ErrorCode } from '../src/error-codes.js'
+const row = (id, extra = {}) => ({ id, type: 2, unlockcondition: '', isReviewMode_tishen: 0, ...extra })
 function fixture() {
     const configs = [
         row(1, { type: 1 }),
@@ -15,6 +16,7 @@ function fixture() {
         row(9),
         row(10),
         row(11),
+        row(12, { name: '[DEV]Explicit optional task' }),
     ]
     const state = {
         player: { basic_info: { lv: 10 } },
@@ -28,7 +30,7 @@ function fixture() {
     }
     const graphs = {
         get(id) {
-            if (id === 10) throw Object.assign(new Error('Task graph unavailable'), { code: 1007 })
+            if (id === 10) throw Object.assign(new Error('Task graph unavailable'), { code: ErrorCode.GameConfig })
             const config = configs.find((c) => c.id === id)
             const req = (scene) => ({
                 conditionId: 2507,
@@ -69,6 +71,8 @@ test('bulk acceptance honors main/completed/active, prerequisites, scene and dun
     assert.deepEqual(acceptAvailableSideTasks(f.tables, f.state, 124, f.graphs), { added: [], unavailable: [10] })
     f.state.taskRecords.push({ task_id: 2, count: 1 })
     assert.deepEqual(acceptAvailableSideTasks(f.tables, f.state, 125, f.graphs).added, [6])
+    assert.deepEqual(acceptAvailableSideTasks(f.tables, f.state, 126, f.graphs, { includeDev: true }).added, [12])
+    assert.deepEqual(acceptAvailableSideTasks(f.tables, f.state, 127, f.graphs, { includeDev: true }).added, [])
 })
 
 test('clearing dev tasks preserves unrelated story barrier and removes deferred additions of deleted tasks', () => {
