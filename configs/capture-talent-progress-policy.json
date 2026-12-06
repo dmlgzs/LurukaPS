@@ -5,6 +5,12 @@
     "comparison": "exact-tier",
     "history": "successful-capture-snapshot-only",
     "approval": "2026-12-03用户选择三个具名档位分别捕捉；高档不计入低档",
+    "specialCapture": {
+        "condition": 10243,
+        "comparison": "base-and-mixed-classes",
+        "approval": "用户2026-12-07明确选择A：混合外观同时计入对应基础类别及混合类别",
+        "TODO": "官方后台类别谓词尚未恢复。仅按成功捕捉的不可变外观快照计数，不从当前资产、GM、孵化或缺失旧外观回填；非零物种/分组过滤仍待来源。"
+    },
     "TODO": [
         "官方后台15040精确比较口径尚未恢复，当前按用户选择的本地规则实现。",
         "旧捕捉回执没有当次六维快照，不从训练后的当前资产回填历史。"

@@ -256,6 +256,19 @@ export function captureTalentProgressRule(tables, tokens) {
         'Captured potential comparison is not implemented',
         ErrorCode.FunctionClosed,
     )
+    if (Array.isArray(tokens) && tokens[0] === 10243)
+        return (
+            policy.specialCapture?.condition === 10243 &&
+            policy.specialCapture.comparison === 'base-and-mixed-classes' &&
+            tokens.length === 5 &&
+            tokens.every(uint) &&
+            [1, 2, 3, 4, 5].includes(tokens[1]) &&
+            tokens[2] === 0 &&
+            tokens[3] === 0 &&
+            positive(tokens[4]) &&
+            tables.find('common_condition', 10243)?.name === 'PetSpecialCatch' &&
+            tables.find('common_condition', 10243)?.type === 0
+        )
     return (
         Array.isArray(tokens) &&
         tokens.length === 3 &&
@@ -268,12 +281,25 @@ export function captureTalentProgressRule(tables, tokens) {
 }
 export function captureTalentProgressValue(tables, state, tokens, facts = new Map()) {
     if (!captureTalentProgressRule(tables, tokens)) return null
-    const key = 'capture:committed-talent-tiers'
+    const key = 'capture:committed-talent-and-appearance'
     if (!facts.has(key)) {
-        const counts = new Map()
-        for (const row of Object.values(captureTalentFacts(state).captures))
-            counts.set(row.talent_id, (counts.get(row.talent_id) ?? 0) + 1)
-        facts.set(key, counts)
+        const talent = new Map(),
+            appearance = Array(6).fill(0)
+        for (const row of Object.values(captureTalentFacts(state).captures)) {
+            talent.set(row.talent_id, (talent.get(row.talent_id) ?? 0) + 1)
+            if (row.appearance?.version !== 1) continue
+            const saved = captureAppearanceSnapshot({ ...row.appearance, config_id: row.pet_id })
+            if (!saved || !saved.special) continue
+            appearance[saved.special]++
+            if (saved.special === 3) {
+                appearance[1]++
+                appearance[2]++
+            } else if (saved.special === 5) {
+                appearance[4]++
+                appearance[2]++
+            }
+        }
+        facts.set(key, { talent, appearance })
     }
-    return facts.get(key).get(tokens[1]) ?? 0
+    return tokens[0] === 10243 ? facts.get(key).appearance[tokens[1]] : (facts.get(key).talent.get(tokens[1]) ?? 0)
 }

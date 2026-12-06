@@ -207,7 +207,7 @@ function registry() {
     bind('saved-eyes', [15081], savedDifferentEyesRule, savedDifferentEyesValue, one)
     bind('manual-food', [15039], manualFoodRule, manualFoodValue)
     bind('canteen-food', [15013], canteenFoodAdditionRule, canteenFoodAdditionValue)
-    bind('capture-talent', [15040], captureTalentProgressRule, captureTalentProgressValue)
+    bind('capture-talent', [15040, 10243], captureTalentProgressRule, captureTalentProgressValue)
     bind('enemy-break', [13086], enemyBreakRule, enemyBreakValue)
     bind('hero-defeat', [15019, 13070], heroDefeatRule, heroDefeatValue)
     bind('pet-defeat', [13085], petDefeatRule, petDefeatValue)
