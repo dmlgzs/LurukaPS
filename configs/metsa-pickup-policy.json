@@ -1,0 +1,23 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 16064,
+    "conditionName": "MetsaSkill",
+    "heroId": 107002,
+    "source": "native-seed-contact-marker-add",
+    "actors": "active-formation-metsa-source-and-hero-receiver",
+    "amount": "one-per-new-contact-marker-instance",
+    "history": "new-accepted-adds-only",
+    "entries": [
+        { "itemId": 480041, "elementId": 480041001 },
+        { "itemId": 480042, "elementId": 480042001 }
+    ],
+    "TODO": [
+        "Official private16064 predicate is unrecovered. Current MiShaRecoverBall contact injects exactly one own-target Cover marker before dying; LOCAL counts those two actual markers, not spawn, removal, HP healed, SP gained, party fanout or passive stacks.",
+        "Current SetExecutor falls back from a null creator to the Metsa attacker. The marker does not identify its seed entity GUID; never fabricate a matching summon or assign a pickup to an arbitrary saved seed. Physics overlap and the native summon-agent death sequence remain client-owned.",
+        "Require the current item/from-source signature, published source skill, active Metsa owner and active hero receiver. Unknown layouts, indirect/zero owners and native counter recycling skip optional statistics with diagnostics; no old seeds or buffs are backfilled.",
+        "The finite declared-control closure lacks10700217/42/44/62. Natural contact, both reward effects and achievement display still require client verification."
+    ]
+}

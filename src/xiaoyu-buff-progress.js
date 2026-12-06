@@ -3,6 +3,7 @@ import { createCharacterAmountProgress } from './character-amount-progress.js'
 import { arenaElementMetadata } from './npc-kibo-elements.js'
 import { activeFormationManager, temporaryHeroes } from './trial-actors.js'
 import { currentBulletSourceScope } from './bullet-source-scope.js'
+import { nativeBuffCounter, nativeBuffReceiptCounter } from './native-buff-identity.js'
 
 const caches = new WeakMap(),
     warned = new Set(),
@@ -58,14 +59,6 @@ export function xiaoyuBuffAddCandidate(e) {
     return e.op === 1 && e.buff?.cfg_id === policy.elementId && e.buff.executor_id === e.tar_id
 }
 
-// Current BuffService.GetElementIndex, not a skill-start index or actor GUID.
-function nativeCounter(value, owner) {
-    if (typeof value !== 'string' || !/^[1-9]\d{0,19}$/.test(value) || !uint(owner) || !owner) return null
-    const id = BigInt(value)
-    if (id > 0xffffffffffffffffn || id >> 32n !== BigInt(owner)) return null
-    const counter = Number(id & 0xffffffffn)
-    return (counter & 0xffff) !== 0 && counter >>> 16 < 0xffff ? counter : null
-}
 export function xiaoyuBuffObserver(c) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return { element() {}, finish() {} }
     let connection,
@@ -79,28 +72,17 @@ export function xiaoyuBuffObserver(c) {
         last = null
         if (!binding(c.tables) || progress.value(c.tables, c.state, [16065, 1]) === null) return false
         connection = currentBulletSourceScope(c).connection
-        const marker = c.state.xiaoyuBuffProgress?.nativeReceipt
-        if (
-            marker !== undefined &&
-            (!marker ||
-                marker.version !== 1 ||
-                typeof marker.connection !== 'string' ||
-                !/^[a-f0-9]{64}$/.test(marker.connection) ||
-                !uint(marker.counter) ||
-                !marker.counter ||
-                !(marker.counter & 0xffff) ||
-                marker.counter >>> 16 >= 0xffff)
-        ) {
+        last = nativeBuffReceiptCounter(c.state.xiaoyuBuffProgress?.nativeReceipt, connection)
+        if (last === null) {
             diagnose('invalid-committed-native-receipt')
             return false
         }
-        last = marker?.connection === connection ? marker.counter : 0
         return true
     }
     function element(e, previous) {
         if (!xiaoyuBuffAddCandidate(e) || previous) return
         try {
-            const counter = nativeCounter(e.uniqueId, c.id)
+            const counter = nativeBuffCounter(e.uniqueId, c.id)
             if (counter === null) {
                 diagnose('unsupported-native-element-identity')
                 return
