@@ -934,7 +934,21 @@ export function registerCombat(on) {
                 )
             }
             if (row.element_info) {
-                const e = row.element_info
+                const original = row.element_info
+                // BuffOpe_Chg is an absolute layer snapshot. The current
+                // receiver calls get_layer(), whose omitted uint value is0;
+                // merging an absent field must not retain the old layer.
+                if (original.op === 3) ensure(original.buff, 'Missing element layer state', ErrorCode.InvalidArgument)
+                const e =
+                    original.op === 3
+                        ? { ...original, buff: { ...original.buff, layer: original.buff.layer ?? 0 } }
+                        : original
+                if (e.op === 3)
+                    ensure(
+                        Number.isInteger(e.buff.layer) && e.buff.layer >= 0 && e.buff.layer <= 0xffffffff,
+                        'Invalid absolute element layer count',
+                        ErrorCode.GameConfig,
+                    )
                 if (currentCaptureResult(c.state, e.tar_id) || currentCaptureResult(c.state, e.buff?.creator_id))
                     continue
                 if (e.tar_id !== '0') {
