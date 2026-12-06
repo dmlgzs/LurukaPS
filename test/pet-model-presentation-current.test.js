@@ -12,6 +12,9 @@ const retiredIds = [
     500230, 500835,
 ]
 function insertLegacy(f, { defer = false, beforeIdentityMigration = false } = {}) {
+    // Normal new accounts no longer receive a pet roster automatically. Use
+    // the current public factory before cloning complete historical profiles.
+    f.owned(500001)
     let legacy
     f.store.transact(
         f.session.id,
