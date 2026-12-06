@@ -2,7 +2,8 @@ import { deserialize, serialize } from 'node:v8'
 import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { redPointSnapshot } from './red-point-state.js'
 import { enterHeroFoodSession, settleHeroFood, heroFoodDue, replayHeroFood, leaveHeroFoodSession } from './hero-food.js'
-import { observeMountNoFood, mountNoFoodDue, mountNoFoodPersistence } from './mount-no-food-progress.js'
+import { observeMountNoFood, mountNoFoodDue } from './mount-no-food-progress.js'
+import { mountActionPersistence } from './mount-action-persistence.js'
 import { createRebornDoorRuntime } from './reborn-door-runtime.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
@@ -1709,11 +1710,14 @@ export class Game {
                     const petLifeEvent = ['CSProtoReviveHero', 'CSProtoRescueObj', 'CSProtoRescueCancel'].includes(
                         e.name,
                     )
+                    const mountEvent = e.name === 'CSProtoWorldMapPlayerPlayerAction',
+                        petRevision = state.petRevision ?? 0,
+                        hungryRevision = state.mountNoFoodProgress?.revision ?? 0
                     const context = {
                         id: session.id,
                         editPlayer: transaction?.editPlayer,
                         connectionKey: session.token,
-                        ...(e.name === 'CSProtoReportSKillVector3' || petLifeEvent
+                        ...(e.name === 'CSProtoReportSKillVector3' || petLifeEvent || mountEvent
                             ? { combatSessionId: session.token }
                             : {}),
                         ...(state.sharedTeamRun
@@ -1746,7 +1750,23 @@ export class Game {
                     }
                     reconcileMedicine(context)
                     if (petLifeEvent) settleFriendlyPetLife(context)
+                    if (mountEvent) observeMountNoFood(context)
                     const response = invokeResourceHandler(handler, context, r)
+                    if (mountEvent) {
+                        observeMountNoFood(context)
+                        if ((state.mountNoFoodProgress?.revision ?? 0) !== hungryRevision)
+                            notifyConditionAchievements(context, 'mount-no-food')
+                        if ((state.petRevision ?? 0) !== petRevision) {
+                            const pet = state.pets.find((p) => p.guid === state.world.mount)
+                            if (pet)
+                                before.unshift(
+                                    this.packet(
+                                        'CSProtoPetInfoSync',
+                                        petSyncPresentation(this.tables, state, { pet_infos: { pets: [pet] } }),
+                                    ),
+                                )
+                        }
+                    }
                     if (petLifeEvent) settleFriendlyPetLife(context)
                     syncMedicineExpiry(context)
                     const cleanup = personalBuffFrames(takeMedicineCleanupPayload(state)).map((value) =>
@@ -1759,7 +1779,7 @@ export class Game {
                         ...after,
                     ]
                 },
-                {
+                mountActionPersistence({
                     defer: !atomicSharedTelemetry,
                     skipUnchanged: atomicSharedTelemetry,
                     persistWhen:
@@ -1786,7 +1806,7 @@ export class Game {
                         ['CSProtoStateUpdate', 'CSProtoWorldMapPlayerPlayerAction'].includes(e.name)
                             ? forkMovement(base)
                             : forkFastCombat(base, e.name, r),
-                },
+                }),
             )
         return this.store.transact(
             session.id,
@@ -2512,7 +2532,7 @@ export class Game {
                 )
                 return delivered
             },
-            mountNoFoodPersistence(
+            mountActionPersistence(
                 systemUnlockPersistence(
                     dnaTreePersistence({
                         defer:
@@ -2706,7 +2726,9 @@ export class Game {
         const now = this.clock(),
             arenaNowMs = this.arenaTime(now),
             exact = arenaNowMs / 1000,
-            current = this.store.load(id).state
+            // Due predicates only inspect state; settlement below still owns
+            // its normal transactional draft and rollback boundary.
+            current = this.store.read(id, (state) => state, { cacheKey: session })
         requireProductionWorkModel(current, this.productionWorkPolicy)
         const foodReady = !!session?.entered && heroFoodDue(current, now, session.token)
         const mountNoFoodReady = !!session?.entered && mountNoFoodDue(current, now, session.token)

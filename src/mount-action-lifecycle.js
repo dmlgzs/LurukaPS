@@ -75,3 +75,16 @@ export function isExitedMountAction(c) {
         String(world.mount ?? '0') === '0'
     )
 }
+export function isCurrentMountAction(c, mount) {
+    const world = c.state.world,
+        proof = world.mountActionLifecycle
+    return (
+        valid(proof) &&
+        proof.phase === 'riding' &&
+        proof.session === sessionKey(c) &&
+        proof.map_id === world.map_id &&
+        world.status === 1 &&
+        proof.mount === String(mount) &&
+        String(world.mount) === proof.mount
+    )
+}

@@ -272,10 +272,15 @@ function petRecord(state, ledger, pet) {
     let record = ledger.pets[pet.guid]
     if (!record)
         record = ledger.pets[pet.guid] = {
-            balance: serial(pet.satiety_val),
+            balance: serial(idlePetBalance(state, pet) ?? F(pet.satiety_val)),
             lastWire: pet.satiety_val,
             pauseOwned: false,
         }
+    if (state.petSatietyBalances?.pets?.[pet.guid]) {
+        const pets = { ...state.petSatietyBalances.pets }
+        delete pets[pet.guid]
+        state.petSatietyBalances = { ...state.petSatietyBalances, pets }
+    }
     const balance = nonnegative(record.balance, 'Invalid production worker balance')
     ensure(
         cmp(balance, 0xffffffff) <= 0 && uint(record.lastWire) && typeof record.pauseOwned === 'boolean',
@@ -291,7 +296,79 @@ function petRecord(state, ledger, pet) {
     }
     return record
 }
-export function creditManualPetSatiety(state, guid, gain, cap) {
+function alignedPetBalance(record, pet) {
+    const balance = nonnegative(record?.balance, 'Invalid private pet satiety balance')
+    ensure(
+        object(record) &&
+            uint(record.lastWire) &&
+            cmp(balance, 0xffffffff) <= 0 &&
+            number(F(floor(balance))) === record.lastWire &&
+            record.lastWire === pet.satiety_val,
+        'Pet satiety requires an aligned private balance',
+        ErrorCode.GameConfig,
+    )
+    return balance
+}
+function idlePetBalance(state, pet) {
+    const ledger = state.petSatietyBalances
+    if (ledger === undefined) return null
+    ensure(
+        object(ledger) &&
+            ledger.version === 1 &&
+            ledger.ownerId === state.player?.basic_info?.id &&
+            positive(ledger.ownerId) &&
+            object(ledger.pets),
+        'Invalid idle pet satiety ledger',
+        ErrorCode.GameConfig,
+    )
+    if (!Object.hasOwn(ledger.pets, pet.guid)) return null
+    return alignedPetBalance(ledger.pets[pet.guid], pet)
+}
+export function currentPetSatietyBalance(state, pet) {
+    ensure(pet && uint(pet.satiety_val), 'Invalid pet satiety target', ErrorCode.PetSatietyInvalid)
+    const ledger = state.home?.productionWork,
+        idle = idlePetBalance(state, pet)
+    if (ledger !== undefined) validateLedger(ledger)
+    const record = ledger?.pets[pet.guid]
+    ensure(
+        !ledger || !Object.hasOwn(ledger.pets, pet.guid) || object(record),
+        'Invalid managed pet satiety record',
+        ErrorCode.GameConfig,
+    )
+    ensure(!record || idle === null, 'Pet satiety has competing private balances', ErrorCode.GameConfig)
+    return record ? alignedPetBalance(record, pet) : (idle ?? F(pet.satiety_val))
+}
+function writeIdlePetBalance(state, pet, balance, wire) {
+    state.petSatietyBalances = {
+        version: 1,
+        ownerId: state.player.basic_info.id,
+        pets: { ...(state.petSatietyBalances?.pets ?? {}), [pet.guid]: { balance: serial(balance), lastWire: wire } },
+    }
+}
+export function debitMountPetSatiety(state, guid, cost) {
+    const pet = state.pets.find((row) => row.guid === guid),
+        balance = currentPetSatietyBalance(state, pet),
+        debit = nonnegative(cost, 'Invalid mount satiety cost'),
+        after = sub(balance, min(balance, debit)),
+        spent = sub(balance, after),
+        wire = number(F(floor(after)))
+    if (cmp(spent, 0) === 0) return { spent: serial(spent), wireChanged: false }
+    const ledger = state.home?.productionWork,
+        record = ledger?.pets[guid]
+    if (record)
+        state.home = {
+            ...state.home,
+            productionWork: {
+                ...ledger,
+                pets: { ...ledger.pets, [guid]: { ...record, balance: serial(after), lastWire: wire } },
+            },
+        }
+    else writeIdlePetBalance(state, pet, after, wire)
+    if (wire !== pet.satiety_val)
+        state.pets = state.pets.map((p) => (p.guid === guid ? { ...p, satiety_val: wire } : p))
+    return { spent: serial(spent), wireChanged: wire !== pet.satiety_val }
+}
+function creditPetSatiety(state, guid, gain, cap, source) {
     ensure(
         Number.isSafeInteger(gain) && gain > 0 && positive(cap),
         'Invalid manual satiety recovery',
@@ -308,8 +385,13 @@ export function creditManualPetSatiety(state, guid, gain, cap) {
         'Invalid managed manual food record',
         ErrorCode.GameConfig,
     )
-    let balance = F(pet.satiety_val)
+    let balance = idlePetBalance(state, pet) ?? F(pet.satiety_val)
     if (record) {
+        ensure(
+            !state.petSatietyBalances?.pets?.[guid],
+            'Pet satiety has competing private balances',
+            ErrorCode.GameConfig,
+        )
         balance = nonnegative(record.balance, 'Invalid managed food balance')
         ensure(
             object(record) &&
@@ -336,18 +418,25 @@ export function creditManualPetSatiety(state, guid, gain, cap) {
             pets: { ...ledger.pets, [guid]: { ...record, balance: serial(after), lastWire: wire } },
             stats: {
                 ...ledger.stats,
-                recovery: serial(add(ledger.stats.recovery, recovery)),
-                waste: serial(add(ledger.stats.waste, waste)),
-                manualRecovery: serial(add(manualRecovery, recovery)),
-                manualWaste: serial(add(manualWaste, waste)),
+                ...(source === 'manual'
+                    ? {
+                          recovery: serial(add(ledger.stats.recovery, recovery)),
+                          waste: serial(add(ledger.stats.waste, waste)),
+                          manualRecovery: serial(add(manualRecovery, recovery)),
+                          manualWaste: serial(add(manualWaste, waste)),
+                      }
+                    : {}),
             },
         }
     }
     // Build new branches only after validation, preserving rollback references.
     state.pets = state.pets.map((value, i) => (i === index ? { ...value, satiety_val: wire } : value))
     if (nextLedger) state.home = { ...state.home, productionWork: nextLedger }
+    else if (state.petSatietyBalances?.pets?.[guid]) writeIdlePetBalance(state, pet, after, wire)
     return { recovery: serial(recovery), waste: serial(waste), managed: !!record }
 }
+export const creditManualPetSatiety = (state, guid, gain, cap) => creditPetSatiety(state, guid, gain, cap, 'manual')
+export const creditMountPetSatiety = (state, guid, gain, cap) => creditPetSatiety(state, guid, gain, cap, 'mount')
 function secondsFor(tables, state, build, job, balance, fallback) {
     const recipe = recipeOf(tables, job)
     if (!recipe) return fallback
@@ -687,6 +776,7 @@ function run(tables, state, now, policy, reconcile) {
     if (changed) {
         state.home = draft.home
         state.pets = draft.pets
+        if (draft.petSatietyBalances !== state.petSatietyBalances) state.petSatietyBalances = draft.petSatietyBalances
     }
     return { changed, homeChanged, petChanged, nextAt: ledger.nextAt }
 }

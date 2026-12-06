@@ -234,12 +234,3 @@ export function mountNoFoodDue(state, now, token) {
     const row = state.mountNoFoodRuntime
     return enabled() && validRuntime(row) && row.session === scope(token) && row.nextAt !== null && now >= row.nextAt
 }
-export function mountNoFoodPersistence(options) {
-    const previous = options.persistWhen
-    return {
-        ...options,
-        persistWhen: (draft, base) =>
-            (draft.mountNoFoodProgress?.revision ?? 0) !== (base.mountNoFoodProgress?.revision ?? 0) ||
-            (previous ? previous(draft, base) : false),
-    }
-}

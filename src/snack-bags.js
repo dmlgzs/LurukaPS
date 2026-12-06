@@ -1,10 +1,22 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { spend, upgradeInventory } from './inventory.js'
+import { currentPetSatietyBalance, creditMountPetSatiety } from './production-work.js'
+import {
+    workFraction as F,
+    workAdd as add,
+    workSub as sub,
+    workDiv as div,
+    workCompare as cmp,
+    workCeil as ceil,
+    workNumber as number,
+} from './production-work-fractions.js'
 
 const emptySlot = () => ({ item_id: 0, item_num: 0, source_stacks: [] })
+const constants = new WeakMap()
 export function snackConstant(tables, title) {
-    const value = Number(tables.get('game').find((row) => row.title === title)?.value)
+    if (!constants.has(tables)) constants.set(tables, new Map(tables.get('game').map((row) => [row.title, row.value])))
+    const value = Number(constants.get(tables).get(title))
     ensure(Number.isSafeInteger(value) && value >= 0, 'Snack bag constant missing: ' + title, ErrorCode.GameConfig)
     return value
 }
@@ -16,12 +28,17 @@ function slotIndex(value) {
     ensure(Number.isInteger(value) && value >= 0 && value < 4, 'Invalid snack slot', ErrorCode.MountSnackSlotLimit)
     return value
 }
-function readBag(tables, state, type, now) {
+function threshold(tables, state, type) {
     const raw = state.snackBags?.[type]
     const num =
         raw?.num ?? snackConstant(tables, type === 1 ? 'SATIETY_AUTOMATIC_USE_MOUNT' : 'SATIETY_AUTOMATIC_USE_ROLE')
     const cap = snackConstant(tables, type === 1 ? 'PET_SATIETY_MAX_VALUE' : 'MAX_CHARGE_SATIETY_VALUE')
     ensure(Number.isSafeInteger(num) && num >= 0 && num <= cap, 'Invalid saved snack threshold', ErrorCode.GameConfig)
+    return num
+}
+function readBag(tables, state, type, now) {
+    const raw = state.snackBags?.[type],
+        num = threshold(tables, state, type)
     ensure(!raw || raw.items?.length === 4, 'Invalid saved snack bag', ErrorCode.GameConfig)
     return {
         type,
@@ -192,4 +209,58 @@ export function setSnackBagNum(c, r) {
     c.state.snackBags = bags
     c.pushBefore('CSProtoAllSnackBagInfoSync', snackBagsSnapshot(c.tables, c.state, c.now))
     return {}
+}
+// LOCAL approved slot-order whole-portion policy. Storage/threshold changes
+// never invoke this; only a current accepted positive-cost mount action does.
+export function consumeMountSnacks(c, guid) {
+    const pet = c.state.pets.find((p) => p.guid === guid),
+        num = threshold(c.tables, c.state, 1)
+    if (!num || pet.satiety_val >= num) return null
+    const bag = readBag(c.tables, c.state, 1, c.now),
+        cap = c.tables.find('pet_home_talent', pet?.config_id)?.satietyScore
+    ensure(Number.isSafeInteger(cap) && cap > 0, 'Mount snack capacity is invalid', ErrorCode.PetHomeConfNotExist)
+    let balance = currentPetSatietyBalance(c.state, pet),
+        gain = 0
+    const target = Math.min(bag.num, cap),
+        costs = []
+    for (let index = 0; index < bag.items.length && cmp(balance, target) < 0; index++) {
+        const slot = bag.items[index]
+        if (!slot.item_num) continue
+        snack(c.tables, slot.item_id, 1)
+        const score = c.tables.find('food', slot.item_id).satietyScore,
+            count = Math.min(slot.item_num, number(F(ceil(div(sub(target, balance), score)))))
+        let remaining = count
+        const sources = slot.source_stacks.flatMap((row) => {
+            const used = Math.min(row.itemnum, remaining)
+            remaining -= used
+            return row.itemnum === used ? [] : [{ ...row, itemnum: row.itemnum - used }]
+        })
+        ensure(remaining === 0, 'Mount snack consumption exceeds provenance', ErrorCode.GameConfig)
+        const amount = score * count
+        ensure(
+            Number.isSafeInteger(amount) && amount > 0 && amount <= 0xffffffff - gain,
+            'Mount snack recovery overflow',
+            ErrorCode.GameConfig,
+        )
+        gain += amount
+        const after = add(balance, amount)
+        balance = cmp(after, cap) > 0 ? F(cap) : after
+        bag.items[index] =
+            slot.item_num === count ? emptySlot() : { ...slot, item_num: slot.item_num - count, source_stacks: sources }
+        costs.push({ item_id: slot.item_id, item_num: count })
+    }
+    if (!costs.length) return null
+    const beforeWire = pet.satiety_val
+    ensure(
+        Number.isSafeInteger(c.state.mountSnackRevision ?? 0) &&
+            (c.state.mountSnackRevision ?? 0) >= 0 &&
+            (c.state.mountSnackRevision ?? 0) < 0xffffffff,
+        'Mount snack revision is invalid',
+        ErrorCode.GameConfig,
+    )
+    creditMountPetSatiety(c.state, guid, gain, cap)
+    const afterWire = c.state.pets.find((p) => p.guid === guid).satiety_val
+    c.state.snackBags = { ...(c.state.snackBags ?? {}), 1: bag }
+    c.state.mountSnackRevision = (c.state.mountSnackRevision ?? 0) + 1
+    return { bag_type: 1, target_id: guid, cost_items: costs, satiety_val: afterWire - beforeWire }
 }

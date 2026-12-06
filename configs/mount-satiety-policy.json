@@ -1,0 +1,23 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "approved": true,
+    "officiallyVerified": false,
+    "costScale": 1000000,
+    "cost": "current-table-raw-units-per-accepted-action",
+    "wire": "floor-preserve-fraction",
+    "insufficient": "clamp-zero-preserve-action",
+    "automaticFood": "below-threshold-slot-order-whole-portions-stop-at-threshold",
+    "automaticTrigger": "positive-cost-current-mounted-action-only",
+    "overflow": "cap-and-discard-whole-portion-excess",
+    "offline": "no-drain-or-recovery",
+    "history": "no-backfill",
+    "todo": [
+        "Backend cost scaling, precision and automatic feeding order are not recovered; the complete local plan A was explicitly approved.",
+        "Do not multiply costs by capacity or round each action up to one satiety. Normalize current float fields at the configured millionth scale.",
+        "No passive movement drain, timed natural recovery, hero snack bag2 or unrelated food effects.",
+        "9120 contains no operation GUID; use the existing transport replay identity, never deduplicate fresh actions solely by type.",
+        "6570 satiety_val is visible recovered amount, not the final pet balance;6517 and6567 remain authoritative state syncs."
+    ]
+}

@@ -75,6 +75,7 @@ export function petReferenceAllocationFloor(state, protocol) {
         keys(state[name])
     keys(state.petStarSoulProgress?.entries)
     keys(state.petMutation?.pets)
+    keys(state.petSatietyBalances?.pets)
     take(state.petCaressProgress?.guid)
     for (const row of values(state.petCaptureResults)) take(row.guid)
     for (const row of values(state.petCatchCards)) take(row.result_guid)
@@ -176,6 +177,7 @@ export function migratePetReferences(state, mapping, protocol) {
         }
     }
     for (const hero of rows(state.player?.heros_info?.heros)) field(hero, 'pet_id')
+    rekey(state.petSatietyBalances, 'pets', mapping)
     for (const manager of rows(state.player?.group_mgrs)) formation(manager)
     formation(state.homeFormationBackup)
     // Compatibility/paid/puzzle/sealed producer archives stay RAW. The root

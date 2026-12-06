@@ -38,6 +38,7 @@ import { currentWorldInteractionTransferPoint } from '../world-interaction-trans
 import { heroBattleLimits, heroModules, syncBattle } from '../battle.js'
 import { ensure, group, pet, syncGroupControl } from './common.js'
 import { mountPayload, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
+import { settleMountActionSatiety } from '../mount-satiety.js'
 import { restoreLegacyHomeFormation } from '../home-formation.js'
 import { repairMainHeroType } from '../main-hero.js'
 import { campaignSnapshot, entrustChestSnapshot } from '../entrust.js'
@@ -711,9 +712,8 @@ export function registerWorld(on) {
         const w = c.state.world
         if (isExitedMountAction(c)) return {}
         ensure(w.status === 1 && w.mount && w.mount !== '0', 'Player is not mounted', ErrorCode.PlayerNotInMountType)
-        ownedMount(c.tables, c.state, w.mount)
-        // TODO: Reconstruct official mount satiety drain/recovery and sync semantics.
-        // Until then satiety is intentionally not part of local action validation.
+        const { mount } = ownedMount(c.tables, c.state, w.mount)
+        settleMountActionSatiety(c, mount, r.action)
         w.last_mount_action = { action: r.action, time: c.now }
         return {}
     })

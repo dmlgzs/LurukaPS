@@ -109,11 +109,21 @@ test('current manual pet food preserves fractional work credit, resumes only fut
         const after = f.store.load(f.session.id)
         assert.deepEqual(send(), first)
         assert.deepEqual(f.store.load(f.session.id), after)
+        // Hero food was implemented after this pet-only regression was added.
+        // Keep the separation check against the current public contract rather
+        // than reintroducing the old unavailable-hero behavior to pass a test.
+        const petBalanceBeforeHeroFood = structuredClone(record().balance),
+            heroFoodStock = f.bag(foodId),
+            heroPackets = f.call('UseItem', { itemid: foodId, num: 1, args: ['0', '0'] }),
+            heroFood = Object.values(f.state().heroFood.issued).find(
+                (r) => r.itemId === foodId && r.status === 'active',
+            )
+        assert(heroFood)
+        assert.equal(heroFood.buffId, f.tables.find('food', foodId).buffId)
+        assert.equal(f.bag(foodId), heroFoodStock - 1)
+        assert.deepEqual(record().balance, petBalanceBeforeHeroFood, 'hero food does not credit the pet balance')
+        assert(heroPackets.some((p) => p.id === f.protocol.byName.get('CSProtoWorldBuffSync').id))
         const rejected = f.store.load(f.session.id)
-        assert.throws(
-            () => f.call('UseItem', { itemid: foodId, num: 1, args: ['0', '0'] }),
-            (e) => e.code === ErrorCode.FunctionClosed,
-        )
         assert.throws(
             () => f.call('UseItem', request(1, f.workerGuid)),
             (e) => e.code === ErrorCode.UseItemArgFail,
