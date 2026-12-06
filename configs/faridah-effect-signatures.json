@@ -1,0 +1,75 @@
+{
+    "format": 1,
+    "heroId": 111001,
+    "elementId": 111001054,
+    "model": "reported-pursuit-critical-buff-execution",
+    "direct": [
+        {
+            "skillId": 11100101,
+            "executionOrdinal": 1,
+            "behaviorId": 53671109
+        },
+        {
+            "skillId": 11100101,
+            "executionOrdinal": 2,
+            "behaviorId": -353804442
+        },
+        {
+            "skillId": 11100101,
+            "executionOrdinal": 3,
+            "behaviorId": -823267615
+        },
+        {
+            "skillId": 11100101,
+            "executionOrdinal": 4,
+            "behaviorId": 1069433405
+        },
+        {
+            "skillId": 11100101,
+            "executionOrdinal": 5,
+            "behaviorId": -685180210
+        },
+        {
+            "skillId": 11100101,
+            "executionOrdinal": 6,
+            "behaviorId": 949101382
+        },
+        {
+            "skillId": 11100102,
+            "executionOrdinal": 1,
+            "behaviorId": -2045726920
+        },
+        {
+            "skillId": 11100102,
+            "executionOrdinal": 2,
+            "behaviorId": -1887196955
+        },
+        {
+            "skillId": 11100102,
+            "executionOrdinal": 3,
+            "behaviorId": 1123353790
+        },
+        {
+            "skillId": 11100102,
+            "executionOrdinal": 4,
+            "behaviorId": 204985329
+        }
+    ],
+    "passive": {
+        "skillId": 11100161,
+        "parentElementId": 111001589,
+        "event": 5,
+        "condition": 5,
+        "sourceSkillId": 11100105
+    },
+    "sources": {
+        "azurconfig": {
+            "packageVersion": "3217420",
+            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+        },
+        "vstring": {
+            "packageVersion": "3217420",
+            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+        }
+    }
+}

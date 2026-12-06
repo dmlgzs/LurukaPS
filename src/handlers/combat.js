@@ -20,6 +20,7 @@ import { nonoBreakObserver } from '../nono-break-progress.js'
 import { pengpengHitCandidate, pengpengHitObserver } from '../pengpeng-hit-progress.js'
 import { mittySpawnCandidate, mittySpawnObserver } from '../mitty-spawn-progress.js'
 import { metsaPickupCandidate, metsaPickupObserver } from '../metsa-pickup-progress.js'
+import { faridahPursuitCandidate, faridahPursuitObserver } from '../faridah-pursuit-progress.js'
 import { recordDamagePeakReport } from '../damage-peak-progress.js'
 import { recordAcceptedParry } from '../parry-progress.js'
 import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
@@ -454,6 +455,7 @@ export function registerCombat(on) {
             characterHealingCounts,
             effectAcquisitions,
             seedContacts,
+            pursuitExecutions,
             characterBreaks,
             continuousHits,
             characterDamageCounts,
@@ -962,6 +964,10 @@ export function registerCombat(on) {
                     seedContacts ??= metsaPickupObserver(c)
                     seedContacts.element(e, priorTeachingElement)
                 }
+                if (faridahPursuitCandidate(e)) {
+                    pursuitExecutions ??= faridahPursuitObserver(c)
+                    pursuitExecutions.element(e)
+                }
             }
         }
         battle.report_count++
@@ -1026,6 +1032,7 @@ export function registerCombat(on) {
         recordPlayerDamageReport(c, playerDamage)
         effectAcquisitions?.finish()
         seedContacts?.finish()
+        pursuitExecutions?.finish()
         characterBreaks?.finish()
         continuousHits?.finish()
         if (characterHealingCounts)

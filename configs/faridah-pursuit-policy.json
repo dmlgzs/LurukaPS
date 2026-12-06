@@ -1,0 +1,19 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 16059,
+    "conditionName": "FaridahUseSkill",
+    "heroId": 111001,
+    "source": "reported-pursuit-critical-buff-execution",
+    "actors": "active-formation-heroes-including-active-trials",
+    "amount": "one-per-native-incoming-effect-execution",
+    "history": "new-accepted-executions-only",
+    "TODO": [
+        "Official private16059 predicate remains unrecovered. LOCAL follows current pursuit-triggered buff executions: actual frame0 self-injections and the passive BeforeSkill11100105 trigger. Raw SkillStart indices, damage, layer deltas and haptics do not substitute for execution.",
+        "Add1 and Combine7 report distinct incoming executions even when the live buff UID is reused or layers are capped. Deduplicate the native verification counter rather than requiring a new buff UID.",
+        "Known direct and passive reported paths are supported. Unreported legacy aliases, unknown clothing, missing parent receipts, native counter recycling and the private release definition remain TODO; preserve gameplay and never backfill old casts or buffs.",
+        "The earlier raw-index draft stays historical. Natural client release, cancellation, scene transitions and achievement display still need verification."
+    ]
+}
