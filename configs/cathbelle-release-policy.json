@@ -1,0 +1,22 @@
+{
+    "version": 1,
+    "enabled": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "condition": 16067,
+    "conditionName": "CathbelleUseSkill",
+    "heroId": 112001,
+    "source": "accepted-local-release-skill-and-index",
+    "skillId": 11200141,
+    "controlId": 11200141,
+    "indices": [2, 3],
+    "subPlayers": 4,
+    "actors": "active-formation-heroes-including-active-trials",
+    "history": "new-accepted-starts-only",
+    "todo": [
+        "The private official16067 implementation is not recovered. Attribution uses the current Charging bridge and released player indices, not charge starts, hits, immunity or trigger elements.",
+        "Current SkillStart carries the CalcSkillIndex result; current11200141 has four players, no movement switch or nonzero skill-entry override. The current226 switch-index elements do not impose a nonzero override on11200141.",
+        "A new control, nonzero override or another clothing release model needs source adaptation. Do not infer a future alias from its suffix.",
+        "Do not backfill previous casts, buffs or skill inventory. Natural client timing and achievement display remain unverified."
+    ]
+}

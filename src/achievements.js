@@ -161,6 +161,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'capture-specific' ||
             rule.sourceKey === 'capture-talent' ||
             rule.sourceKey === 'mount-no-food' ||
+            rule.sourceKey === 'cathbelle-release' ||
             rule.sourceKey === 'hero-skill-use' ||
             rule.sourceKey === 'character-skill' ||
             rule.sourceKey === 'character-summon-damage' ||

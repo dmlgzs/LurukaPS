@@ -1788,7 +1788,9 @@ export class Game {
                                   (draft.petSkillWindowProgress?.noticeRevision ?? 0) !==
                                       (base.petSkillWindowProgress?.noticeRevision ?? 0) ||
                                   (draft.characterSkillUseProgress?.noticeRevision ?? 0) !==
-                                      (base.characterSkillUseProgress?.noticeRevision ?? 0)
+                                      (base.characterSkillUseProgress?.noticeRevision ?? 0) ||
+                                  (draft.cathbelleReleaseProgress?.noticeRevision ?? 0) !==
+                                      (base.cathbelleReleaseProgress?.noticeRevision ?? 0)
                             : e.name === 'CSProtoCreateBullet'
                               ? (draft, base) =>
                                     (draft.mittySpawnProgress?.noticeRevision ?? 0) !==
