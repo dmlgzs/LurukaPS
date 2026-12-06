@@ -65,7 +65,7 @@ function target(c, value, preview = false, probabilityQuery = false) {
             (config?.petId_id === 0 && !(Number.isSafeInteger(petId) && petId > 0)))
     )
         return null
-    ensure(pack?.uncatchableType !== 1, 'Pet cannot be caught')
+    ensure(pack?.uncatchableType !== 1, 'Pet cannot be caught', ErrorCode.CannotCatch)
     // Current TDEnemy.GetBasePetId060238fd dereferences pet_customized only
     // for category30. Its source ID is not the owned pet's base config ID.
     const customizedId = config?.petCategory === 30 ? petId : 0,

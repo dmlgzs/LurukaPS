@@ -215,6 +215,40 @@ test('known forbidden targets return zero; unknown, cross-map and malformed targ
             (error) => error.code === ErrorCode.CatchParamErr,
         )
         assert.deepEqual(f.snapshot(), before)
+        f.store.transact(f.session.id, 0, (state) =>
+            state.player.sbag_infos.items.push({ itemid: cardId, itemnum: 1, itemtype: 3, guid: '600001' }),
+        )
+        const card = f.decode(
+                'CatchPetCard',
+                f.call('CatchPetCard', { item_id: cardId, is_create: true, client_param: '1' }),
+            ),
+            request = { tar_id: targetId, item_id: cardId, catch_key: card.catch_key, day_weather: 1 },
+            stable = () => {
+                // SQLite total_changes is not rolled back; account contents,
+                // revision, request log and pending work must still be atomic.
+                const { changes, ...snapshot } = f.snapshot()
+                return structuredClone(snapshot)
+            },
+            reserved = stable()
+        for (let retry = 0; retry < 2; retry++) {
+            assert.throws(
+                () => f.call('CatchPet', request),
+                (error) => error.code === ErrorCode.CannotCatch,
+            )
+            assert.deepEqual(stable(), reserved)
+        }
+        assert.equal(f.state().petCatchCards[card.catch_key].state, 'reserved')
+        const cancel = { item_id: cardId, is_create: false, catch_key: card.catch_key }
+        f.call('CatchPetCard', cancel)
+        f.call('CatchPetCard', cancel)
+        assert.equal(f.state().petCatchCards[card.catch_key].state, 'refunded')
+        assert.equal(
+            f
+                .state()
+                .player.sbag_infos.items.filter((item) => item.itemid === cardId)
+                .reduce((sum, item) => sum + item.itemnum, 0),
+            1,
+        )
     } finally {
         f.store.close()
     }
