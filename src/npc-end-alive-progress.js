@@ -3,6 +3,7 @@ import { naturalNpcConditionSettlement } from './npc-duel-condition-progress.js'
 import { arenaOutcomeTime } from './npc-kibo-outcome-time.js'
 import { arenaProperty } from './npc-kibo-properties.js'
 import { secondsToArenaMs } from './npc-kibo-time.js'
+import { NPC_ORIGINAL_COST_SOURCE } from './npc-duel-original-cost.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     object = (value) => value && typeof value === 'object' && !Array.isArray(value),
@@ -42,6 +43,29 @@ const firstHoldEnabled = () =>
     policy.firstHold.source === 'selected-first-runtime-actor-original-active-deployment' &&
     policy.firstHold.continuity === 'first-flag-and-entry-ms-equals-regular-start' &&
     policy.firstHold.results === 'any-natural-result-without-surrender'
+const oneCostEnabled = () =>
+    enabled() &&
+    policy.oneCostRoster?.condition === 15064 &&
+    policy.oneCostRoster.requiredRosterSize === 8 &&
+    policy.oneCostRoster.originalCost === 1 &&
+    policy.oneCostRoster.source === 'entry-original-formation-costs' &&
+    policy.oneCostRoster.results === 'any-natural-result-without-surrender'
+
+function oneCostRosterFact(snapshot) {
+    if (!oneCostEnabled() || snapshot.cost_source !== NPC_ORIGINAL_COST_SOURCE) return { known: false }
+    const costs = snapshot.roster.map((row) => ({ slot: row.slot, originalCost: row.original_cost }))
+    if (costs.some((row) => !uint(row.originalCost))) {
+        diagnose('unverifiable-entry-original-cost')
+        return { known: false }
+    }
+    return {
+        known: true,
+        matched:
+            costs.length === policy.oneCostRoster.requiredRosterSize &&
+            costs.every((row) => row.originalCost === policy.oneCostRoster.originalCost),
+        costs,
+    }
+}
 
 function committedFlag(root, field) {
     if (root[field] === undefined) return false
@@ -128,6 +152,12 @@ function progress(state) {
     return root
 }
 export function npcEndAliveRule(tables, tokens) {
+    if (Array.isArray(tokens) && tokens.length === 1 && tokens[0] === 15064)
+        return (
+            oneCostEnabled() &&
+            tables.find('common_condition', 15064)?.name === 'KiboDuelCost' &&
+            tables.find('common_condition', 15064)?.type === 0
+        )
     if (Array.isArray(tokens) && tokens.length === 1 && tokens[0] === 15066)
         return firstHoldEnabled() && tables.find('common_condition', 15066)?.name === 'KiboDuelHold'
     if (Array.isArray(tokens) && tokens.length === 1 && tokens[0] === 15069)
@@ -149,8 +179,8 @@ export function npcEndAliveValue(tables, state, tokens, facts = new Map()) {
     if (!facts.has(key)) facts.set(key, progress(state))
     const root = facts.get(key)
     if (!root) return null
-    if (tokens[0] === 15069 || tokens[0] === 15066) {
-        const value = committedFlag(root, tokens[0] === 15069 ? 'lowHpWin' : 'firstHeld')
+    if ([15064, 15069, 15066].includes(tokens[0])) {
+        const value = committedFlag(root, { 15064: 'oneCostRoster', 15069: 'lowHpWin', 15066: 'firstHeld' }[tokens[0]])
         return value === null ? null : Number(value)
     }
     const count = BigInt(root.counts[tokens[2] + ':' + tokens[1]] ?? '0')
@@ -245,13 +275,18 @@ export function recordNpcEndAlive(c, duel, outcome) {
         const lowHpWin = lowHpWinFact(c, facts, outcome),
             oldLowHpWin = committedFlag(old, 'lowHpWin'),
             firstHold = firstHoldFact(c, facts),
-            oldFirstHeld = committedFlag(old, 'firstHeld')
+            oldFirstHeld = committedFlag(old, 'firstHeld'),
+            oneCostRoster = oneCostRosterFact(snapshot),
+            oldOneCostRoster = committedFlag(old, 'oneCostRoster')
         c.state.npcDuelEndProgress = {
             ...old,
             revision: old.revision + 1,
             counts: { ...old.counts, [key]: String(BigInt(old.counts[key] ?? '0') + 1n) },
             ...(lowHpWin.known && lowHpWin.matched && oldLowHpWin !== null ? { lowHpWin: true } : {}),
             ...(firstHold.known && firstHold.matched && oldFirstHeld !== null ? { firstHeld: true } : {}),
+            ...(oneCostRoster.known && oneCostRoster.matched && oldOneCostRoster !== null
+                ? { oneCostRoster: true }
+                : {}),
         }
         c.state.combat.npcDuel = {
             ...run,
@@ -266,6 +301,7 @@ export function recordNpcEndAlive(c, duel, outcome) {
                 roster: facts,
                 lowHpWin,
                 firstHold,
+                oneCostRoster,
             },
         }
         return true

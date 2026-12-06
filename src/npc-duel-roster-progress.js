@@ -1,4 +1,5 @@
 import policy from '../configs/npc-duel-roster-progress-policy.json' with { type: 'json' }
+import { npcOriginalPetCost, NPC_ORIGINAL_COST_SOURCE } from './npc-duel-original-cost.js'
 import { naturalNpcConditionSettlement } from './npc-duel-condition-progress.js'
 import { arenaOutcomeTime } from './npc-kibo-outcome-time.js'
 
@@ -64,6 +65,7 @@ export function captureNpcRosterElements(tables, state, infos, generation) {
         source_guid: info.pet_guid?.guid,
         config_id: info.pet_conf_id,
         elements: elementSet(tables.find('pet', info.pet_conf_id)?.element),
+        original_cost: npcOriginalPetCost(tables, info.pet_conf_id),
     }))
     if (
         roster.some((row) => !guid(row.source_guid) || !positive(row.config_id) || !row.elements) ||
@@ -72,7 +74,14 @@ export function captureNpcRosterElements(tables, state, infos, generation) {
         diagnose('unavailable-entry-element-snapshot')
         return null
     }
-    return { version: 1, ownerId: state.player.basic_info.id, generation, duelId: state.multiCampaign.duel_id, roster }
+    return {
+        version: 1,
+        ownerId: state.player.basic_info.id,
+        generation,
+        duelId: state.multiCampaign.duel_id,
+        roster,
+        cost_source: NPC_ORIGINAL_COST_SOURCE,
+    }
 }
 function ledger(state) {
     const owner = state.player?.basic_info?.id,

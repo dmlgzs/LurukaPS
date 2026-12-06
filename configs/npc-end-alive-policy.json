@@ -23,12 +23,20 @@
         "continuity": "first-flag-and-entry-ms-equals-regular-start",
         "results": "any-natural-result-without-surrender"
     },
+    "oneCostRoster": {
+        "condition": 15064,
+        "requiredRosterSize": 8,
+        "originalCost": 1,
+        "source": "entry-original-formation-costs",
+        "results": "any-natural-result-without-surrender"
+    },
     "backfill": false,
     "todo": [
         "Official backend predicate implementation is not recovered; local result1/2 selectors match the current win/loss outcomes exactly.",
         "Other arena modes and multiplayer remain outside the existing natural NPC source contract; old victory records do not reconstruct end-state facts.",
         "15069 follows the current achievement text with exact per-pet HP comparison before settlement cleanup; the official server predicate is not recovered. AliveProperty.maxHp uses current property5, not entry max_hp or a team average.",
         "The retained client FreePetDuelCond13077 checks a tower in another model; it is not evidence for15069 and is not used as its callback.",
-        "15066 follows the current text without adding a victory requirement. Original uninterrupted deployment is proven by the server-selected source GUID, first flag and entry time; recall/redeploy and defeated pets do not qualify. The official server predicate and other modes remain unrecovered."
+        "15066 follows the current text without adding a victory requirement. Original uninterrupted deployment is proven by the server-selected source GUID, first flag and entry time; recall/redeploy and defeated pets do not qualify. The official server predicate and other modes remain unrecovered.",
+        "15064 uses all eight admitted entry slots, including reserves, and the current formation UI's original template_value304 costs. It does not use arena base304, current summon deductions or total/average cost. No missing old entry costs are backfilled. Official backend predicates and non-NPC modes remain unrecovered."
     ]
 }
