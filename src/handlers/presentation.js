@@ -2,6 +2,7 @@ import { ErrorCode } from '../error-codes.js'
 import { u64 } from '../combat-state.js'
 import { enemyDefinition } from '../enemy-state.js'
 import { actor } from './combat.js'
+import { summonPresentationStatus } from '../current-summon-record.js'
 import { ensure } from './common.js'
 
 const fields = [
@@ -17,11 +18,19 @@ const fields = [
 const int32 = (value) => Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff
 const uint32 = (value) => Number.isInteger(value) && value >= 0 && value <= 0xffffffff
 const text = (value) => typeof value === 'string' && Buffer.byteLength(value, 'utf8') <= 256 && !value.includes('\0')
-function unit(c, value) {
+function unit(c, value, known) {
     const id = u64(value),
         kind = Number(BigInt(id) >> 56n)
     ensure(id !== '0', 'Presentation unit is missing', ErrorCode.InvalidTarget)
-    if ([3, 4, 7].includes(kind)) {
+    if (known.has(id)) return known.get(id)
+    let active = true
+    if (kind === 17) {
+        ensure((BigInt(id) & 0xffffffffn) === BigInt(c.id), 'Presentation summon is not owned', ErrorCode.InvalidTarget)
+        const status = summonPresentationStatus(c, id)
+        ensure(status !== 'damaged', 'Presentation summon receipt is damaged', ErrorCode.GameConfig)
+        ensure(status !== 'unavailable', 'Presentation summon is not in the current scene', ErrorCode.InvalidTarget)
+        active = status === 'active'
+    } else if ([3, 4, 7].includes(kind)) {
         ensure(
             enemyDefinition(c.tables, c.state, id),
             'Presentation unit is not in the current scene',
@@ -31,6 +40,8 @@ function unit(c, value) {
         ensure([1, 2, 5, 9, 30, 31].includes(kind), 'Unsupported presentation unit kind', ErrorCode.InvalidTarget)
         actor(c, id)
     }
+    known.set(id, active)
+    return active
 }
 export function registerPresentation(on) {
     on('PresentationMsgs', (c, request) => {
@@ -42,9 +53,11 @@ export function registerPresentation(on) {
             'Presentation batch exceeds limits',
             ErrorCode.InvalidArgument,
         )
-        for (const key of fields)
+        const known = new Map()
+        for (const key of fields) {
+            const accepted = []
             for (const message of payload[key]) {
-                unit(c, message.unit_id)
+                const active = unit(c, message.unit_id, known)
                 let valid = true
                 if (key === 'dispatch_event_msg') {
                     ensure(message.eventType === 4, 'Unsupported presentation event type', ErrorCode.FunctionClosed)
@@ -81,7 +94,10 @@ export function registerPresentation(on) {
                         )
                 else if (key === 'stop_perform_action_ms') valid = int32(message.performID ?? 0)
                 ensure(valid, 'Invalid presentation message', ErrorCode.InvalidArgument)
+                if (active) accepted.push(message)
             }
+            payload[key] = accepted
+        }
         const city = c.tables.find('world_city', c.state.world.map_id)
         ensure(city, 'Presentation scene configuration unavailable', ErrorCode.GameConfig)
         // The owner already performed these effects. Current private dungeons

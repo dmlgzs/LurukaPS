@@ -1,4 +1,5 @@
 import { temporaryHeroes, temporaryPets } from './trial-actors.js'
+import { currentSummonRecord } from './current-summon-record.js'
 // GUID bit layouts are not an ownership check: older pet saves can still use
 // small GUIDs, and a summon may belong to either a player pet or an enemy.
 function resolvePlayerDamageSource(state, source, owned) {
@@ -51,37 +52,8 @@ export function registeredWorldSummonChain(c, source) {
     while (battle.summons?.[id]) {
         if (seen.has(id) || seen.size >= 16) return null
         seen.add(id)
-        const row = battle.summons[id],
-            request = battle.summonRequests?.[row.request_key],
-            campaign = c.state.storyCampaign
-        if (
-            row.unit_id !== id ||
-            !request ||
-            request.removed ||
-            request.unit_id !== id ||
-            request.owner_id !== row.owner_id ||
-            request.config_id !== row.config_id ||
-            request.summon_type !== row.summon_type ||
-            row.battle_index !== row.request_key ||
-            (request.skill_id ?? 0) !== (row.info?.skill_id ?? 0) ||
-            row.info?.unit_id !== id ||
-            row.info.config_id !== row.config_id ||
-            row.info.summon_type !== row.summon_type
-        )
-            return null
-        if (
-            row.campaign_instance !== undefined &&
-            (campaign?.status !== 2 ||
-                campaign.map_id !== battle.map_id ||
-                campaign.instance_id !== row.campaign_instance)
-        )
-            return null
-        if (
-            campaign?.status === 2 &&
-            campaign.map_id === battle.map_id &&
-            row.campaign_instance !== campaign.instance_id
-        )
-            return null
+        const row = currentSummonRecord(c, id)
+        if (!row) return null
         nodes.push({ id, type: row.summon_type, configId: row.config_id })
         id = String(row.owner_id ?? '0')
     }
