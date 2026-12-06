@@ -1,0 +1,16 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "enabled": true,
+    "condition": 15025,
+    "target": 1,
+    "source": "current-proven-explicit-fixed-station-binding",
+    "legacyFlagAlone": false,
+    "removedHistoryBackfill": false,
+    "TODO": [
+        "Official backend predicate timing is not recovered. A valid current explicit fixed assignment proves that at least one precision assignment occurred; completed achievement receipts remain terminal after withdrawal.",
+        "Reuse only the permanent production, home-collection and ranch-harvest bindings corroborated by the current station-lock adapter. Hub membership, automatic roles and uncorroborated legacy station_lock values are not proof.",
+        "Do not reconstruct removed old assignments, manufacture event history or treat every possible future work model as precision stationing."
+    ]
+}

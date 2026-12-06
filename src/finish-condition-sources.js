@@ -89,6 +89,7 @@ import { petCombatSpeciesRule, petCombatSpeciesValue } from './pet-combat-specie
 import { npcEndAliveRule, npcEndAliveValue } from './npc-end-alive-progress.js'
 import { npcSingleKiboKillRule, npcSingleKiboKillValue } from './npc-single-kibo-kill-progress.js'
 import { overlimitDamageRule, overlimitDamageValue } from './overlimit-damage-progress.js'
+import { homeStationProgressRule, homeStationProgressValue } from './home-station-progress.js'
 import { playerDamageProgressRule, playerDamageProgressValue } from './player-damage-progress.js'
 import { petSignatureWindowRule, petSignatureWindowValue } from './pet-signature-window-progress.js'
 import { comboProgressRule, comboProgressValue } from './combo-progress.js'
@@ -199,6 +200,7 @@ function registry() {
     bind('npc-end-alive', [15063], npcEndAliveRule, npcEndAliveValue, one)
     bind('npc-single-kibo-kill', [15065], npcSingleKiboKillRule, npcSingleKiboKillValue, one)
     bind('overlimit-damage', [15052], overlimitDamageRule, overlimitDamageValue)
+    bind('home-precise-station', [15025], homeStationProgressRule, homeStationProgressValue, one)
     bind('player-damage-total', [13088], playerDamageProgressRule, playerDamageProgressValue)
     bind('pet-signature-window', [13082], petSignatureWindowRule, petSignatureWindowValue)
     bind('player-combo', [15053, 15054], comboProgressRule, comboProgressValue)

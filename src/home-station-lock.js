@@ -116,6 +116,11 @@ export function isPreciseStationLocked(tables, state, pet) {
         owned = source.owned.get(pet.guid)
     return (owned?.config_id === pet.config_id && source.locked.has(pet.guid)) || pet.station_lock === true
 }
+// First-time progress may use a corroborated current assignment, but cannot
+// inherit the wire adapter's conservative fallback to an unknown legacy flag.
+export function hasProvenPreciseStation(tables, state) {
+    return index(tables, state).locked.size > 0
+}
 // Current native PetData copies tag45 into stationLock, which drives the
 // cancellation button and isStationLock AI blackboard. Keep one authority:
 // existing explicit work bindings, rather than a second persisted true flag.
