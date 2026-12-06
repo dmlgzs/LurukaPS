@@ -1,6 +1,6 @@
 /* Native launch settings: embedded JPEG, GDI paint, standard keyboard-accessible
  * controls. The independent runtime dialog owns its own native message thread. */
-enum { UI_API=110,UI_URL,UI_LOCAL,UI_ACCOUNT,UI_DATA,UI_REGISTRY,UI_FADE,UI_TCP,UI_ADVANCED,UI_CAPTURE,UI_TOUCH=122,
+enum { UI_API=110,UI_URL,UI_LOCAL,UI_ACCOUNT,UI_DATA,UI_REGISTRY,UI_FADE,UI_TCP,UI_ADVANCED,UI_CAPTURE,UI_TOUCH=122,UI_SERVER_SELECT,
     UI_LANGUAGE_ZH=130,UI_LANGUAGE_EN,UI_LANGUAGE_SYSTEM };
 enum { UI_LAUNCH,UI_RUNTIME_PREVIEW,UI_RUNTIME_BACKGROUND };
 typedef struct {
@@ -197,9 +197,10 @@ static const LauncherControl launcher_controls[]={
     {UI_REGISTRY,L"BUTTON",TXT_REGISTRY_TOGGLE,BS_AUTOCHECKBOX,276,487,214,24,1},
     {UI_FADE,L"BUTTON",TXT_FADE_TOGGLE,BS_AUTOCHECKBOX,510,487,212,24,1},
     {UI_ADVANCED,L"BUTTON",TXT_ADVANCED,BS_OWNERDRAW,48,548,668,28,2},
-    {UI_TCP,L"BUTTON",TXT_TCP_TOGGLE,BS_AUTOCHECKBOX,42,582,214,24,1},
-    {UI_CAPTURE,L"BUTTON",TXT_CAPTURE_TOGGLE,BS_AUTOCHECKBOX,276,582,214,24,1},
-    {UI_TOUCH,L"BUTTON",TXT_TOUCH_TOGGLE,BS_AUTOCHECKBOX,510,582,212,24,1},
+    {UI_TCP,L"BUTTON",TXT_TCP_TOGGLE,BS_AUTOCHECKBOX,42,582,164,24,1},
+    {UI_CAPTURE,L"BUTTON",TXT_CAPTURE_TOGGLE,BS_AUTOCHECKBOX,212,582,164,24,1},
+    {UI_TOUCH,L"BUTTON",TXT_TOUCH_TOGGLE,BS_AUTOCHECKBOX,382,582,164,24,1},
+    {UI_SERVER_SELECT,L"BUTTON",TXT_SERVER_SELECT_TOGGLE,BS_AUTOCHECKBOX,552,582,170,24,1},
     {IDCANCEL,L"BUTTON",TXT_CANCEL,BS_OWNERDRAW,490,633,100,34,0},
     {IDOK,L"BUTTON",TXT_START,BS_OWNERDRAW,604,633,132,34,0}
 };
@@ -289,6 +290,7 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         CheckDlgButton(dialog,UI_TCP,tcp_only?BST_CHECKED:BST_UNCHECKED);
         CheckDlgButton(dialog,UI_CAPTURE,capture_messages?BST_CHECKED:BST_UNCHECKED);
         CheckDlgButton(dialog,UI_TOUCH,touch_mode?BST_CHECKED:BST_UNCHECKED);
+        CheckDlgButton(dialog,UI_SERVER_SELECT,show_debug_server_select?BST_CHECKED:BST_UNCHECKED);
         SetDlgItemTextW(dialog,UI_URL,api_url); SetDlgItemTextW(dialog,UI_ACCOUNT,selected_open_id);
         SendDlgItemMessageW(dialog,UI_URL,EM_SETLIMITTEXT,1023,0);
         SendDlgItemMessageW(dialog,UI_ACCOUNT,EM_SETLIMITTEXT,128,0);
@@ -300,12 +302,14 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
             EnableWindow(GetDlgItem(dialog,UI_LOCAL),FALSE); EnableWindow(GetDlgItem(dialog,UI_DATA),FALSE);
             EnableWindow(GetDlgItem(dialog,UI_REGISTRY),FALSE); EnableWindow(GetDlgItem(dialog,IDOK),FALSE);
             EnableWindow(GetDlgItem(dialog,UI_TOUCH),FALSE);
+            EnableWindow(GetDlgItem(dialog,UI_SERVER_SELECT),FALSE);
             ui_status(dialog,ui,TXT_STATUS_WAITING);
             ui_refresh_runtime_status(dialog,ui);
         } else ui_status(dialog,ui,TXT_STATUS_STARTUP);
         ui_layout(dialog,ui); ui_enable_fields(dialog); ShowWindow(GetDlgItem(dialog,UI_TCP),ui->runtime?SW_SHOW:SW_HIDE);
         ShowWindow(GetDlgItem(dialog,UI_CAPTURE),ui->runtime?SW_SHOW:SW_HIDE);
         ShowWindow(GetDlgItem(dialog,UI_TOUCH),ui->runtime?SW_SHOW:SW_HIDE);
+        ShowWindow(GetDlgItem(dialog,UI_SERVER_SELECT),ui->runtime?SW_SHOW:SW_HIDE);
         SendMessageW(dialog,DM_SETDEFID,IDOK,0);
         if (!ui->runtime) SetFocus(GetDlgItem(dialog,UI_URL));
 #ifdef SHELL_SELF_TEST
@@ -412,8 +416,10 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         }
         if (IsWindowEnabled(GetDlgItem(dialog,UI_URL)) || IsWindowEnabled(GetDlgItem(dialog,UI_LOCAL)) ||
             IsWindowEnabled(GetDlgItem(dialog,UI_DATA)) || IsWindowEnabled(GetDlgItem(dialog,UI_REGISTRY)) || IsWindowEnabled(GetDlgItem(dialog,UI_TOUCH)) ||
+            IsWindowEnabled(GetDlgItem(dialog,UI_SERVER_SELECT)) ||
             !IsWindowEnabled(GetDlgItem(dialog,UI_ACCOUNT)) || !IsWindowVisible(GetDlgItem(dialog,UI_TCP)) ||
-            !IsWindowVisible(GetDlgItem(dialog,UI_CAPTURE)) || !IsWindowVisible(GetDlgItem(dialog,UI_TOUCH))) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
+            !IsWindowVisible(GetDlgItem(dialog,UI_CAPTURE)) || !IsWindowVisible(GetDlgItem(dialog,UI_TOUCH)) ||
+            !IsWindowVisible(GetDlgItem(dialog,UI_SERVER_SELECT))) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
         SendDlgItemMessageW(dialog,UI_API,BM_CLICK,0,0); SendDlgItemMessageW(dialog,UI_FADE,BM_CLICK,0,0);
         SendDlgItemMessageW(dialog,UI_TCP,BM_CLICK,0,0); SendDlgItemMessageW(dialog,UI_CAPTURE,BM_CLICK,0,0);
         SetDlgItemTextW(dialog,UI_ACCOUNT,L"live-ui-test"); SendMessageW(dialog,WM_COMMAND,IDOK,0);
@@ -428,13 +434,14 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         return TRUE;
     }
     if (message==WM_TIMER && wparam==1 && account_dialog_smoke && !ui->runtime) {
-        static const int switches[]={UI_API,UI_LOCAL,UI_DATA,UI_REGISTRY,UI_FADE,UI_TCP,UI_CAPTURE,UI_TOUCH}; size_t i; RECT a,b,c;
+        static const int switches[]={UI_API,UI_LOCAL,UI_DATA,UI_REGISTRY,UI_FADE,UI_TCP,UI_CAPTURE,UI_TOUCH,UI_SERVER_SELECT}; size_t i; RECT a,b,c;
         KillTimer(dialog,1); SetActiveWindow(dialog);
         GetWindowRect(GetDlgItem(dialog,UI_API),&a); GetWindowRect(GetDlgItem(dialog,UI_LOCAL),&b); GetWindowRect(GetDlgItem(dialog,UI_FADE),&c);
         if (a.left!=b.left || b.left!=c.left) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
         SendDlgItemMessageW(dialog,UI_ADVANCED,BM_CLICK,0,0);
         if (!IsWindowVisible(GetDlgItem(dialog,UI_TCP)) || !IsWindowVisible(GetDlgItem(dialog,UI_CAPTURE)) ||
-            !IsWindowVisible(GetDlgItem(dialog,UI_TOUCH))) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
+            !IsWindowVisible(GetDlgItem(dialog,UI_TOUCH)) || !IsWindowVisible(GetDlgItem(dialog,UI_SERVER_SELECT)) ||
+            ui_checked(dialog,UI_SERVER_SELECT)) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
         for (i=0;i<sizeof(switches)/sizeof(switches[0]);++i) SendDlgItemMessageW(dialog,switches[i],BM_CLICK,0,0);
         if (IsWindowEnabled(GetDlgItem(dialog,UI_URL)) || IsWindowEnabled(GetDlgItem(dialog,UI_ACCOUNT))) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
         SendMessageW(dialog,WM_COMMAND,IDOK,0); return TRUE;
@@ -471,6 +478,7 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
             ui->expanded=!ui->expanded; ShowWindow(GetDlgItem(dialog,UI_TCP),ui->expanded?SW_SHOW:SW_HIDE);
             ShowWindow(GetDlgItem(dialog,UI_CAPTURE),ui->expanded?SW_SHOW:SW_HIDE);
             ShowWindow(GetDlgItem(dialog,UI_TOUCH),ui->expanded?SW_SHOW:SW_HIDE);
+            ShowWindow(GetDlgItem(dialog,UI_SERVER_SELECT),ui->expanded?SW_SHOW:SW_HIDE);
             InvalidateRect(dialog,NULL,FALSE); return TRUE;
         }
         if (id==IDOK) {
@@ -491,6 +499,7 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
             camera_fade=ui_checked(dialog,UI_FADE); tcp_only=ui_checked(dialog,UI_TCP);
             capture_messages=ui_checked(dialog,UI_CAPTURE);
             touch_mode=ui_checked(dialog,UI_TOUCH);
+            show_debug_server_select=ui_checked(dialog,UI_SERVER_SELECT);
             GetDlgItemTextW(dialog,UI_URL,api_url,1024); GetDlgItemTextW(dialog,UI_ACCOUNT,selected_open_id,129);
             if (redirect_api && !normalize_api_url()) {
                 MessageBoxW(dialog,ui_tr(TXT_ERROR_URL_INPUT),ui_tr(TXT_URL_TITLE),MB_OK|MB_ICONINFORMATION);

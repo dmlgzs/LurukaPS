@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
- * LurukaPS native Unity host, inspired by Evergreen's pre-Unity patch architecture.
+ * LurukaPS native Unity host
  * No C++, injected DLL, Frida, or disk patches. Windows x64 only.
  */
 #ifndef UNICODE
@@ -67,7 +67,7 @@ static FieldOffsetFn field_offset;
 static ClassNameFn class_name,class_namespace;
 static RequestFn request_original,request_tt2_original;
 static GetJsonFn get_json_original;
-static BYTE *hook_pages[32];
+static BYTE *hook_pages[33];
 static wchar_t selected_open_id[129];
 static FILE *log_file;
 static wchar_t api_url[1024] = L"http://127.0.0.1:20001";
@@ -75,6 +75,7 @@ static wchar_t log_url[1024] = L"";
 static volatile LONG tcp_only=1,camera_fade=1,redirect_api=1,capture_messages=0;
 static int check_mode=0,local_account=1,redirect_appdata=1,redirect_registry=1;
 static int touch_mode;
+static int show_debug_server_select;
 static int runtime_controls_enabled;
 static volatile LONG live_settings_ready;
 static SRWLOCK settings_lock=SRWLOCK_INIT;
@@ -507,6 +508,7 @@ static int prepare_hook(BYTE *base,size_t site,const void *callback,size_t index
 #include "unity_registry.h"
 #include "runtime_impl.h"
 #include "touch_mode.h"
+#include "server_selection.h"
 #include "restart_routing.h"
 #include "protocol_capture.h"
 #include "live_hooks.h"
@@ -522,6 +524,8 @@ static int install_patches(HMODULE game) {
         switch (i) {
         case SITE_TouchMultiPlatform: case SITE_TouchBehaviorPlatform: case SITE_TouchUIPlatform: case SITE_TouchUIContext: continue;
         case SITE_LaunchOptionStart: continue;
+        case SITE_ServerSelectConfirm:
+            memcpy(&server_select_confirm,&sites[i].address,sizeof(server_select_confirm)); continue;
         case SITE_CameraClear: memcpy(&live_camera_clear,&sites[i].address,sizeof(live_camera_clear)); continue;
         case SITE_UriCtor: memcpy(&transport_uri_ctor,&sites[i].address,sizeof(transport_uri_ctor)); continue;
         case SITE_UriAbsolute: memcpy(&transport_uri_absolute,&sites[i].address,sizeof(transport_uri_absolute)); continue;
@@ -552,6 +556,9 @@ static int install_patches(HMODULE game) {
         case SITE_SdkManagerLogin:
             if (!sites[SITE_SdkUserInfo].address || !sites[SITE_SdkUserInfo].method) return 0;
             hook=31; callback=(const void *)sdk_manager_login_replacement; original_slot=&sdk_manager_login_original; break;
+        case SITE_ServerSelectStart:
+            if (!sites[SITE_ServerSelectConfirm].address) return 0;
+            hook=32; callback=(const void *)server_select_start; original_slot=&server_select_start_original; break;
         case SITE_LuaStart:
             if (!sites[SITE_LuaDoString].address) return 0;
             hook=7; callback=(const void *)lua_start_replacement; original_slot=&lua_start_original; break;
@@ -704,6 +711,7 @@ static int read_config(const wchar_t *path) {
     camera_fade=read_boolean(path,L"disable_camera_fade",1);
     capture_messages=read_boolean(path,L"capture_messages",0);
     touch_mode=read_boolean(path,L"touch_mode",0);
+    show_debug_server_select=read_boolean(path,L"show_debug_server_select",0);
     /* One extra character distinguishes a valid 128-character identity from
      * truncated input. A bad prefill must not prevent correcting it in the UI. */
     n=GetPrivateProfileStringW(L"shell",L"open_id",L"",prefill,130,path);
@@ -711,7 +719,7 @@ static int read_config(const wchar_t *path) {
     if (n>=129 || (n && !valid_open_id(prefill)))
         log_line("Ignoring invalid prefilled open_id; enter an account in the dialog (value not logged)");
     else wcscpy(selected_open_id,prefill);
-    return touch_mode>=0 && capture_messages>=0 && tcp_only>=0 && camera_fade>=0 && redirect_api>=0 && local_account>=0 && redirect_appdata>=0 && redirect_registry>=0;
+    return show_debug_server_select>=0 && touch_mode>=0 && capture_messages>=0 && tcp_only>=0 && camera_fade>=0 && redirect_api>=0 && local_account>=0 && redirect_appdata>=0 && redirect_registry>=0;
 }
 #include "live_settings.h"
 #include "launcher_ui.h"
@@ -893,6 +901,7 @@ static int identity_self_test(void) {
     return !fill_login_identity(data);
 }
 #include "runtime_tests.h"
+#include "server_selection_tests.h"
 #include "local_sdk_tests.h"
 #include "transport_routing_tests.h"
 #include "portable_paths_tests.h"
@@ -946,7 +955,7 @@ static int self_test(void) {
             release_hook_slot(0);
         }
     }
-    ok=ok && client_config_name_test() && launch_switches_test() && prefill_config_self_test() && routing_self_test() && identity_self_test() && assembly_manifest_test() && runtime_resolution_test(page) && staged_loading_test(page+512) && local_sdk_self_test() && transport_routing_test(page) && bootstrap_trampoline_test(page+128);
+    ok=ok && client_config_name_test() && launch_switches_test() && prefill_config_self_test() && routing_self_test() && identity_self_test() && assembly_manifest_test() && runtime_resolution_test(page) && staged_loading_test(page+512) && local_sdk_self_test() && transport_routing_test(page) && bootstrap_trampoline_test(page+128) && server_selection_self_test();
     VirtualFree(page,0,MEM_RELEASE);
     log_line("Patch transaction, executable code and page protection: %s",ok?"PASS":"FAIL");
     log_line("Selective discovery routing and 9-argument Win64 trampoline: %s",ok?"PASS":"FAIL");
@@ -1002,7 +1011,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             GetPrivateProfileStringW(L"shell",L"open_id",L"",saved,129,fixture);
             rc=shown==1 && !wcscmp(selected_open_id,L"ui-smoke-account")?0:1;
             if (wcscmp(saved,L"ui-smoke-account") || !read_config(fixture) || !capture_messages || redirect_api || local_account ||
-                redirect_appdata || redirect_registry || camera_fade || tcp_only || !touch_mode) rc=1;
+                redirect_appdata || redirect_registry || camera_fade || tcp_only || !touch_mode || !show_debug_server_select) rc=1;
             DeleteFileW(fixture);
             log_line("Native account dialog smoke test: %s",rc?"FAIL":"PASS"); goto done;
         }

@@ -79,7 +79,7 @@ static int save_config_update(const wchar_t *path,const LiveSettings *value,int 
             {L"redirect_api",value->api},{L"local_account",local_account},
             {L"redirect_appdata",redirect_appdata},{L"redirect_registry",redirect_registry},
             {L"disable_camera_fade",value->fade},{L"tcp_only",value->tcp},{L"capture_messages",value->capture},
-            {L"touch_mode",touch_mode}};
+            {L"touch_mode",touch_mode},{L"show_debug_server_select",show_debug_server_select}};
         stage="write identity and URL";
         if (!WritePrivateProfileStringW(L"shell",L"api_url",api_url,temporary) ||
             !WritePrivateProfileStringW(L"shell",L"open_id",value->open_id,temporary)) goto done;

@@ -172,7 +172,7 @@ static int discover_method_layout(void) {
     return 1;
 }
 static int binding_only_site(size_t i) {
-    return i>=SITE_TouchMultiPlatform || i==SITE_SdkUserInfo || i==SITE_LaunchOptionStart || i==SITE_LuaDoString || i==SITE_SdkRegister || i==SITE_CameraClear ||
+    return i>=SITE_TouchMultiPlatform || i==SITE_ServerSelectConfirm || i==SITE_SdkUserInfo || i==SITE_LaunchOptionStart || i==SITE_LuaDoString || i==SITE_SdkRegister || i==SITE_CameraClear ||
         (i>=SITE_UriCtor && i<=SITE_HttpSetUri && i!=SITE_BestSend);
 }
 static int resolve_site(size_t index) {
@@ -198,6 +198,7 @@ static int resolve_site(size_t index) {
     return 1;
 }
 static int site_enabled(size_t i) {
+    if (show_debug_server_select && (i==SITE_ServerSelectStart || i==SITE_ServerSelectConfirm)) return 0;
     if (!touch_mode && i>=SITE_TouchMultiPlatform) return 0;
     if (!setting_enabled(&capture_messages) && !runtime_controls_enabled && (i==SITE_CapturePack || i==SITE_CaptureUnpack)) return 0;
     if (!setting_enabled(&redirect_api) && !runtime_controls_enabled && (i==SITE_RequestUrl || i==SITE_RequestUrlTT2 || i==SITE_HttpGetJson ||

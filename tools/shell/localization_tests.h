@@ -63,11 +63,14 @@ static int localization_labels_match(HWND dialog,LauncherDialog *ui) {
         localization_text_is(dialog,UI_TCP,english?L"TCP only":L"仅使用 TCP") &&
         localization_text_is(dialog,UI_CAPTURE,english?L"Capture messages":L"抓取协议消息") &&
         localization_text_is(dialog,UI_TOUCH,english?L"Enable touch mode":L"启用触屏模式") &&
+        localization_text_is(dialog,UI_SERVER_SELECT,english?L"Debug server selector":L"显示调试选服") &&
         (!ui->runtime || !IsWindowEnabled(GetDlgItem(dialog,UI_TOUCH))) &&
+        (!ui->runtime || !IsWindowEnabled(GetDlgItem(dialog,UI_SERVER_SELECT))) &&
         localization_text_is(dialog,UI_LANGUAGE_ZH,L"中文") && localization_text_is(dialog,UI_LANGUAGE_EN,L"English") && localization_controls_fit(dialog,ui);
 }
 static int localization_disk_unchanged(const wchar_t *config) {
     wchar_t value[256];
+    GetPrivateProfileStringW(L"shell",L"show_debug_server_select",L"",value,256,config); if (wcscmp(value,L"1")) return 0;
     GetPrivateProfileStringW(L"shell",L"open_id",L"",value,256,config); if (wcscmp(value,L"stored-language-account")) return 0;
     GetPrivateProfileStringW(L"shell",L"api_url",L"",value,256,config); if (wcscmp(value,L"http://127.0.0.1:20001")) return 0;
     GetPrivateProfileStringW(L"shell",L"tcp_only",L"",value,256,config); if (wcscmp(value,L"1")) return 0;
@@ -142,6 +145,7 @@ static int localization_test(const wchar_t *directory) {
         !WritePrivateProfileStringW(L"shell",L"open_id",L"stored-language-account",config) ||
         !WritePrivateProfileStringW(L"shell",L"tcp_only",L"1",config) ||
         !WritePrivateProfileStringW(L"shell",L"capture_messages",L"0",config) ||
+        !WritePrivateProfileStringW(L"shell",L"show_debug_server_select",L"1",config) ||
         !WritePrivateProfileStringW(L"custom",L"keep",L"preserved",config) || !read_config(config) ||
         ui_language_preference_current()!=UI_LANG_AUTO || ui_language_current()!=ui_language_detect()) return 0;
     if (!save_config(config)) return 0;

@@ -3,7 +3,7 @@
  * writable page, never toggling protection on an executing trampoline page. */
 enum { HOOK_SLOT_SIZE=128,HOOK_PAGE_SIZE=4096 };
 typedef struct { BYTE *base,*pending; size_t reserved,committed,used; } HookPool;
-static HookPool hook_pools[32];
+static HookPool hook_pools[33];
 static int hook_slot_compatible(const BYTE *slot,const BYTE *entry,size_t length) {
     size_t position=0,instruction; int64_t relative=(int64_t)(uintptr_t)(slot+64)-(int64_t)(uintptr_t)(entry+5);
     if (relative<INT32_MIN || relative>INT32_MAX) return 0;
