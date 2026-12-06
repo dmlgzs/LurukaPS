@@ -1,0 +1,261 @@
+import policyDefault from '../configs/reborn-door-policy.json' with { type: 'json' }
+import { ErrorCode } from './error-codes.js'
+import { ensure } from './handlers/common.js'
+import { rebornDoorCatalogue } from './reborn-door-catalogue.js'
+
+const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff,
+    object = (value) => !!value && typeof value === 'object' && !Array.isArray(value)
+
+export function rebornDoorLocalCycle(now, hour) {
+    ensure(
+        uint(now) && Number.isInteger(hour) && hour >= 0 && hour <= 23,
+        'Invalid local reborn door clock',
+        ErrorCode.GameConfig,
+    )
+    const start = new Date(now * 1000)
+    start.setHours(hour, 0, 0, 0)
+    if (start.getTime() > now * 1000) start.setDate(start.getDate() - 1)
+    const next = new Date(start)
+    next.setDate(next.getDate() + 1)
+    const from = start.getTime() / 1000,
+        until = next.getTime() / 1000
+    ensure(uint(from) && uint(until) && until > now, 'Local reborn door boundary overflow', ErrorCode.GameConfig)
+    return { key: String(from), from, until }
+}
+
+// Candidate-only state machine. Wire projection and accepted-death integration
+// remain separate; these methods never publish packets or grant rewards.
+export function createRebornDoorState(tables, policy = policyDefault, { candidate = false } = {}) {
+    const enabled = policy.enabled === true
+    if (enabled)
+        ensure(
+            policy.version === 1 &&
+                policy.origin === 'LOCAL' &&
+                (candidate || (policy.reviewOnly === false && policy.humanApproved === true)) &&
+                policy.calendar === 'server-local' &&
+                policy.portalSelection === 'uniform-without-replacement' &&
+                policy.enemySelection === 'tuple-first-relative-weight-fixed-per-door-cycle' &&
+                policy.worldLevelSnapshot === 'cycle-creation' &&
+                policy.abandon === 'retry-fixed-selection-with-new-instance' &&
+                policy.victory === 'accepted-owned-final-death' &&
+                policy.history === 'no-backfill',
+            'Reborn door policy is not enabled for this runtime',
+            ErrorCode.FunctionClosed,
+        )
+    const model = () => rebornDoorCatalogue(tables)
+    function saved(state) {
+        const row = state.rebornDoors
+        if (row === undefined) return null
+        ensure(
+            object(row) &&
+                row.version === 1 &&
+                uint(row.ownerId) &&
+                row.ownerId > 0 &&
+                row.ownerId === state.player.basic_info.id &&
+                object(row.cycles) &&
+                Object.keys(row.cycles).length <= 2 &&
+                typeof row.current === 'string' &&
+                !!row.cycles[row.current] &&
+                uint(row.revision) &&
+                uint(row.nextObjectId),
+            'Invalid reborn door state',
+            ErrorCode.GameConfig,
+        )
+        for (const [key, cycle] of Object.entries(row.cycles)) {
+            ensure(
+                object(cycle) &&
+                    String(cycle.from) === key &&
+                    uint(cycle.from) &&
+                    uint(cycle.until) &&
+                    cycle.until > cycle.from &&
+                    object(cycle.doors),
+                'Invalid reborn door cycle',
+                ErrorCode.GameConfig,
+            )
+            for (const [portalKey, door] of Object.entries(cycle.doors)) {
+                ensure(
+                    object(door) &&
+                        door.portalKey === portalKey &&
+                        uint(door.groupId) &&
+                        uint(door.spawnerId) &&
+                        door.spawnerId > 0 &&
+                        Array.isArray(door.packIds) &&
+                        door.packIds.length > 0 &&
+                        door.packIds.length <= 24 &&
+                        door.packIds.every((id) => uint(id) && id > 0) &&
+                        uint(door.worldLevel) &&
+                        door.worldLevel > 0 &&
+                        ['available', 'entered', 'defeated'].includes(door.status),
+                    'Invalid reborn door selection',
+                    ErrorCode.GameConfig,
+                )
+                const portal = model().portals.get(portalKey),
+                    candidates = portal?.enemyPools.get(door.worldLevel)
+                ensure(
+                    candidates?.some(
+                        (entry) =>
+                            entry.groupId === door.groupId &&
+                            entry.spawnerId === door.spawnerId &&
+                            entry.packIds.length === door.packIds.length &&
+                            entry.packIds.every((id, index) => id === door.packIds[index]),
+                    ),
+                    'Saved reborn door selection has no current reference',
+                    ErrorCode.GameConfig,
+                )
+                ensure(
+                    door.objectId === undefined ||
+                        (uint(door.objectId) && door.objectId >= 10000000 && door.objectId <= 99999999),
+                    'Invalid saved reborn dynamic identity',
+                    ErrorCode.GameConfig,
+                )
+            }
+        }
+        if (row.active)
+            ensure(
+                object(row.active) &&
+                    row.cycles[row.active.cycle]?.doors[row.active.portalKey]?.objectId === row.active.objectId &&
+                    uint(row.active.objectId) &&
+                    row.active.objectId >= 10000000 &&
+                    ['entered', 'defeated'].includes(row.cycles[row.active.cycle].doors[row.active.portalKey].status),
+                'Reborn door active instance is missing',
+                ErrorCode.GameConfig,
+            )
+        return row
+    }
+    function draft(state) {
+        ensure(
+            uint(state.player.basic_info.id) && state.player.basic_info.id > 0,
+            'Invalid reborn door owner',
+            ErrorCode.GameConfig,
+        )
+        const old = saved(state)
+        return old
+            ? structuredClone(old)
+            : {
+                  version: 1,
+                  ownerId: state.player.basic_info.id,
+                  revision: 0,
+                  cycles: {},
+                  active: null,
+                  nextObjectId: 10000000,
+              }
+    }
+    function install(state, row) {
+        ensure(row.revision < 0xffffffff, 'Reborn door revision exhausted', ErrorCode.GameConfig)
+        row.revision++
+        state.rebornDoors = row
+    }
+    function draw(random, size) {
+        const result = random(size)
+        ensure(uint(result) && result < size, 'Invalid reborn door random draw', ErrorCode.GameConfig)
+        return result
+    }
+    function prepare(state, now, worldLevel, random) {
+        if (!enabled) return false
+        ensure(uint(worldLevel) && worldLevel > 0, 'Invalid reborn door world level', ErrorCode.GameConfig)
+        const boundary = rebornDoorLocalCycle(now, policy.resetHour),
+            current = saved(state)
+        if (current?.cycles[boundary.key]) return false
+        const row = draft(state),
+            doors = {}
+        for (const { row: group, portals } of model().groups.values()) {
+            const pool = portals.filter((portal) => portal.difficulties.has(worldLevel))
+            ensure(
+                pool.length >= group.rebornQuantity,
+                'Reborn door difficulty has too few configured portals',
+                ErrorCode.GameConfig,
+            )
+            for (let count = 0; count < group.rebornQuantity; count++) {
+                const [portal] = pool.splice(draw(random, pool.length), 1),
+                    candidates = portal.enemyPools.get(worldLevel)
+                ensure(candidates?.length, 'Reborn door difficulty is not configured', ErrorCode.GameConfig)
+                const total = candidates.reduce((sum, item) => sum + item.weight, 0)
+                ensure(uint(total) && total > 0, 'Invalid reborn enemy pool total', ErrorCode.GameConfig)
+                let roll = draw(random, total)
+                const selected = candidates.find((item) => {
+                    roll -= item.weight
+                    return roll < 0
+                })
+                doors[portal.key] = {
+                    portalKey: portal.key,
+                    worldLevel,
+                    groupId: selected.groupId,
+                    spawnerId: selected.spawnerId,
+                    packIds: [...selected.packIds],
+                    status: 'available',
+                }
+            }
+        }
+        row.cycles[boundary.key] = { ...boundary, doors }
+        row.current = boundary.key
+        for (const key of Object.keys(row.cycles))
+            if (key !== row.current && key !== row.active?.cycle) delete row.cycles[key]
+        install(state, row)
+        return true
+    }
+    function active(state) {
+        if (!enabled) return null
+        const row = saved(state)
+        return row?.active
+            ? {
+                  identity: row.active,
+                  door: row.cycles[row.active.cycle].doors[row.active.portalKey],
+                  portal: model().portals.get(row.active.portalKey),
+              }
+            : null
+    }
+    function admitEntry(state, pointId, now) {
+        if (!enabled) return null
+        const portal = model().entryPoints.get(pointId)
+        if (!portal) return null
+        const row = saved(state),
+            boundary = rebornDoorLocalCycle(now, policy.resetHour),
+            door = row?.cycles[boundary.key]?.doors[portal.key]
+        ensure(
+            state.world.map_id === portal.row.cityId && !row?.active && door?.status === 'available',
+            'Reborn door is not active',
+            ErrorCode.PointInvalid,
+        )
+        return { cycle: boundary.key, portalKey: portal.key, portal, door }
+    }
+    function enter(state, admission, now) {
+        ensure(enabled && uint(now), 'Reborn door runtime is unavailable', ErrorCode.FunctionClosed)
+        const fresh = admitEntry(state, admission.portal.entry.id, now)
+        ensure(
+            fresh?.cycle === admission.cycle && fresh.portalKey === admission.portalKey,
+            'Reborn door admission changed',
+            ErrorCode.PointInvalid,
+        )
+        const row = draft(state),
+            door = row.cycles[fresh.cycle].doors[fresh.portalKey]
+        ensure(row.nextObjectId < 99999999, 'Reborn door dynamic identity exhausted', ErrorCode.GameConfig)
+        const map = fresh.portal.entry.cityId
+        let attempts = 0
+        while (state.worldObjects?.[`${map}:${row.nextObjectId}`]) {
+            ensure(
+                ++attempts <= 1024 && row.nextObjectId < 99999998,
+                'Reborn door dynamic identity work limit',
+                ErrorCode.GameConfig,
+            )
+            row.nextObjectId++
+        }
+        const objectId = row.nextObjectId++
+        Object.assign(door, { status: 'entered', objectId, enteredAt: now })
+        row.active = { cycle: fresh.cycle, portalKey: fresh.portalKey, objectId }
+        install(state, row)
+        return active(state)
+    }
+    function leave(state) {
+        if (!enabled || !saved(state)?.active) return false
+        const row = draft(state),
+            door = row.cycles[row.active.cycle].doors[row.active.portalKey]
+        // This is proposed candidate behavior, not an approved official rule:
+        // an uncompleted entry retains its selected group for a future retry.
+        if (door.status === 'entered') door.status = 'available'
+        row.active = null
+        for (const key of Object.keys(row.cycles)) if (key !== row.current) delete row.cycles[key]
+        install(state, row)
+        return true
+    }
+    return { enabled, model, prepare, active, admitEntry, enter, leave }
+}
