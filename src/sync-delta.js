@@ -230,11 +230,24 @@ class Delta {
         return out
     }
     mark(input) {
-        const { marks = [], del_mark_list = [], ...other } = input
+        const {
+            marks = [],
+            del_mark_list = [],
+            active_door_scene = [],
+            del_active_door_scene_list = [],
+            ...other
+        } = input
         const out = this.fields('mark.fields', other),
-            rows = this.rows('mark.rows', marks, 'guid', del_mark_list)
+            rows = this.rows('mark.rows', marks, 'guid', del_mark_list),
+            doors = this.rows('mark.doors', active_door_scene, 'door_obj_id', del_active_door_scene_list)
+        // Current MapStore.SyncMarkInfos applies door upserts, then deletions.
+        // Tombstones are commands; forget removed rows even if this packet also
+        // contains them, so an identical later activation is not suppressed.
+        for (const id of del_active_door_scene_list) this.bucket('mark.doors').delete(String(id))
         if (rows.length) out.marks = rows
         if (del_mark_list.length) out.del_mark_list = del_mark_list
+        if (doors.length) out.active_door_scene = doors
+        if (del_active_door_scene_list.length) out.del_active_door_scene_list = del_active_door_scene_list
         return out
     }
     playable(input) {
