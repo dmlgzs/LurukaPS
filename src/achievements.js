@@ -159,6 +159,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'weekly-clears' ||
             rule.sourceKey === 'duel-victories' ||
             rule.sourceKey === 'capture-specific' ||
+            rule.sourceKey === 'capture-probability' ||
             rule.sourceKey === 'capture-talent' ||
             rule.sourceKey === 'mount-no-food' ||
             rule.sourceKey === 'cathbelle-release' ||
@@ -301,6 +302,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'weekly-clears' ||
             rule.sourceKey === 'duel-victories' ||
             rule.sourceKey === 'capture-specific' ||
+            rule.sourceKey === 'capture-probability' ||
             rule.sourceKey === 'hero-skill-use' ||
             rule.sourceKey === 'character-skill' ||
             rule.sourceKey === 'character-summon-damage' ||

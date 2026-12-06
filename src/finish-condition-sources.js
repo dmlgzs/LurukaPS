@@ -1,5 +1,6 @@
 // Reuse verified source validators/getters; boolean syntax belongs to the engine.
 import { specialMissRule, specialMissValue } from './special-miss-progress.js'
+import { captureProbabilityRule, captureProbabilityValue } from './capture-probability-progress.js'
 import { captureTalentProgressRule, captureTalentProgressValue } from './capture-talent-progress.js'
 import { canteenFoodAdditionRule, canteenFoodAdditionValue } from './canteen-food-additions.js'
 import { journeyAstraxiomLevelRule, journeyAstraxiomLevelValue } from './journey-astraxiom-level.js'
@@ -197,6 +198,7 @@ function registry() {
     bind('crisis', [15057, 15058, 16035], crisisAchievementRule, crisisAchievementValue)
     bind('potential-training', [16043], potentialTrainingProgressRule, potentialTrainingProgressValue)
     bind('capture-card-event', [15084], captureCardProgressRule, captureCardProgressValue)
+    bind('capture-probability', [15036], captureProbabilityRule, captureProbabilityValue)
     bind('npc-roster', [15060], npcRosterElementRule, npcRosterElementValue, one)
     bind('npc-weather', [15061], npcWeatherProgressRule, npcWeatherProgressValue, one)
     bind(

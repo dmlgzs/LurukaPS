@@ -1,4 +1,6 @@
 import { recordNoviceCounter } from '../novice-counters.js'
+import { recordCaptureProbability } from '../capture-probability-progress.js'
+import { notifyConditionAchievements } from '../achievements.js'
 import { ErrorCode } from '../error-codes.js'
 import { recordActiveProgress } from '../daily-active.js'
 import { ensure } from './common.js'
@@ -218,6 +220,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
         }
         if (!outcome.success) {
             card.state = 'failed'
+            if (recordCaptureProbability(c, r.catch_key)) notifyConditionAchievements(c, 'capture-probability')
             return { tar_id: id, success: false, guid: '0', rand_rate: outcome.randRate, rewards: { rewards: [] } }
         }
         const profile = structuredClone(catchSpecimen(c, resolved, policy.strategy === 'current-client').profile)
@@ -241,6 +244,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
         card.state = 'used'
         card.target_id = id
         card.result_guid = pet.guid
+        if (recordCaptureProbability(c, r.catch_key)) notifyConditionAchievements(c, 'capture-probability')
         recordNoviceCounter(c.state, 'captures', 1)
         if ([1, 2].includes(c.tables.find('enemy', enemy.config_id)?.enemyType))
             recordActiveProgress(c.tables, c.state, 15014, 1, c.now)

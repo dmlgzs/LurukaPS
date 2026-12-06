@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "condition": 15036,
+    "source": "new-settled-card-probability-and-outcome",
+    "unit": "integer-basis-points",
+    "comparison": "1-strict-greater-2-strict-less",
+    "result": "1-success-2-failure",
+    "historyBackfill": false,
+    "TODO": [
+        "The dedicated official HighorLowCatch backend predicate is not available. Selectors follow the current four finishCondition texts and strict high/low wording.",
+        "Compare the probability committed by the selected catch model, in integer basis points; official hidden raw-probability comparison is not recovered.",
+        "Do not infer low probability from rarity or a successful catch. The default guaranteed model contributes no low-probability successes or high-probability failures.",
+        "Only new validated CatchPet result transactions produce facts. Old receipts, cancellations, inventory grants, GM pets, replay and cold login do not backfill counts."
+    ]
+}
