@@ -2,6 +2,7 @@ import { deserialize, serialize } from 'node:v8'
 import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { redPointSnapshot } from './red-point-state.js'
 import { enterHeroFoodSession, settleHeroFood, heroFoodDue, replayHeroFood, leaveHeroFoodSession } from './hero-food.js'
+import { observeMountNoFood, mountNoFoodDue, mountNoFoodPersistence } from './mount-no-food-progress.js'
 import { createRebornDoorRuntime } from './reborn-door-runtime.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
@@ -1133,6 +1134,7 @@ export class Game {
                 this.legacyMatchTeams.onLogin(session.id)
                 const previousMapId = state.world.map_id
                 delete state.world.mountActionLifecycle // A login never inherits prior-session exit authorization.
+                delete state.mountNoFoodRuntime
                 delete state.world.eventRuntime // Re-authorize saved event admissions through a fresh10715 after scene load.
                 // A full entry can reuse the same transport token. Unconfirmed
                 // range signals belong to the prior scene execution, while
@@ -1970,7 +1972,10 @@ export class Game {
                     pushBefore: Object.assign((name, value) => emit(before, name, value), {
                         combatSnapshotStream: before,
                     }),
-                    pushWorldPosition: (value) => emit(before, 'CSProtoWorldMapSync', value, { worldPoseOnly: true }),
+                    pushWorldPosition: (value) => {
+                        delete state.mountNoFoodRuntime
+                        emit(before, 'CSProtoWorldMapSync', value, { worldPoseOnly: true })
+                    },
                     push: Object.assign((name, value) => emit(pushes, name, value, { pushSeq: frame.pushSeq }), {
                         combatSnapshotStream: pushes,
                     }),
@@ -2023,6 +2028,7 @@ export class Game {
                 // reconnects; login preparation must not consume it silently.
                 if (!battleReport) refreshWorldDailyCollections(context)
                 if (e.name === 'CSProtoTryCreateWorldObj') refreshWorldBossRespawns(context, { force: true })
+                if (!battleReport) observeMountNoFood(context)
                 const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
                 if (!unchangedReadQueries.has(e.name))
                     settleFriendlyPetLife(context, {
@@ -2235,6 +2241,7 @@ export class Game {
                         : []
                 reconcileHomeStage(this.tables, state)
                 if (!battleReport) finishStamina(this.tables, state, now)
+                if (!battleReport) observeMountNoFood(context)
                 if (!battleReport) notifyAchievements(context)
                 const collectionExploration =
                     (state.homeRevision || 0) !== homeRevision
@@ -2505,103 +2512,106 @@ export class Game {
                 )
                 return delivered
             },
-            systemUnlockPersistence(
-                dnaTreePersistence({
-                    defer:
-                        deferredMessages.has(e.name) &&
-                        !(
-                            e.name === 'CSProtoBattleInfoReduce' &&
-                            this.teamV2.runs.routingVersion.get(session.id)?.run_id
-                        ),
-                    skipUnchanged: unchangedReadQueries.has(e.name),
-                    // Pure phase/trace acknowledgments do not require a disk commit.
-                    // Item actions and newly granted After rewards remain durable.
-                    logDeferred: deferredTaskProgress.has(e.name),
-                    // Initialize requests also pass through common task recovery.
-                    // Newly granted After items must not wait for the metadata flush.
-                    persistWhen:
-                        e.name === 'CSProtoBattleInfoReduce'
-                            ? (draft, base) =>
-                                  draft.abyss !== base.abyss ||
-                                  (draft.npcFastKillProgress?.revision ?? 0) !==
-                                      (base.npcFastKillProgress?.revision ?? 0) ||
-                                  (draft.rebornDoors?.settlementRevision ?? 0) !==
-                                      (base.rebornDoors?.settlementRevision ?? 0) ||
-                                  (draft.rebornDoors?.lootRevision ?? 0) !== (base.rebornDoors?.lootRevision ?? 0) ||
-                                  draft.weeklyDungeonRecords !== base.weeklyDungeonRecords ||
-                                  (draft.materialClearRevision ?? 0) !== (base.materialClearRevision ?? 0) ||
-                                  (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||
-                                  (draft.repeatClearRevision ?? 0) !== (base.repeatClearRevision ?? 0) ||
-                                  crisisRevision(draft) !== crisisRevision(base) ||
-                                  (draft.npcDuelWeatherProgress?.revision ?? 0) !==
-                                      (base.npcDuelWeatherProgress?.revision ?? 0) ||
-                                  (draft.explorationKillRevision ?? 0) !== (base.explorationKillRevision ?? 0) ||
-                                  (draft.enemyBreakProgress?.revision ?? 0) !==
-                                      (base.enemyBreakProgress?.revision ?? 0) ||
-                                  (draft.worldBossKillProgress?.revision ?? 0) !==
-                                      (base.worldBossKillProgress?.revision ?? 0) ||
-                                  (draft.worldBossNoDamageProgress?.revision ?? 0) !==
-                                      (base.worldBossNoDamageProgress?.revision ?? 0) ||
-                                  (draft.worldBossDaily?.revision ?? 0) !== (base.worldBossDaily?.revision ?? 0) ||
-                                  (draft.worldBossRespawns?.revision ?? 0) !==
-                                      (base.worldBossRespawns?.revision ?? 0) ||
-                                  (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0) ||
-                                  (draft.heroDefeatProgress?.revision ?? 0) !==
-                                      (base.heroDefeatProgress?.revision ?? 0) ||
-                                  (draft.petDefeatProgress?.revision ?? 0) !==
-                                      (base.petDefeatProgress?.revision ?? 0) ||
-                                  (draft.bossBreakKillProgress?.revision ?? 0) !==
-                                      (base.bossBreakKillProgress?.revision ?? 0) ||
-                                  (draft.bossLowHpProgress?.revision ?? 0) !==
-                                      (base.bossLowHpProgress?.revision ?? 0) ||
-                                  (draft.heroSkillKillProgress?.revision ?? 0) !==
-                                      (base.heroSkillKillProgress?.revision ?? 0) ||
-                                  (draft.playerDamageProgress?.noticeRevision ?? 0) !==
-                                      (base.playerDamageProgress?.noticeRevision ?? 0) ||
-                                  (draft.characterSummonDamageProgress?.noticeRevision ?? 0) !==
-                                      (base.characterSummonDamageProgress?.noticeRevision ?? 0) ||
-                                  (draft.lumiDamageProgress?.noticeRevision ?? 0) !==
-                                      (base.lumiDamageProgress?.noticeRevision ?? 0) ||
-                                  (draft.xiangziSummonDamageProgress?.noticeRevision ?? 0) !==
-                                      (base.xiangziSummonDamageProgress?.noticeRevision ?? 0) ||
-                                  (draft.characterHealProgress?.noticeRevision ?? 0) !==
-                                      (base.characterHealProgress?.noticeRevision ?? 0) ||
-                                  (draft.teraraHealProgress?.noticeRevision ?? 0) !==
-                                      (base.teraraHealProgress?.noticeRevision ?? 0) ||
-                                  (draft.xiaoyuBuffProgress?.noticeRevision ?? 0) !==
-                                      (base.xiaoyuBuffProgress?.noticeRevision ?? 0) ||
-                                  (draft.nonoBreakProgress?.noticeRevision ?? 0) !==
-                                      (base.nonoBreakProgress?.noticeRevision ?? 0) ||
-                                  (draft.pengpengHitProgress?.noticeRevision ?? 0) !==
-                                      (base.pengpengHitProgress?.noticeRevision ?? 0) ||
-                                  (draft.metsaPickupProgress?.noticeRevision ?? 0) !==
-                                      (base.metsaPickupProgress?.noticeRevision ?? 0) ||
-                                  (draft.faridahPursuitProgress?.noticeRevision ?? 0) !==
-                                      (base.faridahPursuitProgress?.noticeRevision ?? 0) ||
-                                  (draft.lilyGuardProgress?.noticeRevision ?? 0) !==
-                                      (base.lilyGuardProgress?.noticeRevision ?? 0) ||
-                                  (draft.mapleSecondStageProgress?.noticeRevision ?? 0) !==
-                                      (base.mapleSecondStageProgress?.noticeRevision ?? 0) ||
-                                  (draft.overlimitDamageProgress?.noticeRevision ?? 0) !==
-                                      (base.overlimitDamageProgress?.noticeRevision ?? 0) ||
-                                  (draft.playerDamagePeakProgress?.noticeRevision ?? 0) !==
-                                      (base.playerDamagePeakProgress?.noticeRevision ?? 0)
-                            : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
-                              ? (draft, base) => {
-                                    if ((draft.taskItemRevision ?? 0) !== (base.taskItemRevision ?? 0)) return true
-                                    // Also cover another task completed by the normal recovery pass.
-                                    return Object.entries(draft.taskAfterReceipts ?? {}).some(
-                                        ([key, rewards]) => !base.taskAfterReceipts?.[key] && rewards.length > 0,
-                                    )
-                                }
-                              : undefined,
-                    fork:
-                        e.name === 'CSProtoBattleInfoReduce'
-                            ? forkBattleReport
-                            : deferredMessages.has(e.name)
-                              ? forkWithoutPets
-                              : undefined,
-                }),
+            mountNoFoodPersistence(
+                systemUnlockPersistence(
+                    dnaTreePersistence({
+                        defer:
+                            deferredMessages.has(e.name) &&
+                            !(
+                                e.name === 'CSProtoBattleInfoReduce' &&
+                                this.teamV2.runs.routingVersion.get(session.id)?.run_id
+                            ),
+                        skipUnchanged: unchangedReadQueries.has(e.name),
+                        // Pure phase/trace acknowledgments do not require a disk commit.
+                        // Item actions and newly granted After rewards remain durable.
+                        logDeferred: deferredTaskProgress.has(e.name),
+                        // Initialize requests also pass through common task recovery.
+                        // Newly granted After items must not wait for the metadata flush.
+                        persistWhen:
+                            e.name === 'CSProtoBattleInfoReduce'
+                                ? (draft, base) =>
+                                      draft.abyss !== base.abyss ||
+                                      (draft.npcFastKillProgress?.revision ?? 0) !==
+                                          (base.npcFastKillProgress?.revision ?? 0) ||
+                                      (draft.rebornDoors?.settlementRevision ?? 0) !==
+                                          (base.rebornDoors?.settlementRevision ?? 0) ||
+                                      (draft.rebornDoors?.lootRevision ?? 0) !==
+                                          (base.rebornDoors?.lootRevision ?? 0) ||
+                                      draft.weeklyDungeonRecords !== base.weeklyDungeonRecords ||
+                                      (draft.materialClearRevision ?? 0) !== (base.materialClearRevision ?? 0) ||
+                                      (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||
+                                      (draft.repeatClearRevision ?? 0) !== (base.repeatClearRevision ?? 0) ||
+                                      crisisRevision(draft) !== crisisRevision(base) ||
+                                      (draft.npcDuelWeatherProgress?.revision ?? 0) !==
+                                          (base.npcDuelWeatherProgress?.revision ?? 0) ||
+                                      (draft.explorationKillRevision ?? 0) !== (base.explorationKillRevision ?? 0) ||
+                                      (draft.enemyBreakProgress?.revision ?? 0) !==
+                                          (base.enemyBreakProgress?.revision ?? 0) ||
+                                      (draft.worldBossKillProgress?.revision ?? 0) !==
+                                          (base.worldBossKillProgress?.revision ?? 0) ||
+                                      (draft.worldBossNoDamageProgress?.revision ?? 0) !==
+                                          (base.worldBossNoDamageProgress?.revision ?? 0) ||
+                                      (draft.worldBossDaily?.revision ?? 0) !== (base.worldBossDaily?.revision ?? 0) ||
+                                      (draft.worldBossRespawns?.revision ?? 0) !==
+                                          (base.worldBossRespawns?.revision ?? 0) ||
+                                      (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0) ||
+                                      (draft.heroDefeatProgress?.revision ?? 0) !==
+                                          (base.heroDefeatProgress?.revision ?? 0) ||
+                                      (draft.petDefeatProgress?.revision ?? 0) !==
+                                          (base.petDefeatProgress?.revision ?? 0) ||
+                                      (draft.bossBreakKillProgress?.revision ?? 0) !==
+                                          (base.bossBreakKillProgress?.revision ?? 0) ||
+                                      (draft.bossLowHpProgress?.revision ?? 0) !==
+                                          (base.bossLowHpProgress?.revision ?? 0) ||
+                                      (draft.heroSkillKillProgress?.revision ?? 0) !==
+                                          (base.heroSkillKillProgress?.revision ?? 0) ||
+                                      (draft.playerDamageProgress?.noticeRevision ?? 0) !==
+                                          (base.playerDamageProgress?.noticeRevision ?? 0) ||
+                                      (draft.characterSummonDamageProgress?.noticeRevision ?? 0) !==
+                                          (base.characterSummonDamageProgress?.noticeRevision ?? 0) ||
+                                      (draft.lumiDamageProgress?.noticeRevision ?? 0) !==
+                                          (base.lumiDamageProgress?.noticeRevision ?? 0) ||
+                                      (draft.xiangziSummonDamageProgress?.noticeRevision ?? 0) !==
+                                          (base.xiangziSummonDamageProgress?.noticeRevision ?? 0) ||
+                                      (draft.characterHealProgress?.noticeRevision ?? 0) !==
+                                          (base.characterHealProgress?.noticeRevision ?? 0) ||
+                                      (draft.teraraHealProgress?.noticeRevision ?? 0) !==
+                                          (base.teraraHealProgress?.noticeRevision ?? 0) ||
+                                      (draft.xiaoyuBuffProgress?.noticeRevision ?? 0) !==
+                                          (base.xiaoyuBuffProgress?.noticeRevision ?? 0) ||
+                                      (draft.nonoBreakProgress?.noticeRevision ?? 0) !==
+                                          (base.nonoBreakProgress?.noticeRevision ?? 0) ||
+                                      (draft.pengpengHitProgress?.noticeRevision ?? 0) !==
+                                          (base.pengpengHitProgress?.noticeRevision ?? 0) ||
+                                      (draft.metsaPickupProgress?.noticeRevision ?? 0) !==
+                                          (base.metsaPickupProgress?.noticeRevision ?? 0) ||
+                                      (draft.faridahPursuitProgress?.noticeRevision ?? 0) !==
+                                          (base.faridahPursuitProgress?.noticeRevision ?? 0) ||
+                                      (draft.lilyGuardProgress?.noticeRevision ?? 0) !==
+                                          (base.lilyGuardProgress?.noticeRevision ?? 0) ||
+                                      (draft.mapleSecondStageProgress?.noticeRevision ?? 0) !==
+                                          (base.mapleSecondStageProgress?.noticeRevision ?? 0) ||
+                                      (draft.overlimitDamageProgress?.noticeRevision ?? 0) !==
+                                          (base.overlimitDamageProgress?.noticeRevision ?? 0) ||
+                                      (draft.playerDamagePeakProgress?.noticeRevision ?? 0) !==
+                                          (base.playerDamagePeakProgress?.noticeRevision ?? 0)
+                                : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
+                                  ? (draft, base) => {
+                                        if ((draft.taskItemRevision ?? 0) !== (base.taskItemRevision ?? 0)) return true
+                                        // Also cover another task completed by the normal recovery pass.
+                                        return Object.entries(draft.taskAfterReceipts ?? {}).some(
+                                            ([key, rewards]) => !base.taskAfterReceipts?.[key] && rewards.length > 0,
+                                        )
+                                    }
+                                  : undefined,
+                        fork:
+                            e.name === 'CSProtoBattleInfoReduce'
+                                ? forkBattleReport
+                                : deferredMessages.has(e.name)
+                                  ? forkWithoutPets
+                                  : undefined,
+                    }),
+                ),
             ),
         )
     }
@@ -2610,6 +2620,7 @@ export class Game {
         const current = this.store.load(session.id).state
         if (
             !current.heroFood &&
+            !current.mountNoFoodRuntime &&
             !Object.values(current.combat?.friendlyPets ?? {}).some((row) => row.alive_state === 1)
         )
             return
@@ -2621,6 +2632,8 @@ export class Game {
                 combatSessionId: session.token,
                 pushBefore: () => {},
             }
+            observeMountNoFood(c)
+            delete state.mountNoFoodRuntime
             leaveHeroFoodSession(c)
             settleFriendlyPetLife(c, { leave: true })
         })
@@ -2696,6 +2709,7 @@ export class Game {
             current = this.store.load(id).state
         requireProductionWorkModel(current, this.productionWorkPolicy)
         const foodReady = !!session?.entered && heroFoodDue(current, now, session.token)
+        const mountNoFoodReady = !!session?.entered && mountNoFoodDue(current, now, session.token)
         const petLifeReady = !!session?.entered && friendlyPetLifeDue(current, now, session.token)
         const medicineReady = medicineDue(current, now)
         const breakReady = serverBreakDue(current, arenaNowMs)
@@ -2730,6 +2744,7 @@ export class Game {
                     ? abyssTimeoutDue(this.tables, current, now)
                     : false,
             durable =
+                mountNoFoodReady ||
                 rebornDoorReady ||
                 dnaReady ||
                 bossRespawnReady ||
@@ -2750,6 +2765,7 @@ export class Game {
                 !!abyssDue ||
                 !!npcArenaOutcome(current, exact)
         if (
+            !mountNoFoodReady &&
             !rebornDoorReady &&
             !bossRespawnReady &&
             !worldCollectionReady &&
@@ -2816,6 +2832,16 @@ export class Game {
                         combatSessionId: session.token,
                         pushBefore: (name, value) => packets.push(this.packet(name, value)),
                     })
+                if (mountNoFoodReady) {
+                    const context = {
+                        state,
+                        tables: this.tables,
+                        now,
+                        combatSessionId: session.token,
+                        pushBefore: (name, value) => packets.push(this.packet(name, value)),
+                    }
+                    if (observeMountNoFood(context)) notifyConditionAchievements(context, 'mount-no-food')
+                }
                 if (petLifeReady)
                     settleFriendlyPetLife({
                         state,

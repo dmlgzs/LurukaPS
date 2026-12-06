@@ -199,6 +199,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         if (!options.replay) delete s.playableResetOrigins
         if (!options.fallRecovery) resetFallRecoveryScope(s)
         if (!options.replay) {
+            delete s.mountNoFoodRuntime
             beginSceneTransition(s, c.previousMapId, c.now, cmd)
             clearWorldEventRuntime(s)
             delete s.taskRangeSignals
@@ -502,6 +503,7 @@ export function registerWorld(on) {
             c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
         }
         if (sameScene && !c.state.sharedTeamRun) {
+            delete c.state.mountNoFoodRuntime
             resetFallRecoveryScope(c.state)
             c.pushWorldPosition(worldPositionPayload(c, r.client_trans_data ?? 0))
             return {}

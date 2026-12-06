@@ -160,6 +160,7 @@ export function mountPayload(tables, state) {
 
 // Active riding is scene-local. The selected roulette mount remains available.
 export function clearSceneMount(state, previousMapId = state.world.map_id) {
+    delete state.mountNoFoodRuntime
     const world = state.world
     endMountActionLifecycle(state, previousMapId)
     const changed = world.status === 1 || (world.mount && world.mount !== '0') || !!world.mount_status

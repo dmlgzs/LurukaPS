@@ -1,0 +1,19 @@
+{
+    "version": 1,
+    "enabled": true,
+    "origin": "LOCAL",
+    "approved": true,
+    "officiallyVerified": false,
+    "condition": 15083,
+    "satiety": "exact-zero",
+    "clock": "current-accepted-ride-online-server-seconds",
+    "comparison": "strictly-greater",
+    "interrupt": ["dismount", "different-instance", "food", "pause", "teleport", "disconnect"],
+    "sameMountAcknowledgement": "preserve-start",
+    "backfill": false,
+    "todo": [
+        "Official backend hunger predicate and timing are not recovered; exact-zero and interruption policy were approved locally.",
+        "Do not infer zero from a red satiety bar, an absent pet or missing capacity.",
+        "Mount satiety drain/recovery remains separate; this observer neither spends satiety nor invents offline history."
+    ]
+}
