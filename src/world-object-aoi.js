@@ -287,6 +287,37 @@ export function worldItemInteractionSource(tables, state, objectId) {
     )
     return source
 }
+function requireEnemySource(c, id, deleting = false, definition = undefined) {
+    const tables = scopedTables(c.tables, c.state)
+    if (id.kind === 3) worldSource(tables, c.state, id.objectId, deleting)
+    definition ??= enemyDefinition(c.tables, c.state, id.guid)
+    ensure(
+        definition && !definition.npc_duel,
+        'World enemy is not in the current declared roster',
+        ErrorCode.InvalidTarget,
+    )
+    ensure(
+        deleting ||
+            (!inactiveCampaignEnemyGroup(c.tables, c.state, id.guid) && !currentCaptureResult(c.state, id.guid)),
+        'World enemy is not currently available',
+        ErrorCode.InvalidTarget,
+    )
+    return definition
+}
+// Capture already resolves the configured member. Reuse the same current
+// logical admission as creation, including task and dynamic sources; AOI
+// presentation leases alone neither permit nor forbid a delayed result.
+export function worldEnemySourceAvailable(c, value, definition) {
+    const id = identity(value)
+    if (![3, 4, 7].includes(id.kind)) return false
+    try {
+        requireEnemySource(c, id, false, definition)
+        return true
+    } catch (error) {
+        if (error.code === ErrorCode.InvalidTarget) return false
+        throw error
+    }
+}
 function describe(c, id, deleting = false) {
     ensure(
         [3, 4, 7, 26, 6].includes(id.kind),
@@ -295,19 +326,7 @@ function describe(c, id, deleting = false) {
     )
     const tables = scopedTables(c.tables, c.state)
     if ([3, 4, 7].includes(id.kind)) {
-        if (id.kind === 3) worldSource(tables, c.state, id.objectId, deleting)
-        const definition = enemyDefinition(c.tables, c.state, id.guid)
-        ensure(
-            definition && !definition.npc_duel,
-            'World enemy is not in the current declared roster',
-            ErrorCode.InvalidTarget,
-        )
-        ensure(
-            deleting ||
-                (!inactiveCampaignEnemyGroup(c.tables, c.state, id.guid) && !currentCaptureResult(c.state, id.guid)),
-            'World enemy is not currently available',
-            ErrorCode.InvalidTarget,
-        )
+        const definition = requireEnemySource(c, id, deleting)
         return { ...id, definition, objId: id.objectId, agentType: 4 }
     }
     if (id.kind === 26) {

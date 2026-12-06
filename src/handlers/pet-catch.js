@@ -11,6 +11,7 @@ import { retireCapturedEnemy } from './world-combat.js'
 import { catchCardDefinition, petCatchOutcome } from '../pet-catch-policy.js'
 import { captureSpawnScope, currentCaptureResult, sameCaptureSpawnScope } from '../pet-capture-scope.js'
 import { combatState } from '../combat-state.js'
+import { worldEnemySourceAvailable } from '../world-object-aoi.js'
 import { recordCaptureTalent } from '../capture-talent-progress.js'
 import { observePermanentPetAcquisition, PetAcquisitionSource } from '../pet-acquisition-context.js'
 import { randomBytes } from 'node:crypto'
@@ -55,7 +56,12 @@ function target(c, value, preview = false, probabilityQuery = false) {
         `Target is not a catchable pet in the current map (map=${c.state.world.map_id}, target=${id})`,
         probabilityQuery ? ErrorCode.InvalidTarget : ErrorCode.InvalidArgument,
     )
-    if (preview && currentCaptureResult(c.state, id)) return null
+    const captured = currentCaptureResult(c.state, id)
+    if (preview && captured) return null
+    if (!captured && !worldEnemySourceAvailable(c, id, enemy)) {
+        if (preview) return null
+        ensure(false, 'Catch target is not currently available', ErrorCode.CannotCatch)
+    }
     const config = c.tables.find('enemy', enemy.config_id),
         pack = c.tables.find('enemy_pack', enemy.pack_id),
         petId = config?.petId
