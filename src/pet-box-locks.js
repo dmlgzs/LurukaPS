@@ -23,14 +23,17 @@ export function lockedPetBoxes(tables, state) {
 
 export function changePetBoxLock(c, r) {
     const count = petBoxCount(c.tables),
-        ids = lockedPetBoxes(c.tables, c.state)
+        ids = lockedPetBoxes(c.tables, c.state),
+        // Current CSLockPetBox.get_lockOperate returns uint default 0 when
+        // absent. Lua pagePetBox uses that operation to unlock a house.
+        operation = r.lock_operate === undefined ? 0 : r.lock_operate
     ensure(
         Number.isInteger(r.box_id) && r.box_id >= 1 && r.box_id <= count,
         'Pet box does not exist',
         ErrorCode.PetBoxNotExist,
     )
-    ensure(r.lock_operate === 0 || r.lock_operate === 1, 'Invalid pet box lock operation', ErrorCode.PetLockOperate)
-    if (r.lock_operate === 1) {
+    ensure(operation === 0 || operation === 1, 'Invalid pet box lock operation', ErrorCode.PetLockOperate)
+    if (operation === 1) {
         ensure(!ids.includes(r.box_id), 'Pet box already locked', ErrorCode.PetBoxAlreadlyLock)
         ensure(ids.length + 1 < count, 'Cannot lock every pet box', ErrorCode.PetBoxNotAllowLockAll)
         ids.push(r.box_id)
