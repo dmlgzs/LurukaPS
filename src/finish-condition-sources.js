@@ -87,6 +87,7 @@ import { heroSkillKillRule, heroSkillKillValue } from './hero-skill-kill-progres
 import { bossBreakKillRule, bossBreakKillValue } from './boss-break-kill-progress.js'
 import { petCombatSpeciesRule, petCombatSpeciesValue } from './pet-combat-species-progress.js'
 import { npcEndAliveRule, npcEndAliveValue } from './npc-end-alive-progress.js'
+import { npcSingleKiboKillRule, npcSingleKiboKillValue } from './npc-single-kibo-kill-progress.js'
 import { playerDamageProgressRule, playerDamageProgressValue } from './player-damage-progress.js'
 import { petSignatureWindowRule, petSignatureWindowValue } from './pet-signature-window-progress.js'
 import { comboProgressRule, comboProgressValue } from './combo-progress.js'
@@ -195,6 +196,7 @@ function registry() {
     bind('boss-break-kill', [15050], bossBreakKillRule, bossBreakKillValue)
     bind('pet-combat-species', [15047], petCombatSpeciesRule, petCombatSpeciesValue)
     bind('npc-end-alive', [15063], npcEndAliveRule, npcEndAliveValue, one)
+    bind('npc-single-kibo-kill', [15065], npcSingleKiboKillRule, npcSingleKiboKillValue, one)
     bind('player-damage-total', [13088], playerDamageProgressRule, playerDamageProgressValue)
     bind('pet-signature-window', [13082], petSignatureWindowRule, petSignatureWindowValue)
     bind('player-combo', [15053, 15054], comboProgressRule, comboProgressValue)

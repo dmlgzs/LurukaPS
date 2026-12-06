@@ -150,6 +150,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'boss-break-kill' ||
             rule.sourceKey === 'pet-combat-species' ||
             rule.sourceKey === 'npc-end-alive' ||
+            rule.sourceKey === 'npc-single-kibo-kill' ||
             rule.sourceKey === 'player-damage-total' ||
             rule.sourceKey === 'pet-signature-window' ||
             rule.sourceKey === 'player-combo' ||
@@ -269,6 +270,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'boss-break-kill' ||
             rule.sourceKey === 'pet-combat-species' ||
             rule.sourceKey === 'npc-end-alive' ||
+            rule.sourceKey === 'npc-single-kibo-kill' ||
             rule.sourceKey === 'player-damage-total' ||
             rule.sourceKey === 'pet-signature-window' ||
             rule.sourceKey === 'player-combo' ||

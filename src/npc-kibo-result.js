@@ -1,6 +1,7 @@
 import { naturalNpcConditionSettlement, recordNpcDuelConditionSettlement } from './npc-duel-condition-progress.js'
 import { recordNpcRosterElementCompletion } from './npc-duel-roster-progress.js'
 import { recordNpcEndAlive } from './npc-end-alive-progress.js'
+import { recordNpcSingleKiboKill } from './npc-single-kibo-kill-progress.js'
 import { notifyNpcRosterAchievements, notifyConditionAchievements } from './achievements.js'
 import { recordActiveProgress, notifyActive } from './daily-active.js'
 import { ErrorCode } from './error-codes.js'
@@ -95,6 +96,7 @@ export function settleNpcArena(c, outcome) {
     const conditionChanged = recordNpcDuelConditionSettlement(c, duel, outcome)
     if (recordNpcRosterElementCompletion(c, duel, outcome)) notifyNpcRosterAchievements(c)
     if (recordNpcEndAlive(c, duel, outcome)) notifyConditionAchievements(c, 'npc-end-alive')
+    if (recordNpcSingleKiboKill(c, duel, outcome)) notifyConditionAchievements(c, 'npc-single-kibo-kill')
     if (conditionChanged && !run.active_task_join_recorded) {
         recordActiveProgress(c.tables, c.state, 15071, 1, c.now)
         c.state.combat.npcDuel = { ...c.state.combat.npcDuel, active_task_join_recorded: true }
