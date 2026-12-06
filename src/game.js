@@ -2528,7 +2528,9 @@ export class Game {
             {
                 defer: true,
                 fork: forkNpcArenaRuntime,
-                persistWhen: (draft, base) => !!draft.combat?.npcDuel?.result && !base.combat?.npcDuel?.result,
+                persistWhen: (draft, base) =>
+                    (!!draft.combat?.npcDuel?.result && !base.combat?.npcDuel?.result) ||
+                    (draft.npcFirstElementProgress?.revision ?? 0) !== (base.npcFirstElementProgress?.revision ?? 0),
             },
         )
         if (session) this.trackArenaTick(session, 0, packets)
@@ -2924,7 +2926,10 @@ export class Game {
                 defer: !durable,
                 fork: durable ? undefined : forkNpcArenaRuntime,
                 persistWhen: !durable
-                    ? (draft, base) => !!draft.combat?.npcDuel?.result && !base.combat?.npcDuel?.result
+                    ? (draft, base) =>
+                          (!!draft.combat?.npcDuel?.result && !base.combat?.npcDuel?.result) ||
+                          (draft.npcFirstElementProgress?.revision ?? 0) !==
+                              (base.npcFirstElementProgress?.revision ?? 0)
                     : undefined,
             }),
         )

@@ -1,6 +1,8 @@
 import { ErrorCode } from './error-codes.js'
 import { captureNpcRosterElements } from './npc-duel-roster-progress.js'
 import { recordNoviceNpcDeployment } from './novice-duel-events.js'
+import { recordNpcFirstElement } from './npc-first-element-progress.js'
+import { notifyConditionAchievements } from './achievements.js'
 import { arenaContext, arenaMillis, arenaActionMillis } from './npc-kibo-time.js'
 import { arenaScoreOutcome, sealArenaScoreOutcome } from './npc-kibo-outcome-time.js'
 import { ensure } from './handlers/common.js'
@@ -448,6 +450,7 @@ export function finishNpcArenaPresentation(c) {
     // Preserve already-deployed first pets from a saved pre-fix introduction.
     if (!run.in_fight[first.uuid]) setArenaInFight(c, first, run.positions.selfSummon, true, true)
     if (!run.in_fight[enemyFirst.uuid]) setArenaInFight(c, enemyFirst, run.positions.enemySummon, true, true)
+    if (recordNpcFirstElement(c, first, enemyFirst)) notifyConditionAchievements(c, 'npc-first-element')
     c.pushBefore('SCProtoKiboDuelArenaScoreInfoSync', {
         score_infos: [1, 2].map((camp) => ({ camp, score: run.scores[camp] })),
     })

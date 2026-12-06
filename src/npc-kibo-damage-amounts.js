@@ -51,6 +51,41 @@ export function arenaElementRestraint(tables, element, targetElements, inDuel) {
     return result
 }
 
+// Current KiBoVersusUtility.GetKiBoRestraintType0600e240 uses a priority
+// classification, not the sum used by damage arithmetic above.
+export function arenaElementRestraintType(tables, element, targetElements) {
+    if (
+        !Number.isInteger(element) ||
+        element < 0 ||
+        element > 31 ||
+        !Array.isArray(targetElements) ||
+        !targetElements.every((type) => Number.isInteger(type) && type >= 0 && type <= 31)
+    )
+        return null
+    const row = tables.find('element_type', element)
+    if (typeof row?.kiboRestraint !== 'string') return null
+    const targets = new Set(targetElements),
+        values = []
+    for (const part of row.kiboRestraint.split('|').filter(Boolean)) {
+        const terms = part.split('#').map(Number)
+        if (
+            terms.length !== 2 ||
+            !terms.every(Number.isSafeInteger) ||
+            terms[0] < 0 ||
+            terms[0] > 31 ||
+            terms[1] < -0x80000000 ||
+            terms[1] > 0x7fffffff
+        )
+            return null
+        if (targets.has(terms[0])) values.push(terms[1])
+    }
+    if (!values.length) return 0
+    if (values.every((value) => value > 0)) return 1
+    if (values.some((value) => value > 0)) return 2
+    if (values.every((value) => value === 0)) return 0
+    return 3
+}
+
 function restraintMultiplier(input, settings) {
     const C = settings.constants
     let restraint = finite(input.restraint, 'restraint')
