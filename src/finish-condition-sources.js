@@ -198,7 +198,7 @@ function registry() {
     bind('hero-skill-kill', [13091], heroSkillKillRule, heroSkillKillValue)
     bind('boss-break-kill', [15050], bossBreakKillRule, bossBreakKillValue)
     bind('pet-combat-species', [15047], petCombatSpeciesRule, petCombatSpeciesValue)
-    bind('npc-end-alive', [15063], npcEndAliveRule, npcEndAliveValue, one)
+    bind('npc-end-alive', [15063, 15069], npcEndAliveRule, npcEndAliveValue, one)
     bind('npc-single-kibo-kill', [15065], npcSingleKiboKillRule, npcSingleKiboKillValue, one)
     bind('overlimit-damage', [15052], overlimitDamageRule, overlimitDamageValue)
     bind('home-precise-station', [15025], homeStationProgressRule, homeStationProgressValue, one)

@@ -1,6 +1,7 @@
 import policy from '../configs/npc-end-alive-policy.json' with { type: 'json' }
 import { naturalNpcConditionSettlement } from './npc-duel-condition-progress.js'
 import { arenaOutcomeTime } from './npc-kibo-outcome-time.js'
+import { arenaProperty } from './npc-kibo-properties.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     object = (value) => value && typeof value === 'object' && !Array.isArray(value),
@@ -26,6 +27,49 @@ const enabled = () =>
     policy.alive === 'accepted-battle-entity-hp-positive-before-result-and-rewards' &&
     policy.selectors === 'exact-alive-count-and-result' &&
     policy.draw === 'record-raw-result3-without-win-loss-remapping'
+const lowHpEnabled = () =>
+    enabled() &&
+    policy.lowHpWin?.condition === 15069 &&
+    policy.lowHpWin.requiredRosterSize === 8 &&
+    policy.lowHpWin.maximumRatio === 1000 &&
+    policy.lowHpWin.ratioScale === 10000 &&
+    policy.lowHpWin.maxHpSource === 'current-final-arena-property5' &&
+    policy.lowHpWin.comparison === 'each-living-admitted-pet-at-or-below-threshold'
+
+function committedLowHpWin(root) {
+    if (root.lowHpWin === undefined) return false
+    if (typeof root.lowHpWin === 'boolean') return root.lowHpWin
+    diagnose('invalid-committed-low-hp-win')
+    return null
+}
+function lowHpWinFact(c, facts, outcome) {
+    if (!lowHpEnabled() || c.state.combat.npcDuel.sharedTeamRun) return { known: false }
+    if (outcome.result !== 1 || facts.length !== policy.lowHpWin.requiredRosterSize || facts.some((row) => !row.hp))
+        return { known: true, matched: false }
+    try {
+        const roster = facts.map((row) => ({
+            uuid: row.uuid,
+            hp: row.hp,
+            maxHp: arenaProperty(c, row.uuid, 5, undefined, false),
+        }))
+        if (roster.some((row) => !uint(row.maxHp) || !row.maxHp)) {
+            diagnose('unverifiable-current-max-hp')
+            return { known: false }
+        }
+        return {
+            known: true,
+            matched: roster.every(
+                (row) => row.hp * policy.lowHpWin.ratioScale <= row.maxHp * policy.lowHpWin.maximumRatio,
+            ),
+            roster,
+        }
+    } catch {
+        // Optional percentage statistics must not block the original result,
+        // rewards or alive-count facts when their property source is missing.
+        diagnose('current-max-hp-source-unavailable')
+        return { known: false }
+    }
+}
 function progress(state) {
     const root = state.npcDuelEndProgress
     if (root === undefined) return { version: 1, revision: 0, counts: {} }
@@ -50,6 +94,8 @@ function progress(state) {
     return root
 }
 export function npcEndAliveRule(tables, tokens) {
+    if (Array.isArray(tokens) && tokens.length === 1 && tokens[0] === 15069)
+        return lowHpEnabled() && tables.find('common_condition', 15069)?.name === 'KiboDuelWinLowHP'
     return (
         enabled() &&
         Array.isArray(tokens) &&
@@ -67,6 +113,10 @@ export function npcEndAliveValue(tables, state, tokens, facts = new Map()) {
     if (!facts.has(key)) facts.set(key, progress(state))
     const root = facts.get(key)
     if (!root) return null
+    if (tokens[0] === 15069) {
+        const value = committedLowHpWin(root)
+        return value === null ? null : Number(value)
+    }
     const count = BigInt(root.counts[tokens[2] + ':' + tokens[1]] ?? '0')
     return Number(count > 0xffffffffn ? 0xffffffffn : count)
 }
@@ -156,10 +206,13 @@ export function recordNpcEndAlive(c, duel, outcome) {
             diagnose('end-fact-counter-exhausted')
             return false
         }
+        const lowHpWin = lowHpWinFact(c, facts, outcome),
+            oldLowHpWin = committedLowHpWin(old)
         c.state.npcDuelEndProgress = {
             ...old,
             revision: old.revision + 1,
             counts: { ...old.counts, [key]: String(BigInt(old.counts[key] ?? '0') + 1n) },
+            ...(lowHpWin.known && lowHpWin.matched && oldLowHpWin !== null ? { lowHpWin: true } : {}),
         }
         c.state.combat.npcDuel = {
             ...run,
@@ -172,6 +225,7 @@ export function recordNpcEndAlive(c, duel, outcome) {
                 atMs: timing.atMs,
                 remaining,
                 roster: facts,
+                lowHpWin,
             },
         }
         return true
