@@ -2,6 +2,7 @@ import { syncBulletLinkVisual } from '../bullet-link-visual-sync.js'
 import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-source-scope.js'
 import { recordSkillPosition } from '../skill-position-records.js'
 import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
+import { overlimitDamageElement, recordOverlimitDamageReport } from '../overlimit-damage-progress.js'
 import { recordAcceptedHeroSkillKill } from '../hero-skill-kill-progress.js'
 import { recordBossBreakKill } from '../boss-break-kill-progress.js'
 import { recordPlayerDamageReport } from '../player-damage-progress.js'
@@ -418,6 +419,7 @@ export function registerCombat(on) {
             maximums = new Map(),
             friendlyTargets = new Map(),
             enemyHurts = [],
+            overlimitCounts = new Map(),
             deadGroups = new Set()
         const entrustRun =
             c.state.entrust?.run?.map_id === c.state.world.map_id && c.state.entrust.run.status === 2
@@ -620,6 +622,9 @@ export function registerCombat(on) {
                     if (ownedDamage && !definition.npc_duel && !c.sharedBattle) {
                         const pack = c.tables.find('enemy_pack', definition.pack_id)
                         if (pack && pack.ECampType !== 2) {
+                            const overlimit = overlimitDamageElement(c, hurt)
+                            if (overlimit !== null)
+                                overlimitCounts.set(overlimit, (overlimitCounts.get(overlimit) ?? 0n) + 1n)
                             playerDamage += BigInt(lost)
                             if (hurt?.hp_change < 0) {
                                 effectiveDamagePeak = Math.max(effectiveDamagePeak, lost)
@@ -950,6 +955,7 @@ export function registerCombat(on) {
         flush()
         if (c.sharedBattle) return
         recordPlayerDamageReport(c, playerDamage)
+        recordOverlimitDamageReport(c, overlimitCounts)
         recordDamagePeakReport(c, { effective: effectiveDamagePeak, native: nativeDamagePeak })
         recordNpcArenaDeaths(c)
         publishArenaStatistics(c)

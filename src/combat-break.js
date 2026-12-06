@@ -238,14 +238,13 @@ function weaknessFormula(c, record, configId, config, hurt, max) {
     return null
 }
 // Ordinary1.0 sender never sets change_break_val and SyncBreakData is empty.
-// Compute the native WeaknessPointChange inputs; HP loss is not a Break amount.
-export function observeServerBreakHurt(c, hurt) {
-    if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
+// Shared element identity/time matching. Damage type comes from the current
+// typed config, never from the claimed HP or an unrelated element template.
+function matchingDamageElement(c, hurt, generation) {
     const battle = c.state.combat,
         record = battle.breakDamageElements?.[hurt.element_uniqueId],
         id = hurt.tar_id,
         config = record && configFor(record.config_id),
-        points = breakRecord(c, id),
         // Current AddDamageData leaves Hurt.verifyInfo unset. Its correlated
         // damage-element report carries the actual expanded verification time.
         // Keep explicit Hurt timing authoritative; never substitute wall time
@@ -254,15 +253,36 @@ export function observeServerBreakHurt(c, hurt) {
     if (
         !record ||
         !config ||
-        !points ||
         record.target !== id ||
         record.attacker !== hurt.from_id ||
-        record.generation !== points.generation ||
+        record.generation !== generation ||
         !eventTime ||
         !combatEnemyReportIsCurrent(c.state, id, eventTime) ||
         BigInt(eventTime) < BigInt(record.begin_time ?? '0')
     )
-        return
+        return null
+    return { record, config, eventTime }
+}
+export function currentServerDamageElement(c, hurt, requiredDamageType) {
+    const battle = c.state.combat
+    if (c.state.sharedTeamRun || battle?.npcDuel || battle?.map_id !== c.state.world.map_id) return null
+    const record = battle.breakDamageElements?.[hurt.element_uniqueId]
+    if (!record || (requiredDamageType !== undefined && configFor(record.config_id)?.damageType !== requiredDamageType))
+        return null
+    const activation = battle.enemyActivations?.[combatEnemyRoot(hurt.tar_id)]
+    if (!activation?.active) return null
+    const matched = matchingDamageElement(c, hurt, activation.generation)
+    return matched?.config.family?.includes('DamageElementParams') ? matched : null
+}
+export function observeServerBreakHurt(c, hurt) {
+    if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
+    // Compute native WeaknessPointChange inputs; HP loss is not a Break amount.
+    const battle = c.state.combat,
+        id = hurt.tar_id,
+        points = breakRecord(c, id),
+        matched = points && matchingDamageElement(c, hurt, points.generation)
+    if (!matched) return
+    const { record, config, eventTime } = matched
     if ([5, 11].includes(config.damageType) || [1, 2, 3, 4].includes(points.weak_state)) return
     const attacker = breakActor(c, record.attacker)
     if (!attacker) return diagnostic('unavailable-break-attacker', record.attacker)

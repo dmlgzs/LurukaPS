@@ -1883,6 +1883,7 @@ export class Game {
                 const beforeHeroSkillKillRevision = state.heroSkillKillProgress?.revision ?? 0
                 const beforeBossBreakKillRevision = state.bossBreakKillProgress?.revision ?? 0
                 const beforeDamageNoticeRevision = state.playerDamageProgress?.noticeRevision ?? 0
+                const beforeOverlimitNoticeRevision = state.overlimitDamageProgress?.noticeRevision ?? 0
                 const beforeDamagePeakNoticeRevision = state.playerDamagePeakProgress?.noticeRevision ?? 0
                 const beforeWeeklyRecords = state.weeklyDungeonRecords
                 const appearanceRevision = state.appearanceRevision ?? 0
@@ -2291,6 +2292,13 @@ export class Game {
                     const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
                     notifyConditionAchievements({ ...context, push, pushBefore: push }, 'hero-skill-kill')
                 }
+                if (
+                    battleReport &&
+                    (state.overlimitDamageProgress?.noticeRevision ?? 0) !== beforeOverlimitNoticeRevision
+                ) {
+                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
+                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'overlimit-damage')
+                }
                 if (battleReport && (state.playerDamageProgress?.noticeRevision ?? 0) !== beforeDamageNoticeRevision) {
                     const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
                     notifyConditionAchievements({ ...context, push, pushBefore: push }, 'player-damage-total')
@@ -2424,6 +2432,8 @@ export class Game {
                                       (base.heroSkillKillProgress?.revision ?? 0) ||
                                   (draft.playerDamageProgress?.noticeRevision ?? 0) !==
                                       (base.playerDamageProgress?.noticeRevision ?? 0) ||
+                                  (draft.overlimitDamageProgress?.noticeRevision ?? 0) !==
+                                      (base.overlimitDamageProgress?.noticeRevision ?? 0) ||
                                   (draft.playerDamagePeakProgress?.noticeRevision ?? 0) !==
                                       (base.playerDamagePeakProgress?.noticeRevision ?? 0)
                             : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
