@@ -355,18 +355,17 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
         return complete
     }
     function validKillReceipt(door, uid, receipt) {
-        const slot = Number((BigInt(uid) >> 32n) & 0xffffffn),
-            pack = tables.find('enemy_pack', door.packIds[slot])
+        const slot = Number((BigInt(uid) >> 32n) & 0xffffffn)
         return (
             object(receipt) &&
             receipt.uid === uid &&
-            receipt.packId === pack?.id &&
+            receipt.packId === door.packIds[slot] &&
             uint(receipt.generation) &&
             receipt.generation > 0 &&
             uint(receipt.time) &&
             Array.isArray(receipt.dropIds) &&
             receipt.dropIds.length <= 64 &&
-            receipt.dropIds.join('|') === pack.dropId &&
+            receipt.dropIds.every((id) => uint(id) && id > 0) &&
             Array.isArray(receipt.rewards) &&
             receipt.rewards.length <= 4096 &&
             receipt.rewards.every(
@@ -391,7 +390,8 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
             ensure(
                 door.outcomes?.[receipt.uid] === 'kill' &&
                     !door.killRewards[receipt.uid] &&
-                    validKillReceipt(door, receipt.uid, receipt),
+                    validKillReceipt(door, receipt.uid, receipt) &&
+                    receipt.dropIds.join('|') === tables.find('enemy_pack', receipt.packId)?.dropId,
                 'Reborn kill reward receipt mismatch',
                 ErrorCode.GameConfig,
             )

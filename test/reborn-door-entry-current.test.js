@@ -294,6 +294,18 @@ test('isolated reborn candidate accepts entry, persists injured instance, retain
         assert.equal(runtime.engine.active(state()).door.status, 'defeated')
         assert.equal(state().combat.entities[target.uid].hp, 0, 'cold reopen must not resurrect settled enemies')
         assert.deepEqual(savedGroup().world_indexes, [])
+        const originalFind = tables.find
+        try {
+            // Historical drop provenance must not act as a future-table lock.
+            // Only this read-only test facade changes; no external table write.
+            tables.find = function (table, id) {
+                const row = originalFind.call(this, table, id)
+                return table === 'enemy_pack' && id === target.enemy_pack ? { ...row, dropId: '99' } : row
+            }
+            assert.deepEqual(runtime.engine.active(state()).door.killRewards[target.uid].dropIds, dropIds)
+        } finally {
+            tables.find = originalFind
+        }
         for (const item of expectedRewards)
             assert.equal(materialCount(state(), item.itemid), materialCount(beforeKill, item.itemid) + item.itemnum)
         exit()
