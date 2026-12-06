@@ -7,6 +7,7 @@ import { recordAcceptedCharacterSkill } from '../character-skill-progress.js'
 import { overlimitDamageElement, recordOverlimitDamageReport } from '../overlimit-damage-progress.js'
 import { recordAcceptedHeroSkillKill } from '../hero-skill-kill-progress.js'
 import { recordBossBreakKill } from '../boss-break-kill-progress.js'
+import { settleLowHpBossDeaths } from '../boss-low-hp-progress.js'
 import { recordPlayerDamageReport } from '../player-damage-progress.js'
 import { characterSummonDamageSource } from '../character-summon-damage.js'
 import { lumiDamageSource } from '../lumi-damage.js'
@@ -452,6 +453,7 @@ export function registerCombat(on) {
                 ? c.state.entrust.run
                 : null
         let entrustDamageChanged = false,
+            ownedDeaths,
             playerDamage = 0n,
             characterHealingCounts,
             effectAcquisitions,
@@ -645,6 +647,7 @@ export function registerCombat(on) {
                     }
                     const died = (previous.hp ?? definition.max_hp) > 0 && hp === 0
                     if (died) deadGroups.add(id)
+                    if (died && hurt?.hp_change < 0 && ownedDamageSource(source)) (ownedDeaths ??= new Set()).add(id)
                     if (died) recordTrackingDeath(c.tables, c.state, value, c.now)
                     if (died && source && source !== '0') value.final_blow_guid = source
                     if (died)
@@ -1054,6 +1057,11 @@ export function registerCombat(on) {
         recordDamagePeakReport(c, { effective: effectiveDamagePeak, native: nativeDamagePeak })
         recordNpcArenaDeaths(c)
         settleNoDamageBossDeaths(c, deadGroups)
+        if (ownedDeaths)
+            settleLowHpBossDeaths(c, ownedDeaths, (id) => {
+                if (!maximums.has(id)) maximums.set(id, limits(c, id))
+                return maximums.get(id)
+            })
         publishArenaStatistics(c)
         publishArenaSp(c)
         for (const id of deadGroups) finishEnemyGroupRelations(c, id)

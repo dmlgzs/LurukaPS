@@ -174,6 +174,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'lily-guard' ||
             rule.sourceKey === 'hero-skill-kill' ||
             rule.sourceKey === 'boss-break-kill' ||
+            rule.sourceKey === 'boss-low-hp' ||
             rule.sourceKey === 'pet-combat-species' ||
             rule.sourceKey === 'npc-end-alive' ||
             rule.sourceKey === 'npc-single-kibo-kill' ||
@@ -309,6 +310,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'lily-guard' ||
             rule.sourceKey === 'hero-skill-kill' ||
             rule.sourceKey === 'boss-break-kill' ||
+            rule.sourceKey === 'boss-low-hp' ||
             rule.sourceKey === 'pet-combat-species' ||
             rule.sourceKey === 'npc-end-alive' ||
             rule.sourceKey === 'npc-single-kibo-kill' ||
