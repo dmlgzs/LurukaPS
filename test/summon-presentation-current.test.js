@@ -59,7 +59,7 @@ test('registered temporary actor presentations relay read-only, reject stale or 
                     f.call('PresentationMsgs', {
                         dispatch_event_msg: [notice(first), notice(id)],
                     }),
-                (error) => error.code === ErrorCode.InvalidTarget,
+                (error) => error.code === ErrorCode.IllegalTarget,
             )
         assert.deepEqual(state(), before)
         assert.deepEqual(sql(), disk)
@@ -85,7 +85,7 @@ test('registered temporary actor presentations relay read-only, reject stale or 
         })
         assert.throws(
             () => f.call('PresentationMsgs', request),
-            (e) => e.code === ErrorCode.InvalidTarget,
+            (e) => e.code === ErrorCode.IllegalTarget,
         )
         f.store.transact(f.session.id, 0, (s) => {
             s.combat.summonSession = currentConnection
@@ -139,7 +139,7 @@ test('registered temporary actor presentations relay read-only, reject stale or 
         f.call('EnterGame', { open_id: f.name }, relog)
         assert.throws(
             () => f.call('PresentationMsgs', { dispatch_event_msg: [notice(second)] }, relog),
-            (error) => error.code === ErrorCode.InvalidTarget,
+            (error) => error.code === ErrorCode.IllegalTarget,
         )
     } finally {
         f.protocol.encode = encode

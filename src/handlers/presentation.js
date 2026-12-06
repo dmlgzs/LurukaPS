@@ -25,10 +25,10 @@ function unit(c, value, known) {
     if (known.has(id)) return known.get(id)
     let active = true
     if (kind === 17) {
-        ensure((BigInt(id) & 0xffffffffn) === BigInt(c.id), 'Presentation summon is not owned', ErrorCode.InvalidTarget)
+        ensure((BigInt(id) & 0xffffffffn) === BigInt(c.id), 'Presentation summon is not owned', ErrorCode.IllegalTarget)
         const status = summonPresentationStatus(c, id)
         ensure(status !== 'damaged', 'Presentation summon receipt is damaged', ErrorCode.GameConfig)
-        ensure(status !== 'unavailable', 'Presentation summon is not in the current scene', ErrorCode.InvalidTarget)
+        ensure(status !== 'unavailable', 'Presentation summon is not in the current scene', ErrorCode.IllegalTarget)
         active = status === 'active'
     } else if ([3, 4, 7].includes(kind)) {
         ensure(
