@@ -102,6 +102,7 @@ export function petReferenceAllocationFloor(state, protocol) {
     }
     for (const row of values(home?.collectionProduction)) take(row.pet)
     keys(home?.productionWork?.pets)
+    keys(home?.workStates?.managed)
     for (const row of values(home?.productionWork?.jobs)) take(row.worker)
     for (const ranch of values(home?.ranches)) {
         take(ranch.harvest_pet)
@@ -211,6 +212,7 @@ export function migratePetReferences(state, mapping, protocol) {
         }
         for (const job of values(home.collectionProduction)) field(job, 'pet')
         rekey(home.productionWork, 'pets', mapping)
+        rekey(home.workStates, 'managed', mapping)
         for (const job of values(home.productionWork?.jobs)) field(job, 'worker')
         for (const ranch of values(home.ranches)) {
             field(ranch, 'harvest_pet')

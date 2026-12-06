@@ -1,0 +1,199 @@
+import policy from '../configs/home-work-state-policy.json' with { type: 'json' }
+import { parsePetGuid } from './pet-guid.js'
+import { ensure } from './handlers/common.js'
+import { ErrorCode } from './error-codes.js'
+import { farmWorkSlots } from './farm-work-context.js'
+
+const object = (value) => value && typeof value === 'object' && !Array.isArray(value),
+    positive = (value) => Number.isSafeInteger(value) && value > 0,
+    types = new Set([2, 8, 10, 12]),
+    states = policy.states
+ensure(
+    policy.kind === 'LOCAL' &&
+        policy.humanApproved === true &&
+        states?.normal === 0 &&
+        states.work === 1 &&
+        states.pause === 3,
+    'Malformed home work state policy',
+    ErrorCode.GameConfig,
+)
+
+function productionState(state, build, pet, now) {
+    const jobs = state.home.productionJobs?.[build.guid]
+    if (!Array.isArray(jobs)) return states.normal
+    for (const job of jobs) {
+        if (!positive(job.count) || !positive(job.seconds)) return states.normal
+        if (job.workEpoch !== undefined) {
+            const entry = state.home.productionWork?.jobs?.[job.workEpoch]
+            if (!entry || !Number.isSafeInteger(job.workCompleted)) return states.normal
+            if (job.workCompleted >= job.count) continue
+            if (entry.worker !== pet.guid) return states.normal
+            if (job.workPaused === true && entry.paused === true) return states.pause
+            const projection = job.workProjection
+            return projection && projection.start_time <= now && projection.finish_time > now
+                ? states.work
+                : states.normal
+        }
+        if (!Number.isSafeInteger(job.start)) return states.normal
+        const end = job.start + job.count * job.seconds
+        if (!Number.isSafeInteger(end)) return states.normal
+        if (end <= now) continue
+        if (job.start > now) return states.normal
+        return pet.work_pause || pet.canteen_id ? states.pause : states.work
+    }
+    return states.normal
+}
+
+function collectionState(tables, state, build, pet) {
+    const job = state.home.collectionProduction?.[build.guid]
+    if (job?.pet !== pet.guid || !Array.isArray(job.clocks) || !job.clocks.length) return states.normal
+    if (
+        !job.clocks.every(
+            (clock) =>
+                positive(clock.seconds) &&
+                Number.isFinite(clock.next) &&
+                clock.next > 0 &&
+                tables.find('products_collection', clock.product),
+        )
+    )
+        return states.normal
+    return job.blocked === true ? states.pause : states.work
+}
+
+// This is a derived wire field, not an AI scheduler or a source of rewards.
+// Call only inside the existing login/home/pet transaction after job clocks
+// settle. There is no per-pet timer or extra database write.
+export function refreshHomeWorkState(tables, state, now) {
+    if (!policy.enabled || !state.home || !Array.isArray(state.pets)) return false
+    const ledger = state.home.workStates
+    if (ledger !== undefined && (!object(ledger) || ledger.version !== 1 || !object(ledger.managed))) return false
+    const previous = ledger?.managed ?? {},
+        nextManaged = {},
+        tracked = (value) => [0, 1, 3].includes(value)
+    const owned = new Map(),
+        duplicate = new Set(),
+        offers = new Map(),
+        builds = state.home.builds ?? [],
+        byBuild = new Map(builds.map((build) => [build.guid, build]))
+    for (const pet of state.pets) {
+        if (pet.type !== 1 || pet.trial || pet.trail || pet.is_trial || pet.abyss) continue
+        let identity
+        try {
+            identity = parsePetGuid(pet.guid)
+        } catch {
+            continue
+        }
+        if (
+            identity.type !== 2 ||
+            identity.ownerId !== state.player?.basic_info?.id ||
+            identity.guid !== pet.guid ||
+            !tables.find('pet', pet.config_id)
+        )
+            continue
+        if (owned.has(pet.guid) || duplicate.has(pet.guid)) {
+            owned.delete(pet.guid)
+            duplicate.add(pet.guid)
+        } else owned.set(pet.guid, pet)
+    }
+    const offer = (pet, value) => {
+        // Conflicting legacy bindings cannot establish any current interval.
+        offers.set(pet.guid, offers.has(pet.guid) ? null : value)
+    }
+    for (const build of builds) {
+        if (!build.locate || ![1, 4].includes(build.status)) continue
+        if (types.has(build.build_type) || build.build_type === 24) {
+            const pet = owned.get(String(build.station_pet_guid ?? '0')),
+                collection = build.build_type === 24,
+                station = tables.find(
+                    collection ? 'home_building_homecollection' : 'home_building_production',
+                    build.build_id,
+                ),
+                capacity = collection ? station?.petCapacity : station?.petHomeAttribute
+            if (
+                !pet ||
+                ![1, 2].includes(pet.work_status) ||
+                pet.work_build !== build.guid ||
+                !positive(capacity) ||
+                pet.capacity_id !== capacity
+            )
+                continue
+            offer(
+                pet,
+                collection ? collectionState(tables, state, build, pet) : productionState(state, build, pet, now),
+            )
+        } else if (build.build_type === 16) {
+            const definition = tables.find('home_building', build.build_id),
+                group =
+                    definition && tables.get('home_building_group').find((row) => row.groupId === definition.groupId)
+            if (group?.type !== 16) continue
+            for (const [capacity, slot] of farmWorkSlots) {
+                const pet = owned.get(build.auto_info?.[slot])
+                if (!pet || pet.work_status !== 5 || pet.work_build !== build.guid || pet.capacity_id !== capacity)
+                    continue
+                const target = slot === 'water_pet' ? byBuild.get(build.auto_info.water_target) : null
+                offer(pet, target?.crop_info?.water_pet === pet.guid ? states.work : states.normal)
+            }
+        }
+    }
+    for (const ranch of Object.values(state.home.ranches ?? {})) {
+        for (const slot of ranch.product_pets ?? []) {
+            const pet = owned.get(slot.pet_guid)
+            if (
+                !pet ||
+                pet.work_status !== 6 ||
+                pet.work_build !== ranch.block_id ||
+                !Array.isArray(slot.drop_times) ||
+                !slot.drop_times.length
+            )
+                continue
+            const definition = tables.find('pet_home_talent', pet.config_id),
+                drops = new Set(
+                    String(definition?.farmProducts ?? '')
+                        .split('|')
+                        .map(Number),
+                )
+            if (
+                !slot.drop_times.every(
+                    (clock) =>
+                        positive(clock.time) &&
+                        positive(clock.seconds) &&
+                        drops.has(clock.drop_id) &&
+                        tables.find('home_drop', clock.drop_id),
+                )
+            )
+                continue
+            offer(pet, states.work)
+        }
+        const pet = owned.get(ranch.harvest_pet)
+        if (pet?.work_status === 6 && pet.work_build === ranch.block_id) offer(pet, states.normal)
+    }
+    let pets = state.pets,
+        changed = false
+    for (let index = 0; index < pets.length; index++) {
+        const pet = pets[index],
+            saved = previous[pet.guid],
+            managed = tracked(saved) && pet.auto_state === saved,
+            offered = offers.get(pet.guid),
+            value = offered === null || offered === undefined ? undefined : offered
+        // Unknown existing animation/state flags are not owned by this leaf.
+        if (!managed && pet.auto_state !== undefined && pet.auto_state !== 0) continue
+        if (value === undefined && !managed) continue
+        const next = value ?? states.normal,
+            keep = value !== undefined
+        if (keep) nextManaged[pet.guid] = next
+        if (pet.auto_state === next) continue
+        if (!changed) pets = [...pets]
+        const copy = { ...pet, auto_state: next }
+        pets[index] = copy
+        changed = true
+    }
+    const ledgerChanged =
+        Object.keys(previous).length !== Object.keys(nextManaged).length ||
+        Object.entries(nextManaged).some(([id, value]) => previous[id] !== value)
+    if (ledgerChanged) state.home = { ...state.home, workStates: { version: 1, managed: nextManaged } }
+    if (changed || ledgerChanged) {
+        state.pets = pets
+        state.petRevision = (state.petRevision ?? 0) + 1
+    }
+    return changed || ledgerChanged
+}

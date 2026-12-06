@@ -313,6 +313,7 @@ import { registerSimpleProduction } from './handlers/simple-production.js'
 import { refreshProduction, productionDue } from './production.js'
 import { retimeProduction } from './production-time.js'
 import { settleProductionWork, reconcileProductionWork, productionWorkDue } from './production-work.js'
+import { refreshHomeWorkState } from './home-work-state.js'
 import { captureWorkFoodTaskSnapshot, recordWorkFoodTaskWitnesses } from './task-work-food-witness.js'
 import { ranchDue, settleRanches, retimeRanches, reconcileRanchTechnology } from './ranch.js'
 import { collectionDue, settleCollections, retimeCollections } from './home-collection.js'
@@ -1296,6 +1297,7 @@ export class Game {
                 retimeRanches(this.tables, state, now)
                 retimeCollections(this.tables, state, now)
                 if (!this.productionWorkPolicy) refreshProduction(state, now)
+                refreshHomeWorkState(this.tables, state, now)
                 for (const id of Object.keys(state.petCaptureResults ?? {}))
                     if (currentCaptureResult(state, id) && state.combat?.entities?.[id]?.captured !== true)
                         retireCapturedEnemy({ state, now, pushBefore: () => {} }, id)
@@ -2072,6 +2074,11 @@ export class Game {
                 }
                 if (!battleReport) retimeRanches(this.tables, state, now)
                 if (!battleReport) retimeCollections(this.tables, state, now)
+                if (
+                    !battleReport &&
+                    ((state.homeRevision ?? 0) !== homeRevision || (state.petRevision ?? 0) !== petRevision)
+                )
+                    refreshHomeWorkState(this.tables, state, now)
                 if (e.name === 'CSProtoPlayerCustomData') this.finishPendingCharacterTask(context)
                 if (!battleReport) this.recoverCompletedCampaignTasks(context)
                 if ((state.taskItemRevision ?? 0) !== taskItemRevision)
@@ -2932,7 +2939,15 @@ export class Game {
                 }
                 const ranchChanged = ranchReady && settleRanches(this.tables, state, now, this.rng)
                 const collectionChanged = collectionReady && settleCollections(this.tables, state, now, this.rng)
-                if (productionChanged || productionPetChanged || ranchChanged || collectionChanged) {
+                const workStateChanged =
+                    (homeDue || ranchReady || collectionReady) && refreshHomeWorkState(this.tables, state, now)
+                if (
+                    productionChanged ||
+                    productionPetChanged ||
+                    ranchChanged ||
+                    collectionChanged ||
+                    workStateChanged
+                ) {
                     if ((state.eggRevision || 0) !== eggRevision)
                         packets.push(
                             this.packet('CSProtoPetEggInfoSync', {
