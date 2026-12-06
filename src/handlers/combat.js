@@ -17,6 +17,7 @@ import { characterHealingSourceMatcher } from '../character-heal-core.js'
 import { noDamageHeroLossObserver, settleNoDamageBossDeaths } from '../world-boss-no-damage.js'
 import { xiaoyuBuffAddCandidate, xiaoyuBuffObserver } from '../xiaoyu-buff-progress.js'
 import { nonoBreakObserver } from '../nono-break-progress.js'
+import { pengpengHitCandidate, pengpengHitObserver } from '../pengpeng-hit-progress.js'
 import { recordDamagePeakReport } from '../damage-peak-progress.js'
 import { recordAcceptedParry } from '../parry-progress.js'
 import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
@@ -445,6 +446,7 @@ export function registerCombat(on) {
             characterHealingCounts,
             effectAcquisitions,
             characterBreaks,
+            continuousHits,
             characterDamageCounts,
             effectiveDamagePeak = 0,
             nativeDamagePeak = 0
@@ -799,6 +801,10 @@ export function registerCombat(on) {
                     boss = entity(h.from_id),
                     prior = entity(h.tar_id)?.hp
                 const damageRecord = arenaDamageRecord(c, h)
+                if (pengpengHitCandidate(h)) {
+                    continuousHits ??= pengpengHitObserver(c)
+                    continuousHits.hit(h, targetDefinition, prior ?? targetDefinition?.max_hp)
+                }
                 const dummy =
                     damageRecord &&
                     arenaDamageElement(damageRecord.config_id)?.damageType ===
@@ -1007,6 +1013,7 @@ export function registerCombat(on) {
         recordPlayerDamageReport(c, playerDamage)
         effectAcquisitions?.finish()
         characterBreaks?.finish()
+        continuousHits?.finish()
         if (characterHealingCounts)
             for (const program of characterHealingPrograms)
                 if (characterHealingCounts.has(program.condition))
