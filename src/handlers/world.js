@@ -470,18 +470,19 @@ export function registerWorld(on) {
             if (returned && point?.cityId === c.state.world.map_id) return {}
         }
         const p = c.tables.find('world_borthpos', r.point_id)
-        const recovery = p && currentCampaignTaskRecoveryPoint(c.tables, c.state, p, r)
+        ensure(p, 'World point configuration is missing', ErrorCode.GameConfig)
+        const recovery = currentCampaignTaskRecoveryPoint(c.tables, c.state, p, r)
         ensure(
-            p &&
-                (recovery ||
-                    c.state.world.points.includes(p.id) ||
-                    currentDefaultTransferPoint(c.tables, c.state, p) ||
-                    currentTaskTransferPoint(c.tables, c.state, p) ||
-                    currentPlayableTransferPoint(c.tables, c.state, p, r) ||
-                    currentCampaignTaskTransferPoint(c.tables, c.state, p) ||
-                    currentAbyssEntranceTransferPoint(c.tables, c.state, p) ||
-                    currentWorldInteractionTransferPoint(c, p, r)),
+            recovery ||
+                c.state.world.points.includes(p.id) ||
+                currentDefaultTransferPoint(c.tables, c.state, p) ||
+                currentTaskTransferPoint(c.tables, c.state, p) ||
+                currentPlayableTransferPoint(c.tables, c.state, p, r) ||
+                currentCampaignTaskTransferPoint(c.tables, c.state, p) ||
+                currentAbyssEntranceTransferPoint(c.tables, c.state, p) ||
+                currentWorldInteractionTransferPoint(c, p, r),
             'Point is not unlocked',
+            ErrorCode.PointInvalid,
         )
         const sameScene = c.state.world.map_id === p.cityId
         rememberMap(c, p.cityId)
