@@ -14,13 +14,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { activeFormationManager } from '../src/trial-actors.js'
 
-test('isolated reborn candidate accepts entry, persists injured instance, retains cross-day difficulty and settles genuine death or capture once', () => {
+test('approved reborn runtime accepts entry, persists vitals, refreshes online and settles death or capture rewards once', () => {
     const config = configuration(),
         tables = new Tables(config.tables),
         protocol = new Protocol(config.base),
         directory = mkdtempSync(join(tmpdir(), 'reborn-door-candidate-')),
         filename = join(directory, 'candidate.sqlite'),
-        runtime = createRebornDoorRuntime(tables, { ...policy, enabled: true }, { candidate: true })
+        runtime = createRebornDoorRuntime(tables)
     let now = 1800000000,
         store = new Store(filename),
         session = {},
@@ -188,6 +188,17 @@ test('isolated reborn candidate accepts entry, persists injured instance, retain
                 difficulty: 2,
             }
         })
+        const refreshed = game.tick(session.id, session)
+        assert(
+            decode(refreshed, 'CSProtoWorldMapMarkListSync').active_door_scene.length > 0,
+            'the existing tick publishes the new cycle without reconnect',
+        )
+        assert(
+            !game
+                .tick(session.id, session)
+                .some((packet) => packet.id === protocol.byName.get('CSProtoWorldMapMarkListSync').id),
+            'no repeated door push before the next boundary',
+        )
         reopen()
         call('EnterWorldMap', { map_id: portal.entry.cityId, point_id: portal.entry.id })
         call('MapLoadFinish')
@@ -200,11 +211,34 @@ test('isolated reborn candidate accepts entry, persists injured instance, retain
         )
         assert.equal(runtime.engine.active(state()).door.worldLevel, 1, 'entered instance retains old difficulty')
         assert.equal(enemyDefinition(tables, state(), target.uid).level, oldLevel)
+        const levelBounds = tables
+                .get('game')
+                .find((row) => row.title === 'ENEMY_LEVEL_STEP')
+                .value.split('|')
+                .map(Number),
+            levelIndex = levelBounds.findIndex((value) => oldLevel <= value),
+            levelToken = tables.find('enemy_pack', target.enemy_pack).levelStepDrop.split('|')[levelIndex],
+            [levelType, levelDrop, levelQuantity] = levelToken.split('#').map(Number),
+            levelRows = tables.get('drop').filter((row) => row.dropId === levelDrop),
+            elementId = levelRows[0].itemId,
+            elementLimit = tables.find('currency', elementId).holdLimit,
+            elementCount = (saved) =>
+                BigInt(saved.player.attr_infos.attrs.find((row) => row.attr_id === elementId)?.attr_val ?? '0')
+        assert.equal(levelType, 27)
+        assert(
+            levelRows.length &&
+                levelRows.every(
+                    (row) => row.type === 10 && row.itemId === elementId && row.minValue === 1 && row.maxValue === 1,
+                ),
+        )
+        assert(levelQuantity > 10 && elementLimit > 10)
         // Only shorten health, never fabricate the accepted death/terminal proof.
         store.transact(session.id, now, (saved) => {
             const actor = saved.combat.entities[target.uid]
             actor.hp = enemyDefinition(tables, saved, target.uid).hp_phases?.at(-1) ?? actor.max_hp
             actor.alive_state = 0
+            saved.player.attr_infos.attrs = saved.player.attr_infos.attrs.filter((row) => row.attr_id !== elementId)
+            saved.player.attr_infos.attrs.push({ attr_id: elementId, attr_val: String(elementLimit - 10) })
         })
         call('ObjHatredIncSync', {
             inc: true,
@@ -260,6 +294,18 @@ test('isolated reborn candidate accepts entry, persists injured instance, retain
             expectedRewards,
         )
         assert.equal(killReward.rewards.src, undefined, 'unknown official source is omitted, never invented')
+        assert.deepEqual(
+            killReward.element_rewards.rewards.map(({ itemtype, itemid, itemnum }) => ({ itemtype, itemid, itemnum })),
+            [{ itemtype: 10, itemid: elementId, itemnum: 10 }],
+        )
+        assert.equal(elementCount(state()), BigInt(elementLimit))
+        assert.equal(elementCount(JSON.parse(sql().state)), BigInt(elementLimit))
+        const levelReceipt = runtime.engine.active(state()).door.killRewards[target.uid].levelRewards
+        assert.equal(levelReceipt.index, levelIndex)
+        assert.equal(levelReceipt.upperBound, levelBounds[levelIndex])
+        assert.equal(levelReceipt.token, levelToken)
+        assert.equal(levelReceipt.requested[0].itemnum, levelQuantity)
+        assert.equal(levelReceipt.granted[0].itemnum, 10)
         assert(
             killFrames.findIndex((packet) => packet.id === protocol.byName.get('CSProtoFightReward').id) <
                 killFrames.findIndex((packet) => packet.id === protocol.byName.get('CSProtoWorldMapSync').id),
@@ -288,12 +334,18 @@ test('isolated reborn candidate accepts entry, persists injured instance, retain
         assert(!duplicateFrames.some((packet) => packet.id === protocol.byName.get('CSProtoFightReward').id))
         assert.equal(state().rebornDoors.lootRevision, 1)
         assert.equal(state().rebornDoors.settlementRevision, 1, 'duplicate damage does not settle twice')
+        assert.equal(elementCount(state()), BigInt(elementLimit))
         reopen()
         call('EnterWorldMap', { map_id: portal.entry.cityId, point_id: portal.entry.id })
         call('MapLoadFinish')
         assert.equal(runtime.engine.active(state()).door.status, 'defeated')
         assert.equal(state().combat.entities[target.uid].hp, 0, 'cold reopen must not resurrect settled enemies')
         assert.deepEqual(savedGroup().world_indexes, [])
+        assert.equal(
+            elementCount(state()),
+            BigInt(elementLimit),
+            'cold reopen does not credit elemental currency twice',
+        )
         const originalFind = tables.find
         try {
             // Historical drop provenance must not act as a future-table lock.
@@ -317,6 +369,7 @@ test('isolated reborn candidate accepts entry, persists injured instance, retain
         assert.equal(runtime.engine.active(state()).door.worldLevel, 2)
         store.transact(session.id, now, (saved) => {
             saved.player.sbag_infos.items.push({ itemid: 1000001, itemnum: 1, itemtype: 3, guid: '600001' })
+            saved.player.attr_infos.attrs.find((row) => row.attr_id === elementId).attr_val = '0'
         })
         call('GetCatchPetInfo', { tar_id: [caughtTarget.uid], day_weather: 2, reason: 1 })
         const card = decode(
@@ -324,16 +377,45 @@ test('isolated reborn candidate accepts entry, persists injured instance, retain
                 'CSProtoCatchPetCard',
             ),
             catchRequest = { tar_id: caughtTarget.uid, item_id: 1000001, catch_key: card.catch_key, day_weather: 2 },
-            petCount = state().pets.length,
-            catchFrames = call('CatchPet', catchRequest),
+            petCount = state().pets.length
+        const beforeCatch = state(),
+            beforeCatchSql = sql(),
+            beforeCatchPending = store.pending.get(session.id),
+            rewardSchema = protocol.byName.get('CSProtoFightReward').rsp
+        let catchIntercepted = false
+        protocol.encode = function (type, value, ...args) {
+            if (type === rewardSchema && value.reason === 1) {
+                catchIntercepted = true
+                throw Error('reborn-catch-currency-codec')
+            }
+            return encode.call(this, type, value, ...args)
+        }
+        assert.throws(() => call('CatchPet', catchRequest), /reborn-catch-currency-codec/)
+        protocol.encode = encode
+        assert(catchIntercepted)
+        assert.deepEqual(state(), beforeCatch)
+        assert.deepEqual(sql(), beforeCatchSql)
+        assert.strictEqual(store.pending.get(session.id), beforeCatchPending)
+        const catchFrames = call('CatchPet', catchRequest),
             catchResult = decode(catchFrames, 'CSProtoCatchPet')
-        assert(
-            !catchFrames.some((packet) => packet.id === protocol.byName.get('CSProtoFightReward').id),
-            'capture does not also award kill materials',
-        )
-        assert.equal(state().rebornDoors.lootRevision, 1)
+        const catchReward = decode(catchFrames, 'CSProtoFightReward'),
+            captureIndex = levelBounds.findIndex((value) => caughtTarget.level <= value),
+            captureQuantity = Number(
+                tables.find('enemy_pack', caughtTarget.enemy_pack).levelStepDrop.split('|')[captureIndex].split('#')[2],
+            )
+        assert.equal(catchReward.reason, 1)
+        assert.equal(catchReward.obj_id, caughtTarget.uid)
+        assert.deepEqual(catchReward.rewards.rewards, [], 'capture does not also award kill materials')
+        assert.equal(catchReward.element_rewards.rewards[0].itemnum, captureQuantity)
+        assert.equal(state().rebornDoors.lootRevision, 2)
+        assert.equal(elementCount(state()), BigInt(captureQuantity))
+        assert.equal(elementCount(JSON.parse(sql().state)), BigInt(captureQuantity))
+        for (const item of expectedRewards)
+            assert.equal(materialCount(state(), item.itemid), materialCount(beforeCatch, item.itemid))
         assert.equal(catchResult.success, true)
         assert.equal(state().pets.length, petCount + 1)
+        assert.equal(elementCount(state()), BigInt(captureQuantity), 'replayed capture does not grant currency twice')
+        assert(runtime.engine.active(state()).door.captureRewards[caughtTarget.uid])
         assert.equal(runtime.engine.active(state()).door.status, 'captured')
         assert.equal(state().rebornDoors.settlementRevision, 2)
         assert.equal(decode(call('CatchPet', catchRequest), 'CSProtoCatchPet').guid, catchResult.guid)

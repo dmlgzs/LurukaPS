@@ -23,7 +23,7 @@ export function rebornDoorLocalCycle(now, hour) {
     return { key: String(from), from, until }
 }
 
-// Candidate-only state machine. Wire projection and accepted-death integration
+// Policy-controlled state machine. Wire projection and accepted-death hooks
 // remain separate; these methods never publish packets or grant rewards.
 export function createRebornDoorState(tables, policy = policyDefault, { candidate = false } = {}) {
     const enabled = policy.enabled === true
@@ -39,7 +39,8 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
                 policy.abandon === 'retry-fixed-selection-with-new-instance' &&
                 policy.victory === 'accepted-owned-final-death' &&
                 policy.killRewards === 'current-pack-material-drops-on-accepted-owned-death' &&
-                policy.capture === 'accepted-capture-consumes-without-kill-reward' &&
+                policy.levelRewards === 'client-upper-bounds-local-account-capped' &&
+                policy.capture === 'accepted-capture-with-level-currency-without-kill-materials' &&
                 policy.history === 'no-backfill',
             'Reborn door policy is not enabled for this runtime',
             ErrorCode.FunctionClosed,
@@ -139,9 +140,22 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
                 ensure(
                     object(receipts) &&
                         Object.entries(receipts).every(
-                            ([id, receipt]) => outcomes[id] === 'kill' && validKillReceipt(door, id, receipt),
+                            ([id, receipt]) => outcomes[id] === 'kill' && validOutcomeRewardReceipt(door, id, receipt),
                         ),
                     'Invalid saved reborn kill rewards',
+                    ErrorCode.GameConfig,
+                )
+                const catches = door.captureRewards ?? {}
+                ensure(
+                    object(catches) &&
+                        Object.entries(catches).every(
+                            ([id, receipt]) =>
+                                outcomes[id] === 'capture' &&
+                                validOutcomeRewardReceipt(door, id, receipt) &&
+                                receipt.dropIds.length === 0 &&
+                                receipt.rewards.length === 0,
+                        ),
+                    'Invalid saved reborn catch rewards',
                     ErrorCode.GameConfig,
                 )
             }
@@ -296,6 +310,7 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
         delete door.outcomes
         delete door.settledAt
         delete door.killRewards
+        delete door.captureRewards
         row.active = { cycle: fresh.cycle, portalKey: fresh.portalKey, objectId }
         install(state, row)
         return active(state)
@@ -354,7 +369,7 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
         install(state, row)
         return complete
     }
-    function validKillReceipt(door, uid, receipt) {
+    function validOutcomeRewardReceipt(door, uid, receipt) {
         const slot = Number((BigInt(uid) >> 32n) & 0xffffffn)
         return (
             object(receipt) &&
@@ -368,6 +383,7 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
             receipt.dropIds.every((id) => uint(id) && id > 0) &&
             Array.isArray(receipt.rewards) &&
             receipt.rewards.length <= 4096 &&
+            validLevelReceipt(receipt.levelRewards) &&
             receipt.rewards.every(
                 (item) =>
                     object(item) &&
@@ -379,27 +395,78 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
             )
         )
     }
-    function recordKillRewards(state, receipts) {
+    function validLevelReceipt(value) {
+        if (value === undefined) return true // Previously settled material-only history is not backfilled.
+        const items = (rows) =>
+            Array.isArray(rows) &&
+            rows.length <= 4096 &&
+            rows.every(
+                (item) =>
+                    object(item) &&
+                    item.itemtype === 10 &&
+                    uint(item.itemid) &&
+                    item.itemid > 0 &&
+                    uint(item.itemnum) &&
+                    item.itemnum > 0,
+            ) &&
+            new Set(rows.map((item) => item.itemid)).size === rows.length
+        return (
+            object(value) &&
+            uint(value.level) &&
+            value.level > 0 &&
+            uint(value.index) &&
+            uint(value.upperBound) &&
+            value.upperBound >= value.level &&
+            /^27#\d+#\d+$/.test(value.token) &&
+            items(value.requested) &&
+            items(value.granted) &&
+            value.granted.every(
+                (item) => item.itemnum <= (value.requested.find((row) => row.itemid === item.itemid)?.itemnum ?? 0),
+            )
+        )
+    }
+    function recordRewards(state, receipts, kind) {
         if (!receipts.length) return
         const current = active(state)
-        ensure(current, 'Reborn kill reward instance is missing', ErrorCode.GameConfig)
+        ensure(current, 'Reborn reward instance is missing', ErrorCode.GameConfig)
         const row = draft(state),
             door = row.cycles[current.identity.cycle].doors[current.identity.portalKey]
-        door.killRewards = { ...door.killRewards }
+        const field = kind === 'kill' ? 'killRewards' : 'captureRewards'
+        door[field] = { ...door[field] }
         for (const receipt of receipts) {
             ensure(
-                door.outcomes?.[receipt.uid] === 'kill' &&
-                    !door.killRewards[receipt.uid] &&
-                    validKillReceipt(door, receipt.uid, receipt) &&
-                    receipt.dropIds.join('|') === tables.find('enemy_pack', receipt.packId)?.dropId,
-                'Reborn kill reward receipt mismatch',
+                door.outcomes?.[receipt.uid] === kind &&
+                    !door[field][receipt.uid] &&
+                    validOutcomeRewardReceipt(door, receipt.uid, receipt) &&
+                    (kind === 'capture'
+                        ? receipt.dropIds.length === 0 && receipt.rewards.length === 0
+                        : receipt.dropIds.join('|') === tables.find('enemy_pack', receipt.packId)?.dropId) &&
+                    (!receipt.levelRewards ||
+                        receipt.levelRewards.token ===
+                            String(tables.find('enemy_pack', receipt.packId)?.levelStepDrop).split('|')[
+                                receipt.levelRewards.index
+                            ]),
+                'Reborn reward receipt mismatch',
                 ErrorCode.GameConfig,
             )
-            door.killRewards[receipt.uid] = receipt
+            door[field][receipt.uid] = receipt
         }
         ensure((row.lootRevision ?? 0) < 0xffffffff, 'Reborn loot revision exhausted', ErrorCode.GameConfig)
         row.lootRevision = (row.lootRevision ?? 0) + 1
         install(state, row)
     }
-    return { enabled, model, prepare, active, admitEntry, enter, leave, acceptOutcomes, recordKillRewards }
+    const recordKillRewards = (state, receipts) => recordRewards(state, receipts, 'kill'),
+        recordCaptureRewards = (state, receipts) => recordRewards(state, receipts, 'capture')
+    return {
+        enabled,
+        model,
+        prepare,
+        active,
+        admitEntry,
+        enter,
+        leave,
+        acceptOutcomes,
+        recordKillRewards,
+        recordCaptureRewards,
+    }
 }

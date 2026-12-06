@@ -1,9 +1,9 @@
 {
     "version": 1,
     "origin": "LOCAL",
-    "enabled": false,
-    "reviewOnly": true,
-    "humanApproved": false,
+    "enabled": true,
+    "reviewOnly": false,
+    "humanApproved": true,
     "calendar": "server-local",
     "resetHour": 4,
     "portalSelection": "uniform-without-replacement",
@@ -12,14 +12,16 @@
     "abandon": "retry-fixed-selection-with-new-instance",
     "victory": "accepted-owned-final-death",
     "killRewards": "current-pack-material-drops-on-accepted-owned-death",
-    "capture": "accepted-capture-consumes-without-kill-reward",
+    "levelRewards": "client-upper-bounds-local-account-capped",
+    "capture": "accepted-capture-with-level-currency-without-kill-materials",
     "history": "no-backfill",
     "todo": [
-        "Portal selection and reset are a proposed local policy, awaiting user choice.",
+        "User approved all recommended LOCAL rules on2026-12-07: daily server-local04 refresh, fixed-selection retry, cycle difficulty snapshot, capture pet+level currency and capped same-band rewards.",
         "Official enemy selection timing and repeat-entry settlement are not recovered.",
-        "This candidate is not active in the main running repository.",
+        "Implemented in the main repository; natural client behavior still requires verification.",
         "Kill material drops use the current enemy_pack drop list and existing drop parser as a local backend interpretation. Other reward asset models and worldDifDrop selectors require adaptation.",
         "The official kill reward source ID is not recovered; log the missing operation and omit src without blocking rewards. No retroactive rewards for previously settled instances.",
-        "The current packs also define levelStepDrop (including drop24022 currency701). Its backend level-band selector is not recovered; the material path does not grant these additional or elemental rewards. Do not invent a level/10 formula."
+        "The backend levelStepDrop selector is not recovered. This closed candidate proposes the first ENEMY_LEVEL_STEP upper bound and the same-index pack recipe, using the existing drop parser; this is a local inference, not an official formula.",
+        "Approved LOCAL level currency policy: credit the account on accepted owned death or scoped capture, clamp to current currency.holdLimit without clawing back old surplus, present only the credited amount in10729 element_rewards. No new pickup claim, offline backfill or delayed overflow payout."
     ]
 }

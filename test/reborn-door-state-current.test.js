@@ -6,17 +6,23 @@ import { createRebornDoorState, rebornDoorLocalCycle } from '../src/reborn-door-
 import policy from '../configs/reborn-door-policy.json' with { type: 'json' }
 import { ErrorCode } from '../src/error-codes.js'
 
-test('isolated reborn candidate selects current table quantities once and retains the entered cycle without touching disabled state', () => {
+test('reborn policy selects current quantities once, retains entered cycle and preserves explicit disabled and unapproved guards', () => {
     const tables = new Tables(configuration().tables),
         state = { player: { basic_info: { id: 1 } }, world: { map_id: 100 } },
         now = 1800000000,
-        off = createRebornDoorState({
-            get: () => {
-                throw Error('Disabled model must not load tables')
+        offPolicy = { ...policy, enabled: false, reviewOnly: true, humanApproved: false },
+        off = createRebornDoorState(
+            {
+                get: () => {
+                    throw Error('Disabled model must not load tables')
+                },
             },
-        })
-    assert.equal(policy.enabled, false)
-    assert.equal(policy.humanApproved, false)
+            offPolicy,
+        )
+    assert.equal(offPolicy.enabled, false)
+    assert.equal(offPolicy.humanApproved, false)
+    assert.equal(policy.enabled, true)
+    assert.equal(policy.humanApproved, true)
     assert.equal(
         off.prepare(state, now, 1, () => 0),
         false,
@@ -24,7 +30,7 @@ test('isolated reborn candidate selects current table quantities once and retain
     assert.equal(off.active(state), null)
     assert.equal(state.rebornDoors, undefined)
     assert.throws(
-        () => createRebornDoorState(tables, { ...policy, enabled: true }),
+        () => createRebornDoorState(tables, { ...policy, enabled: true, humanApproved: false }),
         (error) => error.code === ErrorCode.FunctionClosed,
     )
     const runtime = createRebornDoorState(tables, { ...policy, enabled: true }, { candidate: true }),

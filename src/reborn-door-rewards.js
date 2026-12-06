@@ -3,9 +3,11 @@ import { grantRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { grantRebornDoorLevelRewards } from './reborn-door-level-rewards.js'
 
 const catalogues = new WeakMap(),
-    KILL_REWARD_REASON = 0
+    KILL_REWARD_REASON = 0,
+    CAPTURE_REWARD_REASON = 1
 
 // The current room packs use ordinary material drops. Keep the existing drop
 // parser's grouping, random source and recursion limits; never infer a new
@@ -38,9 +40,52 @@ export function grantRebornDoorKillRewards(c, uid, actor, generation) {
         ErrorCode.FunctionClosed,
     )
     const rewards = grantRewards(c.tables, c.state, rolled),
-        source = rewards.length ? rewardSource(c.tables, 'worldEnemyKill') : undefined
+        levelRewards = grantRebornDoorLevelRewards(c, pack, actor.level, catalogue),
+        source = rewards.length || levelRewards?.granted.length ? rewardSource(c.tables, 'worldEnemyKill') : undefined
     return {
-        receipt: { uid, packId: actor.pack_id, generation, dropIds, rewards, time: c.now },
-        packet: { obj_id: uid, reason: KILL_REWARD_REASON, rewards: { rewards, ...(source ? { src: source } : {}) } },
+        receipt: {
+            uid,
+            packId: actor.pack_id,
+            generation,
+            dropIds,
+            rewards,
+            time: c.now,
+            ...(levelRewards ? { levelRewards } : {}),
+        },
+        packet: {
+            obj_id: uid,
+            reason: KILL_REWARD_REASON,
+            rewards: { rewards, ...(source ? { src: source } : {}) },
+            ...(levelRewards?.granted.length
+                ? { element_rewards: { rewards: levelRewards.granted, ...(source ? { src: source } : {}) } }
+                : {}),
+        },
+    }
+}
+
+export function grantRebornDoorCaptureRewards(c, uid, actor, generation) {
+    const pack = c.tables.find('enemy_pack', actor.pack_id)
+    ensure(pack, 'Reborn catch pack is missing', ErrorCode.NoEnemyConf)
+    if (!catalogues.has(c.tables)) catalogues.set(c.tables, new WorldObjectCatalog(c.tables))
+    const levelRewards = grantRebornDoorLevelRewards(c, pack, actor.level, catalogues.get(c.tables)),
+        source = levelRewards?.granted.length ? rewardSource(c.tables, 'worldEnemyKill') : undefined
+    return {
+        receipt: {
+            uid,
+            packId: actor.pack_id,
+            generation,
+            dropIds: [],
+            rewards: [],
+            time: c.now,
+            ...(levelRewards ? { levelRewards } : {}),
+        },
+        packet: levelRewards?.granted.length
+            ? {
+                  obj_id: uid,
+                  reason: CAPTURE_REWARD_REASON,
+                  rewards: { rewards: [] },
+                  element_rewards: { rewards: levelRewards.granted, ...(source ? { src: source } : {}) },
+              }
+            : undefined,
     }
 }

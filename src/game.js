@@ -2698,6 +2698,7 @@ export class Game {
                     presentedWorld.time >=
                         (currentTransition?.to_map_id === current.world.map_id ? currentTransition.started_at : 0)),
             bossRespawnReady = !!session?.entered && bossWorldReady && worldBossRespawnDue(current, now)
+        const rebornDoorReady = !!session?.entered && bossWorldReady && this.rebornDoors.due(current, now)
         const homeDue =
                 productionDue(current, now) ||
                 (this.productionWorkPolicy && productionWorkDue(this.tables, current, now, this.productionWorkPolicy)),
@@ -2718,6 +2719,7 @@ export class Game {
                     ? abyssTimeoutDue(this.tables, current, now)
                     : false,
             durable =
+                rebornDoorReady ||
                 dnaReady ||
                 bossRespawnReady ||
                 worldCollectionReady ||
@@ -2737,6 +2739,7 @@ export class Game {
                 !!abyssDue ||
                 !!npcArenaOutcome(current, exact)
         if (
+            !rebornDoorReady &&
             !bossRespawnReady &&
             !worldCollectionReady &&
             !foodReady &&
@@ -2768,6 +2771,15 @@ export class Game {
                     beforeCultRankRevision = state.cultRankRevision ?? 0,
                     petRevision = state.petRevision || 0,
                     handbookBonusesBefore = state.petHandbookBonuses
+                if (rebornDoorReady)
+                    this.rebornDoors.refresh({
+                        id,
+                        state,
+                        tables: this.tables,
+                        now,
+                        randomInt: this.rng,
+                        push: (name, value) => packets.push(this.packet(name, value)),
+                    })
                 if (worldCollectionReady)
                     refreshWorldDailyCollections({
                         id,

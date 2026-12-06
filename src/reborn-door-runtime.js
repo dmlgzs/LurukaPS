@@ -8,7 +8,7 @@ import { playerIsInBattle } from './player-battle-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
-import { grantRebornDoorKillRewards } from './reborn-door-rewards.js'
+import { grantRebornDoorKillRewards, grantRebornDoorCaptureRewards } from './reborn-door-rewards.js'
 
 const position = (raw) => {
     const values = String(raw).split('|').map(Number)
@@ -17,6 +17,10 @@ const position = (raw) => {
 }
 export function createRebornDoorRuntime(tables, policy, options) {
     const engine = createRebornDoorState(tables, policy, options)
+    const due = (state, now) =>
+        engine.enabled &&
+        !state.sharedTeamRun &&
+        (!state.rebornDoors || now >= (state.rebornDoors.cycles?.[state.rebornDoors.current]?.until ?? 0))
     function prepare(c) {
         if (!engine.enabled || c.state.sharedTeamRun) return false
         return engine.prepare(
@@ -277,6 +281,11 @@ export function createRebornDoorRuntime(tables, policy, options) {
                 .map((proof) =>
                     grantRebornDoorKillRewards(c, proof.uid, battle.entities[proof.uid], activation.generation),
                 ),
+            catches = fresh
+                .filter((proof) => proof.kind === 'capture')
+                .map((proof) =>
+                    grantRebornDoorCaptureRewards(c, proof.uid, battle.entities[proof.uid], activation.generation),
+                ),
             completed = engine.acceptOutcomes(c.state, fresh, c.now),
             key = `${c.state.world.map_id}:${active.identity.objectId}`,
             old = c.state.worldObjects[key],
@@ -286,7 +295,12 @@ export function createRebornDoorRuntime(tables, policy, options) {
             c.state,
             loot.map((item) => item.receipt),
         )
+        engine.recordCaptureRewards(
+            c.state,
+            catches.map((item) => item.receipt),
+        )
         for (const item of loot) c.push('CSProtoFightReward', item.packet)
+        for (const item of catches) if (item.packet) c.push('CSProtoFightReward', item.packet)
         if (completed) {
             project(c)
             const { claims, ...wire } = c.state.worldObjects[key]
@@ -315,5 +329,23 @@ export function createRebornDoorRuntime(tables, policy, options) {
         }
         return completed
     }
-    return { enabled: engine.enabled, engine, prepare, project, snapshot, transfer, depart, settle }
+    function refresh(c) {
+        if (!due(c.state, c.now)) return false
+        project(c)
+        c.push('CSProtoWorldMapMarkListSync', snapshot(c.state))
+        const objs = [...engine.model().portals.values()]
+            .filter((portal) => portal.row.cityId === c.state.world.map_id)
+            .map((portal) => {
+                const { claims, ...wire } = c.state.worldObjects[portal.key]
+                return wire
+            })
+        if (objs.length)
+            c.push('CSProtoWorldMapSync', {
+                cmd: 0,
+                map_id: c.state.world.map_id,
+                map_info: { creator_id: c.id, map_id: c.state.world.map_id, objs },
+            })
+        return true
+    }
+    return { enabled: engine.enabled, engine, prepare, project, snapshot, transfer, depart, settle, due, refresh }
 }
