@@ -8,6 +8,7 @@ import { achievementCatalogue } from '../src/achievements.js'
 import { worldBossKillValue } from '../src/world-boss-kill-progress.js'
 import { playerBattleRelationTargets } from '../src/player-battle-state.js'
 import { noDamageHeroLossObserver } from '../src/world-boss-no-damage.js'
+import { friendlyPetBattleInfo } from '../src/friendly-pet-state.js'
 
 test('world boss no-damage observes hero HP throughout the engagement, excludes pets, aborts reconnect and commits only complete accepted kills', () => {
     const f = petModelFixture('world-boss-no-damage-current'),
@@ -139,13 +140,19 @@ test('world boss no-damage observes hero HP throughout the engagement, excludes 
         nextLife()
         checkpoint()
         engage()
+        const unchangedHeroHp = state().player.heros_info.battle_infos.find((h) => h.hero_id === hero.guid).hp
         report([{ ...hit(2, 1, 0), real_damage: -100 }])
+        assert.equal(state().player.heros_info.battle_infos.find((h) => h.hero_id === hero.guid).hp, unchangedHeroHp)
         assert.equal(
             state().combat.noDamageBossAttempts.active[boss].clean,
             true,
             'raw damage without actual hero HP loss does not fail',
         )
+        report([hit(2, 3, 0)])
+        const petHp = friendlyPetBattleInfo(state(), pet.guid)?.hp
+        assert(petHp > 1, 'the actual carried pet must have initialized living HP')
         report([hit(2, 3, -1)])
+        assert.equal(friendlyPetBattleInfo(state(), pet.guid).hp, petHp - 1, 'the pet actually lost HP')
         assert.equal(count(), 0)
         assert.equal(state().combat.noDamageBossAttempts.active[boss].clean, true, 'pet damage is explicitly ignored')
         const before = structuredClone(state()),
@@ -188,8 +195,10 @@ test('world boss no-damage observes hero HP throughout the engagement, excludes 
         nextLife()
         checkpoint()
         engage()
+        const oldConnection = session.token
         session = {}
         call('EnterGame', { open_id: f.name })
+        assert.notEqual(session.token, oldConnection, 'reconnect uses a new server connection identity')
         call('MapLoadFinish')
         appear()
         checkpoint()
