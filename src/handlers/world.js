@@ -246,6 +246,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
     // publishing scene data. Capture mutable state here;resolve the shared
     // roster/encounter only when the prepared publisher actually runs.
     const publish = () => {
+        c.rebornDoors?.project(c)
         let bossBorn = false
         refreshWorldBossRespawns(c, {
             force: true,
@@ -256,7 +257,8 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         })
         const cultivationExtra = cultActivityAttrExtra(s)
         c.push('CSProtoWorldMapPointSync', { u32s: w.points })
-        if (includeMarks) c.push('CSProtoWorldMapMarkListSync', worldMarkPayload(s))
+        if (includeMarks)
+            c.push('CSProtoWorldMapMarkListSync', { ...worldMarkPayload(s), ...c.rebornDoors?.snapshot(s) })
         if (s.sharedTeamRun && s.entrust?.run?.map_id === w.map_id) {
             ensure(c.sharedTeamRuns, 'Shared encounter authority is unavailable', ErrorCode.GameConfig)
             c.sharedTeamRuns.ensureEncounter(c, { states: c.sharedTeamStates })
@@ -350,6 +352,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
 export function rememberMap(c, destination) {
     const w = c.state.world
     if (w.map_id === destination) return
+    c.rebornDoors?.depart(c, destination)
     invalidateMedicineContext(c.state, 'world-departure', c.now)
     const history = (c.state.worldHistory ??= [])
     history.push({ map_id: w.map_id, point_id: w.point_id, area_id: w.area_id, pos: { ...w.pos }, angle: w.angle })
@@ -399,6 +402,7 @@ export function registerWorld(on) {
     on('EnterWorldMap', (c, r) => {
         const w = c.state.world,
             taskPoint = validateTaskTransfer(c.tables, c.state, r)
+        c.rebornDoors?.transfer(c, r, taskPoint)
         if (c.state.pendingTaskScene && !taskPoint && (!(r.point_id > 0) || r.reconnect)) {
             r = { ...r, map_id: w.map_id, point_id: 0 }
         }

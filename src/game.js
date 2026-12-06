@@ -2,6 +2,7 @@ import { deserialize, serialize } from 'node:v8'
 import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { redPointSnapshot } from './red-point-state.js'
 import { enterHeroFoodSession, settleHeroFood, heroFoodDue, replayHeroFood, leaveHeroFoodSession } from './hero-food.js'
+import { createRebornDoorRuntime } from './reborn-door-runtime.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
@@ -688,6 +689,7 @@ export class Game {
             giftCodeConfig = undefined,
             productionWorkPolicy = undefined,
             mutationSourceRuntime = undefined,
+            rebornDoorRuntime = undefined,
         } = {},
     ) {
         this.announcementBaseUrl = 'http://127.0.0.1:20001/'
@@ -701,6 +703,7 @@ export class Game {
         // The runtime supplies the approved local model; isolated verification
         // may inject the same model explicitly without changing its rules.
         this.productionWorkPolicy = productionWorkPolicy
+        this.rebornDoors = rebornDoorRuntime ?? createRebornDoorRuntime(tables)
         ensure(
             mutationSourceRuntime === undefined ||
                 (mutationSourceRuntime &&
@@ -1924,6 +1927,7 @@ export class Game {
                 const context = {
                     id: session.id,
                     combatSnapshotsHandled: true,
+                    rebornDoors: this.rebornDoors,
                     editPlayer: transaction?.editPlayer,
                     previousMapId: state.world.map_id,
                     combatSessionId: session.token,

@@ -1,0 +1,245 @@
+import { createRebornDoorState } from './reborn-door-state.js'
+import { combatState } from './combat-state.js'
+import { activateCombatGroup } from './combat-enemy-lifecycle.js'
+import { enemyDefinition } from './enemy-state.js'
+import { selectedWorldDifficulty } from './world-difficulty-catalogue.js'
+import { requireWorldInteractionRange } from './world-interaction-range.js'
+import { playerIsInBattle } from './player-battle-state.js'
+import { ErrorCode } from './error-codes.js'
+import { ensure } from './handlers/common.js'
+
+const position = (raw) => {
+    const values = String(raw).split('|').map(Number)
+    ensure(values.length === 3 && values.every(Number.isFinite), 'Invalid reborn spawn position', ErrorCode.GameConfig)
+    return { x: Math.round(values[0] * 100), y: Math.round(values[1] * 100), z: Math.round(values[2] * 100) }
+}
+export function createRebornDoorRuntime(tables, policy, options) {
+    const engine = createRebornDoorState(tables, policy, options)
+    function prepare(c) {
+        if (!engine.enabled || c.state.sharedTeamRun) return false
+        return engine.prepare(c.state, c.now, selectedWorldDifficulty(tables, c.state), c.randomInt)
+    }
+    function snapshot(state) {
+        if (!engine.enabled || !state.rebornDoors) return {}
+        const ledger = state.rebornDoors,
+            rows = [],
+            deleted = []
+        for (const portal of engine.model().portals.values()) {
+            const active = ledger.active?.portalKey === portal.key ? ledger.active : null,
+                cycle = active?.cycle ?? ledger.current,
+                door = ledger.cycles[cycle]?.doors[portal.key]
+            if (door && (door.status !== 'defeated' || active))
+                rows.push({
+                    door_obj_id: portal.row.id,
+                    scene_id: portal.entry.cityId,
+                    monster_spawned: door.objectId !== undefined,
+                    world_level: door.worldLevel,
+                    door_map_id: portal.row.cityId,
+                })
+            else deleted.push(portal.row.id)
+        }
+        return { active_door_scene: rows, del_active_door_scene_list: deleted }
+    }
+    function retire(c, active) {
+        const key = `${active.portal.entry.cityId}:${active.identity.objectId}`,
+            old = c.state.worldObjects?.[key]
+        if (old)
+            c.state.worldObjects[key] = {
+                ...old,
+                active: false,
+                complete: true,
+                next_time: 0,
+                expand_data: {
+                    ...old.expand_data,
+                    battle_group: { ...old.expand_data?.battle_group, world_indexes: [] },
+                },
+            }
+        if (c.state.combat?.map_id === c.state.world.map_id && c.state.world.map_id === active.portal.entry.cityId) {
+            activateCombatGroup(c.state, {
+                root: ((3n << 56n) | BigInt(active.identity.objectId)).toString(),
+                scopeKey: `reborn:${c.state.rebornDoors.ownerId}:${active.identity.cycle}:${active.portal.key}:${active.identity.objectId}`,
+                packIds: active.door.packIds,
+                active: false,
+                sourceKind: 'runtime',
+            })
+        }
+        engine.leave(c.state)
+    }
+    function depart(c, destination) {
+        if (!engine.enabled) return
+        const active = engine.active(c.state)
+        if (active && c.state.world.map_id === active.portal.entry.cityId && destination !== c.state.world.map_id)
+            retire(c, active)
+    }
+    function project(c) {
+        if (!engine.enabled || c.state.sharedTeamRun) return false
+        prepare(c)
+        const abandoned = engine.active(c.state)
+        if (abandoned && abandoned.portal.entry.cityId !== c.state.world.map_id) retire(c, abandoned)
+        const state = c.state,
+            ledger = state.rebornDoors,
+            records = (state.worldObjects ??= {}),
+            active = engine.active(state)
+        for (const portal of engine.model().portals.values()) {
+            const cycle = active?.identity.portalKey === portal.key ? active.identity.cycle : ledger.current,
+                door = ledger.cycles[cycle]?.doors[portal.key],
+                open = !!door && door.status !== 'defeated',
+                key = portal.key,
+                old = records[key] ?? {},
+                record = {
+                    ...old,
+                    obj_id: portal.row.id,
+                    active: true,
+                    complete: open,
+                    time:
+                        old.claims?.rebornDoor?.cycle === cycle && old.complete === open && old.time > 0
+                            ? old.time
+                            : c.now,
+                    next_time: 0,
+                    state_data: { ...old.state_data, complete: open },
+                    claims: {
+                        ...old.claims,
+                        rebornDoor: { role: 'portal', ownerId: ledger.ownerId, cycle, portalKey: key },
+                    },
+                }
+            if (JSON.stringify(old) !== JSON.stringify(record)) records[key] = record
+        }
+        if (!active || active.portal.entry.cityId !== state.world.map_id) return true
+        const { identity, door, portal } = active,
+            key = `${state.world.map_id}:${identity.objectId}`,
+            old = records[key] ?? {},
+            pos = position(portal.target.position),
+            record = {
+                ...old,
+                obj_id: identity.objectId,
+                active: door.status === 'entered',
+                complete: door.status === 'defeated',
+                time: door.enteredAt,
+                next_time: 0,
+                pos,
+                claims: {
+                    ...old.claims,
+                    rebornDoor: {
+                        role: 'enemy',
+                        ownerId: ledger.ownerId,
+                        cycle: identity.cycle,
+                        portalKey: portal.key,
+                    },
+                },
+                expand_data: {
+                    ...old.expand_data,
+                    dynamic_obj: {
+                        refresh_pos_id: portal.target.id,
+                        spawner_id: door.spawnerId,
+                        expand_id: door.groupId,
+                        source_type: 3,
+                        reborn_pos_id: portal.target.id,
+                        refresh_id: identity.objectId,
+                    },
+                },
+            }
+        records[key] = record
+        const battle = combatState(state, c.now),
+            root = ((3n << 56n) | BigInt(identity.objectId)).toString()
+        activateCombatGroup(state, {
+            root,
+            scopeKey: `reborn:${ledger.ownerId}:${identity.cycle}:${portal.key}:${identity.objectId}`,
+            packIds: door.packIds,
+            active: record.active,
+            activatedAtMs: String(door.enteredAt * 1000),
+            sourceKind: 'runtime',
+            adoptExisting: true,
+        })
+        const monsters = door.packIds.map((packId, slot) => {
+            const uid = (BigInt(root) | (BigInt(slot) << 32n)).toString(),
+                definition = enemyDefinition(tables, state, uid)
+            ensure(definition?.pack_id === packId, 'Reborn enemy source is unavailable', ErrorCode.NoEnemyConf)
+            let actor = battle.entities[uid]
+            if (!actor) {
+                const prior = old.expand_data?.battle_group?.monsters?.find((row) => row.uid === uid),
+                    hp =
+                        door.status === 'defeated'
+                            ? 0
+                            : prior?.enemy_pack === packId
+                              ? Math.min(prior.hp, definition.max_hp)
+                              : definition.max_hp
+                ensure(
+                    !prior || (prior.enemy_pack === packId && Number.isSafeInteger(prior.hp) && prior.hp >= 0),
+                    'Saved reborn enemy vitals are damaged',
+                    ErrorCode.GameConfig,
+                )
+                actor = battle.entities[uid] = {
+                    uuid: uid,
+                    ...definition,
+                    hp,
+                    sp: 0,
+                    alive_state: hp ? 0 : 1,
+                    updated_at: c.now,
+                }
+            }
+            return {
+                uid,
+                obj_type: 3,
+                id: definition.config_id,
+                enemy_pack: packId,
+                level: definition.level,
+                hp: actor.hp,
+                obj_key: { obj_id: identity.objectId, obj_index: slot, group_id: door.groupId },
+                move: { pos, move_status: 1, area_id: state.world.area_id },
+            }
+        })
+        record.expand_data.battle_group = {
+            monsters,
+            world_indexes: monsters.flatMap((row, index) => (row.hp > 0 ? [index] : [])),
+        }
+        return true
+    }
+    function transfer(c, request, taskPoint) {
+        if (!engine.enabled || taskPoint) return
+        prepare(c)
+        const model = engine.model(),
+            point = request.point_id ? tables.find('world_borthpos', request.point_id) : null,
+            targetMap = point?.cityId || request.map_id,
+            active = engine.active(c.state)
+        if (active && c.state.world.map_id === active.portal.entry.cityId && targetMap === c.state.world.map_id) return
+        const portal = model.scenes.get(targetMap)
+        if (portal) {
+            ensure(!c.state.sharedTeamRun, 'Shared reborn instances are deferred', ErrorCode.FunctionClosed)
+            const admission = engine.admitEntry(c.state, point?.id ?? portal.entry.id, c.now)
+            ensure(admission, 'Reborn entry point is not admitted', ErrorCode.PointInvalid)
+            ensure(
+                !request.map_id || request.map_id === portal.entry.cityId,
+                'Reborn door target map mismatch',
+                ErrorCode.PointInvalid,
+            )
+            const action = tables.find('world_interact', Number(String(portal.row.interactOptions).split('|')[0]))
+            requireWorldInteractionRange(c, {
+                position: position(portal.row.position),
+                baseCm: action.interactRange * 100,
+                scope: 'reborn-door-entry',
+                targetId: portal.row.id,
+                spawnerId: portal.spawner.id,
+                objectType: 601,
+            })
+            if (!action.battleInteract)
+                ensure(!playerIsInBattle(c.state), 'Reborn door is unavailable in battle', ErrorCode.PlayerInFight)
+            engine.enter(c.state, admission, c.now)
+        } else if (active && targetMap && targetMap !== c.state.world.map_id) {
+            ensure(point?.id === active.portal.exit.id, 'Reborn return point mismatch', ErrorCode.PointInvalid)
+            const action = tables.find(
+                'world_interact',
+                Number(String(active.portal.exitObject.interactOptions).split('|')[0]),
+            )
+            requireWorldInteractionRange(c, {
+                position: position(active.portal.exitObject.position),
+                baseCm: action.interactRange * 100,
+                scope: 'reborn-door-return',
+                targetId: active.portal.exitObject.id,
+            })
+            if (!action.battleInteract)
+                ensure(!playerIsInBattle(c.state), 'Reborn return is unavailable in battle', ErrorCode.PlayerInFight)
+            retire(c, active)
+        }
+    }
+    return { enabled: engine.enabled, engine, prepare, project, snapshot, transfer, depart }
+}

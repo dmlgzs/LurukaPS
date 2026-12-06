@@ -255,7 +255,7 @@ function worldSource(tables, state, objectId, deleting) {
     const activation = state.combat?.enemyActivations?.[((3n << 56n) | BigInt(objectId)).toString()]
     ensure(
         deleting ||
-            worldSearchVisible(result.row, record, state) ||
+            worldSearchVisible(result.row, record, state, { tables }) ||
             (activeTaskWorldBattleSource(tables, state, result.row) &&
                 worldSearchVisible({ ...result.row, initStatus: 0 }, record, state)) ||
             (activation?.sourceKind === 'explicit' && activation.active),

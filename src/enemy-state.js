@@ -13,6 +13,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { dungeonEnemyScales, scaledEnemyHpValue } from './dungeon-enemy-scale.js'
 import { enemyHpPhases } from './enemy-hp-phases.js'
+import { rebornDoorEnemySource } from './reborn-door-source.js'
 const catalogs = new WeakMap()
 export function enemyBaseHpValue(tables, definition) {
     const pack = tables.find('enemy_pack', definition.pack_id),
@@ -60,7 +61,8 @@ export function enemyDefinition(tables, state, uuid) {
         taskSourceId,
         taskSourceNode,
         activationSource,
-        scaleGroupId
+        scaleGroupId,
+        rebornSource
     if (kind === 7) {
         for (const [key, entry] of Object.entries(state.playableEnemies ?? {})) {
             if (!key.startsWith(state.world.map_id + ':')) continue
@@ -101,11 +103,16 @@ export function enemyDefinition(tables, state, uuid) {
         }
         if (!groupId && kind === 3) {
             let row
-            try {
-                row = cached.world.find('worldmap_' + state.world.map_id, object)
-            } catch (error) {
-                if (error.code !== 'ENOENT') throw error
-            }
+            rebornSource = rebornDoorEnemySource(tables, state, object)
+            if (rebornSource) {
+                row = rebornSource.row
+                groupId = rebornSource.door.groupId
+            } else
+                try {
+                    row = cached.world.find('worldmap_' + state.world.map_id, object)
+                } catch (error) {
+                    if (error.code !== 'ENOENT') throw error
+                }
             if (row) {
                 worldRow = row
                 const record = state.worldObjects?.[state.world.map_id + ':' + object]
@@ -154,7 +161,7 @@ export function enemyDefinition(tables, state, uuid) {
                         groupId = selected.record_group_id
                 }
                 const live =
-                    spawner?.objectType === 50
+                    rebornSource || spawner?.objectType === 50
                         ? record?.expand_data?.battle_group
                         : spawner?.objectType === 51
                           ? record?.expand_data?.random_battle_group
@@ -240,6 +247,9 @@ export function enemyDefinition(tables, state, uuid) {
                   ? state.abyssRun.dungeon_id
                   : null
     const dungeon = dungeonId ? tables.find('dungeon', dungeonId) : null
+    const difficulty =
+        rebornSource?.worldLevel ??
+        ([1, 4].includes(pack?.levelPolicy) ? selectedWorldDifficulty(tables, state) : undefined)
     const configured =
         pack?.levelPolicy === 3 && dungeon
             ? tables
@@ -251,9 +261,7 @@ export function enemyDefinition(tables, state, uuid) {
                     .get('world_difficulty_obj_level')
                     .find(
                         (r) =>
-                            r.groupid === parameter &&
-                            r.difficultLv === selectedWorldDifficulty(tables, state) &&
-                            r.mapid === state.world.map_id,
+                            r.groupid === parameter && r.difficultLv === difficulty && r.mapid === state.world.map_id,
                     )?.monsterLevel
               : pack?.levelPolicy === 2
                 ? parameter
