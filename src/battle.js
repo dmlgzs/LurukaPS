@@ -100,13 +100,14 @@ function heroSkills(tables, config, hero, grade = heroGradeEffects(hero)) {
     }
     return [...skills.values()]
 }
+export function heroPublishedSkills(tables, state, hero, grade = heroGradeEffects(hero)) {
+    return hero.abyss
+        ? heroModules(tables, state, hero).modules.flatMap((m) => m.sub_modules.flatMap((s) => s.skills?.skills ?? []))
+        : heroSkills(tables, requireRow(tables, 'hero', hero.conf_id), hero, grade)
+}
 export function heroSkillSlotBindings(tables, state, hero) {
     const grade = heroGradeEffects(hero),
-        skills = hero.abyss
-            ? heroModules(tables, state, hero).modules.flatMap((m) =>
-                  m.sub_modules.flatMap((s) => s.skills?.skills ?? []),
-              )
-            : heroSkills(tables, requireRow(tables, 'hero', hero.conf_id), hero, grade),
+        skills = heroPublishedSkills(tables, state, hero, grade),
         published = new Set(skills.map((s) => s.skill_id)),
         battleInfo = heroBattleConfig(tables, hero),
         bindings = new Map()

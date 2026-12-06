@@ -163,6 +163,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'character-skill' ||
             rule.sourceKey === 'character-summon-damage' ||
             rule.sourceKey === 'lumi-damage' ||
+            rule.sourceKey === 'character-heal' ||
             rule.sourceKey === 'hero-skill-kill' ||
             rule.sourceKey === 'boss-break-kill' ||
             rule.sourceKey === 'pet-combat-species' ||
@@ -289,6 +290,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'character-skill' ||
             rule.sourceKey === 'character-summon-damage' ||
             rule.sourceKey === 'lumi-damage' ||
+            rule.sourceKey === 'character-heal' ||
             rule.sourceKey === 'hero-skill-kill' ||
             rule.sourceKey === 'boss-break-kill' ||
             rule.sourceKey === 'pet-combat-species' ||

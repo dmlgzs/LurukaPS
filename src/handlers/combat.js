@@ -11,6 +11,7 @@ import { recordPlayerDamageReport } from '../player-damage-progress.js'
 import { characterSummonDamageSource } from '../character-summon-damage.js'
 import { lumiDamageSource } from '../lumi-damage.js'
 import { characterDamageSourceMatcher } from '../character-damage-core.js'
+import { characterHealMatcher, recordCharacterHeal } from '../character-heal-progress.js'
 import { recordDamagePeakReport } from '../damage-peak-progress.js'
 import { recordAcceptedParry } from '../parry-progress.js'
 import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
@@ -435,11 +436,13 @@ export function registerCombat(on) {
                 : null
         let entrustDamageChanged = false,
             playerDamage = 0n,
+            characterHealing = 0n,
             characterDamageCounts,
             effectiveDamagePeak = 0,
             nativeDamagePeak = 0
         const ownedDamageSource = playerDamageSourceMatcher(c.state)
         const characterDamageSource = characterDamageSourceMatcher(c, characterDamagePrograms)
+        const characterHealingSource = characterHealMatcher(c)
         tickServerBreaks(c)
         const entity = (id) => c.sharedBattle?.enemy(id) ?? battle.entities[id]
         const reportSp = advanceEnergy(c, battle, changed)
@@ -569,6 +572,8 @@ export function registerCombat(on) {
                 // a late ordinary heal must not bypass the downed contract.
                 if (values.delta !== undefined && !(c.sharedBattle && previousHp === 0))
                     saved.hp = Math.max(0, Math.min(max.hp, saved.hp + values.delta))
+                if (applyHp && characterHealingSource(hurt, previousHp, saved.hp))
+                    characterHealing += BigInt(saved.hp - previousHp)
                 saved.alive_state = c.sharedBattle?.heroAliveState(id, saved, previousHp) ?? (saved.hp > 0 ? 0 : 1)
                 observeAcceptedHeroVitals(c.state, id, saved, 'accepted-10705-row', c.now)
                 if (applyHp && hurt && previousHp > 0 && saved.hp === 0)
@@ -976,6 +981,7 @@ export function registerCombat(on) {
         flush()
         if (c.sharedBattle) return
         recordPlayerDamageReport(c, playerDamage)
+        recordCharacterHeal(c, characterHealing)
         if (characterDamageCounts)
             for (const program of characterDamagePrograms)
                 if (characterDamageCounts.has(program.condition))
