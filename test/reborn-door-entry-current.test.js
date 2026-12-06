@@ -211,12 +211,32 @@ test('isolated reborn candidate accepts entry, persists injured instance, retain
             info: { id: target.uid, target_obj_ids: [], player_obj_ids: [session.id] },
         })
         const beforeKill = state(),
+            dropIds = tables.find('enemy_pack', target.enemy_pack).dropId.split('|').map(Number),
+            dropRows = tables.get('drop').filter((row) => dropIds.includes(row.dropId)),
+            expectedRewards = dropRows.map((row) => ({
+                itemtype: row.type,
+                itemid: row.itemId,
+                itemnum: row.minValue,
+            })),
+            materialCount = (saved, id) =>
+                saved.player.sbag_infos.items
+                    .filter((item) => item.itemid === id && item.itemtype === 3)
+                    .reduce((sum, item) => sum + item.itemnum, 0),
             sql = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
             beforeSql = sql(),
             pending = store.pending.get(session.id),
             encode = protocol.encode,
             markSchema = protocol.byName.get('CSProtoWorldMapMarkListSync').rsp
         let intercepted = false
+        assert(
+            dropRows.length > 0 &&
+                dropRows.every((row) => row.type === 3 && row.weight === 100 && row.minValue === row.maxValue),
+        )
+        assert.equal(
+            new Set(dropRows.map((row) => `${row.dropId}:${row.dropGroupId}`)).size,
+            dropRows.length,
+            'this one actual table outcome has one fixed row per group',
+        )
         protocol.encode = function (type, value, ...args) {
             if (type === markSchema) {
                 intercepted = true
@@ -231,12 +251,42 @@ test('isolated reborn candidate accepts entry, persists injured instance, retain
         assert.deepEqual(state(), beforeKill)
         assert.deepEqual(sql(), beforeSql)
         assert.strictEqual(store.pending.get(session.id), pending)
-        report(-2147483647, killIndex)
+        const killFrames = report(-2147483647, killIndex),
+            killReward = decode(killFrames, 'CSProtoFightReward')
+        assert.equal(killReward.obj_id, target.uid)
+        assert.equal(killReward.reason, 0)
+        assert.deepEqual(
+            killReward.rewards.rewards.map(({ itemtype, itemid, itemnum }) => ({ itemtype, itemid, itemnum })),
+            expectedRewards,
+        )
+        assert.equal(killReward.rewards.src, undefined, 'unknown official source is omitted, never invented')
+        assert(
+            killFrames.findIndex((packet) => packet.id === protocol.byName.get('CSProtoFightReward').id) <
+                killFrames.findIndex((packet) => packet.id === protocol.byName.get('CSProtoWorldMapSync').id),
+            'reward presentation is issued before terminal object retirement',
+        )
+        const bagSync = decode(killFrames, 'CSProtoSyncPlayerData').sbag_infos
+        assert(bagSync, 'the client receives actual material inventory synchronization')
+        for (const item of expectedRewards) {
+            const expected = materialCount(beforeKill, item.itemid) + item.itemnum
+            assert.equal(materialCount(state(), item.itemid), expected)
+            assert.equal(
+                materialCount(JSON.parse(sql().state), item.itemid),
+                expected,
+                'loot is durable in the same accepted transaction',
+            )
+            assert.equal(bagSync.items.find((row) => row.itemid === item.itemid).itemnum, expected)
+        }
+        assert.equal(state().rebornDoors.lootRevision, 1)
+        assert.deepEqual(runtime.engine.active(state()).door.killRewards[target.uid].dropIds, dropIds)
+        assert.deepEqual(runtime.engine.active(state()).door.killRewards[target.uid].rewards, expectedRewards)
         assert.equal(runtime.engine.active(state()).door.status, 'defeated')
         assert.equal(state().rebornDoors.settlementRevision, 1)
         assert.equal(JSON.parse(sql().state).rebornDoors.settlementRevision, 1)
         assert.equal(savedGroup().world_indexes.length, 0)
-        report(-2147483647, killIndex)
+        const duplicateFrames = report(-2147483647, killIndex)
+        assert(!duplicateFrames.some((packet) => packet.id === protocol.byName.get('CSProtoFightReward').id))
+        assert.equal(state().rebornDoors.lootRevision, 1)
         assert.equal(state().rebornDoors.settlementRevision, 1, 'duplicate damage does not settle twice')
         reopen()
         call('EnterWorldMap', { map_id: portal.entry.cityId, point_id: portal.entry.id })
@@ -244,6 +294,8 @@ test('isolated reborn candidate accepts entry, persists injured instance, retain
         assert.equal(runtime.engine.active(state()).door.status, 'defeated')
         assert.equal(state().combat.entities[target.uid].hp, 0, 'cold reopen must not resurrect settled enemies')
         assert.deepEqual(savedGroup().world_indexes, [])
+        for (const item of expectedRewards)
+            assert.equal(materialCount(state(), item.itemid), materialCount(beforeKill, item.itemid) + item.itemnum)
         exit()
         assert.equal(state().rebornDoors.cycles[oldCycle], undefined)
         assert.equal(state().rebornDoors.cycles[currentCycle].doors[portal.key].status, 'available')
@@ -261,7 +313,13 @@ test('isolated reborn candidate accepts entry, persists injured instance, retain
             ),
             catchRequest = { tar_id: caughtTarget.uid, item_id: 1000001, catch_key: card.catch_key, day_weather: 2 },
             petCount = state().pets.length,
-            catchResult = decode(call('CatchPet', catchRequest), 'CSProtoCatchPet')
+            catchFrames = call('CatchPet', catchRequest),
+            catchResult = decode(catchFrames, 'CSProtoCatchPet')
+        assert(
+            !catchFrames.some((packet) => packet.id === protocol.byName.get('CSProtoFightReward').id),
+            'capture does not also award kill materials',
+        )
+        assert.equal(state().rebornDoors.lootRevision, 1)
         assert.equal(catchResult.success, true)
         assert.equal(state().pets.length, petCount + 1)
         assert.equal(runtime.engine.active(state()).door.status, 'captured')

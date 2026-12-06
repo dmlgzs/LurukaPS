@@ -1,0 +1,46 @@
+import { WorldObjectCatalog } from './world-objects.js'
+import { grantRewards } from './rewards.js'
+import { rewardSource } from './reward-source.js'
+import { ensure } from './handlers/common.js'
+import { ErrorCode } from './error-codes.js'
+
+const catalogues = new WeakMap(),
+    KILL_REWARD_REASON = 0
+
+// The current room packs use ordinary material drops. Keep the existing drop
+// parser's grouping, random source and recursion limits; never infer a new
+// difficulty multiplier or spend/claim request from the big-map preview.
+export function grantRebornDoorKillRewards(c, uid, actor, generation) {
+    const pack = c.tables.find('enemy_pack', actor.pack_id)
+    ensure(pack, 'Reborn kill pack is missing', ErrorCode.NoEnemyConf)
+    ensure(pack.worldDifDrop === 0, 'Reborn difficulty drop selection is not implemented', ErrorCode.FunctionClosed)
+    ensure(
+        typeof pack.dropId === 'string' && /^(\d+(\|\d+)*)?$/.test(pack.dropId),
+        'Malformed reborn kill drops',
+        ErrorCode.GameConfig,
+    )
+    const dropIds = pack.dropId ? pack.dropId.split('|').map(Number) : []
+    ensure(
+        dropIds.length <= 64 && dropIds.every((id) => Number.isSafeInteger(id) && id > 0),
+        'Invalid reborn kill drop list',
+        ErrorCode.GameConfig,
+    )
+    if (!catalogues.has(c.tables)) catalogues.set(c.tables, new WorldObjectCatalog(c.tables))
+    const catalogue = catalogues.get(c.tables),
+        budget = { count: 0 },
+        rolled = dropIds.flatMap((id) => catalogue.drops(id, c.randomInt, budget))
+    // This is a supported payload-model boundary, not a client-version gate.
+    // Other asset kinds need their own combat transaction copy-on-write and
+    // recipient context before this candidate may deliver them safely.
+    ensure(
+        rolled.every((item) => item.itemtype === 3),
+        'Reborn kill reward asset model is not implemented',
+        ErrorCode.FunctionClosed,
+    )
+    const rewards = grantRewards(c.tables, c.state, rolled),
+        source = rewards.length ? rewardSource(c.tables, 'worldEnemyKill') : undefined
+    return {
+        receipt: { uid, packId: actor.pack_id, generation, dropIds, rewards, time: c.now },
+        packet: { obj_id: uid, reason: KILL_REWARD_REASON, rewards: { rewards, ...(source ? { src: source } : {}) } },
+    }
+}

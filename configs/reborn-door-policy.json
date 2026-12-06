@@ -11,11 +11,14 @@
     "worldLevelSnapshot": "cycle-creation",
     "abandon": "retry-fixed-selection-with-new-instance",
     "victory": "accepted-owned-final-death",
+    "killRewards": "current-pack-material-drops-on-accepted-owned-death",
     "capture": "accepted-capture-consumes-without-kill-reward",
     "history": "no-backfill",
     "todo": [
         "Portal selection and reset are a proposed local policy, awaiting user choice.",
         "Official enemy selection timing and repeat-entry settlement are not recovered.",
-        "This candidate is not active in the main running repository."
+        "This candidate is not active in the main running repository.",
+        "Kill material drops use the current enemy_pack drop list and existing drop parser as a local backend interpretation. Other reward asset models and worldDifDrop selectors require adaptation.",
+        "The official kill reward source ID is not recovered; log the missing operation and omit src without blocking rewards. No retroactive rewards for previously settled instances."
     ]
 }

@@ -38,6 +38,7 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
                 policy.worldLevelSnapshot === 'cycle-creation' &&
                 policy.abandon === 'retry-fixed-selection-with-new-instance' &&
                 policy.victory === 'accepted-owned-final-death' &&
+                policy.killRewards === 'current-pack-material-drops-on-accepted-owned-death' &&
                 policy.capture === 'accepted-capture-consumes-without-kill-reward' &&
                 policy.history === 'no-backfill',
             'Reborn door policy is not enabled for this runtime',
@@ -59,6 +60,7 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
                 !!row.cycles[row.current] &&
                 uint(row.revision) &&
                 (row.settlementRevision === undefined || uint(row.settlementRevision)) &&
+                (row.lootRevision === undefined || uint(row.lootRevision)) &&
                 uint(row.nextObjectId),
             'Invalid reborn door state',
             ErrorCode.GameConfig,
@@ -131,6 +133,15 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
                                 (door.status === 'captured') ===
                                     Object.values(outcomes).every((kind) => kind === 'capture'))),
                     'Invalid saved reborn settlement',
+                    ErrorCode.GameConfig,
+                )
+                const receipts = door.killRewards ?? {}
+                ensure(
+                    object(receipts) &&
+                        Object.entries(receipts).every(
+                            ([id, receipt]) => outcomes[id] === 'kill' && validKillReceipt(door, id, receipt),
+                        ),
+                    'Invalid saved reborn kill rewards',
                     ErrorCode.GameConfig,
                 )
             }
@@ -284,6 +295,7 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
         Object.assign(door, { status: 'entered', objectId, enteredAt: now })
         delete door.outcomes
         delete door.settledAt
+        delete door.killRewards
         row.active = { cycle: fresh.cycle, portalKey: fresh.portalKey, objectId }
         install(state, row)
         return active(state)
@@ -342,5 +354,52 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
         install(state, row)
         return complete
     }
-    return { enabled, model, prepare, active, admitEntry, enter, leave, acceptOutcomes }
+    function validKillReceipt(door, uid, receipt) {
+        const slot = Number((BigInt(uid) >> 32n) & 0xffffffn),
+            pack = tables.find('enemy_pack', door.packIds[slot])
+        return (
+            object(receipt) &&
+            receipt.uid === uid &&
+            receipt.packId === pack?.id &&
+            uint(receipt.generation) &&
+            receipt.generation > 0 &&
+            uint(receipt.time) &&
+            Array.isArray(receipt.dropIds) &&
+            receipt.dropIds.length <= 64 &&
+            receipt.dropIds.join('|') === pack.dropId &&
+            Array.isArray(receipt.rewards) &&
+            receipt.rewards.length <= 4096 &&
+            receipt.rewards.every(
+                (item) =>
+                    object(item) &&
+                    item.itemtype === 3 &&
+                    uint(item.itemid) &&
+                    item.itemid > 0 &&
+                    uint(item.itemnum) &&
+                    item.itemnum > 0,
+            )
+        )
+    }
+    function recordKillRewards(state, receipts) {
+        if (!receipts.length) return
+        const current = active(state)
+        ensure(current, 'Reborn kill reward instance is missing', ErrorCode.GameConfig)
+        const row = draft(state),
+            door = row.cycles[current.identity.cycle].doors[current.identity.portalKey]
+        door.killRewards = { ...door.killRewards }
+        for (const receipt of receipts) {
+            ensure(
+                door.outcomes?.[receipt.uid] === 'kill' &&
+                    !door.killRewards[receipt.uid] &&
+                    validKillReceipt(door, receipt.uid, receipt),
+                'Reborn kill reward receipt mismatch',
+                ErrorCode.GameConfig,
+            )
+            door.killRewards[receipt.uid] = receipt
+        }
+        ensure((row.lootRevision ?? 0) < 0xffffffff, 'Reborn loot revision exhausted', ErrorCode.GameConfig)
+        row.lootRevision = (row.lootRevision ?? 0) + 1
+        install(state, row)
+    }
+    return { enabled, model, prepare, active, admitEntry, enter, leave, acceptOutcomes, recordKillRewards }
 }

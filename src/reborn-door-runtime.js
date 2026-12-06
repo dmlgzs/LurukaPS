@@ -8,6 +8,7 @@ import { playerIsInBattle } from './player-battle-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
+import { grantRebornDoorKillRewards } from './reborn-door-rewards.js'
 
 const position = (raw) => {
     const values = String(raw).split('|').map(Number)
@@ -270,11 +271,22 @@ export function createRebornDoorRuntime(tables, policy, options) {
             )
                 proofs.push({ uid, kind: 'kill' })
         }
-        const completed = engine.acceptOutcomes(c.state, proofs, c.now),
+        const fresh = proofs.filter((proof) => !active.door.outcomes?.[proof.uid]),
+            loot = fresh
+                .filter((proof) => proof.kind === 'kill')
+                .map((proof) =>
+                    grantRebornDoorKillRewards(c, proof.uid, battle.entities[proof.uid], activation.generation),
+                ),
+            completed = engine.acceptOutcomes(c.state, fresh, c.now),
             key = `${c.state.world.map_id}:${active.identity.objectId}`,
             old = c.state.worldObjects[key],
             monsters = old.expand_data.battle_group.monsters,
             changed = monsters.some((item) => battle.entities[item.uid]?.hp !== item.hp)
+        engine.recordKillRewards(
+            c.state,
+            loot.map((item) => item.receipt),
+        )
+        for (const item of loot) c.push('CSProtoFightReward', item.packet)
         if (completed) {
             project(c)
             const { claims, ...wire } = c.state.worldObjects[key]
