@@ -379,6 +379,12 @@ export function registerPamiMail(on) {
                     ErrorCode.PamiLetterTextConfFail,
                 )
                 const delivered = { text_id: next.id, record: 0, timestamp: c.now }
+                // Native Populate inserts before equal timestamps, whereas a
+                // due pending text is appended. Use the smallest uint-second
+                // ordering step only for a same-second zero-delay successor;
+                // keep the source and actual reply timestamps unchanged.
+                if (textAvailableAt(data, entry, delivered) === textAvailableAt(data, entry, record))
+                    delivered.timestamp++
                 textAvailableAt(data, entry, delivered)
                 entry.reply.push(delivered)
                 entry.latest_read = false

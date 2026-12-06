@@ -3,6 +3,32 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 
+// Current client Populate0601c434 inserts a new text before equal timestamps;
+// Populate0601c454 computes availability, while AddNewText0601c466 appends a
+// pending text when due. This consumer is independent of server append order.
+function nativeTexts(tables, content, now, previous = []) {
+    const texts = structuredClone(previous),
+        pending = [],
+        before = texts.length,
+        letter = tables.find('pami_letter_list', content.mail_id)
+    for (const record of content.reply) {
+        const definition = tables.find('pami_letter_text', record.text_id),
+            time = Math.max(content.timestamp + letter.time, record.timestamp) + definition.time,
+            text = { id: record.text_id, time }
+        if (time > now) pending.push(text)
+        else {
+            const existing = texts.findIndex((row) => row.id === text.id)
+            if (existing >= 0) texts[existing] = text
+            else {
+                let position = 0
+                while (position < texts.length && texts[position].time < time) position++
+                texts.splice(position, 0, text)
+            }
+        }
+    }
+    return { texts, pending, newIds: texts.slice(before).map((row) => row.id) }
+}
+
 test('current9972 appends only the chosen configured continuation and keeps unread times replay rollback and relog authoritative', () => {
     const f = petModelFixture('pami-continuation-current'),
         { tables, protocol } = f,
@@ -48,16 +74,18 @@ test('current9972 appends only the chosen configured continuation and keeps unre
                 [kind, taskId] = tables.find('system_unlock', category.systemId).unlockCondi.split('#').map(Number)
             assert.equal(kind, 12045)
             ;(state.taskRecords ??= []).push({ task_id: taskId, count: 1 })
-            for (const row of [letter, branchLetter])
+            for (const row of [letter, branchLetter]) {
+                const receivedAt = row.id === branchLetter.id ? now + 30 : now - 60
                 state.pamiMail.letters[row.id] = {
                     mail_id: row.id,
                     hero_id: '0',
-                    timestamp: now - 60,
+                    timestamp: receivedAt,
                     latest_read: false,
-                    reply: [{ text_id: row.firstId, record: 0, timestamp: now - 60 }],
+                    reply: [{ text_id: row.firstId, record: 0, timestamp: receivedAt }],
                     reward: [],
                     args: [],
                 }
+            }
             state.pamiMail.revision++
         })
         login()
@@ -114,12 +142,61 @@ test('current9972 appends only the chosen configured continuation and keeps unre
         call('PamiMailChoose', request)
         assert.equal(saved().read_at, now)
         assert.deepEqual(saved().reply, committed.reply)
+        const branchInitial = wire(login(), branchLetter.id),
+            warmBefore = nativeTexts(tables, branchInitial, now)
+        assert.equal(
+            branchInitial.reply[0].timestamp,
+            now,
+            'Reply to the just-arrived zero-delay text in the same second',
+        )
         const selected = branches[0],
             other = branches[1],
             branch = wire(call('PamiMailChoose', { text_id: branchText.id, reply_id: selected.id }), branchLetter.id)
         assert.deepEqual(
             branch.reply.map((row) => row.text_id),
             [branchText.id, selected.textId],
+        )
+        const warm = nativeTexts(tables, branch, now, warmBefore.texts),
+            targetOrder = [branchText.id, selected.textId]
+        assert.deepEqual(
+            warm.texts.concat(warm.pending).map((row) => row.id),
+            targetOrder,
+            'Native merge must not place the continuation before its source',
+        )
+        assert.equal(branch.reply[0].reply_timestamp, now, 'Actual reply time remains unchanged by display ordering')
+        assert.equal(
+            branch.reply[1].timestamp,
+            now + 1,
+            'Only an equal-second zero-delay continuation uses the next representable second',
+        )
+        assert.deepEqual(warm.newIds, [], 'Pending text must not misidentify the old source as a new text')
+        const sameSecond = saved(branchLetter.id)
+        call('PamiMailChoose', { text_id: branchText.id, reply_id: selected.id })
+        assert.deepEqual(saved(branchLetter.id), sameSecond, 'A same-second retry does not move the pending delivery')
+        call('PamiMailRead', { u32: branchLetter.id })
+        assert.throws(
+            () => call('PamiMailReward', { u32: selected.textId }),
+            (e) => e.code === ErrorCode.PamiLetterNotFound,
+        )
+        now++
+        // AddNewText appends a due text and marks the letter unread. A cold
+        // Populate at the same instant must reconstruct the identical order.
+        for (const text of warm.pending)
+            if (text.time <= now && !warm.texts.some((row) => row.id === text.id)) warm.texts.push(text)
+        assert.deepEqual(
+            warm.texts.map((row) => row.id),
+            targetOrder,
+        )
+        const cold = nativeTexts(tables, wire(login(), branchLetter.id), now)
+        assert.deepEqual(
+            cold.texts.map((row) => row.id),
+            targetOrder,
+        )
+        call('PamiMailRead', { u32: branchLetter.id })
+        assert.equal(
+            saved(branchLetter.id).read_at,
+            now,
+            'Reading after pending delivery acknowledges the new text even if the source was read earlier',
         )
         const settled = f.state()
         assert.throws(
