@@ -587,7 +587,9 @@ export class GrowupSystem {
         return { row, dayChanged }
     }
     eventInfo(g, id) {
-        return g.cur_event_data ?? { activity_id: id, event_id: 0, cur_step: 0, event_option_infos: [] }
+        return g.cur_event_data
+            ? { ...g.cur_event_data, activity_id: id }
+            : { activity_id: id, event_id: 0, cur_step: 0, event_option_infos: [] }
     }
     endQuery(g, id) {
         return {
@@ -610,9 +612,33 @@ export class GrowupSystem {
             g.cur_starting_id > 0 && !g.rest_interact_pending_id && g.cur_growup_trail_stage !== g.cur_stage,
             'Cultivation event is unavailable in current phase',
         )
-        const event = g.event_datas.find((x) => x.event_id === request.event_id && !x.finish)
+        const event = g.event_datas.find((x) => x.event_id === request.event_id)
         ensure(event, 'Cultivation event was not offered')
         const steps = this.tables.get('game_events_cul_eventstep').filter((x) => x.systemId === request.event_id)
+        const responseActivity = request.activity_id ?? id
+        if (event.finish) {
+            const terminal = steps.find((step) => step.step === event.cur_step),
+                receipt = g.evt_records.find((row) => row.id === event.event_id)
+            // Current StateTravelReady can retry its zero-option callback
+            // after the last authored no-option step already completed. Do
+            // not reopen it, reapply effects or acknowledge another selection.
+            ensure(
+                (request.optional_id ?? 0) === 0 &&
+                    !g.cur_event_data?.event_id &&
+                    terminal &&
+                    !terminal.option &&
+                    terminal.nextStep <= 0 &&
+                    Number.isSafeInteger(receipt?.complete_cnt) &&
+                    receipt.complete_cnt > 0,
+                'Cultivation event was not offered',
+            )
+            return {
+                activity_id: responseActivity,
+                event_id: event.event_id,
+                optional_id: 0,
+                is_identify_success: true,
+            }
+        }
         if (!g.cur_event_data?.event_id) {
             ensure(g.cur_cost_expedition_count > 0, 'No cultivation expedition points remain')
             const first = steps.find((x) => x.isFirstStep === 1)
@@ -625,14 +651,19 @@ export class GrowupSystem {
                     'Option does not belong to current cultivation step',
                 )
             g.cur_event_data = {
-                activity_id: id,
+                activity_id: responseActivity,
                 event_id: event.event_id,
                 cur_step: first.step,
                 event_option_infos: [],
             }
             event.cur_step = first.step
             if (!request.optional_id)
-                return { activity_id: id, event_id: event.event_id, optional_id: 0, is_identify_success: true }
+                return {
+                    activity_id: responseActivity,
+                    event_id: event.event_id,
+                    optional_id: 0,
+                    is_identify_success: true,
+                }
         }
         ensure(g.cur_event_data.event_id === event.event_id, 'Another cultivation event is active')
         const step = steps.find((x) => x.step === g.cur_event_data.cur_step)
@@ -684,9 +715,11 @@ export class GrowupSystem {
             g.cur_event_data.cur_step = next
         } else this.finishEvent(g, event)
         return {
-            activity_id: id,
+            activity_id: responseActivity,
             event_id: event.event_id,
-            optional_id: selected,
+            // The client matches response to its original callback. Keep the
+            // internally selected option in event_option_infos, not this ID.
+            optional_id: request.optional_id ?? 0,
             is_identify_success: identified,
         }
     }
