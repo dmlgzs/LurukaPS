@@ -69,7 +69,7 @@ export function traceStoryCampaignTask(state) {
 
 // EnterWorldMap has already validated the active task/node's configured
 // transfer point. End-node transfers arrive before TaskFinish in CBT3.
-export function preserveCampaignTaskTransfer(tables, state, request, point) {
+export function preserveCampaignTaskTransfer(tables, state, request, point, { recovery = false } = {}) {
     const run = state.storyCampaign
     if (!run?.task_ids?.includes(request.task_id) || !point) return false
     if (!run.scenes.includes(point.cityId)) {
@@ -81,7 +81,8 @@ export function preserveCampaignTaskTransfer(tables, state, request, point) {
     }
     ensure(run.status === 2, 'Story dungeon is not active', ErrorCode.EntrustMapInvalid)
     if (run.map_id !== point.cityId) {
-        if (!run.completed_scenes.includes(run.map_id)) run.completed_scenes.push(run.map_id)
+        // A source-validated recovery changes position, not scene-clear facts.
+        if (!recovery && !run.completed_scenes.includes(run.map_id)) run.completed_scenes.push(run.map_id)
         run.map_id = point.cityId
         run.stage_index = 0
         delete run.initialized_scene

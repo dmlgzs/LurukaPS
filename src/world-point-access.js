@@ -1,12 +1,25 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { preparedSystemAccess } from './system-access.js'
+import { taskStaticRecoveryPoint } from './task-scenes.js'
+import { storyCampaignConfig } from './story-campaign.js'
 
 const positive = (value) => Number.isInteger(value) && value > 0 && value <= 0xffffffff
 const transferKinds = new Map([
     [21, 2],
     [22, 44],
 ])
+const recoveryScenes = new WeakMap()
+function recoverySceneIds(tables, dungeon) {
+    let cache = recoveryScenes.get(tables)
+    if (!cache) recoveryScenes.set(tables, (cache = new Map()))
+    if (!cache.has(dungeon.id)) {
+        const config = storyCampaignConfig(tables, dungeon.groupId, dungeon.dungeonGroupOrder)
+        ensure(config.dungeon.id === dungeon.id, 'Recovery campaign identity differs', ErrorCode.GameConfig)
+        cache.set(dungeon.id, new Set(config.scenes.map(({ scene }) => scene.id)))
+    }
+    return cache.get(dungeon.id)
+}
 function rows(tables, name) {
     const value = tables.get(name)
     ensure(Array.isArray(value), 'World point source table is malformed: ' + name, ErrorCode.GameConfig)
@@ -147,4 +160,53 @@ export function currentCampaignTaskTransferPoint(tables, state, point) {
         ErrorCode.GameConfig,
     )
     return point
+}
+
+// FallStepTransportAction sends only point_id. Its useTaskConfigPoint route
+// selects the first executing task in dungeon_task order, then that task's
+// first matching540020 static source. Do not union future/previous checkpoints.
+export function currentCampaignTaskRecoveryPoint(tables, state, point, request = {}) {
+    const run = state.storyCampaign,
+        map = state.world?.map_id
+    if (
+        !point ||
+        state.sharedTeamRun ||
+        run?.status !== 2 ||
+        run.map_id !== map ||
+        !run.task_ids?.length ||
+        request.is_stuck === true ||
+        (request.client_trans_data ?? 0) !== 0 ||
+        (request.is_keep_playable ?? false) !== false
+    )
+        return null
+    const mappings = rows(tables, 'dungeon_task').filter((row) => row.dungeonId === run.dungeon_id)
+    ensure(mappings.length <= 1, 'Recovery task mapping is duplicated', ErrorCode.GameConfig)
+    if (!mappings.length) return null
+    const ids = String(mappings[0].taskIds).split('|').map(Number)
+    ensure(ids.length > 0 && ids.every(positive), 'Recovery task list is malformed', ErrorCode.GameConfig)
+    const active = new Map(
+            (state.tasks ?? [])
+                .filter((task) => task.nodes?.length && run.task_ids.includes(task.task_id))
+                .map((task) => [task.task_id, task]),
+        ),
+        task = ids.map((id) => active.get(id)).find(Boolean),
+        recovery = task && taskStaticRecoveryPoint(tables, task)
+    if (!recovery || recovery.point.id !== point.id) return null
+    const dungeon = one(tables, 'dungeon', run.dungeon_id, ErrorCode.DungeonConfNotExist),
+        scenes = recoverySceneIds(tables, dungeon),
+        from = one(tables, 'dungeon_scene', map, ErrorCode.InstanceSceneConfNotExist),
+        to = one(tables, 'dungeon_scene', point.cityId, ErrorCode.InstanceSceneConfNotExist),
+        current = one(tables, 'world_borthpos', point.id, ErrorCode.NotFoundBirthPoint)
+    ensure(
+        dungeon.groupId === run.group_id &&
+            dungeon.dungeonGroupOrder === run.difficulty &&
+            scenes.has(map) &&
+            scenes.has(point.cityId) &&
+            from.mapId === map &&
+            to.mapId === point.cityId &&
+            current.cityId === point.cityId,
+        'Recovery task scene binding differs',
+        ErrorCode.GameConfig,
+    )
+    return { task_id: task.task_id, node_id: recovery.node_id, point_id: current.id, map_id: current.cityId }
 }

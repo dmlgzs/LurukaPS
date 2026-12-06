@@ -11,6 +11,28 @@ function catalog(tables) {
     }
     return graphs
 }
+function staticTransferForNodes(graph, nodes) {
+    const executing = new Set(nodes)
+    for (const source of graph.transports) {
+        const data = source.__type_TaskNodeTransposData
+        if (!data) continue
+        const nodeId = asList(data.taskKeepList).find((id) => executing.has(id))
+        if (nodeId !== undefined) return { data, nodeId }
+    }
+    return null
+}
+// Current FallStepTransportAction0602ba99 uses the first matching static
+// declaration, then the first matching keep-list node. This is a lookup,
+// not permission to teleport or evidence that a task condition completed.
+export function taskStaticRecoveryPoint(tables, task) {
+    if (!task?.nodes?.length) return null
+    const selected = staticTransferForNodes(
+            catalog(tables).get(task.task_id),
+            task.nodes.map((node) => node.node_id),
+        ),
+        point = selected && tables.find('world_borthpos', selected.data.transPoint)
+    return point ? { point, node_id: selected.nodeId } : null
+}
 export function taskActions(node, phase = 'before') {
     const data =
         node.__type_TaskConditionNodeData ??
@@ -79,9 +101,7 @@ export function prepareTaskScenes(tables, state, { login = false } = {}) {
                     (c) => c.__type_TaskTeamController && taskOverrideNodeIds(c).includes(node.node_id),
                 )
             ) {
-                const checkpoint = graph.transports
-                    .map((x) => x.__type_TaskNodeTransposData)
-                    .find((d) => d && asList(d.taskKeepList).includes(node.node_id))
+                const checkpoint = staticTransferForNodes(graph, [node.node_id])?.data
                 if (checkpoint) {
                     // TaskGetStaticDataHandler.GetTaskTransferData 0602ee99
                     // logs and returns false when an optional static resume

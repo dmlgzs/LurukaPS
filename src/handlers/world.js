@@ -18,6 +18,7 @@ import { currentWorldPlayer } from '../current-world-player.js'
 import {
     currentDefaultTransferPoint,
     currentCampaignTaskTransferPoint,
+    currentCampaignTaskRecoveryPoint,
     currentAbyssEntranceTransferPoint,
 } from '../world-point-access.js'
 import { checkpointSnapshot } from '../world-checkpoints.js'
@@ -469,9 +470,11 @@ export function registerWorld(on) {
             if (returned && point?.cityId === c.state.world.map_id) return {}
         }
         const p = c.tables.find('world_borthpos', r.point_id)
+        const recovery = p && currentCampaignTaskRecoveryPoint(c.tables, c.state, p, r)
         ensure(
             p &&
-                (c.state.world.points.includes(p.id) ||
+                (recovery ||
+                    c.state.world.points.includes(p.id) ||
                     currentDefaultTransferPoint(c.tables, c.state, p) ||
                     currentTaskTransferPoint(c.tables, c.state, p) ||
                     currentPlayableTransferPoint(c.tables, c.state, p, r) ||
@@ -483,6 +486,16 @@ export function registerWorld(on) {
         const sameScene = c.state.world.map_id === p.cityId
         rememberMap(c, p.cityId)
         Object.assign(c.state.world, c.tables.position(p))
+        if (!sameScene && recovery) {
+            ensure(
+                preserveCampaignTaskTransfer(c.tables, c.state, recovery, p, { recovery: true }),
+                'Recovery lost its campaign context',
+                ErrorCode.EntrustMapInvalid,
+            )
+            delete c.state.combat
+            ensureStoryCampaignScene(c.tables, c.state, c.now)
+            c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
+        }
         if (sameScene && !c.state.sharedTeamRun) {
             resetFallRecoveryScope(c.state)
             c.pushWorldPosition(worldPositionPayload(c, r.client_trans_data ?? 0))
