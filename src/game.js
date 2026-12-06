@@ -2408,6 +2408,7 @@ export class Game {
                     persistWhen:
                         e.name === 'CSProtoBattleInfoReduce'
                             ? (draft, base) =>
+                                  draft.abyss !== base.abyss ||
                                   draft.weeklyDungeonRecords !== base.weeklyDungeonRecords ||
                                   (draft.materialClearRevision ?? 0) !== (base.materialClearRevision ?? 0) ||
                                   (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||

@@ -13,6 +13,7 @@ import { publishCombatSceneSnapshot } from './combat-scene-snapshots.js'
 import { abyssRoomElapsed, publishAbyssClock } from './abyss-clock.js'
 import { publishAbyssEnemyPresence } from './abyss-presence.js'
 import { recordPetDefeat } from './pet-defeat-progress.js'
+import { notifyConditionAchievements } from './achievements.js'
 export function requireAbyssRun(c) {
     const run = c.state.abyssRun
     ensure(run && run.map_id === c.state.world.map_id, 'No current abyss challenge', ErrorCode.AbyssNoChallengeList)
@@ -103,6 +104,7 @@ function saveAbyssProgress(c) {
             ['newer', 'persistent', 'rotation'][run.mode - 1] + '_mode_info'
         ].find((x) => x.cur_level === run.level_id),
     })
+    return (passed && old.passed !== true) || stars > (old.star_num ?? 0)
 }
 export function syncAbyssBattleScene(c) {
     const run = c.state.abyssRun
@@ -212,7 +214,7 @@ function settleAbyssRoom(c, win) {
     const final = win && run.part_index === run.rooms.length - 1
     run.task_tags = abyssTaskTags(c.tables, run, c.now, final)
     if (!win) run.task_tags = run.task_tags.map((x) => ({ ...x, status: 3 }))
-    saveAbyssProgress(c)
+    const improved = saveAbyssProgress(c)
     syncAbyssBattleScene(c)
     c.push('CSProtoAbyssDungeonEndSync', {
         type: run.mode,
@@ -224,6 +226,7 @@ function settleAbyssRoom(c, win) {
         last_dungeon: run.part_index === run.rooms.length - 1,
         task_tags_list: run.task_tags,
     })
+    if (improved) notifyConditionAchievements({ ...c, pushBefore: c.push }, 'abyss-level-stars')
 }
 function forkAbyssScene(c) {
     const run = c.state.abyssRun

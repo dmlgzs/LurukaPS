@@ -98,6 +98,7 @@ import { comboProgressRule, comboProgressValue } from './combo-progress.js'
 import { damagePeakRule, damagePeakValue } from './damage-peak-progress.js'
 import { parryProgressRule, parryProgressValue } from './parry-progress.js'
 import { petSignatureUseRule, petSignatureUseValue } from './pet-signature-use-progress.js'
+import { abyssLevelStarRule, abyssLevelStarValue } from './abyss-level-star-progress.js'
 
 const tail = (t) => t.at(-1),
     one = () => 1,
@@ -167,6 +168,9 @@ function registry() {
         t[0] === 15032 ? 1 : tail(t),
     )
     bind('world-boss', [15049], worldBossKillRule, worldBossKillValue)
+    bind('abyss-level-stars', [15055], abyssLevelStarRule, null, tail, ['achievement'], (c, l) =>
+        abyssLevelStarValue(c.tables, c.state, l.tokens, c.now, c.facts),
+    )
     bind('pet-state', [15041, 13093, 16020, 16021], petStateAchievementRule, petStateAchievementValue)
     bind('capture-family', [15043], captureFamilyRule, captureFamilyValue)
     bind('capture-specific', [12014], captureSpecificRule, captureSpecificValue)
