@@ -5,7 +5,7 @@ import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-nor
 import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
 
-test('Terara counts actual derived-control healing from the current slot2 without treating the heavy button or other heroes as that source', () => {
+test('Terara counts actual derived-control healing from the current slot2 without treating ordinary skill slot3 or other heroes as that source', () => {
     const f = petModelFixture('terara-heal-current'),
         state = () => f.state(),
         disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
@@ -55,7 +55,7 @@ test('Terara counts actual derived-control healing from the current slot2 withou
         assert.equal(
             state().teraraHealProgress,
             undefined,
-            'the separate heavy button, system healing and other heroes are not the derived-control source',
+            'ordinary skill slot3, system healing and other heroes are not the derived-control source',
         )
         deficit(reserve.guid, 2)
         report(ana.guid, reserve.guid, 2, 4)

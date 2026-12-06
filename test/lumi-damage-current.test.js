@@ -10,7 +10,7 @@ import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { characterSummonDamageValue } from '../src/character-summon-damage.js'
 
-test('the current charged-family item identifies Lumi damage without counting all hero items or rewriting Luruka history', () => {
+test('the current Skill2-family item identifies Lumi damage without counting all hero items or rewriting Luruka history', () => {
     const f = petModelFixture('lumi-damage-current'),
         encode = f.protocol.encode,
         state = () => f.state(),

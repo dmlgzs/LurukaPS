@@ -6,7 +6,7 @@
     "condition": 16056,
     "conditionName": "LumiDamage",
     "heroId": 107001,
-    "source": "current-unique-charge-child-item-creator-chain",
+    "source": "current-unique-skill2-child-item-creator-chain",
     "anchorTypes": [2],
     "chainTypes": [1, 2, 3],
     "heroSkillSlot": 3,
@@ -14,7 +14,7 @@
     "amount": "accepted-effective-hostile-hp-loss",
     "history": "new-accepted-reports-only",
     "todo": [
-        "Official private16056 predicate is unrecovered. LOCAL model follows the current passive10700161 '交给露米吧', which declares summon element107001247 and Item480056; its child skill48005603 belongs to the hero's charged-skill family.",
+        "Official private16056 predicate is unrecovered. LOCAL model follows the current passive10700161 '交给露米吧', which declares summon element107001247 and Item480056; its child skill48005603 belongs to the hero's Skill2/slot3 family.",
         "Runtime resolves the unique current battlefield item through the actual skill parent relationship rather than guessing ID prefixes or accepting all bullets. Missing or ambiguous binding disables this optional source.",
         "Only newly accepted effective hostile HP loss with a current registered creator chain counts. Ordinary hero attacks, other items and legacy damage are not backfilled; other battle modes remain separate."
     ]

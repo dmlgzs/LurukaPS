@@ -4,8 +4,8 @@ import { pairs } from './battle.js'
 
 function resolveLumiAnchor(tables, config) {
     if (config.heroSkillSlot !== 3) return null
-    const charge = pairs(tables.find('hero', config.heroId)?.skillList).get(config.heroSkillSlot)
-    if (!Number.isSafeInteger(charge) || charge <= 0 || !tables.find('skill', charge)) return null
+    const skillRoot = pairs(tables.find('hero', config.heroId)?.skillList).get(config.heroSkillSlot)
+    if (!Number.isSafeInteger(skillRoot) || skillRoot <= 0 || !tables.find('skill', skillRoot)) return null
     const items = []
     for (const item of tables.get('battlefield_item')) {
         let skills
@@ -14,7 +14,7 @@ function resolveLumiAnchor(tables, config) {
         } catch {
             continue
         }
-        if (skills.some((id) => tables.find('skill', id)?.parentSkill === charge)) items.push(item.id)
+        if (skills.some((id) => tables.find('skill', id)?.parentSkill === skillRoot)) items.push(item.id)
     }
     if (items.length !== 1) return null
     const id = items[0]
@@ -26,7 +26,7 @@ export const lumiDamageSource = createCharacterDamageSource(policy, {
     heroId: 107001,
     stateKey: 'lumiDamageProgress',
     sourceKey: 'lumi-damage',
-    source: 'current-unique-charge-child-item-creator-chain',
+    source: 'current-unique-skill2-child-item-creator-chain',
     anchorTypes: [2],
     resolveAnchor: resolveLumiAnchor,
 })

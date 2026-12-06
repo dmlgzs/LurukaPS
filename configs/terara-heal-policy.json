@@ -6,13 +6,13 @@
     "condition": 16055,
     "conditionName": "TeraraSkillHeal",
     "heroId": 108001,
-    "source": "current-normal-attack-control-derived-heal",
+    "source": "current-heavy-attack-control-derived-heal",
     "slots": [2],
     "targets": "living-active-formation-heroes-including-active-trials",
     "amount": "accepted-effective-hp-gain",
     "history": "new-accepted-reports-only",
     "TODO": [
-        "Official private16055 predicate is unrecovered. The current normal-attack control10800110 contains Heal5 element108001192 named '派生重击 恢复', with setAttackerToSelf=false. It is published in slot2, not the separate heavy-button slot3.",
+        "Official private16055 predicate is unrecovered. The current heavy-attack control10800110 contains Heal5 element108001192 named '派生重击 恢复', with setAttackerToSelf=false. Current ESkillSlotType.Skill1=2 is heavy attack; Skill2=3 is the ordinary skill button.",
         "LOCAL counts newly accepted effective HP gain reported from Terara's uniquely equipped slot2 skill. The native control selects the derived-heal branch; ordinary damage and raw cast counts are not restoration.",
         "Source attribution uses the actual hero and current published slot layout, not fixed skill IDs or generic pet ownership. Future indirect sources and natural client behavior remain to be verified; old healing is not backfilled."
     ]

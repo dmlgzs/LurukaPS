@@ -7,7 +7,7 @@ export const teraraHealSource = createCharacterHealingSource(policy, {
     heroId: 108001,
     stateKey: 'teraraHealProgress',
     sourceKey: 'terara-heal',
-    source: 'current-normal-attack-control-derived-heal',
+    source: 'current-heavy-attack-control-derived-heal',
     slots: [2],
 })
 export const teraraHealRule = teraraHealSource.rule
