@@ -31,7 +31,10 @@ export function registerPlayableSaves(on) {
             save_data = []
         for (const id of new Set(ids)) {
             const found = records.filter((row) => row.play_id === id).sort((a, b) => a.sub_id - b.sub_id)
-            // CBT3 groups by play_id before skipping sub_id=0, then releases its waiter.
+            // Current ArchiveServerPersistenceService.OnPlayableGetSaveDataReqReturn
+            // 0602adc4 accepts a group with subId0/empty bytes. It also releases
+            // remaining waiters for absent groups; this retained empty marker
+            // is compatible output, not a requirement of the current receiver.
             save_data.push(...(found.length ? found : [{ play_id: id, sub_id: 0, save_data: '' }]))
         }
         return { save_data }
