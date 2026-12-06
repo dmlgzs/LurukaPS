@@ -501,7 +501,9 @@ export function registerWorld(on) {
             c.pushWorldPosition(worldPositionPayload(c, r.client_trans_data ?? 0))
             return {}
         }
-        worldSync(c, r, 19)
+        // Current SceneService.OnPlayerRefresh060287e2 ignores19 for another
+        // map. Every admitted cross-scene point needs the normal entry path.
+        worldSync(c, r, sameScene ? 19 : WORLD_MAP_CMD_ENTER)
         syncBattle(c)
         return {}
     })

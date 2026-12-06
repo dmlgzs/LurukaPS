@@ -62,7 +62,13 @@ test('current task static recovery follows native stage order and preserves same
             f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
             sql,
         )
-        f.call('WorldPoint', { point_id: point.id })
+        const sameScenePackets = f.call('WorldPoint', { point_id: point.id })
+        assert(
+            !sameScenePackets
+                .filter((packet) => packet.id === 9103)
+                .some((packet) => f.protocol.decode(f.protocol.byId.get(9103).rsp, packet.payload).cmd === 256),
+            'same-scene recovery must not rebuild its SceneProxy',
+        )
         assert.deepEqual(state().world.pos, f.tables.position(point).pos)
         assert.deepEqual(state().tasks, before.tasks)
         assert.deepEqual(state().taskRecords, before.taskRecords)
@@ -106,7 +112,14 @@ test('current task static recovery follows native stage order and preserves same
         const next = f.tables.find('world_borthpos', 6228007),
             cross = structuredClone(state())
         assert.equal(cross.world.map_id, 6224, 'prepared next-task checkpoint still awaits its scene transition')
-        f.call('WorldPoint', { point_id: next.id })
+        const crossScenePackets = f.call('WorldPoint', { point_id: next.id }),
+            entered = crossScenePackets
+                .filter((packet) => packet.id === 9103)
+                .map((packet) => f.protocol.decode(f.protocol.byId.get(9103).rsp, packet.payload))
+                .find((message) => message.map_id === 6228)
+        // Current SceneService060287dd enters only for49/256; its19 handler
+        // 060287e2 explicitly returns when the target map differs from CurWorldId.
+        assert.equal(entered?.cmd, 256, 'cross-scene recovery must reach the actual client EnterScene path')
         assert.equal(state().world.map_id, 6228)
         assert.deepEqual(state().world.pos, f.tables.position(next).pos)
         assert.equal(state().storyCampaign.instance_id, cross.storyCampaign.instance_id)
