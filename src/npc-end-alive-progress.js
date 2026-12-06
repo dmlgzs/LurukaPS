@@ -2,6 +2,7 @@ import policy from '../configs/npc-end-alive-policy.json' with { type: 'json' }
 import { naturalNpcConditionSettlement } from './npc-duel-condition-progress.js'
 import { arenaOutcomeTime } from './npc-kibo-outcome-time.js'
 import { arenaProperty } from './npc-kibo-properties.js'
+import { secondsToArenaMs } from './npc-kibo-time.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     object = (value) => value && typeof value === 'object' && !Array.isArray(value),
@@ -35,12 +36,45 @@ const lowHpEnabled = () =>
     policy.lowHpWin.ratioScale === 10000 &&
     policy.lowHpWin.maxHpSource === 'current-final-arena-property5' &&
     policy.lowHpWin.comparison === 'each-living-admitted-pet-at-or-below-threshold'
+const firstHoldEnabled = () =>
+    enabled() &&
+    policy.firstHold?.condition === 15066 &&
+    policy.firstHold.source === 'selected-first-runtime-actor-original-active-deployment' &&
+    policy.firstHold.continuity === 'first-flag-and-entry-ms-equals-regular-start' &&
+    policy.firstHold.results === 'any-natural-result-without-surrender'
 
-function committedLowHpWin(root) {
-    if (root.lowHpWin === undefined) return false
-    if (typeof root.lowHpWin === 'boolean') return root.lowHpWin
-    diagnose('invalid-committed-low-hp-win')
+function committedFlag(root, field) {
+    if (root[field] === undefined) return false
+    if (typeof root[field] === 'boolean') return root[field]
+    diagnose('invalid-committed-' + field)
     return null
+}
+function firstHoldFact(c, facts) {
+    if (!firstHoldEnabled() || c.state.sharedTeamRun) return { known: false }
+    const selected = c.state.kiboDuelFirstGuid,
+        matched = facts.filter((row) => row.sourceGuid === selected),
+        run = c.state.combat.npcDuel
+    if (!guid(selected) || selected === '0' || matched.length !== 1) {
+        diagnose('unverifiable-selected-first')
+        return { known: false }
+    }
+    const actor = matched[0],
+        entry = run.in_fight?.[actor.uuid]
+    if (!actor.hp || !entry || entry.first === false) return { known: true, matched: false, uuid: actor.uuid }
+    if (entry.first !== true || !Number.isFinite(entry.entered_at)) {
+        diagnose('unverifiable-original-first-deployment')
+        return { known: false }
+    }
+    const enteredMs = secondsToArenaMs(entry.entered_at),
+        startMs = secondsToArenaMs(run.regular_started_at)
+    return {
+        known: true,
+        matched: Number.isSafeInteger(enteredMs) && enteredMs === startMs,
+        uuid: actor.uuid,
+        sourceGuid: actor.sourceGuid,
+        enteredMs,
+        startMs,
+    }
 }
 function lowHpWinFact(c, facts, outcome) {
     if (!lowHpEnabled() || c.state.sharedTeamRun) return { known: false }
@@ -94,6 +128,8 @@ function progress(state) {
     return root
 }
 export function npcEndAliveRule(tables, tokens) {
+    if (Array.isArray(tokens) && tokens.length === 1 && tokens[0] === 15066)
+        return firstHoldEnabled() && tables.find('common_condition', 15066)?.name === 'KiboDuelHold'
     if (Array.isArray(tokens) && tokens.length === 1 && tokens[0] === 15069)
         return lowHpEnabled() && tables.find('common_condition', 15069)?.name === 'KiboDuelWinLowHP'
     return (
@@ -113,8 +149,8 @@ export function npcEndAliveValue(tables, state, tokens, facts = new Map()) {
     if (!facts.has(key)) facts.set(key, progress(state))
     const root = facts.get(key)
     if (!root) return null
-    if (tokens[0] === 15069) {
-        const value = committedLowHpWin(root)
+    if (tokens[0] === 15069 || tokens[0] === 15066) {
+        const value = committedFlag(root, tokens[0] === 15069 ? 'lowHpWin' : 'firstHeld')
         return value === null ? null : Number(value)
     }
     const count = BigInt(root.counts[tokens[2] + ':' + tokens[1]] ?? '0')
@@ -207,12 +243,15 @@ export function recordNpcEndAlive(c, duel, outcome) {
             return false
         }
         const lowHpWin = lowHpWinFact(c, facts, outcome),
-            oldLowHpWin = committedLowHpWin(old)
+            oldLowHpWin = committedFlag(old, 'lowHpWin'),
+            firstHold = firstHoldFact(c, facts),
+            oldFirstHeld = committedFlag(old, 'firstHeld')
         c.state.npcDuelEndProgress = {
             ...old,
             revision: old.revision + 1,
             counts: { ...old.counts, [key]: String(BigInt(old.counts[key] ?? '0') + 1n) },
             ...(lowHpWin.known && lowHpWin.matched && oldLowHpWin !== null ? { lowHpWin: true } : {}),
+            ...(firstHold.known && firstHold.matched && oldFirstHeld !== null ? { firstHeld: true } : {}),
         }
         c.state.combat.npcDuel = {
             ...run,
@@ -226,6 +265,7 @@ export function recordNpcEndAlive(c, duel, outcome) {
                 remaining,
                 roster: facts,
                 lowHpWin,
+                firstHold,
             },
         }
         return true
