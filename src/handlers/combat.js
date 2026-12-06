@@ -16,6 +16,7 @@ import { teraraHealSource } from '../terara-heal-progress.js'
 import { characterHealingSourceMatcher } from '../character-heal-core.js'
 import { noDamageHeroLossObserver, settleNoDamageBossDeaths } from '../world-boss-no-damage.js'
 import { xiaoyuBuffAddCandidate, xiaoyuBuffObserver } from '../xiaoyu-buff-progress.js'
+import { nonoBreakObserver } from '../nono-break-progress.js'
 import { recordDamagePeakReport } from '../damage-peak-progress.js'
 import { recordAcceptedParry } from '../parry-progress.js'
 import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
@@ -443,6 +444,7 @@ export function registerCombat(on) {
             playerDamage = 0n,
             characterHealingCounts,
             effectAcquisitions,
+            characterBreaks,
             characterDamageCounts,
             effectiveDamagePeak = 0,
             nativeDamagePeak = 0
@@ -814,7 +816,11 @@ export function registerCombat(on) {
                     targetFriendlyPet,
                 )
                 reportSp(h.from_id, h.from_sp)
-                observeServerBreakHurt(c, h)
+                const breakEdge = observeServerBreakHurt(c, h)
+                if (breakEdge) {
+                    characterBreaks ??= nonoBreakObserver(c)
+                    characterBreaks.edge(breakEdge)
+                }
                 reportSp(h.tar_id, h.tar_sp, h.tar_sp === undefined ? h.delta_sp : 0)
                 if (heroBefore !== undefined) {
                     const trace = (c.state.bossBattleTrace ??= [])
@@ -1000,6 +1006,7 @@ export function registerCombat(on) {
         if (c.sharedBattle) return
         recordPlayerDamageReport(c, playerDamage)
         effectAcquisitions?.finish()
+        characterBreaks?.finish()
         if (characterHealingCounts)
             for (const program of characterHealingPrograms)
                 if (characterHealingCounts.has(program.condition))

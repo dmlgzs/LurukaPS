@@ -1,0 +1,19 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 16054,
+    "conditionName": "NonoSkillBreak",
+    "heroId": 199003,
+    "slots": [2],
+    "source": "accepted-hurt-positive-points-to-full-server-break",
+    "actors": "active-formation-heroes-including-active-trials",
+    "amount": "one-per-full-break-edge",
+    "history": "new-accepted-edges-only",
+    "TODO": [
+        "Official private16054 predicate is unrecovered. Current Nono heavy slot2 is the charged-heavy skill family; the table does not encode a required charge tier here, so LOCAL does not invent a maximum-charge prerequisite.",
+        "Count only a real server positive-point to full Break1 transition with a correlated timed damage element and actual Nono caster/current equipped slot2. Small stagger, casts, raw HP and client is_break are not proof.",
+        "Indirect or zero/ambiguous reported skill sources and other modes remain unproven; no old Break count or inventory history is backfilled. Natural client charged-heavy and achievement display still need verification."
+    ]
+}

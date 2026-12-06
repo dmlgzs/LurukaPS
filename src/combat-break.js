@@ -18,6 +18,7 @@ import { boundedSet } from './combat-state.js'
 import { observeArtifactSources } from './source-diagnostics.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+const acceptedHurtBreakEdges = new WeakSet()
 
 observeArtifactSources('combat-break-effects', model.sources)
 const F = Math.fround
@@ -274,6 +275,24 @@ export function currentServerDamageElement(c, hurt, requiredDamageType) {
     const matched = matchingDamageElement(c, hurt, activation.generation)
     return matched?.config.family?.includes('DamageElementParams') ? matched : null
 }
+export function matchesAcceptedHurtBreakEdge(c, edge) {
+    if (!acceptedHurtBreakEdges.has(edge)) return false
+    const battle = c.state.combat,
+        activation = battle?.enemyActivations?.[combatEnemyRoot(edge.id)]
+    return (
+        battle?.map_id === c.state.world.map_id &&
+        activation?.active === true &&
+        activation.generation === edge.next.generation &&
+        battle.serverBreaks?.[edge.id] === edge.next &&
+        edge.previous.value > 0 &&
+        ![1, 2].includes(edge.previous.weak_state) &&
+        edge.next.value === 0 &&
+        edge.next.weak_state === 1 &&
+        battle.entities?.[edge.id]?.hp > 0 &&
+        edge.next.attacker === edge.hurt.from_id &&
+        edge.damage.attacker === edge.hurt.from_id
+    )
+}
 export function observeServerBreakHurt(c, hurt) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
     // Compute native WeaknessPointChange inputs; HP loss is not a Break amount.
@@ -373,6 +392,12 @@ export function observeServerBreakHurt(c, hurt) {
             saveRecord(c, id, small)
             publish(c, id, small, 3, Math.trunc(small.value), ms, true)
         }
+    }
+    const next = battle.serverBreaks[id]
+    if (points.value > 0 && ![1, 2].includes(points.weak_state) && next?.weak_state === 1 && next.value === 0) {
+        const edge = Object.freeze({ id, previous: points, next, hurt, damage: record })
+        acceptedHurtBreakEdges.add(edge)
+        return edge
     }
 }
 function breakRecord(c, id) {

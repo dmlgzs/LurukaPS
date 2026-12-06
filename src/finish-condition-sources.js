@@ -104,6 +104,7 @@ import { lumiDamageRule, lumiDamageValue } from './lumi-damage.js'
 import { characterHealRule, characterHealValue } from './character-heal-progress.js'
 import { teraraHealRule, teraraHealValue } from './terara-heal-progress.js'
 import { xiaoyuBuffRule, xiaoyuBuffValue } from './xiaoyu-buff-progress.js'
+import { nonoBreakRule, nonoBreakValue } from './nono-break-progress.js'
 
 const tail = (t) => t.at(-1),
     one = () => 1,
@@ -211,6 +212,7 @@ function registry() {
     bind('character-heal', [16068], characterHealRule, characterHealValue)
     bind('terara-heal', [16055], teraraHealRule, teraraHealValue)
     bind('xiaoyu-buff', [16065], xiaoyuBuffRule, xiaoyuBuffValue)
+    bind('nono-break', [16054], nonoBreakRule, nonoBreakValue)
     bind('hero-skill-kill', [13091], heroSkillKillRule, heroSkillKillValue)
     bind('boss-break-kill', [15050], bossBreakKillRule, bossBreakKillValue)
     bind('pet-combat-species', [15047], petCombatSpeciesRule, petCombatSpeciesValue)
