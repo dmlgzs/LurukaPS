@@ -51,6 +51,16 @@ function read(state, facts) {
     return result
 }
 export function heroDefeatRule(tables, tokens) {
+    if (Array.isArray(tokens) && tokens[0] === 13070)
+        return (
+            tokens.length === 3 &&
+            tokens.slice(1).every(positive) &&
+            policy.typeCondition?.condition === 13070 &&
+            JSON.stringify(policy.typeCondition.supportedTypes) === '[1]' &&
+            policy.typeCondition.source === 'current-enemyType-projection-of-accepted-exact-enemy-counts' &&
+            policy.typeCondition.supportedTypes.includes(tokens[1]) &&
+            tables.find('common_condition', 13070)?.name === 'DefeatedByEnemyInCertainType'
+        )
     if (
         !Array.isArray(tokens) ||
         tokens.length !== 3 ||
@@ -68,6 +78,17 @@ export function heroDefeatRule(tables, tokens) {
 export function heroDefeatValue(tables, state, tokens, facts = new Map()) {
     if (!heroDefeatRule(tables, tokens)) return null
     const saved = read(state, facts)
+    if (tokens[0] === 13070 && saved) {
+        const key = 'hero-defeat-current-type:' + tokens[1]
+        if (!facts.has(key)) {
+            let total = 0
+            for (const [id, count] of Object.entries(saved.counts))
+                if (tables.find('enemy', Number(id))?.enemyType === tokens[1])
+                    total = Math.min(0xffffffff, total + count)
+            facts.set(key, total)
+        }
+        return facts.get(key)
+    }
     return saved ? (saved.counts[tokens[1]] ?? 0) : null
 }
 export function recordHeroDefeat(c, { heroId, definition, hurt, previousHp, hp }) {

@@ -9,12 +9,19 @@
     "aggregation": "per-exact-enemy-configuration",
     "replay": "existing-current-generation-and-hurt-receipts",
     "historyBackfill": false,
+    "typeCondition": {
+        "condition": 13070,
+        "supportedTypes": [1],
+        "source": "current-enemyType-projection-of-accepted-exact-enemy-counts"
+    },
     "approval": "用户5A选择任一上阵永久英雄被目标敌人致死计次；第6项按当前finishCondition逐敌人累计、任一达标，不合并次数",
     "TODO": [
         "The private official defeat predicate was not recovered; the victim scope is an explicitly approved local rule.",
         "Selector310846 is present in current achievement expressions but has no current enemy row. Preserve the exact selector without aliasing or creating an enemy.",
         "No inventory, old downed state, revive request or unverified historical death is imported as a new event.",
         "Legacy unsequenced hurt rows have no perfect replay identity; they retain the existing combat acceptance rules. Current sequenced rows use the existing durable/deferred hurt receipts.",
-        "Real client achievement presentation and shared multiplayer behavior still require validation."
+        "Real client achievement presentation and shared multiplayer behavior still require validation.",
+        "13070 reuses the approved permanent-hero defeat event. Current selector1 means enemy.enemyType1 (Boss); the official backend predicate is not recovered. No independent type counter or death history is created.",
+        "Only already accepted per-enemy counts whose current enemy row matches the selector are projected. Removed enemy rows remain stored without aliases; old zero HP, inventory and unknown historical deaths are not imported."
     ]
 }
