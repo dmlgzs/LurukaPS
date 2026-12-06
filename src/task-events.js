@@ -36,6 +36,33 @@ function ownsFractalPet(c, data) {
     ensure(Number.isInteger(petGroup) && petGroup > 0, 'Task catch pet configuration unavailable', ErrorCode.GameConfig)
     return c.state.pets.some((p) => petTables.pet_rank.some((r) => r.petId === p.config_id && r.petGroup === petGroup))
 }
+function scopedConditionMatches(condition, event, args) {
+    if (condition.conditionId !== event.key) return false
+    const base = condition.__type_TaskConditionBaseData
+    if (event.key === 2508) return !!base?.__type_TaskCondOpenPageData
+    const data = base?.__type_TaskCondFractalPetCatchData
+    return !!data && data.uniKey === args[2] && (data.enemyData?.createNpcId ?? 0) === args[1]
+}
+function completedScopedEvent(state, task, graph, event, args) {
+    const stage = event.key === 2526 ? args[3] : 1
+    // Only the current attempt's finished nodes qualify while a task is active.
+    // A previous completion record must not authorize a reset attempt.
+    const nodes = task ? (task.finish_nodes ?? []) : graph.nodes.keys()
+    for (const nodeId of nodes) {
+        const conditions = nodeConditions(graph.nodes.get(nodeId))
+        for (let index = 0; index < conditions.length; index++) {
+            const condition = conditions[index]
+            if (!scopedConditionMatches(condition, event, args)) continue
+            const receipt = state.taskEvents?.[deliveryKey(state, args[0], nodeId, index)]
+            if (Number.isInteger(receipt) && receipt >= stage) return true
+            // Optional page listeners may finish after the mandatory conditions
+            // have already committed the node. Acknowledge without crediting it.
+            if (event.key === 2508 && [true, 1].includes(condition.__type_TaskConditionBaseData.unneedCompleted))
+                return true
+        }
+    }
+    return false
+}
 function recordScopedEvent(c, r, graphs) {
     const a = r.args ?? [],
         fractal = r.key === 2526
@@ -43,22 +70,24 @@ function recordScopedEvent(c, r, graphs) {
         a.length === (fractal ? 4 : 2) && a.every((v) => Number.isInteger(v) && v >= 0 && v <= 0xffffffff),
         'Invalid task event arguments',
     )
-    const task = activeTask(c.state, a[0]),
-        graph = graphs.get(task.task_id),
+    const task = c.state.tasks?.find((entry) => entry.task_id === a[0]),
+        completed = c.state.taskRecords?.some((entry) => entry.task_id === a[0] && entry.count > 0)
+    ensure(task || completed, 'Task is not owned', ErrorCode.PlayerTaskNotFound)
+    const graph = graphs.get(a[0]),
         matches = []
     ensure(fractal ? [1, 2].includes(a[3]) : a[1] === 1, 'Invalid task event stage')
-    for (const node of task.nodes) {
-        if (!node.client_before) continue
+    let unready = false
+    for (const node of task?.nodes ?? []) {
         nodeConditions(graph.nodes.get(node.node_id)).forEach((q, index) => {
-            if (q.conditionId !== r.key) return
-            const data = q.__type_TaskConditionBaseData
-            if (fractal) {
-                const d = data?.__type_TaskCondFractalPetCatchData
-                if (!d || d.uniKey !== a[2] || (d.enemyData?.createNpcId ?? 0) !== a[1]) return
+            if (!scopedConditionMatches(q, r, a)) return
+            if (!node.client_before) {
+                unready = true
+                return
             }
             matches.push({ node, q, index })
         })
     }
+    if (!matches.length && !unready && completedScopedEvent(c.state, task, graph, r, a)) return true
     ensure(matches.length === 1, 'Task event has no unique active condition')
     const { node, q, index } = matches[0],
         base = q.__type_TaskConditionBaseData,

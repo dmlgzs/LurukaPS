@@ -2564,7 +2564,11 @@ export class Game {
                                 e.name === 'CSProtoBattleInfoReduce' &&
                                 this.teamV2.runs.routingVersion.get(session.id)?.run_id
                             ),
-                        skipUnchanged: unchangedReadQueries.has(e.name),
+                        // Scoped task retries still run observers and encoding.
+                        // Persist real changes; a pure terminal ACK needs no write.
+                        skipUnchanged:
+                            unchangedReadQueries.has(e.name) ||
+                            (e.name === 'CSProtoClientBehaviourRecord' && [2508, 2526].includes(r.key)),
                         // Pure phase/trace acknowledgments do not require a disk commit.
                         // Item actions and newly granted After rewards remain durable.
                         logDeferred: deferredTaskProgress.has(e.name),
