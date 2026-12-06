@@ -21,6 +21,7 @@ import { pengpengHitCandidate, pengpengHitObserver } from '../pengpeng-hit-progr
 import { mittySpawnCandidate, mittySpawnObserver } from '../mitty-spawn-progress.js'
 import { metsaPickupCandidate, metsaPickupObserver } from '../metsa-pickup-progress.js'
 import { faridahPursuitCandidate, faridahPursuitObserver } from '../faridah-pursuit-progress.js'
+import { lilyGuardCandidate, lilyGuardObserver } from '../lily-guard-progress.js'
 import { recordDamagePeakReport } from '../damage-peak-progress.js'
 import { recordAcceptedParry } from '../parry-progress.js'
 import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
@@ -456,6 +457,7 @@ export function registerCombat(on) {
             effectAcquisitions,
             seedContacts,
             pursuitExecutions,
+            automaticGuards,
             characterBreaks,
             continuousHits,
             characterDamageCounts,
@@ -968,6 +970,10 @@ export function registerCombat(on) {
                     pursuitExecutions ??= faridahPursuitObserver(c)
                     pursuitExecutions.element(e)
                 }
+                if (lilyGuardCandidate(e)) {
+                    automaticGuards ??= lilyGuardObserver(c)
+                    automaticGuards.element(e)
+                }
             }
         }
         battle.report_count++
@@ -1033,6 +1039,7 @@ export function registerCombat(on) {
         effectAcquisitions?.finish()
         seedContacts?.finish()
         pursuitExecutions?.finish()
+        automaticGuards?.finish()
         characterBreaks?.finish()
         continuousHits?.finish()
         if (characterHealingCounts)

@@ -8,6 +8,7 @@ import { activeFormationManager, temporaryHeroes } from './trial-actors.js'
 import { heroPublishedSkills } from './battle.js'
 import { finishConditionLeaves } from './finish-condition-engine.js'
 import { boundedSet } from './combat-state.js'
+import { nativeExecutionIndex as native, nativeExecutionReceiptCounter } from './native-execution-identity.js'
 
 observeArtifactSources('faridah-effect-signatures', signatures.sources)
 const caches = new WeakMap(),
@@ -23,16 +24,6 @@ function diagnose(reason) {
             '[faridah-pursuit] ' + JSON.stringify({ reason, action: 'preserve-effect-skip-unproven-statistic' }),
         )
     } catch {}
-}
-function native(value, owner) {
-    if (typeof value !== 'string' || !/^[1-9]\d{0,19}$/.test(value)) return null
-    const n = BigInt(value)
-    return n <= 0xffffffffffffffffn &&
-        n >> 32n === BigInt(owner) &&
-        (n & 0xffffffffn) > 0n &&
-        (n & 0xffffffffn) < 0x7fffffffn
-        ? n
-        : null
 }
 function model(tables) {
     if (caches.has(tables)) return caches.get(tables)
@@ -149,22 +140,11 @@ export function faridahPursuitObserver(c) {
         before = progress(c.state)
         if (!before) return false
         connection = currentBulletSourceScope(c).connection
-        const receipt = before.nativeReceipt
-        if (receipt !== undefined) {
-            if (
-                !receipt ||
-                receipt.version !== 1 ||
-                typeof receipt.connection !== 'string' ||
-                !/^[a-f0-9]{64}$/.test(receipt.connection) ||
-                !uint(receipt.counter) ||
-                receipt.counter <= 0 ||
-                receipt.counter >= 0x7fffffff
-            ) {
-                diagnose('invalid-committed-native-receipt')
-                before = null
-                return false
-            }
-            if (receipt.connection === connection) last = receipt.counter
+        last = nativeExecutionReceiptCounter(before.nativeReceipt, connection)
+        if (last === null) {
+            diagnose('invalid-committed-native-receipt')
+            before = null
+            return false
         }
         const manager = activeFormationManager(c.state),
             group = manager?.groups.find((g) => g.id === manager.cur_group),

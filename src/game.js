@@ -1899,6 +1899,7 @@ export class Game {
                 const beforePengpengHitNoticeRevision = state.pengpengHitProgress?.noticeRevision ?? 0
                 const beforeMetsaPickupNoticeRevision = state.metsaPickupProgress?.noticeRevision ?? 0
                 const beforeFaridahPursuitNoticeRevision = state.faridahPursuitProgress?.noticeRevision ?? 0
+                const beforeLilyGuardNoticeRevision = state.lilyGuardProgress?.noticeRevision ?? 0
                 const beforeOverlimitNoticeRevision = state.overlimitDamageProgress?.noticeRevision ?? 0
                 const beforeDamagePeakNoticeRevision = state.playerDamagePeakProgress?.noticeRevision ?? 0
                 const beforeWeeklyRecords = state.weeklyDungeonRecords
@@ -2376,6 +2377,10 @@ export class Game {
                     const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
                     notifyConditionAchievements({ ...context, push, pushBefore: push }, 'faridah-pursuit')
                 }
+                if (battleReport && (state.lilyGuardProgress?.noticeRevision ?? 0) !== beforeLilyGuardNoticeRevision) {
+                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
+                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'lily-guard')
+                }
                 if (
                     battleReport &&
                     (state.playerDamagePeakProgress?.noticeRevision ?? 0) !== beforeDamagePeakNoticeRevision
@@ -2530,6 +2535,8 @@ export class Game {
                                       (base.metsaPickupProgress?.noticeRevision ?? 0) ||
                                   (draft.faridahPursuitProgress?.noticeRevision ?? 0) !==
                                       (base.faridahPursuitProgress?.noticeRevision ?? 0) ||
+                                  (draft.lilyGuardProgress?.noticeRevision ?? 0) !==
+                                      (base.lilyGuardProgress?.noticeRevision ?? 0) ||
                                   (draft.overlimitDamageProgress?.noticeRevision ?? 0) !==
                                       (base.overlimitDamageProgress?.noticeRevision ?? 0) ||
                                   (draft.playerDamagePeakProgress?.noticeRevision ?? 0) !==

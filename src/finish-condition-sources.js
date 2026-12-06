@@ -109,6 +109,7 @@ import { pengpengHitRule, pengpengHitValue } from './pengpeng-hit-progress.js'
 import { mittySpawnRule, mittySpawnValue } from './mitty-spawn-progress.js'
 import { metsaPickupRule, metsaPickupValue } from './metsa-pickup-progress.js'
 import { faridahPursuitRule, faridahPursuitValue } from './faridah-pursuit-progress.js'
+import { lilyGuardRule, lilyGuardValue } from './lily-guard-progress.js'
 
 const tail = (t) => t.at(-1),
     one = () => 1,
@@ -221,6 +222,7 @@ function registry() {
     bind('mitty-spawn', [16062], mittySpawnRule, mittySpawnValue)
     bind('metsa-pickup', [16064], metsaPickupRule, metsaPickupValue)
     bind('faridah-pursuit', [16059], faridahPursuitRule, faridahPursuitValue)
+    bind('lily-guard', [16060], lilyGuardRule, lilyGuardValue)
     bind('hero-skill-kill', [13091], heroSkillKillRule, heroSkillKillValue)
     bind('boss-break-kill', [15050], bossBreakKillRule, bossBreakKillValue)
     bind('pet-combat-species', [15047], petCombatSpeciesRule, petCombatSpeciesValue)

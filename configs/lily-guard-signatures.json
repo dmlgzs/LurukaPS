@@ -1,0 +1,35 @@
+{
+    "format": 1,
+    "model": "qualified-will-trigger-chain",
+    "willIds": [102001421, 102001424],
+    "parents": [
+        {
+            "id": 102001110,
+            "assetPath": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_102001110.asset",
+            "type": "ConfigTTriggerElementParams",
+            "snapshot": false,
+            "event": 3,
+            "once": 1,
+            "markerId": 62
+        },
+        {
+            "id": 102001420,
+            "assetPath": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_102001420.asset",
+            "type": "ConfigTTriggerElementParams",
+            "snapshot": false,
+            "event": 3,
+            "once": 1,
+            "markerId": 62
+        }
+    ],
+    "sources": {
+        "azurconfig": {
+            "packageVersion": "3217420",
+            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+        },
+        "vstring": {
+            "packageVersion": "3217420",
+            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+        }
+    }
+}

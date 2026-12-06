@@ -171,6 +171,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'mitty-spawn' ||
             rule.sourceKey === 'metsa-pickup' ||
             rule.sourceKey === 'faridah-pursuit' ||
+            rule.sourceKey === 'lily-guard' ||
             rule.sourceKey === 'hero-skill-kill' ||
             rule.sourceKey === 'boss-break-kill' ||
             rule.sourceKey === 'pet-combat-species' ||
@@ -305,6 +306,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'mitty-spawn' ||
             rule.sourceKey === 'metsa-pickup' ||
             rule.sourceKey === 'faridah-pursuit' ||
+            rule.sourceKey === 'lily-guard' ||
             rule.sourceKey === 'hero-skill-kill' ||
             rule.sourceKey === 'boss-break-kill' ||
             rule.sourceKey === 'pet-combat-species' ||
