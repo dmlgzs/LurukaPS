@@ -20,8 +20,9 @@ export function registerProduction(on, tables) {
     on('ProductOrnamentStart', (c, r) => {
         const { h, b } = owned(c, r.build_guid),
             plan = accessoryProductionPlan(tables, c.state, b, r)
-        // TODO: settle technologyExp through the category/rule XP model.
-        // "1#10201" identifies an XP category/rule, not 10201 XP to grant.
+        // TODO: recover technologyExp's current contract before issuing gains.
+        // Its second component is not a verified raw XP amount. The current
+        // TechnologyStore consumes shared points independently of this tuple.
         h.productionJobs ??= {}
         const jobs = h.productionJobs[b.guid] ?? [],
             allJobs = Object.values(h.productionJobs).flat()
