@@ -1,0 +1,21 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 16065,
+    "conditionName": "XiaoyuBuff",
+    "heroId": 101010,
+    "elementId": 101010129,
+    "source": "fresh-native-self-block-buff-add",
+    "actors": "active-formation-heroes-including-active-trials",
+    "amount": "one-per-new-buff-instance",
+    "identity": "native-player-high32-and-time-element-low32",
+    "history": "new-accepted-adds-only",
+    "TODO": [
+        "The official private16065 predicate is unrecovered. Current skill text names a10-second 与君结缘 state; current Buff101010129 is Block5/time10000 and changes attack skills. Stack counter101010115 is Overlying4/max100 and is not the acquisition itself.",
+        "LOCAL counts fresh op1 only, not Combine7, remote replay10, layer changes or DOT execution. Current metadata confirms the buff type; the offline current skill/config evidence establishes the specific source mapping.",
+        "GetElementIndex packs playerID in high32 and time/element indexes in low32. A one-time server-time seed can start above signed31-bit. Preserve the last accepted acquisition counter across scene changes in one connection; discard late/recycled counters rather than invent a wrap or backfill.",
+        "Connection renewal starts a new native counter scope. Unexpected same-connection service resets/wrap and natural client acquisition/rebuild behavior remain to be verified; skipped optional statistics never block the element itself."
+    ]
+}

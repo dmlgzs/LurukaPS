@@ -1890,6 +1890,7 @@ export class Game {
                 const beforeLumiNoticeRevision = state.lumiDamageProgress?.noticeRevision ?? 0
                 const beforeCharacterHealNoticeRevision = state.characterHealProgress?.noticeRevision ?? 0
                 const beforeTeraraHealNoticeRevision = state.teraraHealProgress?.noticeRevision ?? 0
+                const beforeXiaoyuBuffNoticeRevision = state.xiaoyuBuffProgress?.noticeRevision ?? 0
                 const beforeOverlimitNoticeRevision = state.overlimitDamageProgress?.noticeRevision ?? 0
                 const beforeDamagePeakNoticeRevision = state.playerDamagePeakProgress?.noticeRevision ?? 0
                 const beforeWeeklyRecords = state.weeklyDungeonRecords
@@ -2337,6 +2338,13 @@ export class Game {
                 }
                 if (
                     battleReport &&
+                    (state.xiaoyuBuffProgress?.noticeRevision ?? 0) !== beforeXiaoyuBuffNoticeRevision
+                ) {
+                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
+                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'xiaoyu-buff')
+                }
+                if (
+                    battleReport &&
                     (state.playerDamagePeakProgress?.noticeRevision ?? 0) !== beforeDamagePeakNoticeRevision
                 ) {
                     const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
@@ -2479,6 +2487,8 @@ export class Game {
                                       (base.characterHealProgress?.noticeRevision ?? 0) ||
                                   (draft.teraraHealProgress?.noticeRevision ?? 0) !==
                                       (base.teraraHealProgress?.noticeRevision ?? 0) ||
+                                  (draft.xiaoyuBuffProgress?.noticeRevision ?? 0) !==
+                                      (base.xiaoyuBuffProgress?.noticeRevision ?? 0) ||
                                   (draft.overlimitDamageProgress?.noticeRevision ?? 0) !==
                                       (base.overlimitDamageProgress?.noticeRevision ?? 0) ||
                                   (draft.playerDamagePeakProgress?.noticeRevision ?? 0) !==

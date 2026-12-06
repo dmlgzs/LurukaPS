@@ -15,6 +15,7 @@ import { characterHealSource } from '../character-heal-progress.js'
 import { teraraHealSource } from '../terara-heal-progress.js'
 import { characterHealingSourceMatcher } from '../character-heal-core.js'
 import { noDamageHeroLossObserver, settleNoDamageBossDeaths } from '../world-boss-no-damage.js'
+import { xiaoyuBuffAddCandidate, xiaoyuBuffObserver } from '../xiaoyu-buff-progress.js'
 import { recordDamagePeakReport } from '../damage-peak-progress.js'
 import { recordAcceptedParry } from '../parry-progress.js'
 import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
@@ -441,6 +442,7 @@ export function registerCombat(on) {
         let entrustDamageChanged = false,
             playerDamage = 0n,
             characterHealingCounts,
+            effectAcquisitions,
             characterDamageCounts,
             effectiveDamagePeak = 0,
             nativeDamagePeak = 0
@@ -931,6 +933,10 @@ export function registerCombat(on) {
                 observeNpcWeatherExecution(c, e)
                 observeTeachingElement(c, e, priorTeachingElement)
                 observeServerBreakElement(c, e, priorTeachingElement)
+                if (xiaoyuBuffAddCandidate(e)) {
+                    effectAcquisitions ??= xiaoyuBuffObserver(c)
+                    effectAcquisitions.element(e, priorTeachingElement)
+                }
             }
         }
         battle.report_count++
@@ -993,6 +999,7 @@ export function registerCombat(on) {
         flush()
         if (c.sharedBattle) return
         recordPlayerDamageReport(c, playerDamage)
+        effectAcquisitions?.finish()
         if (characterHealingCounts)
             for (const program of characterHealingPrograms)
                 if (characterHealingCounts.has(program.condition))
