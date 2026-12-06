@@ -1,0 +1,27 @@
+{
+    "format": 1,
+    "heroId": 199008,
+    "elementId": 199008024,
+    "model": "reported-second-stage-self-marker",
+    "direct": [
+        {
+            "skillId": 19900812,
+            "controlId": 19900812,
+            "executionOrdinal": 1,
+            "behaviorId": 1026811283,
+            "frame": 0,
+            "target": 0,
+            "combine": 3
+        }
+    ],
+    "sources": {
+        "azurconfig": {
+            "packageVersion": "3217420",
+            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+        },
+        "vstring": {
+            "packageVersion": "3217420",
+            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+        }
+    }
+}

@@ -111,6 +111,7 @@ import { mittySpawnRule, mittySpawnValue } from './mitty-spawn-progress.js'
 import { metsaPickupRule, metsaPickupValue } from './metsa-pickup-progress.js'
 import { faridahPursuitRule, faridahPursuitValue } from './faridah-pursuit-progress.js'
 import { lilyGuardRule, lilyGuardValue } from './lily-guard-progress.js'
+import { mapleSecondStageRule, mapleSecondStageValue } from './maple-second-stage-progress.js'
 import { bossLowHpRule, bossLowHpValue } from './boss-low-hp-progress.js'
 
 const tail = (t) => t.at(-1),
@@ -226,6 +227,7 @@ function registry() {
     bind('metsa-pickup', [16064], metsaPickupRule, metsaPickupValue)
     bind('faridah-pursuit', [16059], faridahPursuitRule, faridahPursuitValue)
     bind('lily-guard', [16060], lilyGuardRule, lilyGuardValue)
+    bind('maple-second-stage', [16070], mapleSecondStageRule, mapleSecondStageValue)
     bind('boss-low-hp', [16072], bossLowHpRule, bossLowHpValue, one)
     bind('hero-skill-kill', [13091], heroSkillKillRule, heroSkillKillValue)
     bind('boss-break-kill', [15050], bossBreakKillRule, bossBreakKillValue)
