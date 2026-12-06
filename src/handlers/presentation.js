@@ -3,6 +3,7 @@ import { u64 } from '../combat-state.js'
 import { enemyDefinition } from '../enemy-state.js'
 import { actor } from './combat.js'
 import { summonPresentationStatus } from '../current-summon-record.js'
+import { ownedVehicle } from '../vehicles.js'
 import { ensure } from './common.js'
 
 const fields = [
@@ -30,6 +31,11 @@ function unit(c, value, known) {
         ensure(status !== 'damaged', 'Presentation summon receipt is damaged', ErrorCode.GameConfig)
         ensure(status !== 'unavailable', 'Presentation summon is not in the current scene', ErrorCode.IllegalTarget)
         active = status === 'active'
+    } else if (kind === 32) {
+        // Permanent vehicle GUIDs are not temporary summon receipts, and
+        // actor() has no ownership check for this kind. Reuse its real owner
+        // and model validation; queued visuals never enter mounted state.
+        ownedVehicle(c.tables, c.state, id)
     } else if ([3, 4, 7].includes(kind)) {
         ensure(
             enemyDefinition(c.tables, c.state, id),
