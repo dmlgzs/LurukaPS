@@ -13,6 +13,7 @@ import { recoverSupersededStoryCampaign } from './story-campaign-source-recovery
 import { restoreWorldTimeProjection } from './world-time.js'
 import { playerDataWire } from './player-data-wire.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
+import { recoverOrphanCultPresentation } from './cult-presentation-recovery.js'
 import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
@@ -1242,6 +1243,7 @@ export class Game {
                     { notify: false },
                 )
                 recoverInitialDungeonKills(this.tables, state)
+                recoverOrphanCultPresentation(this.tables, state)
                 refreshTaskProgress(this.tables, state)
                 beginSceneTransition(state, previousMapId, now, 256)
                 traceStoryCampaignTask(state)
