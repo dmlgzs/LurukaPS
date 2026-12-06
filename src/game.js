@@ -1760,15 +1760,19 @@ export class Game {
                                       (base.petSkillWindowProgress?.noticeRevision ?? 0) ||
                                   (draft.characterSkillUseProgress?.noticeRevision ?? 0) !==
                                       (base.characterSkillUseProgress?.noticeRevision ?? 0)
-                            : e.name === 'CSProtoPerfectDefense'
+                            : e.name === 'CSProtoCreateBullet'
                               ? (draft, base) =>
-                                    (draft.parryProgress?.milestoneRevision ?? 0) !==
-                                    (base.parryProgress?.milestoneRevision ?? 0)
-                              : ['CSProtoObjHatredIncSync', 'CSProtoPlayerHatredIncSync'].includes(e.name)
+                                    (draft.mittySpawnProgress?.noticeRevision ?? 0) !==
+                                    (base.mittySpawnProgress?.noticeRevision ?? 0)
+                              : e.name === 'CSProtoPerfectDefense'
                                 ? (draft, base) =>
-                                      (draft.petCombatSpeciesProgress?.revision ?? 0) !==
-                                      (base.petCombatSpeciesProgress?.revision ?? 0)
-                                : undefined,
+                                      (draft.parryProgress?.milestoneRevision ?? 0) !==
+                                      (base.parryProgress?.milestoneRevision ?? 0)
+                                : ['CSProtoObjHatredIncSync', 'CSProtoPlayerHatredIncSync'].includes(e.name)
+                                  ? (draft, base) =>
+                                        (draft.petCombatSpeciesProgress?.revision ?? 0) !==
+                                        (base.petCombatSpeciesProgress?.revision ?? 0)
+                                  : undefined,
                     fork: (base) =>
                         ['CSProtoStateUpdate', 'CSProtoWorldMapPlayerPlayerAction'].includes(e.name)
                             ? forkMovement(base)

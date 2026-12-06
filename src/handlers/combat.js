@@ -18,6 +18,7 @@ import { noDamageHeroLossObserver, settleNoDamageBossDeaths } from '../world-bos
 import { xiaoyuBuffAddCandidate, xiaoyuBuffObserver } from '../xiaoyu-buff-progress.js'
 import { nonoBreakObserver } from '../nono-break-progress.js'
 import { pengpengHitCandidate, pengpengHitObserver } from '../pengpeng-hit-progress.js'
+import { mittySpawnCandidate, mittySpawnObserver } from '../mitty-spawn-progress.js'
 import { recordDamagePeakReport } from '../damage-peak-progress.js'
 import { recordAcceptedParry } from '../parry-progress.js'
 import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
@@ -354,6 +355,7 @@ export function registerCombat(on) {
         ensure(items.length <= 256, 'Too many bullets')
         const battle = combatState(c.state, c.now),
             sourceScope = c.state.sharedTeamRun ? null : currentBulletSourceScope(c)
+        let births
         for (const bullet of items) {
             const id = u64(bullet.bullet_id)
             ensure(id !== '0' && bullet.config_id > 0, 'Invalid bullet')
@@ -366,6 +368,10 @@ export function registerCombat(on) {
                 ErrorCode.InvalidTarget,
             )
             recordArenaBulletOrigin(c, unit, bullet)
+            if (mittySpawnCandidate(bullet)) {
+                births ??= mittySpawnObserver(c, unit, r)
+                births.bullet(bullet)
+            }
             boundedSet(
                 battle.bullets,
                 id,
@@ -379,6 +385,7 @@ export function registerCombat(on) {
                 2048,
             )
         }
+        if (births?.finish()) notifyConditionAchievements(c, 'mitty-spawn')
     }
     on('CreateBullet', (c, r) =>
         c.state.sharedTeamRun ? c.sharedTeamRuns.createBullets(c, r, createBullets) : createBullets(c, r),

@@ -168,6 +168,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'xiaoyu-buff' ||
             rule.sourceKey === 'nono-break' ||
             rule.sourceKey === 'pengpeng-hit' ||
+            rule.sourceKey === 'mitty-spawn' ||
             rule.sourceKey === 'hero-skill-kill' ||
             rule.sourceKey === 'boss-break-kill' ||
             rule.sourceKey === 'pet-combat-species' ||
@@ -299,6 +300,7 @@ export function observeAchievements(tables, state, now, selection) {
             rule.sourceKey === 'xiaoyu-buff' ||
             rule.sourceKey === 'nono-break' ||
             rule.sourceKey === 'pengpeng-hit' ||
+            rule.sourceKey === 'mitty-spawn' ||
             rule.sourceKey === 'hero-skill-kill' ||
             rule.sourceKey === 'boss-break-kill' ||
             rule.sourceKey === 'pet-combat-species' ||

@@ -1,0 +1,53 @@
+{
+    "format": 1,
+    "heroId": 108003,
+    "model": "current-arrow-child-thunderball",
+    "sources": {
+        "azurconfig": {
+            "packageVersion": "3217420",
+            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+        },
+        "vstring": {
+            "packageVersion": "3217420",
+            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+        }
+    },
+    "entries": [
+        {
+            "configId": 10800306,
+            "parentConfigId": 10800311,
+            "skillId": 10800342,
+            "parentBehaviorId": 2069520952
+        },
+        {
+            "configId": 10800306,
+            "parentConfigId": 10800317,
+            "skillId": 10800342,
+            "parentBehaviorId": -1223147896
+        },
+        {
+            "configId": 10800306,
+            "parentConfigId": 10800320,
+            "skillId": 10800342,
+            "parentBehaviorId": 1592649246
+        },
+        {
+            "configId": 10800306,
+            "parentConfigId": 10800321,
+            "skillId": 10800342,
+            "parentBehaviorId": -383095642
+        },
+        {
+            "configId": 10800307,
+            "parentConfigId": 10800309,
+            "skillId": 10800349,
+            "parentBehaviorId": 321679644
+        },
+        {
+            "configId": 10800313,
+            "parentConfigId": 10800314,
+            "skillId": 10800341,
+            "parentBehaviorId": 303471602
+        }
+    ]
+}

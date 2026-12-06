@@ -1,0 +1,19 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 16062,
+    "conditionName": "MittySpawn",
+    "heroId": 108003,
+    "source": "accepted-native-arrow-child-thunderball-birth",
+    "actors": "active-formation-heroes-including-active-trials",
+    "amount": "one-per-native-bullet-birth",
+    "history": "new-accepted-births-only",
+    "TODO": [
+        "Official private16062 predicate is unrecovered. LOCAL includes the three current weak, charged and counter thunderball resources produced by the verified arrow-child action graph; arrow launches, lightning discharges and ultimate bounces are not extra ball births.",
+        "Current BulletTriggerSummonBullet leaves source_type at its default0, sets related_index to the parent bullet's battle index and creator_id to the parent bullet entity. Do not replace that observed contract with enum Bullet3.",
+        "Reuse the native global BattleVerifyService counter for duplicate suppression beyond the bounded bullet journal. Missing parent receipts, unknown clothing/control variants, native counter recycling and ambiguous sources skip statistics with diagnostics; ordinary bullet handling remains available and old history is not backfilled.",
+        "The finite declared-control closure lacks10800304/05/17/47. These remain source gaps, not evidence that the hero or all dynamic paths are retired. Natural client reports and achievement display remain to be verified."
+    ]
+}
