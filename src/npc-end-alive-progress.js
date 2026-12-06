@@ -1,0 +1,182 @@
+import policy from '../configs/npc-end-alive-policy.json' with { type: 'json' }
+import { naturalNpcConditionSettlement } from './npc-duel-condition-progress.js'
+import { arenaOutcomeTime } from './npc-kibo-outcome-time.js'
+
+const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
+    object = (value) => value && typeof value === 'object' && !Array.isArray(value),
+    maximum = 0xffffffffffffffffn,
+    warned = new Set()
+const guid = (value) => typeof value === 'string' && /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= maximum
+function diagnose(reason) {
+    if (warned.has(reason)) return
+    warned.add(reason)
+    try {
+        console.warn('[npc-end-alive] ' + JSON.stringify({ reason, action: 'settle-normally-skip-unproven-end-fact' }))
+    } catch {}
+}
+const enabled = () =>
+    policy.version === 1 &&
+    policy.enabled === true &&
+    policy.origin === 'LOCAL' &&
+    policy.officiallyVerified === false &&
+    policy.condition === 15063 &&
+    policy.backfill === false &&
+    policy.scope === 'existing-natural-npc-pve-settlement' &&
+    policy.roster === 'admitted-entry-slots-including-undeployed' &&
+    policy.alive === 'accepted-battle-entity-hp-positive-before-result-and-rewards' &&
+    policy.selectors === 'exact-alive-count-and-result' &&
+    policy.draw === 'record-raw-result3-without-win-loss-remapping'
+function progress(state) {
+    const root = state.npcDuelEndProgress
+    if (root === undefined) return { version: 1, revision: 0, counts: {} }
+    if (
+        !object(root) ||
+        root.version !== 1 ||
+        !Number.isSafeInteger(root.revision) ||
+        root.revision < 0 ||
+        !object(root.counts) ||
+        Object.keys(root.counts).length > 27 ||
+        !Object.entries(root.counts).every(
+            ([key, value]) =>
+                /^[123]:[0-8]$/.test(key) &&
+                typeof value === 'string' &&
+                /^(0|[1-9]\d{0,19})$/.test(value) &&
+                BigInt(value) <= maximum,
+        )
+    ) {
+        diagnose('invalid-committed-end-facts')
+        return null
+    }
+    return root
+}
+export function npcEndAliveRule(tables, tokens) {
+    return (
+        enabled() &&
+        Array.isArray(tokens) &&
+        tokens.length === 3 &&
+        tokens.every(uint) &&
+        tokens[0] === 15063 &&
+        tokens[1] <= 8 &&
+        [1, 2].includes(tokens[2]) &&
+        tables.find('common_condition', 15063)?.name === 'KiboDuelEndWithAlive'
+    )
+}
+export function npcEndAliveValue(tables, state, tokens, facts = new Map()) {
+    if (!npcEndAliveRule(tables, tokens)) return null
+    const key = 'npc-end-alive-committed-facts'
+    if (!facts.has(key)) facts.set(key, progress(state))
+    const root = facts.get(key)
+    if (!root) return null
+    const count = BigInt(root.counts[tokens[2] + ':' + tokens[1]] ?? '0')
+    return Number(count > 0xffffffffn ? 0xffffffffn : count)
+}
+// Read before result publication/rewards/exit heal. Actor descriptors do not
+// contain current HP: the authoritative values are in combat.entities.
+export function recordNpcEndAlive(c, duel, outcome) {
+    if (!enabled() || !naturalNpcConditionSettlement(c, outcome)) return false
+    try {
+        const run = c.state.combat.npcDuel,
+            snapshot = run.team_elements,
+            timing = arenaOutcomeTime(c, outcome)
+        if (run.endAliveReceipt !== undefined) {
+            if (
+                !object(run.endAliveReceipt) ||
+                run.endAliveReceipt.version !== 1 ||
+                run.endAliveReceipt.generation !== run.generation ||
+                run.endAliveReceipt.duelId !== duel.id
+            )
+                diagnose('unknown-existing-match-receipt')
+            return false
+        }
+        if (
+            !timing.known ||
+            !object(snapshot) ||
+            snapshot.version !== 1 ||
+            snapshot.ownerId !== c.state.player.basic_info.id ||
+            snapshot.generation !== run.generation ||
+            snapshot.duelId !== duel.id ||
+            !Array.isArray(snapshot.roster) ||
+            snapshot.roster.length < 1 ||
+            snapshot.roster.length > 8 ||
+            snapshot.roster.some((row) => !object(row)) ||
+            !object(run.actors)
+        ) {
+            diagnose('missing-current-entry-or-end-clock')
+            return false
+        }
+        const actors = Object.values(run.actors).filter((actor) => actor.camp === 1),
+            facts = []
+        if (
+            actors.length !== snapshot.roster.length ||
+            new Set(snapshot.roster.map((row) => row.slot)).size !== actors.length
+        ) {
+            diagnose('entry-roster-size-differs')
+            return false
+        }
+        for (const row of snapshot.roster) {
+            const matched = actors.filter(
+                    (actor) =>
+                        actor.slot === row.slot &&
+                        actor.source_guid === row.source_guid &&
+                        actor.config_id === row.config_id,
+                ),
+                actor = matched[0],
+                entity = actor && c.state.combat.entities?.[actor.uuid]
+            if (
+                !uint(row.config_id) ||
+                !row.config_id ||
+                !c.tables.find('pet', row.config_id) ||
+                !guid(row.source_guid) ||
+                !uint(row.slot) ||
+                row.slot < 1 ||
+                row.slot > 8 ||
+                matched.length !== 1 ||
+                !guid(actor.uuid) ||
+                actor.uuid === '0' ||
+                !entity ||
+                entity.uuid !== actor.uuid ||
+                !uint(entity.hp)
+            ) {
+                diagnose('unverifiable-final-roster-hp')
+                return false
+            }
+            facts.push({
+                uuid: actor.uuid,
+                slot: row.slot,
+                sourceGuid: row.source_guid,
+                configId: row.config_id,
+                hp: entity.hp,
+            })
+        }
+        const remaining = facts.filter((row) => row.hp > 0).length,
+            old = progress(c.state),
+            key = outcome.result + ':' + remaining
+        if (!old) return false
+        if (old.revision === Number.MAX_SAFE_INTEGER || BigInt(old.counts[key] ?? '0') === maximum) {
+            diagnose('end-fact-counter-exhausted')
+            return false
+        }
+        c.state.npcDuelEndProgress = {
+            ...old,
+            revision: old.revision + 1,
+            counts: { ...old.counts, [key]: String(BigInt(old.counts[key] ?? '0') + 1n) },
+        }
+        c.state.combat.npcDuel = {
+            ...run,
+            endAliveReceipt: {
+                version: 1,
+                generation: run.generation,
+                duelId: duel.id,
+                result: outcome.result,
+                reason: outcome.reason,
+                atMs: timing.atMs,
+                remaining,
+                roster: facts,
+            },
+        }
+        return true
+    } catch {
+        diagnose('end-state-source-unavailable')
+        return false
+    }
+}

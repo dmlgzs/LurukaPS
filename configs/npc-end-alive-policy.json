@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "enabled": true,
+    "condition": 15063,
+    "scope": "existing-natural-npc-pve-settlement",
+    "roster": "admitted-entry-slots-including-undeployed",
+    "alive": "accepted-battle-entity-hp-positive-before-result-and-rewards",
+    "selectors": "exact-alive-count-and-result",
+    "draw": "record-raw-result3-without-win-loss-remapping",
+    "backfill": false,
+    "todo": [
+        "Official backend predicate implementation is not recovered; local result1/2 selectors match the current win/loss outcomes exactly.",
+        "Other arena modes and multiplayer remain outside the existing natural NPC source contract; old victory records do not reconstruct end-state facts."
+    ]
+}
