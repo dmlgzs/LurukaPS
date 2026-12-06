@@ -43,7 +43,7 @@ function committedLowHpWin(root) {
     return null
 }
 function lowHpWinFact(c, facts, outcome) {
-    if (!lowHpEnabled() || c.state.combat.npcDuel.sharedTeamRun) return { known: false }
+    if (!lowHpEnabled() || c.state.sharedTeamRun) return { known: false }
     if (outcome.result !== 1 || facts.length !== policy.lowHpWin.requiredRosterSize || facts.some((row) => !row.hp))
         return { known: true, matched: false }
     try {

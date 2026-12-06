@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { recordNpcEndAlive } from '../src/npc-end-alive-progress.js'
 
 test('natural NPC low-HP victory checks every admitted pet against its current maximum before rewards', () => {
     const f = petModelFixture('npc-low-hp-current'),
@@ -78,9 +79,20 @@ test('natural NPC low-HP victory checks every admitted pet against its current m
         f.call('MultiCampaignQuit')
         enter()
         late(false)
+        const shared = structuredClone(state())
+        shared.sharedTeamRun = { version: 1 }
+        recordNpcEndAlive({ tables: f.tables, state: shared, now }, f.tables.find('kibo_duel', 2001), {
+            result: 1,
+            reason: 2,
+        })
+        assert.notEqual(
+            shared.npcDuelEndProgress.lowHpWin,
+            true,
+            'the root shared-team marker excludes optional low-HP facts',
+        )
         const before = structuredClone(state()),
             sql = disk(),
-            pending = structuredClone(f.session.pending),
+            pending = f.store.pending.get(f.session.id),
             notice = f.protocol.byName.get('CSProtoAchievementSync').rsp
         let intercepted = false
         f.protocol.encode = function (type, value, ...args) {
@@ -95,7 +107,7 @@ test('natural NPC low-HP victory checks every admitted pet against its current m
         assert(intercepted)
         assert.deepEqual(state(), before)
         assert.deepEqual(disk(), sql)
-        assert.deepEqual(f.session.pending, pending)
+        assert.strictEqual(f.store.pending.get(f.session.id), pending)
         f.game.tickArena(f.session.id, f.session)
         assert.equal(arena().result.result, 1)
         assert.equal(state().npcDuelEndProgress.lowHpWin, true)
