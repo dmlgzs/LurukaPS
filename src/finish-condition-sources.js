@@ -171,7 +171,7 @@ function registry() {
     bind('capture-specific', [12014], captureSpecificRule, captureSpecificValue)
     bind('dorm', [15075, 15076, 15077], dormClientRule, dormClientValue, (t) => (t[0] === 15076 ? 1 : tail(t)))
     bind('ui-event', [15073, 15080], uiClientRule, uiClientValue)
-    bind('crisis', [15057, 15058], crisisAchievementRule, crisisAchievementValue)
+    bind('crisis', [15057, 15058, 16035], crisisAchievementRule, crisisAchievementValue)
     bind('potential-training', [16043], potentialTrainingProgressRule, potentialTrainingProgressValue)
     bind('capture-card-event', [15084], captureCardProgressRule, captureCardProgressValue)
     bind('npc-roster', [15060], npcRosterElementRule, npcRosterElementValue, one)

@@ -464,21 +464,7 @@ export function notifyEnemyBreakAchievements(c) {
 }
 
 export function notifyCrisisAchievements(c) {
-    const model = achievementCatalogue(c.tables),
-        selection = new Set(
-            model.rows
-                .filter((row) => {
-                    const rule = model.rules.get(row.id)
-                    return rule.supported && [15057, 15058].includes(rule.tokens?.[0])
-                })
-                .map((row) => row.id),
-        )
-    if (!selection.size) return
-    // A combat draft borrows unrelated branches. Own the receipt tree before
-    // the scoped observer writes, so a later packet failure can roll it back.
-    c.state.achievements = structuredClone(c.state.achievements)
-    const changed = observeAchievements(c.tables, c.state, c.now, selection)
-    if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
+    notifyConditionAchievements(c, 'crisis')
 }
 
 export function notifyNpcRosterAchievements(c) {

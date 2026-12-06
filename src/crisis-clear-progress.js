@@ -1,5 +1,6 @@
 import { crisisClearCount, crisisDifficultyClearCount, crisisVictoryFacts } from './crisis-dungeons.js'
 import policy from '../configs/crisis-difficulty-progress-policy.json' with { type: 'json' }
+import perfect from '../configs/crisis-perfect-progress-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -40,6 +41,23 @@ export function crisisClearValue(tables, state, tokens, facts = new Map()) {
 }
 
 export function crisisAchievementRule(tables, tokens) {
+    if (Array.isArray(tokens) && tokens[0] === 16035) {
+        const row = tables.find('common_condition', 16035)
+        return (
+            tokens.length === 2 &&
+            positive(tokens[1]) &&
+            row?.name === 'DungeonEntrustMultiplePerfect' &&
+            row.type === 0 &&
+            perfect.version === 1 &&
+            perfect.enabled === true &&
+            perfect.origin === 'LOCAL' &&
+            perfect.officiallyVerified === false &&
+            perfect.condition === 16035 &&
+            perfect.scope === 'committed-single-player-crisis-victories' &&
+            perfect.downed === 'explicit-accepted-hero-deaths-equals-zero' &&
+            perfect.legacyMissingFacts === 'ignore'
+        )
+    }
     if (
         !Array.isArray(tokens) ||
         ![15057, 15058].includes(tokens[0]) ||
@@ -68,6 +86,8 @@ export function crisisAchievementValue(tables, state, tokens, facts = new Map())
     if (!crisisAchievementRule(tables, tokens)) return null
     const key = 'crisis:verified-victory-facts'
     if (!facts.has(key)) facts.set(key, crisisVictoryFacts(state))
+    if (tokens[0] === 16035)
+        return facts.get(key).filter((row) => row.player_mode === 1 && row.hero_deaths === 0).length
     const minimum = tokens[0] === 15057 ? tokens[1] : tokens[3],
         maximumTime = tokens[0] === 15058 ? BigInt(tokens[2]) * 1000n : null
     return facts

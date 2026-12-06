@@ -1,0 +1,15 @@
+{
+    "version": 1,
+    "enabled": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "condition": 16035,
+    "scope": "committed-single-player-crisis-victories",
+    "downed": "explicit-accepted-hero-deaths-equals-zero",
+    "legacyMissingFacts": "ignore",
+    "TODO": [
+        "The current text does not exclude solo runs. Reuse the existing explicit player_mode1 victory and hero_deaths facts; the official backend predicate was not recovered.",
+        "Multiplayer remains deferred. Missing player_mode or hero_deaths is not inferred from an old star mask, clear_count, current HP or current scene membership.",
+        "No new history, reward timing or death-event source is introduced; real client achievement presentation remains unverified."
+    ]
+}
