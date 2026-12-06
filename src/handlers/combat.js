@@ -136,7 +136,9 @@ function isFormationPassive(c, skillId) {
         (hero) =>
             active.has(hero.guid) &&
             [
-                String(c.tables.find('hero', hero.conf_id)?.passiveSkillList ?? ''),
+                String(
+                    (heroBattleConfig(c.tables, hero) || c.tables.find('hero', hero.conf_id))?.passiveSkillList ?? '',
+                ),
                 ...ornamentSkills(c.tables, c.state, hero).map((skill) => skill.skill_id),
             ]
                 .join('|')
