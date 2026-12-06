@@ -245,9 +245,8 @@ test('pending-peer projection is detached and SQL-readonly; steady concurrent Ga
         )
         assert.equal(readonly.player_infos[0].sign, base64('pending-public-sign'))
         assert.equal(f.sql(), peerSql)
-        // Game's shared observer pipeline intentionally opens BEGIN IMMEDIATE.
-        // Keep that contract and assert zero DML for stable public RPC reads.
-        f.store.db.exec('PRAGMA query_only=OFF')
+        // Actual Game reads now retain query_only, rather than merely avoiding
+        // DML inside BEGIN IMMEDIATE. Both pending projections remain detached.
         const changes = f.store.db.prepare('SELECT total_changes() n').get().n
         const result = await Promise.all(
             Array.from({ length: 8 }, (_, i) =>

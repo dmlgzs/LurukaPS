@@ -1,0 +1,62 @@
+import { isDeepStrictEqual } from 'node:util'
+import { invokeResourceHandler } from './currency-spending-context.js'
+
+// Audited handler/helper reads, not a name-based classification. Keep writers
+// such as GachaData (initialization/inheritance), GetTrialGroup and technology
+// queries on their existing transaction path.
+export const readOnlyQueryNames = new Set([
+    'CSProtoPlayerInfo',
+    'CSProtoCharDataGetAll',
+    'CSProtoFriendRecommend',
+    'CSProtoPlayableGetSaveData',
+    'CSProtoGetMaxArealine',
+    'CSProtoChatGetIsolateList',
+    'CSProtoAbyssData',
+    'CSProtoClientQueryObjInfo',
+    'SCProtoDynamicObjInfosReq',
+    'CSProtoShopInfoReq',
+    'CSProtoListShopArrayItems',
+    'CSProtoGachaHistory',
+])
+export const mailboxQueryNames = new Set(['CSProtoGetMailboxSummary', 'CSProtoListMails', 'CSProtoSyncMailbox'])
+
+function mailboxDraft(base) {
+    const root = base.mailboxV1
+    // Initialization, malformed ledgers and calendar changes retain the full
+    // observer/transaction path. These readers only write root fields/history.
+    if (!root || root.schema !== 1 || root.initialized !== true || !Array.isArray(root.history)) return null
+    return { ...base, mailboxV1: { ...root, history: root.history.slice() } }
+}
+
+export function tryReadQuery(game, session, entry, request, { now, reply, pushSeq }) {
+    const mailbox = mailboxQueryNames.has(entry.name)
+    if (!mailbox && !readOnlyQueryNames.has(entry.name)) return null
+    return game.store.read(
+        session.id,
+        (base) => {
+            const state = mailbox ? mailboxDraft(base) : base
+            if (!state) return null
+            const before = [],
+                after = [],
+                response = invokeResourceHandler(
+                    game.handlers.get(entry.id),
+                    {
+                        id: session.id,
+                        state,
+                        tables: game.tables,
+                        now,
+                        sharedTeamRuns: game.teamV2.runs,
+                        pushBefore: (name, value) => before.push(game.packet(name, value)),
+                        push: (name, value) => after.push(game.packet(name, value, { pushSeq })),
+                    },
+                    request,
+                )
+            // Do not publish speculative changes or consume their notifications.
+            // Expiry/visibility/receipt changes rerun inside the original durable
+            // transaction, including achievement observation and codec rollback.
+            if (mailbox && !isDeepStrictEqual(state.mailboxV1, base.mailboxV1)) return null
+            return [...before, ...(entry.rsp ? [reply(response || {})] : []), ...after]
+        },
+        { cacheKey: session },
+    )
+}

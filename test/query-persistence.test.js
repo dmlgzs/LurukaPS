@@ -205,7 +205,7 @@ test('real Game query initialization including battle-pass observation is durabl
             f.call('ListShopArrayItems', { shop_ids: [tables.get('shop')[0].shopId] })
         }
         unchanged(after, sample(f.store, id))
-        assert.equal(loads, 15, 'The guard removes persistence, not the normal transaction observers/read')
+        assert.equal(loads, 0, 'Warm mailbox and shop readers bypass mutable full-profile transactions')
         assert.equal(f.store.readCacheToken(id), token)
     } finally {
         f.store.close()

@@ -381,6 +381,7 @@ import { registerMail } from './handlers/mail.js'
 import { registerBulletRebounds } from './bullet-rebound.js'
 import { registerVehicles, vehicleSnapshot, vehicleBattleAttributes } from './vehicles.js'
 import { mailboxLegacyPush } from './mailbox.js'
+import { tryReadQuery } from './read-query-paths.js'
 import { registerClientReports } from './client-reports.js'
 import { sceneModePayload } from './scene-mode.js'
 import { projectCurrentHeroes, suspendUnavailableHeroFormations } from './hero-compatibility.js'
@@ -688,6 +689,7 @@ export class Game {
             offlinePayments = true,
             taskEventDiagnosticsFile = null,
             syncOptimization = true,
+            queryReadOptimization = true,
             gachaPolicy = undefined,
             tourPolicy = undefined,
             giftCodeConfig = undefined,
@@ -698,6 +700,7 @@ export class Game {
     ) {
         this.announcementBaseUrl = 'http://127.0.0.1:20001/'
         this.syncOptimization = syncOptimization
+        this.queryReadOptimization = queryReadOptimization
         ensure(
             ['normal', 'sandbox'].includes(starterProfile),
             'Unknown new-account starter profile',
@@ -1486,6 +1489,10 @@ export class Game {
         if (e.name === 'CSProtoRecycle') return [reply({})]
         const handler = this.handlers.get(e.id)
         if (!handler) throw new GameError(`Unsupported ${e.name}`, ErrorCode.InvalidProtoID)
+        if (this.queryReadOptimization) {
+            const packets = tryReadQuery(this, session, e, r, { now, reply, pushSeq: frame.pushSeq })
+            if (packets !== null) return packets
+        }
         // This local notification has no player-state or task side effects.
         // Keep the existing login guard, and bypass every ordinary observer/write.
         if (e.name === 'CSProtoSetNewerFlag') return [reply(invokeResourceHandler(handler, { id: session.id }, r))]
