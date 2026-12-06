@@ -1,4 +1,5 @@
 import { arenaContext } from './npc-kibo-time.js'
+import { recordArenaKillEvent } from './npc-kibo-kill-events.js'
 //10756 is an absolute per-entity snapshot, not a damage-event stream.
 // KiBoDuelStore uses owner_id == myPlayerId to identify the player's records
 // in an arena, then resolves the battle UUID to source_pet_guid for the UI.
@@ -33,7 +34,7 @@ function sourceActor(state, source) {
     }
 }
 
-export function recordArenaHpStatistics(c, target, source, before, after) {
+export function recordArenaHpStatistics(c, target, source, before, after, evidence) {
     c = arenaContext(c)
     const run = c.state.combat?.npcDuel,
         victim = run?.actors[target]
@@ -66,6 +67,8 @@ export function recordArenaHpStatistics(c, target, source, before, after) {
     } else if (attacker) add(attacker.uuid, 'heal', after - before)
     else return
     c.state.combat.npcDuel = { ...run, statistics, statistics_revision: (run.statistics_revision ?? 0) + 1 }
+    if (before > 0 && after === 0 && attacker && attacker.camp !== victim.camp)
+        recordArenaKillEvent(c, victim, attacker, evidence)
 }
 
 export function publishArenaStatistics(c, force = false) {

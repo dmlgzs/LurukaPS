@@ -649,7 +649,10 @@ export function registerCombat(on) {
                     boundedSet(battle.entities, id, value, 512)
                     rememberCombatEnemyPresentation(c.state, id, definition.pack_id)
                     if (definition.npc_duel)
-                        recordArenaHpStatistics(c, id, source, previous.hp ?? definition.max_hp, hp)
+                        recordArenaHpStatistics(c, id, source, previous.hp ?? definition.max_hp, hp, {
+                            hurt,
+                            batchTime: r.base_time,
+                        })
                     if (died && !definition.npc_duel && recordGuidedKill(c.tables, c.state, value, c.now))
                         notifyActive(c)
                     changed.set(id, {
