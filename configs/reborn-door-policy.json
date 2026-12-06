@@ -19,6 +19,7 @@
         "Official enemy selection timing and repeat-entry settlement are not recovered.",
         "This candidate is not active in the main running repository.",
         "Kill material drops use the current enemy_pack drop list and existing drop parser as a local backend interpretation. Other reward asset models and worldDifDrop selectors require adaptation.",
-        "The official kill reward source ID is not recovered; log the missing operation and omit src without blocking rewards. No retroactive rewards for previously settled instances."
+        "The official kill reward source ID is not recovered; log the missing operation and omit src without blocking rewards. No retroactive rewards for previously settled instances.",
+        "The current packs also define levelStepDrop (including drop24022 currency701). Its backend level-band selector is not recovered; the material path does not grant these additional or elemental rewards. Do not invent a level/10 formula."
     ]
 }
