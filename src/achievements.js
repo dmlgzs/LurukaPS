@@ -8,6 +8,7 @@ export function achievementCatalogue(tables) {
     const rows = tables.get('achievement'),
         groups = tables.get('achievement_group')
     const byId = new Map(),
+        rowOrder = new Map(),
         groupIds = new Set(groups.map((row) => row.id)),
         rules = new Map()
     for (const row of rows) {
@@ -25,6 +26,7 @@ export function achievementCatalogue(tables) {
             ErrorCode.AchievementConfFail,
         )
         byId.set(row.id, row)
+        rowOrder.set(row.id, rowOrder.size)
         const conditionProgram = compileCurrentFinishCondition(tables, row.finishCondition, {
             scope: 'achievement',
             target: row.param,
@@ -80,7 +82,7 @@ export function achievementCatalogue(tables) {
             bySource.get(leaf.sourceKey).add(id)
         }
     }
-    const model = { rows, byId, groups, rules, bySource }
+    const model = { rows, byId, rowOrder, groups, rules, bySource }
     catalogues.set(tables, model)
     return model
 }
@@ -106,13 +108,23 @@ function observedValue(tables, model, row, state, facts, now) {
     return evaluateCurrentFinishCondition(rule.conditionProgram, { tables, state, now, facts })
 }
 
+function observationRows(model, selection) {
+    if (!(selection instanceof Set) || selection.size >= model.rows.length) return model.rows
+    // Do not cache a mutable caller Set. Retain catalogue order, including
+    // callers whose selected IDs arrive in reverse or contain unknown IDs.
+    return [...selection]
+        .map((id) => model.byId.get(id))
+        .filter(Boolean)
+        .sort((a, b) => model.rowOrder.get(a.id) - model.rowOrder.get(b.id))
+}
+
 export function observeAchievements(tables, state, now, selection) {
     ensure(Number.isFinite(now) && now > 0, 'Invalid achievement clock', ErrorCode.GameConfig)
     const model = achievementCatalogue(tables),
         ledger = achievementLedger(state),
         changed = []
     const facts = new Map()
-    for (const row of model.rows) {
+    for (const row of observationRows(model, selection)) {
         if (selection && !selection.has(row.id)) continue
         const saved = ledger.entries[row.id]
         if (saved)
@@ -409,21 +421,7 @@ export function notifyAchievements(c, selection = []) {
 }
 
 export function notifyWorldBossAchievements(c) {
-    const model = achievementCatalogue(c.tables),
-        selection = new Set(
-            model.rows
-                .filter((row) => {
-                    const rule = model.rules.get(row.id)
-                    return rule.supported && (rule.bossScalar || rule.bossCompound)
-                })
-                .map((row) => row.id),
-        )
-    if (!selection.size) return
-    // Battle reports borrow unrelated branches. Observe only this verified
-    // source family and clone its receipt branch before mutating it.
-    c.state.achievements = structuredClone(c.state.achievements)
-    const changed = observeAchievements(c.tables, c.state, c.now, selection)
-    if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
+    notifyConditionAchievements(c, 'world-boss')
 }
 
 export function notifyConditionAchievements(c, sourceKey) {
@@ -450,17 +448,7 @@ export function notifyCultRankAchievements(c) {
 }
 
 export function notifyEnemyBreakAchievements(c) {
-    const model = achievementCatalogue(c.tables),
-        selection = new Set(
-            model.rows
-                .filter((row) => model.rules.get(row.id).supported && model.rules.get(row.id).tokens?.[0] === 13086)
-                .map((row) => row.id),
-        )
-    if (!selection.size) return
-    // Battle reports borrow this branch; own it before updating only this family.
-    c.state.achievements = structuredClone(c.state.achievements)
-    const changed = observeAchievements(c.tables, c.state, c.now, selection)
-    if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
+    notifyConditionAchievements(c, 'enemy-break')
 }
 
 export function notifyCrisisAchievements(c) {
@@ -468,29 +456,11 @@ export function notifyCrisisAchievements(c) {
 }
 
 export function notifyNpcRosterAchievements(c) {
-    const model = achievementCatalogue(c.tables),
-        selection = new Set(
-            model.rows
-                .filter((row) => model.rules.get(row.id).supported && model.rules.get(row.id).tokens?.[0] === 15060)
-                .map((row) => row.id),
-        )
-    if (!selection.size) return
-    c.state.achievements = structuredClone(c.state.achievements)
-    const changed = observeAchievements(c.tables, c.state, c.now, selection)
-    if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
+    notifyConditionAchievements(c, 'npc-roster')
 }
 
 export function notifyNpcWeatherAchievements(c) {
-    const model = achievementCatalogue(c.tables),
-        selection = new Set(
-            model.rows
-                .filter((r) => model.rules.get(r.id).supported && model.rules.get(r.id).tokens?.[0] === 15061)
-                .map((r) => r.id),
-        )
-    if (!selection.size) return
-    c.state.achievements = structuredClone(c.state.achievements)
-    const changed = observeAchievements(c.tables, c.state, c.now, selection)
-    if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
+    notifyConditionAchievements(c, 'npc-weather')
 }
 
 export function achievementPoints(tables, state) {
