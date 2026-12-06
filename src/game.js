@@ -1888,6 +1888,7 @@ export class Game {
                 const beforeCharacterSummonNoticeRevision = state.characterSummonDamageProgress?.noticeRevision ?? 0
                 const beforeLumiNoticeRevision = state.lumiDamageProgress?.noticeRevision ?? 0
                 const beforeCharacterHealNoticeRevision = state.characterHealProgress?.noticeRevision ?? 0
+                const beforeTeraraHealNoticeRevision = state.teraraHealProgress?.noticeRevision ?? 0
                 const beforeOverlimitNoticeRevision = state.overlimitDamageProgress?.noticeRevision ?? 0
                 const beforeDamagePeakNoticeRevision = state.playerDamagePeakProgress?.noticeRevision ?? 0
                 const beforeWeeklyRecords = state.weeklyDungeonRecords
@@ -2328,6 +2329,13 @@ export class Game {
                 }
                 if (
                     battleReport &&
+                    (state.teraraHealProgress?.noticeRevision ?? 0) !== beforeTeraraHealNoticeRevision
+                ) {
+                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
+                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'terara-heal')
+                }
+                if (
+                    battleReport &&
                     (state.playerDamagePeakProgress?.noticeRevision ?? 0) !== beforeDamagePeakNoticeRevision
                 ) {
                     const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
@@ -2462,6 +2470,8 @@ export class Game {
                                       (base.lumiDamageProgress?.noticeRevision ?? 0) ||
                                   (draft.characterHealProgress?.noticeRevision ?? 0) !==
                                       (base.characterHealProgress?.noticeRevision ?? 0) ||
+                                  (draft.teraraHealProgress?.noticeRevision ?? 0) !==
+                                      (base.teraraHealProgress?.noticeRevision ?? 0) ||
                                   (draft.overlimitDamageProgress?.noticeRevision ?? 0) !==
                                       (base.overlimitDamageProgress?.noticeRevision ?? 0) ||
                                   (draft.playerDamagePeakProgress?.noticeRevision ?? 0) !==
