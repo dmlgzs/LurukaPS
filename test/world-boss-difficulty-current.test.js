@@ -75,6 +75,21 @@ test('current difficulty V death credits III and V once using death facts, with 
         const definition = enemyDefinition(tables, state(), guid)
         assert.equal(definition.config_id, 400069)
         assert.equal(tables.find('enemy_pack', definition.pack_id).RefreshLimitType, 1)
+        // Current bosses have independent HP bars. Isolate the final-bar
+        // checkpoint so this hit tests a real death, not an earlier transition.
+        store.transact(session.id, 0, (s) => {
+            const finalHp = definition.hp_phases?.at(-1) ?? definition.max_hp
+            assert(finalHp > 0 && finalHp <= definition.max_hp)
+            const live = s.combat.entities[guid] ?? {
+                ...definition,
+                uuid: guid,
+                hp: definition.max_hp,
+                sp: 0,
+                alive_state: 0,
+            }
+            assert(live.hp > 0)
+            s.combat.entities[guid] = { ...live, hp: finalHp }
+        })
         assert.equal(state().worldBossDeathFacts, undefined, 'appearance and old counters are not new death facts')
         // An imported diagnostic row is not permission to reconstruct any
         // achievement or quota. Keep it intact when appending the real death.
@@ -139,7 +154,8 @@ test('current difficulty V death credits III and V once using death facts, with 
             publisher = game.packet
         try {
             game.packet = function (name, data, ...args) {
-                if (name === 'CSProtoAchievementSync') throw Error('difficulty-achievement-encode')
+                if (name === 'CSProtoAchievementSync' && data.achievements?.some((row) => row.id === 5010004))
+                    throw Error('difficulty-achievement-encode')
                 return publisher.call(this, name, data, ...args)
             }
             assert.throws(hit, /difficulty-achievement-encode/)
@@ -164,7 +180,7 @@ test('current difficulty V death credits III and V once using death facts, with 
         assert.deepEqual(state(), before)
         assert.deepEqual(disk(), beforeDisk)
         const packets = hit(),
-            achievement = packets.find((p) => p.id === 9900)
+            achievement = packets.find((p) => p.id === 9900 && decode(p).achievements.some((row) => row.id === 5010004))
         assert(achievement)
         const hurt = packets.findIndex((p) => p.id === 10706),
             life = packets.findIndex((p) => p.id === 10009)
