@@ -1,4 +1,5 @@
 import { syncBulletLinkVisual } from '../bullet-link-visual-sync.js'
+import { ownedVehicle } from '../vehicles.js'
 import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-source-scope.js'
 import { recordSkillPosition } from '../skill-position-records.js'
 import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
@@ -123,6 +124,7 @@ export function actor(c, value) {
             temporaryPets(c.state).some((p) => p.guid === id),
             'Trial pet not active',
         )
+    if (kind === 32) ownedVehicle(c.tables, c.state, id)
     return id
 }
 const itemSkillCatalogs = new WeakMap()

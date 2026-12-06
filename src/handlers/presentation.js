@@ -32,9 +32,8 @@ function unit(c, value, known) {
         ensure(status !== 'unavailable', 'Presentation summon is not in the current scene', ErrorCode.IllegalTarget)
         active = status === 'active'
     } else if (kind === 32) {
-        // Permanent vehicle GUIDs are not temporary summon receipts, and
-        // actor() has no ownership check for this kind. Reuse its real owner
-        // and model validation; queued visuals never enter mounted state.
+        // Permanent vehicle GUIDs use their shared ownership/model validation,
+        // not temporary summon receipts. Queued visuals never enter mounted state.
         ownedVehicle(c.tables, c.state, id)
     } else if ([3, 4, 7].includes(kind)) {
         ensure(
