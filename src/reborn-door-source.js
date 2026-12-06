@@ -61,7 +61,7 @@ export function isRebornDoorActivation(tables, state, row, record) {
         source.ownerId === ledger.ownerId &&
         source.portalKey === key &&
         door &&
-        door.status !== 'defeated' &&
+        !['defeated', 'captured'].includes(door.status) &&
         (source.cycle === ledger.current || (ledger.active?.cycle === source.cycle && ledger.active.portalKey === key))
     )
 }

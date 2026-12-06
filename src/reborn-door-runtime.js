@@ -7,6 +7,7 @@ import { requireWorldInteractionRange } from './world-interaction-range.js'
 import { playerIsInBattle } from './player-battle-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { currentCaptureResult } from './pet-capture-scope.js'
 
 const position = (raw) => {
     const values = String(raw).split('|').map(Number)
@@ -17,7 +18,12 @@ export function createRebornDoorRuntime(tables, policy, options) {
     const engine = createRebornDoorState(tables, policy, options)
     function prepare(c) {
         if (!engine.enabled || c.state.sharedTeamRun) return false
-        return engine.prepare(c.state, c.now, selectedWorldDifficulty(tables, c.state), c.randomInt)
+        return engine.prepare(
+            c.state,
+            c.now,
+            (portal) => selectedWorldDifficulty(tables, c.state, portal.row.cityId),
+            c.randomInt,
+        )
     }
     function snapshot(state) {
         if (!engine.enabled || !state.rebornDoors) return {}
@@ -28,7 +34,7 @@ export function createRebornDoorRuntime(tables, policy, options) {
             const active = ledger.active?.portalKey === portal.key ? ledger.active : null,
                 cycle = active?.cycle ?? ledger.current,
                 door = ledger.cycles[cycle]?.doors[portal.key]
-            if (door && (door.status !== 'defeated' || active))
+            if (door && (!['defeated', 'captured'].includes(door.status) || active))
                 rows.push({
                     door_obj_id: portal.row.id,
                     scene_id: portal.entry.cityId,
@@ -78,12 +84,12 @@ export function createRebornDoorRuntime(tables, policy, options) {
         if (abandoned && abandoned.portal.entry.cityId !== c.state.world.map_id) retire(c, abandoned)
         const state = c.state,
             ledger = state.rebornDoors,
-            records = (state.worldObjects ??= {}),
+            records = (state.worldObjects = { ...state.worldObjects }),
             active = engine.active(state)
         for (const portal of engine.model().portals.values()) {
             const cycle = active?.identity.portalKey === portal.key ? active.identity.cycle : ledger.current,
                 door = ledger.cycles[cycle]?.doors[portal.key],
-                open = !!door && door.status !== 'defeated',
+                open = !!door && !['defeated', 'captured'].includes(door.status),
                 key = portal.key,
                 old = records[key] ?? {},
                 record = {
@@ -113,7 +119,7 @@ export function createRebornDoorRuntime(tables, policy, options) {
                 ...old,
                 obj_id: identity.objectId,
                 active: door.status === 'entered',
-                complete: door.status === 'defeated',
+                complete: ['defeated', 'captured'].includes(door.status),
                 time: door.enteredAt,
                 next_time: 0,
                 pos,
@@ -157,12 +163,11 @@ export function createRebornDoorRuntime(tables, policy, options) {
             let actor = battle.entities[uid]
             if (!actor) {
                 const prior = old.expand_data?.battle_group?.monsters?.find((row) => row.uid === uid),
-                    hp =
-                        door.status === 'defeated'
-                            ? 0
-                            : prior?.enemy_pack === packId
-                              ? Math.min(prior.hp, definition.max_hp)
-                              : definition.max_hp
+                    hp = ['defeated', 'captured'].includes(door.status)
+                        ? 0
+                        : prior?.enemy_pack === packId
+                          ? Math.min(prior.hp, definition.max_hp)
+                          : definition.max_hp
                 ensure(
                     !prior || (prior.enemy_pack === packId && Number.isSafeInteger(prior.hp) && prior.hp >= 0),
                     'Saved reborn enemy vitals are damaged',
@@ -241,5 +246,62 @@ export function createRebornDoorRuntime(tables, policy, options) {
             retire(c, active)
         }
     }
-    return { enabled: engine.enabled, engine, prepare, project, snapshot, transfer, depart }
+    function settle(c, ownedDeaths = new Set()) {
+        if (!engine.enabled || c.state.sharedTeamRun) return false
+        const active = engine.active(c.state)
+        if (!active || active.portal.entry.cityId !== c.state.world.map_id || active.door.status !== 'entered')
+            return false
+        const battle = c.state.combat,
+            root = ((3n << 56n) | BigInt(active.identity.objectId)).toString(),
+            activation = battle?.enemyActivations?.[root],
+            proofs = []
+        if (battle?.map_id !== c.state.world.map_id || !activation?.active) return false
+        for (let slot = 0; slot < active.door.packIds.length; slot++) {
+            const uid = (BigInt(root) | (BigInt(slot) << 32n)).toString(),
+                actor = battle.entities[uid],
+                terminal = battle.enemyTerminals?.[uid]
+            if (!actor || actor.pack_id !== active.door.packIds[slot] || actor.hp !== 0) continue
+            if (actor.captured === true && currentCaptureResult(c.state, uid)) proofs.push({ uid, kind: 'capture' })
+            else if (
+                ownedDeaths.has(uid) &&
+                terminal?.generation === activation.generation &&
+                terminal.pack_id === actor.pack_id &&
+                actor.alive_state === 1
+            )
+                proofs.push({ uid, kind: 'kill' })
+        }
+        const completed = engine.acceptOutcomes(c.state, proofs, c.now),
+            key = `${c.state.world.map_id}:${active.identity.objectId}`,
+            old = c.state.worldObjects[key],
+            monsters = old.expand_data.battle_group.monsters,
+            changed = monsters.some((item) => battle.entities[item.uid]?.hp !== item.hp)
+        if (completed) {
+            project(c)
+            const { claims, ...wire } = c.state.worldObjects[key]
+            c.push('CSProtoWorldMapMarkListSync', snapshot(c.state))
+            c.push('CSProtoWorldMapSync', {
+                cmd: 0,
+                map_id: c.state.world.map_id,
+                map_info: { creator_id: c.id, map_id: c.state.world.map_id, objs: [wire] },
+            })
+        } else if (changed) {
+            const current = monsters.map((item) => ({ ...item, hp: battle.entities[item.uid]?.hp ?? item.hp }))
+            c.state.worldObjects = {
+                ...c.state.worldObjects,
+                [key]: {
+                    ...old,
+                    expand_data: {
+                        ...old.expand_data,
+                        battle_group: {
+                            ...old.expand_data.battle_group,
+                            monsters: current,
+                            world_indexes: current.flatMap((item, slot) => (item.hp > 0 ? [slot] : [])),
+                        },
+                    },
+                },
+            }
+        }
+        return completed
+    }
+    return { enabled: engine.enabled, engine, prepare, project, snapshot, transfer, depart, settle }
 }

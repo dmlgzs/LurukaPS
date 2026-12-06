@@ -2514,6 +2514,8 @@ export class Game {
                         e.name === 'CSProtoBattleInfoReduce'
                             ? (draft, base) =>
                                   draft.abyss !== base.abyss ||
+                                  (draft.rebornDoors?.settlementRevision ?? 0) !==
+                                      (base.rebornDoors?.settlementRevision ?? 0) ||
                                   draft.weeklyDungeonRecords !== base.weeklyDungeonRecords ||
                                   (draft.materialClearRevision ?? 0) !== (base.materialClearRevision ?? 0) ||
                                   (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||
@@ -3073,6 +3075,14 @@ export class Game {
     loginPackets(state, session, r, frame, id) {
         repairEmptyCampaignRuntime(state)
         const now = this.clock()
+        this.rebornDoors.project({
+            state,
+            tables: this.tables,
+            now,
+            id: session.id,
+            randomInt: this.rng,
+            combatSessionId: session.token,
+        })
         const dungeonSnapshot = () =>
             state.sharedTeamRun && state.entrust?.run?.map_id === state.world.map_id
                 ? this.teamV2.runs.multiSnapshot({ id: session.id, state, now, combatSessionId: session.token })
@@ -3326,7 +3336,10 @@ export class Game {
             this.packet('CSProtoAllSnackBagInfoSync', snackBagsSnapshot(this.tables, state, now)),
             this.packet('CSProtoShortcutDataSync', shortcutSnapshot(state, now)),
             this.packet('CSProtoPhotoGraphTempletSync', photoTemplateSnapshot(state)),
-            this.packet('CSProtoWorldMapMarkListSync', worldMarkPayload(state)),
+            this.packet('CSProtoWorldMapMarkListSync', {
+                ...worldMarkPayload(state),
+                ...this.rebornDoors.snapshot(state),
+            }),
             this.packet('CSProtoAnnouncementNotify', announcementSnapshot(this.announcementBaseUrl, now)),
             ...friendLoginSnapshots(state).map((data) => this.packet('CSProtoFriendSync', data)),
             this.packet('CSProtoChatEmojiSync', chatEmojiSnapshot(this.tables, state)),

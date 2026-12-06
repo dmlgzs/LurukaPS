@@ -9,15 +9,22 @@ import { createRebornDoorRuntime } from '../src/reborn-door-runtime.js'
 import policy from '../configs/reborn-door-policy.json' with { type: 'json' }
 import { enemyDefinition } from '../src/enemy-state.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { activeFormationManager } from '../src/trial-actors.js'
 
-test('isolated reborn candidate9100 entry projects active physical doors and an authoritative dynamic53 roster then retires it on return', () => {
+test('isolated reborn candidate accepts entry, persists injured instance, retains cross-day difficulty and settles genuine death or capture once', () => {
     const config = configuration(),
         tables = new Tables(config.tables),
         protocol = new Protocol(config.base),
-        store = new Store(':memory:'),
+        directory = mkdtempSync(join(tmpdir(), 'reborn-door-candidate-')),
+        filename = join(directory, 'candidate.sqlite'),
+        runtime = createRebornDoorRuntime(tables, { ...policy, enabled: true }, { candidate: true })
+    let now = 1800000000,
+        store = new Store(filename),
         session = {},
-        runtime = createRebornDoorRuntime(tables, { ...policy, enabled: true }, { candidate: true }),
-        game = new Game(protocol, store, tables, { clock: () => 1800000000, rng: () => 0, rebornDoorRuntime: runtime })
+        game = new Game(protocol, store, tables, { clock: () => now, rng: () => 0, rebornDoorRuntime: runtime })
     let sequence = 0
     const call = (name, data = {}) => {
             const entry = protocol.byName.get('CSProto' + name)
@@ -109,7 +116,168 @@ test('isolated reborn candidate9100 entry projects active physical doors and an 
             0,
         )
         assert.equal(state().rebornDoors.cycles[state().rebornDoors.current].doors[portal.key].status, 'available')
+
+        // Continue the same lifecycle from the proved return: no whole-story replay.
+        const enter = () => {
+                store.transact(session.id, now, (saved) => {
+                    saved.world.pos = point(portal.row.position)
+                })
+                const frames = call('EnterWorldMap', { map_id: portal.entry.cityId, point_id: portal.entry.id })
+                call('MapLoadFinish')
+                return decode(frames, 'CSProtoWorldMapSync').map_info.objs.find(
+                    (row) => row.obj_id === runtime.engine.active(state()).identity.objectId,
+                ).expand_data.battle_group.monsters[0]
+            },
+            reopen = () => {
+                store.close()
+                store = new Store(filename)
+                session = {}
+                game = new Game(protocol, store, tables, { clock: () => now, rng: () => 0, rebornDoorRuntime: runtime })
+                return call('EnterGame', { open_id: 'reborn-door-entry' })
+            },
+            exit = () => {
+                store.transact(session.id, now, (saved) => {
+                    saved.world.pos = point(portal.exitObject.position)
+                })
+                return call('EnterWorldMap', { map_id: portal.exit.cityId, point_id: portal.exit.id })
+            }
+        const target = enter(),
+            identity = runtime.engine.active(state()).identity,
+            oldCycle = identity.cycle,
+            oldLevel = target.level,
+            hero = activeFormationManager(state()).groups.find(
+                (group) => group.id === activeFormationManager(state()).cur_group,
+            ).control
+        assert(hero && hero !== '0')
+        let stamp = BigInt(now) * 1000n,
+            index = 0
+        const report = (delta, damageIndex = ++index) => {
+            stamp = stamp + 1n > BigInt(now) * 1000n ? stamp + 1n : BigInt(now) * 1000n + 1n
+            return call('BattleInfoReduce', {
+                base_time: String(stamp),
+                uint64_dic: [hero, target.uid],
+                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: delta, dmg_inc_id: damageIndex } }],
+            })
+        }
+        call('ObjHatredIncSync', {
+            inc: true,
+            info: { id: target.uid, target_obj_ids: [], player_obj_ids: [session.id] },
+        })
+        report(-1)
+        const hurtHp = state().combat.entities[target.uid].hp,
+            savedGroup = () =>
+                state().worldObjects[`${portal.entry.cityId}:${identity.objectId}`].expand_data.battle_group
+        assert.equal(hurtHp, target.hp - 1)
+        assert.equal(savedGroup().monsters[0].hp, hurtHp)
+        const login = reopen()
+        assert(
+            decode(login, 'CSProtoWorldMapMarkListSync').active_door_scene.some(
+                (row) => row.door_obj_id === portal.row.id,
+            ),
+        )
+        call('EnterWorldMap', { map_id: portal.entry.cityId, point_id: portal.entry.id })
+        call('MapLoadFinish')
+        assert.equal(runtime.engine.active(state()).identity.objectId, identity.objectId)
+        assert.equal(state().combat.entities[target.uid].hp, hurtHp, 'actual SQLite reopen preserves injured instance')
+
+        now = state().rebornDoors.cycles[oldCycle].until + 1
+        store.transact(session.id, now, (saved) => {
+            saved.worldDifficulties ??= {}
+            saved.worldDifficulties[portal.row.cityId] = {
+                ...saved.worldDifficulties[portal.row.cityId],
+                difficulty: 2,
+            }
+        })
+        reopen()
+        call('EnterWorldMap', { map_id: portal.entry.cityId, point_id: portal.entry.id })
+        call('MapLoadFinish')
+        const currentCycle = state().rebornDoors.current
+        assert.notEqual(currentCycle, oldCycle)
+        assert.equal(
+            state().rebornDoors.cycles[currentCycle].doors[portal.key].worldLevel,
+            2,
+            'cycle selection resolves parent map while inside',
+        )
+        assert.equal(runtime.engine.active(state()).door.worldLevel, 1, 'entered instance retains old difficulty')
+        assert.equal(enemyDefinition(tables, state(), target.uid).level, oldLevel)
+        // Only shorten health, never fabricate the accepted death/terminal proof.
+        store.transact(session.id, now, (saved) => {
+            const actor = saved.combat.entities[target.uid]
+            actor.hp = enemyDefinition(tables, saved, target.uid).hp_phases?.at(-1) ?? actor.max_hp
+            actor.alive_state = 0
+        })
+        call('ObjHatredIncSync', {
+            inc: true,
+            info: { id: target.uid, target_obj_ids: [], player_obj_ids: [session.id] },
+        })
+        const beforeKill = state(),
+            sql = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+            beforeSql = sql(),
+            pending = store.pending.get(session.id),
+            encode = protocol.encode,
+            markSchema = protocol.byName.get('CSProtoWorldMapMarkListSync').rsp
+        let intercepted = false
+        protocol.encode = function (type, value, ...args) {
+            if (type === markSchema) {
+                intercepted = true
+                throw Error('reborn-settlement-codec')
+            }
+            return encode.call(this, type, value, ...args)
+        }
+        const killIndex = ++index
+        assert.throws(() => report(-2147483647, killIndex), /reborn-settlement-codec/)
+        protocol.encode = encode
+        assert(intercepted)
+        assert.deepEqual(state(), beforeKill)
+        assert.deepEqual(sql(), beforeSql)
+        assert.strictEqual(store.pending.get(session.id), pending)
+        report(-2147483647, killIndex)
+        assert.equal(runtime.engine.active(state()).door.status, 'defeated')
+        assert.equal(state().rebornDoors.settlementRevision, 1)
+        assert.equal(JSON.parse(sql().state).rebornDoors.settlementRevision, 1)
+        assert.equal(savedGroup().world_indexes.length, 0)
+        report(-2147483647, killIndex)
+        assert.equal(state().rebornDoors.settlementRevision, 1, 'duplicate damage does not settle twice')
+        reopen()
+        call('EnterWorldMap', { map_id: portal.entry.cityId, point_id: portal.entry.id })
+        call('MapLoadFinish')
+        assert.equal(runtime.engine.active(state()).door.status, 'defeated')
+        assert.equal(state().combat.entities[target.uid].hp, 0, 'cold reopen must not resurrect settled enemies')
+        assert.deepEqual(savedGroup().world_indexes, [])
+        exit()
+        assert.equal(state().rebornDoors.cycles[oldCycle], undefined)
+        assert.equal(state().rebornDoors.cycles[currentCycle].doors[portal.key].status, 'available')
+
+        const caughtTarget = enter()
+        assert.notEqual(caughtTarget.uid, target.uid)
+        assert.equal(runtime.engine.active(state()).door.worldLevel, 2)
+        store.transact(session.id, now, (saved) => {
+            saved.player.sbag_infos.items.push({ itemid: 1000001, itemnum: 1, itemtype: 3, guid: '600001' })
+        })
+        call('GetCatchPetInfo', { tar_id: [caughtTarget.uid], day_weather: 2, reason: 1 })
+        const card = decode(
+                call('CatchPetCard', { item_id: 1000001, is_create: true, client_param: '1' }),
+                'CSProtoCatchPetCard',
+            ),
+            catchRequest = { tar_id: caughtTarget.uid, item_id: 1000001, catch_key: card.catch_key, day_weather: 2 },
+            petCount = state().pets.length,
+            catchResult = decode(call('CatchPet', catchRequest), 'CSProtoCatchPet')
+        assert.equal(catchResult.success, true)
+        assert.equal(state().pets.length, petCount + 1)
+        assert.equal(runtime.engine.active(state()).door.status, 'captured')
+        assert.equal(state().rebornDoors.settlementRevision, 2)
+        assert.equal(decode(call('CatchPet', catchRequest), 'CSProtoCatchPet').guid, catchResult.guid)
+        assert.equal(state().pets.length, petCount + 1)
+        exit()
+        assert.throws(
+            () => enter(),
+            (error) => error.code === ErrorCode.PointInvalid,
+        )
+        const finalLogin = reopen()
+        assert(decode(finalLogin, 'CSProtoWorldMapMarkListSync').del_active_door_scene_list.includes(portal.row.id))
+        assert.equal(state().rebornDoors.cycles[currentCycle].doors[portal.key].status, 'captured')
     } finally {
         store.close()
+        rmSync(directory, { recursive: true, force: true })
     }
 })

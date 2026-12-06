@@ -38,6 +38,7 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
                 policy.worldLevelSnapshot === 'cycle-creation' &&
                 policy.abandon === 'retry-fixed-selection-with-new-instance' &&
                 policy.victory === 'accepted-owned-final-death' &&
+                policy.capture === 'accepted-capture-consumes-without-kill-reward' &&
                 policy.history === 'no-backfill',
             'Reborn door policy is not enabled for this runtime',
             ErrorCode.FunctionClosed,
@@ -57,6 +58,7 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
                 typeof row.current === 'string' &&
                 !!row.cycles[row.current] &&
                 uint(row.revision) &&
+                (row.settlementRevision === undefined || uint(row.settlementRevision)) &&
                 uint(row.nextObjectId),
             'Invalid reborn door state',
             ErrorCode.GameConfig,
@@ -85,7 +87,7 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
                         door.packIds.every((id) => uint(id) && id > 0) &&
                         uint(door.worldLevel) &&
                         door.worldLevel > 0 &&
-                        ['available', 'entered', 'defeated'].includes(door.status),
+                        ['available', 'entered', 'defeated', 'captured'].includes(door.status),
                     'Invalid reborn door selection',
                     ErrorCode.GameConfig,
                 )
@@ -108,6 +110,29 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
                     'Invalid saved reborn dynamic identity',
                     ErrorCode.GameConfig,
                 )
+                const outcomes = door.outcomes ?? {},
+                    validOutcomes =
+                        object(outcomes) &&
+                        Object.entries(outcomes).every(([id, kind]) => {
+                            if (!/^[1-9]\d{0,19}$/.test(id) || !['kill', 'capture'].includes(kind)) return false
+                            const uid = BigInt(id)
+                            return (
+                                uid >> 56n === 3n &&
+                                Number(uid & 0xffffffffn) === door.objectId &&
+                                Number((uid >> 32n) & 0xffffffn) < door.packIds.length
+                            )
+                        }),
+                    terminal = ['defeated', 'captured'].includes(door.status)
+                ensure(
+                    validOutcomes &&
+                        (!terminal ||
+                            (uint(door.settledAt) &&
+                                Object.keys(outcomes).length === door.packIds.length &&
+                                (door.status === 'captured') ===
+                                    Object.values(outcomes).every((kind) => kind === 'capture'))),
+                    'Invalid saved reborn settlement',
+                    ErrorCode.GameConfig,
+                )
             }
         }
         if (row.active)
@@ -116,7 +141,9 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
                     row.cycles[row.active.cycle]?.doors[row.active.portalKey]?.objectId === row.active.objectId &&
                     uint(row.active.objectId) &&
                     row.active.objectId >= 10000000 &&
-                    ['entered', 'defeated'].includes(row.cycles[row.active.cycle].doors[row.active.portalKey].status),
+                    ['entered', 'defeated', 'captured'].includes(
+                        row.cycles[row.active.cycle].doors[row.active.portalKey].status,
+                    ),
                 'Reborn door active instance is missing',
                 ErrorCode.GameConfig,
             )
@@ -152,14 +179,27 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
     }
     function prepare(state, now, worldLevel, random) {
         if (!enabled) return false
-        ensure(uint(worldLevel) && worldLevel > 0, 'Invalid reborn door world level', ErrorCode.GameConfig)
+        ensure(
+            typeof worldLevel === 'function' || (uint(worldLevel) && worldLevel > 0),
+            'Invalid reborn door world level',
+            ErrorCode.GameConfig,
+        )
+        const levels = new Map(),
+            levelOf = (portal) => {
+                if (!levels.has(portal.key)) {
+                    const level = typeof worldLevel === 'function' ? worldLevel(portal) : worldLevel
+                    ensure(uint(level) && level > 0, 'Invalid reborn source-map difficulty', ErrorCode.GameConfig)
+                    levels.set(portal.key, level)
+                }
+                return levels.get(portal.key)
+            }
         const boundary = rebornDoorLocalCycle(now, policy.resetHour),
             current = saved(state)
         if (current?.cycles[boundary.key]) return false
         const row = draft(state),
             doors = {}
         for (const { row: group, portals } of model().groups.values()) {
-            const pool = portals.filter((portal) => portal.difficulties.has(worldLevel))
+            const pool = portals.filter((portal) => portal.difficulties.has(levelOf(portal)))
             ensure(
                 pool.length >= group.rebornQuantity,
                 'Reborn door difficulty has too few configured portals',
@@ -167,7 +207,8 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
             )
             for (let count = 0; count < group.rebornQuantity; count++) {
                 const [portal] = pool.splice(draw(random, pool.length), 1),
-                    candidates = portal.enemyPools.get(worldLevel)
+                    selectedLevel = levelOf(portal),
+                    candidates = portal.enemyPools.get(selectedLevel)
                 ensure(candidates?.length, 'Reborn door difficulty is not configured', ErrorCode.GameConfig)
                 const total = candidates.reduce((sum, item) => sum + item.weight, 0)
                 ensure(uint(total) && total > 0, 'Invalid reborn enemy pool total', ErrorCode.GameConfig)
@@ -178,7 +219,7 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
                 })
                 doors[portal.key] = {
                     portalKey: portal.key,
-                    worldLevel,
+                    worldLevel: selectedLevel,
                     groupId: selected.groupId,
                     spawnerId: selected.spawnerId,
                     packIds: [...selected.packIds],
@@ -241,6 +282,8 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
         }
         const objectId = row.nextObjectId++
         Object.assign(door, { status: 'entered', objectId, enteredAt: now })
+        delete door.outcomes
+        delete door.settledAt
         row.active = { cycle: fresh.cycle, portalKey: fresh.portalKey, objectId }
         install(state, row)
         return active(state)
@@ -257,5 +300,47 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
         install(state, row)
         return true
     }
-    return { enabled, model, prepare, active, admitEntry, enter, leave }
+    function acceptOutcomes(state, proofs, now) {
+        const current = active(state)
+        if (!current || current.door.status !== 'entered' || !proofs.length) return false
+        ensure(uint(now), 'Invalid reborn settlement time', ErrorCode.GameConfig)
+        const row = draft(state),
+            door = row.cycles[current.identity.cycle].doors[current.identity.portalKey],
+            outcomes = { ...door.outcomes }
+        let changed = false
+        for (const proof of proofs) {
+            const uid = BigInt(proof.uid),
+                slot = Number((uid >> 32n) & 0xffffffn)
+            ensure(
+                uid >> 56n === 3n &&
+                    Number(uid & 0xffffffffn) === current.identity.objectId &&
+                    slot < door.packIds.length &&
+                    ['kill', 'capture'].includes(proof.kind),
+                'Invalid reborn outcome identity',
+                ErrorCode.GameConfig,
+            )
+            if (!outcomes[String(uid)]) {
+                outcomes[String(uid)] = proof.kind
+                changed = true
+            }
+        }
+        if (!changed) return false
+        door.outcomes = outcomes
+        const complete = door.packIds.every(
+            (_, slot) => outcomes[((3n << 56n) | (BigInt(slot) << 32n) | BigInt(door.objectId)).toString()],
+        )
+        if (complete) {
+            door.status = Object.values(outcomes).every((kind) => kind === 'capture') ? 'captured' : 'defeated'
+            door.settledAt = now
+            ensure(
+                uint(row.settlementRevision ?? 0) && (row.settlementRevision ?? 0) < 0xffffffff,
+                'Reborn settlement revision exhausted',
+                ErrorCode.GameConfig,
+            )
+            row.settlementRevision = (row.settlementRevision ?? 0) + 1
+        }
+        install(state, row)
+        return complete
+    }
+    return { enabled, model, prepare, active, admitEntry, enter, leave, acceptOutcomes }
 }

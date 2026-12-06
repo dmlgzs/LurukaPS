@@ -11,6 +11,7 @@
     "worldLevelSnapshot": "cycle-creation",
     "abandon": "retry-fixed-selection-with-new-instance",
     "victory": "accepted-owned-final-death",
+    "capture": "accepted-capture-consumes-without-kill-reward",
     "history": "no-backfill",
     "todo": [
         "Portal selection and reset are a proposed local policy, awaiting user choice.",

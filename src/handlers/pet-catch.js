@@ -239,6 +239,7 @@ export function registerPetCatch(on) {
             capture_scope: captureSpawnScope(c.state, id),
         }
         recordCaptureTalent(c, pet, id)
+        c.rebornDoors?.settle(c)
         observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.StarSoul)
         // The SCCatchPet success response drives CBT3's local catch result state
         // (SingleReceivePetCatch / OnRealTimeCatchResult). Single-player has no

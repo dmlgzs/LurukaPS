@@ -1075,6 +1075,7 @@ export function registerCombat(on) {
                 return maximums.get(id)
             })
         publishArenaStatistics(c)
+        c.rebornDoors?.settle(c, ownedDeaths)
         publishArenaSp(c)
         for (const id of deadGroups) finishEnemyGroupRelations(c, id)
         if (deadGroups.size) pruneInactiveCampaignRelations(c)
