@@ -31,8 +31,16 @@
         "results": "any-natural-result-without-surrender"
     },
     "backfill": false,
+    "fewSummonsWin": {
+        "condition": 15068,
+        "maximumInstances": 3,
+        "distinctBy": "accepted-source-guid",
+        "source": "timed-real-deployments-before-natural-win",
+        "approved": "用户2026-12-07选择推荐，按实际登场的不同奇波实例计数，同一只重复出场只算一次"
+    },
     "todo": [
         "Official backend predicate implementation is not recovered; local result1/2 selectors match the current win/loss outcomes exactly.",
+        "15068 uses timed accepted deployments including the first pet, distinct by source instance GUID; same species instances remain separate. Only a natural supported NPC victory qualifies, not surrender, entry roster size or post-outcome deployment. Missing legacy deployment history is not zero and is not backfilled.",
         "Other arena modes and multiplayer remain outside the existing natural NPC source contract; old victory records do not reconstruct end-state facts.",
         "15069 follows the current achievement text with exact per-pet HP comparison before settlement cleanup; the official server predicate is not recovered. AliveProperty.maxHp uses current property5, not entry max_hp or a team average.",
         "The retained client FreePetDuelCond13077 checks a tower in another model; it is not evidence for15069 and is not used as its callback.",

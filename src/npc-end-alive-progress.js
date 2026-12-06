@@ -4,6 +4,7 @@ import { arenaOutcomeTime } from './npc-kibo-outcome-time.js'
 import { arenaProperty } from './npc-kibo-properties.js'
 import { secondsToArenaMs } from './npc-kibo-time.js'
 import { NPC_ORIGINAL_COST_SOURCE } from './npc-duel-original-cost.js'
+import { noviceNpcDeploymentFacts, noviceNpcFactQualifies } from './novice-duel-events.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     object = (value) => value && typeof value === 'object' && !Array.isArray(value),
@@ -50,6 +51,61 @@ const oneCostEnabled = () =>
     policy.oneCostRoster.originalCost === 1 &&
     policy.oneCostRoster.source === 'entry-original-formation-costs' &&
     policy.oneCostRoster.results === 'any-natural-result-without-surrender'
+const fewSummonsEnabled = () =>
+    enabled() &&
+    policy.fewSummonsWin?.condition === 15068 &&
+    policy.fewSummonsWin.maximumInstances === 3 &&
+    policy.fewSummonsWin.distinctBy === 'accepted-source-guid' &&
+    policy.fewSummonsWin.source === 'timed-real-deployments-before-natural-win'
+
+function fewSummonsFact(c, roster, outcome, timing) {
+    if (!fewSummonsEnabled() || c.state.sharedTeamRun) return { known: false }
+    if (outcome.result !== 1) return { known: true, matched: false }
+    try {
+        const run = c.state.combat.npcDuel,
+            saved = run.noviceEventFacts?.deployments
+        if (!object(saved) || Object.keys(saved).length < 1 || Object.keys(saved).length > 8) {
+            diagnose('missing-complete-deployment-history')
+            return { known: false }
+        }
+        const rows = noviceNpcDeploymentFacts(run),
+            admitted = new Map(roster.map((row) => [row.uuid, row.sourceGuid])),
+            qualified = new Set()
+        for (const row of rows) {
+            const actor = run.actors[row.uuid]
+            if (
+                admitted.get(row.uuid) !== row.sourceGuid ||
+                actor?.camp !== 1 ||
+                actor.source_guid !== row.sourceGuid ||
+                actor.config_id !== row.configId ||
+                !Number.isSafeInteger(row.acceptedAtMs) ||
+                typeof row.terminalAlreadyKnown !== 'boolean'
+            ) {
+                diagnose('unverifiable-timed-deployment-history')
+                return { known: false }
+            }
+            if (noviceNpcFactQualifies(run, timing, row)) qualified.add(row.sourceGuid)
+        }
+        if (
+            !object(run.ever_summoned) ||
+            Object.keys(run.ever_summoned).some((id) => run.actors[id]?.camp === 1 && !saved[id]) ||
+            !qualified.has(c.state.kiboDuelFirstGuid)
+        ) {
+            diagnose('incomplete-own-deployment-history')
+            return { known: false }
+        }
+        const sourceGuids = [...qualified].sort()
+        return {
+            known: true,
+            matched: sourceGuids.length <= policy.fewSummonsWin.maximumInstances,
+            count: sourceGuids.length,
+            sourceGuids,
+        }
+    } catch {
+        diagnose('invalid-optional-deployment-statistic')
+        return { known: false }
+    }
+}
 
 function oneCostRosterFact(snapshot) {
     if (!oneCostEnabled() || snapshot.cost_source !== NPC_ORIGINAL_COST_SOURCE) return { known: false }
@@ -152,6 +208,12 @@ function progress(state) {
     return root
 }
 export function npcEndAliveRule(tables, tokens) {
+    if (Array.isArray(tokens) && tokens.length === 1 && tokens[0] === 15068)
+        return (
+            fewSummonsEnabled() &&
+            tables.find('common_condition', 15068)?.name === 'KiboDuelWinLessKibo' &&
+            tables.find('common_condition', 15068)?.type === 0
+        )
     if (Array.isArray(tokens) && tokens.length === 1 && tokens[0] === 15064)
         return (
             oneCostEnabled() &&
@@ -179,8 +241,11 @@ export function npcEndAliveValue(tables, state, tokens, facts = new Map()) {
     if (!facts.has(key)) facts.set(key, progress(state))
     const root = facts.get(key)
     if (!root) return null
-    if ([15064, 15069, 15066].includes(tokens[0])) {
-        const value = committedFlag(root, { 15064: 'oneCostRoster', 15069: 'lowHpWin', 15066: 'firstHeld' }[tokens[0]])
+    if ([15064, 15069, 15066, 15068].includes(tokens[0])) {
+        const value = committedFlag(
+            root,
+            { 15064: 'oneCostRoster', 15069: 'lowHpWin', 15066: 'firstHeld', 15068: 'fewSummonsWin' }[tokens[0]],
+        )
         return value === null ? null : Number(value)
     }
     const count = BigInt(root.counts[tokens[2] + ':' + tokens[1]] ?? '0')
@@ -277,11 +342,14 @@ export function recordNpcEndAlive(c, duel, outcome) {
             firstHold = firstHoldFact(c, facts),
             oldFirstHeld = committedFlag(old, 'firstHeld'),
             oneCostRoster = oneCostRosterFact(snapshot),
-            oldOneCostRoster = committedFlag(old, 'oneCostRoster')
+            oldOneCostRoster = committedFlag(old, 'oneCostRoster'),
+            fewSummons = fewSummonsFact(c, facts, outcome, timing),
+            oldFewSummons = committedFlag(old, 'fewSummonsWin')
         c.state.npcDuelEndProgress = {
             ...old,
             revision: old.revision + 1,
             counts: { ...old.counts, [key]: String(BigInt(old.counts[key] ?? '0') + 1n) },
+            ...(fewSummons.known && fewSummons.matched && oldFewSummons !== null ? { fewSummonsWin: true } : {}),
             ...(lowHpWin.known && lowHpWin.matched && oldLowHpWin !== null ? { lowHpWin: true } : {}),
             ...(firstHold.known && firstHold.matched && oldFirstHeld !== null ? { firstHeld: true } : {}),
             ...(oneCostRoster.known && oneCostRoster.matched && oldOneCostRoster !== null
@@ -302,6 +370,7 @@ export function recordNpcEndAlive(c, duel, outcome) {
                 lowHpWin,
                 firstHold,
                 oneCostRoster,
+                fewSummons,
             },
         }
         return true
