@@ -2514,6 +2514,8 @@ export class Game {
                         e.name === 'CSProtoBattleInfoReduce'
                             ? (draft, base) =>
                                   draft.abyss !== base.abyss ||
+                                  (draft.npcFastKillProgress?.revision ?? 0) !==
+                                      (base.npcFastKillProgress?.revision ?? 0) ||
                                   (draft.rebornDoors?.settlementRevision ?? 0) !==
                                       (base.rebornDoors?.settlementRevision ?? 0) ||
                                   (draft.rebornDoors?.lootRevision ?? 0) !== (base.rebornDoors?.lootRevision ?? 0) ||

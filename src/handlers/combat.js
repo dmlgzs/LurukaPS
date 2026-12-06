@@ -31,6 +31,7 @@ import { recordAcceptedParry } from '../parry-progress.js'
 import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
 import { recordAcceptedPetSignature } from '../pet-signature-use-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
+import { recordNpcFastKill } from '../npc-fast-kill-progress.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { materialStoryPending } from '../multiple-material-story.js'
@@ -448,6 +449,7 @@ export function registerCombat(on) {
         if (c.state.abyssRun?.map_id === c.state.world.map_id && c.state.abyssRun.phase === 'intro') return {}
         const rows = expandBattleReport(r),
             battle = combatState(c.state, c.now),
+            arenaKillsBefore = battle.npcDuel?.accepted_kill_events,
             changed = new Map(),
             maximums = new Map(),
             friendlyTargets = new Map(),
@@ -1068,6 +1070,8 @@ export function registerCombat(on) {
         recordOverlimitDamageReport(c, overlimitCounts)
         recordDamagePeakReport(c, { effective: effectiveDamagePeak, native: nativeDamagePeak })
         recordNpcArenaDeaths(c)
+        if (arenaKillsBefore !== c.state.combat.npcDuel?.accepted_kill_events && recordNpcFastKill(c))
+            notifyConditionAchievements(c, 'npc-fast-kill')
         settleNoDamageBossDeaths(c, deadGroups)
         if (ownedDeaths)
             settleLowHpBossDeaths(c, ownedDeaths, (id) => {

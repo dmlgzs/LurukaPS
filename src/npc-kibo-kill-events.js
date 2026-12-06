@@ -112,6 +112,15 @@ export function recordArenaKillEvent(c, victim, actor, evidence) {
             nativeMs,
             batchMs,
             timeSource,
+            segment:
+                run.kill_time_segment === undefined
+                    ? 0
+                    : Number.isSafeInteger(run.kill_time_segment) &&
+                        run.kill_time_segment >= 0 &&
+                        run.kill_time_segment <= 0xffffffff
+                      ? run.kill_time_segment
+                      : null,
+            paused: !!run.pause,
         }
         c.state.combat.npcDuel = {
             ...run,

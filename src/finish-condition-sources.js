@@ -88,6 +88,7 @@ import { heroSkillKillRule, heroSkillKillValue } from './hero-skill-kill-progres
 import { bossBreakKillRule, bossBreakKillValue } from './boss-break-kill-progress.js'
 import { petCombatSpeciesRule, petCombatSpeciesValue } from './pet-combat-species-progress.js'
 import { npcEndAliveRule, npcEndAliveValue } from './npc-end-alive-progress.js'
+import { npcFastKillRule, npcFastKillValue } from './npc-fast-kill-progress.js'
 import { npcSingleKiboKillRule, npcSingleKiboKillValue } from './npc-single-kibo-kill-progress.js'
 import { overlimitDamageRule, overlimitDamageValue } from './overlimit-damage-progress.js'
 import { homeStationProgressRule, homeStationProgressValue } from './home-station-progress.js'
@@ -233,6 +234,7 @@ function registry() {
     bind('boss-break-kill', [15050], bossBreakKillRule, bossBreakKillValue)
     bind('pet-combat-species', [15047], petCombatSpeciesRule, petCombatSpeciesValue)
     bind('npc-end-alive', [15063, 15064, 15066, 15068, 15069], npcEndAliveRule, npcEndAliveValue, one)
+    bind('npc-fast-kill', [15067], npcFastKillRule, npcFastKillValue, one)
     bind('npc-single-kibo-kill', [15065], npcSingleKiboKillRule, npcSingleKiboKillValue, one)
     bind('overlimit-damage', [15052], overlimitDamageRule, overlimitDamageValue)
     bind('home-precise-station', [15025], homeStationProgressRule, homeStationProgressValue, one)

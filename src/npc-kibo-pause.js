@@ -56,7 +56,13 @@ export function updateNpcArenaPause(c, request) {
             advanceArenaSp(c)
             stopArenaPetAI(c)
             run = c.state.combat.npcDuel
-            c.state.combat.npcDuel = { ...run, pause: { server_at: c.now, client_at_ms: clientTime } }
+            const segment = run.kill_time_segment === undefined ? 0 : run.kill_time_segment
+            c.state.combat.npcDuel = {
+                ...run,
+                pause: { server_at: c.now, client_at_ms: clientTime },
+                kill_time_segment:
+                    Number.isSafeInteger(segment) && segment >= 0 && segment < 0xffffffff ? segment + 1 : null,
+            }
             publishArenaEnergy(c)
             publishArenaSp(c)
         }
