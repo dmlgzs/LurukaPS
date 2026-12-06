@@ -15,6 +15,6 @@
     "todo": [
         "Official private predicate is unrecovered. LOCAL classification counts registered temporary Monster/Item summons and descendants created by the active hero; a direct Independent skill carrier or an owned companion association is not a summon anchor.",
         "Current Luruka skill declarations contain Monster and Item summon behaviors. Kibo summon categories, other battle modes, and unregistered or retired owner chains are not inferred.",
-        "Lumi16056 has a different current source and is not enabled by this generic summon rule. No old damage, inventory or summon receipt is backfilled."
+        "Lumi16056 uses a separate item-specific source and is not enabled by this generic Luruka rule. No old damage, inventory or summon receipt is backfilled."
     ]
 }

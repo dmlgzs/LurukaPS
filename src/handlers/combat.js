@@ -8,7 +8,9 @@ import { overlimitDamageElement, recordOverlimitDamageReport } from '../overlimi
 import { recordAcceptedHeroSkillKill } from '../hero-skill-kill-progress.js'
 import { recordBossBreakKill } from '../boss-break-kill-progress.js'
 import { recordPlayerDamageReport } from '../player-damage-progress.js'
-import { characterSummonDamageMatcher, recordCharacterSummonDamage } from '../character-summon-damage.js'
+import { characterSummonDamageSource } from '../character-summon-damage.js'
+import { lumiDamageSource } from '../lumi-damage.js'
+import { characterDamageSourceMatcher } from '../character-damage-core.js'
 import { recordDamagePeakReport } from '../damage-peak-progress.js'
 import { recordAcceptedParry } from '../parry-progress.js'
 import { playerComboStartScope, recordPlayerComboCompletion } from '../combo-progress.js'
@@ -247,6 +249,7 @@ function advanceEnergy(c, battle, changed) {
     return reported
 }
 export function registerCombat(on) {
+    const characterDamagePrograms = [characterSummonDamageSource, lumiDamageSource]
     registerBreakCombine(on)
     on('SkillTimelinePosInfo', syncSkillTimelinePosition)
     on('AddBulletBattleLinkNode', syncBulletLinkVisual)
@@ -432,11 +435,11 @@ export function registerCombat(on) {
                 : null
         let entrustDamageChanged = false,
             playerDamage = 0n,
-            characterSummonDamage = 0n,
+            characterDamageCounts,
             effectiveDamagePeak = 0,
             nativeDamagePeak = 0
         const ownedDamageSource = playerDamageSourceMatcher(c.state)
-        const characterSummonSource = characterSummonDamageMatcher(c)
+        const characterDamageSource = characterDamageSourceMatcher(c, characterDamagePrograms)
         tickServerBreaks(c)
         const entity = (id) => c.sharedBattle?.enemy(id) ?? battle.entities[id]
         const reportSp = advanceEnergy(c, battle, changed)
@@ -633,7 +636,14 @@ export function registerCombat(on) {
                             if (overlimit !== null)
                                 overlimitCounts.set(overlimit, (overlimitCounts.get(overlimit) ?? 0n) + 1n)
                             playerDamage += BigInt(lost)
-                            if (characterSummonSource(source)) characterSummonDamage += BigInt(lost)
+                            const characterKind = characterDamageSource(source)
+                            if (characterKind) {
+                                characterDamageCounts ??= new Map()
+                                characterDamageCounts.set(
+                                    characterKind,
+                                    (characterDamageCounts.get(characterKind) ?? 0n) + BigInt(lost),
+                                )
+                            }
                             if (hurt?.hp_change < 0) {
                                 effectiveDamagePeak = Math.max(effectiveDamagePeak, lost)
                                 // The current signed field is ExpectedHpChange
@@ -966,7 +976,10 @@ export function registerCombat(on) {
         flush()
         if (c.sharedBattle) return
         recordPlayerDamageReport(c, playerDamage)
-        recordCharacterSummonDamage(c, characterSummonDamage)
+        if (characterDamageCounts)
+            for (const program of characterDamagePrograms)
+                if (characterDamageCounts.has(program.condition))
+                    program.record(c, characterDamageCounts.get(program.condition))
         recordOverlimitDamageReport(c, overlimitCounts)
         recordDamagePeakReport(c, { effective: effectiveDamagePeak, native: nativeDamagePeak })
         recordNpcArenaDeaths(c)

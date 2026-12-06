@@ -100,6 +100,7 @@ import { parryProgressRule, parryProgressValue } from './parry-progress.js'
 import { petSignatureUseRule, petSignatureUseValue } from './pet-signature-use-progress.js'
 import { abyssLevelStarRule, abyssLevelStarValue } from './abyss-level-star-progress.js'
 import { characterSummonDamageRule, characterSummonDamageValue } from './character-summon-damage.js'
+import { lumiDamageRule, lumiDamageValue } from './lumi-damage.js'
 
 const tail = (t) => t.at(-1),
     one = () => 1,
@@ -203,6 +204,7 @@ function registry() {
     bind('hero-skill-use', [13090], heroSkillUseRule, heroSkillUseValue)
     bind('character-skill', characterSkillConditionKinds, characterSkillRule, characterSkillValue)
     bind('character-summon-damage', [16057], characterSummonDamageRule, characterSummonDamageValue)
+    bind('lumi-damage', [16056], lumiDamageRule, lumiDamageValue)
     bind('hero-skill-kill', [13091], heroSkillKillRule, heroSkillKillValue)
     bind('boss-break-kill', [15050], bossBreakKillRule, bossBreakKillValue)
     bind('pet-combat-species', [15047], petCombatSpeciesRule, petCombatSpeciesValue)
