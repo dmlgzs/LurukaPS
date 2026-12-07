@@ -6,6 +6,7 @@ import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { redPointSnapshot } from './red-point-state.js'
 import { enterHeroFoodSession, settleHeroFood, heroFoodDue, replayHeroFood, leaveHeroFoodSession } from './hero-food.js'
 import { observeMountNoFood, mountNoFoodDue } from './mount-no-food-progress.js'
+import { homeEmptyWorkDue } from './home-empty-work-progress.js'
 import { mountActionPersistence } from './mount-action-persistence.js'
 import { createRebornDoorRuntime } from './reborn-door-runtime.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
@@ -1307,7 +1308,7 @@ export class Game {
                 retimeRanches(this.tables, state, now)
                 retimeCollections(this.tables, state, now)
                 if (!this.productionWorkPolicy) refreshProduction(state, now)
-                refreshHomeWorkState(this.tables, state, now)
+                refreshHomeWorkState(this.tables, state, now, session.token)
                 for (const id of Object.keys(state.petCaptureResults ?? {}))
                     if (currentCaptureResult(state, id) && state.combat?.entities?.[id]?.captured !== true)
                         retireCapturedEnemy({ state, now, pushBefore: () => {} }, id)
@@ -2079,6 +2080,8 @@ export class Game {
                 if (e.name === 'CSProtoTryCreateWorldObj') refreshRandomHabitats(context, { before: true })
                 if (e.name === 'CSProtoTryCreateWorldObj') refreshWorldEnemyRespawns(context, { force: true })
                 if (!battleReport) observeMountNoFood(context)
+                if (!battleReport && state.homeEmptyWorkProgress?.nextAt)
+                    refreshHomeWorkState(this.tables, state, now, session.token)
                 const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
                 if (!unchangedReadQueries.has(e.name))
                     settleFriendlyPetLife(context, {
@@ -2134,7 +2137,7 @@ export class Game {
                     !battleReport &&
                     ((state.homeRevision ?? 0) !== homeRevision || (state.petRevision ?? 0) !== petRevision)
                 )
-                    refreshHomeWorkState(this.tables, state, now)
+                    refreshHomeWorkState(this.tables, state, now, session.token)
                 if (e.name === 'CSProtoPlayerCustomData') this.finishPendingCharacterTask(context)
                 if (!battleReport) this.recoverCompletedCampaignTasks(context)
                 if ((state.taskItemRevision ?? 0) !== taskItemRevision)
@@ -2774,6 +2777,7 @@ export class Game {
         requireProductionWorkModel(current, this.productionWorkPolicy)
         const foodReady = !!session?.entered && heroFoodDue(current, now, session.token)
         const mountNoFoodReady = !!session?.entered && mountNoFoodDue(current, now, session.token)
+        const emptyWorkReady = homeEmptyWorkDue(current, now)
         const petLifeReady = !!session?.entered && friendlyPetLifeDue(current, now, session.token)
         const medicineReady = medicineDue(current, now)
         const breakReady = serverBreakDue(current, arenaNowMs)
@@ -2809,6 +2813,7 @@ export class Game {
                     ? abyssTimeoutDue(this.tables, current, now)
                     : false,
             durable =
+                emptyWorkReady ||
                 mountNoFoodReady ||
                 rebornDoorReady ||
                 dnaReady ||
@@ -2831,6 +2836,7 @@ export class Game {
                 !!abyssDue ||
                 !!npcArenaOutcome(current, exact)
         if (
+            !emptyWorkReady &&
             !mountNoFoodReady &&
             !rebornDoorReady &&
             !bossRespawnReady &&
@@ -3043,8 +3049,20 @@ export class Game {
                 }
                 const ranchChanged = ranchReady && settleRanches(this.tables, state, now, this.rng)
                 const collectionChanged = collectionReady && settleCollections(this.tables, state, now, this.rng)
+                const emptyWorkRevision = state.homeEmptyWorkProgress?.revision ?? 0
                 const workStateChanged =
-                    (homeDue || ranchReady || collectionReady) && refreshHomeWorkState(this.tables, state, now)
+                    (homeDue || ranchReady || collectionReady || emptyWorkReady) &&
+                    refreshHomeWorkState(this.tables, state, now, session?.token)
+                if ((state.homeEmptyWorkProgress?.revision ?? 0) !== emptyWorkRevision || emptyWorkReady)
+                    notifyConditionAchievements(
+                        {
+                            state,
+                            tables: this.tables,
+                            now,
+                            pushBefore: (name, value) => packets.push(this.packet(name, value)),
+                        },
+                        'home-empty-work',
+                    )
                 if (
                     productionChanged ||
                     productionPetChanged ||

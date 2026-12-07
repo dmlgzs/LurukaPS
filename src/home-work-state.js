@@ -3,6 +3,8 @@ import { parsePetGuid } from './pet-guid.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { farmWorkSlots } from './farm-work-context.js'
+import { observeHomeEmptyWork } from './home-empty-work-progress.js'
+import { createHash } from 'node:crypto'
 
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value),
     positive = (value) => Number.isSafeInteger(value) && value > 0,
@@ -63,7 +65,7 @@ function collectionState(tables, state, build, pet) {
 // This is a derived wire field, not an AI scheduler or a source of rewards.
 // Call only inside the existing login/home/pet transaction after job clocks
 // settle. There is no per-pet timer or extra database write.
-export function refreshHomeWorkState(tables, state, now) {
+export function refreshHomeWorkState(tables, state, now, connectionKey) {
     if (!policy.enabled || !state.home || !Array.isArray(state.pets)) return false
     const ledger = state.home.workStates
     if (ledger !== undefined && (!object(ledger) || ledger.version !== 1 || !object(ledger.managed))) return false
@@ -73,6 +75,7 @@ export function refreshHomeWorkState(tables, state, now) {
     const owned = new Map(),
         duplicate = new Set(),
         offers = new Map(),
+        intervals = new Map(),
         builds = state.home.builds ?? [],
         byBuild = new Map(builds.map((build) => [build.guid, build]))
     for (const pet of state.pets) {
@@ -95,9 +98,10 @@ export function refreshHomeWorkState(tables, state, now) {
             duplicate.add(pet.guid)
         } else owned.set(pet.guid, pet)
     }
-    const offer = (pet, value) => {
+    const offer = (pet, value, interval = {}) => {
         // Conflicting legacy bindings cannot establish any current interval.
         offers.set(pet.guid, offers.has(pet.guid) ? null : value)
+        intervals.set(pet.guid, interval)
     }
     for (const build of builds) {
         if (!build.locate || ![1, 4].includes(build.status)) continue
@@ -117,9 +121,21 @@ export function refreshHomeWorkState(tables, state, now) {
                 pet.capacity_id !== capacity
             )
                 continue
+            const jobs = state.home.productionJobs?.[build.guid] ?? [],
+                job =
+                    jobs.find((j) =>
+                        j.workEpoch !== undefined ? j.workCompleted < j.count : j.start + j.count * j.seconds > now,
+                    ) ?? jobs.at(-1),
+                interval = collection
+                    ? { from: state.home.collectionProduction?.[build.guid]?.started }
+                    : {
+                          from: job?.start,
+                          until: job?.workProjection?.total_finish_time ?? (job && job.start + job.count * job.seconds),
+                      }
             offer(
                 pet,
                 collection ? collectionState(tables, state, build, pet) : productionState(state, build, pet, now),
+                interval,
             )
         } else if (build.build_type === 16) {
             const definition = tables.find('home_building', build.build_id),
@@ -131,7 +147,11 @@ export function refreshHomeWorkState(tables, state, now) {
                 if (!pet || pet.work_status !== 5 || pet.work_build !== build.guid || pet.capacity_id !== capacity)
                     continue
                 const target = slot === 'water_pet' ? byBuild.get(build.auto_info.water_target) : null
-                offer(pet, target?.crop_info?.water_pet === pet.guid ? states.work : states.normal)
+                // WaterStart/WaterFinish is a client-owned action, unlike the
+                // durable production clocks. It cannot bridge a disconnected client.
+                offer(pet, target?.crop_info?.water_pet === pet.guid ? states.work : states.normal, {
+                    clientAction: true,
+                })
             }
         }
     }
@@ -167,6 +187,7 @@ export function refreshHomeWorkState(tables, state, now) {
         const pet = owned.get(ranch.harvest_pet)
         if (pet?.work_status === 6 && pet.work_build === ranch.block_id) offer(pet, states.normal)
     }
+    const workers = []
     let pets = state.pets,
         changed = false
     for (let index = 0; index < pets.length; index++) {
@@ -181,6 +202,19 @@ export function refreshHomeWorkState(tables, state, now) {
         const next = value ?? states.normal,
             keep = value !== undefined
         if (keep) nextManaged[pet.guid] = next
+        if (keep && owned.has(pet.guid)) {
+            const interval = intervals.get(pet.guid) ?? {},
+                scope =
+                    interval.clientAction && typeof connectionKey === 'string' && connectionKey
+                        ? ':' + createHash('sha256').update(connectionKey).digest('hex')
+                        : ''
+            workers.push({
+                pet,
+                key: `${pet.work_status}:${pet.work_build}:${pet.capacity_id}${scope}`,
+                active: next === states.work && (!interval.clientAction || !!scope),
+                ...interval,
+            })
+        }
         if (pet.auto_state === next) continue
         if (!changed) pets = [...pets]
         const copy = { ...pet, auto_state: next }
@@ -195,5 +229,6 @@ export function refreshHomeWorkState(tables, state, now) {
         state.pets = pets
         state.petRevision = (state.petRevision ?? 0) + 1
     }
-    return changed || ledgerChanged
+    const emptyChanged = observeHomeEmptyWork(tables, state, now, workers)
+    return changed || ledgerChanged || emptyChanged
 }

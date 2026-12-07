@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
 import { productionSeconds } from './production-time.js'
 import { planProductionFeeding, applyProductionFeeding } from './production-work-food.js'
+import { stopHomeEmptyWork } from './home-empty-work-progress.js'
 import {
     workFraction as F,
     workAdd as add,
@@ -502,6 +503,7 @@ function prepare(tables, state, ledger, rows, at) {
         const { build, job, entry } = row
         const id = String(build.station_pet_guid || '0')
         if (entry.worker !== id) {
+            stopHomeEmptyWork(tables, state, entry.worker, number(F(floor(at))))
             entry.worker = id
             entry.admittedUnit = null
             entry.admittedPet = '0'
@@ -512,6 +514,7 @@ function prepare(tables, state, ledger, rows, at) {
             entry.seconds = secondsFor(tables, state, build, job, null, entry.seconds)
             const legacyPet = id === '0' ? null : state.pets.find((pet) => pet.guid === id)
             if (legacyPet?.canteen_id || legacyPet?.work_pause) {
+                stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
                 entry.paused = true
                 entry.pauseReason = 'foreign-pause'
             }
@@ -537,6 +540,7 @@ function prepare(tables, state, ledger, rows, at) {
             ErrorCode.GameConfig,
         )
         if (pet.canteen_id || (pet.work_pause && !record.pauseOwned)) {
+            stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
             entry.paused = true
             entry.pauseReason = 'foreign-pause'
             continue
@@ -550,12 +554,14 @@ function prepare(tables, state, ledger, rows, at) {
                     cap,
                 })
                 if (!plan.satisfied) {
+                    stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
                     entry.paused = true
                     entry.pauseReason = 'food'
                     pet.work_pause = true
                     record.pauseOwned = true
                     continue
                 }
+                stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
                 applyProductionFeeding(state, plan)
                 record.balance = serial(plan.balance)
                 ledger.stats.recovery = serial(add(ledger.stats.recovery, plan.recovery))
@@ -772,10 +778,16 @@ function run(tables, state, now, policy, reconcile) {
     ledger.nextAt = nextEvent(tables, draft, ledger, cursor)
     const homeChanged = wireHome(draft) !== homeBefore,
         petChanged = wirePets(draft) !== petsBefore
-    const changed = homeChanged || petChanged || !equal(draft.home.productionWork, state.home.productionWork)
+    const changed =
+        homeChanged ||
+        petChanged ||
+        !equal(draft.home.productionWork, state.home.productionWork) ||
+        draft.homeEmptyWorkProgress !== state.homeEmptyWorkProgress
     if (changed) {
         state.home = draft.home
         state.pets = draft.pets
+        if (draft.homeEmptyWorkProgress !== state.homeEmptyWorkProgress)
+            state.homeEmptyWorkProgress = draft.homeEmptyWorkProgress
         if (draft.petSatietyBalances !== state.petSatietyBalances) state.petSatietyBalances = draft.petSatietyBalances
     }
     return { changed, homeChanged, petChanged, nextAt: ledger.nextAt }

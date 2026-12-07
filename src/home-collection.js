@@ -9,6 +9,7 @@ import {
     detachedCollectionPending,
 } from './home-production-clock.js'
 import { compileCollectionPlans, resolveCollectionPlan } from './home-collection-plan.js'
+import { stopHomeEmptyWork } from './home-empty-work-progress.js'
 
 const catalogs = new WeakMap()
 const list = (value) =>
@@ -547,6 +548,7 @@ export function settleCollections(tables, state, now, rng = randomInt) {
             }
             updated = true
             if (collectionPending(stream, clock.pending).item_num > 0) {
+                stopHomeEmptyWork(tables, state, job.pet, at)
                 job.blocked = true
                 for (const c of job.clocks) c.remaining = Math.max(0, (c.next - at) / c.seconds)
             } else {
@@ -560,6 +562,7 @@ export function settleCollections(tables, state, now, rng = randomInt) {
                             (s.drop.itemType === 10 && s.itemIds.every((id) => id === 1003)),
                     )
                 ) {
+                    stopHomeEmptyWork(tables, state, job.pet, at)
                     job.blocked = true
                     for (const c of job.clocks) c.remaining = Math.max(0, (c.next - at) / c.seconds)
                 }
