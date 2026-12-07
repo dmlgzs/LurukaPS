@@ -52,11 +52,56 @@ test('current entrust maps live display slots but keeps group control until the 
         check(resumed, first.row.id, f.living(first.row.id))
         assert(!appears(resumed).some((p) => p.agent_uid === enemy.uuid))
         const next = f.hurt(first.row.id)
-        assert(removes(next).length > 0, 'control is released only at the completed wave boundary')
+        assert.equal(removes(next).length, 0, 'wave completion must allow the last dying slots to finish')
+        assert.equal(read(next, 'SCProtoObjDisappearNtf').length, 0)
         check(next, second.row.id, f.living(second.row.id))
         assert.equal(f.run().battle_complete ?? false, false)
+        const firstGroup = f.state().worldObjects[`${f.run().map_id}:${first.row.id}`].expand_data.battle_group,
+            projected = read(next, 'CSProtoWorldMapSync')
+                .flatMap((p) => p.map_info?.objs ?? [])
+                .find((o) => o.obj_id === first.row.id)
+        assert(firstGroup.monsters.every((m) => m.hp === 0))
+        assert.deepEqual(firstGroup.world_indexes, [], 'authoritative live slots stay empty')
+        assert.deepEqual(
+            projected.expand_data.battle_group.world_indexes,
+            firstGroup.monsters.map((_, slot) => slot).filter((slot) => slot !== enemy.slot),
+        )
+        const duration = Math.max(
+            ...firstGroup.monsters.map((m) =>
+                Math.ceil(f.tables.find('unit', f.tables.find('enemy', m.id).unitId).corpseTime * 1000),
+            ),
+        )
+        assert.equal(duration, 3350, 'current unit configuration explains the official capture delay')
+        f.advanceMs(duration - 1)
+        assert.equal(removes(f.tick()).length, 0, 'do not round a fractional lifetime down to whole seconds')
+        f.advanceMs(1)
+        const pending = structuredClone(f.run().corpse_cleanup),
+            encode = f.protocol.encode,
+            disappearType = f.protocol.byName.get('SCProtoObjDisappearNtf').rsp
+        f.protocol.encode = function (name, data) {
+            if (name === disappearType) throw Error('corpse-cleanup-codec')
+            return encode.call(this, name, data)
+        }
+        try {
+            assert.throws(() => f.tick(), /corpse-cleanup-codec/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.run().corpse_cleanup, pending, 'failed cleanup must retain its deadline for retry')
+        const cleaned = f.tick()
+        assert.deepEqual(
+            read(cleaned, 'SCProtoObjDisappearNtf')
+                .map((p) => p.agent_uid)
+                .sort(),
+            firstGroup.monsters.map((m) => m.uid).sort(),
+        )
+        assert.equal(removes(cleaned).length, firstGroup.monsters.length)
+        assert.equal(read(f.tick(), 'SCProtoObjDisappearNtf').length, 0, 'cleanup is consumed once')
         f.hurt(second.row.id)
         assert.equal(f.run().battle_complete, true)
+        f.call('MultiCampaignRestart')
+        f.advanceMs(duration)
+        assert.equal(read(f.tick(), 'SCProtoObjDisappearNtf').length, 0, 'an old run cannot delete a retried wave')
     } finally {
         f.close()
     }

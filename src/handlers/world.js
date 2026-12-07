@@ -43,7 +43,7 @@ import { mountPayload, clearSceneMount, ownedMount, recordMountChoice } from '..
 import { settleMountActionSatiety } from '../mount-satiety.js'
 import { restoreLegacyHomeFormation } from '../home-formation.js'
 import { repairMainHeroType } from '../main-hero.js'
-import { campaignSnapshot, entrustChestSnapshot } from '../entrust.js'
+import { campaignSnapshot, entrustChestSnapshot, entrustCorpseSnapshot } from '../entrust.js'
 import { u64 } from '../combat-state.js'
 import { recoverFormationHp } from '../transpoint-recovery.js'
 import {
@@ -290,7 +290,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
             ErrorCode.GameConfig,
         )
         const creator = shared?.creator_id ?? c.id
-        const ownObjects = savedWorldObjectSnapshot(c.tables, s, w.map_id)
+        const ownObjects = entrustCorpseSnapshot(s, savedWorldObjectSnapshot(c.tables, s, w.map_id))
         // CheckHeroData06029d39 caches by actual GUID before map actors are built;
         // it only updates the owned config map for this receiver's own player ID.
         if (shared) c.push('CSProtoHeroAttrInfoSync', shared.attributes)

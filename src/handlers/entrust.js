@@ -46,6 +46,7 @@ import {
     entrustChestSnapshot,
     entrustChestGivenUp,
     entrustDamageSnapshot,
+    entrustCorpseSnapshot,
     campaignSnapshot,
 } from '../entrust.js'
 
@@ -219,7 +220,7 @@ export function syncEntrustStage(
             map_info: {
                 creator_id: creator,
                 map_id: c.state.world.map_id,
-                objs: c.state.entrust.run.scene_objects,
+                objs: entrustCorpseSnapshot(c.state, c.state.entrust.run.scene_objects),
             },
         }),
     )
@@ -242,7 +243,7 @@ export function syncEntrustEnemyBattle(c, previousEnemyObjectId, publishObjects 
     publishCombatSceneSnapshot(c, infos, () => {
         publishObjects()
         const single = isSingleEntrust(c)
-        if (previousEnemyObjectId && !single) {
+        if (previousEnemyObjectId && !single && !run.corpse_cleanup?.[previousEnemyObjectId]) {
             // Control is keyed by the whole group in ServerMap. Release it
             // only when the wave ends, then retire its per-slot appearances.
             for (const enemy of Object.values(c.state.combat.entities ?? {}).filter(
@@ -286,6 +287,43 @@ export function syncEntrustEnemyBattle(c, previousEnemyObjectId, publishObjects 
             })
         }
     })
+}
+
+export function entrustCorpsesDue(state, nowMs) {
+    const run = state.entrust?.run
+    return (
+        !!run &&
+        !!run.corpse_cleanup &&
+        !state.sharedTeamRun &&
+        run.map_id === state.world.map_id &&
+        Object.values(run.corpse_cleanup ?? {}).some((corpse) => corpse.at_ms <= nowMs)
+    )
+}
+
+export function flushEntrustCorpses(c) {
+    const nowMs = c.arena_now_ms ?? c.now * 1000
+    if (!entrustCorpsesDue(c.state, nowMs)) return
+    const run = c.state.entrust.run,
+        due = Object.entries(run.corpse_cleanup).filter(([, corpse]) => corpse.at_ms <= nowMs),
+        pending = { ...run.corpse_cleanup }
+    for (const [id] of due) delete pending[id]
+    run.corpse_cleanup = pending
+    const creator = mapCreator(c)
+    c.push('CSProtoWorldMapSync', {
+        cmd: 48,
+        creator_id: creator,
+        map_id: run.map_id,
+        map_info: {
+            creator_id: creator,
+            map_id: run.map_id,
+            objs: run.scene_objects.filter((object) => due.some(([id]) => Number(id) === object.obj_id)),
+        },
+    })
+    for (const [, corpse] of due)
+        for (const agent_uid of corpse.ids) {
+            c.push('SCProtoControlChangeByDelNtf', { agent_uid })
+            c.push('SCProtoObjDisappearNtf', { agent_uid })
+        }
 }
 
 export function validateEntrustObjectInteraction(c, objectId, completing) {
@@ -371,6 +409,35 @@ export function advanceEntrustCombat(c, deadGroups = new Set()) {
         ).every((uid) => c.state.combat?.entities?.[uid]?.hp === 0)
     )
         return false
+    const dying = Object.values(c.state.combat.entities).filter(
+        (enemy) => enemy.object_id === stage.row.id && deadGroups.has(enemy.uuid),
+    )
+    if (!isSingleEntrust(c) && dying.length) {
+        const enemies = Object.values(c.state.combat.entities).filter((enemy) => enemy.object_id === stage.row.id)
+        const duration = Math.max(
+            ...enemies.map((enemy) => {
+                const config = c.tables.find('enemy', enemy.config_id),
+                    unit = config && c.tables.find('unit', config.unitId)
+                ensure(
+                    unit &&
+                        Number.isFinite(unit.corpseTime) &&
+                        unit.corpseTime >= 0 &&
+                        Number.isSafeInteger(Math.ceil(unit.corpseTime * 1000)),
+                    'Entrust corpse lifetime configuration unavailable',
+                    ErrorCode.GameConfig,
+                )
+                return Math.ceil(unit.corpseTime * 1000)
+            }),
+        )
+        run.corpse_cleanup = {
+            ...run.corpse_cleanup,
+            [stage.row.id]: {
+                at_ms: (c.arena_now_ms ?? c.now * 1000) + duration,
+                ids: enemies.map((enemy) => enemy.uuid),
+                indexes: dying.map((enemy) => enemy.slot),
+            },
+        }
+    }
     // Battle reports share untouched world records. Fork these ten-ish scene
     // objects only when a wave ends, not on each high-frequency hit.
     c.state.worldObjects = { ...c.state.worldObjects }

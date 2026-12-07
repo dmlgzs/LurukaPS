@@ -352,6 +352,24 @@ export function entrustDamageSnapshot(state, accountId) {
     return { info: [{ player_id: accountId, sum_dmg: state.entrust?.run?.damage_total ?? '0' }] }
 }
 
+export function entrustCorpseSnapshot(state, objects) {
+    const run = state.entrust?.run
+    if (!run || run.map_id !== state.world.map_id || state.sharedTeamRun) return objects
+    return objects.map((object) => {
+        const corpse = run.corpse_cleanup?.[object.obj_id]
+        if (!corpse || !object.expand_data?.battle_group) return object
+        // Presentation only: HP remains zero and authoritative live indexes stay empty.
+        // Current FillDisplaySlot calls Disappear when the last dying index is removed.
+        return {
+            ...object,
+            expand_data: {
+                ...object.expand_data,
+                battle_group: { ...object.expand_data.battle_group, world_indexes: corpse.indexes },
+            },
+        }
+    })
+}
+
 export function entrustInfoSnapshot(state) {
     return {
         data: Object.values(state.entrust?.records ?? {}).map(

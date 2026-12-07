@@ -214,6 +214,10 @@ export function materialServerFixture(name, { previousClears = [], tables: suppl
         stamina,
         chest,
         reply,
+        advanceMs: (milliseconds) => {
+            nowMs += milliseconds
+        },
+        tick: () => game.tick(session.id, session),
         close: () => store.close(),
     }
 }

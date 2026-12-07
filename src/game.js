@@ -256,7 +256,7 @@ import { registerChat, chatSnapshots } from './handlers/chat.js'
 import { registerPlayableEnemies } from './handlers/playable-enemies.js'
 import { registerGM } from './handlers/gm.js'
 import { registerWorldEvents } from './handlers/world-events.js'
-import { registerEntrust } from './handlers/entrust.js'
+import { registerEntrust, entrustCorpsesDue, flushEntrustCorpses } from './handlers/entrust.js'
 import {
     registerStoryCampaign,
     settleStoryCampaignScene,
@@ -2083,6 +2083,7 @@ export class Game {
                 if (!battleReport && state.homeEmptyWorkProgress?.nextAt)
                     refreshHomeWorkState(this.tables, state, now, session.token)
                 const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
+                if (battleReport) flushEntrustCorpses(context)
                 if (!unchangedReadQueries.has(e.name))
                     settleFriendlyPetLife(context, {
                         ready: [
@@ -2781,6 +2782,7 @@ export class Game {
         const petLifeReady = !!session?.entered && friendlyPetLifeDue(current, now, session.token)
         const medicineReady = medicineDue(current, now)
         const breakReady = serverBreakDue(current, arenaNowMs)
+        const entrustCorpseReady = !!session?.entered && entrustCorpsesDue(current, arenaNowMs)
         const worldCollectionReady = worldDailyCollectionsDue(current, now)
         const presentedWorld = current.world.map_load_finished,
             currentTransition = current.world.scene_transition,
@@ -2813,6 +2815,7 @@ export class Game {
                     ? abyssTimeoutDue(this.tables, current, now)
                     : false,
             durable =
+                entrustCorpseReady ||
                 emptyWorkReady ||
                 mountNoFoodReady ||
                 rebornDoorReady ||
@@ -2836,6 +2839,7 @@ export class Game {
                 !!abyssDue ||
                 !!npcArenaOutcome(current, exact)
         if (
+            !entrustCorpseReady &&
             !emptyWorkReady &&
             !mountNoFoodReady &&
             !rebornDoorReady &&
@@ -2871,6 +2875,14 @@ export class Game {
                     beforeCultRankRevision = state.cultRankRevision ?? 0,
                     petRevision = state.petRevision || 0,
                     handbookBonusesBefore = state.petHandbookBonuses
+                if (entrustCorpseReady)
+                    flushEntrustCorpses({
+                        id,
+                        state,
+                        now,
+                        arena_now_ms: arenaNowMs,
+                        push: (name, value) => packets.push(this.packet(name, value)),
+                    })
                 if (rebornDoorReady)
                     this.rebornDoors.refresh({
                         id,
