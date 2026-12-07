@@ -63,7 +63,7 @@ function target(c, value, preview = false, probabilityQuery = false) {
     )
     const captured = currentCaptureResult(c.state, id)
     if (preview && captured) return null
-    if (!captured && !worldEnemySourceAvailable(c, id, enemy)) {
+    if (!captured && !worldEnemySourceAvailable(c, id, enemy, { allowReleased: !preview })) {
         if (preview) return null
         ensure(false, 'Catch target is not currently available', ErrorCode.CannotCatch)
     }

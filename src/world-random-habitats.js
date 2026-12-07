@@ -91,15 +91,8 @@ function packs(tables, id) {
         'Random habitat roster is unavailable',
     )
     valid(positive(group.displayCount), 'Random habitat display capacity is malformed')
-    // CreateEnemyGroup06028fc4 allocates displayCount slots; FillDisplaySlot
-    //060086b8 rejects visible indexes exceeding that capacity. Reserve-slot
-    // replacement has no recovered server contract yet: never publish every
-    // candidate as simultaneous actors when the client has fewer slots.
-    ensure(
-        result.length <= group.displayCount,
-        'Random habitat reserve-slot replacement requires support',
-        ErrorCode.FunctionClosed,
-    )
+    // displayCount limits the world display list, not the selected battle
+    // roster. EnterBattle060086a8/ProcessBatch060087bb use the whole roster.
     cache.set(id, result)
     return result
 }
@@ -152,7 +145,8 @@ export function managedRandomHabitat(tables, randomId, record) {
     )
     const roster = packs(tables, group.record_group_id)
     valid(
-        group.world_indexes.every((slot) => uint(slot) && slot < roster.length) &&
+        group.world_indexes.length <= (tables.find('world_enemy_group', group.record_group_id)?.displayCount ?? 0) &&
+            group.world_indexes.every((slot) => uint(slot) && slot < roster.length) &&
             new Set(group.world_indexes).size === group.world_indexes.length,
         'Random habitat slots are malformed',
     )
@@ -401,7 +395,15 @@ export function refreshRandomHabitats(
                 ...(replacement ? {} : retained),
                 random_groups: groups.map((row) => ({ ...row })),
                 record_group_id: groupId,
-                world_indexes: replacement || !current ? roster.map((_, i) => i) : [...current.group.world_indexes],
+                // SetDisplaySlots060086b2 defaults to the first display slots.
+                // Keep all selected members in the battle roster, independently
+                // of this bounded world presentation list.
+                world_indexes:
+                    replacement || !current
+                        ? roster
+                              .slice(0, c.tables.find('world_enemy_group', groupId)?.displayCount ?? 0)
+                              .map((_, i) => i)
+                        : [...current.group.world_indexes],
                 ...(!replacement && monsters ? { monsters } : {}),
             }
             const next = {

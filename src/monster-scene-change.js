@@ -77,7 +77,8 @@ export function monsterSceneChangeUpdates(tables, state, request) {
                 (spawner?.objectType === 50 ||
                     // Random habitats use the same EnemyGroupUnit scene
                     // reports, but only an actually declared selected roster
-                    // can identify their current pack and visible slot.
+                    // can identify their current pack and member slot. World
+                    // display capacity is separate from the battle roster.
                     (spawner?.objectType === 51 && !!enemyDefinition(tables, state, id)) ||
                     eventTargets.has(objectId))) ||
             (kind === 7 && playable.has(id)) ||

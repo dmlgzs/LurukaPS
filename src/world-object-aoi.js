@@ -308,11 +308,35 @@ function requireEnemySource(c, id, deleting = false, definition = undefined) {
 // Capture already resolves the configured member. Reuse the same current
 // logical admission as creation, including task and dynamic sources; AOI
 // presentation leases alone neither permit nor forbid a delayed result.
-export function worldEnemySourceAvailable(c, value, definition) {
+export function worldEnemySourceAvailable(c, value, definition, { allowReleased = false } = {}) {
     const id = identity(value)
     if (![3, 4, 7].includes(id.kind)) return false
     try {
-        requireEnemySource(c, id, false, definition)
+        definition = requireEnemySource(c, id, false, definition)
+        const record = c.state.worldObjects?.[`${c.state.world.map_id}:${id.objectId}`]
+        if (
+            id.kind === 3 &&
+            record?.claims?.random_habitat &&
+            !record.expand_data.random_battle_group.world_indexes.includes(id.index)
+        ) {
+            // A battle-only member is a legitimate create request, but it
+            // cannot be aimed at before its own actual actor admission. The
+            // selected roster alone must not create a phantom capture target.
+            const scope = randomHabitatActorScope(c, id.guid)
+            if (!scope || !c.combatSessionId) return false
+            const admission = worldObjectAoiLeaseState(c.state, id.guid, c.combatSessionId),
+                presence = c.state.worldObjectAoi,
+                lease = presence?.agents?.[id.guid]
+            // A delayed real catch result may follow its actor's AOI release;
+            // require the issued current admission, not continued visibility.
+            if (
+                !(allowReleased ? admission.known : admission.active) ||
+                presence?.connection_hash !== connectionHash(c.combatSessionId) ||
+                lease?.habitat_scope?.scene_epoch !== scope.scene_epoch ||
+                lease.habitat_scope.habitat_generation !== scope.habitat_generation
+            )
+                return false
+        }
         return true
     } catch (error) {
         if (error.code === ErrorCode.InvalidTarget) return false

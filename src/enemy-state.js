@@ -129,7 +129,9 @@ export function enemyDefinition(tables, state, uuid) {
                     const selected = record?.expand_data?.random_battle_group
                     const managed = managedRandomHabitat(tables, dynamic?.expand_id || row.expandId, record)
                     if (managed) {
-                        if (managed.group.world_indexes.includes(slot)) groupId = managed.groupId
+                        // Current EnterBattleCreateEnemyProcess creates the
+                        // full selected roster, not just VisibleEnemies.
+                        if (slot < managed.roster.length) groupId = managed.groupId
                     } else {
                         const random = tables.find('world_enemy_group_random', dynamic?.expand_id || row.expandId)
                         const completed = random?.commonCondition
