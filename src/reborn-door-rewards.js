@@ -89,3 +89,10 @@ export function grantRebornDoorCaptureRewards(c, uid, actor, generation) {
             : undefined,
     }
 }
+
+// These functions depend only on current enemy_pack/drop data and recipient
+// state. Ownership and exactly-once outcome acceptance belong to the caller.
+// Keep historical exports for the door engine; ordinary groups share the
+// same parser, LOCAL level bands and currency capacity semantics.
+export const grantWorldEnemyKillRewards = grantRebornDoorKillRewards
+export const grantWorldEnemyCaptureRewards = grantRebornDoorCaptureRewards

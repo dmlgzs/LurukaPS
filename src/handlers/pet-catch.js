@@ -1,5 +1,6 @@
 import { inactiveRandomHabitatGroup } from '../world-random-habitats.js'
 import { recordWorldEnemyRetirement, inactiveWorldEnemyRespawnGroup } from '../world-enemy-respawn-state.js'
+import { settleWorldEnemyCapture } from '../world-enemy-rewards.js'
 import { recordNoviceCounter } from '../novice-counters.js'
 import { recordCaptureProbability } from '../capture-probability-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
@@ -293,6 +294,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
             c.now,
         )
         c.rebornDoors?.settle(c)
+        settleWorldEnemyCapture(c, id)
         observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.StarSoul)
         // The SCCatchPet success response drives CBT3's local catch result state
         // (SingleReceivePetCatch / OnRealTimeCatchResult). Single-player has no

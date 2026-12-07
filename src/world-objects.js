@@ -47,7 +47,17 @@ export class WorldObjectCatalog {
     }
     drops(id, randomInt, budget = { count: 0 }, stack = []) {
         ensure(stack.length < 16 && !stack.includes(id), 'Recursive world drop configuration', ErrorCode.GameConfig)
-        const rows = this.get('drop').filter((r) => r.dropId === id)
+        const sourceRows = this.get('drop')
+        if (this.dropRowsSource !== sourceRows || this.dropRowsLength !== sourceRows.length) {
+            this.dropRowsById = new Map()
+            this.dropRowsSource = sourceRows
+            this.dropRowsLength = sourceRows.length
+            for (const row of sourceRows) {
+                if (!this.dropRowsById.has(row.dropId)) this.dropRowsById.set(row.dropId, [])
+                this.dropRowsById.get(row.dropId).push(row)
+            }
+        }
+        const rows = this.dropRowsById.get(id) ?? []
         ensure(rows.length, 'Unknown world drop', ErrorCode.GameConfig)
         const groups = new Map()
         for (const row of rows) {

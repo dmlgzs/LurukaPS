@@ -55,6 +55,7 @@ import { friendlyPetTarget, changeFriendlyPetHealth } from '../friendly-pet-life
 import { friendlyPetBattleInfo, friendlyPetSp } from '../friendly-pet-state.js'
 import { changeEnemyHp, enemyHpView } from '../enemy-hp-phases.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
+import { settleWorldEnemyKills } from '../world-enemy-rewards.js'
 import { currentServerTransform, inactivePlayerTransform, changePlayerTransformHp } from '../player-transform-vitals.js'
 import { recordArenaSkillOrigin, recordArenaBulletOrigin, recordArenaElementOrigin } from '../npc-kibo-origins.js'
 import { observeNpcWeatherExecution } from '../npc-weather-progress.js'
@@ -1104,6 +1105,7 @@ export function registerCombat(on) {
             })
         publishArenaStatistics(c)
         c.rebornDoors?.settle(c, ownedDeaths)
+        settleWorldEnemyKills(c, ownedDeaths)
         publishArenaSp(c)
         for (const id of deadGroups) finishEnemyGroupRelations(c, id)
         if (deadGroups.size) pruneInactiveCampaignRelations(c)

@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "source": "single-player-permanent-world-static-normal-groups",
+    "material": "enemy_pack.dropId-on-accepted-owned-death",
+    "capture": "levelStepDrop-only",
+    "levelModel": "reuse-existing-LOCAL-ENEMY_LEVEL_STEP-upper-bounds",
+    "currencyCap": "current-currency.holdLimit",
+    "history": "no-backfill",
+    "TODO": [
+        "Reuse the existing world enemy-pack LOCAL level-band/cap model; this does not independently recover the official backend selector.",
+        "Current permanent static50/51 references contain35 direct drop groups, material leaf type3 and no worldDifDrop override; do not turn this survey into a version whitelist.",
+        "Dynamic, scripted instance, shared-team and dungeon settlement owners retain their separate reward paths.",
+        "Unknown worldEnemyKill UI source currently follows the existing nonblocking log-and-omit-src fallback; never guess a source ID from display form alone.",
+        "No historical rewards are reconstructed from corpses or diagnostic data. Actual UI and particle timing still need client verification."
+    ]
+}

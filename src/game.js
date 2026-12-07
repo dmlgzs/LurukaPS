@@ -2595,6 +2595,8 @@ export class Game {
                                           (base.rebornDoors?.settlementRevision ?? 0) ||
                                       (draft.rebornDoors?.lootRevision ?? 0) !==
                                           (base.rebornDoors?.lootRevision ?? 0) ||
+                                      (draft.combat?.worldRewardRevision ?? 0) !==
+                                          (base.combat?.worldRewardRevision ?? 0) ||
                                       draft.weeklyDungeonRecords !== base.weeklyDungeonRecords ||
                                       (draft.materialClearRevision ?? 0) !== (base.materialClearRevision ?? 0) ||
                                       (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||

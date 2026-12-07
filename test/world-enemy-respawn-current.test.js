@@ -159,7 +159,7 @@ test('current ordinary fixed and random groups schedule only the last real retir
             decode(call('TryCreateWorldObj', { objs: random.members }), 'CSProtoTryCreateWorldObj').objs,
             [],
         )
-        const frozenAssets = assets()
+        let frozenAssets = assets()
 
         now += 30
         const fixed = tables
@@ -179,7 +179,9 @@ test('current ordinary fixed and random groups schedule only the last real retir
         const returned = call('TryCreateWorldObj', { objs: fixed.members })
         assert.equal(generation(fixed.row.id), fixedGeneration, 'scene reentry alone is not a timed group new life')
         assert.equal(lifeHp(returned, fixed.members[0]), firstLifeHp)
+        assert.deepEqual(assets(), frozenAssets, 'movement, partial damage and reentry are not reward events')
         call('BattleInfoReduce', hit(fixed.members))
+        frozenAssets = assets() // new accepted kills may now grant configured rewards
         assert.equal(timer(fixed.row.id).due, now + fixed.rule.seconds)
         const fixedDue = timer(fixed.row.id).due
         assert.deepEqual(new Set(state().worldEnemyRespawns.by_map[map]), new Set([randomId, fixed.row.id]))
@@ -255,6 +257,7 @@ test('current ordinary fixed and random groups schedule only the last real retir
         now++
         call('BattleInfoReduce', hit(fixed.members))
         assert(timer(fixed.row.id))
+        frozenAssets = assets()
         const secondGeneration = generation(fixed.row.id)
         store.close()
         store = undefined

@@ -314,6 +314,10 @@ export function worldEnemySourceAvailable(c, value, definition, { allowReleased 
     if (![3, 4, 7].includes(id.kind)) return false
     try {
         definition = requireEnemySource(c, id, false, definition)
+        const life =
+            c.state.combat?.map_id === c.state.world.map_id ? combatEntityStates(c.state.combat)[id.guid] : null
+        if (life?.hp === 0 && life.alive_state === 1 && !life.captured && life.pack_id === definition.pack_id)
+            return false
         const record = c.state.worldObjects?.[`${c.state.world.map_id}:${id.objectId}`]
         if (
             id.kind === 3 &&
