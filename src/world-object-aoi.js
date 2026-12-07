@@ -1,4 +1,5 @@
 import { randomHabitatActorScope, inactiveRandomHabitatGroup } from './world-random-habitats.js'
+import { inactiveWorldEnemyRespawnGroup } from './world-enemy-respawn-state.js'
 import { enemyWireHp, enemyPhaseInfo, pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { currentCaptureResult, clearSupersededCaptureTombstone } from './pet-capture-scope.js'
 import { createHash } from 'node:crypto'
@@ -504,6 +505,7 @@ function prepareEnemy(c, descriptor, battle) {
 }
 
 function describeCreation(c, id) {
+    if (id.kind === 3 && inactiveWorldEnemyRespawnGroup(c.tables, c.state, id.guid)) return null
     if (id.kind === 3 && inactiveRandomHabitatGroup(c.tables, c.state, id.guid)) return null
     try {
         return describe(c, id)

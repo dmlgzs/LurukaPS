@@ -1,10 +1,13 @@
 import { inactiveRandomHabitatGroup } from './world-random-habitats.js'
+import { inactiveWorldEnemyRespawnGroup } from './world-enemy-respawn-state.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { TaskGraphs, asList, nodeConditions } from './tasks.js'
 import { abyssTables } from './abyss-catalog.js'
 import { taskOverrideNodeIds } from './task-action-data.js'
 const catalogs = new WeakMap()
 export function inactiveCampaignEnemyGroup(tables, state, uuid) {
+    const timed = inactiveWorldEnemyRespawnGroup(tables, state, uuid)
+    if (timed) return timed
     const habitat = inactiveRandomHabitatGroup(tables, state, uuid)
     if (habitat) return habitat
     const id = BigInt(uuid),

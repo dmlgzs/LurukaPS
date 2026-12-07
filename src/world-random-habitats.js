@@ -300,7 +300,7 @@ function choose(model, randomInt) {
 }
 export function refreshRandomHabitats(
     c,
-    { initialize = false, sceneReset = false, publish = true, before = false } = {},
+    { initialize = false, sceneReset = false, publish = true, before = false, rebirthIds, beforeRebirth } = {},
 ) {
     const state = c.state,
         map = state.world.map_id
@@ -333,14 +333,21 @@ export function refreshRandomHabitats(
         conditions = new Map(),
         catalog = new WorldObjectCatalog(c.tables)
     for (const row of rows) {
+        if (rebirthIds && !rebirthIds.has(row.id)) continue
+        const rebuilding = rebirthIds?.has(row.id) === true
         const key = `${map}:${row.id}`,
             record = state.worldObjects?.[key]
         if (record?.expand_data?.dynamic_obj) continue
-        if (!initialize && !record?.claims?.random_habitat && record?.active !== true) continue
-        if (!worldSearchVisible(row, record, state, { tables: c.tables })) continue
+        if (!rebuilding && !initialize && !record?.claims?.random_habitat && record?.active !== true) continue
+        if (
+            !worldSearchVisible(row, rebuilding ? { ...record, active: true, complete: false } : record, state, {
+                tables: c.tables,
+            })
+        )
+            continue
         // Existing explicit unowned declarations are not silently relabelled,
         // rerolled or repaired from a different provenance.
-        if (record?.expand_data?.random_battle_group && !record.claims?.random_habitat) continue
+        if (!rebuilding && record?.expand_data?.random_battle_group && !record.claims?.random_habitat) continue
         let prepared
         try {
             valid(
@@ -363,15 +370,15 @@ export function refreshRandomHabitats(
             const tag = conditions.get(model.common) && model.complete.length ? 'complete' : 'normal'
             const current = old ? managedRandomHabitat(c.tables, row.expandId, record) : null
             const root = ((3n << 56n) | BigInt(row.id)).toString()
-            if (current && !sceneReset && locked(state, root, runtime, current.source)) continue
+            if (current && !sceneReset && !rebuilding && locked(state, root, runtime, current.source)) continue
             const groups =
-                current && old.pool === tag
+                current && old.pool === tag && !rebuilding
                     ? current.group.random_groups
                     : choose(model[tag], c.randomInt ?? defaultRandom)
             checkGroups(c.tables, model[tag], groups)
             const groupId = groupForPeriod(groups, period),
                 roster = packs(c.tables, groupId)
-            const replacement = !!current && current.groupId !== groupId
+            const replacement = !!current && (current.groupId !== groupId || rebuilding)
             const source = {
                 ...old,
                 version: 1,
@@ -410,10 +417,10 @@ export function refreshRandomHabitats(
                 ...record,
                 obj_id: row.id,
                 pos: record?.pos ?? catalog.object(map, row.id).pos,
-                active: record?.active ?? row.initStatus === 0,
-                complete: record?.complete ?? !!row.initialCompleteState,
-                time: record?.time ?? c.now,
-                next_time: record?.next_time ?? 0,
+                active: rebuilding ? true : (record?.active ?? row.initStatus === 0),
+                complete: rebuilding ? false : (record?.complete ?? !!row.initialCompleteState),
+                time: rebuilding ? c.now : (record?.time ?? c.now),
+                next_time: rebuilding ? 0 : (record?.next_time ?? 0),
                 expand_data: { ...record?.expand_data, random_battle_group: group },
                 claims: { ...record?.claims, random_habitat: source },
             }
@@ -427,6 +434,7 @@ export function refreshRandomHabitats(
         // damaged combat ledger/encoding must abort the player transaction.
         {
             const { next, root, roster, current, replacement, source, groupId } = prepared
+            if (rebuilding) beforeRebirth?.(next.obj_id)
             state.worldObjects ??= {}
             state.worldObjects[key] = next
             const battle = combatState(state, c.now),
@@ -442,7 +450,7 @@ export function refreshRandomHabitats(
                         packIds: activationPacks,
                         active: groupId > 0,
                         activatedAtMs: c.now * 1000,
-                        adoptExisting: !replacement,
+                        adoptExisting: !replacement && !rebirthIds?.has(next.obj_id),
                         sourceKind: 'explicit',
                     })
                 }

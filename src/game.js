@@ -1,4 +1,6 @@
 import { refreshRandomHabitats } from './world-random-habitats.js'
+import { refreshWorldEnemyRespawns } from './world-enemy-respawn.js'
+import { worldEnemyRespawnDue } from './world-enemy-respawn-state.js'
 import { deserialize, serialize } from 'node:v8'
 import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { redPointSnapshot } from './red-point-state.js'
@@ -2075,6 +2077,7 @@ export class Game {
                 if (!battleReport) refreshWorldDailyCollections(context)
                 if (e.name === 'CSProtoTryCreateWorldObj') refreshWorldBossRespawns(context, { force: true })
                 if (e.name === 'CSProtoTryCreateWorldObj') refreshRandomHabitats(context, { before: true })
+                if (e.name === 'CSProtoTryCreateWorldObj') refreshWorldEnemyRespawns(context, { force: true })
                 if (!battleReport) observeMountNoFood(context)
                 const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
                 if (!unchangedReadQueries.has(e.name))
@@ -2192,6 +2195,7 @@ export class Game {
                     syncBattle({ ...context, push: context.pushBefore })
                 }
                 if (!battleReport) refreshRandomHabitats(context)
+                refreshWorldEnemyRespawns(context, { checkBlocked: !battleReport })
                 const mountAcquisition =
                     !battleReport &&
                     (JSON.stringify(state.mountSaddles) !== saddlesBefore ||
@@ -2608,6 +2612,8 @@ export class Game {
                                       (draft.worldBossDaily?.revision ?? 0) !== (base.worldBossDaily?.revision ?? 0) ||
                                       (draft.worldBossRespawns?.revision ?? 0) !==
                                           (base.worldBossRespawns?.revision ?? 0) ||
+                                      (draft.worldEnemyRespawns?.revision ?? 0) !==
+                                          (base.worldEnemyRespawns?.revision ?? 0) ||
                                       (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0) ||
                                       (draft.heroDefeatProgress?.revision ?? 0) !==
                                           (base.heroDefeatProgress?.revision ?? 0) ||
@@ -2778,7 +2784,8 @@ export class Game {
                     Number.isSafeInteger(presentedWorld.time) &&
                     presentedWorld.time >=
                         (currentTransition?.to_map_id === current.world.map_id ? currentTransition.started_at : 0)),
-            bossRespawnReady = !!session?.entered && bossWorldReady && worldBossRespawnDue(current, now)
+            bossRespawnReady = !!session?.entered && bossWorldReady && worldBossRespawnDue(current, now),
+            normalRespawnReady = !!session?.entered && bossWorldReady && worldEnemyRespawnDue(current, now)
         const rebornDoorReady = !!session?.entered && bossWorldReady && this.rebornDoors.due(current, now)
         const homeDue =
                 productionDue(current, now) ||
@@ -2804,6 +2811,7 @@ export class Game {
                 rebornDoorReady ||
                 dnaReady ||
                 bossRespawnReady ||
+                normalRespawnReady ||
                 worldCollectionReady ||
                 foodReady ||
                 petLifeReady ||
@@ -2824,6 +2832,7 @@ export class Game {
             !mountNoFoodReady &&
             !rebornDoorReady &&
             !bossRespawnReady &&
+            !normalRespawnReady &&
             !worldCollectionReady &&
             !foodReady &&
             !petLifeReady &&
@@ -2878,6 +2887,17 @@ export class Game {
                         tables: this.tables,
                         now,
                         arena_now_ms: arenaNowMs,
+                        combatSessionId: session.token,
+                        push: (name, value) => packets.push(this.packet(name, value)),
+                    })
+                if (normalRespawnReady)
+                    refreshWorldEnemyRespawns({
+                        id,
+                        state,
+                        tables: this.tables,
+                        now,
+                        arena_now_ms: arenaNowMs,
+                        randomInt: this.rng,
                         combatSessionId: session.token,
                         push: (name, value) => packets.push(this.packet(name, value)),
                     })

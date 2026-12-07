@@ -9,6 +9,7 @@ import { recordWorldBossKill } from './world-boss-kill-progress.js'
 import { recordWorldBossDeathFact } from './world-boss-death-facts.js'
 import { recordLimitedBossDefeat } from './world-boss-daily.js'
 import { recordWorldBossRespawn } from './world-boss-respawn-state.js'
+import { recordWorldEnemyRetirement } from './world-enemy-respawn-state.js'
 const catalogs = new WeakMap()
 function catalog(tables) {
     let value = catalogs.get(tables)
@@ -87,6 +88,7 @@ export function recordGuidedKill(tables, state, entity, now) {
         const events = (state.taskEvents ??= {})
         events[key] = Math.min(rule.count, (events[key] ?? 0) + 1)
     })
+    if (now !== undefined) recordWorldEnemyRetirement(tables, state, entity, now)
     return activityChanged
 }
 // Old servers saved death but lacked this condition. Recover only the first

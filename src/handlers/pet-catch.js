@@ -1,4 +1,5 @@
 import { inactiveRandomHabitatGroup } from '../world-random-habitats.js'
+import { recordWorldEnemyRetirement, inactiveWorldEnemyRespawnGroup } from '../world-enemy-respawn-state.js'
 import { recordNoviceCounter } from '../novice-counters.js'
 import { recordCaptureProbability } from '../capture-probability-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
@@ -51,7 +52,7 @@ function target(c, value, preview = false, probabilityQuery = false) {
         'Invalid catch target',
         probabilityQuery ? ErrorCode.CatchParamErr : ErrorCode.InvalidArgument,
     )
-    if (inactiveRandomHabitatGroup(c.tables, c.state, id)) {
+    if (inactiveRandomHabitatGroup(c.tables, c.state, id) || inactiveWorldEnemyRespawnGroup(c.tables, c.state, id)) {
         if (preview) return null
         ensure(false, 'Catch target has no current habitat incarnation', ErrorCode.CannotCatch)
     }
@@ -285,6 +286,12 @@ export function registerPetCatch(on, policy = catchPolicy) {
             capture_scope: captureSpawnScope(c.state, id),
         }
         recordCaptureTalent(c, pet, id)
+        recordWorldEnemyRetirement(
+            c.tables,
+            c.state,
+            { ...enemy, uuid: id, hp: 0, alive_state: 1, captured: true },
+            c.now,
+        )
         c.rebornDoors?.settle(c)
         observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.StarSoul)
         // The SCCatchPet success response drives CBT3's local catch result state

@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "userApproved": true,
+    "enabled": true,
+    "rule": "spawnerReborn6|N-seconds",
+    "trigger": "last-selected-member-new-death-or-capture",
+    "offline": "one-observed-life-no-extra-rewards",
+    "legacy": "no-timer-backfill",
+    "TODO": [
+        "The user approved table parameters and the proposed all-member retirement model; backend timer semantics have not been recovered independently.",
+        "Only source-qualified ordinary static type50/51 groups use this model. Limited bosses retain their separate quota/ownership module.",
+        "Do not guess another rebirth kind, RefreshCondition predicate, scripted owner or natural special appearance rates.",
+        "Keep accepted deadlines when table values change; never reconstruct a timer merely by observing an old corpse.",
+        "Timeless legacy packets cannot all be distinguished after UUID reuse. Retain current generation barriers and exact catch receipts.",
+        "Unity corpse disposal, animation and visual timing still need real-client testing."
+    ]
+}

@@ -1,4 +1,5 @@
 import { refreshRandomHabitats } from '../world-random-habitats.js'
+import { refreshWorldEnemyRespawns } from '../world-enemy-respawn.js'
 import { reconcileTaskRangeSignals } from '../task-range-signals.js'
 import { worldBossDailySnapshot } from '../world-boss-daily.js'
 import { refreshWorldBossRespawns } from '../world-boss-respawn.js'
@@ -250,6 +251,14 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
     // roster/encounter only when the prepared publisher actually runs.
     const publish = () => {
         c.rebornDoors?.project(c)
+        let normalBorn = false
+        refreshWorldEnemyRespawns(c, {
+            force: true,
+            publish: false,
+            onBorn: () => {
+                normalBorn = true
+            },
+        })
         refreshRandomHabitats(c, {
             initialize: true,
             sceneReset: [WORLD_MAP_CMD_ENTER, 49].includes(cmd),
@@ -310,7 +319,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         if (!s.sharedTeamRun && s.worldHabitatRuntime?.map_id === w.map_id)
             c.push('CSProtoDayWeatherSync', { weather: w.weather ?? 0 })
         if (!c.combatSnapshotsHandled) pushSceneMode(c)
-        if (!c.combatSnapshotsHandled || bossBorn) {
+        if (!c.combatSnapshotsHandled || bossBorn || normalBorn) {
             // 9103 can discard the client's nonbattle EntitySyncBlock cache.
             // Restore destination state after that packet, in the same stream.
             const ready = { ...c, pushBefore: c.push }
