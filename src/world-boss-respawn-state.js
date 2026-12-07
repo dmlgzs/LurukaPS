@@ -1,20 +1,21 @@
 import policy from '../configs/world-boss-respawn-policy.json' with { type: 'json' }
 import { createHash } from 'node:crypto'
+import { timedSpawnerRebirth } from './world-rebirth-rule.js'
 import { worldBossMarkedSource, worldBossDailyExhausted, worldBossQuotaResetAt } from './world-boss-daily.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
 export const bossUint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => bossUint(n) && n > 0,
-    plain = (v) => v && typeof v === 'object' && !Array.isArray(v),
-    cooldowns = new WeakMap()
+    plain = (v) => v && typeof v === 'object' && !Array.isArray(v)
 ensure(
     policy.version === 1 &&
         policy.origin === 'LOCAL' &&
         policy.userApproved === true &&
         policy.enabled === true &&
-        policy.cooldownSource === 'game.BOSS_ELITE_INTO_CD' &&
-        policy.cooldownUnit === 'minutes' &&
+        policy.cooldownSource === 'world_spawner.spawnerReborn' &&
+        policy.cooldownUnit === 'seconds' &&
+        policy.rebirthType === 6 &&
         policy.sourceModel === 'current-marked-static-single-boss' &&
         policy.quota === 'later-of-cooldown-and-next-business-boundary' &&
         policy.legacy === 'no-backfill' &&
@@ -133,18 +134,6 @@ export function bossRespawnSource(tables, state, map, objectId) {
     ])
     return { row, spawner, pack, signature, guid: ((3n << 56n) | BigInt(objectId)).toString() }
 }
-function cooldown(tables) {
-    if (!cooldowns.has(tables)) {
-        const rows = tables.get('game').filter((r) => r.title === 'BOSS_ELITE_INTO_CD'),
-            minutes = rows.length === 1 && /^\d+$/.test(String(rows[0].value)) ? Number(rows[0].value) : NaN,
-            seconds = minutes * 60
-        if (!positive(seconds)) {
-            console.warn('[world-boss-respawn]', JSON.stringify({ event: 'unavailable-cooldown' }))
-            cooldowns.set(tables, null)
-        } else cooldowns.set(tables, seconds)
-    }
-    return cooldowns.get(tables)
-}
 export function bossRespawnAvailableAt(tables, state, row, now) {
     return Math.max(
         row.cooldown_due,
@@ -177,7 +166,7 @@ export function recordWorldBossRespawn(tables, state, fact) {
     if (!fact || !positive(fact.generation) || !fact.scope_key) return false
     if (!worldBossMarkedSource(tables, fact.map_id, fact.object_id, fact.enemy_pack_id, fact.enemy_id)) return false
     const source = bossRespawnSource(tables, state, fact.map_id, fact.object_id),
-        seconds = cooldown(tables)
+        seconds = source ? (timedSpawnerRebirth(tables, source.spawner.id)?.seconds ?? null) : null
     if (!source || source.pack.id !== fact.enemy_pack_id || source.pack.enemyId !== fact.enemy_id || seconds === null)
         return false
     const old = bossRespawnLedger(state),

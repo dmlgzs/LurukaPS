@@ -5,14 +5,20 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { worldBossQuotaDay, worldBossDailySnapshot } from '../src/world-boss-daily.js'
+import { timedSpawnerRebirth } from '../src/world-rebirth-rule.js'
+import { ErrorCode } from '../src/error-codes.js'
 
-test('a real marked boss death uses the selected UI cooldown, births one new generation and retains quota and global hurt history atomically', () => {
+test('a real marked boss death uses its current spawner cooldown, births one new generation and retains quota and global hurt history atomically', () => {
     const f = petModelFixture('world-boss-respawn-current'),
         map = 100,
         objectId = 200585,
         guid = ((3n << 56n) | BigInt(objectId)).toString(),
         key = `${map}:${objectId}`,
-        seconds = Number(f.tables.get('game').find((r) => r.title === 'BOSS_ELITE_INTO_CD').value) * 60,
+        seconds = Number(
+            f.tables
+                .find('world_spawner', f.tables.find('worldmap_100', objectId).spawnerId)
+                .spawnerReborn.split('|')[1],
+        ),
         boundary = (worldBossQuotaDay(f.tables, 1800000000) + 1) * 86400 - 4 * 3600,
         decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload),
         sql = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
@@ -24,7 +30,15 @@ test('a real marked boss death uses the selected UI cooldown, births one new gen
     f.call = (name, data = {}) => rawCall(name, data, currentSession)
     f.game.clock = () => now
     try {
-        assert.equal(seconds, 3600)
+        assert.equal(seconds, 60)
+        assert.equal(Number(f.tables.get('game').find((r) => r.title === 'BOSS_ELITE_INTO_CD').value) * 60, 3600)
+        assert.equal(timedSpawnerRebirth(f.tables, 99013).seconds, seconds)
+        assert.equal(timedSpawnerRebirth(f.tables, 99012).seconds, 600, 'each source uses its own parameter')
+        assert.equal(timedSpawnerRebirth(f.tables, 99017), null, 'an empty refresh rule does not inherit a timer')
+        assert.throws(
+            () => timedSpawnerRebirth({ find: () => ({ spawnerReborn: '6|0' }) }, 99013),
+            (error) => error.code === ErrorCode.GameConfig,
+        )
         f.store.transact(f.session.id, now, (s) => {
             qualifyCurrentCombatWorld(f.tables, s)
             fundCurrentCombatActors(f.tables, s)
@@ -50,22 +64,32 @@ test('a real marked boss death uses the selected UI cooldown, births one new gen
             hit = (index) => ({
                 base_time: String(now * 1000),
                 uint64_dic: [hero, guid],
-                battle_info: [
-                    {
-                        hurt_info: {
-                            from_id: '1',
-                            tar_id: '2',
-                            hp_change: -definition.max_hp,
-                            dmg_inc_id: index,
-                            verify_info: { op_time: '0' },
-                        },
+                // Current HP phases clamp each hit at its phase boundary.
+                // Supply one distinct accepted hit per phase; this does not
+                // bypass phase protection or replay a complete boss story.
+                battle_info: Array.from({ length: definition.hp_phases?.length ?? 1 }, (_, phase) => ({
+                    hurt_info: {
+                        from_id: '1',
+                        tar_id: '2',
+                        hp_change: -definition.max_hp,
+                        dmg_inc_id: (index - 1) * (definition.hp_phases?.length ?? 1) + phase + 1,
+                        verify_info: { op_time: '0' },
                     },
-                ],
+                })),
             }),
             firstHit = hit(1),
             firstGeneration = f.state().combat.enemyActivations[guid].generation
         assert.equal(f.state().worldBossRespawns, undefined, 'appearance never backfills a timer')
         const death = f.call('BattleInfoReduce', firstHit)
+        assert(
+            entry(),
+            JSON.stringify({
+                entity: f.state().combat.entities[guid],
+                activation: f.state().combat.enemyActivations[guid],
+                facts: f.state().worldBossDeathFacts,
+                now,
+            }),
+        )
         assert.equal(entry().phase, 'cooling')
         assert.equal(entry().cooldown_due, now + seconds)
         assert.equal(entry().available_at, now + seconds)
