@@ -241,28 +241,41 @@ export function syncEntrustEnemyBattle(c, previousEnemyObjectId, publishObjects 
     }))
     publishCombatSceneSnapshot(c, infos, () => {
         publishObjects()
-        const groupAgent = (objectId) => ((3n << 56n) | BigInt(objectId)).toString()
         const single = isSingleEntrust(c)
         if (previousEnemyObjectId && !single) {
-            const agent_uid = groupAgent(previousEnemyObjectId)
-            c.push('SCProtoControlChangeByDelNtf', { agent_uid })
-            c.push('SCProtoObjDisappearNtf', { agent_uid })
+            // Control is keyed by the whole group in ServerMap. Release it
+            // only when the wave ends, then retire its per-slot appearances.
+            for (const enemy of Object.values(c.state.combat.entities ?? {}).filter(
+                (enemy) => enemy.object_id === previousEnemyObjectId,
+            )) {
+                c.push('SCProtoControlChangeByDelNtf', { agent_uid: enemy.uuid })
+                c.push('SCProtoObjDisappearNtf', { agent_uid: enemy.uuid })
+            }
         }
         for (const objectId of single ? [] : new Set(enemies.map((enemy) => enemy.object_id))) {
-            const agent_uid = groupAgent(objectId)
-            // Static groups already have their members in WorldObj.battle_group.
-            // Appear registers the group AOI record and removes preload hide 300;
-            // ownership must follow it so MapService can resolve that record.
-            c.push('SCProtoObjAppearNtf', {
-                agent_uid,
-                agent_type: 4,
-                obj: { obj_id: objectId, obj_type: 3 },
-                lv: enemies.find((enemy) => enemy.object_id === objectId).level,
-            })
+            const living = enemies.filter((enemy) => enemy.object_id === objectId && enemy.hp > 0)
+            if (!living.length) continue
+            // Current GetObjIndex derives each display slot from unit_id.
+            // Packs, levels and vitals already use the existing scene snapshot.
+            for (const enemy of living)
+                c.push('SCProtoObjAppearNtf', {
+                    agent_uid: enemy.uuid,
+                    agent_type: 4,
+                    obj: {
+                        obj_id: objectId,
+                        obj_type: 3,
+                        obj_data: [{ obj_index: enemy.slot, cli_battle_data: { unit_id: enemy.uuid } }],
+                    },
+                    lv: enemy.level,
+                })
             // The intro needs a real loaded target, not an inactive story-temp group.
             // Give the client battle ownership only after the real END callback.
+            // One grant refreshes every unit's AI/control state in this group.
             if (!(materialStoryPending(run) && objectId === run.materialStory.boss_id))
-                c.push('SCProtoControlChangeByAddNtf', { agent_uid, cli_data: { uuid: agent_uid } })
+                c.push('SCProtoControlChangeByAddNtf', {
+                    agent_uid: living[0].uuid,
+                    cli_data: { uuid: living[0].uuid },
+                })
         }
         if (!single && run.battle_complete && !run.chest_claimed && !entrustChestGivenUp(c.tables, run)) {
             const chest = getEntrustCatalog(c.tables).chest(run.entrust_id, run.kind)
