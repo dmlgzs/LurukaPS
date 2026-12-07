@@ -36,7 +36,9 @@ export function worldDifficultyCatalogue(tables) {
 // Pure lookup: enemy damage and movement must never initialize/persist a ledger.
 export function selectedWorldDifficulty(tables, state, mapId = state.world.map_id) {
     const levels = worldDifficultyCatalogue(tables).maps.get(mapId)
-    if (!levels) return state.world.map_id === mapId ? (state.world.difficulty ?? 1) : 1
+    // Current worldMapLvState delegates missing maps to the table template's
+    // default1. Legacy choices may only migrate into a declared map level.
+    if (!levels) return 1
     const saved = state.worldDifficulties?.[mapId]
     if (saved) {
         ensure(
