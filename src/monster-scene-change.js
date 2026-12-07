@@ -73,7 +73,13 @@ export function monsterSceneChangeUpdates(tables, state, request) {
             spawner = row && tables.find('world_spawner', row.spawnerId)
         ensure([0, 1, 2, 3].includes(scene), 'Invalid monster scene', ErrorCode.InvalidArgument)
         const current =
-            (kind === 3 && (spawner?.objectType === 50 || eventTargets.has(objectId))) ||
+            (kind === 3 &&
+                (spawner?.objectType === 50 ||
+                    // Random habitats use the same EnemyGroupUnit scene
+                    // reports, but only an actually declared selected roster
+                    // can identify their current pack and visible slot.
+                    (spawner?.objectType === 51 && !!enemyDefinition(tables, state, id)) ||
+                    eventTargets.has(objectId))) ||
             (kind === 7 && playable.has(id)) ||
             (kind === 4 && !!enemyDefinition(tables, state, id))
         if (current) updates.push({ id, scene })
