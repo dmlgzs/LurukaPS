@@ -1,3 +1,4 @@
+import { inactiveRandomHabitatGroup } from '../world-random-habitats.js'
 import { recordNoviceCounter } from '../novice-counters.js'
 import { recordCaptureProbability } from '../capture-probability-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
@@ -50,6 +51,10 @@ function target(c, value, preview = false, probabilityQuery = false) {
         'Invalid catch target',
         probabilityQuery ? ErrorCode.CatchParamErr : ErrorCode.InvalidArgument,
     )
+    if (inactiveRandomHabitatGroup(c.tables, c.state, id)) {
+        if (preview) return null
+        ensure(false, 'Catch target has no current habitat incarnation', ErrorCode.CannotCatch)
+    }
     const enemy = enemyDefinition(c.tables, c.state, id)
     ensure(
         enemy,

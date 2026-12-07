@@ -1,3 +1,4 @@
+import { refreshRandomHabitats } from './world-random-habitats.js'
 import { deserialize, serialize } from 'node:v8'
 import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { redPointSnapshot } from './red-point-state.js'
@@ -2019,6 +2020,8 @@ export class Game {
                         delete state.mountNoFoodRuntime
                         emit(before, 'CSProtoWorldMapSync', value, { worldPoseOnly: true })
                     },
+                    pushWorldObjects: (value, { before: beforeReply = false } = {}) =>
+                        emit(beforeReply ? before : pushes, 'CSProtoWorldMapSync', value, { worldObjectsOnly: true }),
                     push: Object.assign((name, value) => emit(pushes, name, value, { pushSeq: frame.pushSeq }), {
                         combatSnapshotStream: pushes,
                     }),
@@ -2071,6 +2074,7 @@ export class Game {
                 // reconnects; login preparation must not consume it silently.
                 if (!battleReport) refreshWorldDailyCollections(context)
                 if (e.name === 'CSProtoTryCreateWorldObj') refreshWorldBossRespawns(context, { force: true })
+                if (e.name === 'CSProtoTryCreateWorldObj') refreshRandomHabitats(context, { before: true })
                 if (!battleReport) observeMountNoFood(context)
                 const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
                 if (!unchangedReadQueries.has(e.name))
@@ -2187,6 +2191,7 @@ export class Game {
                     })
                     syncBattle({ ...context, push: context.pushBefore })
                 }
+                if (!battleReport) refreshRandomHabitats(context)
                 const mountAcquisition =
                     !battleReport &&
                     (JSON.stringify(state.mountSaddles) !== saddlesBefore ||

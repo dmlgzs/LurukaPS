@@ -20,21 +20,34 @@ function milliseconds(value) {
 }
 function retiredRelations(graph, root) {
     if (!graph) return graph
+    const affected = (id) => (typeof root === 'string' ? combatEnemyRoot(id) === root : root.has(combatEnemyRoot(id)))
     return Object.fromEntries(
         Object.entries(graph).map(([kind, nodes]) => [
             kind,
             Object.fromEntries(
                 Object.entries(nodes).flatMap(([id, info]) => {
-                    if (kind === 'objects' && combatEnemyRoot(id) === root) return []
+                    if (kind === 'objects' && affected(id)) return []
                     const next = {
                         ...info,
-                        target_obj_ids: info.target_obj_ids.filter((id) => combatEnemyRoot(id) !== root),
+                        target_obj_ids: info.target_obj_ids.filter((id) => !affected(id)),
                     }
                     return next.target_obj_ids.length || next.player_obj_ids.length ? [[id, next]] : []
                 }),
             ),
         ]),
     )
+}
+
+// A real scene reconstruction creates fresh World-state groups. Remove only
+// their old relations; accepted life states and reward history stay intact.
+export function clearCombatGroupRelations(state, roots) {
+    if (state.combat?.map_id !== state.world.map_id || !roots.length) return
+    ensure(
+        roots.every((root) => combatEnemyRoot(root) === root),
+        'Invalid reconstructed enemy group identity',
+        ErrorCode.GameConfig,
+    )
+    state.combat.hatred = retiredRelations(state.combat.hatred, new Set(roots))
 }
 
 // Call only from an authoritative group activation/projection. scopeKey comes

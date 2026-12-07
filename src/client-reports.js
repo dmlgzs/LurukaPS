@@ -78,6 +78,10 @@ export function registerClientReports(on, protocol) {
         // multiplayer player-loaded handshake9601.
         c.state.world.map_load_finished = { map_id: c.state.world.map_id, time: c.now }
         recordSceneFirstVisit(c.tables, c.state, c.now)
+        // Scene initialization can clear GameTime's server-period cache after
+        //9103. Reaffirm the same authoritative period at completed loading.
+        if (!c.state.sharedTeamRun && c.state.worldHabitatRuntime?.map_id === c.state.world.map_id)
+            c.push('CSProtoDayWeatherSync', { weather: c.state.world.weather ?? 0 })
         pushSceneMode(c)
         const ready = { ...c, pushBefore: c.push }
         publishCombatEnemyActivations(ready)

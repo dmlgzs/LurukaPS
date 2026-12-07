@@ -1,3 +1,4 @@
+import { randomHabitatActorScope } from '../world-random-habitats.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure, syncPlayer } from './common.js'
 import { WorldObjectCatalog } from '../world-objects.js'
@@ -230,7 +231,13 @@ export function registerWorldEvents(on, tables) {
         const battle = combatState(c.state, c.now)
         battle.monsterScenes ??= {}
         for (const { id, scene } of updates) {
-            boundedSet(battle.monsterScenes, id, { scene, updated_at: c.now }, 512)
+            const scope = randomHabitatActorScope(c, id, true)
+            boundedSet(
+                battle.monsterScenes,
+                id,
+                { scene, updated_at: c.now, ...(scope ? { habitat_scope: scope } : {}) },
+                512,
+            )
         }
     })
     on('TaskRandomArea', (c, r) => {

@@ -1,3 +1,4 @@
+import { managedRandomHabitat } from './world-random-habitats.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { selectedWorldDifficulty } from './world-difficulty-catalogue.js'
 import { TaskGraphs, asList, nodeConditions } from './tasks.js'
@@ -126,39 +127,44 @@ export function enemyDefinition(tables, state, uuid) {
                 // server snapshot defines which group and pack can be fought/caught.
                 if (spawner?.objectType === 51) {
                     const selected = record?.expand_data?.random_battle_group
-                    const random = tables.find('world_enemy_group_random', dynamic?.expand_id || row.expandId)
-                    const completed = random?.commonCondition
-                        ? trackingConditionResult(
-                              () => worldCondition(random.commonCondition, state, tables),
-                              random.commonCondition,
-                              {
-                                  map_id: state.world.map_id,
-                                  obj_id: object,
-                                  field: 'commonCondition',
-                                  random_id: random.id,
-                              },
-                          )
-                        : false
-                    if (completed === undefined) return null
-                    const pool =
-                        completed && random.conditionCompleteEnemyGroup
-                            ? random.conditionCompleteEnemyGroup
-                            : random?.enemyGroupRandom
-                    const allowed = new Set(
-                        String(pool ?? '')
-                            .split('|')
-                            .flatMap((part) => {
-                                const entries = (part.split('#')[1] ?? '').split(',').map(Number)
-                                return entries.filter((id, index) => index % 2 === 0 && entries[index + 1] > 0)
-                            }),
-                    )
-                    const monster = selected?.monsters?.find((m, index) => (m.obj_key?.obj_index ?? index) === slot)
-                    if (
-                        allowed.has(selected?.record_group_id) &&
-                        monster &&
-                        (!selected.world_indexes || selected.world_indexes.includes(slot))
-                    )
-                        groupId = selected.record_group_id
+                    const managed = managedRandomHabitat(tables, dynamic?.expand_id || row.expandId, record)
+                    if (managed) {
+                        if (managed.group.world_indexes.includes(slot)) groupId = managed.groupId
+                    } else {
+                        const random = tables.find('world_enemy_group_random', dynamic?.expand_id || row.expandId)
+                        const completed = random?.commonCondition
+                            ? trackingConditionResult(
+                                  () => worldCondition(random.commonCondition, state, tables),
+                                  random.commonCondition,
+                                  {
+                                      map_id: state.world.map_id,
+                                      obj_id: object,
+                                      field: 'commonCondition',
+                                      random_id: random.id,
+                                  },
+                              )
+                            : false
+                        if (completed === undefined) return null
+                        const pool =
+                            completed && random.conditionCompleteEnemyGroup
+                                ? random.conditionCompleteEnemyGroup
+                                : random?.enemyGroupRandom
+                        const allowed = new Set(
+                            String(pool ?? '')
+                                .split('|')
+                                .flatMap((part) => {
+                                    const entries = (part.split('#')[1] ?? '').split(',').map(Number)
+                                    return entries.filter((id, index) => index % 2 === 0 && entries[index + 1] > 0)
+                                }),
+                        )
+                        const monster = selected?.monsters?.find((m, index) => (m.obj_key?.obj_index ?? index) === slot)
+                        if (
+                            allowed.has(selected?.record_group_id) &&
+                            monster &&
+                            (!selected.world_indexes || selected.world_indexes.includes(slot))
+                        )
+                            groupId = selected.record_group_id
+                    }
                 }
                 const live =
                     rebornSource || spawner?.objectType === 50

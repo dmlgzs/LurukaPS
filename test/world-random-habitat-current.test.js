@@ -1,0 +1,225 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { configuration } from '../src/config.js'
+import { Tables } from '../src/player.js'
+import { Protocol } from '../src/protocol.js'
+import { Store } from '../src/store.js'
+import { Game } from '../src/game.js'
+import { WorldObjectCatalog } from '../src/world-objects.js'
+import { enemyDefinition } from '../src/enemy-state.js'
+import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
+
+test('current random habitats declare real groups once, preserve unchanged death, follow locked day/night and condition changes, and roll back publication', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'current-random-habitat-')),
+        filename = path.join(directory, 'private.sqlite'),
+        config = configuration(),
+        tables = new Tables(config.tables),
+        protocol = new Protocol(config.base),
+        draws = []
+    let store, game, session, sequence
+    const open = () => {
+        store = new Store(filename)
+        game = new Game(protocol, store, tables, {
+            clock: () => 1800000000,
+            rng: (max) => {
+                draws.push(max)
+                return 0
+            },
+        })
+        session = {}
+        sequence = 1
+    }
+    const call = (name, request = {}) => {
+        const entry = protocol.byName.get('CSProto' + name)
+        return game.dispatch(session, { id: entry.id, seq: sequence++, payload: protocol.encode(entry.req, request) })
+    }
+    const login = () => call('EnterGame', { open_id: 'current-random-habitat-model' })
+    const state = () => store.load(session.id).state
+    const record = (id) => state().worldObjects['100:' + id]
+    const data = (id) => record(id).expand_data.random_battle_group
+    const uid = (object, slot = 0) => ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(object)).toString()
+    const decode = (packets, name) => {
+        const entry = protocol.byName.get(name),
+            packet = packets.find((p) => p.id === entry.id)
+        assert(packet, name + ' response missing')
+        return protocol.decode(entry.rsp, packet.payload)
+    }
+    const snapshot = () => ({
+        state: structuredClone(state()),
+        sql: store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+        pending: structuredClone([...store.pending]),
+        cache: structuredClone(session.syncCache),
+    })
+    const changedObject = (packets, objectId) =>
+        packets
+            .flatMap((packet) =>
+                packet.id === protocol.byName.get('CSProtoWorldMapSync').id
+                    ? (protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload).map_info?.objs ?? [])
+                    : [],
+            )
+            .find((row) => row.obj_id === objectId)
+    try {
+        open()
+        login()
+        store.transact(session.id, 0, (s) => qualifyCurrentCombatWorld(tables, s))
+        const entry = call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        const ordinaryId = 4500033,
+            ordinary = changedObject(entry, ordinaryId)
+        assert(ordinary?.expand_data.random_battle_group)
+        assert.equal(Object.hasOwn(ordinary, 'claims'), false)
+        assert.equal(data(ordinaryId).record_group_id, 5151)
+        assert.deepEqual(data(ordinaryId).world_indexes, [0, 1, 2])
+        assert.equal(decode(entry, 'CSProtoDayWeatherSync').weather, state().world.weather)
+        assert.equal(decode(call('MapLoadFinish'), 'CSProtoDayWeatherSync').weather, state().world.weather)
+        const definition = enemyDefinition(tables, state(), uid(ordinaryId))
+        assert.equal(definition.pack_id, 310002)
+        const born = call('TryCreateWorldObj', { objs: [uid(ordinaryId)] })
+        const hpIndex = born.findIndex((p) => p.id === protocol.byName.get('CSProtoObjBattleInfoSync').id),
+            appearIndex = born.findIndex((p) => p.id === protocol.byName.get('SCProtoObjAppearNtf').id)
+        assert(hpIndex >= 0 && appearIndex > hpIndex)
+        assert.equal(
+            decode(born, 'CSProtoObjBattleInfoSync').infos.find((r) => r.uuid === uid(ordinaryId)).hp,
+            definition.max_hp,
+        )
+        const originalChoices = structuredClone(data(ordinaryId).random_groups),
+            drawCount = draws.length
+        const reading = snapshot()
+        call('ClientQueryObjInfo', { obj_id: [ordinaryId] })
+        assert.deepEqual(snapshot(), reading)
+        assert.equal(draws.length, drawCount)
+
+        store.transact(session.id, 0, (s) => {
+            // Explicit accepted-death checkpoint only for preservation; this
+            // does not claim to simulate a kill or grant kill progress/rewards.
+            s.combat.entities[uid(ordinaryId)] = {
+                uuid: uid(ordinaryId),
+                ...definition,
+                hp: 0,
+                sp: 0,
+                alive_state: 1,
+                updated_at: 1800000000,
+            }
+        })
+        const deathGeneration = record(ordinaryId).claims.random_habitat.generation
+        const noon = call('DayWeatherSync', { weather: 2 })
+        assert.equal(state().combat.entities[uid(ordinaryId)].hp, 0)
+        assert.equal(record(ordinaryId).claims.random_habitat.generation, deathGeneration)
+        assert.equal(
+            changedObject(noon, ordinaryId),
+            undefined,
+            'private period bookkeeping must not replay an unchanged whole group',
+        )
+        assert.deepEqual(data(ordinaryId).random_groups, originalChoices)
+
+        const candidates = Object.entries(state().worldObjects).filter(
+            ([key, row]) => key.startsWith('100:') && row.claims?.random_habitat,
+        )
+        const timed = candidates.find(([, row]) => {
+            const g = row.expand_data.random_battle_group.random_groups
+            return g.length === 1 && g[0].type === 1 && g[0].group_id
+        })?.[1]
+        const dayOnly = candidates.find(([, row]) => {
+            const g = row.expand_data.random_battle_group.random_groups
+            return row !== timed && g.length === 1 && g[0].type === 1 && g[0].group_id
+        })?.[1]
+        assert(timed && dayOnly, 'current eligible data must provide the required time models')
+        const timedId = timed.obj_id,
+            dayId = data(timedId).random_groups.find((g) => g.type === 1).group_id,
+            nightId = data(timedId).random_groups.find((g) => g.type === 2)?.group_id ?? 0
+        const point = new WorldObjectCatalog(tables).object(100, timedId).pos
+        store.transact(session.id, 0, (s) => {
+            s.world.pos = point
+        })
+        call('TryCreateWorldObj', { objs: [uid(timedId)] })
+        call('MonsterSceneChange', { infos: [{ tar_id: uid(timedId), scene: 3 }] })
+        const lockedGeneration = record(timedId).claims.random_habitat.generation
+        call('DayWeatherSync', { weather: 16 })
+        assert.equal(
+            data(timedId).record_group_id,
+            dayId,
+            'a current BattlePerform scope holds its accepted time group',
+        )
+        assert.equal(record(timedId).claims.random_habitat.generation, lockedGeneration)
+        assert.equal(data(dayOnly.obj_id).record_group_id, 0)
+        assert.deepEqual(
+            decode(call('TryCreateWorldObj', { objs: [uid(dayOnly.obj_id)] }), 'CSProtoTryCreateWorldObj').objs,
+            [],
+        )
+        const emptyProbe = snapshot()
+        assert.equal(
+            decode(
+                call('KiboCatchProbability', { cardId: 1000001, objId: uid(dayOnly.obj_id) }),
+                'CSProtoKiboCatchProbability',
+            ).probability,
+            0,
+        )
+        assert.deepEqual(snapshot(), emptyProbe)
+
+        call('MonsterSceneChange', { infos: [{ tar_id: uid(timedId), scene: 2 }] })
+        const nightBorn = call('TryCreateWorldObj', { objs: [uid(timedId)] })
+        assert.equal(data(timedId).record_group_id, nightId)
+        assert.equal(record(timedId).claims.random_habitat.generation, lockedGeneration + 1)
+        assert(changedObject(nightBorn, timedId))
+        assert.equal(
+            state().combat.entities[uid(ordinaryId)].hp,
+            0,
+            'another habitat switching must preserve this unchanged death',
+        )
+        const beforeFault = snapshot(),
+            encode = protocol.encode.bind(protocol),
+            mapRsp = protocol.byName.get('CSProtoWorldMapSync').rsp
+        protocol.encode = (name, value) => {
+            if (name === mapRsp && value.cmd === 2 && value.map_info?.objs?.some((r) => r.obj_id === timedId))
+                throw Error('random-habitat-publish-codec')
+            return encode(name, value)
+        }
+        assert.throws(() => call('DayWeatherSync', { weather: 1 }), /random-habitat-publish-codec/)
+        assert.deepEqual(snapshot(), beforeFault)
+        protocol.encode = encode
+        call('DayWeatherSync', { weather: 1 })
+        assert.equal(data(timedId).record_group_id, dayId)
+        assert.equal(data(dayOnly.obj_id).record_group_id > 0, true)
+
+        const beforeSwitch = record(ordinaryId).claims.random_habitat.generation
+        store.transact(session.id, 0, (s) => {
+            // Current condition400201 completion is a qualified branch input,
+            // not a replay of that task or fabricated task rewards.
+            s.taskRecords.push({ task_id: 400201, count: 1, time: 1800000000 })
+        })
+        call('DayWeatherSync', { weather: 1 })
+        assert.equal(data(ordinaryId).record_group_id, 5113)
+        assert.equal(record(ordinaryId).claims.random_habitat.generation, beforeSwitch + 1)
+        const choices = structuredClone(data(ordinaryId).random_groups),
+            generation = record(ordinaryId).claims.random_habitat.generation,
+            finalDefinition = enemyDefinition(tables, state(), uid(ordinaryId))
+        call('TryCreateWorldObj', { objs: [uid(ordinaryId)] })
+        store.transact(session.id, 0, (s) => {
+            s.combat.entities[uid(ordinaryId)] = {
+                uuid: uid(ordinaryId),
+                ...finalDefinition,
+                hp: 0,
+                sp: 0,
+                alive_state: 1,
+                updated_at: 1800000000,
+            }
+        })
+        store.close()
+        store = undefined
+        open()
+        login()
+        const beforeReentryDraws = draws.length
+        call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        assert.equal(draws.length, beforeReentryDraws)
+        assert.deepEqual(data(ordinaryId).random_groups, choices)
+        assert.equal(record(ordinaryId).claims.random_habitat.generation, generation)
+        assert.equal(state().combat.entities[uid(ordinaryId)].hp, 0)
+    } finally {
+        store?.close()
+        assert.equal(path.dirname(directory), os.tmpdir())
+        assert(path.basename(directory).startsWith('current-random-habitat-'))
+        fs.rmSync(directory, { recursive: true, force: true })
+    }
+})

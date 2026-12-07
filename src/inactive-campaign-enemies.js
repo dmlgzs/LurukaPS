@@ -1,9 +1,12 @@
+import { inactiveRandomHabitatGroup } from './world-random-habitats.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { TaskGraphs, asList, nodeConditions } from './tasks.js'
 import { abyssTables } from './abyss-catalog.js'
 import { taskOverrideNodeIds } from './task-action-data.js'
 const catalogs = new WeakMap()
 export function inactiveCampaignEnemyGroup(tables, state, uuid) {
+    const habitat = inactiveRandomHabitatGroup(tables, state, uuid)
+    if (habitat) return habitat
     const id = BigInt(uuid),
         run = state.storyCampaign
     if (Number(id >> 56n) === 3 && state.abyssRun?.map_id === state.world.map_id) {

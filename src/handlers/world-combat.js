@@ -1,3 +1,4 @@
+import { recordRandomHabitatRelation } from '../world-random-habitats.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
 import { recordPetCombatSpecies } from '../pet-combat-species-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
@@ -354,6 +355,7 @@ export function registerWorldCombat(on) {
             ensure(value.target_obj_ids.length <= 256 && value.player_obj_ids.length <= 64, 'Hatred list too large')
             if (!value.target_obj_ids.length && !value.player_obj_ids.length) delete table[id]
             else boundedSet(table, id, value, 512)
+            if (targetIds.length || playerIds.length) recordRandomHabitatRelation(c, [id, ...targetIds], !!r.inc)
             if (
                 r.inc &&
                 recordPetCombatSpecies(c, {

@@ -1,3 +1,4 @@
+import { randomHabitatActorScope, inactiveRandomHabitatGroup } from './world-random-habitats.js'
 import { enemyWireHp, enemyPhaseInfo, pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { currentCaptureResult, clearSupersededCaptureTombstone } from './pet-capture-scope.js'
 import { createHash } from 'node:crypto'
@@ -479,6 +480,7 @@ function prepareEnemy(c, descriptor, battle) {
 }
 
 function describeCreation(c, id) {
+    if (id.kind === 3 && inactiveRandomHabitatGroup(c.tables, c.state, id.guid)) return null
     try {
         return describe(c, id)
     } catch (error) {
@@ -689,7 +691,12 @@ export function createWorldObjectAoi(c, request) {
         // LOCAL first logical admission/source-generation flag. Reconnecting
         // or releasing an AOI lease alone cannot make a logical actor new.
         const is_new = previous ? previous.source_key !== sourceKey : !priorEnemy
-        leases.agents[id] = { active: true, source_key: sourceKey }
+        const habitatScope = descriptor.definition ? randomHabitatActorScope(c, id) : undefined
+        leases.agents[id] = {
+            active: true,
+            source_key: sourceKey,
+            ...(habitatScope ? { habitat_scope: habitatScope } : {}),
+        }
         objs.push({ guid: id, agent_uid: id, is_new })
     }
     // Receipts are scoped to this real runtime and finite admitted sources;

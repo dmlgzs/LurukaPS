@@ -1,3 +1,4 @@
+import { managedRandomHabitat } from './world-random-habitats.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -189,25 +190,29 @@ export class PetTrackingCatalog {
                 spawner.objectType === 50 ? record?.expand_data?.battle_group : record?.expand_data?.random_battle_group
             let groupId = row.expandId
             if (spawner.objectType === 51) {
-                const random = this.random.get(row.expandId)
-                // A habitat probability is not an actual spawned selection.
-                const completed = random?.common
-                    ? condition(
-                          random.common,
-                          state,
-                          {
-                              map_id: map,
-                              obj_id: row.id,
-                              field: 'commonCondition',
-                              random_id: row.expandId,
-                          },
-                          this.tables,
-                      )
-                    : false
-                if (completed === undefined) continue
-                const allowed = completed && random.completed.size ? random.completed : random?.normal
-                groupId = group?.record_group_id
-                if (!allowed?.has(groupId)) continue
+                const managed = managedRandomHabitat(this.tables, row.expandId, record)
+                if (managed) groupId = managed.groupId
+                else {
+                    const random = this.random.get(row.expandId)
+                    // A habitat probability is not an actual spawned selection.
+                    const completed = random?.common
+                        ? condition(
+                              random.common,
+                              state,
+                              {
+                                  map_id: map,
+                                  obj_id: row.id,
+                                  field: 'commonCondition',
+                                  random_id: row.expandId,
+                              },
+                              this.tables,
+                          )
+                        : false
+                    if (completed === undefined) continue
+                    const allowed = completed && random.completed.size ? random.completed : random?.normal
+                    groupId = group?.record_group_id
+                    if (!allowed?.has(groupId)) continue
+                }
             }
             const definition = this.groups.get(groupId)
             if (!definition) continue
