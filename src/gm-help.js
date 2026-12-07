@@ -16,6 +16,7 @@ const sections = [
         '/unlockallsaddles（/allsaddles）：补齐当前配置中的骑鞍。',
         '/level <等级>：设置玩家等级并清空当前经验；等级须在当前表中存在。',
         '/statboost [on|off]：当前连接内，编队角色及奇波攻击/防御/生命上限各+10000；默认on，不叠加，重连失效。',
+        '/catchalways [on|off]：当前连接后续合法捕捉必成；默认on，off恢复概率，重连失效，不补改旧结果。',
         '/heal：恢复已拥有角色的生命和SP，并解除死亡状态。',
     ].join('\n'),
     [

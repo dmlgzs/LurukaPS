@@ -3,10 +3,11 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { calculatePetCatchRate, currentPetCatchInputs } from './pet-catch-rate.js'
 import { catchAttemptCount } from './pet-catch-history.js'
+import { gmCatchGuaranteed } from './gm-session-battle.js'
 const realtime = new WeakMap()
 
 // 11914 uses integer basis points; the current client displays this value /100.
-// Keep the existing offline settlement policy and its information probe identical.
+// The approved current formula and settlement use the same effective chance.
 export function petCatchOutcome(value = policy, context = undefined) {
     ensure(
         value?.version === 1 &&
@@ -41,11 +42,14 @@ export function petCatchOutcome(value = policy, context = undefined) {
                 c.tables.get('game').some((r) => r.title === 'PET_CATCH_REAL_TIME_ENABLE' && r.value === '1'),
             )
         ensure(realtime.get(c.tables), 'Current probability model requires real-time catch', ErrorCode.FunctionClosed)
-        const probability = calculatePetCatchRate(
+        const calculated = calculatePetCatchRate(
             c.tables,
             card,
             card.isFixed ? {} : currentPetCatchInputs(c, target, card, catchAttemptCount(c, target.id, card.type)),
         )
+        // Override chance only after ordinary target/card/input validation.
+        // This connection-local flag never changes an already sealed receipt.
+        const probability = gmCatchGuaranteed(c) ? 10000 : calculated
         if (!settle) return { probability }
         const roll = probability === 10000 ? 0 : probability === 0 ? 10000 : c.randomInt(10000)
         ensure(

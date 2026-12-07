@@ -12,7 +12,7 @@ import { grantRewards } from '../rewards.js'
 import { syncLinkPower } from '../currency.js'
 import { markAdminAcquisitionDraft } from '../home-currency-acquisition.js'
 import { heroModules, heroBattleLimits, syncBattle } from '../battle.js'
-import { setGmBattleBoost } from '../gm-session-battle.js'
+import { setGmBattleBoost, setGmCatchGuaranteed } from '../gm-session-battle.js'
 import { gmHelpMessages, gmHelpText } from '../gm-help.js'
 import { serverChatNotice } from '../server-chat.js'
 import { rememberMap, worldSync } from './world.js'
@@ -29,7 +29,7 @@ import {
     taskSnapshot,
 } from '../tasks.js'
 const help =
-    'help | acceptall [dev] | cleardevtasks | giveall | giveallgifts | giveallheroes (allheroes) | giveallpets (allpets) | unlockallsaddles (allsaddles) | item <id> <count> | give <type> <id> <count> [pet-special] | gold <count> | diamond <count> | level <level> | monthcard <count> | statboost [on|off] | heal | tp <birth-point-id> | taskgoal | unlockmaps | unlockpoints (allpoints)'
+    'help | acceptall [dev] | cleardevtasks | giveall | giveallgifts | giveallheroes (allheroes) | giveallpets (allpets) | unlockallsaddles (allsaddles) | item <id> <count> | give <type> <id> <count> [pet-special] | gold <count> | diamond <count> | level <level> | monthcard <count> | statboost [on|off] | catchalways [on|off] | heal | tp <birth-point-id> | taskgoal | unlockmaps | unlockpoints (allpoints)'
 const decoder = new TextDecoder('utf-8', { fatal: true })
 function string(value) {
     const bytes = Buffer.from(value ?? '', 'base64')
@@ -229,6 +229,13 @@ export function createGMRunner({ enabled = true } = {}) {
             result = enabled
                 ? 'Session ATK/DEF/max HP +10000 for active heroes and pets (no stacking; current connection only)'
                 : 'Session stat boost disabled'
+        } else if (name === 'catchalways') {
+            ensure(args.length <= 1 && (!args.length || ['on', 'off'].includes(args[0])), 'Usage: catchalways [on|off]')
+            const enabled = args[0] !== 'off'
+            setGmCatchGuaranteed(c, enabled)
+            result = enabled
+                ? 'Guaranteed subsequent legal catches for this connection only; reconnect resets to probability'
+                : 'Session catch override disabled; subsequent catches use probability'
         } else if (name === 'heal') {
             count(0)
             for (const hero of c.state.player.heros_info.heros) {

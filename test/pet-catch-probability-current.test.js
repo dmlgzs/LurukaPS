@@ -156,7 +156,11 @@ test('real account12 request11914 resolves task106002/56 customized enemy and re
 test('query, preview, reservation and actual catch share the local success policy, and retries/relogin never grant twice', () => {
     const f = fixture('settlement')
     try {
-        assert.equal(f.query().probability, petCatchOutcome().probability)
+        assert.equal(
+            f.query().probability,
+            10000,
+            'the current customized tutorial target is guaranteed by its coefficients',
+        )
         f.store.transact(f.session.id, 0, (state) =>
             state.player.sbag_infos.items.push({ itemid: cardId, itemnum: 1, itemtype: 3, guid: '600001' }),
         )
@@ -174,8 +178,8 @@ test('query, preview, reservation and actual catch share the local success polic
         const request = { tar_id: targetId, item_id: cardId, catch_key: card.catch_key, day_weather: 1 },
             result = f.decode('CatchPet', f.call('CatchPet', request)),
             pet = f.state().pets.find((row) => row.guid === result.guid)
-        assert.equal(result.success, petCatchOutcome().success)
-        assert.equal(result.rand_rate, petCatchOutcome().randRate)
+        assert.equal(result.success, true)
+        assert.equal(result.rand_rate, 1)
         assert.equal(pet.config_id, 500297)
         assert.equal(pet.customized_id, 5002971)
         assert.deepEqual(pet.gene_infos, preview.gene_infos)

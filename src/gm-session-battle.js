@@ -14,11 +14,20 @@ export function withGmBattleSession(tables, session, operation) {
     const live = runtime(tables),
         previous = live.current,
         owner = live.owners.get(session.id),
-        draft = { session, enabled: owner?.session === session && owner.enabled }
+        draft = {
+            session,
+            enabled: owner?.session === session && owner.enabled,
+            catchGuaranteed: owner?.session === session && owner.catchGuaranteed,
+        }
     live.current = draft
     try {
         const result = operation()
-        if (session.entered) live.owners.set(session.id, { session, enabled: !!draft.enabled })
+        if (session.entered)
+            live.owners.set(session.id, {
+                session,
+                enabled: !!draft.enabled,
+                catchGuaranteed: !!draft.catchGuaranteed,
+            })
         return result
     } finally {
         live.current = previous
@@ -32,6 +41,16 @@ export function setGmBattleBoost(c, enabled) {
     const draft = runtime(c.tables).current
     ensure(draft?.session.entered && draft.session.id === c.id, 'GM boost requires the current game session')
     draft.enabled = enabled
+}
+export function setGmCatchGuaranteed(c, enabled) {
+    const draft = runtime(c.tables).current
+    ensure(draft?.session.entered && draft.session.id === c.id, 'GM catch override requires the current game session')
+    ensure(typeof enabled === 'boolean', 'Invalid GM catch override')
+    draft.catchGuaranteed = enabled
+}
+export function gmCatchGuaranteed(c) {
+    const draft = runtimes.get(c.tables)?.current
+    return !!(draft?.session.entered && draft.session.id === c.id && draft.catchGuaranteed)
 }
 export function isGmBattleSubmodule(module, sub) {
     return module.module_type === 3 && sub.sub_module_id === submodule
