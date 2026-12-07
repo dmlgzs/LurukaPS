@@ -5,7 +5,16 @@ import { sceneModePayload } from './scene-mode.js'
 // MultiplePlayingData0602bf60/69 consumes MultiCampaignInfo.startTime in ms;
 // current solo material/weekly/crisis producers send epoch milliseconds.
 // No relative or default clock is assigned to unrelated dungeon families.
-export function materialCampaignClockSnapshot(tables, state, now) {
+export function materialCampaignPausedMs(run, atMs, pausedAt = run.campaign_pause_at_ms) {
+    return (
+        (run.campaign_paused_ms ?? 0) +
+        (pausedAt === undefined
+            ? 0
+            : Math.max(0, atMs - Math.max(pausedAt, (run.battle_start_time ?? run.start_time ?? 0) * 1000)))
+    )
+}
+
+export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 1000) {
     const run = state.entrust?.run
     if (
         !run ||
@@ -22,29 +31,95 @@ export function materialCampaignClockSnapshot(tables, state, now) {
     const city = tables.find('world_city', run.map_id)
     ensure(city, 'Material campaign clock scene is unavailable', ErrorCode.GameConfig)
     if (city.type !== 12) return null
-    const payload = sceneModePayload(tables, state, { multiplayer: true })
+    const payload = sceneModePayload(tables, state)
     if (!payload) return null // Existing resolver records the unresolved model.
     const mode = tables.find('scene_mode', payload.mode)
     ensure(
-        mode?.isMultiPlay === 1 && mode.sceneTypeId === 12,
+        mode?.sceneTypeId === 12 && [0, 1].includes(mode.isTimeStop),
         'Material campaign clock mode is inconsistent',
         ErrorCode.GameConfig,
     )
-    ensure(mode.isTimeStop === 0, 'Pausable material campaign clock model is not implemented', ErrorCode.FunctionClosed)
     ensure(
-        Number.isSafeInteger(now) && now >= 0 && Number.isSafeInteger(now * 1000),
-        'Invalid material campaign clock anchor',
+        mode.isTimeStop === 0 || run.kind === 'material',
+        'Pausable dungeon clock is not implemented',
+        ErrorCode.FunctionClosed,
+    )
+    ensure(Number.isSafeInteger(nowMs) && nowMs >= 0, 'Invalid material campaign clock anchor', ErrorCode.GameConfig)
+    const pausable = mode.isTimeStop === 1,
+        stopped = pausable && !!run.end_time,
+        atMs = stopped ? run.end_time * 1000 : nowMs,
+        pausedAt =
+            run.campaign_pause_at_ms ??
+            (state.world.pause?.operate
+                ? Number.isSafeInteger(state.world.pause.updated_at)
+                    ? state.world.pause.updated_at * 1000
+                    : atMs
+                : undefined),
+        pausedMs = pausable ? materialCampaignPausedMs(run, atMs, pausedAt) : 0
+    ensure(
+        Number.isSafeInteger(pausedMs) && pausedMs >= 0 && pausedMs <= atMs,
+        'Invalid material campaign pause accounting',
         ErrorCode.GameConfig,
     )
     return {
         name: 'campaign',
-        now_ms: String(now * 1000),
-        sync_time_ms: String(now * 1000),
-        paused: false,
-        total_paused_ms: '0',
+        now_ms: String(atMs - pausedMs),
+        sync_time_ms: String(nowMs),
+        paused: pausable && (stopped || !!state.world.pause?.operate),
+        total_paused_ms: String(pausedMs),
     }
 }
 export function publishMaterialCampaignClock(c) {
-    const value = materialCampaignClockSnapshot(c.tables, c.state, c.now)
+    const value = materialCampaignClockSnapshot(c.tables, c.state, c.now, c.arena_now_ms)
     if (value) c.pushBefore('SCProtoPausableClockSync', value)
+}
+
+export function updateMaterialCampaignPause(c, request) {
+    const run = c.state.entrust?.run
+    if (run?.kind !== 'material' || c.state.sharedTeamRun || run.map_id !== c.state.world.map_id) return false
+    const mode = sceneModePayload(c.tables, c.state)
+    if (!mode || c.tables.find('scene_mode', mode.mode).isTimeStop !== 1) return false
+    const stamp = String(request.game_time ?? '0'),
+        previous = String(c.state.world.pause?.game_time ?? '0')
+    ensure(
+        /^(0|[1-9][0-9]*)$/.test(stamp) && BigInt(stamp) <= 0xffffffffffffffffn,
+        'Invalid material pause timestamp',
+        ErrorCode.InvalidArgument,
+    )
+    ensure(
+        /^(0|[1-9][0-9]*)$/.test(previous) && BigInt(previous) <= 0xffffffffffffffffn,
+        'Invalid saved pause timestamp',
+        ErrorCode.GameConfig,
+    )
+    if (
+        stamp !== '0' &&
+        (BigInt(stamp) < BigInt(previous) ||
+            (stamp === previous && !!request.operate !== !!c.state.world.pause?.operate))
+    ) {
+        publishMaterialCampaignClock(c)
+        return true
+    }
+    const nowMs = c.arena_now_ms ?? c.now * 1000
+    if (request.operate) run.campaign_pause_at_ms ??= nowMs
+    else {
+        const pausedAt =
+            run.campaign_pause_at_ms ??
+            (c.state.world.pause?.operate ? c.state.world.pause.updated_at * 1000 : undefined)
+        if (run.battle_start_time && pausedAt !== undefined)
+            run.campaign_paused_ms = materialCampaignPausedMs(run, run.end_time ? run.end_time * 1000 : nowMs, pausedAt)
+        if (pausedAt !== undefined && run.corpse_cleanup)
+            run.corpse_cleanup = Object.fromEntries(
+                Object.entries(run.corpse_cleanup).map(([id, corpse]) => [
+                    id,
+                    {
+                        ...corpse,
+                        at_ms: corpse.at_ms > pausedAt ? corpse.at_ms + Math.max(0, nowMs - pausedAt) : corpse.at_ms,
+                    },
+                ]),
+            )
+        delete run.campaign_pause_at_ms
+    }
+    c.state.world.pause = { operate: !!request.operate, game_time: stamp, updated_at: c.now }
+    publishMaterialCampaignClock(c)
+    return true
 }

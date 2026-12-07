@@ -140,7 +140,7 @@ import { abyssTimeoutDue, expireAbyssTimeout } from './abyss-battle.js'
 import { installAbyssFormation, abyssDungeonInfo, abyssActorInfo } from './abyss-run.js'
 import { homeExchangeDue, prepareHomeExchange, homeExchangeLoginData } from './home-exchange.js'
 import { ensureReputations, reputationSnapshot } from './reputation.js'
-import { materialDungeonSnapshot } from './material-dungeons.js'
+import { materialDungeonSnapshot, materialCampaignSnapshot } from './material-dungeons.js'
 import { prepareWeeklyQuota, weeklyDungeonSnapshot, weeklyQuotaDue } from './weekly-dungeons.js'
 import { prepareCropOutcomes } from './crop-rewards.js'
 import { reconcileHomeStage } from './home-stage.js'
@@ -3397,7 +3397,11 @@ export class Game {
             ...repeatRewards,
             this.packet('SCProtoDungeonMaterialInfoSync', materialDungeonSnapshot(state)),
             this.packet('CSProtoMultiCampaignInfoSync', {
-                camp: [...weeklyDungeonSnapshot(this.tables, state), ...crisisDungeonSnapshot(this.tables, state).camp],
+                camp: [
+                    ...materialCampaignSnapshot(this.tables, state),
+                    ...weeklyDungeonSnapshot(this.tables, state),
+                    ...crisisDungeonSnapshot(this.tables, state).camp,
+                ],
             }),
             this.packet('CSProtoEntrustStarRewardSync', entrustStarRewardSnapshot(state)),
             ...(state.entrust?.run?.map_id === state.world.map_id
@@ -3422,15 +3426,21 @@ export class Game {
                                     camp: [
                                         {
                                             ...dungeonSnapshot(),
-                                            ...(state.entrust.run.kind === 'weekly'
+                                            ...(state.entrust.run.kind === 'material'
                                                 ? {
                                                       star:
-                                                          state.weeklyDungeonRecords?.[state.entrust.run.entrust_id]
-                                                              ?.star ??
-                                                          state.entrust.run.star_mask ??
-                                                          0,
+                                                          state.materialDungeonRecords?.[state.entrust.run.entrust_id]
+                                                              ?.material_star ?? 0,
                                                   }
-                                                : {}),
+                                                : state.entrust.run.kind === 'weekly'
+                                                  ? {
+                                                        star:
+                                                            state.weeklyDungeonRecords?.[state.entrust.run.entrust_id]
+                                                                ?.star ??
+                                                            state.entrust.run.star_mask ??
+                                                            0,
+                                                    }
+                                                  : {}),
                                         },
                                     ],
                                 }),

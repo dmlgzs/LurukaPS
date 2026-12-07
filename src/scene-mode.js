@@ -42,9 +42,12 @@ export function sceneModePayload(tables, state, { multiplayer } = {}) {
         (run) => run?.map_id === city.id,
     )
     const dungeon = active?.dungeon_id ? tables.find('dungeon', active.dungeon_id) : undefined
-    // Preserve the existing multiple-dungeon authority. A one-person local
-    // instance can still use the multiple-playing protocol/scene service.
-    const multi = multiplayer ?? (city.type === 4 || (city.type === 12 && !!active && active === state.entrust?.run))
+    // MultipleDungeonManager also serves solo material scenes. Only a shared
+    // material run uses the table's multiplayer mode (and disables auto battle).
+    const soloMaterial = active?.kind === 'material' && active === state.entrust?.run && !state.sharedTeamRun
+    const multi =
+        multiplayer ??
+        (city.type === 4 || (city.type === 12 && !!active && active === state.entrust?.run && !soloMaterial))
     let candidates = rows.filter((row) => row.sceneTypeId === city.type && row.isMultiPlay === Number(multi))
     const exact = dungeon && candidates.filter((row) => row.dungeonTypeId === dungeon.dungeonType)
     if (exact?.length) candidates = exact

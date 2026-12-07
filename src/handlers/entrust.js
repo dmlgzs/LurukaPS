@@ -210,7 +210,7 @@ export function syncEntrustStage(
     }
     // WMCT_DYNAMIC_REFRESH updates objects inside the loaded dungeon without
     // running a second scene-entry flow.
-    pushSceneMode(c, { multiplayer: !isSingleEntrust(c) })
+    pushSceneMode(c)
     const creator = mapCreator(c)
     syncEntrustEnemyBattle(c, previousEnemyObjectId, () =>
         c.push('CSProtoWorldMapSync', {
@@ -294,6 +294,7 @@ export function entrustCorpsesDue(state, nowMs) {
     return (
         !!run &&
         !!run.corpse_cleanup &&
+        run.campaign_pause_at_ms === undefined &&
         !state.sharedTeamRun &&
         run.map_id === state.world.map_id &&
         Object.values(run.corpse_cleanup ?? {}).some((corpse) => corpse.at_ms <= nowMs)
@@ -526,13 +527,15 @@ export function syncEntrust(c, run) {
                 }),
             )
         const record =
-            run.kind === 'weekly'
-                ? c.state.weeklyDungeonRecords?.[run.entrust_id]
-                : run.kind === 'crisis'
-                  ? c.state.crisisDungeons?.records?.[run.entrust_id]
-                  : null
+            run.kind === 'material'
+                ? c.state.materialDungeonRecords?.[run.entrust_id]
+                : run.kind === 'weekly'
+                  ? c.state.weeklyDungeonRecords?.[run.entrust_id]
+                  : run.kind === 'crisis'
+                    ? c.state.crisisDungeons?.records?.[run.entrust_id]
+                    : null
         c.pushBefore('CSProtoMultiCampaignInfoSync', {
-            camp: [{ ...multi, star: record?.achieved_mask ?? record?.star ?? multi.star }],
+            camp: [{ ...multi, star: record?.material_star ?? record?.achieved_mask ?? record?.star ?? multi.star }],
         })
         c.pushBefore('CSProtoCurMultiCampaignInfoSync', active ? multi : { ...multi, status: 1 })
     }
@@ -923,7 +926,7 @@ export function registerEntrust(on, tables) {
         c.pushBefore('CSProtoMultiCampaignPlayerLoadingPageCompleteNtf', { u32: c.id })
         // Keep the dungeon's AOI/preload mode and give this local client
         // ownership of the active group through the normal control protocol.
-        pushSceneMode(c, { multiplayer: !isSingleEntrust(c) })
+        pushSceneMode(c)
         syncEntrustEnemyBattle(c)
         replayMaterialStory(c)
     })

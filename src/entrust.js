@@ -19,6 +19,7 @@ import { recordWeeklyVictory } from './weekly-dungeons.js'
 import { entrustChallengeGoals, disabledFormationHeroCount } from './entrust-challenge-goals.js'
 import { crisisBlueprintPlan } from './crisis-blueprint-stages.js'
 import { recordCrisisVictory } from './crisis-dungeons.js'
+import { materialCampaignPausedMs } from './material-campaign-clock.js'
 
 const catalogs = new WeakMap()
 export function getEntrustCatalog(tables) {
@@ -197,6 +198,15 @@ export class EntrustCatalog {
     }
 }
 
+function entrustElapsedMillis(run) {
+    if (!run.end_time || !run.battle_start_time) return 0
+    return Math.max(
+        0,
+        (run.end_time - run.battle_start_time) * 1000 -
+            (run.kind === 'material' ? materialCampaignPausedMs(run, run.end_time * 1000) : 0),
+    )
+}
+
 export function settleEntrustVictory(
     tables,
     state,
@@ -216,7 +226,7 @@ export function settleEntrustVictory(
     const config = catalog.get(run.entrust_id, run.kind)
     const { scene, entrust, dungeon } = config
     const goals = entrustChallengeGoals(tables, run, scene, dungeon)
-    const elapsed = run.end_time - run.battle_start_time
+    const elapsed = entrustElapsedMillis(run) / 1000
     const fresh = freshMaterialVictory || freshMainVictory || freshRepeatVictory || freshActiveDungeonVictory
     // Current parser retains the condition ID. SquadAlive.OnInit reads index1
     // of that full list:60010#0#1 allows zero disabled heroes,not one.
@@ -434,14 +444,17 @@ export function entrustMultiSnapshot(run, participants = 1) {
         // MultiplePlayingData passes these timestamps to a millisecond timer.
         // Supplying Unix seconds made the UI display roughly 20,704 days.
         start_time: String((run.battle_start_time ?? 0) * 1000),
-        end_time: String((run.end_time ?? 0) * 1000),
+        end_time: String(
+            run.end_time
+                ? run.end_time * 1000 -
+                      (run.kind === 'material' ? materialCampaignPausedMs(run, run.end_time * 1000) : 0)
+                : 0,
+        ),
         dungeon_scene_id: run.map_id,
         map_id: run.map_id,
         line_id: 1,
         star: run.star_mask ?? 0,
-        clearance_time: String(
-            run.end_time && run.battle_start_time ? (run.end_time - run.battle_start_time) * 1000 : 0,
-        ),
+        clearance_time: String(entrustElapsedMillis(run)),
     }
 }
 

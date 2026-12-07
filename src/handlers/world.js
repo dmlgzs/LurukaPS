@@ -335,7 +335,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         // the entrust handler assigns the active group's control separately.
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.entrust?.run?.map_id === w.map_id) {
             const single = c.tables.find('world_city', w.map_id)?.type === 2
-            pushSceneMode(c, { multiplayer: !single })
+            pushSceneMode(c)
             // Disposing the previous scene can clear DungeonManager's cached
             // server info. Rebind it after CutWorld selected the destination.
             if (single) {

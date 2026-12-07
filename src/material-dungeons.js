@@ -8,6 +8,16 @@ export function materialDungeonSnapshot(state) {
     return { infos: Object.values(state.materialDungeonRecords ?? {}) }
 }
 
+export function materialCampaignSnapshot(tables, state) {
+    return materialClearFacts(tables, state)
+        .filter((row) => row.count > 0)
+        .map((row) => {
+            const star = state.materialDungeonRecords[row.id].material_star
+            ensure(Number.isInteger(star) && star >= 0 && star <= 7, 'Invalid material star mask', ErrorCode.GameConfig)
+            return { dungeon_id: row.dungeonId, stage_id: row.id, star, status: 4 }
+        })
+}
+
 export function materialDungeonUnlocked(rule, state) {
     return String(rule || '')
         .split('|')

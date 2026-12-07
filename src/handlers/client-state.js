@@ -18,6 +18,7 @@ import { changePlayerTitle, playerTitleList } from '../player-titles.js'
 import { restoreWorldEventRuntime } from '../world-event-runtime.js'
 import { tickServerBreaks } from '../combat-break.js'
 import { updateAbyssPause } from '../abyss-clock.js'
+import { updateMaterialCampaignPause } from '../material-campaign-clock.js'
 import { recordWorldTime } from '../world-time.js'
 export function registerClientState(on, store) {
     on('GamePause', (c, r) => {
@@ -31,6 +32,7 @@ export function registerClientState(on, store) {
         // also covers a resume after no periodic tick ran during the pause.
         tickServerBreaks(c, true)
         if (updateAbyssPause(c, r)) return accepted()
+        if (updateMaterialCampaignPause(c, r)) return accepted()
         c.state.world.pause = { operate: !!r.operate, game_time: gameTime, updated_at: c.now }
         return accepted()
     })
