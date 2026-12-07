@@ -104,6 +104,14 @@ export function refreshWorldEnemyRespawns(c, { force = false, publish = true, ch
         const retire = () => {
             deleteWorldObjectAoi(c, { u64s: source.members })
             retireRuntime(battle, source.members)
+            // A viewed specimen that later died can remain cached in the
+            // guaranteed-success mode. Expire only this proven old life;
+            // permanent caught pets and exact result receipts are separate.
+            if (source.members.some((id) => Object.hasOwn(state.petCatchPreviews ?? {}, id))) {
+                const previews = { ...state.petCatchPreviews }
+                for (const id of source.members) delete previews[id]
+                state.petCatchPreviews = previews
+            }
         }
         if (entry.object_type === 51) {
             const projected = refreshRandomHabitats(c, {

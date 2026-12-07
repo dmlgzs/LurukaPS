@@ -111,6 +111,8 @@ test('current ordinary fixed and random groups schedule only the last real retir
         assert.equal(random.rule.seconds, Number(random.spawner.spawnerReborn.split('|')[1]))
         move(randomId)
         call('TryCreateWorldObj', { objs: random.members })
+        call('GetCatchPetInfo', { tar_id: [random.members[0]], day_weather: state().world.weather })
+        assert(state().petCatchPreviews?.[random.members[0]], 'the real preview request established a specimen')
         const firstKill = hit(random.members.slice(0, 2))
         call('BattleInfoReduce', firstKill)
         assert.equal(timer(randomId), undefined, 'partial retirement cannot start a whole-group timer')
@@ -138,6 +140,11 @@ test('current ordinary fixed and random groups schedule only the last real retir
             'CSProtoCatchPet',
         )
         assert.equal(result.success, true)
+        const acquiredGenes = structuredClone(state().pets.find((p) => p.guid === result.guid).gene_infos)
+        assert(
+            state().petCatchPreviews?.[random.members[0]],
+            'death preserves the viewed specimen until its life expires',
+        )
         assert.equal(timer(randomId).due, now + random.rule.seconds)
         const randomDue = timer(randomId).due,
             timerBeforeReplay = structuredClone(timer(randomId))
@@ -164,6 +171,14 @@ test('current ordinary fixed and random groups schedule only the last real retir
         move(fixed.row.id)
         call('TryCreateWorldObj', { objs: fixed.members })
         const fixedGeneration = generation(fixed.row.id)
+        call('BattleInfoReduce', hit([fixed.members[0]], 1))
+        const firstLifeHp = state().combat.entities[fixed.members[0]].hp
+        call('EnterWorldMap', { map_id: map, point_id: 10045 })
+        call('MapLoadFinish')
+        move(fixed.row.id)
+        const returned = call('TryCreateWorldObj', { objs: fixed.members })
+        assert.equal(generation(fixed.row.id), fixedGeneration, 'scene reentry alone is not a timed group new life')
+        assert.equal(lifeHp(returned, fixed.members[0]), firstLifeHp)
         call('BattleInfoReduce', hit(fixed.members))
         assert.equal(timer(fixed.row.id).due, now + fixed.rule.seconds)
         const fixedDue = timer(fixed.row.id).due
@@ -202,6 +217,12 @@ test('current ordinary fixed and random groups schedule only the last real retir
             'same group ID can have a proven new life',
         )
         assert.equal(currentCaptureResult(state(), random.members[2]), null)
+        assert.equal(
+            state().petCatchPreviews?.[random.members[0]],
+            undefined,
+            'a proven new life must expire the old preview even in guaranteed-success mode',
+        )
+        assert.deepEqual(state().pets.find((p) => p.guid === result.guid).gene_infos, acquiredGenes)
         assert.equal(generation(fixed.row.id), fixedGeneration)
         assert.equal(state().combat.entities[fixed.members[0]].hp, 0)
         assert(
