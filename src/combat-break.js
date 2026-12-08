@@ -4,13 +4,13 @@ import model from '../configs/current-break-effects.json' with { type: 'json' }
 import catalogue from '../configs/current-break-catalog.json' with { type: 'json' }
 import { breakActor, breakProperty } from './combat-break-properties.js'
 import { arenaSkillLogic } from './kibo-arena-attributes.js'
+import { isBreakCombineHeld, breakCombineDue, tickBreakCombines } from './combat-break-combine.js'
 import {
-    observeBreakCombinePoints,
-    isBreakCombineHeld,
-    breakCombineDue,
-    tickBreakCombines,
-    consumeSmallBreakHit,
-} from './combat-break-combine.js'
+    observeJointStrikePoints,
+    consumeJointStrikeHit,
+    jointStrikeDue,
+    tickJointStrikes,
+} from './combat-joint-strike.js'
 import { pairs, specialAttributes } from './battle.js'
 import { enemyDefinition } from './enemy-state.js'
 import { combatEnemyRoot, combatEnemyReportIsCurrent } from './combat-enemy-lifecycle.js'
@@ -374,7 +374,7 @@ export function observeServerBreakHurt(c, hurt) {
     battle.serverBreakHurtReceipts = { ...battle.serverBreakHurtReceipts }
     boundedSet(battle.serverBreakHurtReceipts, key, true, 2048)
     changePoints(c, id, points, force ? -points.max : -roundEven(amount), force, record.attacker, oneBreak)
-    if (oneBreak && !force && consumeSmallBreakHit(c, id, hurt.from_id)) {
+    if (oneBreak && !force && consumeJointStrikeHit(c, id, hurt.from_id)) {
         const next = battle.serverBreaks[id],
             duration = c.tables.find('enemy', definition.config_id)?.kinsHitTime
         if (next.value > 0 && ![1, 2].includes(next.weak_state) && duration > 0) {
@@ -480,7 +480,7 @@ function changePoints(c, id, previous, delta, force, attacker, oneBreak = false)
     if (recordEnemyBreak(c.tables, c.state, id, previous, record)) notifyEnemyBreakAchievements(c)
     if (before !== value || record.weak_state !== previous.weak_state)
         publish(c, id, record, record.weak_state, Math.trunc(record.value), ms, oneBreak)
-    observeBreakCombinePoints(c, id, previous, record)
+    observeJointStrikePoints(c, id, previous, record)
 }
 export function observeServerBreakElement(c, e, previous) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
@@ -575,7 +575,11 @@ export function observeServerBreakElement(c, e, previous) {
     changePoints(c, target, record, delta, config.forceChange, e.buff.attacker_id)
 }
 export function serverBreakDue(state, ms) {
-    return breakCombineDue(state, ms) || Object.values(state.combat?.serverBreaks ?? {}).some((r) => ms >= r.next_ms)
+    return (
+        jointStrikeDue(state, ms) ||
+        breakCombineDue(state, ms) ||
+        Object.values(state.combat?.serverBreaks ?? {}).some((r) => ms >= r.next_ms)
+    )
 }
 export function holdServerBreakUntil(c, id, ms, generation) {
     const record = c.state.combat?.serverBreaks?.[id]
@@ -622,6 +626,7 @@ export function serverBreakSnapshot(c, id) {
     }
 }
 export function tickServerBreaks(c, force = false) {
+    tickJointStrikes(c)
     tickBreakCombines(c)
     const battle = c.state.combat
     if (!battle?.serverBreaks) return

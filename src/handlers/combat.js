@@ -82,6 +82,7 @@ import { ensure } from './common.js'
 import { observeServerBreakElement, observeServerBreakHurt, tickServerBreaks } from '../combat-break.js'
 import { observeBreakProperties } from '../combat-break-properties.js'
 import { registerBreakCombine, recordBreakCombineDamage, observeBreakCombineCast } from '../combat-break-combine.js'
+import { beginJointStrike, endJointStrike } from '../combat-joint-strike.js'
 import { ErrorCode } from '../error-codes.js'
 import { heroModules, heroBattleLimits, heroBattleConfig, petModules, pairs } from '../battle.js'
 import { u64, expandBattleReport, combatState, boundedSet } from '../combat-state.js'
@@ -274,6 +275,7 @@ export function registerCombat(on) {
     const characterDamagePrograms = [characterSummonDamageSource, lumiDamageSource, xiangziSummonDamageSource]
     const characterHealingPrograms = [characterHealSource, teraraHealSource]
     registerBreakCombine(on)
+    on('TeamCombineAttackBegin', (c, r) => beginJointStrike(c, r, actor(c, r.uuid)))
     on('SkillTimelinePosInfo', syncSkillTimelinePosition)
     on('AddBulletBattleLinkNode', syncBulletLinkVisual)
     on('ReportSKillVector3', recordSkillPosition)
@@ -1207,9 +1209,11 @@ export function registerCombat(on) {
             const key = attackId + ':' + targetId,
                 previous = battle.combineAttacks[key] ?? { attack_id: attackId, target_id: targetId }
             boundedSet(battle.combineAttacks, key, { ...previous, [phase + '_at']: c.now }, 128)
+            if (phase === 'end') endJointStrike(c, attackId, targetId)
             c.broadcast({ kind: 'map', map: c.state.world.map_id, sender: c.id }, notification, {
                 attack_id: attackId,
                 target_id: targetId,
             })
+            if (phase === 'begin') return { u32: 0 }
         })
 }

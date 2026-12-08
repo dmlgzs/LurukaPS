@@ -434,6 +434,7 @@ const deferredMessages = new Set([
     'CSProtoBulletActionChange',
     'CSProtoFightBreak',
     'CSProtoBreakCombineAttackBegin',
+    'CSProtoTeamCombineAttackBegin',
     'CSProtoBreakCombineAttackPlayerEnd',
     'CSProtoKiboDuelBTTreeRunning',
     'CSProtoSkillEffectDone',
@@ -452,6 +453,7 @@ const deferredMessages = new Set([
 // These client deltas have replies, but must not reset the relation graph or
 // use ordinary request persistence while combat is running.
 const fastCombatReplies = new Set([
+    'CSProtoTeamCombineAttackBegin',
     'CSProtoReportSKillVector3',
     'CSProtoWorldMapPlayerPlayerAction',
     'CSProtoObjHatredIncSync',

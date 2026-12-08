@@ -2,13 +2,13 @@ import link from '../configs/current-break-link.json' with { type: 'json' }
 import timings from '../configs/current-break-timings.json' with { type: 'json' }
 import policy from '../configs/combat-break-policy.json' with { type: 'json' }
 import { combatEnemyRoot, combatEnemyReportIsCurrent } from './combat-enemy-lifecycle.js'
-import { enemyDefinition } from './enemy-state.js'
 import { activeFormationManager, temporaryHeroes } from './trial-actors.js'
 import { isPlayerDamageSource } from './damage-owner.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { holdServerBreakUntil } from './combat-break.js'
 import { observeArtifactSources } from './source-diagnostics.js'
+import { retireInferredBreakCombines } from './combat-joint-strike.js'
 
 observeArtifactSources('combat-break-link', link.sources)
 const time = (c) => c.arena_now_ms ?? c.now * 1000
@@ -32,7 +32,7 @@ function save(c, id, row) {
 }
 export function isBreakCombineHeld(state, id) {
     const row = state.combat?.breakCombines?.[id]
-    return active(row) && valid(state, id, row)
+    return !['small', 'full'].includes(row?.kind) && active(row) && valid(state, id, row)
 }
 function close(c, id, row, at, finished = false) {
     holdServerBreakUntil(c, id, at, row.generation)
@@ -40,48 +40,6 @@ function close(c, id, row, at, finished = false) {
     // Finish consumer reads participant state; TimerEnd clears that state.
     c.push('SCProtoBreakCombineAttackTimerEnd', { uuid: id })
     save(c, id, { ...row, phase: finished ? 'finished' : 'closed', finished_at: at })
-}
-export function observeBreakCombinePoints(c, id, previous, record) {
-    if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
-    const definition = enemyDefinition(c.tables, c.state, id),
-        enemy = c.tables.find('enemy', definition?.config_id)
-    if (!enemy?.hpBarWeakness) return
-    const old = c.state.combat.breakCombines?.[id],
-        same = old?.generation === record.generation,
-        full = record.weak_state === 1 && previous.weak_state !== 1,
-        thresholds = String(enemy.kinsAtkPoint ?? '')
-            .split('|')
-            .filter(Boolean)
-            .map(Number),
-        small =
-            previous.value > record.value &&
-            thresholds.some(
-                (point) =>
-                    previous.value > (previous.max * point) / 10000 && record.value <= (record.max * point) / 10000,
-            )
-    if (!full && (!small || (same && old.small_consumed))) return
-    if (same && active(old)) {
-        if (!full || old.kind === 'full') return
-        close(c, id, old, time(c))
-    }
-    const duration = setting(c.tables, 'PET_BREAKSKILL_TIMER')
-    ensure(
-        Number.isSafeInteger(duration) && duration > 0,
-        'Break combine timer configuration unavailable',
-        ErrorCode.GameConfig,
-    )
-    const row = {
-        generation: record.generation,
-        phase: 'window',
-        kind: full ? 'full' : 'small',
-        start_ms: time(c),
-        end_ms: time(c) + duration,
-        small_consumed: (same && old.small_consumed) || false,
-        sum_damage: '0',
-        player_id: c.id,
-    }
-    save(c, id, row)
-    c.push('SCProtoBreakCombineAttackTimerBegin', { uuid: id, end_time: String(row.end_ms), player_num: 1 })
 }
 export function recordBreakCombineDamage(c, hurt, acceptedDamage) {
     const id = hurt.tar_id,
@@ -92,19 +50,6 @@ export function recordBreakCombineDamage(c, hurt, acceptedDamage) {
     ensure(policy.combineDamageBasis === 'accepted-hp-loss', 'Unsupported combine damage policy', ErrorCode.GameConfig)
     ensure(Number.isSafeInteger(amount), 'Invalid accepted combine damage', ErrorCode.GameConfig)
     save(c, id, { ...row, sum_damage: (BigInt(row.sum_damage) + BigInt(amount)).toString() })
-}
-export function consumeSmallBreakHit(c, id, source) {
-    const row = c.state.combat.breakCombines?.[id]
-    if (
-        row?.phase !== 'attacking' ||
-        row.kind !== 'small' ||
-        row.small_hit ||
-        !valid(c.state, id, row) ||
-        !isPlayerDamageSource(c.state, source)
-    )
-        return false
-    save(c, id, { ...row, small_hit: true })
-    return true
 }
 function durationWithGrace(duration) {
     ensure(
@@ -117,6 +62,7 @@ function durationWithGrace(duration) {
     return duration + policy.clientCompletionGraceMs
 }
 export function observeBreakCombineCast(c, actor, request, stopped = false) {
+    retireInferredBreakCombines(c)
     const skill = Number(request.skill?.skill_id ?? request.skill_id),
         ms = time(c)
     for (const [id, row] of Object.entries(c.state.combat.breakCombines ?? {})) {
@@ -175,6 +121,9 @@ export function tickBreakCombines(c) {
 }
 export function breakCombineSnapshot(c, id) {
     const row = c.state.combat?.breakCombines?.[id]
+    // The prior automatic solo producer was not a native JointStrike source.
+    // Do not restore its inferred ultimate window into a fresh client actor.
+    if (row?.kind === 'small' || row?.kind === 'full') return null
     if (!active(row) || !valid(c.state, id, row) || time(c) >= row.end_ms) return null
     return {
         end_time: String(row.end_ms),
@@ -185,6 +134,7 @@ export function breakCombineSnapshot(c, id) {
 }
 export function registerBreakCombine(on) {
     on('BreakCombineAttackBegin', (c, request) => {
+        retireInferredBreakCombines(c)
         ensure(
             !c.state.sharedTeamRun,
             'Shared Break combine is not supported by the solo controller',
@@ -194,6 +144,7 @@ export function registerBreakCombine(on) {
             uuid = String(request.uuid),
             row = c.state.combat?.breakCombines?.[id]
         ensure(row && valid(c.state, id, row), 'Break combine target is not active', ErrorCode.InvalidLogic)
+        ensure(!row.retired_reason, 'Inferred solo finisher was retired', ErrorCode.FunctionClosed)
         if (row.hero_guid === uuid && ['attacking', 'finisher', 'finished', 'closed'].includes(row.phase)) return
         ensure(
             row.phase === 'window' && time(c) < row.end_ms,
@@ -226,9 +177,11 @@ export function registerBreakCombine(on) {
         })
     })
     on('BreakCombineAttackPlayerEnd', (c, request) => {
+        retireInferredBreakCombines(c)
         const id = String(request.target_uuid),
             row = c.state.combat?.breakCombines?.[id]
         ensure(row && valid(c.state, id, row), 'Break combine target is not active', ErrorCode.InvalidLogic)
+        ensure(!row.retired_reason, 'Inferred solo finisher was retired', ErrorCode.FunctionClosed)
         if (['finisher', 'finished', 'closed'].includes(row.phase)) return
         ensure(
             row.phase === 'attacking' && row.initial_skill,

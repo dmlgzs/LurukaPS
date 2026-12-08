@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { enemyDefinition } from '../src/enemy-state.js'
+import { enemyHpView } from '../src/enemy-hp-phases.js'
 import { qualifyCurrentCombatWorld, currentFixedGroup } from './combat-normal-current-fixture.js'
 
 test('current ordinary combine returns release zero and accepts end after the admitted monster dies', () => {
@@ -55,7 +56,17 @@ test('current ordinary combine returns release zero and accepts end after the ad
         const appeared = call('TryCreateWorldObj', { objs: fixed.ids }),
             hp = enemyDefinition(tables, state(), target).max_hp
         assert(hp > 0)
-        assert(appeared.some((p) => p.id === 10009 && decode(p).infos.some((r) => r.uuid === target && r.hp === hp)))
+        const definition = enemyDefinition(tables, state(), target),
+            view = enemyHpView(definition, hp)
+        assert(
+            appeared.some((p) => p.id === 10009 && decode(p).infos.some((r) => r.uuid === target && r.hp === view.hp)),
+        )
+        if (view.phase !== undefined)
+            assert(
+                appeared.some(
+                    (p) => p.id === 10010 && decode(p).infos.some((r) => r.uuid === target && r.max_hp === view.max_hp),
+                ),
+            )
         const before = state(),
             encode = protocol.encode
         protocol.encode = function (type, value) {
@@ -82,6 +93,18 @@ test('current ordinary combine returns release zero and accepts end after the ad
             uint64_dic: [hero, target],
             battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -hp } }],
         })
+        for (
+            let phase = 1;
+            state().combat.entities[target].hp > 0 && phase < (definition.hp_phases?.length ?? 1);
+            phase++
+        ) {
+            nowMs += 2
+            call('BattleInfoReduce', {
+                base_time: String(nowMs),
+                uint64_dic: [hero, target],
+                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -hp } }],
+            })
+        }
         assert.equal(state().combat.entities[target].hp, 0)
         assert.equal(state().combat.entities[target].alive_state, 1)
         const dead = structuredClone(state().combat.entities[target]),

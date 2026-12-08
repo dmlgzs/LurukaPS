@@ -5980,7 +5980,7 @@
     "req": "cs.ReqTeamCombineAttackBegin",
     "rsp": "cs.RspTeamCombineAttackBegin",
     "desc": "请求团队合击",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 11230,
