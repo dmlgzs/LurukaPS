@@ -120,7 +120,76 @@ export class GrowupSystem {
                     : Math.max(0, maximum - Math.max(0, Math.min(maximum, g.cur_cost_expedition_count ?? 0)))
             runtime.expeditionRemainingVersion = 1
         }
+        this.normalizeTrainingExperience(entry, id)
         return g
+    }
+    normalizeTrainingExperience(entry, id) {
+        const g = entry.growup,
+            runtime = entry.growupRuntime ?? {}
+        if (runtime.trainingExpVersion === 1) return true
+        if (runtime.trainingExpVersion !== undefined) return false
+        if (!g.cur_starting_id) {
+            entry.growupRuntime = { ...runtime, trainingExpVersion: 1 }
+            return true
+        }
+        const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
+        if (!Array.isArray(g.train_options) || !uint(g.growup_train_exp)) return false
+        if (new Set(g.train_options.map((r) => r.train_option_id)).size !== g.train_options.length) return false
+        const converted = [],
+            original = []
+        let direct = 0,
+            legacy = 0,
+            directConsistent = true
+        for (const option of g.train_options) {
+            const rows = this.tables
+                .get('game_events_cul_train')
+                .filter((r) => r.systemId === id && r.trainOption === option.train_option_id)
+                .sort((a, b) => a.trainLevel - b.trainLevel)
+            if (
+                !rows.length ||
+                rows[0].needEXP !== 0 ||
+                !uint(option.train_exp) ||
+                !rows.some((r) => r.trainLevel === option.train_lv) ||
+                !rows.every(
+                    (r, index) =>
+                        r.trainLevel === index + 1 &&
+                        uint(r.needEXP) &&
+                        (!index || r.needEXP >= rows[index - 1].needEXP),
+                )
+            )
+                return false
+            const levelFor = (total) => rows.filter((r) => r.needEXP <= total).at(-1)?.trainLevel,
+                recovered =
+                    option.train_exp +
+                    rows
+                        .filter((r) => r.trainLevel > 1 && r.trainLevel <= option.train_lv)
+                        .reduce((n, r) => n + r.needEXP, 0)
+            if (!uint(recovered)) return false
+            direct += option.train_exp
+            legacy += recovered
+            directConsistent &&= levelFor(option.train_exp) === option.train_lv
+            original.push({
+                train_option_id: option.train_option_id,
+                train_lv: option.train_lv,
+                train_exp: option.train_exp,
+            })
+            converted.push({ option, recovered, levelFor })
+        }
+        // The independent total was always cumulative in the old server.
+        // Reconcile against it, never guess historical thresholds or downgrade
+        // unknown data merely because a version marker was absent.
+        const cumulative = directConsistent && direct === g.growup_train_exp
+        if (!cumulative && legacy !== g.growup_train_exp) return false
+        g.train_options = converted.map(({ option, recovered, levelFor }) => {
+            const total = cumulative ? option.train_exp : recovered
+            return { ...option, train_exp: total, train_lv: levelFor(total) }
+        })
+        entry.growupRuntime = {
+            ...runtime,
+            trainingExpVersion: 1,
+            ...(!cumulative ? { trainingExpMigration: { from: 'level-remainder', original } } : {}),
+        }
+        return true
     }
     normalizeTrialSelection(g, id) {
         if (!g.cur_starting_id || g.cur_stage < 1 || g.cur_stage > 3) return
@@ -335,7 +404,7 @@ export class GrowupSystem {
             ),
         ].map((train_option_id) => ({ train_option_id, train_lv: 1, train_exp: 0, assist_char_ids: [] }))
         entry.growup = g
-        entry.growupRuntime = { expeditionRemainingVersion: 1 }
+        entry.growupRuntime = { expeditionRemainingVersion: 1, trainingExpVersion: 1 }
         this.permanentEntries.set(g, entry)
         this.effects(g, id, starting.effect)
         sealPermanentInitial(this, entry, id, accountId)
@@ -451,8 +520,13 @@ export class GrowupSystem {
         return true
     }
     train(entry, id, optionId, randomInt) {
-        const g = this.requireRun(entry, id),
-            config = this.config(id),
+        const g = this.requireRun(entry, id)
+        ensure(
+            entry.growupRuntime?.trainingExpVersion === 1,
+            'Saved training experience cannot be safely reconciled',
+            ErrorCode.FunctionClosed,
+        )
+        const config = this.config(id),
             option = g.train_options.find((x) => x.train_option_id === optionId)
         ensure(option, 'Unknown cultivation training option')
         const row = this.tables
@@ -551,7 +625,6 @@ export class GrowupSystem {
         while (true) {
             const next = levels.find((x) => x.trainLevel === option.train_lv + 1)
             if (!next || option.train_exp < next.needEXP) break
-            option.train_exp -= next.needEXP
             option.train_lv = next.trainLevel
         }
         g.growup_train_exp += row.addEXP
