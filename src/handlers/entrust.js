@@ -1000,6 +1000,7 @@ export function registerEntrust(on, tables) {
         }
         if (run?.kind === 'weekly') {
             const rewards = claimWeeklyChest(c, r)
+            c.pushBefore('SCProtoMultiCampaignFinishInfoSync', { reward_claimed_num: 1 })
             syncPlayer({ ...c, push: c.pushBefore })
             syncEntrustStage(c)
             return { reward: { rewards, src: rewardSource(c.tables, 'staminaChest') }, extra_reward: { rewards: [] } }

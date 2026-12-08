@@ -97,6 +97,7 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.equal(result.clearance_time, '2000')
         assert.equal(BigInt(result.end_time) - BigInt(result.start_time), 2000n)
         const box = f.chest(),
+            oldReturn = structuredClone(f.run().return_world),
             stamina = f.balance(3),
             quota = f.balance(104)
         assert.equal(box.id, 1510102, 'exact official capture chest')
@@ -118,9 +119,20 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
             reward = f.reply('StaminaBoxGet', claimed),
             current = f.packet(claimed, 'CSProtoCurMultiCampaignInfoSync'),
             history = f.packet(claimed, 'CSProtoMultiCampaignInfoSync').camp[0]
-        assert.equal(current.status, 1)
-        assert.equal(current.star, 0)
+        assert.equal(current.status, 4, 'claiming keeps the current native settlement; idle would enter Exit')
+        assert.equal(current.star, 7)
         assert.equal(current.reward_claimed_num, 1, 'native IsChestOpened reads this field')
+        assert.equal(f.packet(claimed, 'SCProtoMultiCampaignFinishInfoSync').reward_claimed_num, 1)
+        assert(
+            claimed.findIndex((p) => p.id === 9609) < claimed.findIndex((p) => p.id === 9974),
+            'native claimed-count notification precedes the reward reply',
+        )
+        assert(
+            !claimed.some(
+                (p) => p.id === 9513 && f.protocol.decode(f.protocol.byId.get(9513).rsp, p.payload).status === 1,
+            ),
+            'no transient idle frame can tear down the loaded manager',
+        )
         assert.equal(history.status, 4)
         assert.equal(history.star, 7, 'claiming does not erase historical star facts')
         assert(reward.reward.rewards.length > 0)
@@ -134,7 +146,8 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.deepEqual(f.assets(), paid, 'claim retry cannot charge or grant twice')
         const reconnect = [...f.login(), ...f.ready()]
         const restored = f.packet(reconnect, 'CSProtoCurMultiCampaignInfoSync')
-        assert.equal(restored.status, 1)
+        assert.equal(restored.status, 4, 'a paid-run reconnect must still initialize the current dungeon data')
+        assert.equal(restored.star, 7)
         assert.equal(restored.reward_claimed_num, 1)
         const restarted = f.call('MultiCampaignRestart'),
             fresh = f.packet(restarted, 'CSProtoCurMultiCampaignInfoSync')
@@ -142,6 +155,10 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.equal(fresh.star, 0)
         assert.equal(f.balance(3), stamina - 40n)
         assert.equal(f.balance(104), quota - 1n)
+        const quit = f.call('MultiCampaignQuit'),
+            exited = f.packet(quit, 'CSProtoCurMultiCampaignInfoSync')
+        assert.equal(exited.status, 1, 'only explicit quit releases the current native dungeon')
+        assert.equal(f.state().world.map_id, oldReturn.map_id)
     } finally {
         f?.close()
         keys.forEach((key, i) => (prior[i] === undefined ? delete process.env[key] : (process.env[key] = prior[i])))

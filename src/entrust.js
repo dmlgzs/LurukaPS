@@ -455,9 +455,11 @@ export function entrustMultiSnapshot(run, participants = 1) {
 }
 
 export function currentEntrustMultiSnapshot(run, snapshot) {
-    // A claimed current run is idle to the native UI; history keeps the pass
-    // and star facts from entrustMultiSnapshot. Reuse this on login as well.
-    return run.chest_claimed ? { ...snapshot, status: 1, star: 0, reward_claimed_num: 1 } : snapshot
+    // Claiming a box does not leave the dungeon. Native status1 switches to
+    // Exit; official9513 becomes idle only after the explicit9511 request.
+    // Preserve the caller's stage/stars on claim and reconnect, including the
+    // explicit idle snapshot produced by a genuine exit.
+    return run.chest_claimed ? { ...snapshot, reward_claimed_num: 1 } : snapshot
 }
 
 export function entrustMultiBaseSnapshot(tables, state, accountId, options = {}) {
