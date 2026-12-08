@@ -100,7 +100,29 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
             stamina = f.balance(3),
             quota = f.balance(104)
         assert.equal(box.id, 1510102, 'exact official capture chest')
-        const reward = f.reply('StaminaBoxGet', f.call('StaminaBoxGet', { box_id: box.id, times: 1 }))
+        const beforeClaim = f.protectedState(),
+            beforeClaimSQL = f.rawSQL().player,
+            claimEncode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(9513).rsp) throw Error('weekly-claim-state-codec')
+                return claimEncode.call(this, type, ...args)
+            }
+            assert.throws(() => f.call('StaminaBoxGet', { box_id: box.id, times: 1 }), /weekly-claim-state-codec/)
+            assert.deepEqual(f.protectedState(), beforeClaim)
+            assert.deepEqual(f.rawSQL().player, beforeClaimSQL)
+        } finally {
+            f.protocol.encode = claimEncode
+        }
+        const claimed = f.call('StaminaBoxGet', { box_id: box.id, times: 1 }),
+            reward = f.reply('StaminaBoxGet', claimed),
+            current = f.packet(claimed, 'CSProtoCurMultiCampaignInfoSync'),
+            history = f.packet(claimed, 'CSProtoMultiCampaignInfoSync').camp[0]
+        assert.equal(current.status, 1)
+        assert.equal(current.star, 0)
+        assert.equal(current.reward_claimed_num, 1, 'native IsChestOpened reads this field')
+        assert.equal(history.status, 4)
+        assert.equal(history.star, 7, 'claiming does not erase historical star facts')
         assert(reward.reward.rewards.length > 0)
         assert.equal(f.balance(3), stamina - 40n)
         assert.equal(f.balance(104), quota - 1n)
@@ -110,6 +132,16 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
             [],
         )
         assert.deepEqual(f.assets(), paid, 'claim retry cannot charge or grant twice')
+        const reconnect = [...f.login(), ...f.ready()]
+        const restored = f.packet(reconnect, 'CSProtoCurMultiCampaignInfoSync')
+        assert.equal(restored.status, 1)
+        assert.equal(restored.reward_claimed_num, 1)
+        const restarted = f.call('MultiCampaignRestart'),
+            fresh = f.packet(restarted, 'CSProtoCurMultiCampaignInfoSync')
+        assert.equal(fresh.reward_claimed_num, 0, 'explicit0 clears an opened flag from the previous run')
+        assert.equal(fresh.star, 0)
+        assert.equal(f.balance(3), stamina - 40n)
+        assert.equal(f.balance(104), quota - 1n)
     } finally {
         f?.close()
         keys.forEach((key, i) => (prior[i] === undefined ? delete process.env[key] : (process.env[key] = prior[i])))

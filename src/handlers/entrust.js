@@ -42,6 +42,7 @@ import {
     entrustVictoryComplete,
     ensureEntrustSceneObjects,
     entrustMultiSnapshot,
+    currentEntrustMultiSnapshot,
     entrustMultiBaseSnapshot,
     entrustChestSnapshot,
     entrustChestGivenUp,
@@ -523,7 +524,10 @@ export function syncEntrust(c, run) {
         })
         if (materialStars?.length && record?.material_star === 7)
             c.pushBefore('CSProtoAutoFKSync', { u32s: [run.dungeon_id] })
-        c.pushBefore('CSProtoCurMultiCampaignInfoSync', active ? multi : { ...multi, status: 1 })
+        c.pushBefore(
+            'CSProtoCurMultiCampaignInfoSync',
+            currentEntrustMultiSnapshot(run, active ? multi : { ...multi, status: 1 }),
+        )
     }
     if (materialStars) delete run.material_star_rewards
     c.pushBefore(
@@ -632,7 +636,12 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     }
     ensureEntrustSceneObjects(tables, c.state, c.now)
     const publishDungeon = () => {
-        c.pushBefore('CSProtoCurMultiCampaignInfoSync', { status: 1, dungeon_id: entrust.run.dungeon_id })
+        c.pushBefore('CSProtoCurMultiCampaignInfoSync', {
+            status: 1,
+            dungeon_id: entrust.run.dungeon_id,
+            star: 0,
+            reward_claimed_num: 0,
+        })
         syncEntrust(c, entrust.run)
     }
     if (!deferPublish) publishDungeon()

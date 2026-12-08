@@ -268,6 +268,7 @@ import {
     entrustStarRewardSnapshot,
     ensureEntrustSceneObjects,
     entrustMultiSnapshot,
+    currentEntrustMultiSnapshot,
     entrustMultiBaseSnapshot,
     campaignSnapshot,
     entrustChestSnapshot,
@@ -3413,6 +3414,8 @@ export class Game {
                                 this.packet('CSProtoCurMultiCampaignInfoSync', {
                                     status: 1,
                                     dungeon_id: state.entrust.run.dungeon_id,
+                                    star: 0,
+                                    reward_claimed_num: 0,
                                 }),
                                 this.packet('CSProtoCampaignInfoSync', campaignSnapshot(state.entrust.run)),
                             ]
@@ -3446,7 +3449,10 @@ export class Game {
                                         },
                                     ],
                                 }),
-                                this.packet('CSProtoCurMultiCampaignInfoSync', dungeonSnapshot()),
+                                this.packet(
+                                    'CSProtoCurMultiCampaignInfoSync',
+                                    currentEntrustMultiSnapshot(state.entrust.run, dungeonSnapshot()),
+                                ),
                             ]),
                       this.packet(
                           'SCProtoMultiCampaignPlayerDmgInfoSync',

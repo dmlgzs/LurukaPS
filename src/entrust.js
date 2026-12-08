@@ -420,6 +420,9 @@ export function entrustMultiSnapshot(run, participants = 1) {
     return {
         dungeon_id: run.dungeon_id,
         dungeon_player_num: participants,
+        // One successful opening per current run; paid share multipliers are
+        // not additional openings. Explicit0 clears the previous run's cache.
+        reward_claimed_num: run.chest_claimed ? 1 : 0,
         status:
             run.status === 2
                 ? !materialStoryPending(run) && run.stage_index > 1
@@ -449,6 +452,12 @@ export function entrustMultiSnapshot(run, participants = 1) {
         star: run.star_mask ?? 0,
         clearance_time: String(campaignElapsedMillis(run)),
     }
+}
+
+export function currentEntrustMultiSnapshot(run, snapshot) {
+    // A claimed current run is idle to the native UI; history keeps the pass
+    // and star facts from entrustMultiSnapshot. Reuse this on login as well.
+    return run.chest_claimed ? { ...snapshot, status: 1, star: 0, reward_claimed_num: 1 } : snapshot
 }
 
 export function entrustMultiBaseSnapshot(tables, state, accountId, options = {}) {
