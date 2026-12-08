@@ -1,5 +1,12 @@
 {
-  "version": 1,
-  "attributeMultiplier": 2,
-  "description": "Local compatibility score: twice the sum of final attributes plus table assistant bond scores and examination star bonuses. This is not the official CBT3 formula."
+    "version": 2,
+    "local": true,
+    "officialBackendVerified": false,
+    "attributeModel": "table-point-bands",
+    "attributePointStart": 1,
+    "attributeRounding": "sum-half-up",
+    "history": "preserve-finalized",
+    "legacy": { "1": { "attributeMultiplier": 2 } },
+    "description": "User-approved LOCAL inference: each integer attribute point uses the current game_events_cul_attrRate tier finalscore in basis points. Sum attribute scores and round half up once; add current assistant and examination bonuses. Preserve finalized historical scores.",
+    "todo": "The official 20261208022645 sample is reproduced (12165), but one distinct result cannot prove official point boundaries or rounding. Confirm against additional official results; never refit or regrant historical rewards automatically."
 }

@@ -31,10 +31,12 @@ function fixture(name = 'growup-archive', file = ':memory:') {
     }
     const login = call('EnterGame', { open_id: name })
     store.transact(session.id, 0, (s) => {
-        s.taskRecords = [106010, 106013, 404002].map((task_id) => ({ task_id, count: 1 }))
+        s.taskRecords = [106010, 106013, 106015, 102025, 404002].map((task_id) => ({ task_id, count: 1 }))
+        s.player.basic_info.lv = 20
         s.tasks = s.tasks.filter((t) => t.task_id !== 404002)
+        game.systemUnlocks.prepare(s)
     })
-    call('ActivityGet')
+    call('ActivityConditionOpen', { u32: 60001 })
     const state = () => store.load(session.id).state,
         g = () => state().activities[60001].growup
     const start = () =>
@@ -44,8 +46,8 @@ function fixture(name = 'growup-archive', file = ':memory:') {
     const complete = (values = [1000, 1000, 1000, 1000]) =>
         store.transact(session.id, 0, (s) => {
             const entry = s.activities[60001],
-                run = entry.growup,
-                system = game.activities.growup
+                system = game.activities.growup,
+                run = system.ensure(entry, 60001)
             run.growup_train_attr.forEach((attr, index) => {
                 attr.attr_value = values[index]
             })
@@ -64,7 +66,7 @@ function fixture(name = 'growup-archive', file = ':memory:') {
     return { tables, protocol, store, game, session, call, decode, state, g, start, complete, login }
 }
 const request = (slot = 1) => ({ activity_id: 60001, starting_id: 101, archive_id: slot })
-test('9615 archives the actual completed A-rated run before ACK without changing ordinary state, awards or inventing endless records', () => {
+test('9615 archives the actual completed S-rated run before ACK without changing ordinary state, awards or inventing endless records', () => {
     const f = fixture()
     try {
         f.start()
@@ -72,7 +74,7 @@ test('9615 archives the actual completed A-rated run before ACK without changing
         const before = f.g(),
             owned = structuredClone(f.state().player),
             packets = f.call('ArchiveGrowupData', request())
-        assert(Number(before.final_score) >= 10000 && Number(before.final_score) < 12000)
+        assert.equal(before.final_score, '13570')
         const syncIndex = packets.findIndex((p) => p.id === 9616),
             ackIndex = packets.findIndex((p) => p.id === 9615)
         assert(syncIndex >= 0 && ackIndex > syncIndex)

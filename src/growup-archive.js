@@ -157,11 +157,16 @@ export function archiveGrowupData(c, r, catalog) {
         'Invalid completed cultivation attribute',
         ErrorCode.GameConfig,
     )
-    const score = cultivationScore(system, row.systemId, {
-        attrs: g.growup_train_attr,
-        chrs: g.assist_chars,
-        trails: g.trails,
-    })
+    const score = cultivationScore(
+        system,
+        row.systemId,
+        {
+            attrs: g.growup_train_attr,
+            chrs: g.assist_chars,
+            trails: g.trails,
+        },
+        entry.growupRuntime?.finalScoreVersion ?? 1,
+    )
     ensure(
         /^\d+$/.test(String(g.final_score)) && BigInt(g.final_score) === BigInt(score.total),
         'Completed cultivation score is inconsistent',

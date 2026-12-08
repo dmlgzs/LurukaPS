@@ -80,34 +80,14 @@ export class GrowupSystem {
         const g = (entry.growup ??= this.fresh(id))
         this.permanentEntries.set(g, entry)
         if (entry.growupHistoryScoreVersion !== growupScoreVersion) {
-            for (const record of g.end_data.complete_end) {
-                try {
-                    const score = cultivationScore(this, id, record)
-                    record.top_rating = String(Math.max(Number(record.top_rating ?? 0), score.total))
-                    // A merged ending snapshot cannot reconstruct each opening's
-                    // independent best run. Only update unambiguous old saves.
-                    if (record.starting_ids?.length === 1) {
-                        const win = g.final_wins.find((x) => x.starting_id === record.starting_ids[0])
-                        if (win) win.score = String(Math.max(Number(win.score ?? 0), score.total))
-                    }
-                } catch (error) {
-                    console.warn(`Cultivation history score migration (${id}/${record.id}): ${error.message}`)
-                }
-            }
+            // Preserve already finalized scores; switching a LOCAL formula is
+            // not evidence of a new run or entitlement to historical rewards.
             if (g.cur_stage === 4 && g.cur_growup_trail_stage === 4) {
-                try {
-                    g.final_score = String(
-                        cultivationScore(this, id, {
-                            attrs: g.growup_train_attr,
-                            chrs: g.assist_chars,
-                            trails: g.trails,
-                        }).total,
-                    )
-                } catch (error) {
-                    console.warn(`Cultivation completed score migration (${id}): ${error.message}`)
-                }
+                entry.growupRuntime ??= {}
+                entry.growupRuntime.finalScoreVersion ??= entry.growupHistoryScoreVersion ?? 1
             }
-            entry.growupHistoryScoreVersion = growupScoreVersion
+            if (entry.growupHistoryScoreVersion === undefined || entry.growupHistoryScoreVersion === 1)
+                entry.growupHistoryScoreVersion = growupScoreVersion
         }
         this.normalizeTrialSelection(g, id)
         if (g.cur_starting_id && entry.growupRuntime?.expeditionRemainingVersion !== 1) {
@@ -454,10 +434,12 @@ export class GrowupSystem {
             'Cultivation examinations are incomplete',
         )
         const completedBefore = [...new Set(g.end_data.complete_end.map((record) => record.id))]
-        // Explicitly requested local approximation; never add the intermediate
-        // star accumulator again or modify the battle's score/rate/star mask.
+        // User-approved table-band LOCAL inference, not a recovered backend
+        // formula. Never add intermediate star scores or rewrite prior results.
         const score = cultivationScore(this, id, { attrs: g.growup_train_attr, chrs: g.assist_chars, trails: g.trails })
         g.final_score = String(score.total)
+        const owner = this.permanentEntries.get(g)
+        if (owner) (owner.growupRuntime ??= {}).finalScoreVersion = score.version
         const snapshot = {
             id: ending.endingId,
             top_rating: g.final_score,

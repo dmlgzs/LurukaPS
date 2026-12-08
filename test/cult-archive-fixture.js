@@ -45,8 +45,8 @@ export function fixture(name = 'growup-archive', file = ':memory:', resume = fal
     const complete = (values = [1000, 1000, 1000, 1000]) =>
         store.transact(session.id, 0, (s) => {
             const entry = s.activities[60001],
-                run = entry.growup,
-                system = game.activities.growup
+                system = game.activities.growup,
+                run = system.ensure(entry, 60001)
             run.growup_train_attr.forEach((attr, index) => {
                 attr.attr_value = values[index]
             })
