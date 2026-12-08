@@ -5,7 +5,7 @@ import { commitPermanentEnding } from '../growup-permanent.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { worldSync } from './world.js'
-import { syncBattle } from '../battle.js'
+import { syncBattle, syncDungeonEntryBattle } from '../battle.js'
 import {
     cultTrialRoute,
     cultTrialSnapshot,
@@ -146,7 +146,7 @@ export function registerCultTrial(on, tables, catalog) {
             { ...c, push: c.pushBefore },
             { campaign_start: { group_id: dungeon.groupId, difficulty: dungeon.dungeonGroupOrder } },
         )
-        syncBattle({ ...c, push: c.pushBefore })
+        syncDungeonEntryBattle({ ...c, push: c.pushBefore })
         return {}
     }
     on('EnterCultTrial', (c, r) => start(c, r))

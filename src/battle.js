@@ -15,6 +15,8 @@ import { currentHeroAvailable } from './hero-compatibility.js'
 import { actorTotemAttributes, isHomeTotemRecipient } from './home-totem.js'
 import { gmBattleBoostModule, isGmBattleSubmodule } from './gm-session-battle.js'
 import { friendlyPetBattleInfo, rebaseFriendlyPetMax } from './friendly-pet-state.js'
+import { ErrorCode } from './error-codes.js'
+import { ensure } from './handlers/common.js'
 // CBT3 client evidence: ui_configtpl_herotpl.lua:getHeroConfigAtt;
 // ui_store_hero_data_heroattrmoduleinfo.lua:addSub; const.lua:SpecialAttList.
 export const specialAttributes = new Set([1, 3, 5, 201, 229, 230])
@@ -309,7 +311,7 @@ export function refreshBattleState(tables, state) {
     }
     return heros
 }
-export function syncBattle(c, { actorIds = null, heroSyncReason = 1 } = {}) {
+export function syncBattle(c, { actorIds = null, heroSyncReason = 1, petSyncReason = 1 } = {}) {
     // Current10006 updates actors by GUID (BattleParser06014003), not by
     // replacing the whole roster. Local formation changes can publish only
     // their actors; omitted options retain complete login/recovery snapshots.
@@ -326,11 +328,10 @@ export function syncBattle(c, { actorIds = null, heroSyncReason = 1 } = {}) {
     for (const pet of pets)
         if (c.state.combat?.friendlyPets?.[pet.hero_guid])
             rebaseFriendlyPetMax(c.state, pet.hero_guid, heroBattleLimits(pet).hp)
-    c.push('CSProtoHeroAttrInfoSync', {
-        heros: [...heros, ...pets, ...vehicleBattleAttributes(c.tables, c.state)].filter((actor) =>
-            selected(actor.hero_guid),
-        ),
-    })
+    const attributes = [...heros, ...pets, ...vehicleBattleAttributes(c.tables, c.state)].filter((actor) =>
+        selected(actor.hero_guid),
+    )
+    c.push('CSProtoHeroAttrInfoSync', { heros: attributes })
     const active = activeFormationManager(c.state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
         heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
@@ -349,14 +350,27 @@ export function syncBattle(c, { actorIds = null, heroSyncReason = 1 } = {}) {
                 .filter((pet) => heroIds.has(pet.hero_id))
                 .map(
                     (pet) =>
-                        friendlyPetBattleInfo(c.state, pet.guid, 1) ?? {
+                        friendlyPetBattleInfo(c.state, pet.guid, petSyncReason) ?? {
                             uuid: pet.guid,
                             sp: petSp[pet.guid] ?? 0,
-                            reason: 1,
+                            reason: petSyncReason,
                         },
                 ),
         ].filter((actor) => selected(actor.uuid)),
     })
+}
+
+// Official current9510/9610 entry uses dungeon-reason10009 for the admitted
+// team. Keep cooldown synchronization separate: an all-zero decoded sample
+// does not prove that entering a scene cancels every existing cooldown.
+export function syncDungeonEntryBattle(c) {
+    const manager = activeFormationManager(c.state),
+        group = manager?.groups.find((entry) => entry.id === manager.cur_group)
+    ensure(group?.heros.length, 'Dungeon entry formation is unavailable', ErrorCode.GameConfig)
+    const actorIds = new Set(
+        group.heros.flatMap((slot) => [slot.hero_id, slot.pet_id]).filter((id) => id && id !== '0'),
+    )
+    syncBattle(c, { actorIds, heroSyncReason: 4, petSyncReason: 0 })
 }
 
 export function petModules(tables, state, pet, heroes) {

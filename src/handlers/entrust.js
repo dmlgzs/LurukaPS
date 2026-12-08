@@ -24,7 +24,7 @@ import { claimWeeklyChest } from '../weekly-chest.js'
 import { claimCrisisChest } from '../crisis-chest.js'
 import { requireCrisisPolicy, crisisOverStarRewardSnapshot, markCrisisOverStarRewardSent } from '../crisis-dungeons.js'
 import { ensure, syncPlayer } from './common.js'
-import { syncBattle } from '../battle.js'
+import { syncBattle, syncDungeonEntryBattle } from '../battle.js'
 import { grantRewards, parseRewards } from '../rewards.js'
 import { spendCurrency, spend } from '../inventory.js'
 import { WorldObjectCatalog } from '../world-objects.js'
@@ -673,7 +673,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     // Capture after worldSync restores an expired story/home trial formation.
     if (kind === 'repeat') entrust.run.repeat_formation = captureRepeatFormation(c.state, entrust.run, c.now)
     else entrust.run.favor_entry = captureDungeonFavorEntry(tables, c.state, entrust.run, c.now)
-    const publishBattle = () => syncBattle({ ...c, push: c.pushBefore })
+    const publishBattle = () => (deferPublish ? syncBattle : syncDungeonEntryBattle)({ ...c, push: c.pushBefore })
     if (deferPublish) return { publishDungeon, publishScene, publishBattle }
     publishBattle()
     return {}

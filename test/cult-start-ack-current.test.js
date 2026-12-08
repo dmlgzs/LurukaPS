@@ -17,7 +17,12 @@ test('official cult load9596 leaves wave0; only9509 starts after the opening and
         f.unlock()
         f.start()
         f.atTrial(1)
-        f.call('EnterCultTrial', { activity_id: 60001, trial_id: 101 })
+        const entered = f.call('EnterCultTrial', { activity_id: 60001, trial_id: 101 }),
+            roster = f.state().cultTrial
+        const entryVitals = entered
+            .filter((p) => p.id === 10009)
+            .flatMap((p) => f.protocol.decode(f.protocol.byId.get(10009).rsp, p.payload).infos)
+        assert(roster.heroes.every((hero) => entryVitals.some((row) => row.uuid === hero.guid && row.reason === 4)))
         const beforeLoad = snapshot()
         assert.throws(() => f.call('StartDungeonClientOk'), { code: ErrorCode.InvalidLogic })
         assert.deepEqual(snapshot(), beforeLoad)
