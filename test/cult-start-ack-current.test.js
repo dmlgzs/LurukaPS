@@ -37,6 +37,35 @@ test('official cult load9596 leaves wave0; only9509 starts after the opening and
         const target = Object.values(f.state().combat.entities).find((e) => e.object_id && e.hp > 0),
             pet = f.state().cultTrial.pets[0].guid,
             hp = target.hp
+        const members = Object.values(f.state().combat.entities)
+                .filter((e) => e.object_id === target.object_id)
+                .map((e) => e.uuid),
+            root = ((3n << 56n) | BigInt(target.object_id)).toString(),
+            generation = f.state().combat.enemyActivations[root].generation
+        const preloadPackets = f.call('TryCreateWorldObj', { objs: members }),
+            preload = f.decode(preloadPackets, 'CSProtoTryCreateWorldObj')
+        assert.equal(preload.objs.length, members.length, 'native pre-start requests receive complete actor leases')
+        assert(preload.objs.every((row) => row.is_new))
+        assert.equal(f.state().combat.enemyActivations[root].active, false, 'AOI preload cannot start combat')
+        assert.equal(f.state().cultTrial.current_wave, undefined)
+        assert.equal(f.state().cultTrial.real_start_time, undefined)
+        assert(
+            f
+                .decode(f.call('TryCreateWorldObj', { objs: members }), 'CSProtoTryCreateWorldObj')
+                .objs.every((row) => !row.is_new),
+        )
+        assert.equal(
+            f.state().combat.enemyActivations[root].generation,
+            generation,
+            'preload leases cannot create a new combat life',
+        )
+        const future = Object.values(f.state().combat.entities).find(
+                (e) => e.object_id && e.object_id !== target.object_id,
+            ),
+            beforeFuture = snapshot()
+        assert(future)
+        assert.throws(() => f.call('TryCreateWorldObj', { objs: [future.uuid] }), { code: ErrorCode.InvalidTarget })
+        assert.deepEqual(snapshot(), beforeFuture, 'future waves cannot acquire a preload lease')
         nowMs += 10000 // The authored opening runs after loading, before9509.
         try {
             f.call('BattleInfoReduce', {
@@ -79,6 +108,14 @@ test('official cult load9596 leaves wave0; only9509 starts after the opening and
         assert.equal(started.real_start_time, Math.floor(nowMs / 1000))
         assert.equal(started.total_elapse_time, '0', 'opening time is not battle elapsed')
         assert.equal(started.waves, 1)
+        const startedGeneration = f.state().combat.enemyActivations[root].generation
+        assert.equal(f.state().combat.enemyActivations[root].active, true)
+        f.call('StartDungeonClientOk')
+        assert.equal(
+            f.state().combat.enemyActivations[root].generation,
+            startedGeneration,
+            'repeated start does not create another combat life',
+        )
         assert(f.state().worldObjects[f.state().world.map_id + ':' + target.object_id].active)
         for (let attempt = 0; f.state().cultTrial.current_wave === 1 && attempt < 4; attempt++) f.kill()
         assert.equal(f.state().cultTrial.current_wave, 2)

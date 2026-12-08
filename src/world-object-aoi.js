@@ -24,6 +24,7 @@ import { worldCondition } from './handlers/world-objects.js'
 import { worldBossDailyExhausted, worldBossQuotaResetAt, publishWorldBossDaily } from './world-boss-daily.js'
 import { ownedBossRespawn, bossRespawnAvailableAt } from './world-boss-respawn-state.js'
 import { skillPositionSnapshot } from './skill-position-state.js'
+import { isCultTrialPreloadGroup } from './cult-trial.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -469,6 +470,16 @@ function enemyAdmission(c, descriptor, battle) {
     return { root, packIds, current, scopeKey, sourceKind, activatedAtMs, sameActivation }
 }
 function prepareEnemy(c, descriptor, battle) {
+    if (descriptor.cultPreload) {
+        const entity = combatEntityStates(battle)[descriptor.guid],
+            activation = battle.enemyActivations?.[combatEnemyRoot(descriptor.guid)]
+        valid(
+            activation?.active === false && entity?.pack_id === descriptor.definition.pack_id && positive(entity.hp),
+            'Cultivation preload source is not an initialized dormant enemy',
+        )
+        rememberCombatEnemyPresentation(c.state, descriptor.guid, descriptor.definition.pack_id)
+        return entity
+    }
     const id = descriptor.guid,
         definition = descriptor.definition,
         { root, packIds, current, scopeKey, sourceKind, activatedAtMs, sameActivation } = enemyAdmission(
@@ -509,6 +520,11 @@ function prepareEnemy(c, descriptor, battle) {
 }
 
 function describeCreation(c, id) {
+    if (id.kind === 3 && isCultTrialPreloadGroup(c.tables, c.state, id.objectId)) {
+        // Current client1075 requests the exact first-wave roster before9509.
+        // Validate its static source/slot, but leave logical activation dormant.
+        return { ...describe(c, id, true), cultPreload: true }
+    }
     if (id.kind === 3 && inactiveWorldEnemyRespawnGroup(c.tables, c.state, id.guid)) return null
     if (id.kind === 3 && inactiveRandomHabitatGroup(c.tables, c.state, id.guid)) return null
     try {
@@ -720,7 +736,7 @@ export function createWorldObjectAoi(c, request) {
             : descriptor.sourceKey
         // LOCAL first logical admission/source-generation flag. Reconnecting
         // or releasing an AOI lease alone cannot make a logical actor new.
-        const is_new = previous ? previous.source_key !== sourceKey : !priorEnemy
+        const is_new = previous ? previous.source_key !== sourceKey : descriptor.cultPreload || !priorEnemy
         const habitatScope = descriptor.definition ? randomHabitatActorScope(c, id) : undefined
         leases.agents[id] = {
             active: true,
