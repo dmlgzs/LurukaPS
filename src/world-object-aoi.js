@@ -24,7 +24,7 @@ import { worldCondition } from './handlers/world-objects.js'
 import { worldBossDailyExhausted, worldBossQuotaResetAt, publishWorldBossDaily } from './world-boss-daily.js'
 import { ownedBossRespawn, bossRespawnAvailableAt } from './world-boss-respawn-state.js'
 import { skillPositionSnapshot } from './skill-position-state.js'
-import { isCultTrialPreloadGroup } from './cult-trial.js'
+import { isCultTrialPreloadGroup, isCompletedCultTrialGroup } from './cult-trial.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -520,6 +520,13 @@ function prepareEnemy(c, descriptor, battle) {
 }
 
 function describeCreation(c, id) {
+    if (id.kind === 3 && isCompletedCultTrialGroup(c.tables, c.state, id.objectId)) {
+        // Native creation batches may arrive after the authoritative final
+        // death. Drain only a declared completed wave and valid member slot;
+        // no lease, Appear or resurrection is issued for that old incarnation.
+        describe(c, id, true)
+        return null
+    }
     if (id.kind === 3 && isCultTrialPreloadGroup(c.tables, c.state, id.objectId)) {
         // Native creation can precede9509, or the last buffered death report
         // for the previous wave. Admit only the exact immediate next roster;

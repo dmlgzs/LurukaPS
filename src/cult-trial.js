@@ -300,6 +300,15 @@ function cultTrialWaves(tables, run) {
     return waves
 }
 
+export function isCompletedCultTrialGroup(tables, state, objectId) {
+    const run = state.cultTrial,
+        record = state.worldObjects?.[`${state.world.map_id}:${objectId}`]
+    if (!run || run.map_id !== state.world.map_id || record?.complete !== true) return false
+    return cultTrialWaves(tables, run).some(
+        (wave) => wave.wave_id <= (run.completed_waves ?? 0) && wave.object_ids.includes(objectId),
+    )
+}
+
 export function isCultTrialPreloadGroup(tables, state, objectId) {
     const run = state.cultTrial,
         record = state.worldObjects?.[`${state.world.map_id}:${objectId}`]
