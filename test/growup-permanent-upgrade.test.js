@@ -16,7 +16,7 @@ const frame = (f, seq, type = 1) => ({
     payload: f.protocol.encode('cs.CSActivityGrowUpExcultivationReq', { activity_id: 60001, type }),
 })
 
-test('actual earned assistant upgrades current-row cost with sequence dedup, distinct same-type requests charge separately and only next new cycle uses replacement effects', () => {
+test('actual earned assistant upgrades target-row cost with sequence dedup, distinct same-type requests charge separately and only next new cycle uses replacement effects', () => {
     const f = permanentFixture('permanent-upgrade-real')
     try {
         assert.throws(
@@ -36,30 +36,31 @@ test('actual earned assistant upgrades current-row cost with sequence dedup, dis
             (e) => e.code === ErrorCode.ActivityGrowUpExcultivationCostLimit,
         )
         // Existing generic type10 issuance is a test precondition, not a new natural currency source.
-        funding(f, 15)
+        funding(f, 20)
         const request = frame(f, 60001),
             first = f.game.dispatch(f.session, request)
-        assert.equal(currency(f), '10')
+        assert.equal(currency(f), '15')
         assert.equal(
             f.decode(first, 'CSProtoSyncGrowupExcultivationData').data[0].datas.find((x) => x.type === 1).level,
-            2,
+            1,
         )
         f.game.dispatch(f.session, request)
-        assert.equal(currency(f), '10')
-        assert.equal(f.state().activities[60001].growupPermanent.levels[1], 2)
+        assert.equal(currency(f), '15')
+        assert.equal(f.state().activities[60001].growupPermanent.levels[1], 1)
         f.game.dispatch(f.session, frame(f, 60002))
         f.game.dispatch(f.session, frame(f, 60003))
+        f.game.dispatch(f.session, frame(f, 60004))
         assert.equal(currency(f), '0')
         assert.equal(f.state().activities[60001].growupPermanent.levels[1], 4)
-        assert.equal(Object.keys(f.state().activities[60001].growupPermanent.upgrades).length, 3)
+        assert.equal(Object.keys(f.state().activities[60001].growupPermanent.upgrades).length, 4)
         assert.deepEqual(f.g(), running)
         assert.deepEqual(f.state().activities[60001].growupRuntime.initialPerks, seal)
         assert.throws(
-            () => f.game.dispatch(f.session, frame(f, 60004)),
+            () => f.game.dispatch(f.session, frame(f, 60005)),
             (e) => e.code === ErrorCode.ActivityGrowUpInvalidParam,
         )
         assert.throws(
-            () => f.game.dispatch(f.session, frame(f, 60005, 999)),
+            () => f.game.dispatch(f.session, frame(f, 60006, 999)),
             (e) => e.code === ErrorCode.ActivityGrowUpInvalidParam,
         )
         f.call('ActivityGrowUpResetReq', { activity_id: 60001 })
@@ -124,9 +125,12 @@ test('upgrade10421 and balance-codec plus SQL failures roll back fee, level, rec
         f = permanentFixture('permanent-upgrade-atomic', file, true)
         assert.equal(currency(f), '10')
         assert.deepEqual(f.state().activities[60001].growupPermanent, ledger)
-        const levels = f.decode(f.call('ActivityGet'), 'CSProtoSyncGrowupExcultivationData')
-        assert.equal(levels.data[0].datas.find((x) => x.type === 1).level, 2)
-        assert(levels.data[0].datas.filter((x) => x.type !== 1).every((x) => x.level === 1))
+        const levels = f.decode(
+            f.call('ActivityGrowUpEnterReq', { activity_id: 60001 }),
+            'CSProtoSyncGrowupExcultivationData',
+        )
+        assert.equal(levels.data[0].datas.find((x) => x.type === 1).level, 1)
+        assert(levels.data[0].datas.filter((x) => x.type !== 1).every((x) => x.level === 0))
     } finally {
         f.store.close()
         const target = path.resolve(dir)

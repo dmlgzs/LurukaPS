@@ -51,10 +51,9 @@ export function upgradePermanent(c, r, catalog) {
         key = `unsequenced:${n}`
     }
     const level = ledger.levels[group.type],
-        current = group.rows.get(level),
         next = group.rows.get(level + 1)
     ensure(next, 'Permanent cultivation level is already maximal', ErrorCode.ActivityGrowUpInvalidParam)
-    const [, currency, amount] = current.cost
+    const [, currency, amount] = next.cost
     try {
         spendCurrency(c.state, currency, amount)
     } catch (error) {
@@ -64,7 +63,7 @@ export function upgradePermanent(c, r, catalog) {
     }
     ledger = structuredClone(ledger)
     ledger.levels[group.type] = level + 1
-    ledger.upgrades[key] = { version: 1, type: group.type, from: level, to: level + 1, currency, amount, time: c.now }
+    ledger.upgrades[key] = { version: 2, type: group.type, from: level, to: level + 1, currency, amount, time: c.now }
     entry.growupPermanent = ledger
     publish()
     return {}

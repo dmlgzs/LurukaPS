@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { permanentFixture } from './growup-permanent-fixture.js'
 import { permanentModel } from '../src/growup-permanent.js'
+import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
 
 test('real earned level1 seals bond at new10410 before snapshot, never creates unselected partner, and later real travel join receives budget once', () => {
@@ -11,6 +12,10 @@ test('real earned level1 seals bond at new10410 before snapshot, never creates u
         f.start()
         const base = f.g().assist_chars.find((a) => a.assist_char_id === 100).bond
         f.complete()
+        f.store.transact(f.session.id, 0, (state) =>
+            grantRewards(f.tables, state, [{ itemtype: 10, itemid: 1002, itemnum: 5 }]),
+        )
+        f.call('ActivityGrowUpExcultivationReq', { activity_id: 60001, type: 1 })
         f.call('ActivityGrowUpResetReq', { activity_id: 60001 })
         const packets = f.start(),
             state = f.state(),

@@ -16,9 +16,9 @@ const list = (v) =>
         .map(Number)
 const digest = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
 fail(
-    policy.version === 1 &&
+    policy.version === 2 &&
         policy.officiallyVerified === false &&
-        policy.defaultLevel === 1 &&
+        policy.defaultLevel === 0 &&
         Array.isArray(policy.supportedSystems) &&
         policy.supportedSystems.every((x) => uint(x) && x > 0),
     'Invalid permanent cultivation policy',
@@ -42,8 +42,7 @@ export function permanentModel(system, id) {
                 .filter((x) => x.systemId === id)
                 .map((x) => x.AttrId),
         ),
-        groups = new Map(),
-        lockedRows = new Map()
+        groups = new Map()
     fail(
         aids.size > 0 && attrs.size > 0 && uint(config.maxAttr) && config.maxAttr > 0,
         'Missing permanent cultivation model',
@@ -59,19 +58,13 @@ export function permanentModel(system, id) {
             aids.has(rule[2]) && uint(row.type) && row.type > 0 && uint(row.lvl),
             'Invalid permanent cultivation row identity',
         )
-        // 1.0.0 adds a level-zero presentation row for every locked companion.
-        // It has no price or effect and is never an owned/default paid level.
-        if (row.lvl === 0) {
-            fail(
-                !row.cost && !row.effect && !lockedRows.has(row.type),
-                'Invalid locked permanent cultivation presentation',
-            )
-            lockedRows.set(row.type, rule[2])
-            continue
-        }
-        const cost = String(row.cost).split('#').map(Number)
+        // Level0 is a real no-effect, unpaid level even after the companion
+        // is unlocked. Official10421 keeps it until the first paid10420.
+        if (row.lvl === 0) fail(!row.cost && !row.effect, 'Invalid zero-level cultivation row')
+        const cost = row.lvl === 0 ? [] : String(row.cost).split('#').map(Number)
         fail(
-            cost.length === 3 && cost[0] === 10 && uint(cost[1]) && cost[1] > 0 && uint(cost[2]) && cost[2] > 0,
+            row.lvl === 0 ||
+                (cost.length === 3 && cost[0] === 10 && uint(cost[1]) && cost[1] > 0 && uint(cost[2]) && cost[2] > 0),
             'Invalid permanent cultivation cost',
         )
         const attribute = {},
@@ -101,14 +94,9 @@ export function permanentModel(system, id) {
         group.rows.set(row.lvl, { id: row.id, level: row.lvl, cost, attribute, bond, effectIds: list(row.effect) })
     }
     fail(groups.size > 0, 'Missing permanent cultivation levels')
-    for (const [type, assistant] of lockedRows)
-        fail(groups.get(type)?.assistant === assistant, 'Mismatched locked permanent cultivation presentation')
     for (const group of groups.values()) {
         const levels = [...group.rows.keys()].sort((a, b) => a - b)
-        fail(
-            levels.every((v, i) => v === i + 1),
-            'Discontinuous permanent cultivation levels',
-        )
+        fail(levels.length > 1 && levels.every((v, i) => v === i), 'Discontinuous permanent cultivation levels')
         group.max = levels.at(-1)
     }
     const model = {
@@ -274,7 +262,8 @@ function checkedLedger(system, entry, id, owner) {
     const model = permanentModel(system, id)
     fail(
         object(ledger) &&
-            ledger.version === 1 &&
+            [1, 2].includes(ledger.version) &&
+            (ledger.version === 1 || object(ledger.base_levels)) &&
             ledger.owner_id === owner &&
             Array.isArray(ledger.unlocked) &&
             object(ledger.levels) &&
@@ -319,11 +308,19 @@ function checkedLedger(system, entry, id, owner) {
                 group &&
                 ledger.unlocked.includes(group.assistant) &&
                 uint(level) &&
-                level >= 1 &&
+                level >= (ledger.version === 1 ? 1 : ledger.base_levels[key]) &&
                 group.rows.has(level),
             'Invalid permanent cultivation level',
         )
     }
+    if (ledger.version === 2)
+        fail(
+            Object.keys(ledger.base_levels).length === Object.keys(ledger.levels).length &&
+                Object.entries(ledger.base_levels).every(
+                    ([type, base]) => Object.hasOwn(ledger.levels, type) && [0, 1].includes(base),
+                ),
+            'Invalid permanent cultivation preserved starting levels',
+        )
     for (const group of model.groups.values())
         fail(
             ledger.unlocked.includes(group.assistant) === Object.hasOwn(ledger.levels, group.type),
@@ -335,10 +332,10 @@ function checkedLedger(system, entry, id, owner) {
             key.length > 0 &&
                 key.length <= 256 &&
                 object(paid) &&
-                paid.version === 1 &&
+                (paid.version === 1 || (ledger.version === 2 && paid.version === 2)) &&
                 model.groups.has(paid.type) &&
                 uint(paid.from) &&
-                paid.from >= 1 &&
+                paid.from >= (paid.version === 1 ? 1 : 0) &&
                 paid.to === paid.from + 1 &&
                 model.groups.get(paid.type).rows.has(paid.to) &&
                 uint(paid.currency) &&
@@ -354,8 +351,9 @@ function checkedLedger(system, entry, id, owner) {
     }
     for (const group of model.groups.values()) {
         const rows = (payments.get(group.type) ?? []).sort((a, b) => a.from - b.from)
+        const base = ledger.version === 1 ? 1 : (ledger.base_levels[group.type] ?? 0)
         fail(
-            rows.length === (ledger.levels[group.type] ?? 1) - 1 && rows.every((r, i) => r.from === i + 1),
+            rows.length === (ledger.levels[group.type] ?? base) - base && rows.every((r, i) => r.from === i + base),
             'Permanent cultivation level has no payment chain',
         )
     }
@@ -363,7 +361,8 @@ function checkedLedger(system, entry, id, owner) {
 }
 function fresh(owner) {
     return {
-        version: 1,
+        version: 2,
+        base_levels: {},
         owner_id: owner,
         unlocked: [],
         levels: {},
@@ -371,6 +370,16 @@ function fresh(owner) {
         upgrades: {},
         migration: { version: 1, done: false, skipped: [] },
     }
+}
+// Writable callers preserve every old level/payment. Only the base from
+// the former free-level1 policy is attested; new companions start at0.
+function editableLedger(previous, owner) {
+    const ledger = previous ? structuredClone(previous) : fresh(owner)
+    if (ledger.version === 1) {
+        ledger.base_levels = Object.fromEntries(Object.keys(ledger.levels).map((key) => [key, 1]))
+        ledger.version = 2
+    }
+    return ledger
 }
 export function permanentState(system, entry, id, owner) {
     return checkedLedger(system, entry, id, owner)
@@ -391,7 +400,10 @@ function addReceipt(model, ledger, info, source, now) {
     }
     ledger.unlocked = [...new Set([...ledger.unlocked, ...info.assist_ids])].sort((a, b) => a - b)
     for (const group of model.groups.values())
-        if (ledger.unlocked.includes(group.assistant)) ledger.levels[group.type] ??= 1
+        if (ledger.unlocked.includes(group.assistant) && !Object.hasOwn(ledger.levels, group.type)) {
+            ledger.levels[group.type] = 0
+            ledger.base_levels[group.type] = 0
+        }
     return true
 }
 // Only call from owned writable protocol transactions, never generic snapshot/ensure or Store.read.
@@ -399,9 +411,13 @@ export function preparePermanent(system, entry, id, owner, now) {
     fail(Number.isSafeInteger(owner) && owner > 0 && uint(now), 'Invalid permanent cultivation owner or time')
     const model = permanentModel(system, id),
         previous = checkedLedger(system, entry, id, owner)
-    if (previous?.migration.done) return previous
-    const ledger = previous ? structuredClone(previous) : fresh(owner),
+    if (previous?.migration.done && previous.version === 2) return previous
+    const ledger = editableLedger(previous, owner),
         candidates = []
+    if (ledger.migration.done) {
+        entry.growupPermanent = ledger
+        return ledger
+    }
     const records = entry.growup?.end_data?.complete_end
     if (records !== undefined && !Array.isArray(records))
         ledger.migration.skipped.push({ reason: 'invalid legacy ending list' })
@@ -447,7 +463,7 @@ export function permanentPayload(system, entry, id, owner) {
             activity_id: id,
             datas: [...model.groups.keys()]
                 .sort((a, b) => a - b)
-                .map((type) => ({ type, level: ledger?.levels[type] ?? 1 })),
+                .map((type) => ({ type, level: ledger?.levels[type] ?? 0 })),
         },
     }
 }
@@ -478,7 +494,7 @@ export function commitPermanentEnding(c, catalog, row, entry, snapshot, source) 
     )
     // Register this completion before migration sees the just-merged best snapshot.
     let ledger = checkedLedger(catalog.growup, entry, row.systemId, c.id)
-    ledger = ledger ? structuredClone(ledger) : fresh(c.id)
+    ledger = editableLedger(ledger, c.id)
     addReceipt(model, ledger, info, source, c.now)
     entry.growupPermanent = ledger
     preparePermanent(catalog.growup, entry, row.systemId, c.id, c.now)

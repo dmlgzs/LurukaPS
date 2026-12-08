@@ -25,19 +25,19 @@ test('complete legacy ending migrates only its proven party with merged openings
             e.growup.end_data.complete_end.push(foreign, { id: 103, chrs: [{ assist_char_id: 102, bond: 999 }] })
         })
         const old = structuredClone(f.g().end_data)
-        const packets = f.call('ActivityGet'),
+        const packets = f.call('ActivityGrowUpEnterReq', { activity_id: 60001 }),
             ledger = f.state().activities[60001].growupPermanent
         assert.deepEqual(ledger.unlocked, [100])
         assert.equal(Object.keys(ledger.endings).length, 1)
         assert.equal(Object.values(ledger.endings)[0].source, 'legacy-ending')
         assert.equal(ledger.migration.skipped.length, 2)
-        assert.equal(ledger.levels[1], 1)
+        assert.equal(ledger.levels[1], 0)
         assert.deepEqual(f.g().end_data, old)
         assert.deepEqual(
             f.decode(packets, 'CSProtoSyncGrowupExcultivationAssistCharData').excultivation_assist_chars,
             [100],
         )
-        f.call('ActivityGet')
+        f.call('ActivityGrowUpEnterReq', { activity_id: 60001 })
         assert.deepEqual(f.state().activities[60001].growupPermanent, ledger)
         f.store.transact(f.session.id, 0, (s) => {
             s.activities[60001].growupPermanent.levels[1] = 4
@@ -45,7 +45,7 @@ test('complete legacy ending migrates only its proven party with merged openings
         const bad = structuredClone(f.state()),
             pending = f.store.pending.get(f.session.id)
         assert.throws(
-            () => f.call('ActivityGet'),
+            () => f.call('ActivityGrowUpEnterReq', { activity_id: 60001 }),
             (e) => e.code === ErrorCode.GameConfig,
         )
         assert.deepEqual(f.state(), bad)
@@ -71,14 +71,14 @@ test('legacy migration codec and SQL failure preserve full state and do not comm
             if (name === 'cs.SyncGrowupExcultivationAssistCharData') throw Error('legacy-codec')
             return encode(name, value)
         }
-        assert.throws(() => f.call('ActivityGet'), /legacy-codec/)
+        assert.throws(() => f.call('ActivityGrowUpEnterReq', { activity_id: 60001 }), /legacy-codec/)
         assert.deepEqual(f.state(), before)
         assert.strictEqual(f.store.pending.get(f.session.id), pending)
         f.protocol.encode = encode
         f.store.db.exec(
             "CREATE TRIGGER legacy_abort BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'legacy-sql'); END",
         )
-        assert.throws(() => f.call('ActivityGet'), /legacy-sql/)
+        assert.throws(() => f.call('ActivityGrowUpEnterReq', { activity_id: 60001 }), /legacy-sql/)
         assert.deepEqual(f.state(), before)
         assert.strictEqual(f.store.pending.get(f.session.id), pending)
         assert.deepEqual(
@@ -86,7 +86,7 @@ test('legacy migration codec and SQL failure preserve full state and do not comm
             disk,
         )
         f.store.db.exec('DROP TRIGGER legacy_abort')
-        f.call('ActivityGet')
+        f.call('ActivityGrowUpEnterReq', { activity_id: 60001 })
         assert.deepEqual(f.state().activities[60001].growupPermanent.unlocked, [100])
     } finally {
         f.store.close()

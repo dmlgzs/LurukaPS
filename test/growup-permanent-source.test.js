@@ -7,19 +7,19 @@ import { permanentFixture } from './growup-permanent-fixture.js'
 import { permanentModel } from '../src/growup-permanent.js'
 import { ErrorCode } from '../src/error-codes.js'
 
-test('source initialization sends distinct empty permanent caches and compiles all72 rows without unlocking paid perks', () => {
+test('source initialization sends distinct empty permanent caches and compiles all90 rows without unlocking paid perks', () => {
     const f = permanentFixture('permanent-empty')
     try {
-        const packets = f.call('ActivityGet'),
+        const packets = f.login,
             roster = f.decode(packets, 'CSProtoSyncGrowupExcultivationAssistCharData'),
             levels = f.decode(packets, 'CSProtoSyncGrowupExcultivationData')
         assert.deepEqual(roster.excultivation_assist_chars, [])
         assert.equal(levels.data[0].datas.length, 18)
-        assert(levels.data[0].datas.every((x) => x.level === 1))
+        assert(levels.data[0].datas.every((x) => x.level === 0))
         const model = permanentModel(f.system, 60001)
         assert.equal(
             [...model.groups.values()].reduce((n, g) => n + g.rows.size, 0),
-            72,
+            90,
         )
         assert.equal(f.game.handlers.has(10421), false)
         assert.equal(f.game.handlers.has(10426), false)
