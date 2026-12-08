@@ -38,7 +38,10 @@ test('cult9505 preserves real loading/start, elapsed time, waves and victory whe
         const preludeResume = clock(f.call('GamePause', { operate: false, game_time: String(nowMs) }))
         assert.equal(preludeResume.total_paused_ms, '4000')
         nowMs += 2000
-        const loaded = info(f.call('MultiCampaignPlayerLoaded'))
+        const loading = info(f.call('MultiCampaignPlayerLoaded'))
+        assert.equal(loading.real_start_time, 0)
+        assert.equal(loading.waves, 0)
+        const loaded = info(f.call('StartDungeonClientOk'))
         assert.equal(f.state().cultTrial.real_start_time, Math.floor(nowMs / 1000))
         assert.equal(
             loaded.real_start_time,
@@ -121,6 +124,12 @@ test('cult306 countdown and server deadline exclude an observed pause instead of
         f.call('ArchiveGrowupData', { activity_id: 60001, starting_id: 101, archive_id: 1 })
         f.call('EnterCultTrial', { activity_id: 60001, trial_id: 306, archive_id: 1 })
         f.call('MultiCampaignPlayerLoaded')
+        f.call('WorldObjInteract', {
+            objs: [
+                { obj: { obj_id: 3, complete: true, state_data: { step: 0 } }, interact_type: 0, interact_id: 4012 },
+            ],
+        })
+        f.call('StartDungeonClientOk')
         const run = f.state().cultTrial,
             dungeon = f.tables.find('dungeon', run.dungeon_id),
             limit = Number(dungeon.failCondition.match(/2901#(\d+)/)[1])

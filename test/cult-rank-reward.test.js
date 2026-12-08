@@ -48,6 +48,7 @@ test('actual archive partial score unlocks only top50; mixed lower tier rollback
         )
         f.call('ReEnterCultTrial', { activity_id: 60001, trial_id: 306, archive_id: 1 })
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         for (let i = 0; i < 40; i++) f.kill()
         assert.deepEqual(
             status(f).map((x) => x.state),

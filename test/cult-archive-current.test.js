@@ -68,6 +68,7 @@ test('current9610/9596 and actual damage traverse every configured archive wave 
         assert.deepEqual(f.state().cultTrial.archive, archive)
         assert.equal(f.state().cultTrial.current_wave, undefined)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         const instance = f.state().cultTrial.instance_id
         let last
         const seen = new Map()

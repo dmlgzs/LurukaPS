@@ -22,6 +22,7 @@ test('9614 only resynchronizes actual current wave; preloading, duplicates and p
         assert.equal(f.state().cultTrial.current_wave, undefined)
         assert.equal(f.state().worldObjects['6557:5'].active, false)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         const before = f.state()
         const packets = f.call('EndlessCultTrialWaves', report)
         assert.equal(f.decode(packets, 'CSProtoCampaignInfoSync').waves, 1)
@@ -59,6 +60,7 @@ test('9614 rejects wrong dungeon, future wave and unrelated object; codec failur
         )
         ready(f)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         const before = f.state()
         for (const r of [
             { ...report, dungeon_id: 32210 },

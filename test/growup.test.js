@@ -276,7 +276,8 @@ test('live cultivation score notification does not change the existing terminal 
             Object.assign(s.world, tables.position(tables.find('world_borthpos', 10100101)))
         })
         f.call('EnterCultTrial', { activity_id: 60001, trial_id: 101 })
-        const loaded = f.call('MultiCampaignPlayerLoaded')
+        f.call('MultiCampaignPlayerLoaded')
+        const loaded = f.call('StartDungeonClientOk')
         assert.equal(f.decode(loaded, 'CSProtoCampaignChallengeTagsNtf').tags_list[0].tag_progress, '0')
         let finalPackets
         for (const objectId of [5, 6, 7]) {
@@ -573,7 +574,8 @@ test('table-matched cultivation examination 101 enters a real type27 scene with 
         assert.ok(enemies.every((x) => x.hp > 0 && x.level > 0))
         assert.ok([5, 6, 7].every((id) => !f.state().worldObjects['6550:' + id].active))
         assert.equal(p.byName.get('CSProtoMultiCampaignPlayerLoaded').id, 9596)
-        const loaded = f.call('MultiCampaignPlayerLoaded')
+        f.call('MultiCampaignPlayerLoaded')
+        const loaded = f.call('StartDungeonClientOk')
         assert.equal(f.decode(loaded, 'CSProtoCampaignInfoSync').waves, 1)
         assert.equal(f.state().worldObjects['6550:5'].active, true)
         assert.equal(f.state().worldObjects['6550:6'].active, false)
@@ -606,6 +608,7 @@ test('table-matched cultivation examination 101 enters a real type27 scene with 
         assert.throws(() => f.call('EndDungeonScene', { result: 3 }), /still alive/)
         hurt([firstWave[0]], -1)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         assert.equal(
             f.state().combat.entities[firstWave[0].uuid].hp,
             firstWave[0].hp - 1,
@@ -688,6 +691,7 @@ test('table-matched cultivation examination 101 enters a real type27 scene with 
         assert.equal(f.g().trails[0].star, 2)
         f.call('WorldObjInteract', { objs: [{ obj: { obj_id: 4, complete: true }, interact_type: 2 }] })
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         assert.equal(f.state().worldObjects['6550:4'].active, false, 'claimed chest is not reopened')
         assert.equal(f.state().cultTrial.trial_id, 101)
         assert.equal(f.state().world.map_id, 6550)
@@ -697,6 +701,7 @@ test('table-matched cultivation examination 101 enters a real type27 scene with 
         assert.equal(f.state().cultTrial.current_wave, undefined)
         assert.ok(Object.values(f.state().combat.entities).every((x) => x.hp > 0))
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         for (const objectId of [5, 6, 7])
             hurt(Object.values(f.state().combat.entities).filter((x) => x.object_id === objectId))
         const beforeAccept = structuredClone(f.g().growup_train_attr)
@@ -770,6 +775,7 @@ test('table-matched cultivation examination 101 enters a real type27 scene with 
         assert.equal(Object.values(f.state().combat.entities).length, 20)
         assert.ok(Object.values(f.state().combat.entities).every((x) => x.hp > 0 && x.level > 0))
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         assert.equal(f.state().worldObjects['6551:5'].active, true)
         for (const [trialId, sceneId] of [
             [101, 6550],

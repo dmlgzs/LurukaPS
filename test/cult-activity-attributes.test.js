@@ -41,7 +41,8 @@ test('9610 ordinary cultivation sends actual current ACTIVITY_ATTR values at ent
         f.store.transact(f.session.id, 0, (s) => {
             s.activities[60001].growup.growup_train_attr[0].attr_value = 401
         })
-        const loaded = f.call('MultiCampaignPlayerLoaded')
+        f.call('MultiCampaignPlayerLoaded')
+        const loaded = f.call('StartDungeonClientOk')
         assert.deepEqual(values(worlds(f, loaded).find((x) => x.cmd === 47)), expected(f.g()))
         const s = f.state(),
             target = Object.values(s.combat.entities).find((x) => x.object_id === 5),
@@ -66,7 +67,8 @@ test('9610 archive formula context always uses the independent snapshot, and res
         f.store.transact(f.session.id, 0, (s) => {
             s.activities[60001].growup.growup_train_attr.forEach((x) => (x.attr_value = 7))
         })
-        const loaded = f.call('MultiCampaignPlayerLoaded')
+        f.call('MultiCampaignPlayerLoaded')
+        const loaded = f.call('StartDungeonClientOk')
         assert.deepEqual(values(worlds(f, loaded).find((x) => x.cmd === 47)), expected(archive))
         const restarted = f.call('ReEnterCultTrial', request)
         assert.deepEqual(values(worlds(f, restarted).find((x) => x.cmd === 256)), expected(archive))
@@ -119,7 +121,7 @@ test('9610 SQLite reconnect resends archive ACTIVITY_ATTR on the actual dungeon-
         f.store.close()
         f = fixture('cult-formula-reconnect', file, true)
         const enter = f.call('EnterDungeonScene', { scene_id: 6557 }),
-            loaded = f.call('MultiCampaignPlayerLoaded')
+            loaded = [...f.call('MultiCampaignPlayerLoaded'), ...f.call('StartDungeonClientOk')]
         assert.deepEqual(values(worlds(f, enter).find((x) => x.cmd === 256)), expected(archive))
         assert.deepEqual(values(worlds(f, loaded).find((x) => x.cmd === 47)), expected(archive))
         assert.equal(f.g().cur_starting_id, 0)

@@ -133,6 +133,7 @@ test('current travel and examination rewards apply only their active source bonu
         })
         f.call('EnterCultTrial', { activity_id: activity, trial_id: 201 })
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         f.store.transact(f.session.id, 0, (s) => {
             // End-of-battle checkpoint; the final configured wave still dies
             // through the real combat report and owns the victory result.

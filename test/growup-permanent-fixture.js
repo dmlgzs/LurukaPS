@@ -52,6 +52,7 @@ export function permanentFixture(name, file = ':memory:', resume = false) {
         const request = { activity_id: 60001, trial_id: [101, 201, 301][phase - 1] }
         f.call('EnterCultTrial', request)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         for (let attempts = 0; !f.state().cultTrial.battle_complete && attempts < 32; attempts++) kill()
         assert(f.state().cultTrial.battle_complete, 'Current trial did not complete after bounded accepted reports')
         assert(f.state().cultTrial.star >= 1)

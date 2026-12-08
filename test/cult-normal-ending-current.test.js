@@ -127,6 +127,7 @@ test('current normal101/201/301 earn battle results and9617 ending once through 
                 petPresets.map((row) => row.petId),
             )
             f.call('MultiCampaignPlayerLoaded')
+            f.call('StartDungeonClientOk')
             assert.equal(f.state().cultTrial.current_wave, 1)
             const premature = f.hash()
             assert.throws(

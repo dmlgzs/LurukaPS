@@ -169,6 +169,7 @@ function winFirstTrial(f) {
     const entered = f.call('EnterCultTrial', { activity_id: 60001, trial_id: 101 })
     assert(entered.some((p) => p.id === 9610))
     f.call('MultiCampaignPlayerLoaded')
+    f.call('StartDungeonClientOk')
     const waves = tables
         .get('game_events_cul_trial_wave')
         .filter((x) => x.trialId === 101)

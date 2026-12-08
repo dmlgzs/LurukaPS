@@ -50,10 +50,12 @@ test('rank source records only new true archive settlements; result4, zero, dead
         assert.equal(f.state().cultRankRevision, 1)
         f.call('ReEnterCultTrial', { activity_id: 60001, trial_id: 306, archive_id: 1 })
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         f.kill()
         const actual = f.state().cultTrial.score
         f.game.clock = () => 1800000301
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         const s = f.state()
         assert.equal(s.cultRankProgress.periods[key].best_score, String(actual))
         assert.equal(s.cultRankRevision, 2)
@@ -88,6 +90,7 @@ test('source has no retrospective participation from old score or old unfinished
         f.game.clock = () => 1800000400
         f.call('ReEnterCultTrial', { activity_id: 60001, trial_id: 306, archive_id: 1 })
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         for (let i = 0; i < 40; i++) f.kill()
         const s = f.state(),
             sql = JSON.parse(f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state)
@@ -158,6 +161,7 @@ test('rank source deadline and primary codec/SQLite failures rollback new fact, 
         f = rankFixture('rank-source-atomic', file, true)
         assert.deepEqual(f.state().cultRankProgress, accepted)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         assert.equal(f.state().cultRankRevision, 1)
         assert.throws(
             () => cultRankLedger(null),

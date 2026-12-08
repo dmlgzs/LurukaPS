@@ -337,6 +337,17 @@ function pushCultTrialLiveScore(c) {
         c.push('CSProtoCampaignChallengeTagsNtf', { tags_list: [{ tag_progress: String(run.score ?? 0) }] })
 }
 
+export function loadCultTrialScene(c) {
+    const run = c.state.cultTrial
+    ensure(
+        run && run.map_id === c.state.world.map_id && [2, 3, 4].includes(run.status),
+        'No active cultivation trial loading',
+        ErrorCode.InvalidLogic,
+    )
+    c.state.cultTrial = { ...run, loading_complete_at: run.loading_complete_at ?? c.now }
+    syncCultTrialWave(c)
+}
+
 export function startCultTrialBattle(c) {
     let run = c.state.cultTrial
     ensure(
@@ -344,13 +355,13 @@ export function startCultTrialBattle(c) {
         'No active cultivation trial loading',
     )
     const waves = cultTrialWaves(c.tables, run)
+    ensure(run.loading_complete_at, 'Cultivation scene has not finished loading', ErrorCode.InvalidLogic)
     run = c.state.cultTrial = { ...run }
     if (!run.current_wave && !run.battle_complete) {
         run.current_wave = waves[0].wave_id
         run.real_start_time = c.now
         startCultClock(c, run)
     }
-    run.loading_complete_at ??= c.now
     if (run.battle_complete) {
         if (run.archive_id) publishCultTrialResult(c)
         else c.activityCatalog.notify({ ...c, pushBefore: c.push }, true)

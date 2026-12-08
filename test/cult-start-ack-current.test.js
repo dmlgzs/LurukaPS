@@ -1,0 +1,94 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { permanentFixture } from './growup-permanent-fixture.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('official cult load9596 leaves wave0; only9509 starts after the opening and replay never restarts a wave', () => {
+    const f = permanentFixture('cult-start-ack-current')
+    let nowMs = 1800000000000
+    f.game.clock = () => Math.floor(nowMs / 1000)
+    f.game.arenaClockMs = () => nowMs
+    const snapshot = () => ({
+        state: structuredClone(f.state()),
+        pending: structuredClone([...f.store.pending]),
+        sql: f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+    })
+    try {
+        f.unlock()
+        f.start()
+        f.atTrial(1)
+        f.call('EnterCultTrial', { activity_id: 60001, trial_id: 101 })
+        const beforeLoad = snapshot()
+        assert.throws(() => f.call('StartDungeonClientOk'), { code: ErrorCode.InvalidLogic })
+        assert.deepEqual(snapshot(), beforeLoad)
+        const loaded = f.decode(f.call('MultiCampaignPlayerLoaded'), 'CSProtoCampaignInfoSync')
+        assert.equal(loaded.real_start_time, 0)
+        assert.equal(loaded.waves, 0)
+        assert.equal(f.state().cultTrial.current_wave, undefined)
+        const loadFinish = f.decode(f.call('MultiCampaignPlayerLoadFinish'), 'CSProtoCampaignInfoSync')
+        assert.equal(loadFinish.waves, 0, 'alternate load completion also leaves battle waiting for9509')
+        const target = Object.values(f.state().combat.entities).find((e) => e.object_id && e.hp > 0),
+            pet = f.state().cultTrial.pets[0].guid,
+            hp = target.hp
+        nowMs += 10000 // The authored opening runs after loading, before9509.
+        try {
+            f.call('BattleInfoReduce', {
+                base_time: String(nowMs),
+                uint64_dic: [pet, target.uuid],
+                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -1, dmg_inc_id: 1 } }],
+            })
+        } catch (e) {
+            assert(Number.isInteger(e.code))
+        }
+        assert.equal(f.state().combat.entities[target.uuid].hp, hp, 'pre-start reports cannot damage an inactive wave')
+        assert.equal(f.state().cultTrial.real_start_time, undefined)
+        assert.equal(f.state().cultTrial.current_wave, undefined)
+        f.call('WorldObjInteract', {
+            objs: [
+                { obj: { obj_id: 3, complete: true, state_data: { step: 0 } }, interact_type: 0, interact_id: 4012 },
+            ],
+        })
+        assert.equal(
+            f.state().cultTrial.current_wave,
+            undefined,
+            'native marker completion precedes the timer start callback',
+        )
+        const entry = f.protocol.byName.get('CSProtoStartDungeonClientOk'),
+            encode = f.protocol.encode,
+            before = snapshot()
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === entry.rsp) throw Error('cult-start-ack-codec')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(() => f.call('StartDungeonClientOk'), /cult-start-ack-codec/)
+            assert.deepEqual(snapshot(), before)
+        } finally {
+            f.protocol.encode = encode
+        }
+        const startedPackets = f.call('StartDungeonClientOk'),
+            started = f.decode(startedPackets, 'CSProtoCampaignInfoSync')
+        assert(startedPackets.some((p) => p.id === 9509))
+        assert.equal(started.real_start_time, Math.floor(nowMs / 1000))
+        assert.equal(started.total_elapse_time, '0', 'opening time is not battle elapsed')
+        assert.equal(started.waves, 1)
+        assert(f.state().worldObjects[f.state().world.map_id + ':' + target.object_id].active)
+        for (let attempt = 0; f.state().cultTrial.current_wave === 1 && attempt < 4; attempt++) f.kill()
+        assert.equal(f.state().cultTrial.current_wave, 2)
+        const advanced = f.state().cultTrial,
+            actors = structuredClone(f.state().combat.entities)
+        nowMs += 5000
+        f.call('MultiCampaignPlayerLoaded')
+        const replay = f.decode(f.call('StartDungeonClientOk'), 'CSProtoCampaignInfoSync')
+        assert.equal(replay.waves, 2)
+        assert.equal(replay.real_start_time, started.real_start_time)
+        assert.equal(f.state().cultTrial.completed_waves, advanced.completed_waves)
+        assert.deepEqual(
+            f.state().combat.entities,
+            actors,
+            'load/start retry does not reset HP or revive the prior wave',
+        )
+    } finally {
+        f.store.close()
+    }
+})

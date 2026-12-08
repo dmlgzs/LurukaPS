@@ -74,6 +74,7 @@ test('9610 enters the real 306/32280/6557 route with archived templates and an i
             assert.equal(monster.max_hp, Math.floor(base.max_hp * scale))
         }
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         assert.equal(f.state().cultTrial.current_wave, 1)
         assert.equal(f.state().cultTrial.score_rate, 15000, 'Uses archived total 4000, strict > threshold')
         assert.equal(f.state().worldObjects['6557:5'].active, true)
@@ -96,6 +97,7 @@ test('9610 all forty actual kill batches settle endless score and wave history w
             formations = f.state().player.group_mgrs
         f.call('EnterCultTrial', request)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         let packets
         for (let i = 1; i <= 40; i++) {
             assert.equal(f.state().cultTrial.current_wave, i)
@@ -169,11 +171,13 @@ test('9610 configured 300 second deadline settles only actual killed waves and s
         saved(f)
         f.call('EnterCultTrial', request)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         killWave(f)
         const ordinary = f.g(),
             actual = f.state().cultTrial.score
         f.game.clock = () => 1800000301
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         const s = f.state(),
             run = s.cultTrial
         assert.equal(run.status, 4)
@@ -232,6 +236,7 @@ test('9610 SQL reconnect preserves independent wave state, and entry codec error
         assert.deepEqual(f.state(), before)
         f.call('EnterCultTrial', request)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         killWave(f)
         const run = f.state().cultTrial,
             ordinary = f.g()

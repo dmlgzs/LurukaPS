@@ -198,12 +198,15 @@ test('actual305 uses10705 HP damage for two groups, rolls back codec faults and 
         assert.deepEqual(f.state().cultTrial.object_ids, [5, 6])
         assert.equal(f.state().cultTrial.current_wave, undefined)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         assert.equal(f.state().cultTrial.current_wave, 1)
         f.hit(true)
         const wounded = new Map(f.targets().map((e) => [e.uuid, e.hp]))
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         f.reconnect()
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         for (const [id, hp] of wounded)
             assert.equal(f.state().combat.entities[id].hp, hp, 'ready/login must not heal existing actors')
         assert.equal(f.state().cultTrial.current_wave, 1)
@@ -291,6 +294,7 @@ test('actual305 rejects an impossible old current_wave3 on ready and login witho
     try {
         f.enter()
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         f.edit((s) => {
             Object.assign(s.cultTrial, { current_wave: 3, completed_waves: 2, battle_complete: false, status: 2 })
         })

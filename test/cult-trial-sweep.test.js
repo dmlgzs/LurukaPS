@@ -25,6 +25,7 @@ function realFirstWin(f) {
     atTrial(f)
     f.call('EnterCultTrial', request)
     f.call('MultiCampaignPlayerLoaded')
+    f.call('StartDungeonClientOk')
     for (const obj of [5, 6, 7]) {
         const s = f.state(),
             targets = Object.values(s.combat.entities).filter((x) => x.object_id === obj)

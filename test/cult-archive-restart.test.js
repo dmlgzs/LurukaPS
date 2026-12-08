@@ -30,6 +30,7 @@ test('9611 restarts the same independent archive with a new instance and fresh e
             ordinary = f.g()
         f.call('EnterCultTrial', request)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         kill(f)
         const previous = f.state().cultTrial
         f.store.transact(f.session.id, 0, (s) => {
@@ -50,6 +51,7 @@ test('9611 restarts the same independent archive with a new instance and fresh e
         assert(Object.values(f.state().combat.entities).every((x) => x.hp === x.max_hp && x.hp > 0))
         assert.equal(f.decode(packets, 'CSProtoCampaignInfoSync').score, 0)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         assert.equal(f.state().cultTrial.current_wave, 1)
         assert.equal(f.state().worldObjects['6557:5'].active, true)
         assert.equal(f.state().worldObjects['6557:5'].complete, false)
@@ -74,6 +76,7 @@ test('9611 validates the active archive and keeps both source and instance intac
         )
         f.call('EnterCultTrial', request)
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         const before = f.state()
         assert.throws(
             () => f.call('ReEnterCultTrial', { ...request, archive_id: 2 }),

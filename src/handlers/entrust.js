@@ -31,7 +31,7 @@ import { WorldObjectCatalog } from '../world-objects.js'
 import { worldSync, mapCreator } from './world.js'
 import { enterStoryCampaignScene, endStoryCampaignScene, exitStoryCampaign } from './story-campaign.js'
 import { enterCultTrialScene, exitCultTrial, endCultTrialScene } from './cult-trial.js'
-import { startCultTrialBattle } from '../cult-trial.js'
+import { loadCultTrialScene } from '../cult-trial.js'
 import { enterAbyssScene } from './abyss-challenge.js'
 import { reportNpcArenaLoadFinish } from '../npc-kibo-battle.js'
 import { restoreDungeonRestartHeroes } from '../actor-revival.js'
@@ -903,7 +903,7 @@ export function registerEntrust(on, tables) {
         }
         if (c.state.cultTrial) {
             c.pushBefore('CSProtoMultiCampaignPlayerLoadingPageCompleteNtf', { u32: c.id })
-            startCultTrialBattle(c)
+            loadCultTrialScene(c)
             return
         }
         const run = c.state.entrust?.run

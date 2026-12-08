@@ -1,4 +1,5 @@
 import { pushSceneMode } from '../scene-mode.js'
+import { startCultTrialBattle } from '../cult-trial.js'
 import { ErrorCode } from '../error-codes.js'
 import { registerNpcArenaResults } from '../npc-kibo-result.js'
 import { duelProgressSnapshot } from '../kibo-duel-progress.js'
@@ -516,6 +517,10 @@ export function registerKiboDuel(on, tables, protocol) {
         return { op: r.op === 2 ? 2 : 1, ret_code: ErrorCode.Succ }
     })
     on('StartDungeonClientOk', (c) => {
+        if (c.state.cultTrial?.map_id === c.state.world.map_id) {
+            startCultTrialBattle(c)
+            return {}
+        }
         if (c.state.abyssRun !== undefined) {
             const response = acknowledgeAbyssSceneLoaded(tables, c.state)
             publishAbyssClock(c)

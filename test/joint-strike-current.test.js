@@ -278,6 +278,7 @@ test('official activity temporary pair uses11229 and native hero208/pet601 skill
         f.atTrial(3)
         f.call('EnterCultTrial', { activity_id: 60001, trial_id: 301 })
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         const jointTarget = () =>
             Object.values(f.state().combat.entities).find(
                 (e) =>

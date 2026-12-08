@@ -73,6 +73,7 @@ export function rankFixture(name, file = ':memory:', resume = false) {
     const enter = (actor = f) => {
         actor.call('EnterCultTrial', { activity_id: 60001, trial_id: 306, archive_id: 1 })
         actor.call('MultiCampaignPlayerLoaded')
+        actor.call('StartDungeonClientOk')
     }
     const kill = (actor = f) => {
         const s = actor.state(),

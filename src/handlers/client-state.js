@@ -11,7 +11,7 @@ import { recordDormClientBehaviour } from '../dorm-client-progress.js'
 import { recordUiClientBehaviour } from '../ui-client-progress.js'
 import { storyCampaignSnapshot, traceStoryCampaignTask } from '../story-campaign.js'
 import { endSceneTransition } from '../scene-transition.js'
-import { startCultTrialBattle } from '../cult-trial.js'
+import { loadCultTrialScene } from '../cult-trial.js'
 import { syncLoadedNpcArena } from './kibo-duel.js'
 import { updateNpcArenaPause } from '../npc-kibo-pause.js'
 import { changePlayerTitle, playerTitleList } from '../player-titles.js'
@@ -49,7 +49,7 @@ export function registerClientState(on, store) {
         restoreWorldEventRuntime(c)
         syncLoadedNpcArena(c)
         if (c.state.cultTrial?.map_id === c.state.world.map_id && [2, 3, 4].includes(c.state.cultTrial.status))
-            startCultTrialBattle(c)
+            loadCultTrialScene(c)
         const run = c.state.storyCampaign
         if (
             run?.status === 2 &&
