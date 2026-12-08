@@ -27,6 +27,13 @@ test('official cult load9596 leaves wave0; only9509 starts after the opening and
         assert.equal(f.state().cultTrial.current_wave, undefined)
         const loadFinish = f.decode(f.call('MultiCampaignPlayerLoadFinish'), 'CSProtoCampaignInfoSync')
         assert.equal(loadFinish.waves, 0, 'alternate load completion also leaves battle waiting for9509')
+        f.call('EndDungeonScene', { result: 4 })
+        const failed = f.decode(f.call('StartDungeonClientOk'), 'CSProtoCampaignInfoSync')
+        assert.equal(failed.status, 4)
+        assert.equal(failed.waves, 0, 'a late start confirmation cannot activate an already failed challenge')
+        assert.equal(f.state().cultTrial.real_start_time, undefined)
+        f.call('ReEnterCultTrial', { activity_id: 60001, trial_id: 101 })
+        f.call('MultiCampaignPlayerLoaded')
         const target = Object.values(f.state().combat.entities).find((e) => e.object_id && e.hp > 0),
             pet = f.state().cultTrial.pets[0].guid,
             hp = target.hp
@@ -88,6 +95,12 @@ test('official cult load9596 leaves wave0; only9509 starts after the opening and
             actors,
             'load/start retry does not reset HP or revive the prior wave',
         )
+        f.store.transact(f.session.id, 0, (s) => {
+            s.world.map_id = 100
+        })
+        const outside = snapshot()
+        assert.throws(() => f.call('MultiCampaignPlayerLoadFinish'), { code: ErrorCode.NotInCultTrial })
+        assert.deepEqual(snapshot(), outside, 'foreign-scene loading cannot mutate the saved trial')
     } finally {
         f.store.close()
     }
