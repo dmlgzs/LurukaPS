@@ -379,6 +379,46 @@ export function entrustInfoSnapshot(state) {
     }
 }
 
+function firstEntrustRewardClaimed(state, id) {
+    const record = state.entrust?.records?.[id]
+    if (!record) return false
+    ensure(
+        record.first_reward_claimed === undefined || typeof record.first_reward_claimed === 'boolean',
+        'Invalid first commission reward record',
+        ErrorCode.GameConfig,
+    )
+    // An old clear without a claim flag cannot prove an unused entitlement.
+    return record.first_reward_claimed ?? true
+}
+
+export function firstEntrustChestFree(state, run, chest) {
+    return (
+        (run.kind ?? 'entrust') === 'entrust' &&
+        [1, 2].includes(chest.firstclear) &&
+        !firstEntrustRewardClaimed(state, run.entrust_id)
+    )
+}
+
+const firstRewardCatalogs = new WeakMap()
+export function entrustInstanceSnapshot(tables, state, onlyId) {
+    let rows = firstRewardCatalogs.get(tables)
+    if (!rows) {
+        const freeDungeons = new Set(
+            tables
+                .get('stamina_chest_drop')
+                .filter((row) => [1, 2].includes(row.firstclear) && String(row.worldFilter).split('|')[0] === '1')
+                .map((row) => Number(String(row.worldFilter).split('|')[1])),
+        )
+        rows = tables.get('dungeon_entrust').filter((row) => freeDungeons.has(row.dungeonId))
+        firstRewardCatalogs.set(tables, rows)
+    }
+    return {
+        infos: rows
+            .filter((row) => onlyId === undefined || row.id === onlyId)
+            .map((row) => ({ ins_id: row.dungeonId, first_reward: firstEntrustRewardClaimed(state, row.id) })),
+    }
+}
+
 export function entrustStarRewardSnapshot(state) {
     return { data: Object.values(state.entrust?.starRewards ?? {}) }
 }

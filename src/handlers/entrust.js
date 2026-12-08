@@ -45,6 +45,8 @@ import {
     currentEntrustMultiSnapshot,
     entrustMultiBaseSnapshot,
     entrustChestSnapshot,
+    firstEntrustChestFree,
+    entrustInstanceSnapshot,
     entrustChestGivenUp,
     entrustDamageSnapshot,
     entrustCorpseSnapshot,
@@ -101,22 +103,29 @@ function claimEntrustChest(c, times = 1) {
     const personalFavor = dungeonFavorRewardContext(c.tables, c.state, 'dungeon-chest')
     ensure(c.now <= (run.chest_ready_time ?? run.end_time) + chest.time, 'Entrust chest expired')
     ensure(times === 1 || chest.multimes === 1, 'Chest does not support multiple claims')
-    const costs = parseRewards(chest.need).map((cost) => ({ ...cost, itemnum: cost.itemnum * times }))
-    for (const cost of costs)
+    const free = firstEntrustChestFree(c.state, run, chest)
+    // Native first-clear UI hides the multiplier settings. Do not interpret
+    // a forged multi-share request as multiple free first rewards.
+    ensure(!free || times === 1, 'First-free commission chest requires one share', ErrorCode.StaminaBoxTimesInvalid)
+    const quotedCosts = parseRewards(chest.need).map((cost) => ({ ...cost, itemnum: cost.itemnum * times }))
+    for (const cost of quotedCosts)
         ensure(Number.isSafeInteger(cost.itemnum) && cost.itemnum <= 0xffffffff, 'Invalid chest cost')
     const experience = staminaChestExperience(
         c.tables,
         catalog.get(run.entrust_id, run.kind).entrust.rewardShow,
-        costs,
+        quotedCosts,
         times,
     )
-    const mutationSource = c.mutationSourceRuntime?.prepare(c, {
-        kind: run.kind === 'material' ? 'material' : 'entrust',
-        run,
-        box_id: chest.id,
-        times,
-        costs,
-    })
+    const costs = free ? [] : quotedCosts
+    const mutationSource = costs.length
+        ? c.mutationSourceRuntime?.prepare(c, {
+              kind: run.kind === 'material' ? 'material' : 'entrust',
+              run,
+              box_id: chest.id,
+              times,
+              costs,
+          })
+        : undefined
     for (const [index, cost] of costs.entries()) {
         if (cost.itemtype === 10) spendCurrency(c.state, cost.itemid, cost.itemnum)
         else {
@@ -125,7 +134,7 @@ function claimEntrustChest(c, times = 1) {
         }
         if (cost.itemnum > 0) c.mutationSourceRuntime?.paid(c, mutationSource, index, cost)
     }
-    // Roll independently for each paid share, with the normal shared drop
+    // Roll independently for each requested share, with the normal shared drop
     // budget. Costs, rewards and receipt commit atomically in dispatch.
     const drops = new WorldObjectCatalog(c.tables),
         budget = { count: 0 },
@@ -153,7 +162,10 @@ function claimEntrustChest(c, times = 1) {
     run.chest_claimed = true
     run.claim_times = times
     run.stage_index = catalog.stages(run.entrust_id, run.kind).at(-1).index + 1
-    if (run.kind !== 'material') c.state.entrust.records[run.entrust_id].first_reward_claimed = true
+    if (run.kind !== 'material') {
+        c.state.entrust.records[run.entrust_id].first_reward_claimed = true
+        c.pushBefore('CSProtoInstanceInfoSync', entrustInstanceSnapshot(c.tables, c.state, run.entrust_id))
+    }
     c.mutationSourceRuntime?.complete(c, mutationSource)
     syncPlayer({ ...c, push: c.pushBefore })
     syncEntrustStage(c)

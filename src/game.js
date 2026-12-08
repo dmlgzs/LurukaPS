@@ -266,6 +266,7 @@ import {
 import { traceStoryCampaignTask, ensureStoryCampaignScene, storyCampaignSnapshot } from './story-campaign.js'
 import {
     entrustInfoSnapshot,
+    entrustInstanceSnapshot,
     entrustStarRewardSnapshot,
     ensureEntrustSceneObjects,
     entrustMultiSnapshot,
@@ -3399,6 +3400,7 @@ export class Game {
             this.packet('SCProtoVehicleDataSync', vehicleSnapshot(this.tables, state)),
             this.packet('CSProtoTeachInfoSync', { u32s: state.teachingRecords ?? [] }),
             this.packet('CSProtoEntrustInfoSync', entrustInfoSnapshot(state)),
+            this.packet('CSProtoInstanceInfoSync', entrustInstanceSnapshot(this.tables, state)),
             this.packet('CSProtoRepeatEventSync', repeatSnapshot(state, this.activities, now)),
             this.packet('CSProtoRepeatEventTaskSync', repeatTaskSnapshot(this.tables, state)),
             ...repeatRewards,

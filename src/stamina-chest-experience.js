@@ -5,7 +5,8 @@ const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <=
 
 // Current commission/material rewardShow explicitly guarantees currency10.
 // Its other preview tokens may be ranges/sentinels, not grantRewards syntax.
-// Read only the fixed XP quote and cross-check it against the current cost rule.
+// Read the fixed XP quote and cross-check the configured nominal cost rule.
+// The caller separately applies first-free billing; free rewards keep this XP.
 export function staminaChestExperience(tables, preview, costs, shares) {
     ensure(
         typeof preview === 'string' && Array.isArray(costs) && costs.length > 0 && positive(shares),
