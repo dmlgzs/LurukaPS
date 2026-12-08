@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { fixture } from './cult-archive-fixture.js'
 import { temporaryHeroes, temporaryPets, activeFormationManager } from '../src/trial-actors.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { heroModules, petModules } from '../src/battle.js'
 
 test('prepared cultivation actors accept native read/passive initialization without becoming battle or owned actors', () => {
     const f = fixture('cult-preview-initialization-current'),
@@ -23,7 +24,21 @@ test('prepared cultivation actors accept native read/passive initialization with
             roster = before.cultTrialPreparation,
             hero = roster.heroes[0],
             pet = roster.pets[0],
-            skill = pet.inherent_skills.find((s) => f.tables.find('skill', s.skill_id)?.skillType === 1)?.skill_id
+            // Native logic type6/7 distinguishes passive/value initialization;
+            // the skill table category includes active attacks as well.
+            skill = petModules(
+                f.tables,
+                before,
+                pet,
+                roster.heroes.map((h) => heroModules(f.tables, before, h)),
+            )
+                .modules.flatMap((m) => m.sub_modules)
+                .flatMap((m) => m.skills?.skills ?? [])
+                .find((s) =>
+                    [6, 7].includes(
+                        f.tables.get('skillsub_logic').find((row) => row.skillId === s.skill_id)?.skillLogicType,
+                    ),
+                )?.skill_id
         assert(skill, 'the published customized pet has a current passive')
         const query = f.call('RequestHeroElement', { u64s: [hero.guid] })
         assert.deepEqual(f.decode(query, 'SCProtoElementInfoSync').info, [])
