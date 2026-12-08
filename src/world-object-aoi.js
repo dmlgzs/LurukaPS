@@ -521,8 +521,9 @@ function prepareEnemy(c, descriptor, battle) {
 
 function describeCreation(c, id) {
     if (id.kind === 3 && isCultTrialPreloadGroup(c.tables, c.state, id.objectId)) {
-        // Current client1075 requests the exact first-wave roster before9509.
-        // Validate its static source/slot, but leave logical activation dormant.
+        // Native creation can precede9509, or the last buffered death report
+        // for the previous wave. Admit only the exact immediate next roster;
+        // its logical activation stays dormant until authoritative completion.
         return { ...describe(c, id, true), cultPreload: true }
     }
     if (id.kind === 3 && inactiveWorldEnemyRespawnGroup(c.tables, c.state, id.guid)) return null
