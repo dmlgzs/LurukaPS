@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-export function assertDungeonCooldownReset(protocol, packets, actorIds, tables) {
+export function assertDungeonCooldownReset(protocol, packets, actorIds, tables, requestName = 'CSProtoEnterEntrust') {
     const decode = (packet) => protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload),
         attributes = packets.filter((p) => p.id === 10006).flatMap((p) => decode(p).heros),
         entryIndex = packets.findIndex((p) => p.id === 9103 && [49, 256].includes(decode(p).cmd)),
@@ -9,6 +9,12 @@ export function assertDungeonCooldownReset(protocol, packets, actorIds, tables) 
         resets = packets.filter((p) => p.id === 10800).map(decode),
         logic = new Map(tables.get('skillsub_logic').map((row) => [row.skillId, row]))
     assert(entryIndex >= 0)
+    const ackIndex = packets.findIndex((p) => p.id === protocol.byName.get(requestName).id),
+        firstCDIndex = packets.findIndex((p) => p.id === 10800)
+    assert(
+        ackIndex >= 0 && ackIndex < firstCDIndex && ackIndex < entryIndex,
+        'admission ACK releases the network mask before snapshots and CutWorld',
+    )
     for (const phase of [before, after]) {
         const rows = phase.filter((p) => p.id === 10800).map(decode)
         assert.deepEqual(new Set(rows.map((row) => row.guid)), new Set(actorIds))

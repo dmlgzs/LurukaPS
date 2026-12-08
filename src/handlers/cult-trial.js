@@ -142,14 +142,15 @@ export function registerCultTrial(on, tables, catalog) {
         else catalog.notify(c, true)
         publishCultClock(c)
         c.pushBefore('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))
-        const publishScene = worldSync(
-            { ...c, push: c.pushBefore },
-            { campaign_start: { group_id: dungeon.groupId, difficulty: dungeon.dungeonGroupOrder } },
-            WORLD_MAP_CMD_ENTER,
-            true,
-            { deferPublish: true },
-        )
-        syncDungeonEntryBattle({ ...c, push: c.pushBefore }, publishScene)
+        const entryOutput = { ...c, push: c.push, pushBefore: c.push },
+            publishScene = worldSync(
+                entryOutput,
+                { campaign_start: { group_id: dungeon.groupId, difficulty: dungeon.dungeonGroupOrder } },
+                WORLD_MAP_CMD_ENTER,
+                true,
+                { deferPublish: true },
+            )
+        syncDungeonEntryBattle(entryOutput, publishScene)
         return {}
     }
     on('EnterCultTrial', (c, r) => start(c, r))

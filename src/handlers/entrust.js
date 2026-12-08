@@ -669,14 +669,17 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         syncEntrust(c, entrust.run)
     }
     if (!deferPublish) publishDungeon()
-    const publishScene = worldSync({ ...c, push: c.pushBefore }, {}, active ? 49 : 256, false, { deferPublish: true })
+    // Official9514 acknowledges admission before the transfer and per-actor
+    // snapshots. Its response also releases NetMsgMaskPlugin even when the
+    // caller has no business callback. Keep shared atomic publication intact.
+    const entryOutput = deferPublish ? { ...c, push: c.pushBefore } : { ...c, push: c.push, pushBefore: c.push },
+        publishScene = worldSync(entryOutput, {}, active ? 49 : 256, false, { deferPublish: true })
     // Capture after worldSync restores an expired story/home trial formation.
     if (kind === 'repeat') entrust.run.repeat_formation = captureRepeatFormation(c.state, entrust.run, c.now)
     else entrust.run.favor_entry = captureDungeonFavorEntry(tables, c.state, entrust.run, c.now)
     const publishBattle = () => {
-        const before = { ...c, push: c.pushBefore }
-        if (deferPublish) syncBattle(before)
-        else syncDungeonEntryBattle(before, publishScene)
+        if (deferPublish) syncBattle(entryOutput)
+        else syncDungeonEntryBattle(entryOutput, publishScene)
     }
     if (deferPublish) return { publishDungeon, publishScene, publishBattle }
     publishBattle()

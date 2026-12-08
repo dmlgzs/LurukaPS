@@ -25,7 +25,7 @@ test('official cult load9596 leaves wave0; only9509 starts after the opening and
             .flatMap((p) => f.protocol.decode(f.protocol.byId.get(10009).rsp, p.payload).infos)
         assert(roster.heroes.every((hero) => entryVitals.some((row) => row.uuid === hero.guid && row.reason === 4)))
         const entryActors = [...roster.heroes, ...roster.pets].map((actor) => actor.guid)
-        assertDungeonCooldownReset(f.protocol, entered, entryActors, f.tables)
+        assertDungeonCooldownReset(f.protocol, entered, entryActors, f.tables, 'CSProtoEnterCultTrial')
         const beforeLoad = snapshot()
         assert.throws(() => f.call('StartDungeonClientOk'), { code: ErrorCode.InvalidLogic })
         assert.deepEqual(snapshot(), beforeLoad)
@@ -48,6 +48,7 @@ test('official cult load9596 leaves wave0; only9509 starts after the opening and
             restarted,
             [...f.state().cultTrial.heroes, ...f.state().cultTrial.pets].map((actor) => actor.guid),
             f.tables,
+            'CSProtoReEnterCultTrial',
         )
         f.call('MultiCampaignPlayerLoaded')
         const target = Object.values(f.state().combat.entities).find((e) => e.object_id && e.hp > 0),
