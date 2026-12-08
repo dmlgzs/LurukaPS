@@ -1759,6 +1759,7 @@ export class Game {
                         arena_now_ms: arenaNowMs,
                         randomInt: this.rng,
                         tables: this.tables,
+                        activityCatalog: this.activities,
                         pushBefore: (name, value) => {
                             if (name === 'CSProtoWorldBuffSync') preparePersonalBuffPacket(state, this.tables, value)
                             before.push(this.packet(name, value))

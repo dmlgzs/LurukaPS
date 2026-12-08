@@ -87,6 +87,7 @@ import { ErrorCode } from '../error-codes.js'
 import { heroModules, heroBattleLimits, heroBattleConfig, petModules, pairs } from '../battle.js'
 import { u64, expandBattleReport, combatState, boundedSet } from '../combat-state.js'
 import { refreshHeroGradeElements } from '../hero-grade-elements.js'
+import { cultPreviewRoster, cultPreviewSkill, cultPreviewReport } from '../cult-preview-initialization.js'
 import { arenaElementPacket as elementReplayPacket } from '../npc-kibo-controls.js'
 import {
     activateCombatGroup,
@@ -284,6 +285,7 @@ export function registerCombat(on) {
     on('ReviveHero', reviveFriendlyActor)
     const startSkill = (c, r) => {
         if (isRetiredTrialActor(c.state, r.unit_id) || inactivePlayerTransform(c.tables, c.state, r.unit_id)) return
+        if (cultPreviewSkill(c, r)) return
         const id = skillActorKey(c, r, r.skill?.skill_id)
         clearRubyConsumeSource(c, id, r)
         if (currentCaptureResult(c.state, id)) return
@@ -340,6 +342,7 @@ export function registerCombat(on) {
     )
     const stopSkill = (c, r) => {
         if (isRetiredTrialActor(c.state, r.unit_id) || inactivePlayerTransform(c.tables, c.state, r.unit_id)) return
+        if (cultPreviewSkill(c, r, true)) return
         const skillId = Number(u64(r.skill_id))
         if (
             u64(r.unit_id) === '0' &&
@@ -454,6 +457,7 @@ export function registerCombat(on) {
         // The configured boss intro is a cinematic barrier, not a kill report.
         // Ignore stale HP reports until the issued story's 11468 callback.
         if (c.state.abyssRun?.map_id === c.state.world.map_id && c.state.abyssRun.phase === 'intro') return {}
+        if (cultPreviewReport(c, r)) return {}
         const rows = expandBattleReport(r),
             battle = combatState(c.state, c.now),
             arenaKillsBefore = battle.npcDuel?.accepted_kill_events,
@@ -1130,8 +1134,15 @@ export function registerCombat(on) {
     on('RequestHeroElement', (c, r) => {
         const ids = r.u64s ?? []
         ensure(ids.length <= 256, 'Too many element targets')
+        const preview = cultPreviewRoster(c),
+            previewIds = new Set([...(preview?.heroes ?? []), ...(preview?.pets ?? [])].map((actor) => actor.guid)),
+            activeIds = ids.filter((id) => !previewIds.has(String(id)) && !isRetiredTrialActor(c.state, id))
+        if (ids.length && !activeIds.length) {
+            c.push('SCProtoElementInfoSync', { info: [], op_time: String(c.now * 1000) })
+            return
+        }
         const shared = c.state.sharedTeamRun ? c.sharedTeamRuns.elementQuery(c, ids) : null,
-            selected = shared?.own ?? new Set(ids.map((id) => actor(c, id))),
+            selected = shared?.own ?? new Set(activeIds.map((id) => actor(c, id))),
             battle = combatState(c.state, c.now)
         refreshHeroGradeElements(c, selected, battle)
         c.push('SCProtoElementInfoSync', {

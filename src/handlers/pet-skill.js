@@ -5,6 +5,7 @@ import { petComprehensionPlan } from '../pet-comprehension-training.js'
 import { spend } from '../inventory.js'
 import { petFavorPlan, applyPetFavorPlan } from '../pet-favor.js'
 import { recordSuccessfulPetFruitUse } from '../pet-fruit-use-progress.js'
+import { cultPreviewRoster } from '../cult-preview-initialization.js'
 export function skillFailureRate(tables, state, p) {
     const suppression = p.suppress_lv ?? 0,
         force = BigInt(state.player.attr_infos.attrs.find((a) => a.attr_id === 22)?.attr_val ?? '0')
@@ -35,7 +36,10 @@ export function registerPetSkill(on) {
     })
     on('SkillFailVec', (c, r) => {
         if (isRetiredTrialActor(c.state, r.unit_id)) return
-        const p = temporaryPets(c.state).find((p) => p.guid === r.unit_id) ?? pet(c.state, r.unit_id),
+        const p =
+                temporaryPets(c.state).find((p) => p.guid === r.unit_id) ??
+                cultPreviewRoster(c)?.pets.find((p) => p.guid === r.unit_id) ??
+                pet(c.state, r.unit_id),
             rate = skillFailureRate(c.tables, c.state, p),
             records = (c.state.petSkillRolls ??= {})
         let record = records[p.guid]
