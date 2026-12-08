@@ -65,6 +65,12 @@ test('current finite rest consumes one boolean outcome, defaults omitted zero an
         assert.equal(decode(rest.find((p) => p.id === restEntry.id)).rest_id, target.rest)
         assert.equal(data().rest_interact_pending_id, target.rest)
         assert.equal(data().action_count, 0)
+        assert.equal(
+            data().growup_stamina.stamina,
+            20,
+            'official10412 opens the interaction without granting its recovery',
+        )
+        assert.equal(data().rest_interact_chance, 0)
         const waiting = structuredClone(data())
         call('ActivityGrowUpRestReq', { activity_id: 60001 })
         assert.deepEqual(data(), waiting, 'pending interaction does not grant a second stamina refill')
@@ -116,6 +122,7 @@ test('current finite rest consumes one boolean outcome, defaults omitted zero an
             done = structuredClone(data()),
             committed = disk()
         assert.equal(done.rest_interact_pending_id, 0)
+        assert.equal(done.growup_stamina.stamina, 100, 'official10419 applies the configured recovery once')
         assert.equal(done.growup_mood.mood_level, waiting.growup_mood.mood_level)
         assert.equal(done.action_count, 1)
         const syncIndex = response.findIndex((p) => p.id === sync.id),
@@ -134,6 +141,32 @@ test('current finite rest consumes one boolean outcome, defaults omitted zero an
         build()
         call('EnterGame', { open_id: account })
         assert.deepEqual(data(), done)
+        game.rng = (maximum) => maximum - 1
+        const ordinary = call('ActivityGrowUpRestReq', { activity_id: 60001 }),
+            ordinaryReply = decode(ordinary.find((p) => p.id === restEntry.id))
+        assert.equal(
+            ordinaryReply.rest_id,
+            rows.find((row) => row.type === 1).rest,
+            'a consumed phase budget cannot roll the interaction again',
+        )
+        assert.equal(data().rest_interact_pending_id, 0)
+        call('ActivityGrowUpResetReq', { activity_id: 60001 })
+        assert.equal(data().rest_interact_chance, tables.get('game_events_cul').find((r) => r.Id === 60001).diceamount)
+        call('ActivityGrowUpStartSelectReq', { activity_id: 60001, starting_id: 101, select_assist_char_ids: [] })
+        store.transact(session.id, 0, (s) => {
+            const entry = s.activities[60001]
+            // Old server already granted80 to an initial10 before pausing.
+            entry.growup.growup_stamina.stamina = 90
+            entry.growup.rest_interact_pending_id = target.rest
+            entry.growup.rest_interact_chance = 0
+            delete entry.growupRuntime.pendingRestRewardId
+        })
+        call('ActivityGrowUpRestInteractSubmitReq', { activity_id: 60001, rest_id: target.rest })
+        assert.equal(
+            data().growup_stamina.stamina,
+            90,
+            'a legacy already-paid pending rest does not receive a second recovery',
+        )
     } finally {
         store?.close()
         assert(path.resolve(dir).startsWith(path.resolve(os.tmpdir()) + path.sep))

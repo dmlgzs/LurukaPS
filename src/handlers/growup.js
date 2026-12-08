@@ -94,6 +94,7 @@ export function registerGrowup(on, catalog) {
         // TODO: raw strokes are not on this wire; outcome authenticity is not
         // recovered merely by validating its current boolean representation.
         const before = structuredClone(g.day_start_snapshot)
+        system.completeRestReward(entry, row.systemId, r.rest_id, c.randomInt)
         g.growup_mood.mood_level = Math.min(Math.max(...moods), g.growup_mood.mood_level + moodDelta)
         g.rest_interact_pending_id = 0
         const dayChanged = system.advance(g, row.systemId)

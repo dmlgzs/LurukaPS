@@ -4,6 +4,7 @@ import { fixture } from './cult-archive-fixture.js'
 export function permanentFixture(name, file = ':memory:', resume = false) {
     const f = fixture(name, file, resume),
         system = f.game.activities.growup
+    let reportSerial = 0
     const unlock = () =>
         f.store.transact(f.session.id, 0, (s) => {
             s.tasks = []
@@ -31,12 +32,19 @@ export function permanentFixture(name, file = ':memory:', resume = false) {
             ),
             targets = Object.values(s.combat.entities).filter((x) => active.has(x.object_id) && x.hp > 0)
         assert(targets.length)
+        reportSerial++
         return f.call('BattleInfoReduce', {
             uint64_dic: [run.pets[0].guid, ...targets.map((x) => x.uuid)],
             battle_info: targets.map((x, i) => ({
-                hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -x.hp },
+                hurt_info: {
+                    from_id: '1',
+                    tar_id: String(i + 2),
+                    hp_change: -x.hp,
+                    dmg_inc_id: reportSerial * 256 + i + 1,
+                    verify_info: { op_time: '0' },
+                },
             })),
-            base_time: '0',
+            base_time: String(f.game.clock() * 1000 + reportSerial * 10),
         })
     }
     const examination = (phase, { attrs = 1000, submit = true } = {}) => {
@@ -44,7 +52,8 @@ export function permanentFixture(name, file = ':memory:', resume = false) {
         const request = { activity_id: 60001, trial_id: [101, 201, 301][phase - 1] }
         f.call('EnterCultTrial', request)
         f.call('MultiCampaignPlayerLoaded')
-        while (!f.state().cultTrial.battle_complete) kill()
+        for (let attempts = 0; !f.state().cultTrial.battle_complete && attempts < 32; attempts++) kill()
+        assert(f.state().cultTrial.battle_complete, 'Current trial did not complete after bounded accepted reports')
         assert(f.state().cultTrial.star >= 1)
         if (!submit) return
         const packets = f.call('CultTrialSwitchStep', request)

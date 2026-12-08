@@ -246,6 +246,7 @@ export function registerCultTrial(on, tables, catalog) {
             commitPermanentEnding(c, catalog, row, entry, completed, 'trial-completion')
         } else {
             g.cur_stage++
+            g.rest_interact_chance = catalog.growup.config(row.systemId).diceamount
             g.action_count = 0
             g.cur_cost_expedition_count = catalog.growup.config(row.systemId).expeditionCount
             catalog.growup.prepare(entry, row.systemId, c.randomInt)

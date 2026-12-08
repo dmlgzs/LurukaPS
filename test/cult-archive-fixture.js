@@ -30,10 +30,12 @@ export function fixture(name = 'growup-archive', file = ':memory:', resume = fal
     const login = call('EnterGame', { open_id: name })
     if (!resume)
         store.transact(session.id, 0, (s) => {
-            s.taskRecords = [106010, 106013, 404002].map((task_id) => ({ task_id, count: 1 }))
+            s.taskRecords = [106010, 106013, 106015, 102025, 404002].map((task_id) => ({ task_id, count: 1 }))
+            s.player.basic_info.lv = 20
             s.tasks = s.tasks.filter((t) => t.task_id !== 404002)
+            game.systemUnlocks.prepare(s)
         })
-    if (!resume) call('ActivityGet')
+    if (!resume) call('ActivityConditionOpen', { u32: 60001 })
     const state = () => store.load(session.id).state,
         g = () => state().activities[60001].growup
     const start = () =>

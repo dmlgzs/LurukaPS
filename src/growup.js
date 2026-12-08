@@ -48,6 +48,7 @@ export class GrowupSystem {
             cur_cost_expedition_count: 0,
             action_count: 0,
             growup_stamina: { stamina: config.defaultStamina },
+            rest_interact_chance: config.diceamount,
             growup_mood: { mood_level: config.defaultMood },
             growup_train_attr: this.tables
                 .get('game_events_cul_attr')
@@ -121,6 +122,9 @@ export class GrowupSystem {
             runtime.expeditionRemainingVersion = 1
         }
         this.normalizeTrainingExperience(entry, id)
+        // No unrecorded interaction budget is backfilled into an old live phase.
+        if (g.rest_interact_chance === undefined)
+            g.rest_interact_chance = g.cur_starting_id ? 0 : this.config(id).diceamount
         return g
     }
     normalizeTrainingExperience(entry, id) {
@@ -643,21 +647,48 @@ export class GrowupSystem {
         return { result, changes, dayChanged, failure }
     }
     rest(entry, id, randomInt) {
-        const g = this.requireRun(entry, id),
-            config = this.config(id)
+        const g = this.requireRun(entry, id)
         this.prepare(entry, id, randomInt)
+        ensure(
+            Number.isSafeInteger(g.rest_interact_chance) && g.rest_interact_chance >= 0,
+            'Invalid cultivation rest budget',
+            ErrorCode.GameConfig,
+        )
         const row = this.weighted(
-            this.tables.get('game_events_cul_rest').filter((x) => x.systemId === id),
+            this.tables
+                .get('game_events_cul_rest')
+                .filter((x) => x.systemId === id && (x.type !== 3 || g.rest_interact_chance > 0)),
             'weight',
             randomInt,
         )
-        recoverGrowupStamina(this.tables, g, id, row.addStamina)
-        this.effects(g, id, row.effect)
-        growupCommonTriggers(this, g, id, { kind: 2, variant: 1, result: 0, detail: 0 }, randomInt)
-        if (row.type === 3) g.rest_interact_pending_id = row.rest
+        if (row.type === 3) {
+            g.rest_interact_pending_id = row.rest
+            g.rest_interact_chance--
+            entry.growupRuntime = { ...entry.growupRuntime, pendingRestRewardId: row.rest }
+        } else this.applyRestReward(entry, id, row, randomInt)
         const dayChanged = row.type !== 3 && this.advance(g, id)
         if (row.type !== 3) this.afterAction(entry, id, dayChanged, randomInt)
         return { row, dayChanged }
+    }
+    applyRestReward(entry, id, row, randomInt) {
+        const g = entry.growup
+        recoverGrowupStamina(this.tables, g, id, row.addStamina)
+        this.effects(g, id, row.effect)
+        growupCommonTriggers(this, g, id, { kind: 2, variant: 1, result: 0, detail: 0 }, randomInt)
+    }
+    completeRestReward(entry, id, restId, randomInt) {
+        const pending = entry.growupRuntime?.pendingRestRewardId
+        // Old pending interactions received their recovery at10412 already.
+        if (pending === undefined) return
+        ensure(pending === restId, 'Cultivation rest reward identity is damaged', ErrorCode.GameConfig)
+        const row = this.tables
+            .get('game_events_cul_rest')
+            .find((x) => x.systemId === id && x.rest === restId && x.type === 3)
+        ensure(row, 'Cultivation rest reward configuration is missing', ErrorCode.GameConfig)
+        this.applyRestReward(entry, id, row, randomInt)
+        const runtime = { ...entry.growupRuntime }
+        delete runtime.pendingRestRewardId
+        entry.growupRuntime = runtime
     }
     eventInfo(g, id) {
         return g.cur_event_data
