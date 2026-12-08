@@ -756,6 +756,7 @@ export class GrowupSystem {
         ensure(step, 'Missing cultivation event step', ErrorCode.ActivityGrowUpInvalidEvent)
         let next = step.nextStep
         let identified = true
+        let checkResult
         let selected = request.optional_id ?? 0
         if (!selected && step.option) {
             const options = this.tables
@@ -774,6 +775,7 @@ export class GrowupSystem {
             const option = this.tables.get('game_events_cul_eventoption').find((x) => x.optionId === selected)
             ensure(option && this.condition(option.unlockCondition, g), 'Cultivation event option is locked')
             ensure(option.costPoints <= g.cur_cost_expedition_count, 'No cultivation expedition points remain')
+            let attrBonus = 0
             if (option.checkType) {
                 const attr = g.growup_train_attr.find((x) => x.attr_id === option.checkType)
                 ensure(attr, 'Unknown cultivation check attribute', ErrorCode.GameConfig)
@@ -781,15 +783,62 @@ export class GrowupSystem {
                     .get('game_events_cul_attrRate')
                     .filter((x) => x.eventid === id && attr.attr_value >= x.needAttr)
                     .sort((a, b) => b.needAttr - a.needAttr)[0]
-                // TODO: verify the server-only checklevel adjustment with a real
-                // event callback. Compatibility uses the client's six-sided die
-                // plus the table's rank bonus against table checkDifficulty.
-                identified = randomInt(6) + 1 + (rank?.ACBonus ?? 0) >= option.checkDifficulty
+                ensure(
+                    rank && Number.isSafeInteger(rank.ACBonus),
+                    'Cultivation check rank is unavailable',
+                    ErrorCode.GameConfig,
+                )
+                attrBonus = rank.ACBonus
             }
+            // Current ModuleTravelCheckResult/ScenarioEffect.GetDiceValue:
+            // each active status contributes only a positive aggregate bonus.
+            let traitBonus = 0
+            for (const status of g.growup_status) {
+                const definition = this.tables
+                    .get('game_events_cul_status')
+                    .find((x) => x.statusID === status.status_id && x.activityid === id)
+                ensure(definition, 'Cultivation check status is unavailable', ErrorCode.GameConfig)
+                if (definition.charge ? status.cur_enable_time >= definition.charge : status.cur_duration_time <= 0)
+                    continue
+                let bonus = 0
+                for (const effectId of ids(definition.effect)) {
+                    const effect = this.tables.get('game_events_cul_effect').find((x) => x.Id === effectId)
+                    ensure(effect, 'Cultivation check effect is unavailable', ErrorCode.GameConfig)
+                    if (![16, 17, 61].includes(effect.type)) continue
+                    const value = Number(String(effect.param).split('|')[0].split('#')[0])
+                    ensure(Number.isSafeInteger(value), 'Cultivation dice bonus is malformed', ErrorCode.GameConfig)
+                    bonus +=
+                        effect.type === 16
+                            ? value
+                            : effect.type === 17
+                              ? -value
+                              : Number((BigInt(status.cur_count ?? 0) * BigInt(value)) / 10000n)
+                }
+                traitBonus += Math.max(0, bonus)
+            }
+            const roll = randomInt(6) + 1,
+                totalBonus = attrBonus + traitBonus,
+                total = roll + totalBonus
+            identified = !option.checkType || total >= option.checkDifficulty
+            checkResult = {
+                roll,
+                attrBonus,
+                traitBonus,
+                totalBonus,
+                total,
+                optionId: selected,
+                difficulty: option.checkDifficulty,
+                success: identified,
+            }
+            g.last_check_result = { ...checkResult }
             this.effects(g, id, identified ? option.effect : option.effectFail)
             g.cur_cost_expedition_count -= option.costPoints
             next = identified ? option.nextStep : option.nextStepFail
-            g.cur_event_data.event_option_infos.push({ optional_id: option.optionId, is_identify_success: identified })
+            g.cur_event_data.event_option_infos.push({
+                optional_id: option.optionId,
+                is_identify_success: identified,
+                check_result: { ...checkResult },
+            })
         } else ensure(!step.option, 'Select an offered cultivation event option')
         if (next > 0) {
             ensure(
@@ -807,6 +856,7 @@ export class GrowupSystem {
             // internally selected option in event_option_infos, not this ID.
             optional_id: request.optional_id ?? 0,
             is_identify_success: identified,
+            ...(checkResult ? { check_result: checkResult } : {}),
         }
     }
     finishEvent(g, event) {

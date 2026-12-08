@@ -5,6 +5,7 @@ import { upgradePermanent } from '../growup-permanent-upgrade.js'
 import { pushPermanent } from '../growup-permanent.js'
 import { ErrorCode } from '../error-codes.js'
 import { growupDayStartPresentation } from '../growup-status-presentation.js'
+import { boundedSet } from '../combat-state.js'
 export function registerGrowup(on, catalog) {
     on('ActivityGrowUpExcultivationReq', (c, r) => upgradePermanent(c, r, catalog))
     on('ArchiveGrowupData', (c, r) => archiveGrowupData(c, r, catalog))
@@ -113,6 +114,16 @@ export function registerGrowup(on, catalog) {
     })
     on('ActivityGrowUpEventSelectReq', (c, r) => {
         const { entry, row } = context(c, r)
+        const saved = c.requestKey && entry.growupRuntime?.eventReplies?.[c.requestKey]
+        if (saved) {
+            ensure(
+                saved.event === r.event_id && saved.option === (r.optional_id ?? 0),
+                'Cultivation event request identity changed',
+                ErrorCode.InvalidArgument,
+            )
+            publish(c, row.id, entry.growup)
+            return structuredClone(saved.reply)
+        }
         const before = new Map(entry.growup.growup_train_attr.map((x) => [x.attr_id, x.attr_value]))
         const reply = system.selectEvent(entry, row.systemId, r, c.randomInt)
         const changes = entry.growup.growup_train_attr
@@ -125,6 +136,16 @@ export function registerGrowup(on, catalog) {
                 growup_attr_change: changes,
             })
         publish(c, row.id, entry.growup)
+        if (c.requestKey) {
+            entry.growupRuntime ??= {}
+            entry.growupRuntime.eventReplies = { ...entry.growupRuntime.eventReplies }
+            boundedSet(
+                entry.growupRuntime.eventReplies,
+                c.requestKey,
+                { event: r.event_id, option: r.optional_id ?? 0, reply: structuredClone(reply) },
+                64,
+            )
+        }
         return reply
     })
     on('ActivityGrowUpEventInfoReq', (c, r) => {
