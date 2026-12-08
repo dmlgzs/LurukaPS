@@ -429,7 +429,7 @@ export function campaignSnapshot(run) {
         real_start_time: run.real_start_time ?? 0,
         status: run.status,
         star: run.star_mask ?? 0,
-        total_elapse_time: run.end_time && run.battle_start_time ? run.end_time - run.battle_start_time : 0,
+        total_elapse_time: campaignElapsedMillis(run) / 1000,
         star_values: [],
         win_values: [],
         lose_values: [],
@@ -481,7 +481,7 @@ export function entrustMultiSnapshot(run, participants = 1) {
         end_time: String(
             run.end_time
                 ? run.end_time * 1000 -
-                      (['material', 'weekly'].includes(run.kind)
+                      (['entrust', 'material', 'weekly'].includes(run.kind ?? 'entrust')
                           ? materialCampaignPausedMs(run, run.end_time * 1000)
                           : 0)
                 : 0,

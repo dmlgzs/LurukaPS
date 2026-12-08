@@ -3,7 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { sceneModePayload } from './scene-mode.js'
 
 // MultiplePlayingData0602bf60/69 consumes MultiCampaignInfo.startTime in ms;
-// current solo material/weekly/crisis producers send epoch milliseconds.
+// current solo commission/material/weekly/crisis producers use this mirror.
 // No relative or default clock is assigned to unrelated dungeon families.
 export function materialCampaignPausedMs(run, atMs, pausedAt = run.campaign_pause_at_ms) {
     return (
@@ -21,7 +21,9 @@ export function campaignElapsedMillis(run) {
     return Math.max(
         0,
         (run.end_time - run.battle_start_time) * 1000 -
-            (['material', 'weekly'].includes(run.kind) ? materialCampaignPausedMs(run, run.end_time * 1000) : 0),
+            (['entrust', 'material', 'weekly'].includes(run.kind ?? 'entrust')
+                ? materialCampaignPausedMs(run, run.end_time * 1000)
+                : 0),
     )
 }
 
@@ -29,7 +31,7 @@ export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 
     const run = state.entrust?.run
     if (
         !run ||
-        !['material', 'weekly', 'crisis'].includes(run.kind) ||
+        !['entrust', 'material', 'weekly', 'crisis'].includes(run.kind ?? 'entrust') ||
         ![2, 3, 4].includes(run.status) ||
         run.map_id !== state.world.map_id ||
         state.sharedTeamRun ||
@@ -41,17 +43,17 @@ export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 
         return null
     const city = tables.find('world_city', run.map_id)
     ensure(city, 'Material campaign clock scene is unavailable', ErrorCode.GameConfig)
-    if (city.type !== 12) return null
+    if (city.type !== ((run.kind ?? 'entrust') === 'entrust' ? 2 : 12)) return null
     const payload = sceneModePayload(tables, state)
     if (!payload) return null // Existing resolver records the unresolved model.
     const mode = tables.find('scene_mode', payload.mode)
     ensure(
-        mode?.sceneTypeId === 12 && [0, 1].includes(mode.isTimeStop),
+        mode?.sceneTypeId === city.type && [0, 1].includes(mode.isTimeStop),
         'Material campaign clock mode is inconsistent',
         ErrorCode.GameConfig,
     )
     ensure(
-        mode.isTimeStop === 0 || ['material', 'weekly'].includes(run.kind),
+        mode.isTimeStop === 0 || ['entrust', 'material', 'weekly'].includes(run.kind ?? 'entrust'),
         'Pausable dungeon clock is not implemented',
         ErrorCode.FunctionClosed,
     )
@@ -87,7 +89,12 @@ export function publishMaterialCampaignClock(c) {
 
 export function updateMaterialCampaignPause(c, request) {
     const run = c.state.entrust?.run
-    if (!['material', 'weekly'].includes(run?.kind) || c.state.sharedTeamRun || run.map_id !== c.state.world.map_id)
+    if (
+        !run ||
+        !['entrust', 'material', 'weekly'].includes(run.kind ?? 'entrust') ||
+        c.state.sharedTeamRun ||
+        run.map_id !== c.state.world.map_id
+    )
         return false
     const mode = sceneModePayload(c.tables, c.state)
     if (!mode || c.tables.find('scene_mode', mode.mode).isTimeStop !== 1) return false
