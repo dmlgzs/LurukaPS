@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createWeeklyStoryFixture } from './weekly-story-current-fixture.js'
+import { materialCampaignClockSnapshot } from '../src/material-campaign-clock.js'
+import { sceneModePayload } from '../src/scene-mode.js'
 
 test('official24935 weekly102 route35751 admits current intro, accepted kill and one chest claim', () => {
     const artifact = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-official-24935-')),
@@ -39,12 +41,45 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
             'one-way9510 publishes current dungeon information via9513',
         )
         f.positionForTrigger()
+        const modes = f.decode(opening).filter((p) => p.id === 11055)
+        assert(modes.length > 0 && modes.every((p) => p.data.mode === 12), 'official single-player weekly mode')
+        assert.equal(sceneModePayload(f.tables, { ...f.state(), sharedTeamRun: {} }).mode, 13)
         const packets = f.trigger()
         f.assertBossPublishedBeforeStory(packets)
         assert.equal(f.run().materialStory.phase, 'playing')
         f.call('PlayerStoryStop', { story_id: f.plan().story_id, op: 1 })
         assert.equal(f.run().materialStory.phase, 'done')
         assert(f.run().battle_start_time > 0)
+        f.advanceMs(2000)
+        const paused = f.call('GamePause', { operate: true, game_time: String(f.nowMs()) }),
+            anchor = f.packet(paused, 'SCProtoPausableClockSync')
+        assert.equal(anchor.paused, true)
+        f.advanceMs(5000)
+        const stopped = materialCampaignClockSnapshot(f.tables, f.state(), f.now(), f.nowMs())
+        assert.equal(stopped.paused, true)
+        assert.equal(stopped.now_ms, anchor.now_ms)
+        const beforeResume = f.protectedState(),
+            encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(9205).rsp) throw Error('weekly-clock-codec')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(
+                () => f.call('GamePause', { operate: false, game_time: String(f.nowMs()) }),
+                /weekly-clock-codec/,
+            )
+            assert.deepEqual(f.protectedState(), beforeResume)
+        } finally {
+            f.protocol.encode = encode
+        }
+        const resumed = f.packet(
+            f.call('GamePause', { operate: false, game_time: String(f.nowMs()) }),
+            'SCProtoPausableClockSync',
+        )
+        assert.equal(resumed.paused, false)
+        assert.equal(resumed.total_paused_ms, '5000')
+        assert.equal(resumed.now_ms, anchor.now_ms)
         const alive = f.hp()
         assert(alive.length > 0 && alive.every((r) => r.hp > 0))
         f.hurt(true)
@@ -57,6 +92,10 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert(f.run().battle_complete)
         assert(f.hp().every((r) => r.hp === 0 && r.alive_state === 1))
         assert.equal(f.state().weeklyDungeonRecords[102].success_count, 1)
+        assert.equal(f.state().weeklyDungeonRecords[102].clearance_time, '2000')
+        const result = f.packet(f.call('MultiCampaignPlayerLoadFinish'), 'CSProtoCurMultiCampaignInfoSync')
+        assert.equal(result.clearance_time, '2000')
+        assert.equal(BigInt(result.end_time) - BigInt(result.start_time), 2000n)
         const box = f.chest(),
             stamina = f.balance(3),
             quota = f.balance(104)

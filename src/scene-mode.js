@@ -42,12 +42,13 @@ export function sceneModePayload(tables, state, { multiplayer } = {}) {
         (run) => run?.map_id === city.id,
     )
     const dungeon = active?.dungeon_id ? tables.find('dungeon', active.dungeon_id) : undefined
-    // MultipleDungeonManager also serves solo material scenes. Only a shared
-    // material run uses the table's multiplayer mode (and disables auto battle).
-    const soloMaterial = active?.kind === 'material' && active === state.entrust?.run && !state.sharedTeamRun
+    // MultipleDungeonManager also serves solo material/weekly scenes. The
+    // official weekly35751 uses the same single-player distinction as materials.
+    const soloPausable =
+        ['material', 'weekly'].includes(active?.kind) && active === state.entrust?.run && !state.sharedTeamRun
     const multi =
         multiplayer ??
-        (city.type === 4 || (city.type === 12 && !!active && active === state.entrust?.run && !soloMaterial))
+        (city.type === 4 || (city.type === 12 && !!active && active === state.entrust?.run && !soloPausable))
     let candidates = rows.filter((row) => row.sceneTypeId === city.type && row.isMultiPlay === Number(multi))
     const exact = dungeon && candidates.filter((row) => row.dungeonTypeId === dungeon.dungeonType)
     if (exact?.length) candidates = exact

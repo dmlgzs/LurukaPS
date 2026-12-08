@@ -14,6 +14,17 @@ export function materialCampaignPausedMs(run, atMs, pausedAt = run.campaign_paus
     )
 }
 
+// One elapsed-time domain for the current result, star checks and saved
+// victory. Keep real completion timestamps and already saved records intact.
+export function campaignElapsedMillis(run) {
+    if (!run.end_time || !run.battle_start_time) return 0
+    return Math.max(
+        0,
+        (run.end_time - run.battle_start_time) * 1000 -
+            (['material', 'weekly'].includes(run.kind) ? materialCampaignPausedMs(run, run.end_time * 1000) : 0),
+    )
+}
+
 export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 1000) {
     const run = state.entrust?.run
     if (
@@ -40,7 +51,7 @@ export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 
         ErrorCode.GameConfig,
     )
     ensure(
-        mode.isTimeStop === 0 || run.kind === 'material',
+        mode.isTimeStop === 0 || ['material', 'weekly'].includes(run.kind),
         'Pausable dungeon clock is not implemented',
         ErrorCode.FunctionClosed,
     )
@@ -76,7 +87,8 @@ export function publishMaterialCampaignClock(c) {
 
 export function updateMaterialCampaignPause(c, request) {
     const run = c.state.entrust?.run
-    if (run?.kind !== 'material' || c.state.sharedTeamRun || run.map_id !== c.state.world.map_id) return false
+    if (!['material', 'weekly'].includes(run?.kind) || c.state.sharedTeamRun || run.map_id !== c.state.world.map_id)
+        return false
     const mode = sceneModePayload(c.tables, c.state)
     if (!mode || c.tables.find('scene_mode', mode.mode).isTimeStop !== 1) return false
     const stamp = String(request.game_time ?? '0'),

@@ -1,3 +1,4 @@
+import { campaignElapsedMillis } from './material-campaign-clock.js'
 import { preparedSystemAccess } from './system-access.js'
 import policy from '../configs/weekly-dungeon-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
@@ -258,7 +259,7 @@ export function recordWeeklyVictory(tables, state, run, mask) {
             star: (old?.star ?? 0) | mask,
             success_count: count,
             success_time: String(run.end_time),
-            clearance_time: String((run.end_time - run.battle_start_time) * 1000),
+            clearance_time: String(campaignElapsedMillis(run)),
         },
     }
 }
