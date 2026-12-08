@@ -45,13 +45,13 @@ export function populateGrowupEvents(system, g, id, randomInt) {
     const available = rows.filter(
         (row) => system.condition(row.unlockCondition, g) && (records.get(row.id) ?? 0) < row.repeattime,
     )
-    const wire = (row) => ({
-        event_id: row.id,
-        cur_step: 0,
-        finish: false,
-        event_option_ids: [],
-        duration: row.duration,
-    })
+    const wire = (row) => {
+        const first = system.eventSteps(row.id).find((step) => step.isFirstStep === 1)
+        ensure(first, 'Missing cultivation event first step', ErrorCode.ActivityGrowUpInvalidEvent)
+        const event = { event_id: row.id, finish: false, duration: row.duration }
+        system.setEventStep(event, first)
+        return event
+    }
     for (const row of available.filter((x) => x.eventType === 2)) {
         if (!old.some((x) => x.event_id === row.id && x.finish) && !offered.some((x) => x.event_id === row.id))
             offered.push(wire(row))

@@ -42,12 +42,12 @@ test('current travel callbacks echo zero requests and acknowledge a proved termi
                     .get('game_events_cul_eventstep')
                     .find((row) => row.systemId === 1005 && row.step === g().cur_event_data.cur_step),
                 options = String(step.option).split('|').filter(Boolean).map(Number)
-            call(0)
+            call(options.length ? options[0] : 0)
             if (options.length) {
                 assert.equal(
                     g().cur_event_data.event_option_infos.at(-1).optional_id,
                     100501,
-                    'actual internal selection remains sealed for replay',
+                    'the explicit client selection remains sealed for replay',
                 )
                 autoObserved = true
             }

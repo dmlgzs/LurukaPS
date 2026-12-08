@@ -29,6 +29,7 @@ export function trainingFailureRate(afterStamina) {
 }
 export class GrowupSystem {
     #endingCompletionProofs = new WeakMap()
+    #eventSteps
     constructor(tables) {
         this.tables = tables
         this.permanentEntries = new WeakMap()
@@ -105,7 +106,31 @@ export class GrowupSystem {
         // No unrecorded interaction budget is backfilled into an old live phase.
         if (g.rest_interact_chance === undefined)
             g.rest_interact_chance = g.cur_starting_id ? 0 : this.config(id).diceamount
+        // Old saves omitted the step's choices. The current UI reads this
+        // list, not the table's option field, to decide between choices/Next.
+        for (const event of g.event_datas) {
+            if (event.finish) continue
+            const steps = this.eventSteps(event.event_id),
+                current = g.cur_event_data?.event_id === event.event_id ? g.cur_event_data.cur_step : event.cur_step,
+                step = current ? steps.find((row) => row.step === current) : steps.find((row) => row.isFirstStep === 1)
+            if (step) this.setEventStep(event, step)
+        }
         return g
+    }
+    eventSteps(eventId) {
+        if (!this.#eventSteps) {
+            this.#eventSteps = new Map()
+            for (const row of this.tables.get('game_events_cul_eventstep')) {
+                const steps = this.#eventSteps.get(row.systemId) ?? []
+                steps.push(row)
+                this.#eventSteps.set(row.systemId, steps)
+            }
+        }
+        return this.#eventSteps.get(eventId) ?? []
+    }
+    setEventStep(event, step) {
+        event.cur_step = step.step
+        event.event_option_ids = ids(step.option)
     }
     normalizeTrainingExperience(entry, id) {
         const g = entry.growup,
@@ -700,7 +725,7 @@ export class GrowupSystem {
         )
         const event = g.event_datas.find((x) => x.event_id === request.event_id)
         ensure(event, 'Cultivation event was not offered')
-        const steps = this.tables.get('game_events_cul_eventstep').filter((x) => x.systemId === request.event_id)
+        const steps = this.eventSteps(request.event_id)
         const responseActivity = request.activity_id ?? id
         if (event.finish) {
             const terminal = steps.find((step) => step.step === event.cur_step),
@@ -729,8 +754,8 @@ export class GrowupSystem {
             ensure(g.cur_cost_expedition_count > 0, 'No cultivation expedition points remain')
             const first = steps.find((x) => x.isFirstStep === 1)
             ensure(first, 'Missing cultivation event first step', ErrorCode.ActivityGrowUpInvalidEvent)
-            // ModuleTravelPanel sends the first step's entrance option directly;
-            // there is no mandatory optional_id=0 handshake in the CBT3 UI.
+            // Current ModuleTravelPanel submits the first entrance option
+            // directly; a separate zero-option handshake is not required.
             if (request.optional_id)
                 ensure(
                     ids(first.option).includes(request.optional_id),
@@ -742,7 +767,7 @@ export class GrowupSystem {
                 cur_step: first.step,
                 event_option_infos: [],
             }
-            event.cur_step = first.step
+            this.setEventStep(event, first)
             if (!request.optional_id)
                 return {
                     activity_id: responseActivity,
@@ -757,19 +782,12 @@ export class GrowupSystem {
         let next = step.nextStep
         let identified = true
         let checkResult
-        let selected = request.optional_id ?? 0
-        if (!selected && step.option) {
-            const options = this.tables
-                .get('game_events_cul_eventoption')
-                .filter(
-                    (x) =>
-                        ids(step.option).includes(x.optionId) &&
-                        x.buttonType === 0 &&
-                        this.condition(x.unlockCondition, g),
-                )
-            ensure(options.length, 'Select an offered cultivation event option')
-            selected = this.weighted(options, 'weight', randomInt).optionId
-        }
+        const selected = request.optional_id ?? 0
+        ensure(
+            selected || !step.option,
+            'Select an offered cultivation event option',
+            ErrorCode.ActivityGrowUpInvalidOption,
+        )
         if (selected) {
             ensure(ids(step.option).includes(selected), 'Option does not belong to current cultivation step')
             const option = this.tables.get('game_events_cul_eventoption').find((x) => x.optionId === selected)
@@ -846,7 +864,10 @@ export class GrowupSystem {
                 'Missing cultivation event next step',
                 ErrorCode.ActivityGrowUpInvalidEvent,
             )
-            event.cur_step = next
+            this.setEventStep(
+                event,
+                steps.find((x) => x.step === next),
+            )
             g.cur_event_data.cur_step = next
         } else this.finishEvent(g, event)
         return {
