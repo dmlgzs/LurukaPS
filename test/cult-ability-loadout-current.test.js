@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { permanentFixture } from './growup-permanent-fixture.js'
 import { effectiveGrowupSkills } from '../src/growup-skills.js'
 import { cultArchiveLoadout } from '../src/cult-archive-trial.js'
+import { createCultRoster } from '../src/cult-formation.js'
 
 test('current ability conditions latch and normal examination issues the official 60-level tier at magic248', () => {
     const f = permanentFixture('cult-ability-loadout')
@@ -36,11 +37,31 @@ test('current ability conditions latch and normal examination issues the officia
         assert(f.g().skill_tree_data.unlocked_nodes.includes(102))
         const group = f.state().player.group_mgrs.find((m) => m.type === 8)
         f.store.transact(f.session.id, 0, (s) => {
-            // Old previews have no tier fingerprint. Preserve their edited
-            // ordering/control while upgrading from the authored templates.
+            // Reconstruct the legacy fixed-base factory using actual20-level
+            // templates, with ability evaluation deliberately disabled only
+            // in this saved-input fixture. The real request must replace it.
+            const input = structuredClone(s)
+            input.activities[60001].growup.skill_tree_data = { chains: [], unlocked_nodes: [] }
+            const legacy = createCultRoster(
+                f.tables,
+                {
+                    tables: f.tables,
+                    rows: f.game.activities.rows,
+                    growup: { tables: f.tables, config: f.system.config.bind(f.system), condition: () => false },
+                },
+                input,
+                f.session.id,
+                { activity_id: 60001 },
+            )
+            assert.deepEqual(
+                legacy.heroes.map((h) => h.hero_lv),
+                [20, 20, 20],
+            )
+            s.cultTrialPreparation.heroes = legacy.heroes
+            s.cultTrialPreparation.pets = legacy.pets
             delete s.cultTrialPreparation.loadout_fingerprint
             const g = s.player.group_mgrs.find((m) => m.type === 8).groups[0]
-            g.heros.reverse()
+            g.heros = legacy.heroes.map((h, i) => ({ hero_id: h.guid, pet_id: legacy.pets[i].guid })).reverse()
             g.control = g.heros[0].hero_id
         })
         f.call('GetTrialGroup', { u32: 60001 })

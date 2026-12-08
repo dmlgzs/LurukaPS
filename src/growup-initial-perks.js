@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { permanentModel, permanentState } from './growup-permanent.js'
+import { changeGrowupAssistantBond } from './growup-assistant-bond.js'
 
 const uint = (v) => Number.isInteger(v) && v >= 0 && v <= 0xffffffff
 const fail = (ok, text) => ensure(ok, text, ErrorCode.GameConfig)
@@ -90,6 +91,6 @@ export function applyPermanentJoin(system, entry, g, id, assistant) {
     if (sealed.applied_assistants.includes(assistant.assist_char_id)) return
     const value = sealed.bonds[assistant.assist_char_id] ?? 0
     fail(uint(assistant.bond) && uint(assistant.bond + value), 'Cultivation initial bond overflow')
-    assistant.bond += value
+    changeGrowupAssistantBond(system, g, id, assistant, value)
     sealed.applied_assistants.push(assistant.assist_char_id)
 }

@@ -11,6 +11,7 @@ import { permanentState } from './growup-permanent.js'
 import { permanentRunGuid, sealPermanentInitial, applyPermanentJoin } from './growup-initial-perks.js'
 import { growupEndingMatchesTrial } from './growup-ending.js'
 import { refreshGrowupSkills } from './growup-skills.js'
+import { changeGrowupAssistantBond, repairGrowupAssistantEffects } from './growup-assistant-bond.js'
 const ids = (value) =>
     String(value ?? '')
         .split('|')
@@ -116,6 +117,7 @@ export class GrowupSystem {
                 step = current ? steps.find((row) => row.step === current) : steps.find((row) => row.isFirstStep === 1)
             if (step) this.setEventStep(event, step)
         }
+        repairGrowupAssistantEffects(this, entry, g, id)
         refreshGrowupSkills(this, g, id)
         return g
     }
@@ -290,7 +292,7 @@ export class GrowupSystem {
                         g.assist_chars.push(
                             (assistant = { assist_char_id: assistantId, bond: 0, is_bond_train: false }),
                         )
-                    assistant.bond = Math.max(0, assistant.bond + points)
+                    changeGrowupAssistantBond(this, g, id, assistant, points)
                     applyPermanentJoin(this, this.permanentEntries.get(g), g, id, assistant)
                 }
             } else if (row.type === 0) {
@@ -642,10 +644,7 @@ export class GrowupSystem {
         }
         g.growup_train_exp += row.addEXP
         for (const assistant of assigned) {
-            const previous = assistantLevel(this, assistant).bondLevel
-            assistant.bond += Math.trunc((row.addBond * bondPointsModifier) / 10000)
-            const next = assistantLevel(this, assistant)
-            if (next.bondLevel > previous) this.effects(g, id, next.lvlupeffect)
+            changeGrowupAssistantBond(this, g, id, assistant, Math.trunc((row.addBond * bondPointsModifier) / 10000))
         }
         // Use only statuses that affected this training. New statuses awarded
         // by its completion triggers belong to the following action.
