@@ -336,16 +336,17 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.entrust?.run?.map_id === w.map_id) {
             const single = c.tables.find('world_city', w.map_id)?.type === 2
             pushSceneMode(c)
-            // Disposing the previous scene can clear DungeonManager's cached
-            // server info. Rebind it after CutWorld selected the destination.
+            // Recovery may need to restore the destination manager. Fresh
+            // admission already primed it before CutWorld; another9505 here
+            // dispatches1020 and opens battle HUD before LoadPlayer completes.
             if (single) {
-                c.push('CSProtoCampaignInfoSync', campaignSnapshot(s.entrust.run))
+                if (!options.preparedDungeonInfo) c.push('CSProtoCampaignInfoSync', campaignSnapshot(s.entrust.run))
                 if (s.entrust.run.battle_complete) c.push('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, s))
             }
         }
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.storyCampaign?.map_id === w.map_id) {
             pushSceneMode(c)
-            c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(s))
+            if (!options.preparedDungeonInfo) c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(s))
         }
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.cultTrial?.map_id === w.map_id) {
             pushSceneMode(c)

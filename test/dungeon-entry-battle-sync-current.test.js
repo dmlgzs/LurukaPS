@@ -96,7 +96,17 @@ test('fresh solo dungeon entry resets admitted team cooldowns by LOCAL policy wh
             !f.call('MultiCampaignPlayerLoadFinish').some((p) => p.id === 10800),
             'loading retries cannot reset an in-progress cooldown',
         )
-        assert(!f.login().some((p) => p.id === 10800), 'reconnect does not invent a fresh-entry reset')
+        const reconnected = f.login()
+        assert(!reconnected.some((p) => p.id === 10800), 'reconnect does not invent a fresh-entry reset')
+        // Full login can defer the world snapshot. Exercise the actual scene
+        // recovery receiver instead of assuming EnterGame itself cuts a map.
+        const recoveredScene = f.call('EnterDungeonScene', { scene_id: f.state().world.map_id }),
+            reloadIndex = recoveredScene.findIndex((p) => p.id === 9103 && [49, 256].includes(decode(p).cmd))
+        assert(
+            reloadIndex >= 0 && recoveredScene.slice(reloadIndex + 1).some((p) => p.id === 9505),
+            'legacy scene recovery retains manager restoration after scene selection',
+        )
+        assert(!recoveredScene.some((p) => p.id === 10800), 'scene recovery cannot reset in-progress cooldowns')
     } finally {
         f.close()
     }

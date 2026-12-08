@@ -89,7 +89,7 @@ export function enterStoryCampaignScene(c, r) {
     }
     ensureStoryCampaignScene(c.tables, c.state, c.now)
     c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
-    worldSync({ ...c, push: c.pushBefore }, {}, 256, false)
+    worldSync({ ...c, push: c.pushBefore }, {}, 256, false, { preparedDungeonInfo: true })
     syncBattle({ ...c, push: c.pushBefore })
     syncStoryCampaignEnemies(c)
     return {}
@@ -711,7 +711,7 @@ export function registerStoryCampaign(register, tables) {
             },
             c.campaignRestart && c.previousMapId === c.state.world.map_id ? 49 : 256,
             false,
-            { deferPublish: !!c.deferCampaignPublish },
+            { deferPublish: !!c.deferCampaignPublish, preparedDungeonInfo: true },
         )
         if (c.deferCampaignPublish)
             return () => {

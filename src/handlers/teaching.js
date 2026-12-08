@@ -79,7 +79,7 @@ export function registerTeaching(on, tables) {
             { campaign_start: { group_id: run.group_id, difficulty: run.difficulty } },
             c.campaignRestart && c.previousMapId === c.state.world.map_id ? 49 : 256,
             false,
-            { deferPublish: !!c.deferCampaignPublish },
+            { deferPublish: !!c.deferCampaignPublish, preparedDungeonInfo: true },
         )
         if (c.deferCampaignPublish)
             return () => {

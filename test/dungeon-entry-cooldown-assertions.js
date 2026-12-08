@@ -9,6 +9,11 @@ export function assertDungeonCooldownReset(protocol, packets, actorIds, tables, 
         resets = packets.filter((p) => p.id === 10800).map(decode),
         logic = new Map(tables.get('skillsub_logic').map((row) => [row.skillId, row]))
     assert(entryIndex >= 0)
+    const mapId = decode(packets[entryIndex]).map_id
+    if (tables.find('world_city', mapId).type === 2) {
+        assert(before.some((p) => p.id === 9505 && decode(p).cur_scene_id === mapId))
+        assert(!after.some((p) => p.id === 9505), 'fresh admission cannot reopen HUD through1020 during loading')
+    }
     const ackIndex = packets.findIndex((p) => p.id === protocol.byName.get(requestName).id),
         firstCDIndex = packets.findIndex((p) => p.id === 10800)
     assert(
