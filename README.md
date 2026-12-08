@@ -133,7 +133,7 @@ The default `api_url=http://127.0.0.1:20001` is suitable when the server and gam
 | `LURUKAPS_ADMIN_PORT` | `20003` | Separate management HTTP port. |
 | `LURUKAPS_ADMIN_KEY` | generated per server run | Optional fixed key; at least 32 UTF-8 bytes, preferably randomly generated. |
 
-Additional discovery settings include `LURUKAPS_VERSION`, `LURUKAPS_HOT_REVISION`, `LURUKAPS_JOB_NAME`, `LURUKAPS_SERVER_TAG`, `LURUKAPS_SERVER_ID`, and `LURUKAPS_CLIENT_LOG`.
+Additional discovery settings include `LURUKAPS_VERSION`, `LURUKAPS_JOB_NAME`, `LURUKAPS_SERVER_TAG`, `LURUKAPS_SERVER_ID`, and `LURUKAPS_CLIENT_LOG`.
 
 The corresponding legacy `AZUR_*` variables remain supported. When both namespaces are configured, `LURUKAPS_*` takes precedence.
 

@@ -4,15 +4,17 @@ import { configuration } from '../src/config.js'
 import { startServer } from '../src/server.js'
 
 test('offline startup responses complete version queries without creating accounts or inventing downloads', async (t) => {
-    const config = {
-        ...configuration(),
-        host: '127.0.0.1',
-        publicHost: '127.0.0.1',
-        gamePort: 0,
-        httpPort: 0,
-        database: ':memory:',
-        diagnostics: false,
-    }
+    const source = configuration(),
+        config = {
+            ...source,
+            hotRevision: '9.9.9.9.9',
+            host: '127.0.0.1',
+            publicHost: '127.0.0.1',
+            gamePort: 0,
+            httpPort: 0,
+            database: ':memory:',
+            diagnostics: false,
+        }
     const server = await startServer(config, { warn: () => {} })
     const origin = `http://127.0.0.1:${server.web.address().port}`
     const request = async (name, body) => {
@@ -50,9 +52,20 @@ test('offline startup responses complete version queries without creating accoun
             assert.equal(cdn.value.data.cdn, config.cdnUrl)
             assert.deepEqual(cdn.value.data.cdnBak, config.cdnBackupUrls)
             assert.notEqual(cdn.value.data.cdn, origin + '/')
-            const patch = await request('patchV1', { hotVersion: '1.1.1.1.1' })
-            assert.equal(patch.value.data.hotSlots.releaseHot, config.hotRevision)
+            const patch = await request('patchV1', { hotVersion: '11.22.33.44.55' })
+            assert.equal(
+                patch.value.data.hotSlots.releaseHot,
+                source.hotRevision,
+                'ignore caller and request overrides',
+            )
             assert.equal(patch.value.data.serverSlots.releaseServer.serverInfo[0].port, server.tcp.address().port)
+            const invalid = await request('patchV1', { hotVersion: 'untrusted-version' })
+            assert.equal(invalid.status, 200)
+            assert.equal(
+                invalid.value.data.hotSlots.releaseHot,
+                source.hotRevision,
+                'return the complete exported revision',
+            )
         })
         await t.test('unavailable cloud storage and unknown routes never claim empty success', async () => {
             const token = await request('cdntoken')
@@ -76,7 +89,7 @@ test('offline startup responses complete version queries without creating accoun
             assert.equal(value.api, 'PatchV1')
             assert.equal(value.code, 0)
             assert.equal(value.data.version, '1.0.0.30')
-            assert.equal(value.data.hotSlots.releaseHot, '2868078.3217420.3217420.3217420.3217420')
+            assert.equal(value.data.hotSlots.releaseHot, source.hotRevision)
             assert.equal(value.data.pkgUrl, '', 'Preserve the observed empty package-download URL')
             assert.deepEqual(
                 Object.keys(value.data).sort(),

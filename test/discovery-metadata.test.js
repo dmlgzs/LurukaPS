@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { configuration } from '../src/config.js'
+import { configuration, tableHotRevision, discoveryHotRevision } from '../src/config.js'
+import { tableExportManifest } from '../src/table-source.js'
 import { readAppConfig, signBody, discoveryMetadata } from '../../azurjs/scripts/query-cbt3-discovery.js'
 test('signed CBT3 query uses exact UTF8 JSON bytes and refuses an unsuccessful configuration update', () => {
     const raw = '{"timestamp":123,"lang":"chs"}'
@@ -18,12 +20,10 @@ test('signed CBT3 query uses exact UTF8 JSON bytes and refuses an unsuccessful c
         /unchanged/,
     )
     const c = configuration()
-    assert.match(c.hotRevision, /^\d+(\.\d+){4}$/)
-    assert.notEqual(c.hotRevision.split('.')[4], c.hotRevision.split('.')[0])
+    assert.equal(c.hotRevision, tableHotRevision(c.tables) ?? discoveryHotRevision('obt'))
     assert.equal(c.discoveryProfile, 'obt')
     assert.equal(c.jobName, 'OB1-Client-AllPlatform-Release-V1.0.0')
     assert.equal(c.version, '1.0.0.30')
-    assert.equal(c.hotRevision, '2868078.3217420.3217420.3217420.3217420')
     assert.equal(c.cdnUrl, 'https://prod-patch-all-p3-cn.manjuu.com/project-3/')
     assert.equal(c.serverState, 0)
     assert.equal(c.clientChannel, 'ob1.0')
@@ -54,11 +54,83 @@ test('CBT3 discovery remains an explicit profile and unsupported profiles are re
         assert.equal(legacy.discoveryProfile, 'cbt3')
         assert.equal(legacy.jobName, 'CBT3-Client-PC-Release-V0.3.0')
         assert.equal(legacy.version, '0.3.0.6')
-        assert.equal(legacy.hotRevision, '2451868.2451868.2451868.2451868.2302423')
+        assert.equal(legacy.hotRevision, tableHotRevision(legacy.tables) ?? discoveryHotRevision('cbt3'))
         process.env.LURUKAPS_DISCOVERY_PROFILE = '../unexpected'
         assert.throws(() => configuration(), /Invalid discovery profile/)
     } finally {
         if (saved === undefined) delete process.env.LURUKAPS_DISCOVERY_PROFILE
         else process.env.LURUKAPS_DISCOVERY_PROFILE = saved
+    }
+})
+
+test('hot revisions follow selected table metadata, refresh after export and ignore both override namespaces', () => {
+    const dir = fs.mkdtempSync(new URL('./discovery-tables-', import.meta.url)),
+        tables = path.join(dir, 'Tables'),
+        parentIndex = path.join(dir, 'tables_index.json'),
+        localIndex = path.join(tables, 'tables_index.json'),
+        names = ['LURUKAPS_TABLES', 'LURUKAPS_HOT_REVISION', 'AZUR_HOT_REVISION'],
+        saved = names.map((name) => process.env[name]),
+        fallback = discoveryHotRevision(configuration().discoveryProfile)
+    const write = (file, hotRevision) =>
+        fs.writeFileSync(
+            file,
+            JSON.stringify({
+                complete: true,
+                tables: [{ name: 'sentinel', file: 'Tables/sentinel.json' }],
+                packageVersions: {
+                    static_package: '111',
+                    raw_base_package: '999',
+                    raw_streaming_package: '998',
+                    raw_nostreaming_package: '997',
+                    default_package: '222',
+                },
+                hotRevision,
+            }),
+        )
+    fs.mkdirSync(tables)
+    try {
+        process.env.LURUKAPS_TABLES = tables
+        process.env.LURUKAPS_HOT_REVISION = '9.9.9.9.9'
+        process.env.AZUR_HOT_REVISION = '8.8.8.8.8'
+        write(parentIndex, '11.22.33.44.55')
+        assert.deepEqual(
+            tableExportManifest({ dir: tables }).packageVersions,
+            {
+                raw_base_package: '999',
+                raw_streaming_package: '998',
+                raw_nostreaming_package: '997',
+            },
+            'asset package labels must not change persisted table provenance',
+        )
+        assert.equal(
+            configuration().hotRevision,
+            '11.22.33.44.55',
+            'read the exported field without assembling package labels',
+        )
+        write(parentIndex, '111.222.333.444.555')
+        assert.equal(configuration().hotRevision, '111.222.333.444.555', 'refresh metadata after an export')
+        write(localIndex, '41.42.43.44.45')
+        assert.equal(configuration().hotRevision, '41.42.43.44.45', 'support an index inside the table directory')
+        write(localIndex, undefined)
+        assert.equal(configuration().hotRevision, fallback, 'old indexes retain the original JSON fallback')
+        write(localIndex, 'invalid')
+        assert.equal(configuration().hotRevision, fallback, 'malformed revisions cannot replace the JSON fallback')
+        fs.unlinkSync(localIndex)
+        fs.unlinkSync(parentIndex)
+        assert.equal(configuration().hotRevision, fallback, 'missing metadata does not gate server startup')
+        for (const profile of ['obt', 'cbt3'])
+            assert(
+                Object.hasOwn(
+                    JSON.parse(fs.readFileSync(new URL(`../configs/discovery-${profile}.json`, import.meta.url))),
+                    'hotRevision',
+                ),
+            )
+    } finally {
+        names.forEach((name, index) =>
+            saved[index] === undefined ? delete process.env[name] : (process.env[name] = saved[index]),
+        )
+        for (const file of [localIndex, parentIndex]) if (fs.existsSync(file)) fs.unlinkSync(file)
+        fs.rmdirSync(tables)
+        fs.rmdirSync(dir)
     }
 })

@@ -38,7 +38,11 @@ export function tableExportManifest(tables) {
         if (!rows.every((row) => path.dirname(path.resolve(path.dirname(file), row.file)) === directory)) continue
         const names = new Set(rows.map((row) => row.name))
         if (names.size !== rows.length) throw Error('Duplicate table export definitions')
-        const result = { names, packageVersions: index.packageVersions, file }
+        // Table provenance excludes static/default asset packages in the full client index.
+        const packageVersions = Object.fromEntries(
+            Object.entries(index.packageVersions ?? {}).filter(([name]) => name.startsWith('raw_')),
+        )
+        const result = { names, packageVersions, file }
         manifests.set(tables, result)
         return result
     }

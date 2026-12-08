@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { tableHotRevision, discoveryHotRevision } from './config.js'
 import { startAdminServer, validateAdminConfig } from './admin-server.js'
 import { releaseGmBattleSession } from './gm-session-battle.js'
 import { serverChatNotice } from './server-chat.js'
@@ -79,6 +80,10 @@ function readGateHello(protocol, session, frame) {
 }
 
 export async function startServer(config, logger = console) {
+    config = {
+        ...config,
+        hotRevision: tableHotRevision(config.tables) ?? discoveryHotRevision(config.discoveryProfile),
+    }
     validateAdminConfig(config)
     configureSourceDiagnostics(config, logger)
     validateProductionWorkPolicy(config.productionWorkPolicy)

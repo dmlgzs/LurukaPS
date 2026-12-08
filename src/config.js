@@ -5,6 +5,21 @@ import { randomBytes } from 'node:crypto'
 export const base = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // Prefer the project namespace while retaining existing deployment settings.
 const environment = (name) => process.env[name.replace(/^AZUR_/, 'LURUKAPS_')] ?? process.env[name]
+const tableVersions = new Map()
+export function tableHotRevision(directory) {
+    const root = path.resolve(directory),
+        file = [path.join(root, 'tables_index.json'), path.join(root, '../tables_index.json')].find((candidate) =>
+            fs.existsSync(candidate),
+        )
+    if (!file) return undefined
+    const stat = fs.statSync(file),
+        cached = tableVersions.get(file)
+    if (cached?.mtime === stat.mtimeMs && cached.size === stat.size) return cached.revision
+    const source = JSON.parse(fs.readFileSync(file, 'utf8')).hotRevision,
+        revision = typeof source === 'string' && /^\d+(\.\d+){4}$/.test(source) ? source : undefined
+    tableVersions.set(file, { mtime: stat.mtimeMs, size: stat.size, revision })
+    return revision
+}
 function port(name, fallback) {
     const v = Number(environment(name) ?? fallback)
     if (!Number.isInteger(v) || v < 0 || v > 65535) throw Error(`Invalid ${name}`)
@@ -14,6 +29,13 @@ function integer(name, fallback) {
     const v = Number(environment(name) ?? fallback)
     if (!Number.isInteger(v)) throw Error(`Invalid ${name}`)
     return v
+}
+function discoveryConfiguration(profile = 'obt') {
+    if (!['obt', 'cbt3'].includes(profile)) throw Error('Invalid discovery profile')
+    return JSON.parse(fs.readFileSync(path.join(base, `configs/discovery-${profile}.json`), 'utf8'))
+}
+export function discoveryHotRevision(profile) {
+    return discoveryConfiguration(profile).hotRevision
 }
 export function loadProductionWorkPolicy(file, { optional = false } = {}) {
     if (typeof file !== 'string' || !file.trim()) throw Error('Invalid production work policy file')
@@ -31,8 +53,7 @@ export function loadProductionWorkPolicy(file, { optional = false } = {}) {
 }
 export function configuration({ adminByDefault = false } = {}) {
     const discoveryProfile = environment('AZUR_DISCOVERY_PROFILE') || 'obt'
-    if (!['obt', 'cbt3'].includes(discoveryProfile)) throw Error('Invalid discovery profile')
-    const discovery = JSON.parse(fs.readFileSync(path.join(base, `configs/discovery-${discoveryProfile}.json`), 'utf8'))
+    const discovery = discoveryConfiguration(discoveryProfile)
     const policyFile = environment('AZUR_PRODUCTION_WORK_POLICY_FILE'),
         productionWorkPolicy = loadProductionWorkPolicy(
             policyFile ?? path.join(base, 'configs/production-work-policy.json'),
@@ -43,7 +64,8 @@ export function configuration({ adminByDefault = false } = {}) {
     const adminSetting = environment('AZUR_ADMIN_ENABLED'),
         adminEnabled = adminSetting === undefined ? adminByDefault : adminSetting === '1',
         configuredAdminKey = environment('AZUR_ADMIN_KEY') || '',
-        adminKeyGenerated = adminEnabled && !configuredAdminKey
+        adminKeyGenerated = adminEnabled && !configuredAdminKey,
+        tables = environment('AZUR_TABLES') || path.resolve(base, '../Tables/Tables')
     return {
         base,
         ...(productionWorkPolicy ? { productionWorkPolicy } : {}),
@@ -64,13 +86,13 @@ export function configuration({ adminByDefault = false } = {}) {
         httpPort: port('AZUR_HTTP_PORT', 20001),
         publicHost: environment('AZUR_PUBLIC_HOST') || '127.0.0.1',
         database: environment('AZUR_DB') || path.join(base, 'data/azur.sqlite'),
-        tables: environment('AZUR_TABLES') || path.resolve(base, '../Tables/Tables'),
+        tables,
         discoveryProfile,
         serverState: discovery.serverState ?? 0,
         clientChannel: discovery.channel ?? '',
         serverHotTag: discovery.serverHotTag,
         version: environment('AZUR_VERSION') || discovery.version,
-        hotRevision: environment('AZUR_HOT_REVISION') || discovery.hotRevision,
+        hotRevision: tableHotRevision(tables) ?? discovery.hotRevision,
         isForceHot:
             environment('AZUR_FORCE_HOT') === undefined ? discovery.isForceHot : environment('AZUR_FORCE_HOT') === '1',
         packageUrl: environment('AZUR_PACKAGE_URL') || discovery.pkgUrl,
