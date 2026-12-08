@@ -213,7 +213,7 @@ test('real start/presentation/nine rest actions→5989 publishes readable type8 
         assert(consumer.opened)
         assert.deepEqual(
             packets.map((p) => p.id),
-            [5988, 5008, 10006, 5989],
+            [5988, 5008, 10006, 9201, 5989],
         )
         assert(!packets.some((p) => [9101, 9103, 10009, 18048].includes(p.id)))
         assert.deepEqual(assets(f.state()), assets(before.state))

@@ -58,6 +58,7 @@ import { clearWorldEventRuntime, pruneWorldEventRuntime } from '../world-event-r
 import { playableSnapshot } from './playable-lifecycle.js'
 import { currentPlayableTransferPoint } from '../playable-transfer-points.js'
 import { cultTrialSnapshot } from '../cult-trial.js'
+import { clearCultAbilityElements, syncCultAbilityElements } from '../cult-ability-elements.js'
 import { exitCultTrial } from './cult-trial.js'
 import { clearCultFormation } from '../cult-formation.js'
 import { cultActivityAttrExtra } from '../cult-activity-attributes.js'
@@ -155,6 +156,10 @@ export function repairLegacyMountState(state, tables) {
     return true
 }
 export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = true, options = {}) {
+    // Retire only cultivation's player effects before CutWorld, then install
+    // the destination set after its PlayerEntity is published. This also
+    // reconstructs the set on reconnect and full same-scene recovery.
+    clearCultAbilityElements(c)
     let abyssExit = options.abyssExit ?? null
     const leavingAbyss = !!abyssExit || (c.state.abyssRun && c.state.abyssRun.map_id !== c.state.world.map_id),
         emit = c.push,
@@ -365,6 +370,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
             }
             publishAbyssExit({ ...c, push: emit }, abyssExit)
         }
+        syncCultAbilityElements({ ...c, pushBefore: c.push })
     }
     if (options.deferPublish) return publish
     publish()

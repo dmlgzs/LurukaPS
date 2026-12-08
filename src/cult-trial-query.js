@@ -9,6 +9,7 @@ import {
 import { trialPayload } from './handlers/trial-groups.js'
 import { heroModules, petModules } from './battle.js'
 import { retireTrialActors } from './trial-actors.js'
+import { syncCultAbilityElements, clearCultAbilityElements } from './cult-ability-elements.js'
 
 const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
 const savedGroup = (state) => state.player.group_mgrs.find((manager) => manager.type === 8)
@@ -55,9 +56,11 @@ function publish(c) {
     c.pushBefore('CSProtoTrialDatas', trialPayload(c.state))
     c.pushBefore('CSProtoSyncPlayerData', { group_mgrs: [savedGroup(c.state)] })
     c.pushBefore('CSProtoHeroAttrInfoSync', { heros: cultTrialPreparationAttributes(c.tables, c.state) })
+    syncCultAbilityElements(c)
 }
 function remove(c, notify) {
     const old = checked(c, c.state.cultTrialPreparation)
+    if (notify) clearCultAbilityElements(c)
     retireTrialActors(c.state, [...old.heroes, ...old.pets])
     c.state.player.group_mgrs = c.state.player.group_mgrs.filter((x) => x.type !== 8)
     if (old.previous_manager) c.state.player.group_mgrs.push(clone(old.previous_manager))
