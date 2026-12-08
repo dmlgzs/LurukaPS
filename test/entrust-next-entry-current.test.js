@@ -1,0 +1,93 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { materialServerFixture } from './material-blueprint-current-fixture.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('9514 moves a paid solo commission victory to the next table entry without9503 and preserves the original return world', () => {
+    const f = materialServerFixture('entrust-next-entry-current'),
+        row = () => f.store.db.prepare('SELECT account_id,revision,state FROM players').get(),
+        snapshot = () => ({
+            state: structuredClone(f.state()),
+            pending: structuredClone([...f.store.pending]),
+            sql: row(),
+        })
+    try {
+        f.store.transact(row().account_id, 0, (s) => {
+            // Prior1-3 is an explicit unlock qualification. The tested1-4
+            // victory/reward is produced by the real stage and damage handlers.
+            s.tasks = []
+            s.entrust ??= { records: {}, starRewards: {}, nextInstanceId: 1 }
+            s.entrust.records[3] = {
+                entrust_id: 3,
+                entrust_star: 3,
+                success_time: '1790000000',
+                group_id: 1,
+                difficulty_id: 0,
+                entrust_start_bit: 7,
+                first_reward_claimed: true,
+            }
+        })
+        const originalWorld = structuredClone(f.state().world)
+        f.call('EnterEntrust', { entrust_id: 4 })
+        const entering = snapshot()
+        assert.throws(() => f.call('EnterEntrust', { entrust_id: 4 }), { code: ErrorCode.InDungeon })
+        assert.deepEqual(snapshot(), entering, 'an active battle cannot be replaced')
+        f.call('MultiCampaignPlayerLoadFinish')
+        for (let n = 0; !f.run().battle_complete && n < 12; n++) {
+            const stage = f.catalog.stages(4).find((r) => r.index === f.run().stage_index)
+            assert(stage)
+            if (stage.type === 13) f.interact(stage.row.id)
+            else {
+                assert.equal(stage.type, 50)
+                f.hurt(stage.row.id)
+            }
+        }
+        assert.equal(f.run().battle_complete, true)
+        assert.equal(f.run().status, 3)
+        const unpaid = snapshot()
+        assert.throws(() => f.call('EnterEntrust', { entrust_id: 5 }), { code: ErrorCode.InDungeon })
+        assert.deepEqual(snapshot(), unpaid, 'selecting a new entry cannot silently discard an unpaid box')
+        const box = f.catalog.chest(4)
+        f.call('StaminaBoxGet', { box_id: box.id, times: 1 })
+        assert.equal(f.run().chest_claimed, true)
+        const paid = snapshot(),
+            old = structuredClone(f.run()),
+            encode = f.protocol.encode,
+            schema = f.protocol.byName.get('CSProtoEnterEntrust').rsp
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === schema) throw Error('next-entrust-entry-codec')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(() => f.call('EnterEntrust', { entrust_id: 5 }), /next-entrust-entry-codec/)
+            assert.deepEqual(
+                snapshot(),
+                paid,
+                'failed publication retains the settled run, rewards and instance sequence',
+            )
+        } finally {
+            f.protocol.encode = encode
+        }
+        const packets = f.call('EnterEntrust', { entrust_id: 5 })
+        assert(packets.some((p) => p.id === 9514))
+        assert.equal(f.run().entrust_id, 5)
+        assert.equal(f.run().status, 2)
+        assert.equal(f.run().instance_id, old.instance_id + 1)
+        assert.equal(f.run().chest_claimed, undefined)
+        assert.equal(f.state().world.map_id, f.catalog.get(5).scene.id)
+        assert.deepEqual(f.run().return_world, old.return_world)
+        assert.equal(f.run().return_world.map_id, originalWorld.map_id)
+        assert.deepEqual(f.state().entrust.records[4], paid.state.entrust.records[4])
+        assert.deepEqual(f.state().player.sbag_infos, paid.state.player.sbag_infos)
+        assert.deepEqual(
+            f.state().player.attr_infos,
+            paid.state.player.attr_infos,
+            'entry cannot charge or award the old box again',
+        )
+        const active = snapshot()
+        assert.throws(() => f.call('EnterEntrust', { entrust_id: 5 }), { code: ErrorCode.InDungeon })
+        assert.deepEqual(snapshot(), active)
+    } finally {
+        f.close()
+    }
+})

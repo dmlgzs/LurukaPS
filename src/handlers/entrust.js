@@ -594,13 +594,25 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         ErrorCode.EntrustUnlock,
     )
     ensure(!c.state.multiCampaign && !c.state.storyCampaign && !c.state.cultTrial, 'Another dungeon is active')
+    // Current DungeonManager.ReqEnterEntrust sends9514 directly from a paid
+    // victory settlement. No separate9503 precedes selecting the next entry.
+    const settledSoloEntrust =
+        kind === 'entrust' &&
+        (active?.kind ?? 'entrust') === 'entrust' &&
+        active?.map_id === c.state.world.map_id &&
+        active.status === 3 &&
+        active.battle_complete === true &&
+        active.chest_claimed === true &&
+        !c.state.sharedTeamRun
     ensure(
         !active ||
+            settledSoloEntrust ||
             (restart &&
                 active.entrust_id === id &&
                 (active.kind ?? 'entrust') === kind &&
                 (kind === 'repeat' ? [1, 2, 3, 4] : [2, 3, 4]).includes(active.status)),
         'Another entrust is active',
+        ErrorCode.InDungeon,
     )
     if (kind === 'weekly') prepareWeeklyQuota(tables, c.state, c.now)
     const entrust = (c.state.entrust ??= { records: {}, starRewards: {}, nextInstanceId: 1 })
