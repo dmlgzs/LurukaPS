@@ -2,6 +2,7 @@ import { recordCultRankResult } from './cult-rank-progress.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { GROWUP_ARCHIVE_SLOT_MAX } from './growup-archive.js'
+import { effectiveGrowupSkills } from './growup-skills.js'
 
 // Each fight owns a deep copy. Saving/resetting a normal run, or overwriting a
 // numbered archive while fighting, must not change actors or the score rate.
@@ -45,34 +46,16 @@ export function selectCultArchive(c, row, entry, request, trial) {
     return saved
 }
 
-export function cultArchiveLoadout(catalog, run, config) {
-    if (!run.archive_id) return config
+export function cultArchiveLoadout(catalog, run, config, liveGrowup) {
+    const source = run.archive_id ? run.archive : liveGrowup
+    if (!source) return config
     const systemId = catalog.rows.find((x) => x.id === run.activity_id).systemId,
-        ranks = catalog.tables.get('game_events_cul_attrRate').filter((x) => x.eventid === systemId),
-        attrs = new Map(run.archive.growup_train_attr.map((x) => [x.attr_id, x.attr_value])),
-        nodes = catalog.tables
-            .get('game_events_cul_skill_tree')
-            .filter((x) => x.systemId === systemId && x.herointerimid)
-    const rank = (id) => Math.max(1, ...ranks.filter((r) => attrs.get(id) >= r.needAttr).map((r) => r.rating))
+        nodes = effectiveGrowupSkills(catalog.growup, source, systemId).nodes.filter((node) => node.herointerimid)
     // The client's formation UI evaluates 80009 against archived attributes
     // (060170b3 -> 0600501b -> 0600501d), independent of the live normal run.
     // These current template rows are one attribute's increasing tiers. Do not
     // choose by final score, or silently decide a future conflicting branch.
-    const applicable = nodes
-        .filter((node) =>
-            String(node.condition)
-                .split('|')
-                .every((text) => {
-                    const [kind, activity, attr, need, ...extra] = text.split('#').map(Number)
-                    ensure(
-                        kind === 80009 && activity === systemId && attrs.has(attr) && !extra.length,
-                        'Unsupported cultivation archive loadout condition',
-                        ErrorCode.FunctionClosed,
-                    )
-                    return rank(attr) >= need
-                }),
-        )
-        .sort((a, b) => a.pos - b.pos)
+    const applicable = [...nodes].sort((a, b) => a.pos - b.pos)
     ensure(
         new Set(applicable.map((x) => x.attribute)).size <= 1,
         'Conflicting cultivation archive loadout branches',

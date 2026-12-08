@@ -6,6 +6,7 @@ import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
 import { syncBattle, syncDungeonEntryBattle } from '../battle.js'
+import { getCultTrialGroup } from '../cult-trial-query.js'
 import {
     cultTrialRoute,
     cultTrialSnapshot,
@@ -110,6 +111,8 @@ export function registerCultTrial(on, tables, catalog) {
                 'Cannot restart another cultivation trial',
             )
         if (old) clearCultFormation(c.state)
+        if (!archive && !old && c.state.world.map_id === catalog.growup.config(row.systemId).sceneID)
+            getCultTrialGroup(c, { u32: row.id })
         const w = c.state.world
         c.state.cultTrial = {
             activity_id: r.activity_id,

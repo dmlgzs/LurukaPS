@@ -4,6 +4,7 @@ import {
     createCultRoster,
     cultRosterFingerprint as fingerprintFor,
     checkedCultPreparation as checked,
+    cultLoadoutFingerprint,
 } from './cult-formation.js'
 import { trialPayload } from './handlers/trial-groups.js'
 import { heroModules, petModules } from './battle.js'
@@ -124,10 +125,15 @@ export function reconcileCultTrialPreparation(c, { notify = true } = {}) {
 }
 export function getCultTrialGroup(c, request) {
     const { row, config, g, fingerprint } = source(c, request.u32)
-    const existing = c.state.cultTrialPreparation
+    const existing = c.state.cultTrialPreparation,
+        loadoutFingerprint = cultLoadoutFingerprint(c, row, config),
+        sameRun =
+            existing?.activity_id === row.id &&
+            existing.run_guid === String(g.guid) &&
+            existing.stage === g.cur_growup_trail_stage
     if (existing !== undefined) {
         const old = checked(c, existing)
-        if (old.activity_id === row.id && old.run_guid === String(g.guid) && old.stage === g.cur_growup_trail_stage) {
+        if (sameRun && old.loadout_fingerprint === loadoutFingerprint) {
             ensure(
                 old.fingerprint === fingerprint,
                 'Cultivation preview source changed during examination',
@@ -136,9 +142,12 @@ export function getCultTrialGroup(c, request) {
             publish(c)
             return {}
         }
-        remove(c, false)
+        if (!sameRun) remove(c, false)
     }
-    const previous = savedGroup(c.state)
+    const priorGroup = sameRun
+            ? savedGroup(c.state)?.groups.find((group) => group.id === savedGroup(c.state).cur_group)
+            : null,
+        previous = sameRun ? existing.previous_manager : savedGroup(c.state)
     const roster = createCultRoster(c.tables, c.activityCatalog, c.state, c.id, { activity_id: row.id })
     const group = {
         id: 1,
@@ -146,6 +155,28 @@ export function getCultTrialGroup(c, request) {
         heros: roster.heroes.map((hero, index) => ({ hero_id: hero.guid, pet_id: roster.pets[index].guid })),
         control: roster.heroes.find((hero) => hero.conf_id === config.defaulthero)?.guid ?? roster.heroes[0].guid,
     }
+    if (sameRun && priorGroup) {
+        const heroes = new Map(existing.heroes.map((hero, index) => [hero.guid, roster.heroes[index].guid])),
+            pets = new Map(existing.pets.map((pet, index) => [pet.guid, roster.pets[index].guid])),
+            retained = new Set([...roster.heroes, ...roster.pets].map((actor) => actor.guid))
+        group.heros = priorGroup.heros.map((slot) => ({
+            hero_id: heroes.get(slot.hero_id),
+            pet_id: pets.get(slot.pet_id),
+        }))
+        group.control = heroes.get(priorGroup.control)
+        for (const slot of group.heros) {
+            roster.heroes.find((hero) => hero.guid === slot.hero_id).pet_id = slot.pet_id
+            roster.pets.find((pet) => pet.guid === slot.pet_id).hero_id = slot.hero_id
+        }
+        retireTrialActors(
+            c.state,
+            [...existing.heroes, ...existing.pets].filter((actor) => !retained.has(actor.guid)),
+        )
+    }
+    // The same authored IDs can be issued again in another phase. They are
+    // non-owned preview actors, but their scoped initialization is active.
+    const issued = new Set([...roster.heroes, ...roster.pets].map((actor) => actor.guid))
+    c.state.retiredTrialActors = (c.state.retiredTrialActors ?? []).filter((id) => !issued.has(id))
     c.state.cultTrialPreparation = {
         version: 1,
         owner_id: c.id,
@@ -153,6 +184,7 @@ export function getCultTrialGroup(c, request) {
         run_guid: String(g.guid),
         stage: g.cur_growup_trail_stage,
         fingerprint,
+        loadout_fingerprint: loadoutFingerprint,
         previous_manager: previous ? clone(previous) : null,
         heroes: roster.heroes,
         pets: roster.pets,

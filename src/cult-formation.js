@@ -10,6 +10,7 @@ import { retireTrialActors } from './trial-actors.js'
 import { cultArchiveLoadout } from './cult-archive-trial.js'
 import { trialSoulEssence, trialOrnaments, trialRuneIds } from './trial-equipment.js'
 import { rememberCultActivityAttrReset } from './cult-activity-attributes.js'
+import { growupSkillNodes } from './growup-skills.js'
 const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
 const savedGroup = (state) => state.player.group_mgrs.find((manager) => manager.type === 8)
 const list = (value) =>
@@ -29,6 +30,15 @@ export function cultRosterFingerprint(c, row, config) {
         sex: c.state.player.basic_info.sex,
     }
     return createHash('sha256').update(JSON.stringify(binding)).digest('hex')
+}
+export function cultLoadoutFingerprint(c, row, config) {
+    const selected = cultArchiveLoadout(
+        c.activityCatalog,
+        { activity_id: row.id },
+        config,
+        c.state.activities[row.id].growup,
+    )
+    return cultRosterFingerprint(c, row, selected)
 }
 export function checkedCultPreparation(c, value) {
     ensure(
@@ -56,8 +66,12 @@ export function checkedCultPreparation(c, value) {
         'Cultivation preview source changed during examination',
         ErrorCode.GameConfig,
     )
-    const heroTemplates = new Set(String(config.herointerimid).split('|').map(Number))
-    const petTemplates = new Set(String(config.petinterimid).split('|').map(Number))
+    const choices = [
+            config,
+            ...growupSkillNodes(c.activityCatalog.growup, configRow.systemId).filter((node) => node.herointerimid),
+        ],
+        heroTemplates = new Set(choices.flatMap((row) => String(row.herointerimid).split('|').map(Number))),
+        petTemplates = new Set(choices.flatMap((row) => String(row.petinterimid).split('|').map(Number)))
     const actor = (guid, kind, templates) => {
         if (typeof guid !== 'string' || !/^[1-9]\d*$/.test(guid)) return false
         const bits = BigInt(guid)
@@ -103,6 +117,7 @@ export function createCultRoster(tables, catalog, state, accountId, run) {
         catalog,
         run,
         catalog.growup.config(catalog.rows.find((x) => x.id === run.activity_id).systemId),
+        state.activities?.[run.activity_id]?.growup,
     )
     const heroIds = list(config.herointerimid),
         petIds = list(config.petinterimid)

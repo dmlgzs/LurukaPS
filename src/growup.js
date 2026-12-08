@@ -10,6 +10,7 @@ import { cultivationScore, growupScoreVersion } from './growup-score.js'
 import { permanentState } from './growup-permanent.js'
 import { permanentRunGuid, sealPermanentInitial, applyPermanentJoin } from './growup-initial-perks.js'
 import { growupEndingMatchesTrial } from './growup-ending.js'
+import { refreshGrowupSkills } from './growup-skills.js'
 const ids = (value) =>
     String(value ?? '')
         .split('|')
@@ -115,6 +116,7 @@ export class GrowupSystem {
                 step = current ? steps.find((row) => row.step === current) : steps.find((row) => row.isFirstStep === 1)
             if (step) this.setEventStep(event, step)
         }
+        refreshGrowupSkills(this, g, id)
         return g
     }
     eventSteps(eventId) {
