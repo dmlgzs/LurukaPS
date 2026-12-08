@@ -1,5 +1,6 @@
 import { pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { ErrorCode } from './error-codes.js'
+import { cultPausedMillis, cultElapsedMillis, startCultClock, publishCultClock } from './cult-trial-clock.js'
 import { combatEntityStates } from './combat-enemy-lifecycle.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
 import { visibleEnemySlots } from './enemy-group-visibility.js'
@@ -127,11 +128,17 @@ export function cultTrialSnapshot(state, { entering = false } = {}) {
         initial = entering && !run.current_wave && !run.battle_complete
     return {
         start_time: run.start_time,
-        real_start_time: run.real_start_time ?? 0,
-        end_time: run.end_time ?? 0,
+        real_start_time: run.real_start_time
+            ? Math.trunc(
+                  ((run.clock_battle_start_ms ?? run.real_start_time * 1000) - (run.clock_battle_pause_ms ?? 0)) / 1000,
+              )
+            : 0,
+        end_time: run.end_time
+            ? Math.trunc((run.end_time * 1000 - cultPausedMillis(run, run.end_time * 1000)) / 1000)
+            : 0,
         total_elapse_time: String(
             run.elapsed_seconds ??
-                (run.end_time && run.real_start_time ? Math.max(0, run.end_time - run.real_start_time) : 0),
+                Math.trunc(cultElapsedMillis(run, (run.end_time ?? run.real_start_time ?? 0) * 1000) / 1000),
         ),
         status: initial ? 2 : run.status,
         dungeon_id: run.dungeon_id,
@@ -160,7 +167,7 @@ export function ensureCultTrialScene(tables, state, now) {
                 .split('||')
                 .find((text) => text.startsWith('2901#')),
             limit = timed ? Number(timed.split('#')[1]) : 0
-        if (limit > 0 && now - run.real_start_time >= limit) {
+        if (limit > 0 && cultElapsedMillis(run, now * 1000) >= limit * 1000) {
             run.status = 4
             run.battle_complete = true
             run.end_time = now
@@ -168,7 +175,7 @@ export function ensureCultTrialScene(tables, state, now) {
     }
     // Current CulTrialLevelUnit.SetReconnectLimitTime subtracts this exact
     // server elapsed value. Do not reset it or a completed result on re-entry.
-    if (run.real_start_time) run.elapsed_seconds = Math.max(0, (run.end_time ?? now) - run.real_start_time)
+    if (run.real_start_time) run.elapsed_seconds = Math.trunc(cultElapsedMillis(run, now * 1000) / 1000)
     const world = new WorldObjectCatalog(tables),
         rows = world.get('worldmap_' + run.map_id),
         records = (state.worldObjects = { ...state.worldObjects })
@@ -304,6 +311,7 @@ export function syncCultTrialWave(c) {
             change_type: 3,
             growup_attr_change: run.attr_changes,
         })
+    publishCultClock(c)
     c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))
     c.push('CSProtoWorldMapSync', {
         cmd: 47,
@@ -340,6 +348,7 @@ export function startCultTrialBattle(c) {
     if (!run.current_wave && !run.battle_complete) {
         run.current_wave = waves[0].wave_id
         run.real_start_time = c.now
+        startCultClock(c, run)
     }
     run.loading_complete_at ??= c.now
     if (run.battle_complete) {

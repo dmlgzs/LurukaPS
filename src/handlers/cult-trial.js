@@ -1,4 +1,5 @@
 import { pushSceneMode } from '../scene-mode.js'
+import { publishCultClock } from '../cult-trial-clock.js'
 import { acceptCultRankRun, nextCultRankInstance } from '../cult-rank-progress.js'
 import { commitPermanentEnding } from '../growup-permanent.js'
 import { ErrorCode } from '../error-codes.js'
@@ -28,6 +29,7 @@ export function enterCultTrialScene(c, r = {}) {
     ensureCultTrialScene(c.tables, c.state, c.now)
     ensureCultFormation(c.tables, c.activityCatalog, c.state, c.id)
     publishCultFormation(c)
+    publishCultClock(c)
     c.pushBefore('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state, { entering: !run.archive_id }))
     worldSync({ ...c, push: c.pushBefore })
     syncBattle({ ...c, push: c.pushBefore })
@@ -59,8 +61,10 @@ export function endCultTrialScene(c, r) {
     ensure(r.result !== 3 || c.state.cultTrial.battle_complete, 'Cultivation trial enemies are still alive')
     ensureCultTrialScene(c.tables, c.state, c.now)
     if (r.result !== 3) c.state.cultTrial.status = r.result
+    if (r.result === 4) c.state.cultTrial.end_time ??= c.now
     if (c.state.cultTrial.archive_id && r.result === 4) c.state.cultTrial.battle_complete = true
     publishCultTrialResult(c)
+    publishCultClock(c)
     c.pushBefore('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))
     return {}
 }
@@ -136,6 +140,7 @@ export function registerCultTrial(on, tables, catalog) {
         ensureCultTrialScene(tables, c.state, c.now)
         if (archive) c.pushBefore('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(catalog, c.state, [row.id]))
         else catalog.notify(c, true)
+        publishCultClock(c)
         c.pushBefore('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))
         worldSync(
             { ...c, push: c.pushBefore },

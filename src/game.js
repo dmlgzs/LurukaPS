@@ -172,6 +172,7 @@ import { cultRankSnapshot } from './cult-rank-progress.js'
 import { registerGrowup } from './handlers/growup.js'
 import { registerCultTrial } from './handlers/cult-trial.js'
 import { cultTrialSnapshot, ensureCultTrialScene, recordCultTrialResult } from './cult-trial.js'
+import { cultClockSnapshot } from './cult-trial-clock.js'
 import { ensureCultFormation } from './cult-formation.js'
 import { registerCultTrialQuery } from './handlers/cult-trial-query.js'
 import {
@@ -3283,6 +3284,7 @@ export class Game {
         prepareSocialWheel(this.tables, state)
         prepareEscBackground(this.tables, state)
         const materialClock = materialCampaignClockSnapshot(this.tables, state, now)
+        const cultClock = cultClockSnapshot(state, now, this.arenaTime(now))
         const npcClock =
             state.combat?.npcDuel?.map_id === state.world.map_id
                 ? npcArenaClockSnapshot({ state, now, arena_now_ms: this.arenaTime(now) })
@@ -3335,6 +3337,7 @@ export class Game {
                 : []),
             ...(npcClock ? [this.packet('SCProtoPausableClockSync', npcClock)] : []),
             ...(materialClock ? [this.packet('SCProtoPausableClockSync', materialClock)] : []),
+            ...(cultClock ? [this.packet('SCProtoPausableClockSync', cultClock)] : []),
             this.packet('SCProtoWorldDifficultyInfo', worldDifficultySnapshot(this.tables, state)),
             this.packet('SCProtoShopGoodsTipSync', this.shopGoodsTips.snapshot(state)),
             ...(state.trialGroup ||
