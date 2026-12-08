@@ -137,24 +137,6 @@ function claimEntrustChest(c, times = 1) {
             if (old) old.itemnum += reward.itemnum
             else merged.set(key, { ...reward })
         }
-        if (run.kind === 'material') {
-            // The material row specifies the three challenge bonus drop IDs.
-            // Pay them with the stamina-funded share, never from a win report.
-            // TODO: confirm bonus repetition/multipliers against an official
-            // settlement; current behavior follows the per-share reward data.
-            const ids = String(catalog.get(run.entrust_id, run.kind).material.challengeReward || '')
-                .split('|')
-                .map(Number)
-            for (let star = 0; star < ids.length; star++) {
-                if (!((run.star_mask >>> star) & 1)) continue
-                for (const reward of drops.drops(ids[star], c.randomInt, budget)) {
-                    const key = `${reward.itemtype}:${reward.itemid}`,
-                        old = merged.get(key)
-                    if (old) old.itemnum += reward.itemnum
-                    else merged.set(key, { ...reward })
-                }
-            }
-        }
     }
     const rewards = [...merged.values()]
     // All current124 commission/material base pools and material challenge
@@ -496,6 +478,8 @@ export function syncEntrust(c, run) {
         'Shared dungeon snapshot authority is unavailable',
         ErrorCode.GameConfig,
     )
+    const materialStars = run.kind === 'material' ? run.material_star_rewards : null
+    if (materialStars?.length) c.pushBefore('CSProtoEntrustOverStarRewardSync', { data: materialStars })
     if (run.kind === 'crisis') {
         const rewards = crisisOverStarRewardSnapshot(c.state, run)
         if (rewards) {
@@ -537,8 +521,11 @@ export function syncEntrust(c, run) {
         c.pushBefore('CSProtoMultiCampaignInfoSync', {
             camp: [{ ...multi, star: record?.material_star ?? record?.achieved_mask ?? record?.star ?? multi.star }],
         })
+        if (materialStars?.length && record?.material_star === 7)
+            c.pushBefore('CSProtoAutoFKSync', { u32s: [run.dungeon_id] })
         c.pushBefore('CSProtoCurMultiCampaignInfoSync', active ? multi : { ...multi, status: 1 })
     }
+    if (materialStars) delete run.material_star_rewards
     c.pushBefore(
         'SCProtoMultiCampaignPlayerDmgInfoSync',
         c.state.sharedTeamRun && run.map_id === c.state.world.map_id

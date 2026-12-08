@@ -3,6 +3,8 @@ import { recordBattlePassMaterialClear } from './battle-pass-tasks.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
+import { grantRewards } from './rewards.js'
+import { rewardSource } from './reward-source.js'
 
 export function materialDungeonSnapshot(state) {
     return { infos: Object.values(state.materialDungeonRecords ?? {}) }
@@ -60,6 +62,54 @@ export function materialDungeonUnlocked(rule, state) {
         })
 }
 
+function materialStarRewards(tables, state, material, mask) {
+    const ids = String(material.challengeReward ?? '')
+            .split('|')
+            .map(Number),
+        source = tables.get('drop')
+    ensure(
+        ids.length === 3 && ids.every((id) => Number.isSafeInteger(id) && id > 0),
+        'Malformed material star reward configuration',
+        ErrorCode.GameConfig,
+    )
+    return ids.flatMap((id, index) => {
+        if (!((mask >>> index) & 1)) return []
+        const rows = source.filter((row) => row.dropId === id),
+            row = rows[0]
+        ensure(rows.length > 0, 'Material star reward drop is missing', ErrorCode.GameConfig)
+        ensure(rows.length === 1, 'Material star reward drop model is not implemented', ErrorCode.FunctionClosed)
+        ensure(
+            [row.itemId, row.minValue, row.maxValue, row.weight, row.dropGroupId].every(
+                (n) => Number.isSafeInteger(n) && n > 0,
+            ) && row.minValue <= row.maxValue,
+            'Malformed material star reward drop',
+            ErrorCode.GameConfig,
+        )
+        // Current material challenge pools are fixed bag items or gold. These
+        // branches use the existing private combat draft, not pet/home roots.
+        ensure(
+            (row.type === 3 || (row.type === 10 && row.itemId === 2)) &&
+                row.minValue === row.maxValue &&
+                !row.param &&
+                row.tacticsGroup === 0 &&
+                row.tacticsWeight === 0,
+            'Material star reward drop model is not implemented',
+            ErrorCode.FunctionClosed,
+        )
+        return [
+            {
+                star: index + 1,
+                rewards: {
+                    rewards: grantRewards(tables, state, [
+                        { itemtype: row.type, itemid: row.itemId, itemnum: row.minValue },
+                    ]),
+                    src: rewardSource(tables, 'materialStarReward'),
+                },
+            },
+        ]
+    })
+}
+
 export function recordMaterialVictory(tables, state, run, mask, now, freshMaterialVictory = false) {
     materialClearFacts(tables, state)
     const material = tables.find('dungeon_material', run.entrust_id)
@@ -81,6 +131,8 @@ export function recordMaterialVictory(tables, state, run, mask, now, freshMateri
         difficulty_id: material.diff,
         success_count: count,
     }
+    const earned = mask & ~(old?.material_star ?? 0)
+    if (freshMaterialVictory && earned) run.material_star_rewards = materialStarRewards(tables, state, material, earned)
     const revision = materialClearRevision(state) + 1
     ensure(revision <= 0xffffffff, 'Material clear revision overflow', ErrorCode.GameConfig)
     state.materialClearRevision = revision

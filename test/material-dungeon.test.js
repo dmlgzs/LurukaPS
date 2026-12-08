@@ -338,13 +338,10 @@ test('9510 scene12 follows real waves, synchronizes material stars, pays chest s
         )
         const stable = f.state().ornaments?.length ?? 0
         const chest = getEntrustCatalog(f.tables).chest(30101)
-        const material = f.tables.find('dungeon_material', 30101),
-            original = material.challengeReward
-        // Corrupt an earned bonus to verify rollback after base-pool rolls.
-        material.challengeReward = original
-            .split('|')
-            .map((id, i) => (i === 2 ? '4294967295' : id))
-            .join('|')
+        const original = chest.drop
+        // Star awards now settle on victory. The paid claim must still roll
+        // back its cost/instances when its own base-pool configuration fails.
+        chest.drop = 4294967295
         const beforeFailure = structuredClone(f.state())
         try {
             assert.throws(
@@ -353,7 +350,7 @@ test('9510 scene12 follows real waves, synchronizes material stars, pays chest s
             )
             assert.deepEqual(f.state(), beforeFailure)
         } finally {
-            material.challengeReward = original
+            chest.drop = original
         }
         f.call('StaminaBoxGet', { box_id: chest.id, times: 2 })
         assert.equal(f.state().ornaments.length, stable + 4)
