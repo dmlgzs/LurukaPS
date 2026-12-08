@@ -2,8 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import { grantRewards } from '../src/rewards.js'
+import { assertDungeonCooldownReset } from './dungeon-entry-cooldown-assertions.js'
 
-test('fresh solo dungeon entry uses the current dungeon vitality reason for the admitted team and preserves energy/cooldowns', () => {
+test('fresh solo dungeon entry resets admitted team cooldowns by LOCAL policy while preserving energy and dungeon vitality reasons', () => {
     const f = materialServerFixture('dungeon-entry-battle-sync-current'),
         sql = () => f.store.db.prepare('SELECT account_id,revision,state FROM players').get(),
         snapshot = () => ({
@@ -29,7 +30,12 @@ test('fresh solo dungeon entry uses the current dungeon vitality reason for the 
         })
         const hero = f.state().player.heros_info.heros.find((h) => h.type === 1 && !h.trail),
             pet = f.state().pets[0]
-        f.call('QuickChangeGroupInfo', { type: 1, id: 1, infos: [{ hero_guid: hero.guid, pet_guid: pet.guid }] })
+        assert(
+            !f
+                .call('QuickChangeGroupInfo', { type: 1, id: 1, infos: [{ hero_guid: hero.guid, pet_guid: pet.guid }] })
+                .some((p) => p.id === 10800),
+            'ordinary formation/attribute refresh cannot reset cooldowns',
+        )
         f.store.transact(sql().account_id, 0, (s) => {
             s.player.heros_info.battle_infos.find((r) => r.hero_id === hero.guid).sp = 75
         })
@@ -49,6 +55,19 @@ test('fresh solo dungeon entry uses the current dungeon vitality reason for the 
         } finally {
             f.protocol.encode = encode
         }
+        let cooldownPackets = 0
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(10800).rsp && ++cooldownPackets === 3)
+                    throw Error('dungeon-entry-cooldown-codec')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(() => f.call('EnterEntrust', { entrust_id: 4 }), /dungeon-entry-cooldown-codec/)
+            assert.equal(cooldownPackets, 3, 'fail the destination phase after both pre-entry actors and map encoding')
+            assert.deepEqual(snapshot(), before)
+        } finally {
+            f.protocol.encode = encode
+        }
         const packets = f.call('EnterEntrust', { entrust_id: 4 }),
             attributes = packets.filter((p) => p.id === 10006).flatMap((p) => decode(p).heros)
         assert.deepEqual(new Set(attributes.map((row) => row.hero_guid)), new Set([hero.guid, pet.guid]))
@@ -57,10 +76,7 @@ test('fresh solo dungeon entry uses the current dungeon vitality reason for the 
                 (p) => p.id === 10009 && decode(p).infos.some((r) => r.uuid === hero.guid && r.reason === 4),
             )
         assert(firstAttributes >= 0 && firstAttributes < vitalsIndex)
-        assert(
-            !packets.some((p) => p.id === 10800),
-            'do not invent zero cooldown state without an authoritative source',
-        )
+        assertDungeonCooldownReset(f.protocol, packets, [hero.guid, pet.guid], f.tables)
         const infos = decode(packets[vitalsIndex]).infos
         assert.equal(infos.find((r) => r.uuid === hero.guid).sp, 75, 'entry synchronization preserves hero energy')
         assert.equal(infos.find((r) => r.uuid === pet.guid).reason, 0)

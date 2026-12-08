@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { permanentFixture } from './growup-permanent-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { assertDungeonCooldownReset } from './dungeon-entry-cooldown-assertions.js'
 
 test('official cult load9596 leaves wave0; only9509 starts after the opening and replay never restarts a wave', () => {
     const f = permanentFixture('cult-start-ack-current')
@@ -23,10 +24,14 @@ test('official cult load9596 leaves wave0; only9509 starts after the opening and
             .filter((p) => p.id === 10009)
             .flatMap((p) => f.protocol.decode(f.protocol.byId.get(10009).rsp, p.payload).infos)
         assert(roster.heroes.every((hero) => entryVitals.some((row) => row.uuid === hero.guid && row.reason === 4)))
+        const entryActors = [...roster.heroes, ...roster.pets].map((actor) => actor.guid)
+        assertDungeonCooldownReset(f.protocol, entered, entryActors, f.tables)
         const beforeLoad = snapshot()
         assert.throws(() => f.call('StartDungeonClientOk'), { code: ErrorCode.InvalidLogic })
         assert.deepEqual(snapshot(), beforeLoad)
-        const loaded = f.decode(f.call('MultiCampaignPlayerLoaded'), 'CSProtoCampaignInfoSync')
+        const loadPackets = f.call('MultiCampaignPlayerLoaded')
+        assert(!loadPackets.some((p) => p.id === 10800), 'graph load is not a fresh challenge')
+        const loaded = f.decode(loadPackets, 'CSProtoCampaignInfoSync')
         assert.equal(loaded.real_start_time, 0)
         assert.equal(loaded.waves, 0)
         assert.equal(f.state().cultTrial.current_wave, undefined)
@@ -37,7 +42,13 @@ test('official cult load9596 leaves wave0; only9509 starts after the opening and
         assert.equal(failed.status, 4)
         assert.equal(failed.waves, 0, 'a late start confirmation cannot activate an already failed challenge')
         assert.equal(f.state().cultTrial.real_start_time, undefined)
-        f.call('ReEnterCultTrial', { activity_id: 60001, trial_id: 101 })
+        const restarted = f.call('ReEnterCultTrial', { activity_id: 60001, trial_id: 101 })
+        assertDungeonCooldownReset(
+            f.protocol,
+            restarted,
+            [...f.state().cultTrial.heroes, ...f.state().cultTrial.pets].map((actor) => actor.guid),
+            f.tables,
+        )
         f.call('MultiCampaignPlayerLoaded')
         const target = Object.values(f.state().combat.entities).find((e) => e.object_id && e.hp > 0),
             pet = f.state().cultTrial.pets[0].guid,

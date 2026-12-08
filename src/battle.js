@@ -17,6 +17,7 @@ import { gmBattleBoostModule, isGmBattleSubmodule } from './gm-session-battle.js
 import { friendlyPetBattleInfo, rebaseFriendlyPetMax } from './friendly-pet-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { dungeonEntryCooldowns } from './dungeon-entry-cooldowns.js'
 // CBT3 client evidence: ui_configtpl_herotpl.lua:getHeroConfigAtt;
 // ui_store_hero_data_heroattrmoduleinfo.lua:addSub; const.lua:SpecialAttList.
 export const specialAttributes = new Set([1, 3, 5, 201, 229, 230])
@@ -311,7 +312,10 @@ export function refreshBattleState(tables, state) {
     }
     return heros
 }
-export function syncBattle(c, { actorIds = null, heroSyncReason = 1, petSyncReason = 1 } = {}) {
+export function syncBattle(
+    c,
+    { actorIds = null, heroSyncReason = 1, petSyncReason = 1, publishDungeonScene = null } = {},
+) {
     // Current10006 updates actors by GUID (BattleParser06014003), not by
     // replacing the whole roster. Local formation changes can publish only
     // their actors; omitted options retain complete login/recovery snapshots.
@@ -331,46 +335,61 @@ export function syncBattle(c, { actorIds = null, heroSyncReason = 1, petSyncReas
     const attributes = [...heros, ...pets, ...vehicleBattleAttributes(c.tables, c.state)].filter((actor) =>
         selected(actor.hero_guid),
     )
-    c.push('CSProtoHeroAttrInfoSync', { heros: attributes })
     const active = activeFormationManager(c.state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
         heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
         petSp = c.state.combat?.map_id === c.state.world.map_id ? (c.state.combat.petSp ?? {}) : {}
-    c.push('CSProtoObjBattleInfoSync', {
-        infos: [
-            ...c.state.player.heros_info.battle_infos.map((h) => ({
-                uuid: h.hero_id,
-                hp: h.hp,
-                sp: h.sp,
-                alive_state: h.alive_state,
-                ...(Object.hasOwn(h, 'rescue_val') ? { rescue_val: h.rescue_val } : {}),
-                reason: heroSyncReason,
-            })),
-            ...[...c.state.pets, ...temporaryPets(c.state)]
-                .filter((pet) => heroIds.has(pet.hero_id))
-                .map(
-                    (pet) =>
-                        friendlyPetBattleInfo(c.state, pet.guid, petSyncReason) ?? {
-                            uuid: pet.guid,
-                            sp: petSp[pet.guid] ?? 0,
-                            reason: petSyncReason,
-                        },
-                ),
-        ].filter((actor) => selected(actor.uuid)),
-    })
+    const infos = [
+        ...c.state.player.heros_info.battle_infos.map((h) => ({
+            uuid: h.hero_id,
+            hp: h.hp,
+            sp: h.sp,
+            alive_state: h.alive_state,
+            ...(Object.hasOwn(h, 'rescue_val') ? { rescue_val: h.rescue_val } : {}),
+            reason: heroSyncReason,
+        })),
+        ...[...c.state.pets, ...temporaryPets(c.state)]
+            .filter((pet) => heroIds.has(pet.hero_id))
+            .map(
+                (pet) =>
+                    friendlyPetBattleInfo(c.state, pet.guid, petSyncReason) ?? {
+                        uuid: pet.guid,
+                        sp: petSp[pet.guid] ?? 0,
+                        reason: petSyncReason,
+                    },
+            ),
+    ].filter((actor) => selected(actor.uuid))
+    c.push('CSProtoHeroAttrInfoSync', { heros: attributes })
+    if (publishDungeonScene) {
+        const cooldowns = dungeonEntryCooldowns(c, attributes),
+            byGuid = new Map(cooldowns.map((row) => [row.guid, row])),
+            infoByGuid = new Map(infos.map((row) => [row.uuid, row]))
+        // Current official entry snapshots prime each actor before CutWorld,
+        // then publish the destination cooldowns and dungeon-reason vitals.
+        for (const guid of actorIds ?? infoByGuid.keys()) {
+            const info = infoByGuid.get(guid)
+            ensure(info, 'Dungeon entry actor vitals are unavailable', ErrorCode.GameConfig)
+            if (byGuid.has(info.uuid)) c.push('CSProtoSkillChgNtf', byGuid.get(info.uuid))
+            c.push('CSProtoObjBattleInfoSync', { infos: [{ ...info, reason: 0 }] })
+        }
+        publishDungeonScene()
+        for (const row of cooldowns) c.push('CSProtoSkillChgNtf', row)
+    }
+    c.push('CSProtoObjBattleInfoSync', { infos })
 }
 
 // Official current9510/9610 entry uses dungeon-reason10009 for the admitted
-// team. Keep cooldown synchronization separate: an all-zero decoded sample
-// does not prove that entering a scene cancels every existing cooldown.
-export function syncDungeonEntryBattle(c) {
+// team. Fresh-entry cooldown clearing is a separate user-approved LOCAL rule;
+// ordinary syncBattle callers never implicitly reset cooldowns.
+export function syncDungeonEntryBattle(c, publishDungeonScene) {
     const manager = activeFormationManager(c.state),
         group = manager?.groups.find((entry) => entry.id === manager.cur_group)
     ensure(group?.heros.length, 'Dungeon entry formation is unavailable', ErrorCode.GameConfig)
+    ensure(typeof publishDungeonScene === 'function', 'Dungeon scene publisher is unavailable', ErrorCode.GameConfig)
     const actorIds = new Set(
         group.heros.flatMap((slot) => [slot.hero_id, slot.pet_id]).filter((id) => id && id !== '0'),
     )
-    syncBattle(c, { actorIds, heroSyncReason: 4, petSyncReason: 0 })
+    syncBattle(c, { actorIds, heroSyncReason: 4, petSyncReason: 0, publishDungeonScene })
 }
 
 export function petModules(tables, state, pet, heroes) {

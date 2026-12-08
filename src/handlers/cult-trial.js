@@ -4,7 +4,7 @@ import { acceptCultRankRun, nextCultRankInstance } from '../cult-rank-progress.j
 import { commitPermanentEnding } from '../growup-permanent.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
-import { worldSync } from './world.js'
+import { worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
 import { syncBattle, syncDungeonEntryBattle } from '../battle.js'
 import {
     cultTrialRoute,
@@ -142,11 +142,14 @@ export function registerCultTrial(on, tables, catalog) {
         else catalog.notify(c, true)
         publishCultClock(c)
         c.pushBefore('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))
-        worldSync(
+        const publishScene = worldSync(
             { ...c, push: c.pushBefore },
             { campaign_start: { group_id: dungeon.groupId, difficulty: dungeon.dungeonGroupOrder } },
+            WORLD_MAP_CMD_ENTER,
+            true,
+            { deferPublish: true },
         )
-        syncDungeonEntryBattle({ ...c, push: c.pushBefore })
+        syncDungeonEntryBattle({ ...c, push: c.pushBefore }, publishScene)
         return {}
     }
     on('EnterCultTrial', (c, r) => start(c, r))
