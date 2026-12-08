@@ -372,6 +372,17 @@ export function syncBattle(
             if (byGuid.has(info.uuid)) c.push('CSProtoSkillChgNtf', byGuid.get(info.uuid))
             c.push('CSProtoObjBattleInfoSync', { infos: [{ ...info, reason: 0 }] })
         }
+        // Current official9514 entry primes HeroManager's profile path after
+        // per-actor vitals and before CutWorld.10006 only supplies attributes;
+        // it cannot replace the selected HeroItemInfo records used on rebuild.
+        c.push('CSProtoSyncPlayerData', {
+            heros_info: {
+                heros: [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].filter((hero) =>
+                    selected(hero.guid),
+                ),
+                battle_infos: c.state.player.heros_info.battle_infos.filter((hero) => selected(hero.hero_id)),
+            },
+        })
         publishDungeonScene()
         for (const row of cooldowns) c.push('CSProtoSkillChgNtf', row)
     }

@@ -55,6 +55,17 @@ test('fresh solo dungeon entry resets admitted team cooldowns by LOCAL policy wh
         } finally {
             f.protocol.encode = encode
         }
+        try {
+            f.protocol.encode = function (type, value, ...args) {
+                if (type === f.protocol.byId.get(5008).rsp && value.heros_info?.battle_infos?.length)
+                    throw Error('dungeon-entry-profile-codec')
+                return encode.call(this, type, value, ...args)
+            }
+            assert.throws(() => f.call('EnterEntrust', { entrust_id: 4 }), /dungeon-entry-profile-codec/)
+            assert.deepEqual(snapshot(), before, 'profile synchronization failure cannot admit or charge a dungeon')
+        } finally {
+            f.protocol.encode = encode
+        }
         let cooldownPackets = 0
         try {
             f.protocol.encode = function (type, ...args) {

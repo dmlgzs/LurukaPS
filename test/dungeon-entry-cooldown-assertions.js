@@ -39,6 +39,28 @@ export function assertDungeonCooldownReset(protocol, packets, actorIds, tables) 
         'prepare actor attributes before CutWorld',
     )
     assert(!after.some((p) => p.id === 10006), 'do not refresh actor modules after CutWorld during admission')
+    const profileIndex = before.findLastIndex((p) => p.id === 5008 && decode(p).heros_info),
+        lastPreparedCD = before.findLastIndex((p) => p.id === 10800)
+    assert(profileIndex > lastPreparedCD, 'prime HeroManager records after prepared vitals and before CutWorld')
+    const profile = decode(before[profileIndex]).heros_info,
+        heroIds = new Set(
+            after
+                .filter((p) => p.id === 10009)
+                .flatMap((p) => decode(p).infos)
+                .filter((row) => row.reason === 4)
+                .map((row) => row.uuid),
+        )
+    assert.deepEqual(new Set(profile.heros.map((row) => row.guid)), heroIds)
+    assert.deepEqual(new Set(profile.battle_infos.map((row) => row.hero_id)), heroIds)
+    for (const row of profile.battle_infos) {
+        const destination = after
+            .filter((p) => p.id === 10009)
+            .flatMap((p) => decode(p).infos)
+            .find((info) => info.uuid === row.hero_id && info.reason === 4)
+        assert.equal(row.hp, destination.hp)
+        assert.equal(row.sp, destination.sp)
+        assert.equal(row.alive_state, destination.alive_state)
+    }
     assert(
         resets.some((row) => row.skill_info.some((skill) => skill.segment > 0)),
         'actual dash charge fixture is exercised',
