@@ -123,22 +123,28 @@ export function cultTrialRoute(tables, catalog, activityId, trialId) {
     return { activity, trial, route, dungeon, point }
 }
 export function cultTrialSnapshot(state, { entering = false } = {}) {
-    const run = state.cultTrial
+    const run = state.cultTrial,
+        initial = entering && !run.current_wave && !run.battle_complete
     return {
         start_time: run.start_time,
-        real_start_time: run.real_start_time ?? run.start_time,
-        status: entering ? 2 : run.status,
+        real_start_time: run.real_start_time ?? 0,
+        end_time: run.end_time ?? 0,
+        total_elapse_time: String(
+            run.elapsed_seconds ??
+                (run.end_time && run.real_start_time ? Math.max(0, run.end_time - run.real_start_time) : 0),
+        ),
+        status: initial ? 2 : run.status,
         dungeon_id: run.dungeon_id,
         cur_scene_id: run.map_id,
         dungeon_instance_id: run.instance_id,
         score: run.score ?? 0,
         // CampaignInfo uses per-condition bits; GrowUpTrailData and reward
         // selection use the count stored in run.star instead.
-        star: entering ? 0 : (run.star_mask ?? 0),
+        star: initial ? 0 : (run.star_mask ?? 0),
         star_values: [run.score ?? 0, run.score ?? 0, run.score ?? 0],
         win_values: [run.completed_waves ?? 0],
         lose_values: [0, 0],
-        waves: entering ? 0 : (run.current_wave ?? 0),
+        waves: initial ? 0 : (run.current_wave ?? 0),
         scene_datas: [{ scene_id: run.map_id, scene_status: 0, cur_step: 0, objs: run.scene_objects ?? [] }],
     }
 }
@@ -160,6 +166,9 @@ export function ensureCultTrialScene(tables, state, now) {
             run.end_time = now
         }
     }
+    // Current CulTrialLevelUnit.SetReconnectLimitTime subtracts this exact
+    // server elapsed value. Do not reset it or a completed result on re-entry.
+    if (run.real_start_time) run.elapsed_seconds = Math.max(0, (run.end_time ?? now) - run.real_start_time)
     const world = new WorldObjectCatalog(tables),
         rows = world.get('worldmap_' + run.map_id),
         records = (state.worldObjects = { ...state.worldObjects })
