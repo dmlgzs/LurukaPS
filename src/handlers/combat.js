@@ -1141,25 +1141,24 @@ export function registerCombat(on) {
             : reduceBattleInfo(c, r),
     )
     on('RequestHeroElement', (c, r) => {
-        const ids = r.u64s ?? []
-        ensure(ids.length <= 256, 'Too many element targets')
+        const ids = (r.u64s ?? []).map(u64)
+        ensure(ids.length <= 256, 'Too many element targets', ErrorCode.InvalidArgument)
+        if (!ids.length) {
+            c.push('CSProtoElementSync', { add_elements: [], del_elements: [], force_flush_agent: '0', reason: 0 })
+            return
+        }
         const preview = cultPreviewRoster(c),
             previewIds = new Set([...(preview?.heroes ?? []), ...(preview?.pets ?? [])].map((actor) => actor.guid)),
             activeIds = ids.filter((id) => !previewIds.has(String(id)) && !isRetiredTrialActor(c.state, id))
-        if (ids.length && !activeIds.length) {
-            c.push('SCProtoElementInfoSync', { info: [], op_time: String(c.now * 1000) })
+        if (!activeIds.length && !ids.some((id) => previewIds.has(id))) {
+            for (const id of new Set(ids))
+                c.push('CSProtoElementSync', { add_elements: [], del_elements: [], force_flush_agent: id, reason: 0 })
             return
         }
         const shared = c.state.sharedTeamRun ? c.sharedTeamRuns.elementQuery(c, ids) : null,
             selected = shared?.own ?? new Set(activeIds.map((id) => actor(c, id))),
-            battle = combatState(c.state, c.now)
-        refreshHeroGradeElements(c, selected, battle)
-        c.push('SCProtoElementInfoSync', {
-            info: Object.values(battle.elements)
-                .filter((e) => selected.has(e.tar_id))
-                .map(({ updated_at, ...e }) => ({ ...e, op: 1 })),
-            op_time: String(c.now * 1000),
-        })
+            battle = c.state.combat?.map_id === c.state.world.map_id ? c.state.combat : { elements: {} }
+        refreshHeroGradeElements(c, new Set([...selected, ...ids.filter((id) => previewIds.has(String(id)))]), battle)
         if (shared?.remote.length) c.push('SCProtoBattleInfoReduceNtf', elementReplayPacket(shared.remote))
     })
     on('SkillEffectDone', (c, r) => {

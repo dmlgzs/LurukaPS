@@ -41,7 +41,7 @@ test('prepared cultivation actors accept native read/passive initialization with
                 )?.skill_id
         assert(skill, 'the published customized pet has a current passive')
         const query = f.call('RequestHeroElement', { u64s: [hero.guid] })
-        assert.deepEqual(f.decode(query, 'SCProtoElementInfoSync').info, [])
+        assert.deepEqual(f.decode(query, 'CSProtoElementSync').add_elements, [])
         const start = {
             unit_id: pet.guid,
             skill: { skill_id: skill },
@@ -127,7 +127,7 @@ test('prepared cultivation actors accept native read/passive initialization with
         assert.equal(f.state().cultTrialPreparation, undefined)
         const late = f.call('RequestHeroElement', { u64s: roster.heroes.map((hero) => hero.guid) })
         assert.deepEqual(
-            f.decode(late, 'SCProtoElementInfoSync').info,
+            f.decode(late, 'CSProtoElementSync').add_elements,
             [],
             'late initialization of retired preview actors has no effects',
         )

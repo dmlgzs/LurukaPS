@@ -33,10 +33,12 @@ test('current absolute layer change defaults an omitted scalar to zero, preserve
             current = () => state().combat.elements[uid],
             query = () => {
                 const packets = f.call('RequestHeroElement', { u64s: [hero.guid] }),
-                    schema = f.protocol.byName.get('SCProtoElementInfoSync'),
+                    schema = f.protocol.byName.get('CSProtoElementSync'),
                     packet = packets.find((p) => p.id === schema.id)
                 assert(packet)
-                return f.protocol.decode(schema.rsp, packet.payload).info.find((e) => e.uniqueId === uid)
+                assert(!packets.some((p) => p.id === 11113))
+                assert(!f.protocol.decode(schema.rsp, packet.payload).add_elements.some((e) => e.element_guid === uid))
+                return current() //11904 must not replay/revive ordinary client-reported layers
             }
         report(element(1, { cfg_id: 4, layer: 2, creator_id: '1', attacker_id: '1', executor_id: '1' }))
         assert.equal(current().buff.cfg_id, 103002047)

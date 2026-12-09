@@ -38,7 +38,7 @@ function fixture(options = {}) {
     const initialElements = call('RequestHeroElement', {
         u64s: [store.load(session.id).state.player.heros_info.heros[0].guid],
     })
-    assert.deepEqual(initialElements.find((p) => p.id === 11113).data.info, [])
+    assert.deepEqual(initialElements.find((p) => p.id === 9204).data.add_elements, [])
     const fixed = currentFixedGroup(tables, store.load(session.id).state, { minHp: 100 })
     return { store, game, session, call, fixed, state: () => store.load(session.id).state }
 }
@@ -261,11 +261,15 @@ test('element add/query/change/delete and direct attribute reports retain per-wo
         const packets = afterBattlePassBeforePush(f.call('RequestHeroElement', { u64s: [id] }), tables, f.state())
         assert.deepEqual(
             packets.map((p) => p.id),
-            [11113],
+            [9204],
         )
-        assert.equal(packets[0].id, 11113)
-        assert.equal(packets[0].data.info[0].buff.begin_time, String(f.game.clock() * 1000 + 100 - 25))
-        assert.equal(packets[0].data.info[0].uniqueId, '9999999999999999')
+        assert.equal(packets[0].id, 9204)
+        assert.deepEqual(packets[0].data.add_elements, [], 'ordinary client reports are not11904 star authority')
+        assert.equal(
+            f.state().combat.elements['9999999999999999'].buff.begin_time,
+            String(f.game.clock() * 1000 + 100 - 25),
+        )
+        assert.equal(f.state().combat.elements['9999999999999999'].uniqueId, '9999999999999999')
         f.call('BattleInfoReduce', {
             uint64_dic: [id, '9999999999999999'],
             battle_info: [
@@ -282,9 +286,9 @@ test('element add/query/change/delete and direct attribute reports retain per-wo
         const empty = afterBattlePassBeforePush(f.call('RequestHeroElement', { u64s: [id] }), tables, f.state())
         assert.deepEqual(
             empty.map((p) => p.id),
-            [11113],
+            [9204],
         )
-        assert.deepEqual(empty[0].data.info, [])
+        assert.deepEqual(empty[0].data.add_elements, [])
     } finally {
         f.store.close()
     }

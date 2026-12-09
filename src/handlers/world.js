@@ -59,6 +59,7 @@ import { playableSnapshot } from './playable-lifecycle.js'
 import { currentPlayableTransferPoint } from '../playable-transfer-points.js'
 import { cultTrialSnapshot } from '../cult-trial.js'
 import { clearCultAbilityElements, syncCultAbilityElements } from '../cult-ability-elements.js'
+import { prepareHeroGradeScene } from '../hero-grade-elements.js'
 import { exitCultTrial } from './cult-trial.js'
 import { clearCultFormation } from '../cult-formation.js'
 import { cultActivityAttrExtra } from '../cult-activity-attributes.js'
@@ -299,6 +300,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         // CheckHeroData06029d39 caches by actual GUID before map actors are built;
         // it only updates the owned config map for this receiver's own player ID.
         if (shared) c.push('CSProtoHeroAttrInfoSync', shared.attributes)
+        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) prepareHeroGradeScene(c)
         c.push('CSProtoWorldMapSync', {
             cmd,
             creator_id: creator,

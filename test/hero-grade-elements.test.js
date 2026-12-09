@@ -1,109 +1,135 @@
-import { readTable } from '../src/table-source.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import { achievementFixture } from './achievement-fixture.js'
 import { heroData } from '../src/player.js'
 import { combatState } from '../src/combat-state.js'
 import { refreshHeroGradeElements } from '../src/hero-grade-elements.js'
-import { nextHeroGrade } from '../src/hero-grade.js'
-import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
-const grades = readTable('hero_grade')
-const effects = readTable('hero_grade_effect')
+import { mainHeroConfigId } from '../src/main-hero.js'
 
-const expected = (id, grade) => {
-    const row = grades.find((entry) => entry.heroId === id && entry.grade === grade)
-    return [
-        ...new Set(
-            String(row.mainSkill || '')
+function fixture(name) {
+    const f = achievementFixture(name)
+    f.store.transact(f.session.id, 0, (state) => {
+        // Trusted owned-party checkpoint, no GM/default mass grant or story replay.
+        state.tasks = []
+        const heroes = [101010, 108001, 108002, 101003].map((id) => heroData(id, f.session.id))
+        heroes[1].hero_grade = 1
+        heroes[3].hero_grade = 6
+        const main = heroData(mainHeroConfigId(f.tables, state.player.basic_info.sex), f.session.id)
+        main.type = 1
+        heroes.push(main)
+        state.player.heros_info.heros = heroes
+        state.player.group_mgrs = [
+            {
+                type: 1,
+                cur_group: 1,
+                src: 0,
+                groups: [
+                    {
+                        id: 1,
+                        control: heroes[0].guid,
+                        group_name: '',
+                        heros: heroes.slice(0, 3).map((hero) => ({ hero_id: hero.guid, pet_id: '0' })),
+                    },
+                ],
+            },
+        ]
+        Object.assign(state.world, f.tables.position(f.tables.find('world_borthpos', 20005)))
+    })
+    const packets = (frames) =>
+            frames.filter((p) => p.id === 9204).map((p) => f.protocol.decode(f.protocol.byId.get(9204).rsp, p.payload)),
+        hero = (id) => f.state().player.heros_info.heros.find((h) => h.conf_id === id),
+        query = (ids) => f.call('RequestHeroElement', { u64s: ids })
+    return { ...f, packets, hero, query }
+}
+
+// Independent current receiver model:060006e3 queues EnterMap or missing
+// actors;060006d6 applies the ordered queue on OnHeroAddPlayer. No main gate.
+class Receiver {
+    constructor() {
+        this.actors = new Set()
+        this.pending = new Map()
+        this.applied = []
+    }
+    receive(value) {
+        for (const e of value.add_elements) {
+            if (value.reason === 2 || !this.actors.has(e.executor_id)) {
+                if (!this.pending.has(e.executor_id)) this.pending.set(e.executor_id, [])
+                this.pending.get(e.executor_id).push(e)
+            } else this.applied.push(e)
+        }
+    }
+    addPlayerHero(id) {
+        this.actors.add(id)
+        this.applied.push(...(this.pending.get(id) ?? []))
+        this.pending.delete(id)
+    }
+}
+
+test('all23 heroes and161 authored tiers remain table-driven9204 native roots (optional data audit, not the minimal protocol run)', () => {
+    const f = fixture('grade9204-all-data')
+    try {
+        const grades = f.tables.get('hero_grade'),
+            effects = f.tables.get('hero_grade_effect'),
+            visited = new Set()
+        assert.equal(new Set(grades.map((r) => r.heroId)).size, 23)
+        assert.equal(grades.length, 161)
+        for (const row of grades) {
+            const hero = { ...heroData(row.heroId, f.session.id), hero_grade: row.grade },
+                state = {
+                    world: { map_id: 200 },
+                    player: {
+                        heros_info: { heros: [hero] },
+                        group_mgrs: [
+                            {
+                                type: 1,
+                                cur_group: 1,
+                                groups: [{ id: 1, control: hero.guid, heros: [{ hero_id: hero.guid }] }],
+                            },
+                        ],
+                    },
+                },
+                received = [],
+                before = structuredClone(state.player)
+            refreshHeroGradeElements(
+                {
+                    id: f.session.id,
+                    now: 1800000000,
+                    state,
+                    tables: f.tables,
+                    push: (name, data) => {
+                        assert.equal(name, 'CSProtoElementSync')
+                        received.push(
+                            f.protocol.decode(
+                                f.protocol.byId.get(9204).rsp,
+                                f.protocol.encode(f.protocol.byId.get(9204).rsp, data),
+                            ),
+                        )
+                    },
+                },
+                new Set([hero.guid]),
+                combatState(state, 1800000000),
+            )
+            const expected = String(row.mainSkill || '')
                 .split('|')
                 .filter(Boolean)
                 .flatMap((key) =>
-                    String(effects.find((entry) => entry.id === Number(key)).gradeSkill || '')
+                    String(effects.find((e) => e.id === Number(key)).gradeSkill || '')
                         .split('|')
                         .filter(Boolean)
                         .map(Number),
-                ),
-        ),
-    ]
-}
-const edit = (f, fn) => f.store.transact(f.session.id, 0, fn)
-function select(f, grade = 1, config = 101003) {
-    const id = f.state().player.heros_info.heros.find((hero) => hero.conf_id === config).guid
-    edit(f, (state) => {
-        state.player.heros_info.heros.find((hero) => hero.guid === id).hero_grade = grade
-    })
-    return id
-}
-// Independent current RECEIVE-side contract from0600066c. Request expansion
-// subtracts verify timestamps; the client receiver leaves them absolute.
-const rows = (f, packets) =>
-    packets
-        .filter((packet) => packet.id === 10706)
-        .flatMap((packet) => {
-            const data = f.protocol.decode('BattleInfoReduce', packet.payload),
-                dictionary = data.uint64_dic ?? [],
-                lookup = (value) => {
-                    const index = BigInt(value ?? '0')
-                    assert(index >= 0n && index <= BigInt(dictionary.length))
-                    return index === 0n ? '0' : dictionary[Number(index) - 1]
-                }
-            return data.battle_info.map((raw) => {
-                const row = structuredClone(raw.element_info)
-                assert([2, 10].includes(row.op))
-                row.tar_id = lookup(row.tar_id)
-                row.uniqueId = lookup(row.uniqueId)
-                if (row.parentUniqueId !== undefined) row.parentUniqueId = lookup(row.parentUniqueId)
-                for (const field of ['attacker_id', 'executor_id', 'source_id', 'creator_id'])
-                    if (row.buff[field] !== undefined) row.buff[field] = lookup(row.buff[field])
-                if (row.op === 10) row.buff.cfg_id = Number(lookup(row.buff.cfg_id))
-                return row
-            })
-        })
-const request = (f, ids) => f.call('RequestHeroElement', { u64s: ids })
-
-test('all23 heroes and161 actual tiers emit exactly their authored element roots as real uint64 local-execution packets', () => {
-    const f = achievementFixture('grade-elements-all-data')
-    try {
-        assert.equal(new Set(grades.map((row) => row.heroId)).size, 23)
-        assert.equal(grades.length, 161)
-        const visited = new Set()
-        for (const row of grades) {
-            const hero = { ...heroData(row.heroId, f.session.id), hero_grade: row.grade },
-                state = { world: { map_id: 100 }, player: { heros_info: { heros: [hero] } } },
-                before = structuredClone(state.player),
-                packets = [],
-                c = {
-                    id: f.session.id,
-                    now: 1800000000.123,
-                    state,
-                    tables: f.tables,
-                    push(name, data) {
-                        const entry = f.protocol.byName.get(name)
-                        packets.push({ id: entry.id, payload: f.protocol.encode(entry.rsp, data) })
-                    },
-                }
-            refreshHeroGradeElements(c, new Set([hero.guid]), combatState(state, c.now))
-            const added = rows(f, packets)
+                )
             assert.deepEqual(
-                added.map((entry) => entry.buff.cfg_id),
-                expected(row.heroId, row.grade),
+                received[0].add_elements.map((e) => e.element_conf_id),
+                [...new Set(expected)],
             )
-            for (const entry of added) {
-                visited.add(entry.buff.cfg_id)
-                assert.equal(entry.op, 10)
-                assert.equal(entry.tar_id, hero.guid)
-                assert.equal(entry.buff.layer, 1)
-                assert.equal(entry.buff.begin_time, '1800000000123')
-                assert.equal(entry.verify_info.source_type, 6)
-                assert.equal(entry.verify_info.source_id, '6')
-                assert.equal(entry.verify_info.op_time, '1800000000123')
-                assert(BigInt(entry.uniqueId) > BigInt(Number.MAX_SAFE_INTEGER))
-                for (const field of ['attacker_id', 'executor_id', 'source_id', 'creator_id'])
-                    assert.equal(entry.buff[field], hero.guid)
+            for (const e of received[0].add_elements) {
+                visited.add(e.element_conf_id)
+                assert.equal(e.element_guid, '0')
+                assert.equal(e.verify_source_type, 8)
+                assert.equal(e.executor_id, hero.guid)
+                assert.equal(e.attacker_id, hero.guid)
+                assert.equal(e.number_layers, 1)
             }
             assert.deepEqual(state.player, before)
         }
@@ -113,369 +139,130 @@ test('all23 heroes and161 actual tiers emit exactly their authored element roots
     }
 })
 
-test('actual11904 has no ACK, refreshes only owned grade roots, reuses their IDs and clears a removed tier', () => {
-    const f = achievementFixture('grade-elements-refresh')
+test('11904 uses official9204 for the regular party, including background grade roots, with no old ACK/replay/allocator', () => {
+    const f = fixture('grade9204-query')
     try {
-        const id = select(f),
-            first = request(f, [id]),
-            initial = rows(f, first)
-        assert(!first.some((packet) => packet.id === 11904))
-        assert(first.some((packet) => packet.id === 11113))
-        assert(initial.length > 0 && initial.every((row) => row.op === 10))
-        const sequence = f.state().heroGradeElementSequence,
-            again = rows(f, request(f, [id, id]))
+        const requested = f.hero(101010).guid,
+            background = f.hero(108001).guid,
+            before = f.state()
+        const frames = f.query([requested]),
+            value = f.packets(frames)[0]
+        assert.equal(f.packets(frames).length, 1)
+        assert(!frames.some((p) => [11113, 10706, 11904].includes(p.id)))
+        assert.equal(value.reason, 0)
+        assert.equal(value.force_flush_agent, requested)
         assert.deepEqual(
-            again.filter((row) => row.op === 2).map((row) => row.uniqueId),
-            initial.map((row) => row.uniqueId),
+            value.add_elements.map((e) => [e.element_conf_id, e.executor_id]),
+            [[108001277, background]],
         )
-        assert.deepEqual(
-            again.filter((row) => row.op === 10).map((row) => row.uniqueId),
-            initial.map((row) => row.uniqueId),
+        const e = value.add_elements[0]
+        assert.equal(e.element_guid, '0')
+        assert.equal(e.attacker_id, background)
+        assert.equal(e.creator_id, '0')
+        assert.equal(e.source_id, '0')
+        assert.equal(e.number_layers, 1)
+        assert.equal(e.verify_source_type, 8)
+        const receiver = new Receiver()
+        receiver.actors.add(background)
+        receiver.receive(value)
+        assert.equal(receiver.applied[0].executor_id, background, 'receiver has no isMainControl filter')
+        assert.deepEqual(f.packets(f.query([background]))[0].add_elements, value.add_elements)
+        assert.equal(f.packets(f.query([requested, requested])).length, 1)
+        assert.equal(f.state().heroGradeElementSequence, before.heroGradeElementSequence)
+        assert.deepEqual(f.state().player.heros_info.heros, before.player.heros_info.heros)
+        assert.deepEqual(f.state().player.sbag_infos, before.player.sbag_infos)
+        const changes = f.store.db.prepare('SELECT total_changes() AS n').get().n
+        f.query([requested])
+        f.query([background])
+        assert.equal(
+            f.store.db.prepare('SELECT total_changes() AS n').get().n,
+            changes,
+            'initialize remains deferred, not a per-query SQLite write',
         )
-        assert.equal(f.state().heroGradeElementSequence, sequence)
-        select(f, 0)
-        assert(rows(f, request(f, [id])).every((row) => row.op === 2))
-        assert.deepEqual(f.state().combat.hero_grade_elements.heroes[id], [])
-        assert.equal(rows(f, request(f, [id])).length, 0)
+        const foreign = ((1n << 56n) | (108001n << 32n) | BigInt(f.session.id + 1)).toString(),
+            checkpoint = f.state()
+        assert.throws(() => f.query([requested, foreign]))
+        assert.deepEqual(f.state(), checkpoint)
     } finally {
         f.store.close()
     }
 })
 
-test('real6055 cost and data synchronization feed the later initialize request without turning effect keys into skills', () => {
-    const f = achievementFixture('grade-elements-upgrade')
+test('legacy grade migration preserves unrelated/cross-actor effects, validates old UIDs and rolls back a real9204 encoding failure', () => {
+    const f = fixture('grade9204-migration')
     try {
-        const id = select(f, 0)
-        assert.equal(rows(f, request(f, [id])).length, 0)
-        let previous = new Map()
-        for (let grade = 1; grade <= 4; grade++) {
-            const hero = f.state().player.heros_info.heros.find((entry) => entry.guid === id),
-                next = nextHeroGrade(f.tables, hero)
-            edit(f, (state) =>
-                grantRewards(
-                    f.tables,
-                    state,
-                    [...next.costs].map(([itemid, itemnum]) => ({ itemtype: 3, itemid, itemnum })),
-                ),
-            )
-            const upgraded = f.call('GradeUpHero', { u64: id })
-            assert(upgraded.some((packet) => packet.id === 6055))
-            const added = rows(f, request(f, [id])).filter((row) => row.op === 10)
-            assert.deepEqual(
-                added.map((row) => row.buff.cfg_id),
-                expected(101003, grade),
-            )
-            for (const row of added)
-                if (previous.has(row.buff.cfg_id)) assert.equal(row.uniqueId, previous.get(row.buff.cfg_id))
-            previous = new Map(added.map((row) => [row.buff.cfg_id, row.uniqueId]))
-        }
-        assert(previous.size >= 2)
-        assert.equal(f.state().player.heros_info.heros.find((hero) => hero.guid === id).hero_grade, 4)
-    } finally {
-        f.store.close()
-    }
-})
-
-test('refresh preserves unrelated effects and other actors, pruning only observed old self-target grade descendants', () => {
-    const f = achievementFixture('grade-elements-isolation')
-    try {
-        const a = select(f, 1, 101003),
-            b = select(f, 1, 101007)
-        const aRoot = rows(f, request(f, [a]))[0],
-            bRoot = rows(f, request(f, [b]))[0]
-        assert(aRoot && bRoot)
-        edit(f, (state) => {
-            state.combat.elements = {
-                [aRoot.uniqueId]: { ...aRoot, updated_at: 1 },
-                10001: { op: 1, uniqueId: '10001', parentUniqueId: aRoot.uniqueId, tar_id: a, buff: { cfg_id: 20011 } },
-                10002: { op: 1, uniqueId: '10002', parentUniqueId: aRoot.uniqueId, tar_id: b, buff: { cfg_id: 20011 } },
-                10003: { op: 1, uniqueId: '10003', tar_id: a, buff: { cfg_id: 20011, begin_time: '5' } },
-                10004: {
+        const a = f.hero(108001).guid,
+            b = f.hero(108002).guid,
+            old = ((0x3en << 57n) | (1n << 32n) | BigInt(f.session.id)).toString()
+        f.store.transact(f.session.id, 0, (state) => {
+            const battle = combatState(state, 1800000000)
+            state.heroGradeElementSequence = 0x1ffffff // new transport needs no further reservation
+            battle.hero_grade_elements = { version: 1, heroes: { [a]: [{ config_id: 108001277, uid: old }] } }
+            battle.elements = {
+                [old]: { op: 1, uniqueId: old, tar_id: a, buff: { cfg_id: 108001277 } },
+                10001: { op: 1, uniqueId: '10001', parentUniqueId: old, tar_id: a, buff: { cfg_id: 108001274 } },
+                10002: { op: 1, uniqueId: '10002', parentUniqueId: old, tar_id: b, buff: { cfg_id: 108001274 } },
+                10003: {
                     op: 1,
-                    uniqueId: '10004',
+                    uniqueId: '10003',
                     tar_id: a,
-                    buff: { cfg_id: aRoot.buff.cfg_id },
+                    buff: { cfg_id: 108001277 },
                     verify_info: { source_type: 1 },
                 },
-                10005: {
-                    op: 1,
-                    uniqueId: '10005',
-                    tar_id: a,
-                    buff: { cfg_id: aRoot.buff.cfg_id, attacker_id: b, executor_id: a, creator_id: b },
-                    verify_info: { source_type: 6, source_id: '6' },
-                },
             }
         })
-        const previousB = structuredClone(f.state().combat.hero_grade_elements.heroes[b]),
-            packets = request(f, [a]),
-            state = f.state(),
-            legacy = f.protocol.decode('SyncElementInfo', packets.find((packet) => packet.id === 11113).payload)
-        assert.equal(state.combat.elements[aRoot.uniqueId], undefined)
-        assert.equal(state.combat.elements['10001'], undefined)
-        for (const uid of ['10002', '10003', '10004', '10005']) assert(state.combat.elements[uid])
-        assert.deepEqual(state.combat.hero_grade_elements.heroes[b], previousB)
-        assert.deepEqual(legacy.info.map((row) => row.uniqueId).sort(), ['10003', '10004', '10005'])
-        assert.deepEqual(
-            rows(f, packets)
-                .filter((row) => row.op === 2)
-                .map((row) => row.uniqueId)
-                .sort(),
-            ['10001', aRoot.uniqueId].sort(),
-        )
-        assert(rows(f, packets).every((row) => row.tar_id === a))
-    } finally {
-        f.store.close()
-    }
-})
-
-test('skin recreation, map transfer and current trial selectors derive from the correct hero while leaving permanent progression intact', () => {
-    const f = achievementFixture('grade-elements-lifecycle')
-    try {
-        const id = select(f, 6, 101010),
-            first = rows(f, request(f, [id])).filter((row) => row.op === 10)
-        assert(first.length > 0)
-        f.call('HeroUpdateSkin', { hero_guid: id, skin_id: 1010101 })
-        const skinned = rows(f, request(f, [id])).filter((row) => row.op === 10)
-        assert.deepEqual(
-            skinned.map((row) => row.buff.cfg_id),
-            expected(101010, 6),
-        )
-        assert.deepEqual(
-            skinned.map((row) => row.uniqueId),
-            first.map((row) => row.uniqueId),
-        )
-        const sequence = f.state().heroGradeElementSequence
-        f.call('WorldPoint', { point_id: 10045 })
-        const transferred = rows(f, request(f, [id])).filter((row) => row.op === 10)
-        assert(transferred.every((row) => !first.some((old) => old.uniqueId === row.uniqueId)))
-        assert(f.state().heroGradeElementSequence > sequence)
-        const trial = {
-            ...heroData(101003, f.session.id),
-            guid: ((5n << 56n) | (101003n << 32n) | BigInt(f.session.id)).toString(),
-            trail: true,
-            hero_grade: 4,
+        const before = f.state(),
+            encode = f.protocol.encode
+        f.protocol.encode = function (type, ...args) {
+            if (type === f.protocol.byId.get(9204).rsp) throw Error('grade9204-codec')
+            return encode.call(this, type, ...args)
         }
-        edit(f, (state) => {
-            state.trialGroup = { heroes: [trial], pets: [] }
-        })
-        const permanent = structuredClone(f.state().player.heros_info.heros),
-            added = rows(f, request(f, [trial.guid])).filter((row) => row.op === 10)
-        assert.deepEqual(
-            added.map((row) => row.buff.cfg_id),
-            expected(101003, 4),
-        )
-        assert(added.every((row) => row.tar_id === trial.guid))
-        assert.deepEqual(f.state().player.heros_info.heros, permanent)
-    } finally {
-        f.store.close()
-    }
-})
-
-test('foreign selectors, broken saved bindings and actual10706 encoding faults roll back the root sequence and all changes', () => {
-    const f = achievementFixture('grade-elements-rollback')
-    try {
-        const id = select(f),
-            before = structuredClone(f.state()),
-            foreign = ((1n << 56n) | (101003n << 32n) | BigInt(f.session.id + 1)).toString()
-        assert.throws(() => request(f, [id, foreign]))
-        assert.deepEqual(f.state(), before)
-        const original = f.game.packet
-        f.game.packet = function (name, ...args) {
-            if (name === 'SCProtoBattleInfoReduceNtf') throw Error('grade element10706 fault')
-            return original.call(this, name, ...args)
+        try {
+            assert.throws(() => f.query([a]), /grade9204-codec/)
+        } finally {
+            f.protocol.encode = encode
         }
-        assert.throws(() => request(f, [id]), /grade element10706 fault/)
         assert.deepEqual(f.state(), before)
-        f.game.packet = original
-        request(f, [id])
-        edit(f, (state) => {
-            state.combat.hero_grade_elements.heroes[id][0].uid = '2'
-        })
-        const broken = structuredClone(f.state())
-        assert.throws(
-            () => request(f, [id]),
-            (error) => error.code === ErrorCode.GameConfig,
-        )
-        assert.deepEqual(f.state(), broken)
-    } finally {
-        f.store.close()
-    }
-})
-
-test('persistent sequence and bindings survive real SQLite login and refresh without allocating a duplicate set', () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'luruka-grade-elements-')),
-        file = path.join(directory, 'grade.sqlite')
-    let f
-    try {
-        f = achievementFixture('grade-elements-persist', file)
-        const id = select(f, 4),
-            first = rows(f, request(f, [id])).filter((row) => row.op === 10),
-            sequence = f.state().heroGradeElementSequence
-        f.store.close()
-        f = null
-        f = achievementFixture('grade-elements-persist', file)
-        const second = rows(f, request(f, [id])).filter((row) => row.op === 10)
-        assert.deepEqual(
-            second.map((row) => row.uniqueId),
-            first.map((row) => row.uniqueId),
-        )
-        assert.equal(f.state().heroGradeElementSequence, sequence)
-    } finally {
-        f?.store.close()
-        assert.equal(path.dirname(directory), path.resolve(os.tmpdir()))
-        assert(path.basename(directory).startsWith('luruka-grade-elements-'))
-        for (const suffix of ['', '-wal', '-shm', '-journal'])
-            if (fs.existsSync(file + suffix)) fs.unlinkSync(file + suffix)
-        fs.rmdirSync(directory)
-    }
-})
-
-test('identity capacity failure and cross-actor saved UID collisions cannot partially replace another root set', () => {
-    const f = achievementFixture('grade-elements-identity-integrity')
-    try {
-        const a = select(f, 4, 101003)
-        edit(f, (state) => {
-            state.heroGradeElementSequence = 0x1fffffe
-        })
-        const exhausted = structuredClone(f.state())
-        // The first allocation can succeed but the second must fail. The
-        // transaction must also undo that first reservation.
-        assert.throws(
-            () => request(f, [a]),
-            (error) => error.code === ErrorCode.GameConfig,
-        )
-        assert.deepEqual(f.state(), exhausted)
-        edit(f, (state) => {
-            state.heroGradeElementSequence = 0
-        })
-        select(f, 1, 101003)
-        const b = select(f, 1, 101007)
-        request(f, [a, b])
-        edit(f, (state) => {
-            state.combat.hero_grade_elements.heroes[b][0].uid = state.combat.hero_grade_elements.heroes[a][0].uid
-        })
-        const duplicate = structuredClone(f.state())
-        assert.throws(
-            () => request(f, [a]),
-            (error) => error.code === ErrorCode.GameConfig,
-        )
-        assert.deepEqual(f.state(), duplicate)
-    } finally {
-        f.store.close()
-    }
-})
-
-test('a removed old configuration never blocks clearing its already-owned UID', () => {
-    const f = achievementFixture('grade-elements-retired-config')
-    try {
-        const id = select(f),
-            first = rows(f, request(f, [id]))[0]
-        edit(f, (state) => {
-            state.player.heros_info.heros.find((hero) => hero.guid === id).hero_grade = 0
-            state.combat.hero_grade_elements.heroes[id][0].config_id = 0x7fffffff
-        })
-        const cleared = rows(f, request(f, [id]))
-        assert.deepEqual(
-            cleared.map((row) => [row.op, row.uniqueId]),
-            [[2, first.uniqueId]],
-        )
-        assert.deepEqual(f.state().combat.hero_grade_elements.heroes[id], [])
-    } finally {
-        f.store.close()
-    }
-})
-
-test('the existing nonhero11904 replay contract does not acquire hero roots or allocate identities', () => {
-    const f = achievementFixture('grade-elements-nonhero-compatibility')
-    try {
-        const pet = f.state().pets[0]
-        edit(f, (state) => {
-            combatState(state, 1800000000).elements['123456'] = {
-                op: 1,
-                uniqueId: '123456',
-                tar_id: pet.guid,
-                buff: { cfg_id: 20011, layer: 1 },
-                updated_at: 1,
-            }
-        })
-        const packets = request(f, [pet.guid])
-        assert.equal(rows(f, packets).length, 0)
-        assert.equal(f.state().heroGradeElementSequence, undefined)
-        const legacy = f.protocol.decode('SyncElementInfo', packets.find((packet) => packet.id === 11113).payload)
-        assert.deepEqual(
-            legacy.info.map((row) => row.uniqueId),
-            ['123456'],
-        )
+        const value = f.packets(f.query([a]))[0]
+        assert.deepEqual(value.del_elements.map((e) => e.element_guid).sort(), ['10001', old].sort())
+        assert(!f.state().combat.elements[old])
+        assert(!f.state().combat.elements['10001'])
+        assert(f.state().combat.elements['10002'])
+        assert(f.state().combat.elements['10003'])
         assert.equal(f.state().combat.hero_grade_elements, undefined)
-    } finally {
-        f.store.close()
-    }
-})
-
-test('unresolved resource metadata is an unsupported capability and never deletes an already-published root', () => {
-    const f = achievementFixture('grade-elements-unknown-resource'),
-        effect = effects.find((row) => row.id === 10100301),
-        original = effect.gradeSkill
-    try {
-        const id = select(f)
-        request(f, [id])
-        const before = structuredClone(f.state())
-        effect.gradeSkill = '4294967295'
-        assert.throws(
-            () => request(f, [id]),
-            (error) => error.code === ErrorCode.FunctionClosed,
-        )
-        assert.deepEqual(f.state(), before)
-    } finally {
-        effect.gradeSkill = original
-        f.store.close()
-    }
-})
-
-test('an invalid observed child UID cannot become a wildcard clear or partially replace a grade root', () => {
-    const f = achievementFixture('grade-elements-child-integrity')
-    try {
-        const id = select(f),
-            root = rows(f, request(f, [id]))[0]
-        edit(f, (state) => {
-            state.combat.elements['0'] = {
-                op: 1,
-                uniqueId: '0',
-                parentUniqueId: root.uniqueId,
-                tar_id: id,
-                buff: { cfg_id: 20011 },
-            }
+        assert.deepEqual(f.packets(f.query([a]))[0].del_elements, [])
+        f.store.transact(f.session.id, 0, (state) => {
+            state.combat.hero_grade_elements = { version: 1, heroes: { [a]: [{ config_id: 108001277, uid: '2' }] } }
         })
-        const before = structuredClone(f.state())
-        assert.throws(
-            () => request(f, [id]),
-            (error) => error.code === ErrorCode.GameConfig,
-        )
-        assert.deepEqual(f.state(), before)
+        const malformed = f.state()
+        assert.throws(() => f.query([a]), { code: ErrorCode.GameConfig })
+        assert.deepEqual(f.state(), malformed)
     } finally {
         f.store.close()
     }
 })
 
-test('entity initialize bursts share the existing deferred store, immediately retain distinct UIDs and flush with one normal request', () => {
-    const f = achievementFixture('grade-elements-deferred-initialize')
+test('entry9204 precedes CutWorld with EnterMap caching and later11904 uses immediate reason0 after the new actor joins', () => {
+    const f = fixture('grade9204-entry')
     try {
-        const a = select(f, 1, 101003),
-            b = select(f, 1, 101007),
-            changes = () => f.store.db.prepare('SELECT total_changes() AS n').get().n,
-            before = changes(),
-            aRows = rows(f, request(f, [a])).filter((row) => row.op === 10),
-            bRows = rows(f, request(f, [b])).filter((row) => row.op === 10)
-        request(f, [a])
-        assert.equal(changes(), before)
-        assert(aRows.length && bRows.length)
-        assert(aRows.every((aRow) => !bRows.some((bRow) => aRow.uniqueId === bRow.uniqueId)))
-        const state = structuredClone(f.state())
-        assert.equal(state.heroGradeElementSequence, aRows.length + bRows.length)
-        f.call('ActivityGet')
-        assert(changes() > before)
-        assert.equal(f.state().heroGradeElementSequence, state.heroGradeElementSequence)
-        assert.deepEqual(f.state().combat.hero_grade_elements, state.combat.hero_grade_elements)
+        const a = f.hero(101010).guid,
+            b = f.hero(108001).guid,
+            frames = f.call('EnterWorldMap', { map_id: 200, point_id: 20005 }),
+            values = f.packets(frames)
+        assert(values.length > 0)
+        assert.equal(values[0].reason, 2)
+        assert(frames.findIndex((p) => p.id === 9204) < frames.findIndex((p) => p.id === 9103))
+        const receiver = new Receiver()
+        receiver.actors.add(b)
+        receiver.receive(values[0])
+        assert.equal(receiver.applied.length, 0, 'EnterMap waits even while the old actor still exists')
+        receiver.addPlayerHero(b)
+        assert.equal(receiver.applied[0].element_conf_id, 108001277)
+        const response = f.packets(f.query([a]))[0]
+        assert.equal(response.reason, 0)
+        receiver.receive(response)
+        assert.equal(receiver.pending.size, 0)
+        assert.deepEqual(response.add_elements, values[0].add_elements)
     } finally {
         f.store.close()
     }
