@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure, pet } from './handlers/common.js'
 import { pushSceneMode } from './scene-mode.js'
+import { publishWorldCampaignClock } from './world-campaign-clock.js'
 import { publishCombatEnemyActivations, replayCombatEnemyTerminals } from './handlers/world-combat.js'
 import { recordSceneFirstVisit } from './scene-first-visits.js'
 
@@ -83,6 +84,7 @@ export function registerClientReports(on, protocol) {
         if (!c.state.sharedTeamRun && c.state.worldHabitatRuntime?.map_id === c.state.world.map_id)
             c.push('CSProtoDayWeatherSync', { weather: c.state.world.weather ?? 0 })
         pushSceneMode(c)
+        publishWorldCampaignClock(c)
         const ready = { ...c, pushBefore: c.push }
         publishCombatEnemyActivations(ready)
         replayCombatEnemyTerminals(ready)

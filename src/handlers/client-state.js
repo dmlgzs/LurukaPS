@@ -20,6 +20,7 @@ import { tickServerBreaks } from '../combat-break.js'
 import { updateAbyssPause } from '../abyss-clock.js'
 import { updateMaterialCampaignPause } from '../material-campaign-clock.js'
 import { updateCultPause } from '../cult-trial-clock.js'
+import { updateWorldCampaignPause } from '../world-campaign-clock.js'
 import { recordWorldTime } from '../world-time.js'
 export function registerClientState(on, store) {
     on('GamePause', (c, r) => {
@@ -35,6 +36,7 @@ export function registerClientState(on, store) {
         if (updateAbyssPause(c, r)) return accepted()
         if (updateMaterialCampaignPause(c, r)) return accepted()
         if (updateCultPause(c, r)) return accepted()
+        if (updateWorldCampaignPause(c, r)) return accepted()
         c.state.world.pause = { operate: !!r.operate, game_time: gameTime, updated_at: c.now }
         return accepted()
     })

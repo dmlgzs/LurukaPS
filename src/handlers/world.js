@@ -5,6 +5,7 @@ import { worldBossDailySnapshot } from '../world-boss-daily.js'
 import { refreshWorldBossRespawns } from '../world-boss-respawn.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { pushSceneMode } from '../scene-mode.js'
+import { publishWorldCampaignClock } from '../world-campaign-clock.js'
 import { savedWorldObjectSnapshot } from '../saved-world-objects.js'
 import { worldPositionPayload } from '../world-position-payload.js'
 import { beginMountActionLifecycle, endMountActionLifecycle, isExitedMountAction } from '../mount-action-lifecycle.js'
@@ -326,6 +327,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         if (!s.sharedTeamRun && s.worldHabitatRuntime?.map_id === w.map_id)
             c.push('CSProtoDayWeatherSync', { weather: w.weather ?? 0 })
         if (!c.combatSnapshotsHandled) pushSceneMode(c)
+        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) publishWorldCampaignClock(c)
         if (!c.combatSnapshotsHandled || bossBorn || normalBorn) {
             // 9103 can discard the client's nonbattle EntitySyncBlock cache.
             // Restore destination state after that packet, in the same stream.
