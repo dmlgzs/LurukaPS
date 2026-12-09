@@ -53,10 +53,12 @@ export function cultTrialPreparationAttributes(tables, state) {
     return [...heroes, ...value.pets.map((pet) => petModules(tables, state, pet, heroes))]
 }
 function publish(c) {
+    // ServerElementSync updates the Player's inherited-effect registry before
+    // TrialDatas/group publication can construct the new showcase actors.
+    syncCultAbilityElements(c)
     c.pushBefore('CSProtoTrialDatas', trialPayload(c.state))
     c.pushBefore('CSProtoSyncPlayerData', { group_mgrs: [savedGroup(c.state)] })
     c.pushBefore('CSProtoHeroAttrInfoSync', { heros: cultTrialPreparationAttributes(c.tables, c.state) })
-    syncCultAbilityElements(c)
 }
 function remove(c, notify) {
     const old = checked(c, c.state.cultTrialPreparation)

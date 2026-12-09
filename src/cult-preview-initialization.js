@@ -148,6 +148,21 @@ export function cultPreviewReport(c, rows) {
     let skills
     let changed = false
     for (const row of rows) {
+        // Match the ordinary reducer's retired-actor semantics before the
+        // preview source gate too. Late initialization is not a new grant.
+        if (
+            row.element_info?.op !== 2 &&
+            [
+                row.hurt_info?.from_id,
+                row.hurt_info?.tar_id,
+                row.element_info?.tar_id,
+                row.element_info?.buff?.creator_id,
+                row.attr_change?.uuid,
+            ].some((id) => id && !ids.has(id) && isRetiredTrialActor(c.state, id))
+        ) {
+            handled.add(row)
+            continue
+        }
         const e = row.element_info,
             b = e?.buff,
             playerLocal =
