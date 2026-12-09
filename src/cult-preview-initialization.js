@@ -1,6 +1,7 @@
 import { checkedCultPreparation } from './cult-formation.js'
 import { heroModules, petModules } from './battle.js'
-import { expandBattleReport, u64 } from './combat-state.js'
+import { u64 } from './combat-state.js'
+import { isRetiredTrialActor } from './trial-actors.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { arenaConfiguredInjections as configuredInjections, arenaElementMetadata } from './npc-kibo-elements.js'
@@ -113,47 +114,75 @@ export function cultPreviewSkill(c, request, stopping = false) {
     return true
 }
 
-export function cultPreviewReport(c, request) {
+export function cultPreviewReport(c, rows) {
     const roster = cultPreviewRoster(c)
-    if (!roster) return false
+    if (!roster) return null
     const ids = new Set([...roster.heroes, ...roster.pets].map((actor) => actor.guid)),
-        rows = expandBattleReport(request),
         player = ((24n << 56n) | BigInt(c.id)).toString(),
         issued = new Set(
             (c.state.cultAbilityElements?.elements ?? [])
                 .filter((e) => e.executor_id === String(c.id))
                 .map((e) => e.element_conf_id),
         ),
-        allowed = abilityRoots(roster, issued)
-    if (
-        !rows.some((row) =>
-            [
-                row.hurt_info?.from_id,
-                row.hurt_info?.tar_id,
-                row.element_info?.tar_id,
-                row.element_info?.buff?.creator_id,
-                row.attr_change?.uuid,
-            ].some((id) => ids.has(id)),
-        ) &&
-        !rows.some(
-            (row) =>
-                row.element_info?.tar_id === player &&
-                row.element_info.buff?.creator_id === player &&
-                allowed.has(row.element_info.buff?.cfg_id),
+        allowed = abilityRoots(roster, issued),
+        origins = { ...(roster.ability_origins ?? {}) },
+        playerElements = new Set(
+            Object.entries(origins)
+                .filter(([, value]) => value.target === player)
+                .map(([id]) => id),
+        ),
+        handled = new Set()
+    // Native layer snapshots may precede their add in the same flush. This
+    // classification does not grant the addition: it is still validated below.
+    for (const row of rows) {
+        const e = row.element_info
+        if (
+            e &&
+            [1, 7, 10].includes(e.op) &&
+            e.tar_id === player &&
+            e.buff?.creator_id === player &&
+            allowed.has(e.buff.cfg_id)
         )
-    )
-        return false
-    const skills = passiveSkills(c, roster),
-        origins = { ...(roster.ability_origins ?? {}) }
+            playerElements.add(e.uniqueId)
+    }
+    let skills
     let changed = false
     for (const row of rows) {
         const e = row.element_info,
-            b = e?.buff
+            b = e?.buff,
+            playerLocal =
+                e?.tar_id === player &&
+                (playerElements.has(e.uniqueId) || (e.uniqueId === '0' && playerElements.size > 0)),
+            cleanup = e?.op === 2 && (ids.has(e.tar_id) || isRetiredTrialActor(c.state, e.tar_id) || playerLocal),
+            preview = [
+                row.hurt_info?.from_id,
+                row.hurt_info?.tar_id,
+                e?.tar_id,
+                row.attr_change?.uuid,
+                ...(e?.op === 2 ? [] : [b?.creator_id]),
+            ].some((id) => ids.has(id))
+        if (!cleanup && !preview && !playerLocal) continue
+        handled.add(row)
         ensure(
             e && !row.hurt_info && !row.attr_change && [1, 2, 3, 7, 10].includes(e.op),
             'Cultivation preview cannot submit combat damage or attributes',
             ErrorCode.InvalidArgument,
         )
+        // BroadcastBuffOpeDel060006e1 carries target/executor/UID only; it does
+        // not carry a passive source. Delete and layer sync act on that target,
+        // including teardown from a retired or differently-created element.
+        if (cleanup || (e.op === 3 && (ids.has(e.tar_id) || playerLocal))) {
+            if (e.op === 2 && origins[e.uniqueId]) {
+                ensure(
+                    origins[e.uniqueId].target === e.tar_id,
+                    'Cultivation preview element belongs to another target',
+                    ErrorCode.InvalidArgument,
+                )
+                delete origins[e.uniqueId]
+                changed = true
+            }
+            continue
+        }
         // Current BuffService.CovertUidToFightUid encodes the Player asFO24.
         // WorldBuffManager propagates the issued player ability to preview
         // heroes/pets; its configured child inherits that same creator.
@@ -197,8 +226,7 @@ export function cultPreviewReport(c, request) {
                     changed = true
                 }
             }
-            // op3 is the native target-local no-UID clearing marker. It has
-            // no combat or permanent-actor side effect in this preview path.
+            // These target-local snapshots have no permanent-actor side effect.
             continue
         }
         ensure(
@@ -208,7 +236,7 @@ export function cultPreviewReport(c, request) {
         )
         if ([1, 7, 10].includes(e.op))
             ensure(
-                b?.from_type === 1 && skills.get(b.creator_id)?.has(b.from_params),
+                b?.from_type === 1 && (skills ??= passiveSkills(c, roster)).get(b.creator_id)?.has(b.from_params),
                 'Cultivation preview element is not from a prepared passive',
                 ErrorCode.InvalidArgument,
             )
@@ -219,5 +247,5 @@ export function cultPreviewReport(c, request) {
     }
     // These local initialization deltas have no battle/remote consumers yet.
     // Accept their transport without importing buffs into the permanent team.
-    return true
+    return handled.size ? handled : null
 }

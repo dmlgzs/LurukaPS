@@ -459,9 +459,10 @@ export function registerCombat(on) {
         // The configured boss intro is a cinematic barrier, not a kill report.
         // Ignore stale HP reports until the issued story's 11468 callback.
         if (c.state.abyssRun?.map_id === c.state.world.map_id && c.state.abyssRun.phase === 'intro') return {}
-        if (cultPreviewReport(c, r)) return {}
         const rows = expandBattleReport(r),
-            battle = combatState(c.state, c.now),
+            previewRows = cultPreviewReport(c, rows)
+        if (previewRows?.size === rows.length) return {}
+        const battle = combatState(c.state, c.now),
             arenaKillsBefore = battle.npcDuel?.accepted_kill_events,
             changed = new Map(),
             maximums = new Map(),
@@ -756,6 +757,9 @@ export function registerCombat(on) {
             }
         }
         for (const row of rows) {
+            // Preserve original row positions for hurt receipts and raw wire
+            // dictionary references; only preview-local rows were consumed.
+            if (previewRows?.has(row)) continue
             const actors = [
                 row.hurt_info?.from_id,
                 row.hurt_info?.tar_id,
