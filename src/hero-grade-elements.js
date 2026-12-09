@@ -13,6 +13,7 @@ ensure(
         policy.queryReason === 0 &&
         policy.enterReason === 2 &&
         policy.verifySourceType === 8 &&
+        policy.verifySourceId === 15 &&
         policy.elementGuid === 'native-zero' &&
         policy.officially_verified === false,
     'Hero grade element policy unavailable',
@@ -80,6 +81,7 @@ function projection(c, selected) {
                 skill_id: 0,
                 number_layers: 1,
                 verify_source_type: policy.verifySourceType,
+                verify_source_id: policy.verifySourceId,
             })
         }
     }

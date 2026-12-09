@@ -4,9 +4,10 @@
     "queryReason": 0,
     "enterReason": 2,
     "verifySourceType": 8,
+    "verifySourceId": 15,
     "elementGuid": "native-zero",
     "officially_verified": false,
     "wireEvidence": "Official20261208022645: preview797/802,818/829,854/859; return14639/14687/14705/14720",
     "notes": "Use current hero_grade/effect rows for regular and admitted temporary formations. The client allocates native effect IDs and handles non-main actors and EnterMap caching. Do not import client-observed generic elements as11904 authority.",
-    "todo": "Unity acceptance pending. verify_source_id is not consumed by current OnServerElementSync and its official server meaning is not recovered; omit instead of hardcoding sample15. Temporary grade scope retains the previous table-driven feature; official data has not covered every temporary grade. Only observed same-actor descendants can be retired during legacy migration."
+    "todo": "Unity acceptance pending. verifySourceId15 is the confirmed current EBattleVerifySourceId.HeroGrade enum, not a role/table/effect ID; current OnServerElementSync does not consume this separate field. Temporary grade scope retains the previous table-driven feature; official data has not covered every temporary grade. Only observed same-actor descendants can be retired during legacy migration."
 }

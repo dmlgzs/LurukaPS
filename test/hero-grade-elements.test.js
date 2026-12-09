@@ -162,6 +162,7 @@ test('11904 uses official9204 for the regular party, including background grade 
         assert.equal(e.source_id, '0')
         assert.equal(e.number_layers, 1)
         assert.equal(e.verify_source_type, 8)
+        assert.equal(e.verify_source_id, 15, 'current EBattleVerifySourceId.HeroGrade, matching official9204')
         const receiver = new Receiver()
         receiver.actors.add(background)
         receiver.receive(value)
