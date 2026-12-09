@@ -50,8 +50,11 @@ export function cultExecutionFixture(name) {
     call('EnterGame', { open_id: name })
     edit((s) => {
         s.tasks = []
+        s.player.basic_info.lv = 20
         s.taskRecords = tables.get('task').map((row) => ({ task_id: row.id, count: 1 }))
+        game.systemUnlocks.prepare(s)
     })
+    call('ActivityConditionOpen', { u32: 60001 })
     assert.equal(protocol.byName.get('CSProtoBattleInfoReduce').id, 10705)
     assert.equal(protocol.byName.get('CSProtoMultiCampaignPlayerLoaded').id, 9596)
     assert.equal(protocol.byName.get('CSProtoCultTrialSwitchStep').id, 9617)

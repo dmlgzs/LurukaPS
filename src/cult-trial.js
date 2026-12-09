@@ -17,6 +17,7 @@ import { recordCultTrialHistory } from './cult-trial-history.js'
 import { cultActivityAttrExtra } from './cult-activity-attributes.js'
 import { cultTrialAttributeChanges } from './growup-reward-modifiers.js'
 import { cultExecutionPlan, validateCultExecutionRun } from './cult-execution.js'
+import { cultBattleScore, CULT_SCORE_MODEL, CULT_SCORE_TAG } from './cult-scoring.js'
 const routes = new Map(
     JSON.parse(fs.readFileSync(new URL('../configs/cult-trial-routes.json', import.meta.url))).routes.map((x) => [
         x.trial_id,
@@ -59,27 +60,19 @@ export function refreshCultTrialResult(tables, state) {
         for (const row of current.get('game_events_cul_rank')) if (total > row.needTotalAttr) rank = row
         run.score_rate = rank.coefficient
     }
-    let base = 0
     const scoring =
         execution?.scoreRows ?? current.get('game_events_cul_trial_wave').filter((x) => x.trialId === run.trial_id)
     const completed = execution?.waves.findIndex((wave) => wave.wave_id === (run.completed_waves ?? 0))
-    for (const [index, wave] of scoring.entries()) {
-        const objects = String(wave.worldMapId).split('|').map(Number)
-        for (const id of objects) {
-            const members = Object.values(state.combat?.entities ?? {}).filter(
-                (x) => x.object_id === id && x.hp === 0 && x.alive_state === 1 && !x.captured,
-            )
-            for (const member of members) {
-                const type = tables.find('enemy', member.config_id)?.enemyType
-                ensure([1, 2, 3].includes(type), 'Unknown cultivation scoring enemy type', ErrorCode.GameConfig)
-                base += wave[type === 1 ? 'bossScore' : type === 2 ? 'eliteScore' : 'commonScore']
-            }
-        }
-        if (execution ? index <= completed : wave.waveId <= (run.completed_waves ?? 0)) base += wave.waveScore
-    }
-    const score = Math.trunc((base * run.score_rate) / 10000),
+    const legacyFinal = run.battle_complete && run.score_model !== CULT_SCORE_MODEL && Number.isSafeInteger(run.score),
+        score = legacyFinal
+            ? run.score
+            : cultBattleScore(tables, state, run, scoring, (wave, index) =>
+                  execution ? index <= completed : wave.waveId <= (run.completed_waves ?? 0),
+              ),
         old = run.score
+    if (!legacyFinal) run.score_model = CULT_SCORE_MODEL
     run.score = score
+    if (!run.archive_id) run.star_mask = cultTrialStarMask(trial.goal, score)
     if (run.battle_complete) {
         if (run.archive_id) {
             run.star_mask = 0
@@ -123,7 +116,7 @@ export function cultTrialRoute(tables, catalog, activityId, trialId) {
     cultExecutionPlan(tables, route)
     return { activity, trial, route, dungeon, point }
 }
-export function cultTrialSnapshot(state, { entering = false } = {}) {
+export function cultTrialSnapshot(state, { entering = false, includeObjects = true } = {}) {
     const run = state.cultTrial,
         initial = entering && !run.current_wave && !run.battle_complete
     return {
@@ -152,7 +145,14 @@ export function cultTrialSnapshot(state, { entering = false } = {}) {
         win_values: [run.completed_waves ?? 0],
         lose_values: [0, 0],
         waves: initial ? 0 : (run.current_wave ?? 0),
-        scene_datas: [{ scene_id: run.map_id, scene_status: 0, cur_step: 0, objs: run.scene_objects ?? [] }],
+        scene_datas: [
+            {
+                scene_id: run.map_id,
+                scene_status: 0,
+                cur_step: 0,
+                objs: includeObjects ? (run.scene_objects ?? []) : [],
+            },
+        ],
     }
 }
 export function ensureCultTrialScene(tables, state, now) {
@@ -361,7 +361,9 @@ export function syncCultTrialWave(c) {
 function pushCultTrialLiveScore(c) {
     const run = c.state.cultTrial
     if (run.status === 2)
-        c.push('CSProtoCampaignChallengeTagsNtf', { tags_list: [{ tag_progress: String(run.score ?? 0) }] })
+        c.push('CSProtoCampaignChallengeTagsNtf', {
+            tags_list: [{ tag_type: CULT_SCORE_TAG, tag_progress: String(run.score ?? 0) }],
+        })
 }
 
 function activeCultScene(c) {
@@ -407,7 +409,7 @@ export function advanceCultTrialCombat(c) {
     ) {
         if (refreshCultTrialResult(c.tables, c.state)) {
             pushCultTrialLiveScore(c)
-            c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))
+            c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state, { includeObjects: false }))
         }
         return false
     }

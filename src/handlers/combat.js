@@ -472,6 +472,7 @@ export function registerCombat(on) {
                 ? c.state.entrust.run
                 : null
         let entrustDamageChanged = false,
+            cultScoreDirty = false,
             ownedDeaths,
             playerDamage = 0n,
             characterHealingCounts,
@@ -667,6 +668,14 @@ export function registerCombat(on) {
                         updated_at: c.now,
                     }
                     const died = (previous.hp ?? definition.max_hp) > 0 && hp === 0
+                    if (
+                        !cultScoreDirty &&
+                        hp !== (previous.hp ?? definition.max_hp) &&
+                        c.state.cultTrial?.map_id === c.state.world.map_id &&
+                        c.state.cultTrial.object_ids.includes(definition.object_id) &&
+                        [1, 2].includes(c.tables.find('enemy', definition.config_id)?.enemyType)
+                    )
+                        cultScoreDirty = true
                     if (died) deadGroups.add(id)
                     if (died && hurt?.hp_change < 0 && ownedDamageSource(source)) (ownedDeaths ??= new Set()).add(id)
                     if (died) recordTrackingDeath(c.tables, c.state, value, c.now)
@@ -1115,7 +1124,7 @@ export function registerCombat(on) {
         publishArenaSp(c)
         for (const id of deadGroups) finishEnemyGroupRelations(c, id)
         if (deadGroups.size) pruneInactiveCampaignRelations(c)
-        if (deadGroups.size) advanceCultTrialCombat(c)
+        if (deadGroups.size || cultScoreDirty) advanceCultTrialCombat(c)
         advanceAbyssCombat(c)
         advanceEntrustCombat(c, deadGroups)
         settleStoryCampaignScene(c)
