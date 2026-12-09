@@ -172,7 +172,7 @@ test('current random habitats declare real groups once, preserve unchanged death
             encode = protocol.encode.bind(protocol),
             mapRsp = protocol.byName.get('CSProtoWorldMapSync').rsp
         protocol.encode = (name, value) => {
-            if (name === mapRsp && value.cmd === 2 && value.map_info?.objs?.some((r) => r.obj_id === timedId))
+            if (name === mapRsp && value.cmd === 38 && value.map_info?.objs?.some((r) => r.obj_id === timedId))
                 throw Error('random-habitat-publish-codec')
             return encode(name, value)
         }

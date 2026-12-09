@@ -157,7 +157,9 @@ export function refreshWorldEnemyRespawns(c, { force = false, publish = true, ch
     }
     if (updates.length && publish) {
         const value = {
-            cmd: 2,
+            // ServerMap0602896c only clears the previous life/cache on a
+            // refresh38/42, not an interaction2. Alive replay follows this edge.
+            cmd: 38,
             map_id: map,
             creator_id: c.id,
             player_id: c.id,

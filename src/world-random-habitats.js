@@ -5,6 +5,7 @@ import { worldCondition } from './handlers/world-objects.js'
 import { worldSearchVisible } from './world-search-visible.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { combatState } from './combat-state.js'
+import { publishCombatEnemyActivations } from './handlers/world-combat.js'
 import {
     activateCombatGroup,
     combatEnemyRoot,
@@ -330,6 +331,7 @@ export function refreshRandomHabitats(
     const period = state.world.weather ?? 0
     valid(uint(period), 'Random habitat synchronized period is malformed')
     const updates = [],
+        replacements = new Set(),
         conditions = new Map(),
         catalog = new WorldObjectCatalog(c.tables)
     for (const row of rows) {
@@ -466,20 +468,27 @@ export function refreshRandomHabitats(
             if (wireChanged) {
                 const { claims, ...wire } = next
                 updates.push(wire)
+                if (replacement) replacements.add(next.obj_id)
             }
         }
     }
-    if (publish && updates.length) {
-        const value = {
-            cmd: 2,
-            creator_id: c.id,
-            map_id: map,
-            player_id: c.id,
-            notify_id: c.id,
-            map_info: { creator_id: c.id, map_id: map, exist: true, area_id: state.world.area_id, objs: updates },
+    if (publish && updates.length)
+        for (const cmd of [2, 38]) {
+            const objects = updates.filter((row) => replacements.has(row.obj_id) === (cmd === 38))
+            if (!objects.length) continue
+            const value = {
+                cmd,
+                creator_id: c.id,
+                map_id: map,
+                player_id: c.id,
+                notify_id: c.id,
+                map_info: { creator_id: c.id, map_id: map, exist: true, area_id: state.world.area_id, objs: objects },
+            }
+            if (c.pushWorldObjects) c.pushWorldObjects(value, { before })
+            else (before ? c.pushBefore : c.push)('CSProtoWorldMapSync', value)
+            // Refresh38 invalidates native nonbattle caches. Re-publish the new
+            // generation after that packet, preserving the chosen output stream.
+            if (cmd === 38) publishCombatEnemyActivations({ ...c, pushBefore: before ? c.pushBefore : c.push })
         }
-        if (c.pushWorldObjects) c.pushWorldObjects(value, { before })
-        else (before ? c.pushBefore : c.push)('CSProtoWorldMapSync', value)
-    }
     return updates
 }
