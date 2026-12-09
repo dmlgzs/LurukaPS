@@ -4,6 +4,7 @@ import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-sourc
 import { recordSkillPosition } from '../skill-position-records.js'
 import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
 import { acceptedHeroSkillEvidence } from '../hero-skill-evidence.js'
+import { recordHeroCooldown } from '../hero-cooldowns.js'
 import { recordAcceptedCharacterSkill } from '../character-skill-progress.js'
 import { recordCathbelleRelease } from '../cathbelle-release-progress.js'
 import { rubyConsumeObserver, clearRubyConsumeSource } from '../ruby-consume-progress.js'
@@ -333,6 +334,7 @@ export function registerCombat(on) {
             recordAndSyncHandbookSkill(c, p, r)
         }
         const heroSkillProof = acceptedHeroSkillEvidence(c, hero, r)
+        recordHeroCooldown(c, hero, r, heroSkillProof)
         if (recordAcceptedHeroSkill(c, hero, r, heroSkillProof)) notifyConditionAchievements(c, 'hero-skill-use')
         if (recordAcceptedCharacterSkill(c, hero, r, heroSkillProof)) notifyConditionAchievements(c, 'character-skill')
         if (recordCathbelleRelease(c, hero, r)) notifyConditionAchievements(c, 'cathbelle-release')

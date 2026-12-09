@@ -21,6 +21,7 @@ export function dungeonEntryCooldowns(c, attributes) {
         ErrorCode.GameConfig,
     )
     if (!policy.enabled) return []
+    if (c.state.combat) delete c.state.combat.heroCooldowns
     if (!logicIndices.has(c.tables))
         logicIndices.set(c.tables, new Map(c.tables.get('skillsub_logic').map((row) => [row.skillId, row])))
     const logic = logicIndices.get(c.tables)

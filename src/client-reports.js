@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure, pet } from './handlers/common.js'
 import { pushSceneMode } from './scene-mode.js'
 import { publishWorldCampaignClock } from './world-campaign-clock.js'
+import { publishHeroCooldowns } from './hero-cooldowns.js'
 import { publishCombatEnemyActivations, replayCombatEnemyTerminals } from './handlers/world-combat.js'
 import { recordSceneFirstVisit } from './scene-first-visits.js'
 
@@ -85,6 +86,7 @@ export function registerClientReports(on, protocol) {
             c.push('CSProtoDayWeatherSync', { weather: c.state.world.weather ?? 0 })
         pushSceneMode(c)
         publishWorldCampaignClock(c)
+        publishHeroCooldowns(c)
         const ready = { ...c, pushBefore: c.push }
         publishCombatEnemyActivations(ready)
         replayCombatEnemyTerminals(ready)

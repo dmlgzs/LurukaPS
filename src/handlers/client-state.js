@@ -21,11 +21,13 @@ import { updateAbyssPause } from '../abyss-clock.js'
 import { updateMaterialCampaignPause } from '../material-campaign-clock.js'
 import { updateCultPause } from '../cult-trial-clock.js'
 import { updateWorldCampaignPause } from '../world-campaign-clock.js'
+import { reconcileHeroCooldownPause } from '../hero-cooldowns.js'
 import { recordWorldTime } from '../world-time.js'
 export function registerClientState(on, store) {
     on('GamePause', (c, r) => {
         const gameTime = String(r.game_time ?? '0')
         const accepted = () => {
+            reconcileHeroCooldownPause(c)
             acceptHeroFoodPause(c)
             return { operate: c.state.world.pause.operate, game_time: c.state.world.pause.game_time }
         }
