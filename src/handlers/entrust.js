@@ -28,7 +28,7 @@ import { syncBattle, syncDungeonEntryBattle, syncDungeonReturnBattle } from '../
 import { grantRewards, parseRewards } from '../rewards.js'
 import { spendCurrency, spend } from '../inventory.js'
 import { WorldObjectCatalog } from '../world-objects.js'
-import { worldSync, mapCreator } from './world.js'
+import { worldSync, mapCreator, WORLD_MAP_CMD_ENTER } from './world.js'
 import { enterStoryCampaignScene, endStoryCampaignScene, exitStoryCampaign } from './story-campaign.js'
 import { enterCultTrialScene, exitCultTrial, endCultTrialScene } from './cult-trial.js'
 import { loadCultTrialScene } from '../cult-trial.js'
@@ -575,10 +575,12 @@ export function exitEntrust(c) {
     Object.assign(c.state.world, run.return_world)
     delete c.state.combat
     delete entrust.run
-    const returnType = c.tables.find('world_city', c.state.world.map_id)?.type
-    syncDungeonReturnBattle({ ...c, push: c.pushBefore }, () => {
-        worldSync({ ...c, push: c.pushBefore })
-        pushSceneMode({ ...c, push: c.pushBefore }, { multiplayer: returnType === 4 })
+    const returning = { ...c, push: c.pushBefore },
+        publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true }),
+        returnType = c.tables.find('world_city', c.state.world.map_id)?.type
+    syncDungeonReturnBattle(returning, () => {
+        publishWorld()
+        pushSceneMode(returning, { multiplayer: returnType === 4 })
     })
     return {}
 }

@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import { fixture as cultivationFixture } from './cult-archive-fixture.js'
+import { heroData } from '../src/player.js'
+import { refreshBattleState } from '../src/battle.js'
 
 function checkReturn(f, frames, expected, retired = []) {
     const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload),
@@ -34,8 +36,8 @@ function checkReturn(f, frames, expected, retired = []) {
     for (const field of ['hp', 'sp', 'alive_state']) assert.equal(stored[field], expected.vital[field])
 }
 
-function expectedHero(f) {
-    const hero = f.state().player.heros_info.heros.find((h) => h.type === 1 && !h.trail)
+function expectedHero(f, id) {
+    const hero = f.state().player.heros_info.heros.find((h) => (id ? h.guid === id : h.type === 1 && !h.trail))
     return { hero, vital: f.state().player.heros_info.battle_infos.find((h) => h.hero_id === hero.guid) }
 }
 
@@ -57,12 +59,30 @@ test('9503 solo commission return primes current party profiles and vitals befor
             }
         })
         f.call('EnterEntrust', { entrust_id: 4 })
+        let restoredId
+        f.store.transact(account, 0, (s) => {
+            // Trusted legacy home-formation migration checkpoint. worldSync
+            // must finish restoring its party before any return projection.
+            const restored = heroData(108001, account)
+            restored.hero_lv = 35
+            restoredId = restored.guid
+            s.player.heros_info.heros.push(restored)
+            refreshBattleState(f.tables, s)
+            s.homeFormationBackup = {
+                type: 1,
+                cur_group: 2,
+                src: 0,
+                groups: [
+                    { id: 2, control: restored.guid, group_name: '', heros: [{ hero_id: restored.guid, pet_id: '0' }] },
+                ],
+            }
+        })
         const before = structuredClone(f.state()),
             encode = f.protocol.encode,
             sql = () => f.store.db.prepare('SELECT revision,state FROM players').get(),
             oldSql = sql(),
             pending = structuredClone([...f.store.pending]),
-            expected = expectedHero(f)
+            expected = expectedHero(f, restoredId)
         try {
             f.protocol.encode = function (type, value, ...args) {
                 if (type === f.protocol.byId.get(5008).rsp && value.heros_info?.heros?.length)

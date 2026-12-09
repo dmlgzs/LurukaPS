@@ -50,9 +50,11 @@ export function exitCultTrial(c) {
     const restored = clearCultFormation(c.state)
     delete c.state.cultTrial
     delete c.state.combat
-    syncDungeonReturnBattle({ ...c, push: c.pushBefore }, () => {
-        worldSync({ ...c, push: c.pushBefore })
-        pushSceneMode({ ...c, push: c.pushBefore })
+    const returning = { ...c, push: c.pushBefore },
+        publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true })
+    syncDungeonReturnBattle(returning, () => {
+        publishWorld()
+        pushSceneMode(returning)
     })
     c.pushBefore('CSProtoTrialDatas', trialPayload(c.state))
     if (restored) c.pushBefore('CSProtoSyncPlayerData', { group_mgrs: [restored] })
