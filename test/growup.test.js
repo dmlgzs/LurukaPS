@@ -7,6 +7,7 @@ import { Game } from '../src/game.js'
 import { Protocol } from '../src/protocol.js'
 import { trainingFailureRate } from '../src/growup.js'
 import { cultTrialStarMask, cultTrialRoute, ensureCultTrialScene } from '../src/cult-trial.js'
+import { enterCultEventDay } from './cult-event-day-fixture.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     p = new Protocol(cfg.base)
@@ -53,6 +54,7 @@ test('CBT3 travel entrance sends its first option directly and cannot skip steps
     const f = fixture()
     try {
         f.start()
+        enterCultEventDay(f)
         const before = f.g()
         assert.throws(
             () => f.call('ActivityGrowUpEventSelectReq', { activity_id: 60001, event_id: 1001, optional_id: 100101 }),
@@ -202,7 +204,8 @@ test('final completion syncs the ending book and unlocks table rewards, which su
 test('ordinary days expose remaining travel points and exiting an unopened travel page clears them without advancing training', () => {
     const f = fixture()
     try {
-        const packet = f.start()
+        f.start()
+        const packet = enterCultEventDay(f)
         const wire = f.decode(packet, 'CSProtoActivitySync').activitys.find((x) => x.id === 60001).data.grow_up
         assert.equal(wire.cur_cost_expedition_count, 2, 'CBT3 StateMain tests TravalCount > 0 before opening travel')
         assert.ok(wire.event_datas.some((x) => x.event_id === 1001 && !x.finish))
@@ -223,7 +226,7 @@ test('ordinary days expose remaining travel points and exiting an unopened trave
             /No cultivation expedition points/,
         )
         for (let i = 0; i < 3; i++) f.call('ActivityGrowUpRestReq', { activity_id: 60001 })
-        assert.equal(f.g().cur_growup_stage, 2)
+        assert.equal(f.g().cur_growup_stage, before.cur_growup_stage + 1)
         assert.equal(f.g().cur_cost_expedition_count, 2)
         while (f.g().cur_growup_trail_stage !== 1) f.call('ActivityGrowUpRestReq', { activity_id: 60001 })
         assert.equal(f.g().cur_cost_expedition_count, 0, 'Trial days must not reopen travel')
@@ -796,6 +799,7 @@ test('cultivation event requests cannot invent events or options; current step s
     const f = fixture()
     try {
         f.start()
+        enterCultEventDay(f)
         const before = f.state().player.sbag_infos
         assert.throws(
             () => f.call('ActivityGrowUpEventSelectReq', { activity_id: 60001, event_id: 999999, optional_id: 0 }),

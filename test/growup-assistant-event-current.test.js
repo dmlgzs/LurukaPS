@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { achievementFixture } from './achievement-fixture.js'
+import { enterCultEventDay } from './cult-event-day-fixture.js'
 
 test('current80005 admits the table-unlocked focus event with its real starting assistants and settles its options once', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'growup-assistant-event-')),
@@ -79,6 +80,7 @@ test('current80005 admits the table-unlocked focus event with its real starting 
         assert.deepEqual(state(), before)
         assert.deepEqual(disk(), saved)
         f.call('ActivityGrowUpStartSelectReq', request)
+        enterCultEventDay(f)
         const system = f.game.activities.growup,
             event = f.tables.get('game_events_cul_event').find((row) => row.id === 2035)
         assert.equal(event.unlockCondition, '80005#60001#104')
@@ -89,7 +91,7 @@ test('current80005 admits the table-unlocked focus event with its real starting 
         )
         assert(g().unlock_events.includes(event.id), 'real starting effect12666 unlocked the event')
         // The authored fixed event2003 occupies post5 first. Complete it via
-        // its real options, then use one ordinary action to refresh that grid.
+        // its real options, then finish the day's actions to refresh that grid.
         const blocker = f.tables.get('game_events_cul_event').find((row) => row.id === 2003)
         assert.equal(blocker.postype, event.postype)
         assert.equal(blocker.eventType, 2)
@@ -98,7 +100,23 @@ test('current80005 admits the table-unlocked focus event with its real starting 
         f.call('ActivityGrowUpEventSelectReq', { activity_id: 60001, event_id: blocker.id, optional_id: 200300 })
         finishCurrentEvent(blocker.id)
         assert.equal(g().evt_records.find((row) => row.id === blocker.id).complete_cnt, 1)
-        f.call('ActivityGrowUpTrainReq', { activity_id: 60001, train_option_id: 1 })
+        const weighted = system.weighted
+        system.weighted = function (rows, field, randomInt) {
+            if (field === 'randweight' && rows.some((row) => row.id === event.id)) {
+                // Day-three unlocks can change this pool. Select a real draw
+                // inside2035's current interval without removing candidates.
+                const index = rows.findIndex((row) => row.id === event.id)
+                const draw = rows.slice(0, index).reduce((sum, row) => sum + row.randweight, 0)
+                return weighted.call(this, rows, field, () => draw)
+            }
+            return weighted.call(this, rows, field, randomInt)
+        }
+        try {
+            for (let i = 0; i < system.config(60001).actionCount; i++)
+                f.call('ActivityGrowUpTrainReq', { activity_id: 60001, train_option_id: 1 })
+        } finally {
+            system.weighted = weighted
+        }
         assert(
             g().event_datas.some((row) => row.event_id === event.id),
             'after the authored blocker and refresh, the weighted focus event is offered',

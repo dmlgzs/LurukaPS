@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture } from './cult-archive-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { enterCultEventDay } from './cult-event-day-fixture.js'
 
 test('10411/10400 keep native travel choices and client next-step resolution aligned, including legacy empty lists', () => {
     const f = fixture('growup-travel-options-current'),
@@ -21,7 +22,10 @@ test('10411/10400 keep native travel choices and client next-step resolution ali
         })
     try {
         const initial = wire(f.start())
-        for (const event of initial.event_datas.filter((row) => !row.finish)) {
+        assert.deepEqual(initial.event_datas, [])
+        const settled = wire(enterCultEventDay(f))
+        assert(settled.event_datas.length > 0)
+        for (const event of settled.event_datas.filter((row) => !row.finish)) {
             const first = f.tables
                 .get('game_events_cul_eventstep')
                 .find((row) => row.systemId === event.event_id && row.isFirstStep === 1)

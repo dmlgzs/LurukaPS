@@ -37,6 +37,74 @@ export function prepareGrowupCycle(system, entry, id, randomInt) {
     runtime.cycle = key
     return true
 }
+export function normalizeGrowupEventSchedule(system, entry) {
+    const g = entry.growup
+    if (!g.cur_starting_id || g.cur_stage > 3) return
+    const runtime = (entry.growupRuntime ??= {})
+    if (runtime.eventScheduleVersion === 1 && !runtime.legacyFirstDayTravel) return
+    ensure(
+        [undefined, 1].includes(runtime.eventScheduleVersion) &&
+            Number.isSafeInteger(g.cur_growup_stage) &&
+            g.cur_growup_stage > 0,
+        'Cultivation event schedule is malformed',
+        ErrorCode.GameConfig,
+    )
+    const deferred = [...(runtime.deferredEvents ?? [])]
+    if (g.cur_growup_stage === 1) {
+        // Old servers exposed the first day's offers before any action. Keep
+        // their exact choices privately until settlement; never retract an
+        // entered/completed event or its already-issued rewards/history.
+        g.event_datas = g.event_datas.filter((event) => {
+            if (event.finish || g.cur_event_data?.event_id === event.event_id) return true
+            const first = system.eventSteps(event.event_id).find((s) => s.isFirstStep === 1)
+            if (!first || (event.cur_step && event.cur_step !== first.step)) return true
+            if (!deferred.some((saved) => saved.event_id === event.event_id)) deferred.push(event)
+            return false
+        })
+    }
+    const continuing = g.cur_growup_stage === 1 && g.event_datas.some((event) => !event.finish)
+    if (g.cur_growup_stage === 1 && !continuing) g.cur_cost_expedition_count = 0
+    const next = {
+        ...runtime,
+        eventScheduleVersion: 1,
+        eventsPreparedDay: runtime.eventsPreparedDay ?? g.cur_growup_stage,
+        ...(deferred.length ? { deferredEvents: deferred } : {}),
+    }
+    if (continuing) next.legacyFirstDayTravel = true
+    else delete next.legacyFirstDayTravel
+    entry.growupRuntime = next
+}
+export function prepareGrowupEventDay(system, entry, id, randomInt) {
+    const g = entry.growup,
+        runtime = entry.growupRuntime
+    ensure(
+        runtime?.eventScheduleVersion === 1 &&
+            Number.isSafeInteger(runtime.eventsPreparedDay) &&
+            runtime.eventsPreparedDay > 0,
+        'Cultivation event day is malformed',
+        ErrorCode.GameConfig,
+    )
+    if (g.cur_stage > 3 || g.cur_growup_stage <= runtime.eventsPreparedDay || g.cur_growup_trail_stage === g.cur_stage)
+        return false
+    const deferred = runtime.deferredEvents ?? []
+    ensure(Array.isArray(deferred), 'Deferred cultivation events are malformed', ErrorCode.GameConfig)
+    const existing = new Set(g.event_datas.map((event) => event.event_id))
+    for (const event of deferred)
+        if (!existing.has(event.event_id)) {
+            g.event_datas.push(event)
+            existing.add(event.event_id)
+        }
+    const completed = g.event_datas.filter((event) => event.finish)
+    system.populateEvents(g, id, randomInt)
+    // The current client also consumes finished entries. Preserve them unless
+    // the existing table/repeat policy actually offered a new instance of that ID.
+    const offered = new Set(g.event_datas.map((event) => event.event_id))
+    g.event_datas = [...completed.filter((event) => !offered.has(event.event_id)), ...g.event_datas]
+    runtime.eventsPreparedDay = g.cur_growup_stage
+    delete runtime.deferredEvents
+    delete runtime.legacyFirstDayTravel
+    return true
+}
 export function populateGrowupEvents(system, g, id, randomInt) {
     const rows = system.tables.get('game_events_cul_event').filter((x) => x.systemId === id)
     const old = g.event_datas ?? [],

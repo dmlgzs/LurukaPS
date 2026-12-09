@@ -37,6 +37,7 @@ test('current finite cultivation status sends elapsed days without rewriting sto
             g.growup_train_attr.find((row) => row.attr_id === 102).attr_value = 0
             g.growup_status = []
             g.action_count = 2
+            g.cur_cost_expedition_count = 2 // Independent admitted-event checkpoint.
             g.event_datas = [{ event_id: 2009, cur_step: 0, finish: false, duration: 999, event_option_ids: [] }]
         })
         let offered

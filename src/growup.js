@@ -5,7 +5,14 @@ import { growupAttributeReward } from './growup-reward-modifiers.js'
 import { grantGrowupStatus, consumeGrowupTrainingCharges, retainGrowupStatusAfterDay } from './growup-status-charges.js'
 import { ensure } from './handlers/common.js'
 import { randomInt as secureRandomInt } from 'node:crypto'
-import { assistantLevel, prepareGrowupCycle, populateGrowupEvents, growupCommonTriggers } from './growup-cycle.js'
+import {
+    assistantLevel,
+    prepareGrowupCycle,
+    populateGrowupEvents,
+    growupCommonTriggers,
+    normalizeGrowupEventSchedule,
+    prepareGrowupEventDay,
+} from './growup-cycle.js'
 import { cultivationScore, growupScoreVersion } from './growup-score.js'
 import { permanentState } from './growup-permanent.js'
 import { permanentRunGuid, sealPermanentInitial, applyPermanentJoin } from './growup-initial-perks.js'
@@ -117,6 +124,7 @@ export class GrowupSystem {
                 step = current ? steps.find((row) => row.step === current) : steps.find((row) => row.isFirstStep === 1)
             if (step) this.setEventStep(event, step)
         }
+        normalizeGrowupEventSchedule(this, entry)
         repairGrowupAssistantEffects(this, entry, g, id)
         refreshGrowupSkills(this, g, id)
         return g
@@ -342,10 +350,7 @@ export class GrowupSystem {
             runtime.eventsDay = g.cur_growup_stage
         }
         prepareGrowupCycle(this, entry, id, randomInt)
-        if (runtime.eventsCycle !== runtime.cycle) {
-            this.populateEvents(g, id, randomInt)
-            runtime.eventsCycle = runtime.cycle
-        }
+        prepareGrowupEventDay(this, entry, id, randomInt)
     }
     afterAction(entry, id, dayChanged, randomInt) {
         const g = entry.growup,
@@ -359,8 +364,7 @@ export class GrowupSystem {
             runtime.eventsDay = g.cur_growup_stage
         }
         prepareGrowupCycle(this, entry, id, randomInt)
-        this.populateEvents(g, id, randomInt)
-        runtime.eventsCycle = runtime.cycle
+        prepareGrowupEventDay(this, entry, id, randomInt)
     }
     start(entry, id, request, accountId, randomInt = secureRandomInt) {
         const old = this.ensure(entry, id)
@@ -417,12 +421,19 @@ export class GrowupSystem {
             ),
         ].map((train_option_id) => ({ train_option_id, train_lv: 1, train_exp: 0, assist_char_ids: [] }))
         entry.growup = g
-        entry.growupRuntime = { expeditionRemainingVersion: 1, trainingExpVersion: 1 }
+        entry.growupRuntime = {
+            expeditionRemainingVersion: 1,
+            trainingExpVersion: 1,
+            eventScheduleVersion: 1,
+            eventsPreparedDay: 1,
+        }
         this.permanentEntries.set(g, entry)
         this.effects(g, id, starting.effect)
         sealPermanentInitial(this, entry, id, accountId)
         g.day_start_snapshot = { train_attrs: structuredClone(g.growup_train_attr), statuses: [] }
-        g.cur_cost_expedition_count = this.config(id).expeditionCount
+        // Current StateMain enters travel from this budget, not merely from
+        // event-list presence. The first day's travel opens after settlement.
+        g.cur_cost_expedition_count = 0
         this.prepare(entry, id, randomInt)
         return g
     }

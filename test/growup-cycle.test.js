@@ -163,6 +163,7 @@ test('old spent-point saves migrate once to remaining travel points and trial-da
     ]) {
         const entry = start(),
             g = entry.growup
+        g.cur_growup_stage = 2 // Ordinary travel day after the first settlement.
         g.cur_cost_expedition_count = spent
         delete entry.growupRuntime.expeditionRemainingVersion
         system.ensure(entry, 60001)

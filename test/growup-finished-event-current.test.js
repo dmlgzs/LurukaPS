@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
+import { enterCultEventDay } from './cult-event-day-fixture.js'
 
 test('current travel callbacks echo zero requests and acknowledge a proved terminal retry without repeating event effects', () => {
     const f = achievementFixture('growup-finished-event-current'),
@@ -31,6 +32,7 @@ test('current travel callbacks echo zero requests and acknowledge a proved termi
         })
         f.game.rng = () => 0
         f.call('ActivityGrowUpStartSelectReq', { activity_id: 60001, starting_id: 101, select_assist_char_ids: [] })
+        enterCultEventDay(f)
         assert(g().event_datas.some((row) => row.event_id === 1005 && !row.finish))
         call(0)
         call(100500)

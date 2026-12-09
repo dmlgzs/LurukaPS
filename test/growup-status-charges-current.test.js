@@ -41,6 +41,7 @@ test('current cultivation two-use food status survives rest across days and expi
             ]
             g.growup_mood.mood_level = 2
             g.action_count = 2
+            g.cur_cost_expedition_count = 2 // Independent admitted-event checkpoint.
             g.event_datas = [{ event_id: 1003, cur_step: 0, finish: false, duration: 999, event_option_ids: [] }]
         })
         for (const optional_id of [100300, 0, 100307, 0, 0])
