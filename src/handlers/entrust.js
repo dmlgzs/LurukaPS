@@ -24,7 +24,7 @@ import { claimWeeklyChest } from '../weekly-chest.js'
 import { claimCrisisChest } from '../crisis-chest.js'
 import { requireCrisisPolicy, crisisOverStarRewardSnapshot, markCrisisOverStarRewardSent } from '../crisis-dungeons.js'
 import { ensure, syncPlayer } from './common.js'
-import { syncBattle, syncDungeonEntryBattle } from '../battle.js'
+import { syncBattle, syncDungeonEntryBattle, syncDungeonReturnBattle } from '../battle.js'
 import { grantRewards, parseRewards } from '../rewards.js'
 import { spendCurrency, spend } from '../inventory.js'
 import { WorldObjectCatalog } from '../world-objects.js'
@@ -575,10 +575,11 @@ export function exitEntrust(c) {
     Object.assign(c.state.world, run.return_world)
     delete c.state.combat
     delete entrust.run
-    worldSync({ ...c, push: c.pushBefore })
     const returnType = c.tables.find('world_city', c.state.world.map_id)?.type
-    pushSceneMode({ ...c, push: c.pushBefore }, { multiplayer: returnType === 4 })
-    syncBattle({ ...c, push: c.pushBefore })
+    syncDungeonReturnBattle({ ...c, push: c.pushBefore }, () => {
+        worldSync({ ...c, push: c.pushBefore })
+        pushSceneMode({ ...c, push: c.pushBefore }, { multiplayer: returnType === 4 })
+    })
     return {}
 }
 

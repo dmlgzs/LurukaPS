@@ -403,6 +403,32 @@ export function syncDungeonEntryBattle(c, publishDungeonScene) {
     syncBattle(c, { actorIds, heroSyncReason: 4, petSyncReason: 0, publishDungeonScene })
 }
 
+// Official9503 returns prime the restored party before CutWorld. In particular,
+// a cultivation trial's copied actors must not supply the world's cached stats.
+export function syncDungeonReturnBattle(c, publishWorld) {
+    ensure(typeof publishWorld === 'function', 'Return scene publisher is unavailable', ErrorCode.GameConfig)
+    if (c.state.sharedTeamRun) {
+        // Shared departure has its own atomic publication contract.
+        publishWorld()
+        syncBattle(c)
+        return
+    }
+    const manager = activeFormationManager(c.state),
+        group = manager?.groups.find((row) => row.id === manager.cur_group)
+    ensure(group?.heros.length, 'Return formation is unavailable', ErrorCode.GameConfig)
+    const actorIds = new Set(group.heros.flatMap((s) => [s.hero_id, s.pet_id]).filter((id) => id && id !== '0'))
+    syncBattle(c, { actorIds, heroSyncReason: 0, petSyncReason: 0 })
+    c.push('CSProtoSyncPlayerData', {
+        heros_info: {
+            heros: [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].filter((h) =>
+                actorIds.has(h.guid),
+            ),
+            battle_infos: c.state.player.heros_info.battle_infos.filter((h) => actorIds.has(h.hero_id)),
+        },
+    })
+    publishWorld()
+}
+
 export function petModules(tables, state, pet, heroes) {
     if (pet.abyss) {
         const data = state.abyssRun?.petAttrs?.[pet.guid]

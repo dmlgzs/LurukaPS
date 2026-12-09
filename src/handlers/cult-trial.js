@@ -5,7 +5,7 @@ import { commitPermanentEnding } from '../growup-permanent.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
-import { syncBattle, syncDungeonEntryBattle } from '../battle.js'
+import { syncBattle, syncDungeonEntryBattle, syncDungeonReturnBattle } from '../battle.js'
 import { getCultTrialGroup } from '../cult-trial-query.js'
 import {
     cultTrialRoute,
@@ -50,9 +50,10 @@ export function exitCultTrial(c) {
     const restored = clearCultFormation(c.state)
     delete c.state.cultTrial
     delete c.state.combat
-    worldSync({ ...c, push: c.pushBefore })
-    pushSceneMode({ ...c, push: c.pushBefore })
-    syncBattle({ ...c, push: c.pushBefore })
+    syncDungeonReturnBattle({ ...c, push: c.pushBefore }, () => {
+        worldSync({ ...c, push: c.pushBefore })
+        pushSceneMode({ ...c, push: c.pushBefore })
+    })
     c.pushBefore('CSProtoTrialDatas', trialPayload(c.state))
     if (restored) c.pushBefore('CSProtoSyncPlayerData', { group_mgrs: [restored] })
     return {}
