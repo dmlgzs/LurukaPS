@@ -412,6 +412,7 @@ export function registerCombat(on) {
         let entrustDamageChanged = false,
             cultScoreDirty = false,
             ownedDeaths,
+            arenaKillNotices,
             playerDamage = 0n,
             characterHealingCounts,
             effectAcquisitions,
@@ -676,11 +677,13 @@ export function registerCombat(on) {
                     }
                     boundedSet(battle.entities, id, value, 512)
                     rememberCombatEnemyPresentation(c.state, id, definition.pack_id)
-                    if (definition.npc_duel)
-                        recordArenaHpStatistics(c, id, source, previous.hp ?? definition.max_hp, hp, {
+                    if (definition.npc_duel) {
+                        const notice = recordArenaHpStatistics(c, id, source, previous.hp ?? definition.max_hp, hp, {
                             hurt,
                             batchTime: r.base_time,
                         })
+                        if (notice) (arenaKillNotices ??= []).push(notice)
+                    }
                     if (died && !definition.npc_duel && recordGuidedKill(c.tables, c.state, value, c.now))
                         notifyActive(c)
                     changed.set(id, {
@@ -1057,6 +1060,7 @@ export function registerCombat(on) {
         recordOverlimitDamageReport(c, overlimitCounts)
         recordDamagePeakReport(c, { effective: effectiveDamagePeak, native: nativeDamagePeak })
         recordNpcArenaDeaths(c)
+        if (arenaKillNotices) for (const notice of arenaKillNotices) c.push('CSProtoKiboDuelKillEvent', notice)
         if (arenaKillsBefore !== c.state.combat.npcDuel?.accepted_kill_events && recordNpcFastKill(c))
             notifyConditionAchievements(c, 'npc-fast-kill')
         settleNoDamageBossDeaths(c, deadGroups)

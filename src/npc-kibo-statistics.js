@@ -67,8 +67,19 @@ export function recordArenaHpStatistics(c, target, source, before, after, eviden
     } else if (attacker) add(attacker.uuid, 'heal', after - before)
     else return
     c.state.combat.npcDuel = { ...run, statistics, statistics_revision: (run.statistics_revision ?? 0) + 1 }
-    if (before > 0 && after === 0 && attacker && attacker.camp !== victim.camp)
+    if (before > 0 && after === 0 && attacker && attacker.camp !== victim.camp) {
         recordArenaKillEvent(c, victim, attacker, evidence)
+        const detail = (actor) => ({
+            uuid: actor.uuid,
+            conf_id: actor.config_id,
+            camp: actor.camp === 1 ? 6 : 5,
+            fo_type: 20,
+            level: actor.level,
+        })
+        // Publish only after this request's accepted HP/score transitions.
+        // Timing-goal evidence is independent of the confirmed kill notice.
+        return { from: detail(attacker), to: detail(victim) }
+    }
 }
 
 export function publishArenaStatistics(c, force = false) {
