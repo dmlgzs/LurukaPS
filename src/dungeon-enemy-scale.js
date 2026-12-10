@@ -3,37 +3,52 @@ import { ensure } from './handlers/common.js'
 
 const int = (value) => Number.isSafeInteger(value) && value >= -0x80000000 && value <= 0x7fffffff
 const baseCache = new WeakMap()
-function baseScales(tables, dungeon, mapId, groupId) {
+const taskCache = new WeakMap()
+const emptyScales = new Map()
+function* scaleRows(value, source) {
     const seen = new Set()
-    for (const part of String(dungeon.difficultIndex ?? '')
+    for (const part of String(value ?? '')
         .split('|')
         .filter(Boolean)) {
         const values = part.split('#').map(Number),
-            objectId = values[0]
+            key = values[0]
         ensure(
-            values.length >= 3 &&
-                values.length % 2 === 1 &&
-                Number.isSafeInteger(objectId) &&
-                objectId >= 0 &&
-                !seen.has(objectId),
-            'Dungeon group scale source is malformed',
+            values.length >= 3 && values.length % 2 === 1 && Number.isSafeInteger(key) && key >= 0 && !seen.has(key),
+            `${source} group scale source is malformed`,
             ErrorCode.GameConfig,
         )
-        seen.add(objectId)
+        seen.add(key)
         const scales = new Map()
         for (let i = 1; i < values.length; i += 2) {
             ensure(
                 Number.isSafeInteger(values[i]) && values[i] > 0 && int(values[i + 1]) && !scales.has(values[i]),
-                'Dungeon attribute scale is malformed or duplicated',
+                `${source} attribute scale is malformed or duplicated`,
                 ErrorCode.GameConfig,
             )
             scales.set(values[i], values[i + 1])
         }
+        yield [key, scales]
+    }
+}
+function baseScales(tables, dungeon, mapId, groupId) {
+    for (const [objectId, scales] of scaleRows(dungeon.difficultIndex, 'Dungeon')) {
         // Current06008731 skips missing variant rows and matches expandId,
         // not the requested object ID or the dungeon.enemy display list.
         if (tables.find(`worldmap_${mapId}`, objectId)?.expandId === groupId) return scales
     }
     return new Map()
+}
+
+// TaskHelper writes enemiesGroupId to GroupID and taskId to belongTaskId.
+// Native task lookup returns immediately, including when the key is absent;
+// createNpcId/worldMapId and the dungeon dictionary are not fallback keys.
+export function taskEnemyScales(tables, taskId, groupId) {
+    const task = tables.find('task', taskId)
+    ensure(task, 'Task enemy scale configuration unavailable', ErrorCode.TaskConfFail)
+    let cache = taskCache.get(tables)
+    if (!cache) taskCache.set(tables, (cache = new Map()))
+    if (!cache.has(taskId)) cache.set(taskId, new Map(scaleRows(task.difficultIndex, 'Task')))
+    return cache.get(taskId).get(groupId) ?? emptyScales
 }
 
 // CultTrial's proxy27 branch uses the dungeon base dictionary directly;

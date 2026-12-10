@@ -12,7 +12,12 @@ import { worldCondition } from './handlers/world-objects.js'
 import { trackingConditionResult } from './pet-tracking-conditions.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { dungeonBaseEnemyScales, dungeonEnemyScales, scaledEnemyHpValue } from './dungeon-enemy-scale.js'
+import {
+    dungeonBaseEnemyScales,
+    dungeonEnemyScales,
+    taskEnemyScales,
+    scaledEnemyHpValue,
+} from './dungeon-enemy-scale.js'
 import { enemyHpPhases } from './enemy-hp-phases.js'
 import { rebornDoorEnemySource } from './reborn-door-source.js'
 const catalogs = new WeakMap()
@@ -76,23 +81,24 @@ export function enemyDefinition(tables, state, uuid) {
     } else {
         let groupId
         // Task-spawned enemy containers use the configured createNpcId.
-        for (const task of state.tasks ?? [])
-            for (const node of task.nodes) {
-                for (const q of nodeConditions(cached.graphs.get(task.task_id).nodes.get(node.node_id))) {
-                    const base = q.__type_TaskConditionBaseData ?? {}
-                    for (const data of asList(
-                        base.__type_TaskCondEnemiesGroupData?.enemiesDatas ??
-                            base.__type_TaskCondFractalPetCatchData?.enemyData,
-                    ))
-                        if (data?.createNpcId === object && data.sceneId === state.world.map_id) {
-                            groupId = data.__type_TaskEnemiesOverrideData?.enemiesGroupId
-                            taskGroup = data
-                            taskConfig = cached.graphs.get(task.task_id).config
-                            taskSourceId = task.task_id
-                            taskSourceNode = node.node_id
-                        }
+        if (kind === 4)
+            for (const task of state.tasks ?? [])
+                for (const node of task.nodes) {
+                    for (const q of nodeConditions(cached.graphs.get(task.task_id).nodes.get(node.node_id))) {
+                        const base = q.__type_TaskConditionBaseData ?? {}
+                        for (const data of asList(
+                            base.__type_TaskCondEnemiesGroupData?.enemiesDatas ??
+                                base.__type_TaskCondFractalPetCatchData?.enemyData,
+                        ))
+                            if (data?.createNpcId === object && data.sceneId === state.world.map_id) {
+                                groupId = data.__type_TaskEnemiesOverrideData?.enemiesGroupId
+                                taskGroup = data
+                                taskConfig = cached.graphs.get(task.task_id).config
+                                taskSourceId = task.task_id
+                                taskSourceNode = node.node_id
+                            }
+                    }
                 }
-            }
         if (!groupId && kind === 4) {
             const configured = taskEnemyGroups(tables, state).find((group) => group.objectId === object)
             if (configured) {
@@ -291,7 +297,13 @@ export function enemyDefinition(tables, state, uuid) {
     // share this definition rather than applying a second snapshot-only scale.
     const cultivation = state.cultTrial?.map_id === state.world.map_id
     const baseDungeon = cultivation || state.storyCampaign?.map_id === state.world.map_id
-    if (
+    if (taskConfig) {
+        phaseBase = scaledEnemyHpValue(
+            rawHp,
+            taskEnemyScales(tables, taskConfig.id, taskGroup.__type_TaskEnemiesOverrideData.enemiesGroupId),
+        )
+        maxHp = Math.floor(phaseBase)
+    } else if (
         kind === 3 &&
         worldRow &&
         !taskConfig &&
@@ -307,7 +319,7 @@ export function enemyDefinition(tables, state, uuid) {
         )
         maxHp = Math.floor(phaseBase)
     }
-    if (state.abyssRun?.map_id === state.world.map_id) {
+    if (!taskConfig && state.abyssRun?.map_id === state.world.map_id) {
         phaseBase = scaledEnemyHpValue(
             rawHp,
             new Map([[5, abyssEnemyHpScale(tables, state.abyssRun.dungeon_id, object)]]),
