@@ -127,6 +127,11 @@ export function resetCombatEnergyClock(state) {
 // The existing scheduler only opens a draft when a whole SP point is due.
 // No per-frame source reconstruction, new timer or sub-point database writes.
 export function combatEnergyDue(tables, state, nowMs) {
+    const at = nextCombatEnergyAt(tables, state, nowMs)
+    return at > 0 && at <= nowMs
+}
+
+export function nextCombatEnergyAt(tables, state, nowMs) {
     const battle = state.combat
     if (
         !battle ||
@@ -134,26 +139,28 @@ export function combatEnergyDue(tables, state, nowMs) {
         battle.npcDuel ||
         state.sharedTeamRun ||
         !battle.energyRecoverActive ||
-        !Number.isSafeInteger(battle.energyUpdatedAtMs) ||
-        nowMs <= battle.energyUpdatedAtMs
+        !Number.isSafeInteger(battle.energyUpdatedAtMs)
     )
-        return false
+        return 0
     const mode = sceneModePayload(tables, state)
-    if (state.world.pause?.operate && tables.find('scene_mode', mode?.mode)?.isTimeStop === 1) return false
-    if (battle.energyModel !== 3 || !battle.energySpecs) return true
+    if (state.world.pause?.operate && tables.find('scene_mode', mode?.mode)?.isTimeStop === 1) return 0
+    if (battle.energyModel !== 3 || !battle.energySpecs) return nowMs
     const manager = activeFormationManager(state),
-        control = manager?.groups.find((g) => g.id === manager.cur_group)?.control,
-        seconds = (nowMs - battle.energyUpdatedAtMs) / 1000
+        control = manager?.groups.find((g) => g.id === manager.cur_group)?.control
+    let next = Infinity
     for (const [id, spec] of Object.entries(battle.energySpecs)) {
         const hero = spec.kind === 'hero' && state.player.heros_info.battle_infos.find((h) => h.hero_id === id)
         if (hero && (hero.hp <= 0 || hero.alive_state !== 0)) continue
         const sp = hero ? hero.sp : friendlyPetSp(state, id)
         if (sp >= spec.maxSp) continue
-        const rate = recoveryRate(tables, battle, id, spec, control),
-            projected = Math.min(spec.maxSp, sp + (battle.energyRemainders?.[id] ?? 0) / 1000 + rate * seconds)
-        if (Number.isFinite(rate) && rate > 0 && Math.floor(projected) > sp) return playerIsInBattle(state)
+        const rate = recoveryRate(tables, battle, id, spec, control)
+        if (Number.isFinite(rate) && rate > 0)
+            next = Math.min(
+                next,
+                battle.energyUpdatedAtMs + Math.ceil(((1 - (battle.energyRemainders?.[id] ?? 0) / 1000) / rate) * 1000),
+            )
     }
-    return false
+    return Number.isFinite(next) && playerIsInBattle(state) ? next : 0
 }
 
 // Compose with the scheduler's existing runtime fork. Only these additional

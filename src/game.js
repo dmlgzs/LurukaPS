@@ -9,7 +9,13 @@ import { observeMountNoFood, mountNoFoodDue } from './mount-no-food-progress.js'
 import { homeEmptyWorkDue } from './home-empty-work-progress.js'
 import { mountActionPersistence } from './mount-action-persistence.js'
 import { createRebornDoorRuntime } from './reborn-door-runtime.js'
-import { combatEnergyDue, settleCombatEnergy, resetCombatEnergyClock, forkCombatEnergyState } from './combat-energy.js'
+import {
+    combatEnergyDue,
+    nextCombatEnergyAt,
+    settleCombatEnergy,
+    resetCombatEnergyClock,
+    forkCombatEnergyState,
+} from './combat-energy.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
@@ -1071,6 +1077,7 @@ export class Game {
     }
     dispatchRequest(session, frame) {
         const packets = withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame))
+        session.combatEnergyWakeMs = 0
         const entry = this.protocol.byId.get(frame.id)
         if (session.entered && ['CSProtoEnterGame', 'CSProtoRenterGame'].includes(entry?.name))
             this.abyssTickOwners.set(session.id, session)
@@ -2715,6 +2722,35 @@ export class Game {
     tick(id, session) {
         const packets = withPetAcquisitionRequest(() => this.tickRaw(id, session))
         return this.syncOptimization && session ? optimizeSyncPackets(this.protocol, session, packets, 'tick') : packets
+    }
+    tickCombatEnergy(id, session) {
+        if (!session?.entered || session.npcArenaTick) return []
+        const now = this.clock(),
+            ms = this.arenaTime(now)
+        if (session.combatEnergyWakeMs > ms) return []
+        const at = this.store.read(id, (state) => nextCombatEnergyAt(this.tables, state, ms), { cacheKey: session })
+        // Recheck inactive/full actors at most once per second; accepted RPCs
+        // invalidate this scalar deadline immediately after their transaction.
+        session.combatEnergyWakeMs = at > ms ? Math.min(at, ms + 1000) : ms + 1000
+        if (!at || at > ms) return []
+        session.combatEnergyWakeMs = 0
+        const packets = this.store.transact(
+            id,
+            0,
+            (state) => {
+                const output = []
+                settleCombatEnergy({
+                    state,
+                    tables: this.tables,
+                    now,
+                    arena_now_ms: ms,
+                    push: (name, value) => output.push(this.packet(name, value)),
+                })
+                return output
+            },
+            { defer: true, fork: forkCombatEnergyState },
+        )
+        return this.syncOptimization ? optimizeSyncPackets(this.protocol, session, packets, 'tick') : packets
     }
     tickArena(id, session) {
         const now = this.clock(),

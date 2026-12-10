@@ -720,9 +720,10 @@ export async function startServer(config, logger = console) {
     teamChangeTimer.unref()
     const arenaTimer = setInterval(() => {
         for (const [socket, { session, replay }] of sessions) {
-            if (!session.entered || !session.npcArenaTick || owners.get(session.id) !== socket) continue
+            if (!session.entered || owners.get(session.id) !== socket) continue
             try {
-                sendUpdates(socket, session, replay, game.tickArena(session.id, session))
+                if (session.npcArenaTick) sendUpdates(socket, session, replay, game.tickArena(session.id, session))
+                else sendUpdates(socket, session, replay, game.tickCombatEnergy(session.id, session))
             } catch (err) {
                 logger.warn(`Arena update: ${err.message}`)
             }
