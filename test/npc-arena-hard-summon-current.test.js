@@ -22,6 +22,10 @@ test('current501 hard trainer resumes ordered deployment after the guide-control
         const run = f.state().combat.npcDuel
         const second = enemies().find((actor) => actor.config_id === 500072)
         assert(second && !run.in_fight[second.uuid])
+        // The first deployment paid the initial point. The guide's later
+        // second-card request must use real recovered resources.
+        f.advance(arenaTiming(f.tables, f.duel.id).schedule[0].interval * 1000)
+        f.tick()
         f.call('PVEEnemySummonReq', {
             pet_guid: second.uuid,
             pos: run.positions.enemySummon.pos,
@@ -73,10 +77,16 @@ test('current501 hard trainer resumes ordered deployment after the guide-control
         assert(after.ai_next_at >= f.nowMs + 100 && after.ai_next_at <= f.nowMs + 200)
         const timing = arenaTiming(f.tables, f.duel.id)
         const previousEnergy = before.combat.npcDuel.energy[2]
-        assert(f.nowMs / 1000 - after.regular_started_at < (timing.schedule[1]?.at ?? Infinity))
+        const elapsed = previousEnergy.at - after.regular_started_at,
+            segment = timing.schedule.findLast((row) => row.at <= elapsed),
+            next = timing.schedule.find((row) => row.at > segment.at)
+        assert(
+            f.nowMs / 1000 - after.regular_started_at < (next?.at ?? Infinity),
+            'the checked recovery interval stays inside one current phase',
+        )
         const recovered = Math.min(
             timing.max,
-            previousEnergy.points + ((f.nowMs / 1000 - previousEnergy.at) * 100) / timing.schedule[0].interval,
+            previousEnergy.points + ((f.nowMs / 1000 - previousEnergy.at) * 100) / segment.interval,
         )
         assert(
             Math.abs(after.energy[2].points - (recovered - 100)) < 1e-6,

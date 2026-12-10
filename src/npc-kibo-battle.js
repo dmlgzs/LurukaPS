@@ -449,20 +449,30 @@ export function finishNpcArenaPresentation(c) {
     c.state.combat.npcDuel = { ...c.state.combat.npcDuel, intro_completed_at: c.now }
     info.arena_status = 4
     publishNpcArenaClock(c)
-    // Preserve already-deployed first pets from a saved pre-fix introduction.
-    if (!run.in_fight[first.uuid]) setArenaInFight(c, first, run.positions.selfSummon, true, true)
-    if (!run.in_fight[enemyFirst.uuid]) setArenaInFight(c, enemyFirst, run.positions.enemySummon, true, true)
-    if (recordNpcFirstElement(c, first, enemyFirst)) notifyConditionAchievements(c, 'npc-first-element')
     c.pushBefore('SCProtoKiboDuelArenaScoreInfoSync', {
         score_infos: [1, 2].map((camp) => ({ camp, score: run.scores[camp] })),
     })
-    c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+    // Current entry: initialize the HUD, then debit/deploy its first card.
+    // The first selection costs one point but does not start summon GCD.
     publishArenaEnergy(c)
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 4,
         status_endtime: String(Math.ceil(c.state.combat.npcDuel.end_at)),
         enter_type: 0,
     })
+    // Preserve already-deployed first pets from a saved pre-fix introduction.
+    if (!run.in_fight[first.uuid]) {
+        consumeArenaPoint(c, 1, { first: true })
+        publishArenaEnergy(c)
+        setArenaInFight(c, first, run.positions.selfSummon, true, true)
+    }
+    if (!run.in_fight[enemyFirst.uuid]) {
+        consumeArenaPoint(c, 2, { first: true })
+        setArenaInFight(c, enemyFirst, run.positions.enemySummon, true, true)
+    }
+    if (recordNpcFirstElement(c, first, enemyFirst)) notifyConditionAchievements(c, 'npc-first-element')
+    c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+    publishArenaEnergy(c)
 }
 
 export function registerNpcArenaSummons(on) {

@@ -133,13 +133,13 @@ test('first confirmation plays STINGER FIRST before opening combat, including in
             state().combat.npcDuel.positions.enemySummon.pos,
         )
         assert.ok(
-            begun.findIndex((x) => x.id === 11811) < begun.findIndex((x) => x.id === 11800),
-            'both first pets must enter before the regular battle notification',
+            begun.findIndex((x) => x.id === 11800) < begun.findIndex((x) => x.id === 11811),
+            'current REGULAR initializes the HUD before first deployment',
         )
         assert.equal(begun.find((x) => x.id === 11800).data.status, 4)
         assert.equal(state().combat.npcDuel.regular_started_at, now)
         assert.equal(state().combat.npcDuel.end_at, now + 300)
-        assert.equal(state().combat.npcDuel.energy[1].points, 100)
+        assert.equal(state().combat.npcDuel.energy[1].points, 0)
         assert.ok(Object.values(state().combat.npcDuel.in_fight).every((entry) => entry.entered_at === now))
         now++
         const laterChanges = decode(game.tick(session.id, session))

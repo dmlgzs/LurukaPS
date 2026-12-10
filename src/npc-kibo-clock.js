@@ -261,7 +261,7 @@ export function publishArenaEnergy(c, force = true) {
     }
 }
 
-export function consumeArenaPoint(c, camp) {
+export function consumeArenaPoint(c, camp, { first = false } = {}) {
     c = arenaContext(c)
     advanceArenaEnergy(c)
     const battle = c.state.combat,
@@ -276,10 +276,11 @@ export function consumeArenaPoint(c, camp) {
         'Not enough arena action points',
         ErrorCode.KiboDuelArenaPointNotEnough,
     )
-    ensure(now >= (run.gcd_until?.[camp] ?? 0), 'Arena summon is cooling down', ErrorCode.KiboDuelArenaGlobalCd)
+    if (!first)
+        ensure(now >= (run.gcd_until?.[camp] ?? 0), 'Arena summon is cooling down', ErrorCode.KiboDuelArenaGlobalCd)
     battle.npcDuel = {
         ...run,
         energy: { ...run.energy, [camp]: { ...run.energy[camp], points: Math.max(0, run.energy[camp].points - 100) } },
-        gcd_until: { ...run.gcd_until, [camp]: now + timing.gcd },
+        ...(first ? {} : { gcd_until: { ...run.gcd_until, [camp]: now + timing.gcd } }),
     }
 }
