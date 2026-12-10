@@ -570,13 +570,26 @@ export function registerNpcArenaSummons(on) {
         if (!current && retiredSummonActor(c, uuid)) return
         ensure(current, 'Unknown arena summon animation actor')
         c.state.combat.npcDuel = { ...run, summon_actions: { ...run.summon_actions, [uuid]: c.now } }
+        if (uuid === String(run.npc_id) && run.npc_summon) {
+            const { npc_summon: intent, ...rest } = c.state.combat.npcDuel
+            c.state.combat.npcDuel = rest
+            if (!run.result && c.state.multiCampaign?.arena_status === 4 && run.map_id === c.state.world.map_id) {
+                c.state.combat.npcDuel = { ...rest, npc_queue: { ...rest.npc_queue, [intent.pet_guid]: intent } }
+                advanceArenaEnergy(c)
+                processNpcArenaQueue(c)
+            }
+        }
     })
     on('ControlMapAI', (c, r) => {
         c = arenaContext(c)
         const run = c.state.combat?.npcDuel
         ensure(run && run.map_id === c.state.world.map_id, 'No active NPC arena')
         ensure([0, 1, 2].includes(r.control_type ?? 0) && [1, 2].includes(r.status), 'Invalid arena AI control')
-        c.state.combat.npcDuel = { ...run, ai_control: { ...run.ai_control, [r.control_type ?? 0]: r.status } }
+        c.state.combat.npcDuel = {
+            ...run,
+            ai_control: { ...run.ai_control, [r.control_type ?? 0]: r.status },
+            ...(r.status === 1 && (r.control_type ?? 0) !== 2 ? { npc_summon: undefined } : {}),
+        }
         if (r.status === 1 && (r.control_type ?? 0) !== 1) stopArenaPetAI(c)
         return {}
     })

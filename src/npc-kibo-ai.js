@@ -1,7 +1,5 @@
 import { arenaContext, arenaMillis } from './npc-kibo-time.js'
 import fs from 'node:fs'
-import { consumeArenaPoint } from './npc-kibo-clock.js'
-import { setArenaInFight } from './npc-kibo-battle.js'
 const configuration = JSON.parse(fs.readFileSync(new URL('../configs/npc-arena-ai.json', import.meta.url), 'utf8'))
 const profiles = new Map([configuration, ...(configuration.variants ?? [])].map((profile) => [profile.source, profile]))
 const unsupported = new Set()
@@ -19,7 +17,7 @@ export function advanceNpcArenaAI(c) {
         run.ai_control?.[1] === 1
     )
         return
-    if (Object.keys(run.npc_queue ?? {}).length || arenaMillis(c) < (run.ai_next_at ?? 0)) return
+    if (run.npc_summon || Object.keys(run.npc_queue ?? {}).length || arenaMillis(c) < (run.ai_next_at ?? 0)) return
     const duel = c.tables.find('kibo_duel', run.duel_id)
     const rules = profiles.get(duel.behaviortree)
     if (!rules) {
@@ -89,15 +87,13 @@ export function advanceNpcArenaAI(c) {
         candidates = [selected]
     }
     const actor = candidates[c.randomInt(0, candidates.length)]
-    consumeArenaPoint(c, 2)
-    if (replace) setArenaInFight(c, replace, run.in_fight[replace.uuid].move, false)
     const anchor = run.positions.enemySummon
     const jitter = (amount) => c.randomInt(0, Math.round(amount * 200) + 1) - Math.round(amount * 100)
-    c.pushBefore('SCProtoKiboDuelPlaySummonActionStart', { uuid: String(run.npc_id) })
-    setArenaInFight(
-        c,
-        actor,
-        {
+    c.state.combat.npcDuel = {
+        ...battle.npcDuel,
+        npc_summon: {
+            pet_guid: actor.uuid,
+            replace_kibo_guid: replace?.uuid ?? '0',
             pos: {
                 ...anchor.pos,
                 x: anchor.pos.x + jitter(rules.spawn_offset.x),
@@ -105,6 +101,6 @@ export function advanceNpcArenaAI(c) {
             },
             angle: anchor.angle,
         },
-        true,
-    )
+    }
+    c.pushBefore('SCProtoKiboDuelPlaySummonActionStart', { uuid: String(run.npc_id) })
 }
