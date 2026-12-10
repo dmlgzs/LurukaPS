@@ -22,6 +22,7 @@ test('current6517 and11801 project arena aptitude tiers without mutating normal 
                 ])
             ownedGuid = owned.guid
             owned.lv = 5
+            owned.gene_infos = [] // Keep the base-aptitude fixture independent of factory DNA.
             for (const pet of [owned, sameSpeciesAsTrial])
                 pet.comprehension = f.tables.get('pet_learningenum').map(({ attributeEnum: attr_id }) => {
                     const level = pet === owned ? tiers.get(attr_id) : 9,

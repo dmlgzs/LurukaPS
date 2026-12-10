@@ -2,6 +2,9 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { pairs, specialAttributes } from './battle.js'
 import { petDuelComprehension } from './pet-duel-comprehension.js'
+import { geneStartupSkills } from './pet-dna-skills.js'
+import { numericGeneAttributes } from './pet-gene-numeric.js'
+import { arenaBaseProperties, arenaBasePropertyValue } from './npc-kibo-properties.js'
 const skillLogicIndices = new WeakMap()
 const childSkillIndices = new WeakMap()
 const individualIndices = new WeakMap()
@@ -53,7 +56,7 @@ export function arenaPetSkills(tables, petId) {
     const pet = tables.find('pet', petId)
     ensure(pet, 'Arena pet configuration unavailable', ErrorCode.GameConfig)
     const skills = new Map()
-    for (const field of ['fixedSkillList', 'kiboBPropertyskillList', 'kiboSkillList'])
+    for (const field of ['kiboSkillList', 'kiboBPropertyskillList'])
         for (const token of String(pet[field] || '')
             .split('|')
             .filter(Boolean)) {
@@ -63,7 +66,12 @@ export function arenaPetSkills(tables, petId) {
                 'Invalid arena skill configuration',
                 ErrorCode.GameConfig,
             )
-            skills.set(slot, { skill_slot: slot, skill_id: id, skill_lv: level, type: 1 })
+            skills.set(slot, {
+                skill_slot: slot,
+                skill_id: id,
+                skill_lv: level,
+                type: field === 'kiboBPropertyskillList' ? 1 : 0,
+            })
         }
     // These are skill IDs, not pet_dna IDs. Keep them as passive skills.
     return [
@@ -114,6 +122,9 @@ export function arenaPetAttributes(tables, petId, level, profile = null) {
     }
     for (const [id, value] of pairs(pet.kiboBaseAttribute))
         attributes.set(id, value / (specialAttributes.has(id) ? 10000 : 1))
+    if (profile)
+        for (const [id, value] of numericGeneAttributes(tables, profile))
+            attributes.set(id, (attributes.get(id) ?? 0) + value)
     // These are the pre-initialization wire values. SPSystem overwrites its
     // runtime bases later; publishing simulator zeroes/capacity here discards
     // the current roster contract and its outside-battle preview values.
@@ -132,11 +143,27 @@ export function arenaPetAttributes(tables, petId, level, profile = null) {
                 return { attr_id, attr_val: String(Math.trunc(raw)) }
             }),
     }
-    const hp = Math.floor(attributes.get(5) ?? 0)
+    const hp = arenaBasePropertyValue(tables, arenaBaseProperties(tables, attrs), 5)
     ensure(hp > 0 && hp <= 0xffffffff, 'Invalid arena pet HP', ErrorCode.GameConfig)
     return {
         attrs,
-        skills: [{ module_type: 4, sub_modules: [{ sub_module_id: 0, attrs: { attrs: [] }, skills: { skills } }] }],
+        skills: [
+            { module_type: 4, sub_modules: [{ sub_module_id: 0, attrs: { attrs: [] }, skills: { skills } }] },
+            ...(profile
+                ? [
+                      {
+                          module_type: 5,
+                          sub_modules: [
+                              {
+                                  sub_module_id: 0,
+                                  attrs: { attrs: [] },
+                                  skills: { skills: geneStartupSkills(tables, profile, { includeNumeric: true }) },
+                              },
+                          ],
+                      },
+                  ]
+                : []),
+        ],
         hp,
     }
 }

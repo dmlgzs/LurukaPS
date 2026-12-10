@@ -187,10 +187,10 @@ export function arenaAttributePayload(tables, state) {
         if (entry.is_trial) {
             const trial = tables.find('trial_pet', Number(entry.id))
             ensure(trial, 'Trial pet configuration unavailable', ErrorCode.TrialPetNotExist)
-            const source =
-                state.pets.find((p) => p.config_id === trial.trialPet) ?? state.kiboDuelTrialProfiles?.[entry.id]
-            ensure(source, 'Trial pet profile unavailable', ErrorCode.PetNotExist)
-            profile = { ...source, guid: entry.guid, config_id: trial.trialPet, lv: trial.trialPetLevel, hero_id: '0' }
+            // A configured trial is not the player's matching owned instance.
+            // The arena roster carries its species/level and intrinsic skills;
+            // permanent DNA, aptitude and appearance never leak into it.
+            profile = { guid: entry.guid, config_id: trial.trialPet, lv: trial.trialPetLevel }
         } else profile = state.pets.find((p) => p.guid === entry.id)
         ensure(profile, 'Arena pet unavailable')
         const attributes = arenaPetAttributes(tables, profile.config_id, profile.lv, entry.is_trial ? null : profile)
@@ -202,7 +202,6 @@ export function arenaAttributePayload(tables, state) {
             pet_lv: profile.lv,
             pet_color: profile.color ?? 0,
             special: profile.special ?? 0,
-            gene_list: (profile.gene_infos ?? []).map((g) => g.gene_id),
         })
     }
     return {
