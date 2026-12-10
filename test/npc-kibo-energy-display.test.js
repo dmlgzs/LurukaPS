@@ -3,7 +3,13 @@ import assert from 'node:assert/strict'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
-import { startArenaClock, advanceArenaEnergy, publishArenaEnergy, consumeArenaPoint } from '../src/npc-kibo-clock.js'
+import {
+    startArenaClock,
+    advanceArenaEnergy,
+    publishArenaEnergy,
+    consumeArenaPoint,
+    arenaTiming,
+} from '../src/npc-kibo-clock.js'
 
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
@@ -61,20 +67,21 @@ function energyView(packets, end, mainUIResets = []) {
 
 test('passive action-point sync lets the native count callback complete through1/3,2/3,3/3', () => {
     const { c, packets } = context()
-    for (let ms = 0; ms <= 30000; ms += 10) {
+    for (let ms = 0; ms <= 40000; ms += 10) {
         c.now = 100 + ms / 1000
         advanceArenaEnergy(c)
         publishArenaEnergy(c, false)
     }
     assert.deepEqual(
-        energyView(packets, 130500).counts,
+        energyView(packets, 140500).counts,
         [1, 2, 3],
-        'fractional reports must not starve the native350ms count/filled callback',
+        'sparse boundaries let the native350ms count/filled callback complete',
     )
     assert.ok(
-        packets.some((packet) => packet.current_points > 100 && packet.current_points < 200),
-        'real fractional progress can restore a cleared first cell',
+        packets.every((packet) => packet.current_points % 100 === 0),
+        'native per-frame recovery does not need periodic fractional corrections',
     )
+    assert.equal(packets.length, 3)
     assert.equal(packets[0].current_points, 100)
     assert.equal(packets.at(-1).current_points, 300)
     for (let i = 1; i < packets.length; i++) assert.ok(packets[i].at - packets[i - 1].at >= 350)
@@ -82,32 +89,37 @@ test('passive action-point sync lets the native count callback complete through1
     assert.equal(c.state.combat.npcDuel.energy[1].points, 300)
 })
 
-test('a late native main-UI reset does not leave the configured first point unlit until the second point', () => {
+test('after the verified first-card debit, a late native main-UI reset is followed by the real next point boundary', () => {
     const { c, packets } = context()
-    for (let ms = 0; ms <= 5000; ms += 10) {
+    publishArenaEnergy(c)
+    consumeArenaPoint(c, 1, { first: true })
+    publishArenaEnergy(c)
+    const interval = arenaTiming(tables, 1002).schedule[0].interval * 1000
+    for (let ms = 0; ms <= interval; ms += 10) {
         c.now = 100 + ms / 1000
         advanceArenaEnergy(c)
         publishArenaEnergy(c, false)
     }
-    // The first CostInit callback completed at100350. Native OnMainUIShow
-    // then clears all Filled flags while keeping m_lastCost==1.
-    const view = energyView(packets, 105000, [100700])
-    assert.deepEqual(view.counts, [1])
+    // The old free-first-point workaround relied on a fractional refresh.
+    // Current entry debits it to0, so the next real0->1 updates Filled.
+    const view = energyView(packets, 100500 + interval, [100700])
+    assert.deepEqual(view.counts, [0, 1])
     assert.deepEqual(
         view.filled,
         [true, false, false],
-        'the first existing point needs a changed-value snapshot after the UI reset',
+        'the first recovered point lights with no fractional wire stream',
     )
 })
 
 test('explicit consumption and resync retain authoritative fractional points without passive timer restarts', () => {
     const { c, packets } = context()
-    c.now = 109
+    const interval = arenaTiming(tables, 1002).schedule[0].interval
+    c.now = 100 + interval / 2
     advanceArenaEnergy(c)
     publishArenaEnergy(c)
     assert.equal(packets.at(-1).current_points, 150)
     const count = packets.length
-    c.now = 109.3
+    c.now += interval / 100
     advanceArenaEnergy(c)
     publishArenaEnergy(c, false)
     assert.equal(packets.length, count, 'a fractional passive increment does not restart UI transitions')
@@ -124,16 +136,17 @@ test('explicit consumption and resync retain authoritative fractional points wit
 
 test('a whole-point boundary and explicit spend do not wait for the passive UI cadence', () => {
     const { c, packets } = context()
-    c.now = 117.9
+    const interval = arenaTiming(tables, 1002).schedule[0].interval
+    c.now = 100 + interval - 0.1
     advanceArenaEnergy(c)
     publishArenaEnergy(c)
     assert.equal(packets.at(-1).current_points, 199)
-    c.now = 118
+    c.now = 100 + interval
     advanceArenaEnergy(c)
     publishArenaEnergy(c, false)
     assert.equal(packets.at(-1).current_points, 200)
     const count = packets.length
-    c.now = 118.1
+    c.now += interval / 50
     advanceArenaEnergy(c)
     publishArenaEnergy(c, false)
     assert.equal(packets.length, count)

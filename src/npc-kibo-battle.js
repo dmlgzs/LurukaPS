@@ -338,7 +338,7 @@ export function syncNpcArenaEntities(c, selfAttributes) {
         arena_cast_receipts: {},
         control_replay_done: false,
         control_replays: {},
-        energy_sent: undefined,
+        energy_sent_whole: undefined,
         cost_stage_sent: undefined,
         stage_buffs_sent: undefined,
         fever_sent: undefined,

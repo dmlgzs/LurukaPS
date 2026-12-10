@@ -5,10 +5,6 @@ import { pairs } from './battle.js'
 import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
 import { arenaScoreOutcome, sealArenaScoreOutcome } from './npc-kibo-outcome-time.js'
 
-// Local wire cadence, not an official backend rate. Keep a stable window
-// beyond ModuleDuelEnergy's350ms CostInit callback between passive updates.
-const ACTION_POINT_UI_SYNC_MS = 500
-
 export function arenaTiming(tables, duelId) {
     const duel = tables.find('kibo_duel', duelId),
         cost = pairs(duel.cost)
@@ -234,20 +230,12 @@ export function publishArenaEnergy(c, force = true) {
         timing = arenaTiming(c.tables, run.duel_id)
     if (!run.energy) return
     const current = Math.floor(run.energy[1].points + 1e-7)
-    // OnMainUIShow can clear Filled after the first count packet. Whole-point
-    // updates alone then leave that cell dark. Send changed fractional values
-    // too, coalesced so the native animation can finish. Do not fabricate a
-    //0→1 transition or resend unchanged values. Whole-point/capacity changes
-    // and explicit consumption/pause corrections stay immediate.
-    const marker = `${current}:${timing.max}`,
-        whole = `${Math.floor(current / 100)}:${timing.max}`,
-        now = arenaMillis(c)
-    if (
-        !force &&
-        (run.energy_sent === marker ||
-            (run.energy_sent_whole === whole && now - (run.energy_sync_at ?? -Infinity) < ACTION_POINT_UI_SYNC_MS))
-    )
-        return
+    // Current StartCostRecover drives the fill locally each frame. Only
+    // integer boundaries need passive correction; action/pause snapshots
+    // preserve their fractional authority. Repeated fractions restart its
+    // 350ms CostInit animation and are not required after the first debit.
+    const whole = `${Math.floor(current / 100)}:${timing.max}`
+    if (!force && run.energy_sent_whole === whole) return
     c.pushBefore('SCProtoKiboDuelArenaActionPointSync', {
         current_points: current,
         max_points: timing.max,
@@ -255,9 +243,7 @@ export function publishArenaEnergy(c, force = true) {
     })
     c.state.combat.npcDuel = {
         ...c.state.combat.npcDuel,
-        energy_sent: marker,
         energy_sent_whole: whole,
-        energy_sync_at: now,
     }
 }
 
