@@ -1,6 +1,7 @@
 import { pushSceneMode } from '../scene-mode.js'
 import { startCultTrialBattle } from '../cult-trial.js'
 import { ErrorCode } from '../error-codes.js'
+import { arenaFirstCardInfo } from '../npc-kibo-card.js'
 import { registerNpcArenaResults } from '../npc-kibo-result.js'
 import { duelProgressSnapshot } from '../kibo-duel-progress.js'
 import { KIBO_LOCKED_SLOT, duelPresetSnapshotGroups, registerDuelPresetEditing } from '../kibo-duel-presets.js'
@@ -450,7 +451,10 @@ export function registerKiboDuel(on, tables, protocol) {
         })
         c.pushBefore('CSProtoKiboDuelAttrInfoSync', arenaAttributePayload(tables, c.state))
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', { pet_guids: petGuids })
-        c.pushBefore('SCProtoKiboDuelArenaFirstInfoSync', { id: c.id, pet_guid: c.state.kiboDuelFirstGuid })
+        c.pushBefore(
+            'SCProtoKiboDuelArenaFirstInfoSync',
+            arenaFirstCardInfo(tables, c.state, c.id, c.state.kiboDuelFirstGuid, true),
+        )
         if (!restarting) worldSync(c, {}, 256, false)
         const arenaInfo = { status_endtime: String(c.now + Number(duel.time || 300)), enter_type: 0 }
         pushSceneMode(c)
@@ -562,7 +566,7 @@ export function registerKiboDuel(on, tables, protocol) {
             'First pet is not in arena formation',
         )
         c.state.kiboDuelFirstGuid = guid
-        c.pushBefore('SCProtoKiboDuelArenaFirstInfoSync', { id: c.id, pet_guid: guid })
+        c.pushBefore('SCProtoKiboDuelArenaFirstInfoSync', arenaFirstCardInfo(tables, c.state, c.id, guid, true))
         return {}
     })
     on('KiboDuelArenaFirstConfirmReq', (c) => {

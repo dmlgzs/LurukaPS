@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { arenaFirstCardInfo } from './npc-kibo-card.js'
 import { captureNpcRosterElements } from './npc-duel-roster-progress.js'
 import { recordNoviceNpcDeployment } from './novice-duel-events.js'
 import { recordNpcFirstElement } from './npc-first-element-progress.js'
@@ -364,7 +365,10 @@ export function syncNpcArenaEntities(c, selfAttributes) {
     // does not populate KiboArenaStore.firstPickInfo or the selection UI.
     const enemyFirst = Object.values(run.actors).find((actor) => actor.camp === 2)
     ensure(enemyFirst, 'No NPC first arena pet')
-    c.pushBefore('SCProtoKiboDuelArenaFirstInfoSync', { id: run.npc_id, pet_guid: enemyFirst.source_guid })
+    c.pushBefore(
+        'SCProtoKiboDuelArenaFirstInfoSync',
+        arenaFirstCardInfo(c.tables, c.state, run.npc_id, enemyFirst.source_guid),
+    )
     c.pushBefore('SCProtoBatchObjAppearNtf', npcArenaAppearances(c.state))
     for (const uuid of Object.keys(run.actors))
         c.pushBefore('SCProtoControlChangeByAddNtf', { agent_uid: uuid, cli_data: { uuid } })
