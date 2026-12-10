@@ -1,0 +1,1442 @@
+{
+    "schema": 1,
+    "origin": "CURRENT_CLIENT_STATIC",
+    "sources": {
+        "azurconfig": {
+            "packageVersion": "3217420",
+            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+        },
+        "vstring": {
+            "packageVersion": "3217420",
+            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+        }
+    },
+    "table_sha256": "a30d6a78c313305b9f1932a5288e472e1f8ac4f39212d2b2cf4e9dc66fb81a10",
+    "schema_sha256": "b8a3b77b4ab34dfc38fd4bd93d5974880460af5cb12dad16c6495cb142adfe12",
+    "elements_sha256": "9396ddbc4d6ded7a6c8ad6cc9f6d3c0ee56a22bb73702024919f92f67a831e04",
+    "generator": "azurjs/scripts/export-current-cult-team-copies.py",
+    "roots": [
+        16001001, 16001003, 16001004, 16001005, 16001006, 16001007, 16001008, 16001009, 16001010, 16001011, 16001012,
+        16001013, 16001014, 16001020, 16001023, 16001024, 16001025, 16001026, 16001027, 16001028, 16001029, 16001030,
+        16001031, 16001032, 16001033, 16001034, 16002000, 16002004, 16002005, 16002009, 16002012, 16002015, 16002017,
+        16002026, 16002028, 16002032, 16002034, 16002037, 16002040, 16002042, 16002048, 16002052, 16002053, 16002054,
+        16002055, 16002056, 16002057, 16002058, 16002059, 16002060, 16002061, 16002062, 16002063, 16002064, 16002065,
+        16002066, 16002067, 16002068, 16002069, 16002070, 16002071, 16002072
+    ],
+    "elements": {
+        "750": {
+            "type": "ConfigTStackElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "layerInfoList[0].elementDataList[0]",
+                    "policy": "own",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_751.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 751
+                },
+                {
+                    "path": "layerInfoList[1].elementDataList[0]",
+                    "policy": "own",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_751.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 751
+                },
+                {
+                    "path": "layerInfoList[2].elementDataList[0]",
+                    "policy": "own",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_751.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 751
+                },
+                {
+                    "path": "layerInfoList[3].elementDataList[0]",
+                    "policy": "own",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_751.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 751
+                },
+                {
+                    "path": "layerInfoList[4].elementDataList[0]",
+                    "policy": "own",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_751.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 751
+                }
+            ]
+        },
+        "751": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001001": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001101.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001101
+                }
+            ]
+        },
+        "16001003": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001104.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001104
+                }
+            ]
+        },
+        "16001004": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001106.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001106
+                }
+            ]
+        },
+        "16001005": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001109.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001109
+                }
+            ]
+        },
+        "16001006": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001111.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001111
+                }
+            ]
+        },
+        "16001007": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001114.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001114
+                }
+            ]
+        },
+        "16001008": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001116.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001116
+                }
+            ]
+        },
+        "16001009": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001118.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001118
+                }
+            ]
+        },
+        "16001010": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001141.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001141
+                }
+            ]
+        },
+        "16001011": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001123.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001123
+                }
+            ]
+        },
+        "16001012": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001124.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001124
+                }
+            ]
+        },
+        "16001013": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001125.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001125
+                }
+            ]
+        },
+        "16001014": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001126.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001126
+                }
+            ]
+        },
+        "16001020": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16001023": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001128.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001128
+                }
+            ]
+        },
+        "16001024": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001129.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001129
+                }
+            ]
+        },
+        "16001025": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001130.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001130
+                }
+            ]
+        },
+        "16001026": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001131.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001131
+                }
+            ]
+        },
+        "16001027": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001132.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001132
+                }
+            ]
+        },
+        "16001028": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001133.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001133
+                }
+            ]
+        },
+        "16001029": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001134.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001134
+                }
+            ]
+        },
+        "16001030": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001135.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001135
+                }
+            ]
+        },
+        "16001031": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001136.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001136
+                }
+            ]
+        },
+        "16001032": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001137.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001137
+                }
+            ]
+        },
+        "16001033": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001138.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001138
+                }
+            ]
+        },
+        "16001034": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "injectElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001139.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001139
+                }
+            ]
+        },
+        "16001101": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001102.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001102
+                }
+            ]
+        },
+        "16001102": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001104": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001105.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001105
+                }
+            ]
+        },
+        "16001105": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001106": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001108.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001108
+                }
+            ]
+        },
+        "16001107": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16001108": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001107.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001107
+                }
+            ]
+        },
+        "16001109": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_750.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 750
+                },
+                {
+                    "path": "triggerEffectList[1]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_750.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 750
+                }
+            ]
+        },
+        "16001111": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001112.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001112
+                }
+            ]
+        },
+        "16001112": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001113.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001113
+                }
+            ]
+        },
+        "16001113": {
+            "type": "ConfigTDamageElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001114": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001115.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001115
+                }
+            ]
+        },
+        "16001115": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001116": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001117.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001117
+                }
+            ]
+        },
+        "16001117": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001118": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16001119.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16001119
+                }
+            ]
+        },
+        "16001119": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001123": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001124": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001125": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001126": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001128": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001129": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001130": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001131": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001132": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001133": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001134": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1002],
+            "injections": []
+        },
+        "16001135": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001136": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001137": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001138": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001139": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16001141": {
+            "type": "ConfigTAccumulatedConsumeElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002000": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "conditionElements[0].NoDelElements[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002001.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002001
+                }
+            ]
+        },
+        "16002001": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002002.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002002
+                },
+                {
+                    "path": "triggerEffectList[1]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002003.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002003
+                },
+                {
+                    "path": "zeroEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002999.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002999
+                }
+            ]
+        },
+        "16002002": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002003": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002004": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002005": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002009": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002010.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002010
+                }
+            ]
+        },
+        "16002010": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002011": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002012": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "conditionElements[0].NoDelElements[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002013.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002013
+                },
+                {
+                    "path": "conditionElements[0].NoDelElements[1]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002074.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002074
+                }
+            ]
+        },
+        "16002013": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002073.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002073
+                },
+                {
+                    "path": "zeroEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002999.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002999
+                }
+            ]
+        },
+        "16002015": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002016.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002016
+                }
+            ]
+        },
+        "16002016": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002017": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "conditionElements[0].NoDelElements[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002018.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002018
+                },
+                {
+                    "path": "conditionElements[0].NoDelElements[1]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002020.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002020
+                },
+                {
+                    "path": "conditionElements[0].NoDelElements[2]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002022.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002022
+                },
+                {
+                    "path": "conditionElements[0].NoDelElements[3]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002024.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002024
+                }
+            ]
+        },
+        "16002018": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002019.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002019
+                },
+                {
+                    "path": "zeroEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002999.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002999
+                }
+            ]
+        },
+        "16002019": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002020": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002021.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002021
+                },
+                {
+                    "path": "zeroEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002999.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002999
+                }
+            ]
+        },
+        "16002021": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002022": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002023.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002023
+                },
+                {
+                    "path": "zeroEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002999.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002999
+                }
+            ]
+        },
+        "16002023": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002024": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002025.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002025
+                },
+                {
+                    "path": "zeroEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002999.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002999
+                }
+            ]
+        },
+        "16002025": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002026": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002027.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002027
+                }
+            ]
+        },
+        "16002027": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002028": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "conditionElements[0].NoDelElements[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002029.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002029
+                }
+            ]
+        },
+        "16002029": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002030.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002030
+                },
+                {
+                    "path": "zeroEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002999.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002999
+                }
+            ]
+        },
+        "16002030": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002032": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002033.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002033
+                }
+            ]
+        },
+        "16002033": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002034": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "conditionElements[0].NoDelElements[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002035.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002035
+                }
+            ]
+        },
+        "16002035": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002036.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002036
+                },
+                {
+                    "path": "zeroEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002999.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002999
+                }
+            ]
+        },
+        "16002036": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002037": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "conditionElements[0].NoDelElements[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002038.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002038
+                }
+            ]
+        },
+        "16002038": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002039.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002039
+                },
+                {
+                    "path": "zeroEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002999.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002999
+                }
+            ]
+        },
+        "16002039": {
+            "type": "ConfigTShieldElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002040": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002041.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002041
+                },
+                {
+                    "path": "triggerEffectList[1]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002047.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002047
+                }
+            ]
+        },
+        "16002041": {
+            "type": "ConfigTDamageElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002042": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "notDelElementDataList[0]",
+                    "policy": "parent-after-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002043.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002043
+                }
+            ]
+        },
+        "16002043": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002044.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002044
+                },
+                {
+                    "path": "zeroEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002999.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002999
+                }
+            ]
+        },
+        "16002044": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002045.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002045
+                }
+            ]
+        },
+        "16002045": {
+            "type": "ConfigTSpElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002047": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002048": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [1001],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002049.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002049
+                },
+                {
+                    "path": "triggerEffectList[1]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002050.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002050
+                },
+                {
+                    "path": "triggerEffectList[2]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002051.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002051
+                }
+            ]
+        },
+        "16002049": {
+            "type": "ConfigTSpElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002050": {
+            "type": "ConfigTSpElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002051": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002052": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002053": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002054": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002055": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002056": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002057": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002058": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002059": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002060": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002061": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002062": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002063": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002064": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002065": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002066": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1002],
+            "injections": []
+        },
+        "16002067": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002068": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002069": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002070": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002071": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002072": {
+            "type": "ConfigTChangePropertyElementParams",
+            "team_tags": [1001],
+            "injections": []
+        },
+        "16002073": {
+            "type": "ConfigTBuffElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002074": {
+            "type": "ConfigTTriggerElementParams",
+            "team_tags": [],
+            "injections": [
+                {
+                    "path": "triggerEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002011.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002011
+                },
+                {
+                    "path": "triggerEffectList[1]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002075.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002075
+                },
+                {
+                    "path": "zeroEffectList[0]",
+                    "policy": "parent-before-parse",
+                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_16002999.asset",
+                    "local_id": "0",
+                    "status": "resolved",
+                    "config_id": 16002999
+                }
+            ]
+        },
+        "16002075": {
+            "type": "ConfigTImmuneElementParams",
+            "team_tags": [],
+            "injections": []
+        },
+        "16002999": {
+            "type": "ConfigTImmuneElementParams",
+            "team_tags": [],
+            "injections": []
+        }
+    }
+}

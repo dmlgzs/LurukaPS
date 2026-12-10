@@ -4,7 +4,7 @@ import { u64 } from './combat-state.js'
 import { isRetiredTrialActor } from './trial-actors.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
-import { arenaConfiguredInjections as configuredInjections, arenaElementMetadata } from './npc-kibo-elements.js'
+import { cultAbilityMetadata, cultAbilityInjection, cultAbilityCopyTarget } from './cult-ability-config.js'
 
 const catalogs = new WeakMap()
 const abilityCatalogs = new WeakMap()
@@ -84,7 +84,7 @@ function abilityRoots(roster, issued) {
     for (let i = 0; i < queue.length; i++) {
         ensure(queue.length <= 4096, 'Cultivation ability graph exceeds limits', ErrorCode.GameConfig)
         const parent = queue[i],
-            metadata = arenaElementMetadata(parent)
+            metadata = cultAbilityMetadata(parent)
         if (metadata.status !== 'resolved') continue
         for (const edge of metadata.injections) {
             if (edge.status !== 'resolved' || roots.has(edge.config_id)) continue
@@ -217,14 +217,30 @@ export function cultPreviewReport(c, rows) {
                         parent &&
                         parent.target === e.tar_id &&
                         issued.has(parent.root) &&
-                        configuredInjections(parent.config, b.cfg_id).status === 'configured',
+                        cultAbilityInjection(parent.config, b.cfg_id),
+                    // SyncTeamElement copies Player effects with1000/1001 to
+                    // heroes and1000/1002 to pets. CopyAllDataTo preserves the
+                    // real parent UID but does not copy/reset verify fields;
+                    // a reused ChangePropertyElement may still declare750.
+                    teamChild =
+                        e.op === 1 &&
+                        e.uniqueId !== e.parentUniqueId &&
+                        ids.has(e.tar_id) &&
+                        parent?.target === player &&
+                        issued.has(parent.root) &&
+                        cultAbilityInjection(parent.config, b.cfg_id) &&
+                        cultAbilityCopyTarget(
+                            b.cfg_id,
+                            roster.heroes.some((hero) => hero.guid === e.tar_id),
+                        ),
                     configuredChild =
+                        !parent &&
                         e.parentUniqueId &&
                         e.parentUniqueId !== '0' &&
                         declaredRoot &&
-                        configuredInjections(declaredParent, b.cfg_id).status === 'configured'
+                        cultAbilityInjection(declaredParent, b.cfg_id)
                 ensure(
-                    b.from_type === 1 && (b.from_params ?? 0) === 0 && (root || child || configuredChild),
+                    b.from_type === 1 && (b.from_params ?? 0) === 0 && (root || child || teamChild || configuredChild),
                     'Cultivation preview ability has no issued configured source',
                     ErrorCode.InvalidArgument,
                 )
@@ -232,7 +248,8 @@ export function cultPreviewReport(c, rows) {
                 origins[e.uniqueId] = {
                     target: e.tar_id,
                     config: b.cfg_id,
-                    root: root ? b.cfg_id : child ? parent.root : declaredRoot,
+                    root: root ? b.cfg_id : child || teamChild ? parent.root : declaredRoot,
+                    ...(teamChild ? { via: 'player-team-copy', parent: e.parentUniqueId } : {}),
                 }
                 changed = true
             } else if (e.op === 2) {
