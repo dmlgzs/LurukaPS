@@ -24,6 +24,7 @@ import {
     prepareArenaTrainer,
     clearArenaTrialTrainer,
     expireArenaTrialTrainer,
+    arenaTrainerInfo,
 } from '../npc-kibo-trainer.js'
 import { trialPayload } from './trial-groups.js'
 import { currentMapMember } from '../current-map-member.js'
@@ -179,8 +180,7 @@ export function arenaAttributePayload(tables, state) {
     ensure(group?.pet_guids?.length === 8, 'Arena formation unavailable')
     const duel = tables.find('kibo_duel', state.multiCampaign?.duel_id ?? group.duel_id)
     const hero = arenaTrainer(tables, state, duel, group)
-    const heroBase = heroModules(tables, state, hero),
-        infos = []
+    const infos = []
     for (const entry of group.pet_guids) {
         if (entry.id === '0') continue
         let profile
@@ -206,15 +206,7 @@ export function arenaAttributePayload(tables, state) {
     }
     return {
         infos,
-        hero_info: {
-            hero_guid: hero.guid,
-            hero_conf_id: hero.conf_id,
-            hero_lv: hero.hero_lv,
-            hero_star: hero.hero_star,
-            hero_grade: hero.hero_grade,
-            attrs: heroBase.modules[0].sub_modules[0].attrs,
-            skills: group.hero_skills ?? [],
-        },
+        hero_info: arenaTrainerInfo(tables, state, hero, group.hero_skills ?? []),
     }
 }
 function saveArenaGroup(arena, protocol, group) {

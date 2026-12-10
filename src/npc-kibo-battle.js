@@ -178,7 +178,20 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
         formation_snapshot: structuredClone(selectedArenaGroup(state)),
         team_elements: captureNpcRosterElements(tables, state, selfAttributes.infos, generation),
         actors,
-        enemy_attributes: { infos: enemyInfos, hero_info: { hero_guid: String(npcId), hero_lv: duel.recommendLevel } },
+        enemy_attributes: {
+            infos: enemyInfos,
+            // A displayed world NPC is not a pet at the recommended combat level.
+            // Current11700 identifies it by world_spawner and neutral level1.
+            hero_info: {
+                hero_guid: String(npcId),
+                hero_conf_id: duel.worldSpawnerId,
+                hero_lv: 1,
+                hero_star: 0,
+                hero_grade: 0,
+                attrs: { attrs: [] },
+                skills: [],
+            },
+        },
         positions,
         in_fight: {},
         summon_actions: {},
