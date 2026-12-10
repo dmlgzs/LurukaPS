@@ -24,9 +24,17 @@ import { updateCultPause } from '../cult-trial-clock.js'
 import { updateWorldCampaignPause } from '../world-campaign-clock.js'
 import { reconcileHeroCooldownPause } from '../hero-cooldowns.js'
 import { recordWorldTime } from '../world-time.js'
+import { ErrorCode } from '../error-codes.js'
 export function registerClientState(on, store) {
     on('GamePause', (c, r) => {
         const gameTime = String(r.game_time ?? '0')
+        const arena = c.state.combat?.npcDuel
+        if (r.operate && arena?.map_id === c.state.world.map_id)
+            ensure(
+                !arena.result && [3, 4].includes(c.state.multiCampaign?.arena_status),
+                'NPC arena presentation or settlement cannot be paused',
+                ErrorCode.PlayerPauseErr,
+            )
         settleCombatEnergy(c)
         const accepted = () => {
             settleCombatEnergy(c)
