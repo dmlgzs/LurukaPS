@@ -35,6 +35,14 @@ function baseScales(tables, dungeon, mapId, groupId) {
     return new Map()
 }
 
+// CultTrial's proxy27 branch uses the dungeon base dictionary directly;
+// it does not merge commission participant coefficients.
+export function dungeonBaseEnemyScales(tables, dungeonId, mapId, groupId) {
+    const dungeon = tables.find('dungeon', dungeonId)
+    ensure(dungeon, 'Dungeon enemy scale configuration unavailable', ErrorCode.DungeonConfNotExist)
+    return baseScales(tables, dungeon, mapId, groupId)
+}
+
 // Current GetMultiAttScale06008732: float32 merge then conv.i4; preserve base
 // attributes absent from the participant coefficient dictionary.
 export function dungeonEnemyScales(tables, dungeonId, mapId, groupId, participants) {

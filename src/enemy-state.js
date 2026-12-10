@@ -12,7 +12,7 @@ import { worldCondition } from './handlers/world-objects.js'
 import { trackingConditionResult } from './pet-tracking-conditions.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { dungeonEnemyScales, scaledEnemyHpValue } from './dungeon-enemy-scale.js'
+import { dungeonBaseEnemyScales, dungeonEnemyScales, scaledEnemyHpValue } from './dungeon-enemy-scale.js'
 import { enemyHpPhases } from './enemy-hp-phases.js'
 import { rebornDoorEnemySource } from './reborn-door-source.js'
 const catalogs = new WeakMap()
@@ -285,20 +285,24 @@ export function enemyDefinition(tables, state, uuid) {
     if (rawHp === null) return null
     let phaseBase = rawHp,
         maxHp = Math.floor(rawHp)
-    // Current normal/multiple commission groups both apply the dungeon's
-    // base group scale. A private run has one participant; the shared ledger
-    // compiles its own actual-count definition from the same raw value.
+    // Current commissions and normal cultivation both apply the dungeon's
+    // base group scale before truncating HP. CultTrial's proxy27 branch does
+    // not merge participant coefficients. Archives retain their existing
+    // per-object projection in cultArchiveEnemyDefinition; do not scale twice.
+    const normalCult = state.cultTrial?.map_id === state.world.map_id && !state.cultTrial.archive_id
     if (
         kind === 3 &&
         worldRow &&
         !taskConfig &&
         dungeon &&
-        state.entrust?.run?.map_id === state.world.map_id &&
+        (state.entrust?.run?.map_id === state.world.map_id || normalCult) &&
         scaleGroupId > 0
     ) {
         phaseBase = scaledEnemyHpValue(
             rawHp,
-            dungeonEnemyScales(tables, dungeon.id, state.world.map_id, scaleGroupId, 1),
+            normalCult
+                ? dungeonBaseEnemyScales(tables, dungeon.id, state.world.map_id, scaleGroupId)
+                : dungeonEnemyScales(tables, dungeon.id, state.world.map_id, scaleGroupId, 1),
         )
         maxHp = Math.floor(phaseBase)
     }
