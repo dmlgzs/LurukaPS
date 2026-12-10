@@ -719,8 +719,18 @@ export function createWorldObjectAoi(c, request) {
                 enemy_pack: descriptor.definition.pack_id,
                 mob_cfg_id: descriptor.definition.config_id,
             }
-            const phaseInfo = enemyPhaseInfo(c, id, entity.hp)
-            if (phaseInfo) data.mon_base_data.info = phaseInfo
+            // Official AOI includes the base/max snapshot even for a single
+            // bar. SetMonsterBaseData stores it in the cold entity cache.
+            // Keep10010 reserved for real phase initialization/transitions;
+            // publishing this snapshot never replaces accepted current HP.
+            data.mon_base_data.info = enemyPhaseInfo(c, id, entity.hp) ?? {
+                uuid: id,
+                phase: 0,
+                base_hp: descriptor.definition.max_hp,
+                extra_hp: 0,
+                max_hp: descriptor.definition.max_hp,
+                from_id: '0',
+            }
             const breakInfo = serverBreakSnapshot(c, id)
             if (breakInfo) data.mon_base_data.break_info = breakInfo
             const combineInfo = breakCombineSnapshot(c, id)
