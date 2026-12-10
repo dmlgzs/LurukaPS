@@ -1,6 +1,6 @@
 import { heroModules, petModules, heroBattleLimits } from './battle.js'
 import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
-import { friendlyPetSp } from './friendly-pet-state.js'
+import { friendlyPetSp, friendlyPetBattleInfo } from './friendly-pet-state.js'
 import { playerIsInBattle } from './player-battle-state.js'
 import { sceneModePayload } from './scene-mode.js'
 import { arenaBaseProperties, combatFloatPropertyValue } from './npc-kibo-properties.js'
@@ -41,7 +41,7 @@ function energyActors(c, battle) {
     battle.energyModel = 3
     return specs
 }
-export function advanceCombatEnergy(c, battle, changed) {
+export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
     const specs = energyActors(c, battle),
         nowMs = c.arena_now_ms ?? c.now * 1000,
         mode = sceneModePayload(c.tables, c.state),
@@ -60,13 +60,29 @@ export function advanceCombatEnergy(c, battle, changed) {
     battle.energyLocalRunning = !paused
     battle.energyUpdatedAtMs = nowMs
     battle.energyRecoverActive = active
+    let infoList
+    const heroInfos = new Map(),
+        heroInfo = (id) => {
+            const list = c.state.player.heros_info.battle_infos
+            if (list !== infoList) {
+                infoList = list
+                heroInfos.clear()
+            }
+            if (!heroInfos.has(id))
+                heroInfos.set(
+                    id,
+                    list.find((h) => h.hero_id === id),
+                )
+            return heroInfos.get(id)
+        }
     const set = (id, spec, milli) => {
-        const hero = spec.kind === 'hero' && c.state.player.heros_info.battle_infos.find((info) => info.hero_id === id),
+        const hero = spec.kind === 'hero' && heroInfo(id),
             before = hero ? hero.sp : friendlyPetSp(c.state, id),
             // Keep fractional milli-points across reports. Flooring each
             // packet turns native0.417/sec into0.416/sec at one-second cadence.
             bounded = Math.max(0, Math.min(spec.maxSp * 1000, milli)),
             after = Math.floor(bounded / 1000)
+        if (spec.kind === 'hero' && !hero) return
         battle.energyRemainders[id] = bounded % 1000
         if (hero) hero.sp = after
         else battle.petSp[id] = after
@@ -79,14 +95,11 @@ export function advanceCombatEnergy(c, battle, changed) {
             )
     }
     const current = (id, spec) =>
-        (spec.kind === 'hero'
-            ? (c.state.player.heros_info.battle_infos.find((info) => info.hero_id === id)?.sp ?? 0)
-            : friendlyPetSp(c.state, id)) *
-            1000 +
+        (spec.kind === 'hero' ? (heroInfo(id)?.sp ?? 0) : friendlyPetSp(c.state, id)) * 1000 +
         (battle.energyRemainders[id] ?? 0)
     if (seconds)
         for (const [id, spec] of specs) {
-            const hero = c.state.player.heros_info.battle_infos.find((h) => h.hero_id === id)
+            const hero = heroInfo(id)
             if (hero && (hero.hp <= 0 || hero.alive_state !== 0)) continue
             const rate = recoveryRate(c.tables, battle, id, spec, control)
             if (Number.isFinite(rate) && rate > 0) set(id, spec, current(id, spec) + rate * 1000 * seconds)
@@ -105,6 +118,15 @@ export function advanceCombatEnergy(c, battle, changed) {
     return {
         report: reported,
         specs,
+        alive: (id) => {
+            const spec = specs.get(id)
+            if (!spec) return false
+            const info = spec.kind === 'hero' ? heroInfo(id) : (petVitals?.(id) ?? friendlyPetBattleInfo(c.state, id))
+            if (spec.kind === 'hero') return !!info && info.hp > 0 && info.alive_state === 0
+            return info ? info.hp > 0 && info.alive_state === 0 : battle.entities[id]?.hp !== 0
+        },
+        property: (id, key) =>
+            combatFloatPropertyValue(c.tables, specs.get(id).bases, battle.entities[id]?.break_properties, key),
         credit: (id, points) => {
             const spec = specs.get(id)
             if (spec && Number.isFinite(points) && points !== 0) set(id, spec, current(id, spec) + points * 1000)

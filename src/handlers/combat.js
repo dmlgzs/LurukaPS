@@ -430,7 +430,9 @@ export function registerCombat(on) {
         const observeNoDamageHeroLoss = noDamageHeroLossObserver(c)
         tickServerBreaks(c)
         const entity = (id) => c.sharedBattle?.enemy(id) ?? battle.entities[id]
-        const energy = advanceCombatEnergy(c, battle, changed),
+        const energy = advanceCombatEnergy(c, battle, changed, {
+                petVitals: (id) => abyssPetVitals(c, id) ?? friendlyPetBattleInfo(c.state, id),
+            }),
             reportSp = energy.report
         const currentSp = (id) => {
             if (!id || id === '0') return undefined

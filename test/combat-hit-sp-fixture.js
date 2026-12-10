@@ -7,7 +7,7 @@ import {
 } from './combat-normal-current-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 
-export function hitSpFixture(name, { pets = false } = {}) {
+export function hitSpFixture(name, { pets = false, heroIds = [199001, 108001] } = {}) {
     const f = materialServerFixture(name),
         account = f.state().player.basic_info.id
     let heroes,
@@ -19,14 +19,16 @@ export function hitSpFixture(name, { pets = false } = {}) {
         cast = 0
     f.store.transact(account, 0, (state) => {
         qualifyCurrentCombatWorld(f.tables, state)
-        fundCurrentCombatActors(f.tables, state, { heroes: [199001, 108001] })
-        heroes = [199001, 108001].map((id) => state.player.heros_info.heros.find((h) => h.conf_id === id).guid)
+        fundCurrentCombatActors(f.tables, state, { heroes: heroIds })
+        heroes = heroIds.map((id) => state.player.heros_info.heros.find((h) => h.conf_id === id).guid)
         if (pets) {
-            grantRewards(f.tables, state, [
-                { itemtype: 5, itemid: 500072, itemnum: 1 },
-                { itemtype: 5, itemid: 500093, itemnum: 1 },
-            ])
-            petIds = [500072, 500093].map((id) => state.pets.find((p) => p.config_id === id).guid)
+            const configs = [500072, 500093, 500258].slice(0, heroes.length)
+            grantRewards(
+                f.tables,
+                state,
+                configs.map((itemid) => ({ itemtype: 5, itemid, itemnum: 1 })),
+            )
+            petIds = configs.map((id) => state.pets.find((p) => p.config_id === id).guid)
             petIds.forEach((id, i) => {
                 state.pets.find((p) => p.guid === id).hero_id = heroes[i]
                 state.player.heros_info.heros.find((h) => h.guid === heroes[i]).pet_id = id
@@ -137,6 +139,7 @@ export function hitSpFixture(name, { pets = false } = {}) {
                     },
                 ],
             }
+        damage = Math.max(damage, n)
         const packets = f.call('BattleInfoReduce', request)
         assert(f.state().combat.breakDamageElements[uid], 'current common damage journal recorded the actual effect')
         return { request, packets, uid, index: n }

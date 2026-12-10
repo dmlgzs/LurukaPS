@@ -12,7 +12,7 @@ test('accepted hit SP uses current effect source, per-source interval, fresh act
         const cast = f.start(),
             first = f.hit({ free: true })
         near(f.total(hero), 1.1725) // .67 * (1 + .5 + .25), no natural recovery.
-        near(f.total(other), 0)
+        near(f.total(other), 0.58625)
         f.call('BattleInfoReduce', first.request)
         near(f.total(hero), 1.1725)
         f.hit({ target: f.targets[1] })

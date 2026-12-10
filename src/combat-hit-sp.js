@@ -20,6 +20,8 @@ const u64 = (v) => typeof v === 'string' && /^(0|[1-9]\d*)$/.test(v) && BigInt(v
 ensure(
     catalog.schema === 1 &&
         JSON.stringify(catalog.fields) === '["recoverSP","petRecoverSP","recoverInterval"]' &&
+        Number.isFinite(catalog.global?.shareEnergyPercent) &&
+        Number.isFinite(catalog.global?.petShareEnergyPercent) &&
         object(catalog.elements) &&
         Object.values(catalog.elements).every(
             (r) => Array.isArray(r) && r.length === 3 && r.every(Number.isSafeInteger),
@@ -28,15 +30,20 @@ ensure(
     ErrorCode.GameConfig,
 )
 const maxInterval = Math.max(0, ...Object.values(catalog.elements).map((r) => r[2]))
-function roster(c) {
-    let ids = rosters.get(c)
-    if (!ids) {
+function party(c) {
+    let result = rosters.get(c)
+    if (!result) {
         const manager = activeFormationManager(c.state),
             group = manager?.groups.find((g) => g.id === manager.cur_group)
-        ids = new Set((group?.heros ?? []).flatMap((s) => [s.hero_id, s.pet_id]).filter((id) => id && id !== '0'))
-        rosters.set(c, ids)
+        const slots = [
+            ...new Map(
+                (group?.heros ?? []).filter((s) => s.hero_id && s.hero_id !== '0').map((s) => [s.hero_id, s]),
+            ).values(),
+        ]
+        result = { slots, ids: new Set(slots.flatMap((s) => [s.hero_id, s.pet_id]).filter((id) => id && id !== '0')) }
+        rosters.set(c, result)
     }
-    return ids
+    return result
 }
 function diagnose(reason) {
     if (warnings.has(reason)) return
@@ -65,7 +72,7 @@ function ledger(c) {
         old?.scope === scope && old.epoch === epoch ? old : { version: 1, scope, epoch, actors: {}, starts: {} }
     if (Object.keys(result.starts).length < 64 && Object.keys(result.actors).length < 64) return result
     // Retire unloaded actors, never a still-active actor's unexpired interval.
-    const ids = roster(c)
+    const ids = party(c).ids
     return {
         ...result,
         starts: Object.fromEntries(Object.entries(result.starts).filter(([id]) => ids.has(id))),
@@ -79,7 +86,7 @@ export function resetHitSpOnSkillStart(c, actor, request) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
     const logic = arenaSkillLogic(c.tables, request.skill?.skill_id)
     if (!logic || logic.skillLogicType === 6) return
-    if (!roster(c).has(actor)) return
+    if (!party(c).ids.has(actor)) return
     const index = String(request.verify_info?.battle_index ?? '0')
     if (!u64(index) || BigInt(index) === 0n || BigInt(index) >> 32n !== BigInt(c.id)) return
     const saved = ledger(c),
@@ -116,7 +123,7 @@ export function prepareHitSp(c, hurt, energy) {
     const owner = energy.specs.has(record.attacker)
         ? record.attacker
         : registeredWorldSummonChain(c, record.attacker)?.owner
-    if (!owner || !energy.specs.has(owner) || !roster(c).has(owner)) return null
+    if (!owner || !energy.specs.has(owner) || !party(c).ids.has(owner)) return null
     const source = config.snapshot
         ? record.snapshot?.[record.attacker]
         : (energy.specs.get(record.attacker) ?? breakActor(c, record.attacker))
@@ -179,5 +186,23 @@ function admitInterval(c, hit) {
 export function applyHitSp(c, hit, energy) {
     if (!hit || !admitInterval(c, hit)) return false
     energy.credit(hit.owner, hit.delta)
+    if (energy.specs.get(hit.owner).kind !== 'hero') return true
+    // Native isAddition bypasses the recipient timer and does not recurse.
+    // Keep the source delta even if the originator was already at its cap.
+    for (const slot of party(c).slots) {
+        const id = slot.hero_id,
+            additional = id !== hit.owner
+        if (energy.specs.get(id)?.kind !== 'hero') continue
+        if (additional) {
+            if (catalog.global.shareEnergyPercent <= 0 || !energy.alive(id)) continue
+            energy.credit(id, F(hit.delta * F(catalog.global.shareEnergyPercent)))
+        }
+        const pet = slot.pet_id
+        if (energy.specs.get(pet)?.owner !== id || !energy.alive(pet)) continue
+        const bonus = F(energy.property(pet, 105) + energy.property(pet, 228)),
+            share = additional ? F(catalog.global.petShareEnergyPercent) : 1,
+            delta = F(F(hit.pet * share) * F(1 + bonus))
+        energy.credit(pet, delta)
+    }
     return true
 }
