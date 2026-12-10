@@ -9,7 +9,11 @@ import { ensure } from './handlers/common.js'
 import { combatState } from './combat-state.js'
 import { npcDuelEntry, selectedArenaGroup } from './npc-kibo-duel.js'
 import { arenaPetAttributes, arenaSkillLevels } from './kibo-arena-attributes.js'
-import { beginNpcArenaPresentation, publishNpcArenaPresentation } from './npc-kibo-presentation.js'
+import {
+    beginNpcArenaPresentation,
+    publishNpcArenaPresentation,
+    publishNpcArenaSettlement,
+} from './npc-kibo-presentation.js'
 import { publishNpcArenaClock } from './npc-kibo-campaign-clock.js'
 import { stopArenaPetAI } from './npc-kibo-pet-ai.js'
 import { publishArenaStatistics } from './npc-kibo-statistics.js'
@@ -367,6 +371,10 @@ export function reportNpcArenaLoadFinish(c) {
             score_infos: [1, 2].map((camp) => ({ camp, score: run.scores[camp] })),
         })
         c.pushBefore('SCProtoKiboDuelArenaResultInfoSync', run.result)
+        if (info.arena_status === 6) {
+            publishNpcArenaSettlement(c)
+            return
+        }
         c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
             status: info.arena_status,
             status_endtime: String(Math.ceil(run.exit_at ?? c.now)),

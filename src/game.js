@@ -2768,7 +2768,15 @@ export class Game {
                 run.entities_sent !== false &&
                 state.kiboDuelLoadingCompleteAt !== undefined
             const deadline =
-                phase === 3 ? run?.first_until : phase === 6 ? run?.intro_until : phase === 5 ? run?.exit_at : undefined
+                phase === 3
+                    ? run?.first_until
+                    : phase === 6
+                      ? run?.result
+                          ? run.exit_at
+                          : run?.intro_until
+                      : phase === 5
+                        ? run?.exit_at
+                        : undefined
             return {
                 active,
                 due: active && npcArenaTickDue(state, exact),

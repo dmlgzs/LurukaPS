@@ -16,6 +16,7 @@ import { advanceArenaSp, publishArenaSp } from './npc-kibo-sp.js'
 import { updateNpcArenaPause } from './npc-kibo-pause.js'
 import { advanceArenaControls } from './npc-kibo-controls.js'
 import { publishArenaStageBuffs } from './npc-kibo-stage-buffs.js'
+import { beginNpcArenaSettlement } from './npc-kibo-presentation.js'
 
 export function npcArenaTickDue(state, now) {
     const run = state.combat?.npcDuel,
@@ -32,7 +33,10 @@ export function npcArenaTickDue(state, now) {
             run.entities_sent &&
             run.first_until !== undefined &&
             now >= run.first_until) ||
-        (phase === 6 && state.kiboDuelLoadingCompleteAt !== undefined && run.entities_sent && now >= run.intro_until) ||
+        (phase === 6 &&
+            state.kiboDuelLoadingCompleteAt !== undefined &&
+            run.entities_sent &&
+            now >= (run.result ? run.exit_at : run.intro_until)) ||
         (phase === 5 && run.exit_at !== undefined && now >= run.exit_at)
     )
 }
@@ -58,7 +62,7 @@ export function tickNpcArena(c) {
     let run = c.state.combat.npcDuel
     if (run.pause) return
     if (c.state.multiCampaign.arena_status === 3 && c.now >= run.first_until) startNpcArenaRound(c)
-    if (c.state.multiCampaign.arena_status === 6 && c.now >= c.state.combat.npcDuel.intro_until) {
+    if (c.state.multiCampaign.arena_status === 6 && !run.result && c.now >= run.intro_until) {
         finishNpcArenaPresentation(c)
         if (c.state.world.pause?.operate) updateNpcArenaPause(c, c.state.world.pause)
         return
@@ -90,7 +94,12 @@ export function tickNpcArena(c) {
     }
     run = c.state.combat.npcDuel
     if (c.state.multiCampaign.arena_status === 5 && c.now >= run.exit_at) {
+        beginNpcArenaSettlement(c)
+        run = c.state.combat.npcDuel
+    }
+    if (c.state.multiCampaign.arena_status === 6 && run.result && c.now >= run.exit_at) {
         c.state.multiCampaign.arena_status = 7
+        c.pushBefore('SCProtoKiboDuelArenaResultInfoSync', run.result)
         c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
             status: 7,
             status_endtime: String(Math.ceil(c.now)),

@@ -27,6 +27,7 @@ import { selectedArenaGroup } from './npc-kibo-duel.js'
 import { notifyJourney } from './journey.js'
 import { withoutArenaOrigins } from './npc-kibo-origins.js'
 import { clearArenaStageBuffs } from './npc-kibo-stage-buffs.js'
+import { beginNpcArenaSettlement } from './npc-kibo-presentation.js'
 
 export function npcArenaOutcome(state, now) {
     const run = state.combat?.npcDuel
@@ -159,15 +160,15 @@ export function settleNpcArena(c, outcome) {
     const result = {
         ...outcome,
         star: mask,
-        clearance_time: String(Math.ceil(remaining)),
+        // Current ExitStage displays elapsed battle time, not challenge time left.
+        clearance_time: String(Math.floor(elapsed)),
         is_first: first,
         is_competition: false,
     }
     const settlementSeconds = Number(
         c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_SETTLEMENT_TIME')?.value,
     )
-    // Current TIME=0 means no extra server wait before the EXIT presentation
-    // stage. Stage7 opens the result UI; MultiCampaignQuit alone leaves map.
+    // TIME is the FINISH wait; DELAY is the separate stage3 presentation.
     ensure(
         Number.isSafeInteger(settlementSeconds) && settlementSeconds >= 0 && settlementSeconds <= 0x7fffffff,
         'NPC settlement duration unavailable',
@@ -200,6 +201,7 @@ export function settleNpcArena(c, outcome) {
         status_endtime: String(Math.ceil(c.now + settlementSeconds)),
         enter_type: 0,
     })
+    if (settlementSeconds === 0) beginNpcArenaSettlement(c)
     return result
 }
 

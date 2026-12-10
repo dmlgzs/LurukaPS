@@ -70,3 +70,31 @@ export function beginNpcArenaPresentation(c, replay = false) {
     })
     publishNpcArenaPresentation(c)
 }
+
+export function beginNpcArenaSettlement(c) {
+    c = arenaContext(c)
+    const run = c.state.combat.npcDuel
+    ensure(run.result && c.state.multiCampaign.arena_status === 5, 'Arena result is not ready')
+    const seconds = Number(
+        c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_SETTLEMENT_DELAY')?.value,
+    )
+    ensure(
+        Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 0x7fffffff,
+        'Arena settlement presentation duration unavailable',
+        ErrorCode.GameConfig,
+    )
+    c.state.combat.npcDuel = { ...run, exit_at: c.now + seconds }
+    c.state.multiCampaign.arena_status = 6
+    publishNpcArenaSettlement(c)
+}
+
+export function publishNpcArenaSettlement(c) {
+    const run = c.state.combat.npcDuel
+    publishNpcArenaClock(c)
+    c.pushBefore('SCProtoKiboDuelArenaStingerInfoSync', { stage: 3, end_time: String(Math.ceil(run.exit_at)) })
+    c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
+        status: 6,
+        status_endtime: String(Math.ceil(run.exit_at)),
+        enter_type: 0,
+    })
+}
