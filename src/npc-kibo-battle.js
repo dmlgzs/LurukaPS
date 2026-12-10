@@ -229,9 +229,10 @@ export function npcArenaAppearances(state) {
     const run = state.combat.npcDuel
     const obj = (uuid, type, level, data) => ({
         agent_uid: uuid,
-        // FO_Bot_Hero is not in ArenaManager.m_EntityDict. Agent7's
-        // generic UUID removal handles its lifetime on same-scene retries.
-        agent_type: type === 23 ? 7 : 4,
+        // Current AgentType.Pet=5. FO_Bot_Hero still needs the local Agent7
+        // removal route until same-scene restart invokes the NPC-list clean;
+        // Agent2 disappearance targets a Player, not this display-only actor.
+        agent_type: type === 23 ? 7 : 5,
         lv: level,
         obj: {
             obj_id: Number(BigInt(uuid) & 0xffffffffn),

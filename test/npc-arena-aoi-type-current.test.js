@@ -1,0 +1,30 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { npc501Fixture } from './npc-arena-501-fixture.js'
+
+test('current11064 gives arena pets AgentType.Pet while preserving roster identity and local NPC cleanup', () => {
+    const f = npc501Fixture('duel-aoi-type-current')
+    try {
+        f.prepare()
+        f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+        const packets = f.call('MultiCampaignPlayerLoaded'),
+            appearances = f.decode(packets, 'SCProtoBatchObjAppearNtf').flatMap((p) => p.obj),
+            run = f.state().combat.npcDuel,
+            pets = appearances.filter((p) => p.obj.obj_type === 20),
+            npc = appearances.find((p) => p.obj.obj_type === 23)
+        assert.equal(pets.length, 16)
+        assert.equal(new Set(appearances.map((p) => p.agent_uid)).size, 17)
+        for (const pet of pets) {
+            const actor = run.actors[pet.obj.obj_data[0].cli_battle_data.unit_id]
+            assert(actor)
+            assert.equal(pet.agent_type, 5)
+            assert.equal(pet.lv, actor.level)
+            assert.equal(pet.obj.obj_data[0].cli_battle_data.pet_base_data.source_pet_guid, actor.source_guid)
+            assert.equal(pet.obj.obj_data[0].cli_battle_data.fobj_base_data.hp, actor.max_hp)
+        }
+        assert.equal(npc.agent_type, 7, 'local NPC removal compatibility is separate from pet metadata')
+        assert.equal(f.decode(f.call('MultiCampaignPlayerLoaded'), 'SCProtoBatchObjAppearNtf').length, 0)
+    } finally {
+        f.close()
+    }
+})
