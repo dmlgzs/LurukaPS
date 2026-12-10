@@ -152,6 +152,7 @@ import { prepareWeeklyQuota, weeklyDungeonSnapshot, weeklyQuotaDue } from './wee
 import { prepareCropOutcomes } from './crop-rewards.js'
 import { reconcileHomeStage } from './home-stage.js'
 import { npcArenaTickDue, forkNpcArenaRuntime, tickNpcArena } from './npc-kibo-service.js'
+import { arenaCorpseDeadline } from './npc-kibo-corpses.js'
 import { secondsToArenaMs } from './npc-kibo-time.js'
 import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
 import { npcArenaStatistics } from './npc-kibo-statistics.js'
@@ -1086,6 +1087,10 @@ export class Game {
             session.npcArenaWakeMs = 0
         }
         for (const packet of packets) {
+            if (packet.id === 11805 && !packet.error && (!packet.recipient || packet.recipient === session.id)) {
+                session.npcArenaTick = true
+                session.npcArenaWakeMs = 0
+            }
             if (
                 packet.id !== 11800 ||
                 !packet.payload ||
@@ -1094,7 +1099,7 @@ export class Game {
             )
                 continue
             const status = this.protocol.decode(this.protocol.byId.get(11800).rsp, packet.payload).status
-            session.npcArenaTick = [2, 3, 4, 5, 6].includes(status)
+            session.npcArenaTick = [2, 3, 4, 5, 6, 7].includes(status)
             session.npcArenaWakeMs = 0
         }
     }
@@ -2788,12 +2793,12 @@ export class Game {
         if (session?.npcArenaWakeMs > ms) return []
         const check = this.store.read(id, (state) => {
             const run = state.combat?.npcDuel,
-                phase = state.multiCampaign?.arena_status
+                phase = state.multiCampaign?.arena_status,
+                corpseAt = arenaCorpseDeadline(state)
             const active =
                 !!run &&
                 run.map_id === state.world.map_id &&
-                [3, 4, 5, 6].includes(phase) &&
-                !run.pause &&
+                (([3, 4, 5, 6].includes(phase) && !run.pause) || Number.isFinite(corpseAt)) &&
                 run.entities_sent !== false &&
                 state.kiboDuelLoadingCompleteAt !== undefined
             const deadline =
@@ -2809,7 +2814,10 @@ export class Game {
             return {
                 active,
                 due: active && npcArenaTickDue(state, exact),
-                wake: active && Number.isFinite(deadline) ? secondsToArenaMs(deadline) : 0,
+                wake:
+                    active && (Number.isFinite(deadline) || Number.isFinite(corpseAt))
+                        ? Math.min(Number.isFinite(deadline) ? secondsToArenaMs(deadline) : Infinity, corpseAt)
+                        : 0,
             }
         })
         if (session) {

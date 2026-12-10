@@ -17,11 +17,14 @@ import { updateNpcArenaPause } from './npc-kibo-pause.js'
 import { advanceArenaControls } from './npc-kibo-controls.js'
 import { publishArenaStageBuffs } from './npc-kibo-stage-buffs.js'
 import { beginNpcArenaSettlement } from './npc-kibo-presentation.js'
+import { arenaCorpseDeadline, retireArenaCorpses } from './npc-kibo-corpses.js'
+import { secondsToArenaMs } from './npc-kibo-time.js'
 
 export function npcArenaTickDue(state, now) {
     const run = state.combat?.npcDuel,
         phase = state.multiCampaign?.arena_status
     if (!run || run.map_id !== state.world.map_id) return false
+    if (arenaCorpseDeadline(state) <= secondsToArenaMs(now)) return true
     if (run.pause) return false
     const ready = run.entities_sent !== false && state.kiboDuelLoadingCompleteAt !== undefined
     return (
@@ -59,6 +62,7 @@ export function forkNpcArenaRuntime(base) {
 
 export function tickNpcArena(c) {
     c = arenaContext(c)
+    retireArenaCorpses(c)
     let run = c.state.combat.npcDuel
     if (run.pause) return
     if (c.state.multiCampaign.arena_status === 3 && c.now >= run.first_until) startNpcArenaRound(c)

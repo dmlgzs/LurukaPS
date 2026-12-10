@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { arenaFirstCardInfo } from './npc-kibo-card.js'
+import { arenaCorpseRetireAt, rearmArenaCorpses } from './npc-kibo-corpses.js'
 import { captureNpcRosterElements } from './npc-duel-roster-progress.js'
 import { recordNoviceNpcDeployment } from './novice-duel-events.js'
 import { recordNpcFirstElement } from './npc-first-element-progress.js'
@@ -247,21 +248,23 @@ export function npcArenaAppearances(state) {
     return {
         obj: [
             npc,
-            ...Object.values(run.actors).map((actor) =>
-                obj(actor.uuid, 20, actor.level, {
-                    unit_id: actor.uuid,
-                    fobj_base_data: {
-                        hp: state.combat.entities[actor.uuid]?.hp ?? actor.max_hp,
-                        sp: state.combat.entities[actor.uuid]?.sp ?? 0,
-                        move_info: run.in_fight[actor.uuid]?.move ?? { pos: actor.pos, angle: actor.angle },
-                    },
-                    pet_base_data: {
-                        source_pet_guid: actor.source_guid,
-                        in_fight: !!run.in_fight[actor.uuid],
-                        skin_id: 0,
-                    },
-                }),
-            ),
+            ...Object.values(run.actors)
+                .filter((actor) => !run.aoi_retired?.[actor.uuid])
+                .map((actor) =>
+                    obj(actor.uuid, 20, actor.level, {
+                        unit_id: actor.uuid,
+                        fobj_base_data: {
+                            hp: state.combat.entities[actor.uuid]?.hp ?? actor.max_hp,
+                            sp: state.combat.entities[actor.uuid]?.sp ?? 0,
+                            move_info: run.in_fight[actor.uuid]?.move ?? { pos: actor.pos, angle: actor.angle },
+                        },
+                        pet_base_data: {
+                            source_pet_guid: actor.source_guid,
+                            in_fight: !!run.in_fight[actor.uuid],
+                            skin_id: 0,
+                        },
+                    }),
+                ),
         ],
     }
 }
@@ -319,6 +322,9 @@ export function syncNpcArenaEntities(c, selfAttributes) {
     // the ring simulator promises that handshake. Retain optional reports.
     const run = {
         ...initial,
+        aoi_retired: {},
+        corpse_retire_at: {},
+        corpses_awaiting_load: true,
         // These entities are created again from the newly sent arena payload.
         trainer_grade:
             selfAttributes.hero_info.hero_guid === initial.trainer_guid
@@ -387,6 +393,7 @@ export function reportNpcArenaLoadFinish(c) {
     ensure(c.state.combat?.npcDuel?.entities_sent, 'Arena entities have not been published')
     const wasLoaded = c.state.kiboDuelLoadingCompleteAt !== undefined
     c.state.kiboDuelLoadingCompleteAt ??= c.now
+    if (!wasLoaded) rearmArenaCorpses(c)
     if (!wasLoaded) publishArenaControls(c)
     publishArenaStatistics(c, true)
     publishArenaSp(c, true)
@@ -794,10 +801,12 @@ export function recordNpcArenaDeaths(c) {
         ...previous,
         in_fight: { ...previous.in_fight },
         dead: { ...previous.dead },
+        corpse_retire_at: { ...previous.corpse_retire_at },
         scores: { ...previous.scores },
     }
     for (const uuid of died) {
         run.dead[uuid] = c.now
+        run.corpse_retire_at[uuid] = arenaCorpseRetireAt(c.tables, run.actors[uuid], arenaMillis(c))
         delete run.in_fight[uuid]
         const camp = run.actors[uuid].camp
         run.scores[camp] = Math.max(0, run.scores[camp] - penalty)
