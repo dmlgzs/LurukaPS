@@ -285,22 +285,23 @@ export function enemyDefinition(tables, state, uuid) {
     if (rawHp === null) return null
     let phaseBase = rawHp,
         maxHp = Math.floor(rawHp)
-    // Current commissions and normal cultivation both apply the dungeon's
-    // base group scale before truncating HP. CultTrial's proxy27 branch does
-    // not merge participant coefficients. Archives retain their existing
+    // Current commissions, story dungeons and normal cultivation apply the
+    // base group scale before truncating HP. Story/CultTrial branches do not
+    // merge participant coefficients. Archives retain their existing
     // per-object projection in cultArchiveEnemyDefinition; do not scale twice.
     const normalCult = state.cultTrial?.map_id === state.world.map_id && !state.cultTrial.archive_id
+    const baseDungeon = normalCult || state.storyCampaign?.map_id === state.world.map_id
     if (
         kind === 3 &&
         worldRow &&
         !taskConfig &&
         dungeon &&
-        (state.entrust?.run?.map_id === state.world.map_id || normalCult) &&
+        (state.entrust?.run?.map_id === state.world.map_id || baseDungeon) &&
         scaleGroupId > 0
     ) {
         phaseBase = scaledEnemyHpValue(
             rawHp,
-            normalCult
+            baseDungeon
                 ? dungeonBaseEnemyScales(tables, dungeon.id, state.world.map_id, scaleGroupId)
                 : dungeonEnemyScales(tables, dungeon.id, state.world.map_id, scaleGroupId, 1),
         )
