@@ -3,6 +3,21 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
 const validIndex = (value) => Number.isInteger(value) && value > 0 && value <= 2147483647
+const sessionScopes = new WeakMap()
+
+export function combatSessionScope(c) {
+    let scope = sessionScopes.get(c)
+    if (scope) return scope
+    const token = c.combatSessionId ?? c.connectionKey
+    ensure(
+        typeof token === 'string' && token.length > 0,
+        'Combat report has no admitted connection',
+        ErrorCode.GameConfig,
+    )
+    scope = createHash('sha256').update(token).digest('hex')
+    sessionScopes.set(c, scope)
+    return scope
+}
 
 export function validateDamageReceipt(prior) {
     ensure(
@@ -86,7 +101,7 @@ export function combatHurtIsDuplicate(c, hurt) {
         ErrorCode.GameConfig,
     )
     const battle = c.state.combat,
-        scope = createHash('sha256').update(c.combatSessionId).digest('hex'),
+        scope = combatSessionScope(c),
         saved = battle.hurt_receipts,
         prior = saved?.scope === scope ? saved.receipt : undefined,
         result = damageReceipt(prior, hurt)

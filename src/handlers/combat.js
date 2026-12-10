@@ -6,6 +6,7 @@ import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
 import { acceptedHeroSkillEvidence } from '../hero-skill-evidence.js'
 import { recordHeroCooldown, recordPetCooldown, publishReadyChargeCooldowns } from '../hero-cooldowns.js'
 import { advanceCombatEnergy, settleCombatEnergy } from '../combat-energy.js'
+import { resetHitSpOnSkillStart, prepareHitSp, applyHitSp } from '../combat-hit-sp.js'
 import { recordAcceptedCharacterSkill } from '../character-skill-progress.js'
 import { recordCathbelleRelease } from '../cathbelle-release-progress.js'
 import { rubyConsumeObserver, clearRubyConsumeSource } from '../ruby-consume-progress.js'
@@ -266,6 +267,7 @@ export function registerCombat(on) {
             recordAndSyncHandbookSkill(c, p, r)
         }
         const heroSkillProof = acceptedHeroSkillEvidence(c, hero, r)
+        resetHitSpOnSkillStart(c, id, r)
         recordHeroCooldown(c, hero, r, heroSkillProof)
         if (recordAcceptedHeroSkill(c, hero, r, heroSkillProof)) notifyConditionAchievements(c, 'hero-skill-use')
         if (recordAcceptedCharacterSkill(c, hero, r, heroSkillProof)) notifyConditionAchievements(c, 'character-skill')
@@ -428,7 +430,8 @@ export function registerCombat(on) {
         const observeNoDamageHeroLoss = noDamageHeroLossObserver(c)
         tickServerBreaks(c)
         const entity = (id) => c.sharedBattle?.enemy(id) ?? battle.entities[id]
-        const reportSp = advanceCombatEnergy(c, battle, changed)
+        const energy = advanceCombatEnergy(c, battle, changed),
+            reportSp = energy.report
         const currentSp = (id) => {
             if (!id || id === '0') return undefined
             if (battle.npcDuel?.actors[id]) return entity(id)?.sp
@@ -729,13 +732,14 @@ export function registerCombat(on) {
                     introBarrier =
                         materialStoryPending(intro) &&
                         Number(BigInt(h.tar_id) & 0xffffffffn) === intro.materialStory.boss_id,
+                    hitSp = introBarrier ? null : prepareHitSp(c, h, energy),
                     duplicate = c.sharedBattle
                         ? h.hp_change !== undefined &&
                           (targetHero || targetDefinition || c.sharedBattle.spawned(h.tar_id)?.vitals) &&
                           c.sharedBattle.duplicate(h, rows.indexOf(row))
                         : battle.npcDuel
                           ? arenaHurtIsDuplicate(c, h)
-                          : h.hp_change !== undefined &&
+                          : (h.hp_change !== undefined || hitSp) &&
                             !introBarrier &&
                             (targetHero ||
                                 targetFriendlyPet ||
@@ -812,6 +816,7 @@ export function registerCombat(on) {
                     characterBreaks.edge(breakEdge)
                 }
                 reportSp(h.tar_id, h.tar_sp, h.tar_sp === undefined ? h.delta_sp : 0)
+                applyHitSp(c, hitSp, energy)
                 if (heroBefore !== undefined) {
                     const trace = (c.state.bossBattleTrace ??= [])
                     trace.push({

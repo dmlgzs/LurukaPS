@@ -17,6 +17,7 @@ import { combatEnemyRoot, combatEnemyReportIsCurrent } from './combat-enemy-life
 import { boundedSet } from './combat-state.js'
 import { observeArtifactSources } from './source-diagnostics.js'
 import { ensure } from './handlers/common.js'
+import { combatSessionScope } from './combat-hurt-receipts.js'
 import { ErrorCode } from './error-codes.js'
 const acceptedHurtBreakEdges = new WeakSet()
 
@@ -530,6 +531,8 @@ export function observeServerBreakElement(c, e, previous) {
                 attacker: buff.attacker_id,
                 source: buff.source_id,
                 skill: buff.from_params ?? 0,
+                source_param: buff.source_behavior_id,
+                ...(c.combatSessionId ? { source_scope: combatSessionScope(c) } : {}),
                 begin_time: buff.begin_time,
                 ...(e.verify_info?.op_time && BigInt(e.verify_info.op_time) > 0n
                     ? { report_time: e.verify_info.op_time }

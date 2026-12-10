@@ -53,6 +53,11 @@ export function advanceCombatEnergy(c, battle, changed) {
         control = manager?.groups.find((g) => g.id === manager.cur_group)?.control
     ensure(Number.isSafeInteger(nowMs) && nowMs >= 0, 'Invalid energy clock', ErrorCode.GameConfig)
     battle.energyUpdatedAt = c.now
+    // Native recoverInterval uses localTime, which advances outside combat
+    // too. Supported pause/resume and login boundaries use this same anchor.
+    if (!paused && battle.energyLocalRunning === true)
+        battle.energyLocalTimeMs = (battle.energyLocalTimeMs ?? 0) + Math.max(0, nowMs - anchor)
+    battle.energyLocalRunning = !paused
     battle.energyUpdatedAtMs = nowMs
     battle.energyRecoverActive = active
     const set = (id, spec, milli) => {
@@ -97,7 +102,14 @@ export function advanceCombatEnergy(c, battle, changed) {
         const next = absolute === null ? old + change : Math.max(old, absolute) + Math.min(0, change)
         set(id, spec, next)
     }
-    return reported
+    return {
+        report: reported,
+        specs,
+        credit: (id, points) => {
+            const spec = specs.get(id)
+            if (spec && Number.isFinite(points) && points !== 0) set(id, spec, current(id, spec) + points * 1000)
+        },
+    }
 }
 
 function recoveryRate(tables, battle, id, spec, control) {
@@ -122,6 +134,7 @@ export function resetCombatEnergyClock(state) {
     if (!state.combat) return
     delete state.combat.energyUpdatedAtMs
     state.combat.energyRecoverActive = false
+    state.combat.energyLocalRunning = false
 }
 
 // The existing scheduler only opens a draft when a whole SP point is due.
