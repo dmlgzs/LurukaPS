@@ -1,0 +1,177 @@
+import { heroModules, petModules, heroBattleLimits } from './battle.js'
+import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
+import { friendlyPetSp } from './friendly-pet-state.js'
+import { playerIsInBattle } from './player-battle-state.js'
+import { sceneModePayload } from './scene-mode.js'
+import { arenaBaseProperties, combatFloatPropertyValue } from './npc-kibo-properties.js'
+import { ensure } from './handlers/common.js'
+import { ErrorCode } from './error-codes.js'
+
+function energyActors(c, battle) {
+    const active = activeFormationManager(c.state),
+        formation = active?.groups.find((entry) => entry.id === active.cur_group),
+        heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
+        activePets = [...c.state.pets, ...temporaryPets(c.state)].filter(
+            (pet) => heroIds.has(pet.hero_id) && c.tables.find('template_value', pet.config_id),
+        ),
+        key = [...heroIds, ...activePets.map((pet) => pet.guid)].join(':')
+    if (battle.energyModel === 3 && battle.energyActorKey === key && battle.energySpecs)
+        return new Map(Object.entries(battle.energySpecs))
+    const heroes = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].filter((hero) =>
+            heroIds.has(hero.guid),
+        ),
+        modules = heroes.map((hero) => heroModules(c.tables, c.state, hero)),
+        specs = new Map()
+    const add = (id, info, kind, owner = id) => {
+        const attrs = info.modules.flatMap((module) => module.sub_modules).flatMap((sub) => sub.attrs?.attrs ?? [])
+        const sums = new Map()
+        for (const attr of attrs) sums.set(attr.attr_id, (sums.get(attr.attr_id) ?? 0) + Number(attr.attr_val))
+        const bases = arenaBaseProperties(c.tables, {
+            attrs: [...sums].map(([attr_id, value]) => ({ attr_id, attr_val: String(value) })),
+        })
+        const maxSp = heroBattleLimits(info).sp
+        if (maxSp > 0) specs.set(id, { kind, maxSp, bases, owner })
+    }
+    for (const info of modules) add(info.hero_guid, info, 'hero')
+    for (const pet of activePets) add(pet.guid, petModules(c.tables, c.state, pet, modules), 'pet', pet.hero_id)
+    battle.petSp ??= {}
+    battle.energyRemainders ??= {}
+    battle.energyActorKey = key
+    battle.energySpecs = Object.fromEntries(specs)
+    battle.energyModel = 3
+    return specs
+}
+export function advanceCombatEnergy(c, battle, changed) {
+    const specs = energyActors(c, battle),
+        nowMs = c.arena_now_ms ?? c.now * 1000,
+        mode = sceneModePayload(c.tables, c.state),
+        paused = c.state.world.pause?.operate && c.tables.find('scene_mode', mode?.mode)?.isTimeStop === 1,
+        active = !battle.npcDuel && playerIsInBattle(c.state) && !paused,
+        anchor = battle.energyUpdatedAtMs ?? nowMs,
+        seconds = active && battle.energyRecoverActive === true ? Math.max(0, nowMs - anchor) / 1000 : 0,
+        manager = activeFormationManager(c.state),
+        control = manager?.groups.find((g) => g.id === manager.cur_group)?.control
+    ensure(Number.isSafeInteger(nowMs) && nowMs >= 0, 'Invalid energy clock', ErrorCode.GameConfig)
+    battle.energyUpdatedAt = c.now
+    battle.energyUpdatedAtMs = nowMs
+    battle.energyRecoverActive = active
+    const set = (id, spec, milli) => {
+        const hero = spec.kind === 'hero' && c.state.player.heros_info.battle_infos.find((info) => info.hero_id === id),
+            before = hero ? hero.sp : friendlyPetSp(c.state, id),
+            // Keep fractional milli-points across reports. Flooring each
+            // packet turns native0.417/sec into0.416/sec at one-second cadence.
+            bounded = Math.max(0, Math.min(spec.maxSp * 1000, milli)),
+            after = Math.floor(bounded / 1000)
+        battle.energyRemainders[id] = bounded % 1000
+        if (hero) hero.sp = after
+        else battle.petSp[id] = after
+        if (after !== before)
+            changed.set(
+                id,
+                hero
+                    ? { uuid: id, hp: hero.hp, sp: after, alive_state: hero.alive_state, reason: 0 }
+                    : { uuid: id, sp: after, reason: 0 },
+            )
+    }
+    const current = (id, spec) =>
+        (spec.kind === 'hero'
+            ? (c.state.player.heros_info.battle_infos.find((info) => info.hero_id === id)?.sp ?? 0)
+            : friendlyPetSp(c.state, id)) *
+            1000 +
+        (battle.energyRemainders[id] ?? 0)
+    if (seconds)
+        for (const [id, spec] of specs) {
+            const hero = c.state.player.heros_info.battle_infos.find((h) => h.hero_id === id)
+            if (hero && (hero.hp <= 0 || hero.alive_state !== 0)) continue
+            const rate = recoveryRate(c.tables, battle, id, spec, control)
+            if (Number.isFinite(rate) && rate > 0) set(id, spec, current(id, spec) + rate * 1000 * seconds)
+        }
+    const reported = (id, snapshot, delta = 0) => {
+        const spec = specs.get(id)
+        if (!spec) return
+        const old = current(id, spec),
+            absolute = Number.isInteger(snapshot) && snapshot >= 0 ? snapshot * 10 : null,
+            change = Number.isInteger(delta) ? delta * 10 : 0
+        // The client can report an older SP snapshot after the server tick.
+        // Accept rising snapshots; a negative explicit delta can lower SP.
+        const next = absolute === null ? old + change : Math.max(old, absolute) + Math.min(0, change)
+        set(id, spec, next)
+    }
+    return reported
+}
+
+function recoveryRate(tables, battle, id, spec, control) {
+    const property = (key) => combatFloatPropertyValue(tables, spec.bases, battle.entities[id]?.break_properties, key)
+    return property(spec.owner === control ? 110 : 226) * (1 + property(227))
+}
+
+// Settle the OLD role/phase before a transition; calling again afterwards
+// arms the new phase at the same millisecond without retroactive credit.
+export function settleCombatEnergy(c, excludeId) {
+    const battle = c.state.combat
+    if (!battle || battle.map_id !== c.state.world.map_id || battle.npcDuel || c.state.sharedTeamRun) return 0
+    const changed = new Map()
+    advanceCombatEnergy(c, battle, changed)
+    const infos = [...changed.values()].filter((info) => info.uuid !== excludeId)
+    if (infos.length) c.push('CSProtoObjBattleInfoSync', { infos })
+    return infos.length
+}
+
+// Login preserves balances, not an online clock belonging to the old client.
+export function resetCombatEnergyClock(state) {
+    if (!state.combat) return
+    delete state.combat.energyUpdatedAtMs
+    state.combat.energyRecoverActive = false
+}
+
+// The existing scheduler only opens a draft when a whole SP point is due.
+// No per-frame source reconstruction, new timer or sub-point database writes.
+export function combatEnergyDue(tables, state, nowMs) {
+    const battle = state.combat
+    if (
+        !battle ||
+        battle.map_id !== state.world.map_id ||
+        battle.npcDuel ||
+        state.sharedTeamRun ||
+        !battle.energyRecoverActive ||
+        !Number.isSafeInteger(battle.energyUpdatedAtMs) ||
+        nowMs <= battle.energyUpdatedAtMs
+    )
+        return false
+    const mode = sceneModePayload(tables, state)
+    if (state.world.pause?.operate && tables.find('scene_mode', mode?.mode)?.isTimeStop === 1) return false
+    if (battle.energyModel !== 3 || !battle.energySpecs) return true
+    const manager = activeFormationManager(state),
+        control = manager?.groups.find((g) => g.id === manager.cur_group)?.control,
+        seconds = (nowMs - battle.energyUpdatedAtMs) / 1000
+    for (const [id, spec] of Object.entries(battle.energySpecs)) {
+        const hero = spec.kind === 'hero' && state.player.heros_info.battle_infos.find((h) => h.hero_id === id)
+        if (hero && (hero.hp <= 0 || hero.alive_state !== 0)) continue
+        const sp = hero ? hero.sp : friendlyPetSp(state, id)
+        if (sp >= spec.maxSp) continue
+        const rate = recoveryRate(tables, battle, id, spec, control),
+            projected = Math.min(spec.maxSp, sp + (battle.energyRemainders?.[id] ?? 0) / 1000 + rate * seconds)
+        if (Number.isFinite(rate) && rate > 0 && Math.floor(projected) > sp) return playerIsInBattle(state)
+    }
+    return false
+}
+
+// Compose with the scheduler's existing runtime fork. Only these additional
+// mutable branches belong to ordinary SP; module/base property caches are read-only.
+export function forkCombatEnergyState(base) {
+    return {
+        ...base,
+        player: {
+            ...base.player,
+            heros_info: {
+                ...base.player.heros_info,
+                battle_infos: base.player.heros_info.battle_infos.map((info) => ({ ...info })),
+            },
+        },
+        combat: {
+            ...base.combat,
+            petSp: { ...base.combat?.petSp },
+            energyRemainders: { ...base.combat?.energyRemainders },
+        },
+    }
+}

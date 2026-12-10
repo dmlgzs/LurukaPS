@@ -9,6 +9,7 @@ import { observeMountNoFood, mountNoFoodDue } from './mount-no-food-progress.js'
 import { homeEmptyWorkDue } from './home-empty-work-progress.js'
 import { mountActionPersistence } from './mount-action-persistence.js'
 import { createRebornDoorRuntime } from './reborn-door-runtime.js'
+import { combatEnergyDue, settleCombatEnergy, resetCombatEnergyClock, forkCombatEnergyState } from './combat-energy.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
@@ -2789,6 +2790,7 @@ export class Game {
         const petLifeReady = !!session?.entered && friendlyPetLifeDue(current, now, session.token)
         const medicineReady = medicineDue(current, now)
         const breakReady = serverBreakDue(current, arenaNowMs)
+        const energyReady = !!session?.entered && combatEnergyDue(this.tables, current, arenaNowMs)
         const entrustCorpseReady = !!session?.entered && entrustCorpsesDue(current, arenaNowMs)
         const worldCollectionReady = worldDailyCollectionsDue(current, now)
         const presentedWorld = current.world.map_load_finished,
@@ -2846,6 +2848,7 @@ export class Game {
                 !!abyssDue ||
                 !!npcArenaOutcome(current, exact)
         if (
+            !energyReady &&
             !entrustCorpseReady &&
             !emptyWorkReady &&
             !mountNoFoodReady &&
@@ -2961,6 +2964,14 @@ export class Game {
                     const changed = refreshDnaTrees(this.tables, state, now)
                     if (changed.length) packets.push(this.packet('CSProtoHomeSync', { home_builds: changed }))
                 }
+                if (energyReady)
+                    settleCombatEnergy({
+                        state,
+                        tables: this.tables,
+                        now,
+                        arena_now_ms: arenaNowMs,
+                        push: (name, value) => packets.push(this.packet(name, value)),
+                    })
                 if (breakReady)
                     tickServerBreaks({
                         state,
@@ -3235,9 +3246,14 @@ export class Game {
             },
             systemUnlockPersistence({
                 defer: !durable,
-                fork: durable ? undefined : forkNpcArenaRuntime,
+                fork: durable
+                    ? undefined
+                    : energyReady
+                      ? (base) => forkCombatEnergyState(forkNpcArenaRuntime(base))
+                      : forkNpcArenaRuntime,
                 persistWhen: !durable
                     ? (draft, base) =>
+                          energyReady ||
                           (!!draft.combat?.npcDuel?.result && !base.combat?.npcDuel?.result) ||
                           (draft.npcFirstElementProgress?.revision ?? 0) !==
                               (base.npcFirstElementProgress?.revision ?? 0)
@@ -3246,6 +3262,7 @@ export class Game {
         )
     }
     loginPackets(state, session, r, frame, id) {
+        resetCombatEnergyClock(state)
         repairEmptyCampaignRuntime(state)
         const now = this.clock()
         this.rebornDoors.project({

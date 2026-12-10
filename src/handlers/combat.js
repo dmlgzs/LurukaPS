@@ -5,9 +5,7 @@ import { recordSkillPosition } from '../skill-position-records.js'
 import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
 import { acceptedHeroSkillEvidence } from '../hero-skill-evidence.js'
 import { recordHeroCooldown, recordPetCooldown, publishReadyChargeCooldowns } from '../hero-cooldowns.js'
-import { playerIsInBattle } from '../player-battle-state.js'
-import { sceneModePayload } from '../scene-mode.js'
-import { arenaBaseProperties, combatFloatPropertyValue } from '../npc-kibo-properties.js'
+import { advanceCombatEnergy, settleCombatEnergy } from '../combat-energy.js'
 import { recordAcceptedCharacterSkill } from '../character-skill-progress.js'
 import { recordCathbelleRelease } from '../cathbelle-release-progress.js'
 import { rubyConsumeObserver, clearRubyConsumeSource } from '../ruby-consume-progress.js'
@@ -204,105 +202,6 @@ function limits(c, id) {
     const hero = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].find((h) => h.guid === id)
     return hero ? heroBattleLimits(heroModules(c.tables, c.state, hero)) : null
 }
-function energyActors(c, battle) {
-    const active = activeFormationManager(c.state),
-        formation = active?.groups.find((entry) => entry.id === active.cur_group),
-        heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
-        activePets = [...c.state.pets, ...temporaryPets(c.state)].filter(
-            (pet) => heroIds.has(pet.hero_id) && c.tables.find('template_value', pet.config_id),
-        ),
-        key = [...heroIds, ...activePets.map((pet) => pet.guid)].join(':')
-    if (battle.energyModel === 2 && battle.energyActorKey === key && battle.energySpecs)
-        return new Map(Object.entries(battle.energySpecs))
-    const heroes = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].filter((hero) =>
-            heroIds.has(hero.guid),
-        ),
-        modules = heroes.map((hero) => heroModules(c.tables, c.state, hero)),
-        specs = new Map()
-    const add = (id, info, kind) => {
-        const attrs = info.modules.flatMap((module) => module.sub_modules).flatMap((sub) => sub.attrs?.attrs ?? [])
-        const sums = new Map()
-        for (const attr of attrs) sums.set(attr.attr_id, (sums.get(attr.attr_id) ?? 0) + Number(attr.attr_val))
-        const bases = arenaBaseProperties(c.tables, {
-            attrs: [...sums].map(([attr_id, value]) => ({ attr_id, attr_val: String(value) })),
-        })
-        const maxSp = heroBattleLimits(info).sp
-        if (maxSp > 0) specs.set(id, { kind, maxSp, bases })
-    }
-    for (const info of modules) add(info.hero_guid, info, 'hero')
-    for (const pet of activePets) add(pet.guid, petModules(c.tables, c.state, pet, modules), 'pet')
-    battle.petSp ??= {}
-    battle.energyRemainders ??= {}
-    battle.energyActorKey = key
-    battle.energySpecs = Object.fromEntries(specs)
-    battle.energyModel = 2
-    return specs
-}
-function advanceEnergy(c, battle, changed) {
-    const specs = energyActors(c, battle),
-        previous = battle.energyUpdatedAt ?? c.now,
-        mode = sceneModePayload(c.tables, c.state),
-        paused = c.state.world.pause?.operate && c.tables.find('scene_mode', mode?.mode)?.isTimeStop === 1,
-        active = !battle.npcDuel && playerIsInBattle(c.state) && !paused,
-        anchor = Math.max(previous, c.state.world.pause?.updated_at ?? 0),
-        seconds = active && battle.energyRecoverActive === true ? Math.max(0, Math.min(30, c.now - anchor)) : 0,
-        manager = activeFormationManager(c.state),
-        control = manager?.groups.find((g) => g.id === manager.cur_group)?.control
-    battle.energyUpdatedAt = c.now
-    battle.energyRecoverActive = active
-    const set = (id, spec, milli) => {
-        const hero = spec.kind === 'hero' && c.state.player.heros_info.battle_infos.find((info) => info.hero_id === id),
-            before = hero ? hero.sp : friendlyPetSp(c.state, id),
-            // Keep fractional milli-points across reports. Flooring each
-            // packet turns native0.417/sec into0.416/sec at one-second cadence.
-            bounded = Math.max(0, Math.min(spec.maxSp * 1000, milli)),
-            after = Math.floor(bounded / 1000)
-        battle.energyRemainders[id] = bounded % 1000
-        if (hero) hero.sp = after
-        else battle.petSp[id] = after
-        if (after !== before)
-            changed.set(
-                id,
-                hero
-                    ? { uuid: id, hp: hero.hp, sp: after, alive_state: hero.alive_state, reason: 0 }
-                    : { uuid: id, sp: after, reason: 0 },
-            )
-    }
-    const current = (id, spec) =>
-        (spec.kind === 'hero'
-            ? (c.state.player.heros_info.battle_infos.find((info) => info.hero_id === id)?.sp ?? 0)
-            : friendlyPetSp(c.state, id)) *
-            1000 +
-        (battle.energyRemainders[id] ?? 0)
-    if (seconds)
-        for (const [id, spec] of specs) {
-            const hero = c.state.player.heros_info.battle_infos.find((h) => h.hero_id === id)
-            if (hero && (hero.hp <= 0 || hero.alive_state !== 0)) continue
-            const owner =
-                    spec.kind === 'pet'
-                        ? [...c.state.pets, ...temporaryPets(c.state)].find((p) => p.guid === id)?.hero_id
-                        : id,
-                property = (key) =>
-                    combatFloatPropertyValue(c.tables, spec.bases, battle.entities[id]?.break_properties, key),
-                // Current SPSystem0600c9fb: front110/back226, then227.
-                // BattlePropertyData divides by battle_info.isCalRatio; wire
-                // SPR_SEC=4170 is0.417 points/sec, not4.17 points/sec.
-                rate = property(owner === control ? 110 : 226) * (1 + property(227))
-            if (Number.isFinite(rate) && rate > 0) set(id, spec, current(id, spec) + rate * 1000 * seconds)
-        }
-    const reported = (id, snapshot, delta = 0) => {
-        const spec = specs.get(id)
-        if (!spec) return
-        const old = current(id, spec),
-            absolute = Number.isInteger(snapshot) && snapshot >= 0 ? snapshot * 10 : null,
-            change = Number.isInteger(delta) ? delta * 10 : 0
-        // The client can report an older SP snapshot after the server tick.
-        // Accept rising snapshots; a negative explicit delta can lower SP.
-        const next = absolute === null ? old + change : Math.max(old, absolute) + Math.min(0, change)
-        set(id, spec, next)
-    }
-    return reported
-}
 export function registerCombat(on) {
     const characterDamagePrograms = [characterSummonDamageSource, lumiDamageSource, xiangziSummonDamageSource]
     const characterHealingPrograms = [characterHealSource, teraraHealSource]
@@ -336,6 +235,7 @@ export function registerCombat(on) {
         const hero = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].find((h) => h.guid === id),
             config = hero && (heroBattleConfig(c.tables, hero) || c.tables.find('hero', hero.conf_id))
         if (config && pairs(config.skillList).get(4) === r.skill.skill_id) {
+            settleCombatEnergy(c, id)
             const value = c.state.player.heros_info.battle_infos.find((h) => h.hero_id === id)
             if (value) {
                 value.sp = 0
@@ -353,6 +253,7 @@ export function registerCombat(on) {
                 ?.split('#')
                 .map(Number)
             if (signature?.[1] === r.skill.skill_id) {
+                settleCombatEnergy(c, id)
                 battle.petSp ??= {}
                 battle.petSp[id] = 0
                 if (battle.energyRemainders) battle.energyRemainders[id] = 0
@@ -527,7 +428,7 @@ export function registerCombat(on) {
         const observeNoDamageHeroLoss = noDamageHeroLossObserver(c)
         tickServerBreaks(c)
         const entity = (id) => c.sharedBattle?.enemy(id) ?? battle.entities[id]
-        const reportSp = advanceEnergy(c, battle, changed)
+        const reportSp = advanceCombatEnergy(c, battle, changed)
         const currentSp = (id) => {
             if (!id || id === '0') return undefined
             if (battle.npcDuel?.actors[id]) return entity(id)?.sp

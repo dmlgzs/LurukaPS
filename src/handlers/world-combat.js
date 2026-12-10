@@ -1,4 +1,5 @@
 import { recordRandomHabitatRelation } from '../world-random-habitats.js'
+import { settleCombatEnergy } from '../combat-energy.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
 import { recordPetCombatSpecies } from '../pet-combat-species-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
@@ -33,6 +34,7 @@ function runtime(c) {
     return state
 }
 function clearHatredWithDeltas(c, battle, id, isPlayer = false) {
+    settleCombatEnergy(c)
     const noDamageBefore = noDamageBossRelationSnapshot(c)
     // Clear only affected edges. A target reset may also reset its entire
     // monster group; full10808 would reset unrelated battles as well.
@@ -43,6 +45,7 @@ function clearHatredWithDeltas(c, battle, id, isPlayer = false) {
         ]),
     )
     const changed = clearHatred(battle, id, isPlayer)
+    settleCombatEnergy(c)
     if (!changed) return false
     observeNoDamageBossRelations(c, noDamageBefore)
     for (const [field, entries] of Object.entries(before))
@@ -139,6 +142,7 @@ export function pruneInactiveCampaignRelations(c, ids = []) {
         if (group) groups.set(group.root, group)
     }
     if (!groups.size) return false
+    settleCombatEnergy(c)
     const noDamageBefore = noDamageBossRelationSnapshot(c)
     battle.hatred = Object.fromEntries(
         Object.entries(battle.hatred).map(([name, entries]) => [
@@ -151,6 +155,7 @@ export function pruneInactiveCampaignRelations(c, ids = []) {
         c.push('CSProtoHatredResetSync', { is_player: false, obj_id: group.root })
     }
     observeNoDamageBossRelations(c, noDamageBefore)
+    settleCombatEnergy(c)
     return true
 }
 export function finishEnemyGroupRelations(c, id, authoritativeGroup = null) {
@@ -163,6 +168,7 @@ export function finishEnemyGroupRelations(c, id, authoritativeGroup = null) {
         if (!authoritativeGroup) recordBossFirstClear(c, id)
         return false
     }
+    settleCombatEnergy(c)
     battle.completedRelationGroups = { ...battle.completedRelationGroups, [group.root]: true }
     battle.hatred = Object.fromEntries(
         Object.entries(battle.hatred).map(([name, entries]) => [
@@ -171,6 +177,7 @@ export function finishEnemyGroupRelations(c, id, authoritativeGroup = null) {
         ]),
     )
     for (const member of group.members) clearHatred(battle, member)
+    settleCombatEnergy(c)
     c.push('CSProtoHatredResetSync', { is_player: false, obj_id: group.root })
     if (!authoritativeGroup) recordBossFirstClear(c, id)
     return true
@@ -353,8 +360,10 @@ export function registerWorldCombat(on) {
                     : previous.player_obj_ids.filter((x) => !playerIds.includes(x)),
             }
             ensure(value.target_obj_ids.length <= 256 && value.player_obj_ids.length <= 64, 'Hatred list too large')
+            settleCombatEnergy(c)
             if (!value.target_obj_ids.length && !value.player_obj_ids.length) delete table[id]
             else boundedSet(table, id, value, 512)
+            settleCombatEnergy(c)
             if (targetIds.length || playerIds.length) recordRandomHabitatRelation(c, [id, ...targetIds], !!r.inc)
             if (
                 r.inc &&

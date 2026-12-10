@@ -1,4 +1,5 @@
 import { reconcileMedicineContext } from '../medicine-state.js'
+import { settleCombatEnergy } from '../combat-energy.js'
 import { registerHeroEquipment } from './hero-equipment.js'
 import { isPreviousTrialActor } from './trial-groups.js'
 import { syncBattle } from '../battle.js'
@@ -129,6 +130,7 @@ export function registerCollection(on) {
             }
             for (const id of ids) prepareFormationPet(c, pet(c.state, id))
         }
+        settleCombatEnergy(c)
         m.last_group = m.cur_group
         m.cur_group = r.group_id
         reconcileMedicineContext(c.state, c.now)
@@ -150,6 +152,7 @@ export function registerCollection(on) {
             'Control not in group',
         )
         checkNormalPets(c, g, r.type)
+        settleCombatEnergy(c)
         g.control = r.control
         syncGroupControl(c, r.type)
         return {}

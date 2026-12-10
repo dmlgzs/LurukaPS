@@ -4,6 +4,7 @@ import { ensure, pet } from './handlers/common.js'
 import { pushSceneMode } from './scene-mode.js'
 import { publishWorldCampaignClock } from './world-campaign-clock.js'
 import { publishHeroCooldowns } from './hero-cooldowns.js'
+import { settleCombatEnergy } from './combat-energy.js'
 import { publishCombatEnemyActivations, replayCombatEnemyTerminals } from './handlers/world-combat.js'
 import { recordSceneFirstVisit } from './scene-first-visits.js'
 
@@ -87,6 +88,7 @@ export function registerClientReports(on, protocol) {
         pushSceneMode(c)
         publishWorldCampaignClock(c)
         publishHeroCooldowns(c)
+        settleCombatEnergy(c)
         const ready = { ...c, pushBefore: c.push }
         publishCombatEnemyActivations(ready)
         replayCombatEnemyTerminals(ready)

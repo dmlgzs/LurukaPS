@@ -1,4 +1,5 @@
 import { acceptHeroFoodPause } from '../hero-food.js'
+import { settleCombatEnergy } from '../combat-energy.js'
 import { recordSpecialMiss } from '../special-miss-progress.js'
 import { recordLocalCampaignStory } from '../campaign-playable-story.js'
 import { isPreviousTrialActor } from './trial-groups.js'
@@ -26,7 +27,9 @@ import { recordWorldTime } from '../world-time.js'
 export function registerClientState(on, store) {
     on('GamePause', (c, r) => {
         const gameTime = String(r.game_time ?? '0')
+        settleCombatEnergy(c)
         const accepted = () => {
+            settleCombatEnergy(c)
             reconcileHeroCooldownPause(c)
             acceptHeroFoodPause(c)
             return { operate: c.state.world.pause.operate, game_time: c.state.world.pause.game_time }
