@@ -1,6 +1,6 @@
 import { matchesHeroSkillEvidence } from './hero-skill-evidence.js'
-import { heroSkillSlotBindings } from './battle.js'
-import { activeFormationManager, temporaryHeroes } from './trial-actors.js'
+import { heroSkillSlotBindings, petSkillSlotBindings } from './battle.js'
+import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { arenaSkillLogic } from './kibo-arena-attributes.js'
 import { sceneModePayload } from './scene-mode.js'
 import { boundedSet } from './combat-state.js'
@@ -50,6 +50,31 @@ function row(value) {
 // No new cooldown formula or charge regeneration rule is inferred here.
 export function recordHeroCooldown(c, hero, request, proof) {
     if (!matchesHeroSkillEvidence(proof, c, hero, request)) return false
+    return recordCooldown(c, hero.guid, request)
+}
+
+export function recordPetCooldown(c, pet, request) {
+    if (!pet || c.state.sharedTeamRun || c.state.combat?.npcDuel) return false
+    const manager = activeFormationManager(c.state),
+        group = manager?.groups.find((g) => g.id === manager.cur_group)
+    if (!group?.heros.some((slot) => slot.pet_id === pet.guid && slot.hero_id !== '0')) return false
+    const slots = petBindings(c, pet)?.get(request.skill?.skill_id)
+    if (!slots?.size || (request.skill.slot && !slots.has(request.skill.slot))) return false
+    return recordCooldown(c, pet.guid, request)
+}
+
+function petBindings(c, pet) {
+    try {
+        return petSkillSlotBindings(c.tables, c.state, pet)
+    } catch {
+        diagnose('current-pet-cooldown-bindings-unavailable')
+        return null
+    }
+}
+
+// Preserve the version1 actor-guid ledger for old hero records. Pet facts use
+// the same time/pause accounting; publishing still checks current bindings.
+function recordCooldown(c, guid, request) {
     const skill = request.skill,
         logic = arenaSkillLogic(c.tables, skill.skill_id)
     if (logic?.coolDownCount !== 0) return false // Charge reconstruction remains TODO.
@@ -66,7 +91,7 @@ export function recordHeroCooldown(c, hero, request, proof) {
         return false
     }
     const saved = ledger(c) ?? { version: 1, actors: {} },
-        skills = { ...saved.actors[hero.guid] },
+        skills = { ...saved.actors[guid] },
         previous = skills[skill.skill_id]
     if (previous && BigInt(row(previous).begin_time) >= BigInt(begin)) return false
     boundedSet(
@@ -76,7 +101,7 @@ export function recordHeroCooldown(c, hero, request, proof) {
         128,
     )
     const actors = { ...saved.actors }
-    boundedSet(actors, hero.guid, skills, 64)
+    boundedSet(actors, guid, skills, 64)
     c.state.combat.heroCooldowns = { ...saved, actors }
     return true
 }
@@ -123,12 +148,16 @@ export function publishHeroCooldowns(c) {
     const manager = activeFormationManager(c.state),
         group = manager?.groups.find((g) => g.id === manager.cur_group),
         known = new Map([...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].map((h) => [h.guid, h])),
+        pets = new Map([...c.state.pets, ...temporaryPets(c.state)].map((pet) => [pet.guid, pet])),
         shift = saved.paused_at_ms === undefined ? 0n : BigInt(Math.max(0, nowMs - saved.paused_at_ms))
     let count = 0
-    for (const guid of new Set((group?.heros ?? []).map((s) => s.hero_id))) {
-        if (!saved.actors[guid] || !known.has(guid)) continue
-        const bindings = heroSkillSlotBindings(c.tables, c.state, known.get(guid)),
-            skill_info = []
+    for (const guid of new Set((group?.heros ?? []).flatMap((s) => [s.hero_id, s.pet_id]))) {
+        if (!saved.actors[guid] || (!known.has(guid) && !pets.has(guid))) continue
+        const bindings = known.has(guid)
+            ? heroSkillSlotBindings(c.tables, c.state, known.get(guid))
+            : petBindings(c, pets.get(guid))
+        if (!bindings) continue
+        const skill_info = []
         for (const value of Object.values(saved.actors[guid])) {
             const current = row(value)
             if (!bindings.has(current.skill_id) || arenaSkillLogic(c.tables, current.skill_id)?.coolDownCount !== 0)

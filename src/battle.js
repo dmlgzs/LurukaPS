@@ -135,6 +135,23 @@ export function heroSkillSlotBindings(tables, state, hero) {
     }
     return bindings
 }
+// Read the same skill-bearing sources as petModules without rebuilding its
+// numeric attributes for each cast. Abyss actors retain their frozen modules.
+export function petSkillSlotBindings(tables, state, pet) {
+    const skills = pet.abyss
+            ? (state.abyssRun?.petAttrs?.[pet.guid]?.modules ?? []).flatMap((module) =>
+                  module.sub_modules.flatMap((sub) => sub.skills?.skills ?? []),
+              )
+            : [...(pet.inherent_skills ?? []), ...geneStartupSkills(tables, pet)],
+        bindings = new Map()
+    for (const skill of skills) {
+        if (!(skill.skill_id > 0)) continue
+        if (!bindings.has(skill.skill_id)) bindings.set(skill.skill_id, new Set())
+        bindings.get(skill.skill_id).add(skill.skill_slot ?? 0)
+    }
+    return bindings
+}
+
 export function heroModules(tables, state, hero) {
     if (hero.abyss) {
         const data = state.abyssRun?.heroAttrs?.[hero.guid]
