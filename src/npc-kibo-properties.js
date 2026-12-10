@@ -148,6 +148,27 @@ export function combatPropertyValue(tables, bases, changes, id, normalized = tru
     )
 }
 
+// Current ordinary BattlePropertyData.GetPropertyValue performs float32
+// operations. Do not send its SP rates through the arena/MyFloat quantizer.
+// SPSystem requests null tags, so only the untagged dynamic components apply.
+export function combatFloatPropertyValue(tables, bases, changes, id) {
+    const row = propertyCatalog(tables).get(id)
+    ensure(row && bases, 'Combat property source unavailable', ErrorCode.GameConfig)
+    if (!bases[id] && row.attrDefault === -10000) return 0
+    const source = bases[id] ?? { base: row.attrDefault, extra: 0, percent: 0 },
+        values = changes?.[id] ?? {},
+        ratio = row.isCalRatio === 1 ? 10000 : row.isCalRatio === 2 ? 1000 : 1,
+        base = F(F(F(source.base) * F(1 + F(source.percent))) + F(source.extra)),
+        raw =
+            values['6:0'] !== undefined
+                ? F(values['6:0'])
+                : F(F(F(base + F(values['3:0'] ?? 0)) * F(1 + F(values['5:0'] ?? 0))) + F(values['4:0'] ?? 0))
+    let value = F(raw / ratio)
+    if (row.useMininumValue) value = Math.max(value, F(row.minimumValue / ratio))
+    if (row.useMaximumValue) value = Math.min(value, F(row.maximumValue / ratio))
+    return value
+}
+
 export function captureArenaProperties(c, uuid) {
     const base = c.state.combat.npcDuel?.actors[uuid]?.base_properties
     ensure(base, 'Arena base properties unavailable', ErrorCode.InvalidLogic)

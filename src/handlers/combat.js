@@ -7,7 +7,7 @@ import { acceptedHeroSkillEvidence } from '../hero-skill-evidence.js'
 import { recordHeroCooldown, recordPetCooldown, publishReadyChargeCooldowns } from '../hero-cooldowns.js'
 import { playerIsInBattle } from '../player-battle-state.js'
 import { sceneModePayload } from '../scene-mode.js'
-import { arenaBaseProperties, combatPropertyValue } from '../npc-kibo-properties.js'
+import { arenaBaseProperties, combatFloatPropertyValue } from '../npc-kibo-properties.js'
 import { recordAcceptedCharacterSkill } from '../character-skill-progress.js'
 import { recordCathbelleRelease } from '../cathbelle-release-progress.js'
 import { rubyConsumeObserver, clearRubyConsumeSource } from '../ruby-consume-progress.js'
@@ -253,7 +253,9 @@ function advanceEnergy(c, battle, changed) {
     const set = (id, spec, milli) => {
         const hero = spec.kind === 'hero' && c.state.player.heros_info.battle_infos.find((info) => info.hero_id === id),
             before = hero ? hero.sp : friendlyPetSp(c.state, id),
-            bounded = Math.max(0, Math.min(spec.maxSp * 1000, Math.floor(milli))),
+            // Keep fractional milli-points across reports. Flooring each
+            // packet turns native0.417/sec into0.416/sec at one-second cadence.
+            bounded = Math.max(0, Math.min(spec.maxSp * 1000, milli)),
             after = Math.floor(bounded / 1000)
         battle.energyRemainders[id] = bounded % 1000
         if (hero) hero.sp = after
@@ -281,7 +283,7 @@ function advanceEnergy(c, battle, changed) {
                         ? [...c.state.pets, ...temporaryPets(c.state)].find((p) => p.guid === id)?.hero_id
                         : id,
                 property = (key) =>
-                    combatPropertyValue(c.tables, spec.bases, battle.entities[id]?.break_properties, key),
+                    combatFloatPropertyValue(c.tables, spec.bases, battle.entities[id]?.break_properties, key),
                 // Current SPSystem0600c9fb: front110/back226, then227.
                 // BattlePropertyData divides by battle_info.isCalRatio; wire
                 // SPR_SEC=4170 is0.417 points/sec, not4.17 points/sec.
