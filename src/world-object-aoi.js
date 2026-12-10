@@ -31,6 +31,27 @@ const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0x
 const positive = (value) => uint(value) && value > 0
 const valid = (condition, text) => ensure(condition, text, ErrorCode.GameConfig)
 const catalogs = new WeakMap()
+const bornCatalogs = new WeakMap()
+function monsterBornElements(tables, packId) {
+    let cache = bornCatalogs.get(tables)
+    if (!cache) bornCatalogs.set(tables, (cache = new Map()))
+    if (!cache.has(packId)) {
+        const pack = tables.find('enemy_pack', packId)
+        ensure(pack, 'Monster birth pack is unavailable', ErrorCode.NoEnemyConf)
+        // AI heroes initialize through their own hero path, not
+        // AliveElementSystem.SyncMonsterElements(MonsterData).
+        const ids =
+            pack.specialCreateType === 1
+                ? []
+                : String(pack.bornElement ?? '')
+                      .split('|')
+                      .filter(Boolean)
+                      .map(Number)
+        valid(ids.every(positive), 'Monster born element configuration is malformed')
+        cache.set(packId, [...new Set(ids)])
+    }
+    return cache.get(packId)
+}
 const catalog = (tables) => {
     let value = catalogs.get(tables)
     if (!value) catalogs.set(tables, (value = new WorldObjectCatalog(tables, tables.abyss_directory)))
@@ -719,6 +740,15 @@ export function createWorldObjectAoi(c, request) {
                 enemy_pack: descriptor.definition.pack_id,
                 mob_cfg_id: descriptor.definition.config_id,
             }
+            // EntityService caches op11 config IDs separately from ordinary
+            // add/delete instances. The normal (non-simulator) monster init
+            // reads this list, and checks existence before injecting a buff.
+            // No server-side instance UID or client report admission is made.
+            data.element_infos = monsterBornElements(c.tables, descriptor.definition.pack_id).map((cfg_id) => ({
+                op: 11,
+                tar_id: id,
+                buff: { cfg_id },
+            }))
             // Official AOI includes the base/max snapshot even for a single
             // bar. SetMonsterBaseData stores it in the cold entity cache.
             // Keep10010 reserved for real phase initialization/transitions;
