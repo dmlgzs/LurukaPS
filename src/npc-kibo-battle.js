@@ -253,7 +253,7 @@ export function npcArenaAppearances(state) {
 
 // All runtime edits replace only small combat branches, preserving rollback
 // isolation under Game.forkFastCombat and avoiding full account copies.
-export function setArenaInFight(c, actor, move, inFight, first = false) {
+export function setArenaInFight(c, actor, move, inFight, first = false, notify = true) {
     c = arenaContext(c)
     const battle = combatState(c.state, c.now)
     if (inFight)
@@ -280,9 +280,20 @@ export function setArenaInFight(c, actor, move, inFight, first = false) {
     } else delete run.in_fight[actor.uuid]
     battle.npcDuel = inFight ? recordNoviceNpcDeployment(c.tables, run, actor, arenaMillis(c)) : run
     if (!inFight) clearArenaCardControls(c, actor.uuid)
-    c.pushBefore('SCProtoKiboInFightChange', {
-        changes: [{ kibo_guid: actor.uuid, in_fight: inFight, pos: move.pos, angle: move.angle, is_first: first }],
-    })
+    const change = { kibo_guid: actor.uuid, in_fight: inFight, pos: move.pos, angle: move.angle, is_first: first }
+    if (notify) c.pushBefore('SCProtoKiboInFightChange', { changes: [change] })
+    return change
+}
+
+export function deployArenaPet(c, actor, move, replacement = '0') {
+    const previous = c.state.combat.npcDuel,
+        changes = [setArenaInFight(c, actor, move, true, false, false)]
+    if (replacement !== '0')
+        changes.push(
+            setArenaInFight(c, previous.actors[replacement], previous.in_fight[replacement].move, false, false, false),
+        )
+    // Current client consumes the new card and return target in one batch.
+    c.pushBefore('SCProtoKiboInFightChange', { changes })
 }
 
 export function syncNpcArenaEntities(c, selfAttributes) {
@@ -537,8 +548,7 @@ export function registerNpcArenaSummons(on) {
             return {}
         }
         consumeArenaPoint(c, camp)
-        if (replacement !== '0') setArenaInFight(c, run.actors[replacement], run.in_fight[replacement].move, false)
-        setArenaInFight(c, actor, move, true)
+        deployArenaPet(c, actor, move, replacement)
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
         publishArenaEnergy(c)
         return {}
@@ -697,8 +707,14 @@ export function processNpcArenaQueue(c) {
     const entries = Object.entries(run.npc_queue)
     if (!entries.length) return
     const [uuid, request] = entries[0],
-        actor = run.actors[uuid]
-    if (!actor || c.state.combat.entities[uuid]?.hp === 0 || run.in_fight[uuid]) {
+        actor = run.actors[uuid],
+        replacement = String(request.replace_kibo_guid ?? '0')
+    if (
+        !actor ||
+        c.state.combat.entities[uuid]?.hp === 0 ||
+        run.in_fight[uuid] ||
+        (replacement !== '0' && (run.actors[replacement]?.camp !== 2 || !run.in_fight[replacement]))
+    ) {
         const queue = { ...run.npc_queue }
         delete queue[uuid]
         c.state.combat.npcDuel = { ...run, npc_queue: queue }
@@ -713,7 +729,7 @@ export function processNpcArenaQueue(c) {
     }
     const active = Object.keys(run.in_fight).filter((id) => run.actors[id].camp === 2).length
     if (
-        active >= c.tables.find('kibo_duel', run.duel_id).KiboNumber ||
+        active - (replacement !== '0' ? 1 : 0) >= c.tables.find('kibo_duel', run.duel_id).KiboNumber ||
         run.energy[2].points < 100 - 1e-7 ||
         arenaMillis(c) < run.gcd_until[2]
     )
@@ -722,7 +738,7 @@ export function processNpcArenaQueue(c) {
     const queue = { ...c.state.combat.npcDuel.npc_queue }
     delete queue[uuid]
     c.state.combat.npcDuel = { ...c.state.combat.npcDuel, npc_queue: queue }
-    setArenaInFight(c, actor, { pos: request.pos, angle: (((request.angle ?? 0) % 360) + 360) % 360 }, true)
+    deployArenaPet(c, actor, { pos: request.pos, angle: (((request.angle ?? 0) % 360) + 360) % 360 }, replacement)
 }
 
 export function recordNpcArenaDeaths(c) {
