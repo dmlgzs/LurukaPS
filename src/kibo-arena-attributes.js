@@ -4,22 +4,31 @@ import { pairs, specialAttributes } from './battle.js'
 import { petDuelComprehension } from './pet-duel-comprehension.js'
 import { geneStartupSkills } from './pet-dna-skills.js'
 import { numericGeneAttributes } from './pet-gene-numeric.js'
+import { petSoulAttributes } from './pet-star-soul.js'
 import { arenaBaseProperties, arenaBasePropertyValue } from './npc-kibo-properties.js'
 const skillLogicIndices = new WeakMap()
 const childSkillIndices = new WeakMap()
 const individualIndices = new WeakMap()
 
 function individualAttributes(tables) {
-    if (!individualIndices.has(tables))
+    if (!individualIndices.has(tables)) {
+        const rows = tables.get('battle_info'),
+            groups = new Map()
+        for (const row of rows) {
+            const [group, kind] = String(row.attrGroup).split('|').map(Number)
+            if (group > 0 && kind === 3) groups.set(group, row.attrVal)
+        }
         individualIndices.set(tables, {
             hobbies: new Map(tables.get('pet_hobby').map((row) => [row.id, pairs(row.baseAttribute)])),
-            ratios: new Set(
-                tables
-                    .get('battle_info')
-                    .filter((row) => row.isRatio === 1)
-                    .map((row) => row.attrVal),
+            ratios: new Set(rows.filter((row) => row.isRatio === 1).map((row) => row.attrVal)),
+            extras: new Map(
+                rows.map((row) => [
+                    row.attrVal,
+                    groups.get(Number(String(row.attrGroup).split('|')[0])) ?? row.attrVal,
+                ]),
             ),
         })
+    }
     return individualIndices.get(tables)
 }
 
@@ -122,9 +131,18 @@ export function arenaPetAttributes(tables, petId, level, profile = null) {
     }
     for (const [id, value] of pairs(pet.kiboBaseAttribute))
         attributes.set(id, value / (specialAttributes.has(id) ? 10000 : 1))
-    if (profile)
+    if (profile) {
         for (const [id, value] of numericGeneAttributes(tables, profile))
             attributes.set(id, (attributes.get(id) ?? 0) + value)
+        // Current petState.getPetOriginalProperty_New passes heroId0 in arena:
+        // no hero inheritance. PetStarSoulAttrProvider remains active and
+        // routes cumulative attrSumParam through ResolveAttrGroup.extraId.
+        const extras = individualAttributes(tables).extras
+        for (const [source, value] of petSoulAttributes(tables, profile)) {
+            const id = extras.get(source) ?? source
+            attributes.set(id, (attributes.get(id) ?? 0) + value)
+        }
+    }
     // These are the pre-initialization wire values. SPSystem overwrites its
     // runtime bases later; publishing simulator zeroes/capacity here discards
     // the current roster contract and its outside-battle preview values.
