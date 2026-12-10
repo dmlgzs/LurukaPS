@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
 const int = (value) => Number.isSafeInteger(value) && value >= -0x80000000 && value <= 0x7fffffff
+const baseCache = new WeakMap()
 function baseScales(tables, dungeon, mapId, groupId) {
     const seen = new Set()
     for (const part of String(dungeon.difficultIndex ?? '')
@@ -40,7 +41,11 @@ function baseScales(tables, dungeon, mapId, groupId) {
 export function dungeonBaseEnemyScales(tables, dungeonId, mapId, groupId) {
     const dungeon = tables.find('dungeon', dungeonId)
     ensure(dungeon, 'Dungeon enemy scale configuration unavailable', ErrorCode.DungeonConfNotExist)
-    return baseScales(tables, dungeon, mapId, groupId)
+    let cache = baseCache.get(tables)
+    if (!cache) baseCache.set(tables, (cache = new Map()))
+    const key = `${dungeonId}:${mapId}:${groupId}`
+    if (!cache.has(key)) cache.set(key, baseScales(tables, dungeon, mapId, groupId))
+    return cache.get(key)
 }
 
 // Current GetMultiAttScale06008732: float32 merge then conv.i4; preserve base

@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fixture } from './cult-archive-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
-import { enemyDefinition } from '../src/enemy-state.js'
+import { enemyDefinition, enemyBaseHpValue } from '../src/enemy-state.js'
 const request = { activity_id: 60001, trial_id: 306, archive_id: 1 }
 function saved(f, values) {
     f.start()
@@ -71,7 +71,8 @@ test('9610 enters the real 306/32280/6557 route with archived templates and an i
                                   : monster.object_id <= 40
                                     ? 7
                                     : 8
-            assert.equal(monster.max_hp, Math.floor(base.max_hp * scale))
+            assert.equal(base.max_hp, monster.max_hp, 'spawn and later combat share the scaled definition')
+            assert.equal(monster.max_hp, Math.floor(Math.fround(enemyBaseHpValue(f.tables, base) * Math.fround(scale))))
         }
         f.call('MultiCampaignPlayerLoaded')
         f.call('StartDungeonClientOk')

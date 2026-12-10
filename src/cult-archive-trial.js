@@ -65,41 +65,6 @@ export function cultArchiveLoadout(catalog, run, config, liveGrowup) {
     return selected ? { ...config, herointerimid: selected.herointerimid, petinterimid: selected.petinterimid } : config
 }
 
-const scales = new WeakMap()
-export function cultArchiveEnemyDefinition(tables, run, definition) {
-    if (!run.archive_id || !definition) return definition
-    let byDungeon = scales.get(tables)
-    if (!byDungeon) scales.set(tables, (byDungeon = new Map()))
-    let byObject = byDungeon.get(run.dungeon_id)
-    if (!byObject) {
-        byObject = new Map()
-        // TDDungeon.GetWorldMap2AttScaleDict 060202a7: object ID followed
-        // by (attribute, permyriad scale) pairs. Attribute 5 is max HP.
-        for (const text of String(tables.find('dungeon', run.dungeon_id)?.difficultIndex ?? '')
-            .split('|')
-            .filter(Boolean)) {
-            const [id, ...pairs] = text.split('#').map(Number)
-            ensure(
-                pairs.length && pairs.length % 2 === 0 && [id, ...pairs].every(Number.isSafeInteger),
-                'Invalid cultivation dungeon attribute scale',
-                ErrorCode.GameConfig,
-            )
-            const values = new Map()
-            for (let i = 0; i < pairs.length; i += 2) values.set(pairs[i], pairs[i + 1])
-            byObject.set(id, values)
-        }
-        byDungeon.set(run.dungeon_id, byObject)
-    }
-    const scale = byObject.get(definition.object_id)?.get(5) ?? 10000,
-        max_hp = Math.floor((definition.max_hp * scale) / 10000)
-    ensure(
-        Number.isSafeInteger(max_hp) && max_hp > 0 && max_hp <= 0xffffffff,
-        'Invalid cultivation dungeon HP scale',
-        ErrorCode.GameConfig,
-    )
-    return { ...definition, max_hp }
-}
-
 export function recordCultArchiveResult(tables, state, now) {
     const run = state.cultTrial
     if (!run?.archive_id || !run.battle_complete || run.result_published) return false

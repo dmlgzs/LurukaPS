@@ -11,7 +11,7 @@ import { enemyDefinition } from './enemy-state.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { completedEnemyGroup } from './enemy-group-completion.js'
 import { activityTables } from './activity-tables.js'
-import { recordCultArchiveResult, cultArchiveEnemyDefinition } from './cult-archive-trial.js'
+import { recordCultArchiveResult } from './cult-archive-trial.js'
 import { growupArchiveSnapshot } from './growup-archive.js'
 import { recordCultTrialHistory } from './cult-trial-history.js'
 import { cultActivityAttrExtra } from './cult-activity-attributes.js'
@@ -232,7 +232,7 @@ export function ensureCultTrialScene(tables, state, now) {
         const states = combatEntityStates(battle)
         const monsters = packs.map((_, slot) => {
             const uid = ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(row.id)).toString(),
-                definition = cultArchiveEnemyDefinition(tables, run, enemyDefinition(tables, state, uid))
+                definition = enemyDefinition(tables, state, uid)
             ensure(definition, 'Missing cultivation trial enemy attributes', ErrorCode.NoEnemyConf)
             const entity = (battle.entities[uid] = states[uid] ?? {
                 uuid: uid,
