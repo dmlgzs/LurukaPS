@@ -308,8 +308,11 @@ export function enemyDefinition(tables, state, uuid) {
         maxHp = Math.floor(phaseBase)
     }
     if (state.abyssRun?.map_id === state.world.map_id) {
-        maxHp = Math.floor((maxHp * abyssEnemyHpScale(tables, state.abyssRun.dungeon_id, object)) / 10000)
-        phaseBase = maxHp
+        phaseBase = scaledEnemyHpValue(
+            rawHp,
+            new Map([[5, abyssEnemyHpScale(tables, state.abyssRun.dungeon_id, object)]]),
+        )
+        maxHp = Math.floor(phaseBase)
     }
     if (!Number.isSafeInteger(maxHp) || maxHp <= 0 || maxHp > 0xffffffff) return null
     return {
