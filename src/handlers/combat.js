@@ -50,6 +50,7 @@ import { recordNpcArenaDeaths } from '../npc-kibo-battle.js'
 import { recordArenaHpStatistics, publishArenaStatistics } from '../npc-kibo-statistics.js'
 import { recordArenaTrainerSkill, recordArenaTrainerStop } from '../npc-kibo-trainer-skills.js'
 import { recordArenaControlEvent } from '../npc-kibo-controls.js'
+import { recordArenaGuideCost } from '../npc-kibo-guide-cost.js'
 import { recordArenaDamageElement, arenaDamageRecord, arenaDamageElement } from '../npc-kibo-damage-inputs.js'
 import { arenaNumericalConfig } from '../npc-kibo-damage-amounts.js'
 import { arenaHurtIsDuplicate } from '../npc-kibo-hurt-receipts.js'
@@ -951,6 +952,7 @@ export function registerCombat(on) {
                 recordArenaControlEvent(c, e)
                 recordArenaElementOrigin(c, e)
                 recordArenaDamageElement(c, e)
+                recordArenaGuideCost(c, e)
                 if (rubyConsumption || e.buff?.cfg_id === 103002049 || c.state.combat.rubyConsumeRuntime) {
                     rubyConsumption ??= rubyConsumeObserver(c)
                     rubyConsumption.element(e, priorTeachingElement)
