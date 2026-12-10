@@ -193,7 +193,7 @@ export function arenaAttributePayload(tables, state) {
             profile = { ...source, guid: entry.guid, config_id: trial.trialPet, lv: trial.trialPetLevel, hero_id: '0' }
         } else profile = state.pets.find((p) => p.guid === entry.id)
         ensure(profile, 'Arena pet unavailable')
-        const attributes = arenaPetAttributes(tables, profile.config_id, profile.lv)
+        const attributes = arenaPetAttributes(tables, profile.config_id, profile.lv, entry.is_trial ? null : profile)
         infos.push({
             pet_guid: entry,
             attrs: attributes.attrs,

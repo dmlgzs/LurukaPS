@@ -90,7 +90,7 @@ test('SP init, cap and ordinary cast gains follow every NPC pet configuration', 
         assert.equal(config.ultimate.skill_slot, 206)
         assert.equal(
             Number(arenaPetAttributes(tables, id, 1).attrs.attrs.find((attr) => attr.attr_id === 6).attr_val),
-            config.max * 10000,
+            100,
         )
         assert.ok(
             config.skills
@@ -99,6 +99,7 @@ test('SP init, cap and ordinary cast gains follow every NPC pet configuration', 
         )
     }
     const f = context()
+    assert.equal(f.run().actors[f.self.uuid].base_properties[6].base, arenaSpConfig(tables, f.self.config_id).max)
     const packets = f.tick(101)
     assert.equal(f.sp(f.self.uuid), 59, 'ten Q16 passive steps plus40 once at ordinary slot1 start')
     assert.ok(packets.findIndex((packet) => packet.id === 11101) < packets.findIndex((packet) => packet.id === 10009))

@@ -103,6 +103,8 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
         const baseProperties = arenaBaseProperties(tables, info.attrs)
         // SPSystem.InitKiboRingConfig replaces the wire MAXSP external base.
         baseProperties[6] = { base: arenaSpConfig(tables, info.pet_conf_id).max, extra: 0, percent: 0 }
+        // Match SPSystem.InitKiboRingConfig after its wire roster was read.
+        for (const id of [105, 110, 226, 227]) baseProperties[id] = { base: 0, extra: 0, percent: 0 }
         const skillLevels = arenaSkillLevels(tables, info.skills)
         const maxHp = arenaBasePropertyValue(tables, baseProperties, 5)
         ensure(
