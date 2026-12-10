@@ -79,6 +79,13 @@ test('ordinary hurt SP notifications do not feed report hundredths back into the
         assert.equal(omitted.tar_sp, undefined, 'absence is not an unsolicited energy reset')
         assert.equal(omitted.from_sp, undefined)
         assert.equal(savedHero().sp, 97)
+        const staleTarget = notify(report(13, enemy, hero, { hp_change: 0, tar_sp: 10000 }), 13)
+        assert.equal(staleTarget.tar_sp, 97, 'target snapshots do not mint positive energy')
+        const staleSource = notify(report(14, hero, enemy, { hp_change: 0, from_sp: 10000 }), 14)
+        assert.equal(staleSource.from_sp, 97, 'attacker snapshots do not mint positive energy')
+        const explicit = notify(report(15, enemy, hero, { hp_change: 0, tar_sp: 9400, delta_sp: -300 }), 15)
+        assert.equal(explicit.tar_sp, 94, 'a supplied snapshot does not hide an explicit negative delta')
+        assert.equal(explicit.delta_sp, undefined, 'the accepted delta is not subtracted a second time by the receiver')
     } finally {
         f.store.close()
     }

@@ -817,7 +817,7 @@ export function registerCombat(on) {
                     characterBreaks ??= nonoBreakObserver(c)
                     characterBreaks.edge(breakEdge)
                 }
-                reportSp(h.tar_id, h.tar_sp, h.tar_sp === undefined ? h.delta_sp : 0)
+                reportSp(h.tar_id, h.tar_sp, h.delta_sp)
                 applyHitSp(c, hitSp, energy)
                 if (heroBefore !== undefined) {
                     const trace = (c.state.bossBattleTrace ??= [])

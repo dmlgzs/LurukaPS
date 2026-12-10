@@ -93,6 +93,7 @@ export function hitSpFixture(name, { pets = false, heroIds = [199001, 108001] } 
         free = false,
         index,
         loss = -1,
+        snapshotSp,
     } = {}) => {
         const uid = String(++effect),
             n = index ?? ++damage,
@@ -133,7 +134,7 @@ export function hitSpFixture(name, { pets = false, heroIds = [199001, 108001] } 
                             element_uniqueId: '3',
                             skill_id: 5,
                             hp_change: loss,
-                            from_sp: Math.floor(total(owner)) * 100,
+                            from_sp: snapshotSp ?? Math.floor(total(owner)) * 100,
                             dmg_inc_id: n,
                         },
                     },

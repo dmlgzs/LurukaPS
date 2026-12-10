@@ -110,9 +110,15 @@ export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
         const old = current(id, spec),
             absolute = Number.isInteger(snapshot) && snapshot >= 0 ? snapshot * 10 : null,
             change = Number.isInteger(delta) ? delta * 10 : 0
-        // The client can report an older SP snapshot after the server tick.
-        // Accept rising snapshots; a negative explicit delta can lower SP.
-        const next = absolute === null ? old + change : Math.max(old, absolute) + Math.min(0, change)
+        // Native ParseInfo samples SP; it does not authorize positive energy.
+        // Importing an older high snapshot could refund an accepted ultimate.
+        // Shared/arena runs retain their separate, preexisting snapshot path.
+        const legacy = c.state.sharedTeamRun || battle.npcDuel,
+            next = legacy
+                ? snapshot === undefined
+                    ? old + change
+                    : Math.max(old, absolute ?? old)
+                : old + Math.min(0, change)
         set(id, spec, next)
     }
     return {

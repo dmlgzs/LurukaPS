@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { hitSpFixture } from './combat-hit-sp-fixture.js'
+import { heroSkillSlotBindings } from '../src/battle.js'
 
 const near = (actual, expected) => assert(Math.abs(actual - expected) < 0.000002, `${actual} ~= ${expected}`)
 test('accepted hit SP uses current effect source, per-source interval, fresh active cast and atomic hurt receipts', () => {
@@ -64,6 +65,20 @@ test('accepted hit SP uses current effect source, per-source interval, fresh act
         f.start()
         f.call('BattleInfoReduce', noHp.request)
         near(f.total(hero), 9.38, 'omitted HP still uses the global damage receipt across a new active cast')
+        f.store.transact(f.account, 0, (state) => {
+            state.player.heros_info.battle_infos.find((h) => h.hero_id === hero).sp = 100
+            state.combat.energyRemainders[hero] = 0
+        })
+        const actor = f.state().player.heros_info.heros.find((h) => h.guid === hero),
+            [ultimate] = [...heroSkillSlotBindings(f.tables, f.state(), actor)].find(([, slots]) => slots.has(4))
+        f.start(hero, ultimate)
+        near(f.total(hero), 0)
+        f.hit({ target: f.targets[1], snapshotSp: 10000 })
+        near(
+            f.total(hero),
+            1.1725,
+            'a late pre-spend snapshot does not refund the ultimate; only verified hit gain applies',
+        )
     } finally {
         f.close()
     }
