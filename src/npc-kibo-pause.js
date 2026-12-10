@@ -9,8 +9,10 @@ import {
 } from './npc-kibo-clock.js'
 import { advanceArenaSp, publishArenaSp } from './npc-kibo-sp.js'
 import { stopArenaPetAI } from './npc-kibo-pet-ai.js'
-import { npcArenaOutcome, settleNpcArena } from './npc-kibo-result.js'
+import { npcArenaOutcome } from './npc-kibo-result.js'
 import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
+import { ErrorCode } from './error-codes.js'
+import { ensure } from './handlers/common.js'
 
 const shifted = (value, delta) => (Number.isFinite(value) ? value + delta : value)
 const deadline = (value, delta) => (value ? shifted(value, delta) : value)
@@ -48,10 +50,14 @@ export function updateNpcArenaPause(c, request) {
     if (request.operate) {
         if (!run.pause) {
             advanceArenaScores(c)
-            if (phase === 4 && npcArenaOutcome(c.state, c.now)) {
-                settleNpcArena(c)
-                return false
-            }
+            // A terminal boundary cannot admit a new world pause. Settling
+            // here used to enter STORY and then let the caller pause it.
+            // Reject this request atomically; the normal tick owns settlement.
+            ensure(
+                phase !== 4 || !npcArenaOutcome(c.state, c.now),
+                'NPC arena has reached settlement and cannot be paused',
+                ErrorCode.PlayerPauseErr,
+            )
             advanceArenaEnergy(c)
             advanceArenaSp(c)
             stopArenaPetAI(c)
