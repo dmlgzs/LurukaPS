@@ -450,6 +450,7 @@ export function registerKiboDuel(on, tables, protocol) {
             name,
         })
         c.pushBefore('CSProtoKiboDuelAttrInfoSync', arenaAttributePayload(tables, c.state))
+        c.resetSoloArenaLobby?.()
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', { pet_guids: petGuids })
         c.pushBefore(
             'SCProtoKiboDuelArenaFirstInfoSync',
@@ -611,7 +612,10 @@ export function registerKiboDuel(on, tables, protocol) {
         delete c.state.kiboDuelLoadingCompleteAt
         delete c.state.kiboDuelFirstGuid
         delete c.state.kiboDuelFirstConfirmedAt
-        if (soloNpc) c.clearSoloCampaignMembers?.()
+        if (soloNpc) {
+            c.clearSoloCampaignMembers?.()
+            c.resetSoloArenaLobby?.()
+        }
         return {}
     }
     on('MultiCampaignQuit', quit)

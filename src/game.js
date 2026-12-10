@@ -34,7 +34,7 @@ import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-
 import { publishWorldBossDaily } from './world-boss-daily.js'
 import { refreshWorldBossRespawns } from './world-boss-respawn.js'
 import { worldBossRespawnDue } from './world-boss-respawn-state.js'
-import { registerTeamV2 } from './team-v2.js'
+import { registerTeamV2, TeamV2Reason } from './team-v2.js'
 import { withGmBattleSession } from './gm-session-battle.js'
 import { reconcilePetChoiceReceiptGroup } from './pet-choice-receipt-group.js'
 import { prepareStarterPetChoice } from './starter-pet-choice.js'
@@ -1011,6 +1011,34 @@ export class Game {
             player_attr_list: [],
             team_option_list: [],
             player_status_list: [],
+        })
+        return true
+    }
+    resetSoloArenaLobby(c) {
+        if (this.legacyMatchTeams.roomFor(c.id) || this.teamV2.roomFor(c.id)) return false
+        // Current TeamMatchDataBeh keeps these separately from9567. Empty
+        // invite reason0 is a no-op in OnInviteSync; don't invent a cancellation.
+        c.pushBefore('CSProtoTeamV2MatchNotify', {
+            typ: 1,
+            dungeon_system_id: 0,
+            match_time: '0',
+            succeed: false,
+            reason: 1,
+            match: { state: 0, timestamp: '0' },
+        })
+        c.pushBefore('CSProtoTeamV2TeamUpdateNotify', {
+            reason: TeamV2Reason.LOGIN,
+            team: {
+                team_id: '0',
+                typ: 1,
+                captain: 0,
+                member_list: [],
+                state: 0,
+                target: { dungeon_system_id: 0, dungeon_end_time: '0' },
+                limit: { level: 0 },
+                change_target: { dungeon_system_id: 0, dungeon_end_time: '0' },
+                play: { map_id: 0, line_id: 0 },
+            },
         })
         return true
     }
@@ -2049,6 +2077,7 @@ export class Game {
                 }
                 bindCurrencySpendingContext(context)
                 context.clearSoloCampaignMembers = () => this.clearSoloCampaignMembers(context)
+                context.resetSoloArenaLobby = () => this.resetSoloArenaLobby(context)
                 if (!battleReport) {
                     prepareStamina(this.tables, state, now)
                     preparePetHandbook(this.tables, state)
