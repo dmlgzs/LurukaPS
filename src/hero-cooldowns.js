@@ -24,6 +24,8 @@ function ledger(c) {
             saved.version === 1 &&
             object(saved.actors) &&
             Object.keys(saved.actors).length <= 64 &&
+            (saved.pending_charges === undefined ||
+                (object(saved.pending_charges) && Object.keys(saved.pending_charges).length <= 64)) &&
             (saved.paused_at_ms === undefined || uint(saved.paused_at_ms)),
         'Hero cooldown ledger is malformed',
         ErrorCode.GameConfig,
@@ -39,7 +41,13 @@ function row(value) {
             stamp(value.cd_time_p) &&
             BigInt(value.cd_time_p) >= BigInt(value.begin_time) &&
             uint(value.cd) &&
-            value.cd <= 0xffffffff,
+            value.cd <= 0xffffffff &&
+            (value.charge_count === undefined ||
+                (uint(value.charge_count) &&
+                    uint(value.charge_max) &&
+                    value.charge_max > 0 &&
+                    value.charge_count < value.charge_max &&
+                    value.cd > 0)),
         'Hero cooldown record is malformed',
         ErrorCode.GameConfig,
     )
@@ -47,7 +55,8 @@ function row(value) {
 }
 
 // Keep the accepted client's deadline separately from the running animation.
-// No new cooldown formula or charge regeneration rule is inferred here.
+// Charged records additionally retain the next recharge boundary. A cast's
+// reported begin+duration is NOT necessarily that boundary after a second use.
 export function recordHeroCooldown(c, hero, request, proof) {
     if (!matchesHeroSkillEvidence(proof, c, hero, request)) return false
     return recordCooldown(c, hero.guid, request)
@@ -77,7 +86,10 @@ function petBindings(c, pet) {
 function recordCooldown(c, guid, request) {
     const skill = request.skill,
         logic = arenaSkillLogic(c.tables, skill.skill_id)
-    if (logic?.coolDownCount !== 0) return false // Charge reconstruction remains TODO.
+    const charged = logic?.coolDownCount > 0 && logic.coolDownHint === 0
+    // Windowed combos/dodges and externally replenished magazines have other
+    // native semantics. Their cast deadline alone does not prove regeneration.
+    if (logic?.coolDownCount !== 0 && !charged) return false
     const begin = String(skill.begin_time ?? '0'),
         end = String(skill.cd_time_p ?? '0')
     if (
@@ -94,12 +106,29 @@ function recordCooldown(c, guid, request) {
         skills = { ...saved.actors[guid] },
         previous = skills[skill.skill_id]
     if (previous && BigInt(row(previous).begin_time) >= BigInt(begin)) return false
-    boundedSet(
-        skills,
-        skill.skill_id,
-        { skill_id: skill.skill_id, begin_time: begin, cd_time_p: end, cd: Number(BigInt(end) - BigInt(begin)) },
-        128,
-    )
+    const next = {
+        skill_id: skill.skill_id,
+        begin_time: begin,
+        cd_time_p: end,
+        cd: Number(BigInt(end) - BigInt(begin)),
+    }
+    if (charged) {
+        if (!uint(skill.segment) || skill.segment >= logic.coolDownCount || next.cd === 0) {
+            diagnose('accepted-charge-has-no-supported-count')
+            return false
+        }
+        // Only a known full->one-used transition can establish the first
+        // recharge boundary; do not invent a phase for legacy partial data.
+        const prior = previous?.charge_max === logic.coolDownCount ? projectCharge(previous, BigInt(begin)) : null
+        if (!prior && skill.segment !== logic.coolDownCount - 1) {
+            diagnose('accepted-charge-has-no-recharge-origin')
+            return false
+        }
+        if (prior && prior.segment < logic.coolDownCount) next.cd_time_p = prior.cd_time_p
+        next.charge_count = skill.segment
+        next.charge_max = logic.coolDownCount
+    }
+    boundedSet(skills, skill.skill_id, next, 128)
     const actors = { ...saved.actors }
     boundedSet(actors, guid, skills, 64)
     c.state.combat.heroCooldowns = { ...saved, actors }
@@ -129,7 +158,10 @@ export function reconcileHeroCooldownPause(c) {
             Object.entries(skills).map(([id, value]) => {
                 const current = row(value),
                     end = BigInt(current.cd_time_p)
-                const next = end > BigInt(saved.paused_at_ms) ? end + delta : end
+                // A charge record may already have crossed its first boundary
+                // while later charges are still recovering. Shift the cycle,
+                // not only a deadline that happens to remain in the future.
+                const next = current.charge_count !== undefined || end > BigInt(saved.paused_at_ms) ? end + delta : end
                 ensure(next <= 0xffffffffffffffffn, 'Hero cooldown deadline overflow', ErrorCode.GameConfig)
                 return [id, { ...current, cd_time_p: String(next) }]
             }),
@@ -139,7 +171,32 @@ export function reconcileHeroCooldownPause(c) {
     delete next.paused_at_ms
     c.state.combat.heroCooldowns = next
 }
+// Native type1 replenishes one charge at each boundary, up to the table cap.
+// Continue the most recently accepted duration; no guessed stat/CD formula.
+function projectCharge(value, now) {
+    const end = BigInt(value.cd_time_p),
+        period = BigInt(value.cd)
+    const gained = now < end ? 0n : 1n + (now - end) / period
+    const segment = value.charge_count + Number(gained > BigInt(value.charge_max) ? BigInt(value.charge_max) : gained)
+    return segment >= value.charge_max
+        ? { segment: value.charge_max, cd_time_p: '0' }
+        : { segment, cd_time_p: String(end + gained * period) }
+}
+
 export function publishHeroCooldowns(c) {
+    return publishCooldowns(c)
+}
+
+// Hero11904 and post-initialization attribute watchers are native warm signals.
+// Never compensate a cold snapshot by adding one: warm10800 consumes it as-is.
+export function publishReadyChargeCooldowns(c, ids, pendingOnly = false) {
+    const saved = ledger(c)
+    if (!saved) return 0
+    const ready = new Set([...ids].map(String).filter((id) => !pendingOnly || saved.pending_charges?.[id]))
+    return ready.size ? publishCooldowns(c, ready) : 0
+}
+
+function publishCooldowns(c, readyActors) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return 0
     const saved = ledger(c)
     if (!saved) return 0
@@ -150,8 +207,10 @@ export function publishHeroCooldowns(c) {
         known = new Map([...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].map((h) => [h.guid, h])),
         pets = new Map([...c.state.pets, ...temporaryPets(c.state)].map((pet) => [pet.guid, pet])),
         shift = saved.paused_at_ms === undefined ? 0n : BigInt(Math.max(0, nowMs - saved.paused_at_ms))
+    const pending = { ...saved.pending_charges }
     let count = 0
     for (const guid of new Set((group?.heros ?? []).flatMap((s) => [s.hero_id, s.pet_id]))) {
+        if (readyActors && !readyActors.has(guid)) continue
         if (!saved.actors[guid] || (!known.has(guid) && !pets.has(guid))) continue
         const bindings = known.has(guid)
             ? heroSkillSlotBindings(c.tables, c.state, known.get(guid))
@@ -160,16 +219,33 @@ export function publishHeroCooldowns(c) {
         const skill_info = []
         for (const value of Object.values(saved.actors[guid])) {
             const current = row(value)
-            if (!bindings.has(current.skill_id) || arenaSkillLogic(c.tables, current.skill_id)?.coolDownCount !== 0)
+            if (!bindings.has(current.skill_id)) continue
+            const logic = arenaSkillLogic(c.tables, current.skill_id),
+                charged = current.charge_count !== undefined
+            if (
+                charged
+                    ? logic?.coolDownHint !== 0 || logic?.coolDownCount !== current.charge_max
+                    : readyActors || logic?.coolDownCount !== 0
+            )
                 continue
+            if (charged && !readyActors) {
+                boundedSet(pending, guid, true, 64)
+                continue
+            }
             const end = BigInt(current.cd_time_p),
-                adjusted = end + (saved.paused_at_ms !== undefined && end > BigInt(saved.paused_at_ms) ? shift : 0n),
-                ready = adjusted <= BigInt(nowMs)
+                adjusted =
+                    end +
+                    (saved.paused_at_ms !== undefined && (charged || end > BigInt(saved.paused_at_ms)) ? shift : 0n)
             ensure(adjusted <= 0xffffffffffffffffn, 'Hero cooldown sync overflow', ErrorCode.GameConfig)
+            const charge = charged ? projectCharge({ ...current, cd_time_p: String(adjusted) }, BigInt(nowMs)) : null
+            const deadline = charge?.cd_time_p ?? String(adjusted),
+                ready = deadline === '0' || BigInt(deadline) <= BigInt(nowMs)
             skill_info.push({
-                ...current,
-                ...(ready ? { begin_time: '0', cd_time_p: '0', cd: 0 } : { cd_time_p: String(adjusted) }),
-                segment: 0,
+                skill_id: current.skill_id,
+                begin_time: current.begin_time,
+                cd: current.cd,
+                ...(ready ? { begin_time: '0', cd_time_p: '0', cd: 0 } : { cd_time_p: deadline }),
+                segment: charge?.segment ?? 0,
             })
         }
         if (skill_info.length) {
@@ -178,6 +254,9 @@ export function publishHeroCooldowns(c) {
             c.push('CSProtoSkillChgNtf', { guid, force_flush: false, skill_info })
             count++
         }
+        if (readyActors) delete pending[guid]
     }
+    if (JSON.stringify(pending) !== JSON.stringify(saved.pending_charges ?? {}))
+        c.state.combat.heroCooldowns = { ...saved, pending_charges: pending }
     return count
 }

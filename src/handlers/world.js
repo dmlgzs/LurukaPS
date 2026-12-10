@@ -6,6 +6,7 @@ import { refreshWorldBossRespawns } from '../world-boss-respawn.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { publishWorldCampaignClock } from '../world-campaign-clock.js'
+import { publishReadyChargeCooldowns } from '../hero-cooldowns.js'
 import { savedWorldObjectSnapshot } from '../saved-world-objects.js'
 import { worldPositionPayload } from '../world-position-payload.js'
 import { beginMountActionLifecycle, endMountActionLifecycle, isExitedMountAction } from '../mount-action-lifecycle.js'
@@ -642,6 +643,17 @@ export function registerWorld(on) {
     })
     on('StateUpdate', (c, r) => {
         const m = r.move_msg
+        // Native hero/pet attribute watchers are registered only after their
+        // awaited entity/system initialization. Consume queued recovery once.
+        if (!m || m.map_id === c.state.world.map_id)
+            publishReadyChargeCooldowns(
+                c,
+                (r.attribute_list?.infos ?? [])
+                    .slice(0, 256)
+                    .filter((i) => i.attributes?.length)
+                    .map((i) => i.uuid),
+                true,
+            )
         if (!m) return
         const w = c.state.world
         if (m.map_id !== w.map_id && isPreviousSceneMovement(c.state, m.map_id)) return

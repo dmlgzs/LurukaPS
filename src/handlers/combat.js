@@ -4,7 +4,7 @@ import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-sourc
 import { recordSkillPosition } from '../skill-position-records.js'
 import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
 import { acceptedHeroSkillEvidence } from '../hero-skill-evidence.js'
-import { recordHeroCooldown, recordPetCooldown } from '../hero-cooldowns.js'
+import { recordHeroCooldown, recordPetCooldown, publishReadyChargeCooldowns } from '../hero-cooldowns.js'
 import { recordAcceptedCharacterSkill } from '../character-skill-progress.js'
 import { recordCathbelleRelease } from '../cathbelle-release-progress.js'
 import { rubyConsumeObserver, clearRubyConsumeSource } from '../ruby-consume-progress.js'
@@ -1166,6 +1166,7 @@ export function registerCombat(on) {
             selected = shared?.own ?? new Set(activeIds.map((id) => actor(c, id))),
             battle = c.state.combat?.map_id === c.state.world.map_id ? c.state.combat : { elements: {} }
         refreshHeroGradeElements(c, new Set([...selected, ...ids.filter((id) => previewIds.has(String(id)))]), battle)
+        publishReadyChargeCooldowns(c, selected)
         if (shared?.remote.length) c.push('SCProtoBattleInfoReduceNtf', elementReplayPacket(shared.remote))
     })
     on('SkillEffectDone', (c, r) => {

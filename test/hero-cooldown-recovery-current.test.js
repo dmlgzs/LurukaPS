@@ -13,7 +13,7 @@ test('accepted noncharge hero cooldown survives11102, pause and reconnect then r
             bindings = heroSkillSlotBindings(f.tables, state, hero),
             logic = new Map(f.tables.get('skillsub_logic').map((s) => [s.skillId, s])),
             skill = [...bindings].find(([id]) => logic.get(id)?.coolDownCount === 0 && logic.get(id).coolDown > 0),
-            charged = [...bindings].find(([id]) => logic.get(id)?.coolDownCount > 0)
+            charged = [...bindings].find(([id]) => logic.get(id)?.coolDownCount > 0 && logic.get(id).coolDownHint > 0)
         assert(skill && charged)
         const [id, slots] = skill,
             duration = logic.get(id).coolDown,
