@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 
 const { formulas } = JSON.parse(fs.readFileSync(new URL('../configs/npc-arena-formulas.json', import.meta.url), 'utf8'))
+export const arenaFormulaExpression = (id) => formulas[id]?.display
 const F = Math.fround
 
 function roundEven(value) {

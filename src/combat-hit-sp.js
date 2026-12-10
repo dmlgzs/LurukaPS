@@ -16,7 +16,8 @@ const F = Math.fround,
     object = (v) => v && typeof v === 'object' && !Array.isArray(v),
     warnings = new Set(),
     rosters = new WeakMap()
-const u64 = (v) => typeof v === 'string' && /^(0|[1-9]\d*)$/.test(v) && BigInt(v) <= 0xffffffffffffffffn
+export const spSourceParameter = (v) =>
+    typeof v === 'string' && /^(0|[1-9]\d*)$/.test(v) && BigInt(v) <= 0xffffffffffffffffn
 ensure(
     catalog.schema === 1 &&
         JSON.stringify(catalog.fields) === '["recoverSP","petRecoverSP","recoverInterval"]' &&
@@ -30,7 +31,7 @@ ensure(
     ErrorCode.GameConfig,
 )
 const maxInterval = Math.max(0, ...Object.values(catalog.elements).map((r) => r[2]))
-function party(c) {
+export function spParty(c) {
     let result = rosters.get(c)
     if (!result) {
         const manager = activeFormationManager(c.state),
@@ -45,7 +46,7 @@ function party(c) {
     }
     return result
 }
-function diagnose(reason) {
+export function diagnoseSpRecovery(reason) {
     if (warnings.has(reason)) return
     warnings.add(reason)
     console.warn('[combat-hit-sp]', JSON.stringify({ reason, action: 'keep-hurt-skip-unproven-energy' }))
@@ -64,20 +65,42 @@ function ledger(c) {
                 object(old.actors) &&
                 object(old.starts) &&
                 Object.keys(old.actors).length <= 64 &&
-                Object.keys(old.starts).length <= 64,
+                Object.keys(old.starts).length <= 64 &&
+                (old.executions === undefined || (object(old.executions) && Object.keys(old.executions).length <= 64)),
             'Hit SP interval ledger is malformed',
             ErrorCode.GameConfig,
         )
     const result =
         old?.scope === scope && old.epoch === epoch ? old : { version: 1, scope, epoch, actors: {}, starts: {} }
-    if (Object.keys(result.starts).length < 64 && Object.keys(result.actors).length < 64) return result
+    if (
+        Object.keys(result.starts).length < 64 &&
+        Object.keys(result.actors).length < 64 &&
+        Object.keys(result.executions ?? {}).length < 64
+    )
+        return result
     // Retire unloaded actors, never a still-active actor's unexpired interval.
-    const ids = party(c).ids
+    const ids = spParty(c).ids
     return {
         ...result,
         starts: Object.fromEntries(Object.entries(result.starts).filter(([id]) => ids.has(id))),
+        executions: Object.fromEntries(Object.entries(result.executions ?? {}).filter(([id]) => ids.has(id))),
         actors: Object.fromEntries(Object.entries(result.actors).filter(([id]) => ids.has(id))),
     }
+}
+
+// Instant SpElement reports carry the native execution counter, separate from
+// damage indexes. Keep its high-water mark across active skill timer resets.
+export function claimSpExecution(c, owner, value) {
+    const index = String(value ?? '0')
+    if (!spSourceParameter(index) || BigInt(index) === 0n || BigInt(index) >> 32n !== BigInt(c.id)) return false
+    const saved = ledger(c),
+        prior = saved.executions?.[owner]
+    if (prior !== undefined) {
+        ensure(spSourceParameter(prior), 'SP execution receipt is malformed', ErrorCode.GameConfig)
+        if (BigInt(index) <= BigInt(prior)) return false
+    }
+    c.state.combat.hitSpRecovery = { ...saved, executions: { ...saved.executions, [owner]: index } }
+    return true
 }
 
 // SkillPlayer.Start transmits177 (OnSkillStart), clearing THIS actor's map.
@@ -86,13 +109,13 @@ export function resetHitSpOnSkillStart(c, actor, request) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
     const logic = arenaSkillLogic(c.tables, request.skill?.skill_id)
     if (!logic || logic.skillLogicType === 6) return
-    if (!party(c).ids.has(actor)) return
+    if (!spParty(c).ids.has(actor)) return
     const index = String(request.verify_info?.battle_index ?? '0')
-    if (!u64(index) || BigInt(index) === 0n || BigInt(index) >> 32n !== BigInt(c.id)) return
+    if (!spSourceParameter(index) || BigInt(index) === 0n || BigInt(index) >> 32n !== BigInt(c.id)) return
     const saved = ledger(c),
         prior = saved.starts[actor]
     if (prior !== undefined) {
-        ensure(u64(prior), 'Hit SP skill-start receipt is malformed', ErrorCode.GameConfig)
+        ensure(spSourceParameter(prior), 'Hit SP skill-start receipt is malformed', ErrorCode.GameConfig)
         if (BigInt(index) <= BigInt(prior)) return
     }
     c.state.combat.hitSpRecovery = {
@@ -113,22 +136,22 @@ export function prepareHitSp(c, hurt, energy) {
     if (!values) return null
     if (
         record.source_scope !== combatSessionScope(c) ||
-        !u64(record.source_param) ||
+        !spSourceParameter(record.source_param) ||
         record.source_param === '0' ||
         (hurt.skill_id !== undefined && hurt.skill_id !== record.skill)
     ) {
-        diagnose('unverified-damage-source-parameter')
+        diagnoseSpRecovery('unverified-damage-source-parameter')
         return null
     }
     const owner = energy.specs.has(record.attacker)
         ? record.attacker
         : registeredWorldSummonChain(c, record.attacker)?.owner
-    if (!owner || !energy.specs.has(owner) || !party(c).ids.has(owner)) return null
+    if (!owner || !energy.specs.has(owner) || !spParty(c).ids.has(owner)) return null
     const source = config.snapshot
         ? record.snapshot?.[record.attacker]
         : (energy.specs.get(record.attacker) ?? breakActor(c, record.attacker))
     if (!source?.bases) {
-        diagnose('unavailable-attacker-property-source')
+        diagnoseSpRecovery('unavailable-attacker-property-source')
         return null
     }
     const property = (id) =>
@@ -169,7 +192,7 @@ function admitInterval(c, hit) {
     if (!prior && Object.keys(times).length === 1024) {
         const expired = Object.keys(times).find((key) => valid(times[key]) && at - times[key].at >= maxInterval)
         if (expired === undefined) {
-            diagnose('unexpired-hit-sp-capacity')
+            diagnoseSpRecovery('unexpired-hit-sp-capacity')
             return false
         }
         delete times[expired]
@@ -181,26 +204,29 @@ function admitInterval(c, hit) {
     return true
 }
 
-// Reducer calls this once AFTER admitted nonduplicate hurt snapshots. Do not
-// grant from a SkillStart alone or replay a source by re-adding its effect.
-export function applyHitSp(c, hit, energy) {
+// Shared native receiver for admitted hurt recovery and instant SpElement.
+// Call after hurt snapshots; execution receipts are claimed by the caller.
+export function applySpRecovery(c, hit, energy) {
     if (!hit || !admitInterval(c, hit)) return false
     energy.credit(hit.owner, hit.delta)
     if (energy.specs.get(hit.owner).kind !== 'hero') return true
     // Native isAddition bypasses the recipient timer and does not recurse.
     // Keep the source delta even if the originator was already at its cap.
-    for (const slot of party(c).slots) {
+    for (const slot of spParty(c).slots) {
         const id = slot.hero_id,
-            additional = id !== hit.owner
+            additional = id !== hit.owner,
+            heroShare = hit.sharePercent ?? catalog.global.shareEnergyPercent
         if (energy.specs.get(id)?.kind !== 'hero') continue
         if (additional) {
-            if (catalog.global.shareEnergyPercent <= 0 || !energy.alive(id)) continue
-            energy.credit(id, F(hit.delta * F(catalog.global.shareEnergyPercent)))
+            if (heroShare <= 0 || !energy.alive(id)) continue
+            energy.credit(id, F(hit.delta * F(heroShare)))
         }
         const pet = slot.pet_id
         if (energy.specs.get(pet)?.owner !== id || !energy.alive(pet)) continue
-        const bonus = F(energy.property(pet, 105) + energy.property(pet, 228)),
-            share = additional ? F(catalog.global.petShareEnergyPercent) : 1,
+        const bonus = F(energy.property(pet, 105) + (hit.petUseAtkUp === false ? 0 : energy.property(pet, 228))),
+            share = additional
+                ? F(hit.petSharePercent ?? catalog.global.petShareEnergyPercent)
+                : F(hit.mainPetSharePercent ?? 1),
             delta = F(F(hit.pet * share) * F(1 + bonus))
         energy.credit(pet, delta)
     }

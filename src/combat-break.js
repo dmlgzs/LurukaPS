@@ -187,7 +187,7 @@ const roundEven = (number) => {
     return fraction < 0.5 ? floor : fraction > 0.5 ? floor + 1 : floor % 2 ? floor + 1 : floor
 }
 const parameterCatalogues = new WeakMap()
-function parametersFor(c, configId, config, skill, level) {
+export function currentElementParameters(c, configId, config, skill, level) {
     let catalogue = parameterCatalogues.get(c.tables)
     if (!catalogue) {
         catalogue = new Map()
@@ -204,7 +204,7 @@ function weaknessFormula(c, record, configId, config, hurt, max) {
     const formula = config.baseIntParams[1],
         skill = hurt.skill_id ?? record.skill,
         source = breakActor(c, record.source),
-        p = parametersFor(c, configId, config, skill, source?.skills?.[skill] ?? 1),
+        p = currentElementParameters(c, configId, config, skill, source?.skills?.[skill] ?? 1),
         expression = c.tables.find('element_formula', formula)?.functionOutput,
         atk = () =>
             breakProperty(c, record.attacker, 1, false, config.types, 0, config.snapshot ? record.snapshot : null)

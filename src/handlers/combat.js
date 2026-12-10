@@ -6,7 +6,8 @@ import { recordAcceptedHeroSkill } from '../hero-skill-use-progress.js'
 import { acceptedHeroSkillEvidence } from '../hero-skill-evidence.js'
 import { recordHeroCooldown, recordPetCooldown, publishReadyChargeCooldowns } from '../hero-cooldowns.js'
 import { advanceCombatEnergy, settleCombatEnergy } from '../combat-energy.js'
-import { resetHitSpOnSkillStart, prepareHitSp, applyHitSp } from '../combat-hit-sp.js'
+import { prepareDirectSp } from '../combat-direct-sp.js'
+import { resetHitSpOnSkillStart, prepareHitSp, applySpRecovery } from '../combat-hit-sp.js'
 import { recordAcceptedCharacterSkill } from '../character-skill-progress.js'
 import { recordCathbelleRelease } from '../cathbelle-release-progress.js'
 import { rubyConsumeObserver, clearRubyConsumeSource } from '../ruby-consume-progress.js'
@@ -818,7 +819,7 @@ export function registerCombat(on) {
                     characterBreaks.edge(breakEdge)
                 }
                 reportSp(h.tar_id, h.tar_sp, h.delta_sp)
-                applyHitSp(c, hitSp, energy)
+                applySpRecovery(c, hitSp, energy)
                 if (heroBefore !== undefined) {
                     const trace = (c.state.bossBattleTrace ??= [])
                     trace.push({
@@ -954,6 +955,7 @@ export function registerCombat(on) {
                 observeNpcWeatherExecution(c, e)
                 observeTeachingElement(c, e, priorTeachingElement)
                 observeServerBreakElement(c, e, priorTeachingElement)
+                applySpRecovery(c, prepareDirectSp(c, e, energy), energy)
                 if (xiaoyuBuffAddCandidate(e)) {
                     effectAcquisitions ??= xiaoyuBuffObserver(c)
                     effectAcquisitions.element(e, priorTeachingElement)
