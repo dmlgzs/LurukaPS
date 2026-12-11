@@ -201,7 +201,7 @@ export function settleNpcArena(c, outcome) {
     c.pushBefore('SCProtoKiboDuelArenaResultInfoSync', result)
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 5,
-        status_endtime: String(Math.ceil(c.now + settlementSeconds)),
+        status_endtime: settlementSeconds === 0 ? '0' : String(Math.ceil(c.now + settlementSeconds)),
         enter_type: 0,
     })
     if (settlementSeconds === 0) beginNpcArenaSettlement(c)

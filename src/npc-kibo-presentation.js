@@ -76,10 +76,10 @@ export function beginNpcArenaSettlement(c) {
     c = arenaContext(c)
     const run = c.state.combat.npcDuel
     ensure(run.result && c.state.multiCampaign.arena_status === 5, 'Arena result is not ready')
-    // A passive zero score has no terminal kill to drive the native camera.
-    // Current official sync still publishes stage3, then EXIT in the same batch.
+    // Passive exhaustion and PLAYER_QUIT have no terminal kill camera.
+    // Official sync still publishes stage3, then EXIT in the same batch.
     const seconds =
-        arenaScoreOutcome(run)?.source === 'passive'
+        run.result.reason === 3 || arenaScoreOutcome(run)?.source === 'passive'
             ? 0
             : Number(c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_SETTLEMENT_DELAY')?.value)
     ensure(
