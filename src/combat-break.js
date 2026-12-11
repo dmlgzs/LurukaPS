@@ -20,6 +20,18 @@ import { ensure } from './handlers/common.js'
 import { combatSessionScope } from './combat-hurt-receipts.js'
 import { ErrorCode } from './error-codes.js'
 const acceptedHurtBreakEdges = new WeakSet()
+const damageJournalDrafts = new WeakMap()
+
+function writableDamageJournal(c) {
+    const battle = c.state.combat,
+        draft = damageJournalDrafts.get(c)
+    if (draft?.battle !== battle || draft.map !== battle.breakDamageElements) {
+        const map = { ...battle.breakDamageElements }
+        battle.breakDamageElements = map
+        damageJournalDrafts.set(c, { battle, map })
+    }
+    return battle.breakDamageElements
+}
 
 observeArtifactSources('combat-break-effects', model.sources)
 const F = Math.fround
@@ -502,14 +514,14 @@ export function observeServerBreakElement(c, e, previous) {
         }
     }
     if (e.op === 2 && prior) {
-        battle.breakDamageElements = { ...battle.breakDamageElements, [id]: { ...prior, ended_at: c.now } }
+        writableDamageJournal(c)[id] = { ...prior, ended_at: c.now }
         return
     }
     if (![1, 7, 10].includes(e.op)) return
     if (config?.family?.includes('DamageElementParams')) {
         // Keep a compact ended-element journal: Add/Free can precede Hurt in
         // the same flush. A freed effect is never re-executed as an Add.
-        battle.breakDamageElements = { ...battle.breakDamageElements }
+        const journal = writableDamageJournal(c)
         const buff = e.buff,
             snapshot = {}
         if (config.snapshot)
@@ -523,7 +535,7 @@ export function observeServerBreakElement(c, e, previous) {
                     }
             }
         boundedSet(
-            battle.breakDamageElements,
+            journal,
             id,
             {
                 config_id: cfg,
