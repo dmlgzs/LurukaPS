@@ -150,6 +150,9 @@ export function combatState(state, now) {
     return battle
 }
 export function boundedSet(map, id, value, limit) {
-    if (!Object.hasOwn(map, id) && Object.keys(map).length >= limit) delete map[Object.keys(map)[0]]
+    if (!Object.hasOwn(map, id)) {
+        const keys = Object.keys(map)
+        if (keys.length >= limit) delete map[keys[0]]
+    }
     map[id] = value
 }
