@@ -55,6 +55,7 @@ export class TeamV2Service {
    CREATE TABLE IF NOT EXISTS team_v2_invite_history(id INTEGER PRIMARY KEY,payload TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS team_v2_leave_receipts(team_id INTEGER NOT NULL,player_id INTEGER NOT NULL,reason INTEGER NOT NULL,PRIMARY KEY(team_id,player_id));
    CREATE TABLE IF NOT EXISTS team_v2_room_receipts(team_id INTEGER PRIMARY KEY,captain INTEGER NOT NULL,payload TEXT NOT NULL);`)
+        this.memberIndexByPlayer = this.db.prepare('SELECT team_id FROM team_v2_members WHERE player_id=?')
         this.changes = new TeamV2TargetChanges(this)
         this.runs = new TeamV2RunLedger(this)
         this.preparation = new TeamV2Preparation(this, { enter: (c, room) => enterPreparedTeamV2Run(this, c, room) })
@@ -152,7 +153,7 @@ export class TeamV2Service {
     }
     roomFor(id) {
         ensure(positive(id), 'Invalid TeamV2 member identity', ErrorCode.ReqParamsError)
-        const index = this.db.prepare('SELECT team_id FROM team_v2_members WHERE player_id=?').get(id)
+        const index = this.memberIndexByPlayer.get(id)
         if (!index) return null
         const room = this.getRoom(index.team_id)
         ensure(room, 'Orphan TeamV2 member index', ErrorCode.GameConfig)
