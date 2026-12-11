@@ -169,3 +169,23 @@ test('integer-key boundaries retain original eviction order alongside long uint6
         assert.equal(Object.keys(map).at(-1), '9007199254759999')
     }
 })
+
+test('a copied key list survives Free and existing-key updates before the first insertion', () => {
+    const first = 9007199254740993n,
+        owner = context()
+    for (let i = 0; i < 2048; i++) add(owner, String(first + BigInt(i)))
+    const source = owner.state.combat.breakDamageElements,
+        original = structuredClone(source),
+        c = context(source)
+    c.now = 11
+    free(c, String(first))
+    add(c, String(first + 1n))
+    const copy = c.state.combat.breakDamageElements
+    add(c, '9007199254759999')
+    assert.equal(c.state.combat.breakDamageElements, copy)
+    assert.equal(Object.keys(copy).length, 2048)
+    assert.equal(copy[String(first)], undefined, 'Free did not remove or reorder the oldest key before eviction')
+    assert.equal(Object.keys(copy)[0], String(first + 1n))
+    assert.equal(Object.keys(copy).at(-1), '9007199254759999')
+    assert.deepEqual(source, original, 'the copied queue never mutates the source map or its rows')
+})

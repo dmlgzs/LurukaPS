@@ -31,17 +31,18 @@ const indexedKey = (id) => {
 
 function copyDamageJournal(source) {
     const symbols = dataJournals.get(source)
-    let copy
+    let copy, seedKeys
     if (symbols) {
         // Only this module writes these enumerable data-property maps. Keep a
         // fresh map for rollback; UID writes cannot change the Symbol keys.
         copy = Object.create(null)
-        for (const key of Object.keys(source)) copy[key] = source[key]
+        seedKeys = Object.keys(source)
+        for (const key of seedKeys) copy[key] = source[key]
         for (const key of symbols) copy[key] = source[key]
         Object.setPrototypeOf(copy, Object.prototype)
     } else copy = { ...source }
     dataJournals.set(copy, symbols ?? Object.getOwnPropertySymbols(copy))
-    return copy
+    return { map: copy, seedKeys }
 }
 
 function writableRecordMap(c, field) {
@@ -53,8 +54,9 @@ function writableRecordMap(c, field) {
     }
     let draft = frame.maps[field]
     if (!draft || draft.map !== battle[field]) {
-        battle[field] = field === 'breakDamageElements' ? copyDamageJournal(battle[field]) : { ...battle[field] }
-        draft = frame.maps[field] = { map: battle[field] }
+        draft = field === 'breakDamageElements' ? copyDamageJournal(battle[field]) : { map: { ...battle[field] } }
+        battle[field] = draft.map
+        frame.maps[field] = draft
     }
     return draft
 }
@@ -66,7 +68,8 @@ function saveDamageElement(c, id, record) {
         return
     }
     if (draft.keys === undefined) {
-        const keys = Object.keys(map)
+        const keys = draft.seedKeys ?? Object.keys(map)
+        draft.seedKeys = undefined
         draft.keys = keys.some(indexedKey) ? null : keys
         draft.head = 0
     }
