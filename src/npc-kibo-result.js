@@ -11,7 +11,7 @@ import { recordNoviceNpcSpeciesWin } from './novice-duel-species.js'
 import { NoviceTasks, taskManualModel } from './novice-tasks.js'
 import { arenaScoreOutcome, arenaOutcomeTime } from './npc-kibo-outcome-time.js'
 import { recordNoviceDuelFeverOutcome } from './novice-duel-fever.js'
-import { arenaContext } from './npc-kibo-time.js'
+import { arenaContext, arenaSimulationMillis } from './npc-kibo-time.js'
 import { publishNpcArenaClock } from './npc-kibo-campaign-clock.js'
 import { advanceArenaScores } from './npc-kibo-clock.js'
 import { stopArenaPetAI } from './npc-kibo-pet-ai.js'
@@ -28,6 +28,7 @@ import { notifyJourney } from './journey.js'
 import { withoutArenaOrigins } from './npc-kibo-origins.js'
 import { clearArenaStageBuffs } from './npc-kibo-stage-buffs.js'
 import { beginNpcArenaSettlement } from './npc-kibo-presentation.js'
+import { cancelArenaSummonPresentation } from './npc-arena-summon-presentation.js'
 
 export function npcArenaOutcome(state, now) {
     const run = state.combat?.npcDuel
@@ -38,7 +39,7 @@ export function npcArenaOutcome(state, now) {
     if (run.scores[2] <= 0) return { result: 1, reason: 1 }
     if (run.scores[1] <= 0) return { result: 2, reason: 1 }
     // CBT3 guide_words: at timeout the side with more remaining points wins.
-    if (!run.pause && run.end_at && now >= run.end_at)
+    if (!run.pause && !run.summon_perform?.paused && run.end_at && now >= run.end_at)
         return { result: run.scores[1] === run.scores[2] ? 3 : run.scores[1] > run.scores[2] ? 1 : 2, reason: 2 }
     return null
 }
@@ -84,6 +85,7 @@ function grant(c, rewards, guids) {
 
 export function settleNpcArena(c, outcome) {
     c = arenaContext(c)
+    cancelArenaSummonPresentation(c)
     advanceArenaScores(c)
     outcome = npcArenaOutcome(c.state, c.now) ?? outcome
     if (c.memoryDraft && (outcome?.result === 1 || naturalNpcConditionSettlement(c, outcome)))
@@ -104,7 +106,7 @@ export function settleNpcArena(c, outcome) {
         notifyActive(c)
     }
     const timing = arenaOutcomeTime(c, outcome)
-    const activeNow = timing.known ? timing.atMs / 1000 : (run.pause?.server_at ?? c.now)
+    const activeNow = timing.known ? timing.atMs / 1000 : arenaSimulationMillis(c) / 1000
     const elapsed = Math.max(0, activeNow - (run.regular_started_at ?? activeNow))
     const remaining = Math.max(0, Number(duel.time) - elapsed)
     const old = c.state.kiboDuelRecords?.[duel.id]

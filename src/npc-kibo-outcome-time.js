@@ -1,6 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { arenaMillis, secondsToArenaMs } from './npc-kibo-time.js'
+import { arenaSimulationMillis, secondsToArenaMs } from './npc-kibo-time.js'
 
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0
@@ -47,8 +47,7 @@ export function arenaOutcomeTime(c, outcome) {
     if (saved && outcome.reason === 1 && outcome.result === saved.result) return { known: true, atMs: saved.atMs }
     if (outcome.reason === 2 && !run.pause && c.now >= run.end_at)
         return { known: true, atMs: secondsToArenaMs(run.end_at) }
-    if (outcome.reason === 3)
-        return { known: true, atMs: run.pause ? secondsToArenaMs(run.pause.server_at) : arenaMillis(c) }
+    if (outcome.reason === 3) return { known: true, atMs: arenaSimulationMillis(c) }
     // Legacy zero scores have no evidence of when they first became zero.
     return { known: false, atMs: null }
 }

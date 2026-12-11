@@ -49,6 +49,7 @@ import { rescueActors, cancelRescue } from '../actor-rescue.js'
 import { recordNpcArenaDeaths } from '../npc-kibo-battle.js'
 import { recordArenaHpStatistics, publishArenaStatistics } from '../npc-kibo-statistics.js'
 import { recordArenaTrainerSkill, recordArenaTrainerStop } from '../npc-kibo-trainer-skills.js'
+import { consumeArenaSummonSkillEcho } from '../npc-arena-summon-presentation.js'
 import { recordArenaControlEvent } from '../npc-kibo-controls.js'
 import { recordArenaGuideCost } from '../npc-kibo-guide-cost.js'
 import { recordArenaDamageElement, arenaDamageRecord, arenaDamageElement } from '../npc-kibo-damage-inputs.js'
@@ -217,6 +218,7 @@ export function registerCombat(on) {
     on('RescueCancel', cancelRescue)
     on('ReviveHero', reviveFriendlyActor)
     const startSkill = (c, r) => {
+        if (consumeArenaSummonSkillEcho(c, r)) return
         if (isRetiredTrialActor(c.state, r.unit_id) || inactivePlayerTransform(c.tables, c.state, r.unit_id)) return
         if (cultPreviewSkill(c, r)) return
         const id = skillActorKey(c, r, r.skill?.skill_id)
@@ -279,6 +281,7 @@ export function registerCombat(on) {
         c.state.sharedTeamRun ? c.sharedTeamRuns.syncSkill(c, r, 'start', startSkill) : startSkill(c, r),
     )
     const stopSkill = (c, r) => {
+        if (consumeArenaSummonSkillEcho(c, r, true)) return
         if (isRetiredTrialActor(c.state, r.unit_id) || inactivePlayerTransform(c.tables, c.state, r.unit_id)) return
         if (cultPreviewSkill(c, r, true)) return
         const skillId = Number(u64(r.skill_id))

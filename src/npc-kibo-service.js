@@ -8,7 +8,13 @@ import {
     publishArenaEnergy,
     publishArenaCostStage,
 } from './npc-kibo-clock.js'
-import { startNpcArenaRound, finishNpcArenaPresentation, processNpcArenaQueue } from './npc-kibo-battle.js'
+import {
+    startNpcArenaRound,
+    finishNpcArenaPresentation,
+    processNpcArenaQueue,
+    deployArenaPet,
+} from './npc-kibo-battle.js'
+import { advanceArenaSummonPresentation } from './npc-arena-summon-presentation.js'
 import { npcArenaOutcome, settleNpcArena } from './npc-kibo-result.js'
 import { advanceArenaPetAI } from './npc-kibo-pet-ai.js'
 import { publishArenaStatistics } from './npc-kibo-statistics.js'
@@ -25,7 +31,8 @@ export function npcArenaTickDue(state, now) {
         phase = state.multiCampaign?.arena_status
     if (!run || run.map_id !== state.world.map_id) return false
     if (arenaCorpseDeadline(state) <= secondsToArenaMs(now)) return true
-    if (run.pause) return false
+    if (phase === 4 && npcArenaOutcome(state, now)) return true
+    if (run.pause && !run.summon_perform) return false
     const ready = run.entities_sent !== false && state.kiboDuelLoadingCompleteAt !== undefined
     return (
         (phase === 4 &&
@@ -63,8 +70,18 @@ export function forkNpcArenaRuntime(base) {
 export function tickNpcArena(c) {
     c = arenaContext(c)
     retireArenaCorpses(c)
+    if (advanceArenaSummonPresentation(c, deployArenaPet)) {
+        publishArenaCostStage(c)
+        publishArenaEnergy(c, false)
+        c.state.combat.npcDuel = { ...c.state.combat.npcDuel, last_tick: c.now }
+        return
+    }
     let run = c.state.combat.npcDuel
-    if (run.pause) return
+    if (run.pause) {
+        const terminal = npcArenaOutcome(c.state, c.now)
+        if (terminal) settleNpcArena(c, terminal)
+        return
+    }
     if (c.state.multiCampaign.arena_status === 3 && c.now >= run.first_until) startNpcArenaRound(c)
     if (c.state.multiCampaign.arena_status === 6 && !run.result && c.now >= run.intro_until) {
         finishNpcArenaPresentation(c)

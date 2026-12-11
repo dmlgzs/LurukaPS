@@ -1,4 +1,5 @@
 import { pushSceneMode } from '../scene-mode.js'
+import { cancelArenaSummonPresentation } from '../npc-arena-summon-presentation.js'
 import { startCultTrialBattle } from '../cult-trial.js'
 import { ErrorCode } from '../error-codes.js'
 import { arenaFirstCardInfo } from '../npc-kibo-card.js'
@@ -488,6 +489,7 @@ export function registerKiboDuel(on, tables, protocol) {
         )
         if (campaign.arena_status === 2 && run.restart_of !== undefined) return
         ensure(run.result && tables.find('kibo_duel', run.duel_id)?.isRechallenge, 'NPC arena cannot restart yet')
+        cancelArenaSummonPresentation(c)
         retireNpcArenaActors(c.state)
         const ids = [String(run.npc_id), ...Object.keys(run.actors)]
         for (const agent_uid of Object.keys(run.actors)) c.pushBefore('SCProtoControlChangeByDelNtf', { agent_uid })
@@ -589,6 +591,7 @@ export function registerKiboDuel(on, tables, protocol) {
         const info = c.state.multiCampaign
         ensure(info && info.status >= 2, 'No active dungeon')
         const soloNpc = !!c.state.combat?.npcDuel && c.state.combat.npcDuel.map_id === info.map_id
+        if (soloNpc) cancelArenaSummonPresentation(c)
         clearArenaStageBuffs(c)
         info.status = 1
         info.end_time = String(c.now)

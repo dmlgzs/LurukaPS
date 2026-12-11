@@ -31,6 +31,7 @@ export function shiftArenaSimulationClocks(run, ms, phase = 4) {
                 value.expires_ms === null ? null : (BigInt(value.expires_ms) + BigInt(Math.round(ms))).toString(),
         })),
         last_tick: undefined,
+        ...(run.scoreOutcome ? { scoreOutcome: { ...run.scoreOutcome, atMs: run.scoreOutcome.atMs + ms } } : {}),
     }
     for (const field of phase === 3
         ? ['first_until']

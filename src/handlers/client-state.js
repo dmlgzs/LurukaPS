@@ -31,7 +31,9 @@ export function registerClientState(on, store) {
         const arena = c.state.combat?.npcDuel
         if (r.operate && arena?.map_id === c.state.world.map_id)
             ensure(
-                !arena.result && [3, 4].includes(c.state.multiCampaign?.arena_status),
+                !arena.result &&
+                    [3, 4].includes(c.state.multiCampaign?.arena_status) &&
+                    (!arena.summon_perform || arena.pause),
                 'NPC arena presentation or settlement cannot be paused',
                 ErrorCode.PlayerPauseErr,
             )

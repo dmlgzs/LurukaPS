@@ -1,0 +1,28 @@
+{
+    "schema": 1,
+    "origin": "current-client-pause-tracks-and-official-capture-window",
+    "sourcePackageVersion": "3217420",
+    "referenceSkillIndex": 0,
+    "normalPolicy": "S1",
+    "skills": {
+        "19999908": {
+            "kind": "normal",
+            "fps": 60,
+            "pauseStartFrame": 1,
+            "pauseFrameCount": 75,
+            "clientBodyIndices": [0, 1, 2, 3, 4]
+        },
+        "19999909": {
+            "kind": "key",
+            "fps": 60,
+            "pauseStartFrame": 0,
+            "pauseFrameCount": 194,
+            "clientBodyIndices": [0, 1, 2, 3, 4]
+        }
+    },
+    "notes": [
+        "Source version is provenance only, not a client login/startup whitelist.",
+        "Server pause uses the reference skill player0 window; captured body2 KEY pauses match194 frames. Other body backend windows remain unverified.",
+        "Client visual/echo skill index still follows the current controlling unit kiboArenaBodyType."
+    ]
+}

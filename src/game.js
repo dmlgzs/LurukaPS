@@ -1087,7 +1087,11 @@ export class Game {
             session.npcArenaWakeMs = 0
         }
         for (const packet of packets) {
-            if (packet.id === 11805 && !packet.error && (!packet.recipient || packet.recipient === session.id)) {
+            if (
+                [11805, 11876].includes(packet.id) &&
+                !packet.error &&
+                (!packet.recipient || packet.recipient === session.id)
+            ) {
                 session.npcArenaTick = true
                 session.npcArenaWakeMs = 0
             }
@@ -2798,7 +2802,11 @@ export class Game {
             const active =
                 !!run &&
                 run.map_id === state.world.map_id &&
-                (([3, 4, 5, 6].includes(phase) && !run.pause) || Number.isFinite(corpseAt)) &&
+                (([3, 4, 5, 6].includes(phase) &&
+                    (!run.pause ||
+                        run.summon_perform ||
+                        (phase === 4 && (run.scores[1] <= 0 || run.scores[2] <= 0)))) ||
+                    Number.isFinite(corpseAt)) &&
                 run.entities_sent !== false &&
                 state.kiboDuelLoadingCompleteAt !== undefined
             const deadline =

@@ -5,6 +5,7 @@ import { configuration } from '../src/config.js'
 import { arenaActionMillis, arenaSimulationMillis, arenaEffectiveEndSeconds } from '../src/npc-kibo-time.js'
 import { npcArenaClockSnapshot, npcArenaClockPauseTotal } from '../src/npc-kibo-campaign-clock.js'
 import { shiftArenaSimulationClocks } from '../src/npc-kibo-simulation-clocks.js'
+import { arenaOutcomeTime } from '../src/npc-kibo-outcome-time.js'
 
 const protocol = new Protocol(configuration().base)
 function context(run, now) {
@@ -48,6 +49,9 @@ test('9205 performance freeze leaves the deployment clock live and shifts only e
     assert.equal(resumed.action_started_at, 90)
     assert.equal(resumed.energy[1].at, 100)
     assert.equal(resumed.gcd_until[1], 101000)
+    const terminal = { ...run, scoreOutcome: { atMs: 100000, source: 'death' } }
+    assert.equal(shiftArenaSimulationClocks(terminal, 1250).scoreOutcome.atMs, 101250)
+    assert.equal(terminal.scoreOutcome.atMs, 100000)
     assert.deepEqual(run, before)
 })
 
@@ -73,6 +77,7 @@ test('overlapping world/render pause checkpoints count the union once and preser
     const remaining = context(checkpoint, 103)
     assert.equal(arenaSimulationMillis(remaining), 102000)
     assert.equal(arenaActionMillis(remaining), 100000)
+    assert.equal(arenaOutcomeTime(remaining, { reason: 3 }).atMs, 102000)
     assert.equal(npcArenaClockPauseTotal(checkpoint, 103000), 3020)
     assert.equal(arenaEffectiveEndSeconds(remaining), 403)
     const worldReleased = { ...checkpoint, pause: undefined, summon_perform: run.summon_perform }

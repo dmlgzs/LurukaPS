@@ -63,6 +63,7 @@ export function advanceArenaScores(c) {
     if (
         !run ||
         run.pause ||
+        run.summon_perform?.paused ||
         run.regular_started_at === undefined ||
         run.result ||
         arenaScoreOutcome(run) ||
@@ -226,7 +227,11 @@ export function arenaHand(state) {
     return {
         pet_guids: Object.values(run.actors)
             .filter(
-                (actor) => actor.camp === 1 && !run.in_fight[actor.uuid] && state.combat.entities[actor.uuid]?.hp > 0,
+                (actor) =>
+                    actor.camp === 1 &&
+                    !run.in_fight[actor.uuid] &&
+                    run.summon_perform?.actor_uuid !== actor.uuid &&
+                    state.combat.entities[actor.uuid]?.hp > 0,
             )
             .map((actor) => actor.source_guid),
         global_cd_endtime: String(run.gcd_until?.[1] ?? 0),

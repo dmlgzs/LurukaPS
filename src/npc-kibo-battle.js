@@ -26,6 +26,7 @@ import { updateNpcArenaPause } from './npc-kibo-pause.js'
 import { clearArenaCardControls, publishArenaControls } from './npc-kibo-controls.js'
 import { arenaBaseProperties, arenaBasePropertyValue } from './npc-kibo-properties.js'
 import { snapshotNpcArenaKey } from './npc-arena-key-snapshot.js'
+import { beginArenaSummonPresentation, publishArenaNoSummonMovie } from './npc-arena-summon-presentation.js'
 import { resetArenaOrigins } from './npc-kibo-origins.js'
 import { publishArenaStageBuffs, arenaFeverInfo } from './npc-kibo-stage-buffs.js'
 import {
@@ -190,6 +191,7 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
         start_time: campaign.start_time,
         npc_id: npcId,
         trainer_guid: selfAttributes.hero_info.hero_guid,
+        trainer_conf_id: selfAttributes.hero_info.hero_conf_id,
         trainer_grade: selfAttributes.hero_info.hero_grade,
         trainer_skill_infos: structuredClone(selfAttributes.hero_info.skills ?? []),
         formation_snapshot: structuredClone(selectedArenaGroup(state)),
@@ -531,6 +533,7 @@ export function finishNpcArenaPresentation(c) {
     if (!run.in_fight[first.uuid]) {
         consumeArenaPoint(c, 1, { first: true })
         publishArenaEnergy(c)
+        publishArenaNoSummonMovie(c)
         setArenaInFight(c, first, run.positions.selfSummon, true, true)
     }
     if (!run.in_fight[enemyFirst.uuid]) {
@@ -558,6 +561,7 @@ export function registerNpcArenaSummons(on) {
         const actor = run.actors[String(r.pet_guid ?? '0')]
         ensure(actor?.camp === camp, 'Summon actor is not in this arena camp')
         if (camp === 1) ensure(String(r.source_pet_guid ?? '0') === actor.source_guid, 'Arena summon source mismatch')
+        if (camp === 1 && run.summon_perform) return {}
         ensure(
             r.pos && ['x', 'y', 'z'].every((key) => Number.isInteger(r.pos[key]) && Math.abs(r.pos[key]) <= 100000000),
             'Invalid arena summon position',
@@ -588,7 +592,10 @@ export function registerNpcArenaSummons(on) {
         if (c.state.combat.npcDuel.scores[1] <= 0 || c.state.combat.npcDuel.scores[2] <= 0) return {}
         advanceArenaEnergy(c)
         run = c.state.combat.npcDuel
-        if (camp === 2 && (run.energy[2].points < 100 - 1e-7 || arenaMillis(c) < (run.gcd_until[2] ?? 0))) {
+        if (
+            camp === 2 &&
+            (run.summon_perform || run.energy[2].points < 100 - 1e-7 || arenaMillis(c) < (run.gcd_until[2] ?? 0))
+        ) {
             c.state.combat.npcDuel = {
                 ...run,
                 npc_queue: { ...run.npc_queue, [actor.uuid]: { ...r, pos: { ...r.pos } } },
@@ -596,6 +603,12 @@ export function registerNpcArenaSummons(on) {
             return {}
         }
         consumeArenaPoint(c, camp)
+        if (camp === 1 && beginArenaSummonPresentation(c, actor, move, replacement)) {
+            c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+            publishArenaEnergy(c)
+            return {}
+        }
+        if (camp === 1) publishArenaNoSummonMovie(c)
         deployArenaPet(c, actor, move, replacement)
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
         publishArenaEnergy(c)
@@ -764,7 +777,7 @@ export function recordNpcArenaMovement(c, item) {
 export function processNpcArenaQueue(c) {
     c = arenaContext(c)
     const run = c.state.combat?.npcDuel
-    if (!run?.npc_queue || run.pause || c.state.multiCampaign?.arena_status !== 4) return
+    if (!run?.npc_queue || run.pause || run.summon_perform || c.state.multiCampaign?.arena_status !== 4) return
     const entries = Object.entries(run.npc_queue)
     if (!entries.length) return
     const [uuid, request] = entries[0],
@@ -809,7 +822,7 @@ export function recordNpcArenaDeaths(c) {
         previous = battle?.npcDuel
     if (!previous || previous.map_id !== c.state.world.map_id || c.state.multiCampaign?.arena_status !== 4) return false
     // Scores already terminated, or the real timeout precedes this late HP report.
-    if (arenaScoreOutcome(previous) || c.now >= previous.end_at) return false
+    if (arenaScoreOutcome(previous) || arenaSimulationMillis(c) / 1000 >= previous.end_at) return false
     const died = Object.keys(previous.in_fight).filter(
         (uuid) => battle.entities[uuid]?.hp === 0 && !Object.hasOwn(previous.dead, uuid),
     )
@@ -836,7 +849,7 @@ export function recordNpcArenaDeaths(c) {
     }
     // OnKiboDead already removes the local fighting slot; do not send an
     // out-of-fight teleport before the client's death animation has run.
-    battle.npcDuel = sealArenaScoreOutcome(run, arenaMillis(c), run.scores, 'death')
+    battle.npcDuel = sealArenaScoreOutcome(run, arenaSimulationMillis(c), run.scores, 'death')
     c.push('SCProtoKiboDuelArenaScoreInfoSync', {
         score_infos: [1, 2].map((camp) => ({ camp, score: run.scores[camp] })),
     })

@@ -1,5 +1,5 @@
 import { ErrorCode } from './error-codes.js'
-import { arenaContext, arenaMillis, secondsToArenaMs } from './npc-kibo-time.js'
+import { arenaContext, arenaMillis, arenaSimulationMillis, secondsToArenaMs } from './npc-kibo-time.js'
 import { arenaPetSkills, arenaSkillLogic } from './kibo-arena-attributes.js'
 import { ensure, GameError } from './handlers/common.js'
 import { boundedSet } from './combat-state.js'
@@ -86,6 +86,7 @@ export function advanceArenaSp(c) {
     if (
         !run ||
         run.pause ||
+        run.summon_perform?.paused ||
         run.map_id !== c.state.world.map_id ||
         c.state.multiCampaign?.arena_status !== 4 ||
         run.result
@@ -128,7 +129,7 @@ export function advanceArenaSp(c) {
 
 export function applyArenaCast(c, actor, skill, origin = 'server', networkIndex = '0') {
     c = arenaContext(c)
-    const now = arenaMillis(c)
+    const now = arenaSimulationMillis(c)
     const clock = spClock(c, actor, now)
     const cost = skill.logic.kiBoSpMax * 1000
     if (clock.milli < cost) {
