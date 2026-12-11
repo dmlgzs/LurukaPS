@@ -60,8 +60,8 @@ function writableRecordMap(c, field) {
     }
     return draft
 }
-function saveDamageElement(c, id, record) {
-    const draft = writableRecordMap(c, 'breakDamageElements'),
+function saveJournalEntry(c, field, id, record) {
+    const draft = writableRecordMap(c, field),
         map = draft.map
     if (Object.hasOwn(map, id)) {
         map[id] = record
@@ -439,7 +439,7 @@ export function observeServerBreakHurt(c, hurt) {
     const index = hurt.dmg_inc_id || hurt.verify_info?.battle_index,
         key = JSON.stringify([battle.runtimeEpoch, points.generation, id, hurt.element_uniqueId, index || eventTime])
     if (battle.serverBreakHurtReceipts?.[key]) return
-    boundedSet(writableRecordMap(c, 'serverBreakHurtReceipts').map, key, true, 2048)
+    saveJournalEntry(c, 'serverBreakHurtReceipts', key, true)
     changePoints(c, id, points, force ? -points.max : -roundEven(amount), force, record.attacker, oneBreak)
     if (oneBreak && !force && consumeJointStrikeHit(c, id, hurt.from_id)) {
         const next = battle.serverBreaks[id],
@@ -587,7 +587,7 @@ export function observeServerBreakElement(c, e, previous) {
                         changes: structuredClone(battle.entities[uuid]?.break_properties ?? {}),
                     }
             }
-        saveDamageElement(c, id, {
+        saveJournalEntry(c, 'breakDamageElements', id, {
             config_id: cfg,
             target: e.tar_id,
             attacker: buff.attacker_id,

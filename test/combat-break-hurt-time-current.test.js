@@ -203,6 +203,89 @@ test('current captured ordinary hurt without verifyInfo uses its own timed damag
         assert.deepEqual(pending.state, pendingBefore, 'hot private-source copying keeps pending state untouched')
         assert.deepEqual(sql(), pendingDisk)
         protocol.encode = encode
+
+        const receiptKey = (s, element, index) =>
+                JSON.stringify([
+                    s.combat.runtimeEpoch,
+                    s.combat.serverBreaks[target].generation,
+                    target,
+                    element,
+                    index,
+                ]),
+            seed = state(),
+            oldKeys = Array.from({ length: 2048 }, (_, i) => receiptKey(seed, `old-element-${i}`, i + 1)),
+            frame = (elements, index) => {
+                const result = structuredClone(request)
+                result.battle_info = []
+                for (const [i, element] of elements.entries()) {
+                    let slot = result.uint64_dic.indexOf(element)
+                    if (slot === -1) slot = result.uint64_dic.push(element) - 1
+                    const add = structuredClone(request.battle_info[0]),
+                        hit = structuredClone(request.battle_info[1])
+                    add.element_info.uniqueId = String(slot + 1)
+                    add.element_info.verify_info.battle_index = String(904 + index + i)
+                    hit.hurt_info.element_uniqueId = String(slot + 1)
+                    hit.hurt_info.dmg_inc_id = index + i
+                    result.battle_info.push(add, hit)
+                }
+                return result
+            }
+        store.transact(session.id, 0, (s) => {
+            s.combat.serverBreakHurtReceipts = Object.fromEntries(oldKeys.map((key) => [key, true]))
+        })
+        const receiptBefore = state(),
+            receiptDisk = sql(),
+            multi = frame(['204', '205', '206'], 4)
+        protocol.encode = function (type, ...args) {
+            if (type === breakType) throw Error('full-receipt-notify-codec')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => call('BattleInfoReduce', multi), /full-receipt-notify-codec/)
+        assert.deepEqual(state(), receiptBefore, 'full receipt eviction and all damage roll back on encoding failure')
+        assert.deepEqual(sql(), receiptDisk)
+        protocol.encode = encode
+        call('BattleInfoReduce', multi)
+        const accepted = state(),
+            newKeys = ['204', '205', '206'].map((id, i) => receiptKey(accepted, id, 4 + i)),
+            expectedKeys = [...oldKeys.slice(3), ...newKeys]
+        assert.equal(accepted.combat.entities[target].hp, receiptBefore.combat.entities[target].hp - 225)
+        assert.deepEqual(Object.keys(accepted.combat.serverBreakHurtReceipts), expectedKeys)
+        assert(expectedKeys.every((key) => accepted.combat.serverBreakHurtReceipts[key] === true))
+        call('BattleInfoReduce', multi)
+        const replayed = structuredClone(accepted)
+        replayed.combat.report_count++
+        assert.deepEqual(
+            state(),
+            replayed,
+            'replaying only increments the normal report counter, not damage or receipts',
+        )
+
+        const receiptPending = store.pending.get(session.id),
+            receiptMap = receiptPending.state.combat.serverBreakHurtReceipts,
+            receiptPendingBefore = structuredClone(receiptPending.state),
+            receiptPendingDisk = sql()
+        protocol.encode = function (type, ...args) {
+            if (type === breakType) throw Error('pending-receipt-notify-codec')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => call('BattleInfoReduce', frame(['207'], 7)), /pending-receipt-notify-codec/)
+        assert.equal(store.pending.get(session.id), receiptPending)
+        assert.equal(receiptPending.state.combat.serverBreakHurtReceipts, receiptMap)
+        assert.deepEqual(receiptPending.state, receiptPendingBefore)
+        assert.deepEqual(sql(), receiptPendingDisk)
+        protocol.encode = encode
+        store.transact(session.id, 0, (s) => {
+            s.combat.serverBreakHurtReceipts = Object.fromEntries([
+                ['7', true],
+                ...oldKeys.slice(1).map((key) => [key, true]),
+            ])
+        })
+        call('BattleInfoReduce', frame(['208'], 8))
+        const mixed = state()
+        assert.deepEqual(Object.keys(mixed.combat.serverBreakHurtReceipts), [
+            ...oldKeys.slice(1),
+            receiptKey(mixed, '208', 8),
+        ])
     } finally {
         protocol.encode = encode
         store.close()
