@@ -1,0 +1,17 @@
+{
+    "schema": 1,
+    "source": "user-selected-local-rule",
+    "priority": ["original_cost", "arena_cost", "grade", "formation_index"],
+    "direction": ["descending", "descending", "descending", "ascending"],
+    "scoreField": "PetbaseInfo.grade",
+    "missingRequiredScore": "return-missing-score",
+    "integration": "candidate-selector-only",
+    "alternative": {
+        "priority": ["arena_cost", "original_cost", "grade", "formation_index"],
+        "note": "The two cost priorities yield the same ordering on currently inspected table rows and capture rosters, which contain no strictly reversed cost pairs. This is not a guarantee for future or modified attributes."
+    },
+    "todo": [
+        "Restore the current numeric grade source or formula before connecting the selector to runtime presentation. The existing local petGrade approximation is not official evidence.",
+        "Keep selection separate from first-deployment, repeat-presentation and pause lifecycle rules until those are integrated and checked."
+    ]
+}
