@@ -1852,6 +1852,10 @@ export class Game {
                             : forkFastCombat(base, e.name, r),
                 }),
             )
+        const battleTeamRead =
+            e.name === 'CSProtoBattleInfoReduce' && deferredMessages.has(e.name)
+                ? this.teamV2.readBattleRouting(session.id)
+                : undefined
         return this.store.transact(
             session.id,
             e.id,
@@ -2115,7 +2119,7 @@ export class Game {
                 if (!battleReport) refreshPerennialWater(this.tables, state, now)
                 if (!battleReport) refreshDnaTrees(this.tables, state, now)
                 if (!battleReport) reconcileCultTrialPreparation(context)
-                this.teamV2.observe(context)
+                this.teamV2.observe(context, battleTeamRead)
                 if (e.name === 'CSProtoHomeTechnologyLevelUp') reconcileRanchTechnology(this.tables, state)
                 // 9596 is the current client readiness report; 9509 is only
                 // reached after its existing dungeon-domain validation.
@@ -2590,10 +2594,7 @@ export class Game {
                     dnaTreePersistence({
                         defer:
                             deferredMessages.has(e.name) &&
-                            !(
-                                e.name === 'CSProtoBattleInfoReduce' &&
-                                this.teamV2.runs.routingVersion.get(session.id)?.run_id
-                            ),
+                            !(e.name === 'CSProtoBattleInfoReduce' && battleTeamRead?.route?.run_id),
                         // Scoped task retries still run observers and encoding.
                         // Persist real changes; a pure terminal ACK needs no write.
                         skipUnchanged:

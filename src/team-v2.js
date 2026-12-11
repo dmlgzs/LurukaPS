@@ -17,6 +17,7 @@ const clone = (v) => structuredClone(v)
 const signature = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
 const busy = (s) => !!(s.entrust?.run || s.multiCampaign || s.storyCampaign || s.cultTrial || s.abyssRun)
 const sameTarget = (a, b) => a.typ === b.typ && a.target.dungeon_system_id === b.target.dungeon_system_id
+const battleReadOwner = Symbol('battleReadOwner')
 export const TeamV2Reason = Object.freeze({ NONE: 0, CREATE: 1, LOGIN: 2, JOIN: 7, PLAY: 8 })
 export const TeamV2LeaveReason = Object.freeze({ LEAVE: 1, KICK: 2, DISMISS: 3 })
 export const TeamV2MemberReason = Object.freeze({ LOGIN: 1, OFFLINE: 2, JOIN: 3, DATA: 4 })
@@ -58,6 +59,11 @@ export class TeamV2Service {
         this.memberIndexByPlayer = this.db.prepare('SELECT team_id FROM team_v2_members WHERE player_id=?')
         this.changes = new TeamV2TargetChanges(this)
         this.runs = new TeamV2RunLedger(this)
+        this.battleRoutingByPlayer = this.db.prepare(`SELECT m.team_id AS member_team_id,r.id,r.revision,
+          v.id AS run_id,v.revision AS run_revision,v.phase
+          FROM team_v2_members m LEFT JOIN team_v2_rooms r ON r.id=m.team_id
+          LEFT JOIN team_v2_runs v ON v.id=json_extract(r.payload,'$.run_id') WHERE m.player_id=?`)
+        this.localChangeCount = this.db.prepare('SELECT total_changes()').pluck().safeIntegers(true)
         this.preparation = new TeamV2Preparation(this, { enter: (c, room) => enterPreparedTeamV2Run(this, c, room) })
     }
     requireTransaction() {
@@ -158,6 +164,18 @@ export class TeamV2Service {
         const room = this.getRoom(index.team_id)
         ensure(room, 'Orphan TeamV2 member index', ErrorCode.GameConfig)
         return room
+    }
+    readBattleRouting(id) {
+        ensure(positive(id), 'Invalid TeamV2 member identity', ErrorCode.ReqParamsError)
+        // Stack-local read view, never a cross-request no-team cache. DML or
+        // transaction boundaries force observe back through the normal lookup.
+        return Object.freeze({
+            [battleReadOwner]: this,
+            id,
+            route: this.battleRoutingByPlayer.get(id),
+            changes: this.localChangeCount.get(),
+            outsideTransaction: !this.db.inTransaction,
+        })
     }
     requireRoom(c, id, { captain = false } = {}) {
         const room = this.getRoom(id)
@@ -731,8 +749,15 @@ export class TeamV2Service {
         }
         return packets
     }
-    observe(c) {
-        let room = this.roomFor(c.id)
+    observe(c, battleRead) {
+        const unchangedSolo =
+            battleRead?.[battleReadOwner] === this &&
+            battleRead.id === c.id &&
+            battleRead.route === undefined &&
+            battleRead.outsideTransaction &&
+            !this.db.inTransaction &&
+            this.localChangeCount.get() === battleRead.changes
+        let room = unchangedSolo ? null : this.roomFor(c.id)
         if (
             !room ||
             (room.state !== 1 &&
