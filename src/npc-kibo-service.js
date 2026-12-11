@@ -16,7 +16,7 @@ import { advanceArenaSp, publishArenaSp } from './npc-kibo-sp.js'
 import { updateNpcArenaPause } from './npc-kibo-pause.js'
 import { advanceArenaControls } from './npc-kibo-controls.js'
 import { publishArenaStageBuffs } from './npc-kibo-stage-buffs.js'
-import { beginNpcArenaSettlement } from './npc-kibo-presentation.js'
+import { beginNpcArenaSettlement, finishNpcArenaSettlement } from './npc-kibo-presentation.js'
 import { arenaCorpseDeadline, retireArenaCorpses } from './npc-kibo-corpses.js'
 import { secondsToArenaMs } from './npc-kibo-time.js'
 
@@ -102,12 +102,6 @@ export function tickNpcArena(c) {
         run = c.state.combat.npcDuel
     }
     if (c.state.multiCampaign.arena_status === 6 && run.result && c.now >= run.exit_at) {
-        c.state.multiCampaign.arena_status = 7
-        c.pushBefore('SCProtoKiboDuelArenaResultInfoSync', run.result)
-        c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
-            status: 7,
-            status_endtime: String(Math.ceil(c.now)),
-            enter_type: 0,
-        })
+        finishNpcArenaSettlement(c)
     }
 }

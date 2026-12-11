@@ -37,19 +37,16 @@ test('10786 at the terminal score boundary cannot pause the ending story and lea
             run = f.state().combat.npcDuel
         assert.equal(run.result.result, 1)
         assert.equal(run.result.reason, 1)
-        assert.equal(f.state().multiCampaign.arena_status, 6)
+        assert.equal(f.state().multiCampaign.arena_status, 7)
         assert.deepEqual(
             f.decode(packets, 'SCProtoKiboDuelArenaInfoSync').map((p) => p.status),
-            [5, 6],
+            [5, 6, 7],
         )
         assert.equal(run.pause, undefined)
         assert.notEqual(f.state().world.pause?.operate, true)
         const receipt = structuredClone(run.reward_receipt)
         f.advance(Math.ceil(run.exit_at * 1000) - f.nowMs)
-        assert.deepEqual(
-            f.decode(f.tick(), 'SCProtoKiboDuelArenaInfoSync').map((p) => p.status),
-            [7],
-        )
+        assert.equal(f.decode(f.tick(), 'SCProtoKiboDuelArenaInfoSync').length, 0)
         assert.deepEqual(f.state().combat.npcDuel.reward_receipt, receipt)
     } finally {
         f.close()

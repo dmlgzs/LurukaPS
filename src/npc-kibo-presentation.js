@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { arenaContext, arenaMillis } from './npc-kibo-time.js'
 import { publishNpcArenaClock, npcArenaClockPauseTotal } from './npc-kibo-campaign-clock.js'
+import { arenaScoreOutcome } from './npc-kibo-outcome-time.js'
 import fs from 'node:fs'
 import { ensure } from './handlers/common.js'
 
@@ -75,26 +76,42 @@ export function beginNpcArenaSettlement(c) {
     c = arenaContext(c)
     const run = c.state.combat.npcDuel
     ensure(run.result && c.state.multiCampaign.arena_status === 5, 'Arena result is not ready')
-    const seconds = Number(
-        c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_SETTLEMENT_DELAY')?.value,
-    )
+    // A passive zero score has no terminal kill to drive the native camera.
+    // Current official sync still publishes stage3, then EXIT in the same batch.
+    const seconds =
+        arenaScoreOutcome(run)?.source === 'passive'
+            ? 0
+            : Number(c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_SETTLEMENT_DELAY')?.value)
     ensure(
         Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 0x7fffffff,
         'Arena settlement presentation duration unavailable',
         ErrorCode.GameConfig,
     )
-    c.state.combat.npcDuel = { ...run, exit_at: c.now + seconds }
+    c.state.combat.npcDuel = { ...run, exit_at: c.now + seconds, settlement_instant: seconds === 0 }
     c.state.multiCampaign.arena_status = 6
     publishNpcArenaSettlement(c)
+    if (seconds === 0) finishNpcArenaSettlement(c)
 }
 
 export function publishNpcArenaSettlement(c) {
     const run = c.state.combat.npcDuel
     publishNpcArenaClock(c)
-    c.pushBefore('SCProtoKiboDuelArenaStingerInfoSync', { stage: 3, end_time: String(Math.ceil(run.exit_at)) })
+    c.pushBefore('SCProtoKiboDuelArenaStingerInfoSync', {
+        stage: 3,
+        end_time: String(run.settlement_instant ? Math.floor(run.exit_at) : Math.ceil(run.exit_at)),
+    })
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 6,
-        status_endtime: String(Math.ceil(run.exit_at)),
+        status_endtime: run.settlement_instant ? '0' : String(Math.ceil(run.exit_at)),
         enter_type: 0,
     })
+}
+
+export function finishNpcArenaSettlement(c) {
+    c = arenaContext(c)
+    const run = c.state.combat.npcDuel
+    if (!run?.result || c.state.multiCampaign?.arena_status !== 6 || !(c.now >= run.exit_at)) return
+    c.state.multiCampaign.arena_status = 7
+    c.pushBefore('SCProtoKiboDuelArenaResultInfoSync', run.result)
+    c.pushBefore('SCProtoKiboDuelArenaInfoSync', { status: 7, status_endtime: '0', enter_type: 0 })
 }

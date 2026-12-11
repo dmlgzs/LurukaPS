@@ -77,3 +77,64 @@ test('current arena result reports elapsed time, plays stage3 then exits once wi
         f.close()
     }
 })
+
+test('passive score exhaustion publishes stage3 and EXIT together without a last-kill wait', () => {
+    const f = npc501Fixture('duel-passive-settlement-current')
+    try {
+        f.prepare()
+        f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+        f.ready()
+        f.call('ControlMapAI', { control_type: 1, status: 1 })
+        f.store.transact(f.session.id, 0, (state) => {
+            const run = state.combat.npcDuel
+            run.scores[1] = 1
+            for (const uuid of Object.keys(run.in_fight)) if (run.actors[uuid].camp === 1) delete run.in_fight[uuid]
+        })
+        f.advance(1000)
+        const before = structuredClone(f.state()),
+            sql = f.sql(),
+            encode = f.protocol.encode
+        try {
+            let results = 0
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(11806).rsp && ++results === 2) throw Error('instant-exit-codec')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(() => f.tick(), /instant-exit-codec/)
+            assert.deepEqual(f.state(), before, 'late EXIT encoding failure rolls back the complete settlement')
+            assert.deepEqual(f.sql(), sql)
+        } finally {
+            f.protocol.encode = encode
+        }
+        const packets = f.tick(),
+            stages = f.decode(packets, 'SCProtoKiboDuelArenaInfoSync'),
+            stories = f.decode(packets, 'SCProtoKiboDuelArenaStingerInfoSync'),
+            results = f.decode(packets, 'SCProtoKiboDuelArenaResultInfoSync'),
+            run = f.state().combat.npcDuel
+        assert.equal(run.scoreOutcome.source, 'passive', 'actual score advancement supplies the terminal source')
+        assert.equal(run.result.result, 2)
+        assert.equal(run.result.reason, 1)
+        assert.deepEqual(
+            stages.map((stage) => stage.status),
+            [5, 6, 7],
+        )
+        assert.equal(stages[1].status_endtime, '0')
+        assert.equal(stages[2].status_endtime, '0')
+        assert.equal(stories[0].stage, '3')
+        assert(BigInt(stories[0].end_time) * 1000n <= BigInt(f.nowMs))
+        assert.equal(results.length, 2)
+        assert.deepEqual(results[0], results[1])
+        assert(!packets.some((packet) => packet.id === 10757), 'score expiry does not fabricate a last kill')
+        assert.equal(f.state().multiCampaign.arena_status, 7)
+        const receipt = structuredClone(run.reward_receipt),
+            records = structuredClone(f.state().kiboDuelRecords)
+        const replay = f.call('MultiCampaignPlayerLoadFinish')
+        assert.equal(f.decode(replay, 'SCProtoKiboDuelArenaInfoSync')[0].status_endtime, '0')
+        assert.deepEqual(f.decode(replay, 'SCProtoKiboDuelArenaResultInfoSync'), [results[0]])
+        assert.equal(f.tick().length, 0)
+        assert.deepEqual(f.state().combat.npcDuel.reward_receipt, receipt)
+        assert.deepEqual(f.state().kiboDuelRecords, records)
+    } finally {
+        f.close()
+    }
+})
