@@ -108,7 +108,8 @@ export function settleNpcArena(c, outcome) {
     const elapsed = Math.max(0, activeNow - (run.regular_started_at ?? activeNow))
     const remaining = Math.max(0, Number(duel.time) - elapsed)
     const old = c.state.kiboDuelRecords?.[duel.id]
-    const first = outcome.result === 1 && !(Number(old?.success_time) > 0)
+    // Wire eligibility survives a loss; reward credit still requires the win branch below.
+    const first = !(Number(old?.success_time) > 0)
     let mask = 0,
         granted = { rewards: [], pet_exp: [] }
     const goals = String(duel.challenge || '')
