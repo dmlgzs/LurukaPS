@@ -145,3 +145,27 @@ test('a throwing historical getter cannot publish a partially copied journal', (
     assert.equal(c.state.combat.breakDamageElements, source)
     assert.equal(Object.hasOwn(source, '9007199254740994'), false)
 })
+
+test('integer-key boundaries retain original eviction order alongside long uint64 keys', () => {
+    const first = 9007199254740993n,
+        rows = Array.from({ length: 2048 }, (_, i) => [String(first + BigInt(i)), {}])
+    for (const [key, indexed] of [
+        ['0', true],
+        ['4294967294', true],
+        ['4294967295', false],
+        ['4294967296', false],
+        ['0000000001', false],
+        ['1e9', false],
+        ['0xfffffffe', false],
+        ['99999999999999999999', false],
+    ]) {
+        const c = context(Object.fromEntries(rows))
+        add(c, key)
+        add(c, '9007199254759999')
+        const map = c.state.combat.breakDamageElements
+        assert.equal(Object.keys(map).length, 2048)
+        assert.equal(Object.hasOwn(map, key), !indexed, key)
+        assert.equal(Object.hasOwn(map, String(first + 1n)), indexed, key)
+        assert.equal(Object.keys(map).at(-1), '9007199254759999')
+    }
+})

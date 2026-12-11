@@ -23,6 +23,8 @@ const acceptedHurtBreakEdges = new WeakSet()
 const recordMapDrafts = new WeakMap()
 const dataJournals = new WeakMap()
 const indexedKey = (id) => {
+    // Canonical indices below 2^32-1 have at most ten decimal characters.
+    if (id.length > 10) return false
     const n = Number(id)
     return n >= 0 && n < 0xffffffff && Number.isInteger(n) && String(n) === id
 }
