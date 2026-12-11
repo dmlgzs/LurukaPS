@@ -88,3 +88,60 @@ test('native UID journal retains FIFO after request-local queue compaction and r
     add(c, String(first + 5000n))
     assert.equal(map['7'], undefined, 'mixed numeric keys retain the existing generic eviction semantics')
 })
+
+test('journal copying matches spread for special keys, Symbols and changing property descriptors', () => {
+    const symbol = Symbol('history'),
+        make = () => {
+            const source = Object.create({ inherited: { ignored: true } })
+            Object.defineProperty(source, 'gate', {
+                enumerable: true,
+                get() {
+                    delete source.gone
+                    Object.defineProperty(source, 'later', { enumerable: false })
+                    source.added = { ignored: true }
+                    return { value: 1 }
+                },
+            })
+            Object.assign(source, { gone: {}, later: {} })
+            Object.defineProperty(source, '__proto__', { value: { ordinary: true }, enumerable: true })
+            Object.defineProperty(source, 'readonly', { value: {}, enumerable: true })
+            Object.defineProperty(source, 'hidden', { value: {} })
+            source[symbol] = { symbol: true }
+            return source
+        },
+        expected = { ...make() },
+        c = context(make()),
+        id = '9007199254740994'
+    add(c, id)
+    const actual = c.state.combat.breakDamageElements
+    expected[id] = actual[id]
+    assert.deepEqual(actual, expected)
+    assert.deepEqual(Reflect.ownKeys(actual), Reflect.ownKeys(expected))
+    assert.deepEqual(Object.getOwnPropertyDescriptors(actual), Object.getOwnPropertyDescriptors(expected))
+    assert.equal(Object.getPrototypeOf(actual), Object.prototype)
+    assert.equal(Object.hasOwn(actual, '__proto__'), true)
+    const next = context(actual),
+        nextId = '9007199254740995'
+    add(next, nextId)
+    const expectedNext = { ...actual, [nextId]: next.state.combat.breakDamageElements[nextId] }
+    assert.deepEqual(next.state.combat.breakDamageElements, expectedNext, 'owned data maps keep Symbols and keys')
+    assert.deepEqual(
+        Object.getOwnPropertyDescriptors(next.state.combat.breakDamageElements),
+        Object.getOwnPropertyDescriptors(expectedNext),
+    )
+    assert.equal(Object.hasOwn(actual, nextId), false)
+})
+
+test('a throwing historical getter cannot publish a partially copied journal', () => {
+    const source = { '9007199254740993': {} },
+        c = context(source)
+    Object.defineProperty(source, 'bad', {
+        enumerable: true,
+        get() {
+            throw Error('historical-copy-failed')
+        },
+    })
+    assert.throws(() => add(c, '9007199254740994'), /historical-copy-failed/)
+    assert.equal(c.state.combat.breakDamageElements, source)
+    assert.equal(Object.hasOwn(source, '9007199254740994'), false)
+})

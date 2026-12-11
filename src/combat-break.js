@@ -21,9 +21,25 @@ import { combatSessionScope } from './combat-hurt-receipts.js'
 import { ErrorCode } from './error-codes.js'
 const acceptedHurtBreakEdges = new WeakSet()
 const recordMapDrafts = new WeakMap()
+const dataJournals = new WeakMap()
 const indexedKey = (id) => {
     const n = Number(id)
     return n >= 0 && n < 0xffffffff && Number.isInteger(n) && String(n) === id
+}
+
+function copyDamageJournal(source) {
+    const symbols = dataJournals.get(source)
+    let copy
+    if (symbols) {
+        // Only this module writes these enumerable data-property maps. Keep a
+        // fresh map for rollback; UID writes cannot change the Symbol keys.
+        copy = Object.create(null)
+        for (const key of Object.keys(source)) copy[key] = source[key]
+        for (const key of symbols) copy[key] = source[key]
+        Object.setPrototypeOf(copy, Object.prototype)
+    } else copy = { ...source }
+    dataJournals.set(copy, symbols ?? Object.getOwnPropertySymbols(copy))
+    return copy
 }
 
 function writableRecordMap(c, field) {
@@ -35,7 +51,7 @@ function writableRecordMap(c, field) {
     }
     let draft = frame.maps[field]
     if (!draft || draft.map !== battle[field]) {
-        battle[field] = { ...battle[field] }
+        battle[field] = field === 'breakDamageElements' ? copyDamageJournal(battle[field]) : { ...battle[field] }
         draft = frame.maps[field] = { map: battle[field] }
     }
     return draft

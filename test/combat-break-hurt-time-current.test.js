@@ -159,6 +159,50 @@ test('current captured ordinary hurt without verifyInfo uses its own timed damag
         )
         assert.deepEqual(unproven.combat.breakValues[target], saved)
         for (const packet of packets) protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload)
+
+        // Exercise first-copy eviction against a full committed history, then
+        // fail response encoding after the real damage and Break work.
+        store.transact(session.id, 0, (s) => {
+            s.combat.breakDamageElements = Object.fromEntries(
+                Array.from({ length: 2048 }, (_, i) => [String(9007199254740993n + BigInt(i)), { ...record }]),
+            )
+        })
+        const full = state(),
+            fullDisk = sql(),
+            next = structuredClone(request)
+        next.uint64_dic[2] = '202'
+        next.battle_info[1].hurt_info.dmg_inc_id = 2
+        protocol.encode = function (type, ...args) {
+            if (type === breakType) throw Error('full-history-notify-codec')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => call('BattleInfoReduce', next), /full-history-notify-codec/)
+        assert.deepEqual(state(), full, 'HP, Break, history and eviction all roll back')
+        assert.deepEqual(sql(), fullDisk)
+        protocol.encode = encode
+        call('BattleInfoReduce', next)
+        const committed = state().combat.breakDamageElements
+        assert.equal(Object.keys(committed).length, 2048)
+        assert.equal(committed['9007199254740993'], undefined)
+        assert(committed['202'])
+        assert.equal(Object.getPrototypeOf(committed), Object.prototype)
+
+        const pending = store.pending.get(session.id),
+            owned = pending.state.combat.breakDamageElements,
+            pendingBefore = structuredClone(pending.state),
+            pendingDisk = sql()
+        next.uint64_dic[2] = '203'
+        next.battle_info[1].hurt_info.dmg_inc_id = 3
+        protocol.encode = function (type, ...args) {
+            if (type === breakType) throw Error('owned-history-notify-codec')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => call('BattleInfoReduce', next), /owned-history-notify-codec/)
+        assert.equal(store.pending.get(session.id), pending)
+        assert.equal(pending.state.combat.breakDamageElements, owned)
+        assert.deepEqual(pending.state, pendingBefore, 'hot private-source copying keeps pending state untouched')
+        assert.deepEqual(sql(), pendingDisk)
+        protocol.encode = encode
     } finally {
         protocol.encode = encode
         store.close()
