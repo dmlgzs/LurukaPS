@@ -1,3 +1,4 @@
+import { markArenaScoreMembership } from '../src/npc-kibo-score.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { npc501Fixture } from './npc-arena-501-fixture.js'
@@ -89,8 +90,9 @@ test('passive score exhaustion publishes stage3 and EXIT together without a last
             const run = state.combat.npcDuel
             run.scores[1] = 1
             for (const uuid of Object.keys(run.in_fight)) if (run.actors[uuid].camp === 1) delete run.in_fight[uuid]
+            markArenaScoreMembership({ state, now: f.nowMs / 1000 })
         })
-        f.advance(1000)
+        f.advance(1120)
         const before = structuredClone(f.state()),
             sql = f.sql(),
             encode = f.protocol.encode

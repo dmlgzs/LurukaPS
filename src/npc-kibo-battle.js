@@ -1,3 +1,4 @@
+import { markArenaScoreMembership } from './npc-kibo-score.js'
 import { ErrorCode } from './error-codes.js'
 import { arenaFirstCardInfo } from './npc-kibo-card.js'
 import { arenaCorpseRetireAt, rearmArenaCorpses } from './npc-kibo-corpses.js'
@@ -322,6 +323,7 @@ export function setArenaInFight(c, actor, move, inFight, first = false, notify =
         run.ever_summoned = { ...run.ever_summoned, [actor.uuid]: true }
     } else delete run.in_fight[actor.uuid]
     battle.npcDuel = inFight ? recordNoviceNpcDeployment(c.tables, run, actor, arenaMillis(c)) : run
+    markArenaScoreMembership(c)
     if (!inFight) clearArenaCardControls(c, actor.uuid)
     const change = { kibo_guid: actor.uuid, in_fight: inFight, pos: move.pos, angle: move.angle, is_first: first }
     if (notify) c.pushBefore('SCProtoKiboInFightChange', { changes: [change] })
@@ -850,6 +852,7 @@ export function recordNpcArenaDeaths(c) {
     // OnKiboDead already removes the local fighting slot; do not send an
     // out-of-fight teleport before the client's death animation has run.
     battle.npcDuel = sealArenaScoreOutcome(run, arenaSimulationMillis(c), run.scores, 'death')
+    markArenaScoreMembership(c)
     c.push('SCProtoKiboDuelArenaScoreInfoSync', {
         score_infos: [1, 2].map((camp) => ({ camp, score: run.scores[camp] })),
     })

@@ -9,7 +9,8 @@ import {
 import { ensure } from './handlers/common.js'
 import { pairs } from './battle.js'
 import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
-import { arenaScoreOutcome, sealArenaScoreOutcome } from './npc-kibo-outcome-time.js'
+import { arenaScoreClockStart } from './npc-kibo-score.js'
+export { advanceArenaScores } from './npc-kibo-score.js'
 
 export function arenaTiming(tables, duelId) {
     const duel = tables.find('kibo_duel', duelId),
@@ -50,78 +51,10 @@ export function startArenaClock(c) {
         regular_started_at: c.now,
         action_started_at: c.now,
         end_at: c.now + Number(c.tables.find('kibo_duel', run.duel_id).time),
-        score_at: c.now,
+        ...arenaScoreClockStart(c.now),
         energy: { 1: { ...energy }, 2: { ...energy } },
         gcd_until: { 1: 0, 2: 0 },
     }
-}
-
-export function advanceArenaScores(c) {
-    c = arenaContext(c)
-    const battle = c.state.combat,
-        run = battle?.npcDuel
-    if (
-        !run ||
-        run.pause ||
-        run.summon_perform?.paused ||
-        run.regular_started_at === undefined ||
-        run.result ||
-        arenaScoreOutcome(run) ||
-        run.score_at >= c.now
-    )
-        return false
-    const counts = { 1: 0, 2: 0 }
-    // Membership describes the interval before a summon/death at this instant.
-    for (const uuid of Object.keys(run.in_fight)) counts[run.actors[uuid].camp]++
-    const empty = counts[1] > 0 && counts[2] === 0 ? 2 : counts[2] > 0 && counts[1] === 0 ? 1 : 0
-    const rates = String(
-        c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_SCORE_VELOCITY')?.value ?? '',
-    )
-        .split('|')
-        .filter(Boolean)
-        .map((text) => {
-            const [at, rate] = text.split('#').map(Number)
-            return { at, rate }
-        })
-        .sort((a, b) => a.at - b.at)
-    ensure(
-        rates.length && rates.every((row) => row.at >= 0 && row.rate >= 0),
-        'Arena score rate unavailable',
-        ErrorCode.GameConfig,
-    )
-    let loss = 0,
-        zeroAtMs
-    const needed = empty ? run.scores[empty] * 1000 - (run.score_remainders?.[empty] ?? 0) : 0
-    if (empty)
-        for (let i = 0; i < rates.length; i++) {
-            const start = Math.max(run.score_at, run.regular_started_at + rates[i].at)
-            const end = Math.min(c.now, run.end_at, run.regular_started_at + (rates[i + 1]?.at ?? Infinity))
-            if (end > start) {
-                const fromMs = secondsToArenaMs(start),
-                    toMs = secondsToArenaMs(end),
-                    amount = (toMs - fromMs) * rates[i].rate
-                if (zeroAtMs === undefined && run.scores[empty] > 0 && rates[i].rate > 0 && loss + amount >= needed)
-                    zeroAtMs = fromMs + Math.ceil((needed - loss) / rates[i].rate)
-                loss += amount
-            }
-        }
-    const scores = { ...run.scores }
-    const fractions = { ...run.score_remainders }
-    let lost = 0
-    if (empty) {
-        const total = loss + (fractions[empty] ?? 0)
-        lost = Math.floor(total / 1000)
-        fractions[empty] = total - lost * 1000
-        scores[empty] = Math.max(0, scores[empty] - lost)
-    }
-    let next = { ...run, score_at: Math.min(c.now, run.end_at), scores, score_remainders: fractions }
-    if (zeroAtMs !== undefined) next = sealArenaScoreOutcome(next, zeroAtMs, scores, 'passive')
-    battle.npcDuel = next
-    if (lost)
-        c.push('SCProtoKiboDuelArenaScoreInfoSync', {
-            score_infos: [1, 2].map((camp) => ({ camp, score: scores[camp] })),
-        })
-    return lost > 0
 }
 
 export function advanceArenaEnergy(c) {

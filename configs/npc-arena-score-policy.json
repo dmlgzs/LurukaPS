@@ -1,0 +1,18 @@
+{
+    "schema": 1,
+    "model": "E1",
+    "origin": "user-approved-local-model-from-official-captures",
+    "tickMs": 120,
+    "emptyGraceMs": 1000,
+    "deltaQuantumMs": 100,
+    "rateParameter": "KIBO_DUEL_ARENA_MODE_SCORE_VELOCITY",
+    "rateBoundary": "whole-battle-seconds-strictly-greater",
+    "notes": [
+        "Settle one quantized actual delta per due tick; do not sum E2 fixed-step losses when a tick is late.",
+        "The global tick phase survives refill, death and pause. A new one-sided empty interval restarts its grace.",
+        "Only one empty camp against a nonempty opponent loses score. Both empty camps do not lose score.",
+        "LOCAL: split a delta across rate boundaries and truncate each segment; official cross-boundary rounding remains TODO.",
+        "Legacy continuous-score runs retain their integer scores, archive old fractions and begin E1 at the current simulation instant without retroactive deductions.",
+        "E1 fits581/585 comparable captured intervals; four timing residuals and the exact official backend scheduler remain unresolved."
+    ]
+}

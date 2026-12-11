@@ -1,3 +1,5 @@
+import { npc501Fixture } from './npc-arena-501-fixture.js'
+import { markArenaScoreMembership } from '../src/npc-kibo-score.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import net from 'node:net'
@@ -136,23 +138,28 @@ test('subsecond pause shifts deadlines and fractional resume/settlement values e
     }
 })
 
-test('fine updates retain pressure fractions so repeated sub-point intervals lose the same25 points as one whole second', () => {
-    const f = fixture()
+test('fine updates use E1 discrete loss after grace without retaining old continuous pressure fractions', () => {
+    const f = npc501Fixture('duel-e1-fine-updates')
     try {
+        f.prepare()
+        f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+        f.ready()
+        f.call('ControlMapAI', { control_type: 1, status: 1 })
         f.store.transact(f.session.id, 0, (state) => {
             const run = state.combat.npcDuel
             run.in_fight = Object.fromEntries(Object.entries(run.in_fight).filter(([id]) => run.actors[id].camp === 1))
+            markArenaScoreMembership({ state, now: f.nowMs / 1000 })
         })
-        const start = f.ms,
-            score = f.state().combat.npcDuel.scores[2]
-        for (let delta = 20; delta <= 1000; delta += 20) {
-            f.ms = start + delta
+        const score = f.state().combat.npcDuel.scores[2]
+        for (let delta = 120; delta <= 1920; delta += 120) {
+            f.advance(120)
             f.tick()
         }
-        assert.equal(f.state().combat.npcDuel.scores[2], score - 25)
-        assert.equal(f.state().combat.npcDuel.score_remainders[2], 0)
+        assert.equal(f.state().combat.npcDuel.scores[2], score - 16)
+        assert.equal(f.state().combat.npcDuel.score_model, 'E1')
+        assert.equal(f.state().combat.npcDuel.score_remainders, undefined)
     } finally {
-        f.store.close()
+        f.close()
     }
 })
 
