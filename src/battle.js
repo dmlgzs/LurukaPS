@@ -22,13 +22,13 @@ import { dungeonEntryCooldowns } from './dungeon-entry-cooldowns.js'
 // ui_store_hero_data_heroattrmoduleinfo.lua:addSub; const.lua:SpecialAttList.
 export const specialAttributes = new Set([1, 3, 5, 201, 229, 230])
 const parsedPairs = new Map()
-export function pairs(value) {
+function parsePairs(value, clone) {
     // Cache private parsed values, never a mutable Map returned to callers.
     // Text keys naturally invalidate when a table/configuration value changes.
     if (!value) return new Map()
     const text = String(value),
         cached = parsedPairs.get(text)
-    if (cached) return new Map(cached)
+    if (cached) return clone ? new Map(cached) : cached
     const result = new Map()
     for (const item of text.split('|')) {
         const [id, text, ...extra] = item.split('#')
@@ -42,9 +42,16 @@ export function pairs(value) {
     if (text.length <= 4096 && result.size <= 256) {
         if (parsedPairs.size === 512) parsedPairs.delete(parsedPairs.keys().next().value)
         parsedPairs.set(text, result)
-        return new Map(result)
+        return clone ? new Map(result) : result
     }
     return result
+}
+export function pairs(value) {
+    return parsePairs(value, true)
+}
+// Scalar consumers cannot mutate the private cached Map.
+export function pairValue(value, id) {
+    return value ? parsePairs(value, false).get(id) : undefined
 }
 function requireRow(tables, name, id) {
     const r = tables.find(name, id)

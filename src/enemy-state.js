@@ -2,7 +2,7 @@ import { managedRandomHabitat } from './world-random-habitats.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { selectedWorldDifficulty } from './world-difficulty-catalogue.js'
 import { TaskGraphs, asList, nodeConditions } from './tasks.js'
-import { pairs } from './battle.js'
+import { pairValue } from './battle.js'
 import { taskEnemyGroups } from './task-enemy-groups.js'
 import { arenaProperty } from './npc-kibo-properties.js'
 import { taskEnemyPacks } from './task-enemy-slots.js'
@@ -33,7 +33,7 @@ export function enemyBaseHpValue(tables, definition) {
         base = tables.find('template_value', property?.baseAttributeId),
         growth = tables.find('template_value', template)
     if (!base || !growth) return null
-    return Math.fround(Math.fround(pairs(base.baseAttribute).get(5) * pairs(growth.baseAttribute).get(5)) / 10000)
+    return Math.fround(Math.fround(pairValue(base.baseAttribute, 5) * pairValue(growth.baseAttribute, 5)) / 10000)
 }
 export function enemyDefinition(tables, state, uuid) {
     if (state.abyssRun?.map_id === state.world.map_id) tables = abyssTables(tables)
@@ -247,7 +247,7 @@ export function enemyDefinition(tables, state, uuid) {
     let parameter = pack?.levelParameter ?? 0
     if (pack?.levelPolicy === 1 && worldRow) {
         const area = Number(String(worldRow.worldAreaIds).split('|')[0])
-        parameter = pairs(pack.levelAreaParameter).get(area) ?? parameter
+        parameter = pairValue(pack.levelAreaParameter, area) ?? parameter
     }
     if (pack?.levelPolicy === 4) parameter = taskConfig?.levelParameter || parameter
     const dungeonId =
