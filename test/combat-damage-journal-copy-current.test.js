@@ -67,3 +67,24 @@ test('damage journal keeps bounded key ordering and ended effects for Free-befor
     assert.equal(map['9007199254749999'].ended_at, 10)
     assert.equal(before.ended_at, undefined)
 })
+
+test('native UID journal retains FIFO after request-local queue compaction and repeated updates', () => {
+    const c = context(),
+        first = 9007199254740993n
+    for (let i = 0; i < 4098; i++) add(c, String(first + BigInt(i)))
+    const map = c.state.combat.breakDamageElements,
+        oldest = String(first + 2050n),
+        keys = Object.keys(map)
+    assert.equal(keys.length, 2048)
+    assert.equal(keys[0], oldest)
+    add(c, oldest)
+    free(c, oldest)
+    assert.deepEqual(Object.keys(map), keys, 'updating or freeing a retained UID never reorders it')
+    add(c, String(first))
+    assert.equal(map[oldest], undefined)
+    assert.equal(Object.keys(map).at(-1), String(first), 'reinserted evicted uint64 key goes to the tail')
+    add(c, '7')
+    assert.equal(Object.keys(map)[0], '7')
+    add(c, String(first + 5000n))
+    assert.equal(map['7'], undefined, 'mixed numeric keys retain the existing generic eviction semantics')
+})

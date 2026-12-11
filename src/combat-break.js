@@ -21,6 +21,10 @@ import { combatSessionScope } from './combat-hurt-receipts.js'
 import { ErrorCode } from './error-codes.js'
 const acceptedHurtBreakEdges = new WeakSet()
 const damageJournalDrafts = new WeakMap()
+const indexedKey = (id) => {
+    const n = Number(id)
+    return n >= 0 && n < 0xffffffff && Number.isInteger(n) && String(n) === id
+}
 
 function writableDamageJournal(c) {
     const battle = c.state.combat,
@@ -31,6 +35,30 @@ function writableDamageJournal(c) {
         damageJournalDrafts.set(c, { battle, map })
     }
     return battle.breakDamageElements
+}
+function saveDamageElement(c, id, record) {
+    const map = writableDamageJournal(c),
+        draft = damageJournalDrafts.get(c)
+    if (draft.keys === undefined) {
+        const keys = Object.keys(map)
+        draft.keys = keys.some(indexedKey) ? null : keys
+        draft.head = 0
+    }
+    // Native uint64 UIDs follow insertion order. Numeric legacy/test keys use
+    // Object.keys ordering, so keep the original bounded writer for them.
+    if (draft.keys === null || indexedKey(id)) {
+        draft.keys = null
+        return boundedSet(map, id, record, 2048)
+    }
+    if (!Object.hasOwn(map, id)) {
+        if (draft.keys.length - draft.head >= 2048) delete map[draft.keys[draft.head++]]
+        draft.keys.push(id)
+        if (draft.head >= 2048) {
+            draft.keys = draft.keys.slice(draft.head)
+            draft.head = 0
+        }
+    }
+    map[id] = record
 }
 
 observeArtifactSources('combat-break-effects', model.sources)
@@ -521,7 +549,6 @@ export function observeServerBreakElement(c, e, previous) {
     if (config?.family?.includes('DamageElementParams')) {
         // Keep a compact ended-element journal: Add/Free can precede Hurt in
         // the same flush. A freed effect is never re-executed as an Add.
-        const journal = writableDamageJournal(c)
         const buff = e.buff,
             snapshot = {}
         if (config.snapshot)
@@ -534,26 +561,21 @@ export function observeServerBreakElement(c, e, previous) {
                         changes: structuredClone(battle.entities[uuid]?.break_properties ?? {}),
                     }
             }
-        boundedSet(
-            journal,
-            id,
-            {
-                config_id: cfg,
-                target: e.tar_id,
-                attacker: buff.attacker_id,
-                source: buff.source_id,
-                skill: buff.from_params ?? 0,
-                source_param: buff.source_behavior_id,
-                ...(c.combatSessionId ? { source_scope: combatSessionScope(c) } : {}),
-                begin_time: buff.begin_time,
-                ...(e.verify_info?.op_time && BigInt(e.verify_info.op_time) > 0n
-                    ? { report_time: e.verify_info.op_time }
-                    : {}),
-                snapshot,
-                generation: battle.enemyActivations?.[combatEnemyRoot(e.tar_id)]?.generation,
-            },
-            2048,
-        )
+        saveDamageElement(c, id, {
+            config_id: cfg,
+            target: e.tar_id,
+            attacker: buff.attacker_id,
+            source: buff.source_id,
+            skill: buff.from_params ?? 0,
+            source_param: buff.source_behavior_id,
+            ...(c.combatSessionId ? { source_scope: combatSessionScope(c) } : {}),
+            begin_time: buff.begin_time,
+            ...(e.verify_info?.op_time && BigInt(e.verify_info.op_time) > 0n
+                ? { report_time: e.verify_info.op_time }
+                : {}),
+            snapshot,
+            generation: battle.enemyActivations?.[combatEnemyRoot(e.tar_id)]?.generation,
+        })
         return
     }
     if (e.op !== 1) return
