@@ -153,7 +153,9 @@ export function settleNpcArena(c, outcome) {
         ;(c.state.kiboDuelRecords ??= {})[duel.id] = {
             id: duel.id,
             star: (old?.star ?? 0) | mask,
-            success_time: Number(old?.success_time) > 0 ? old.success_time : String(Math.floor(activeNow)),
+            // Current10740 stores whole elapsed seconds; zero means uncleared.
+            // Preserve positive legacy receipts, whose past duration is unknown.
+            success_time: Number(old?.success_time) > 0 ? old.success_time : String(Math.max(1, Math.floor(elapsed))),
         }
         ;(c.state.kiboDuelChallengeClaims ??= {})[duel.id] = previousMask | mask
         notifyProgress(c)
