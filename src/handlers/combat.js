@@ -1013,7 +1013,10 @@ export function registerCombat(on) {
         }
         for (const { source, hp, definition, transition, duplicate } of enemyHurts) {
             const hurt = rows[source].hurt_info,
-                view = enemyHpView(definition, hp),
+                // Arena rows share the final batch HP snapshot already sent in10009.
+                // World phase edges continue using their per-row transition HP.
+                replyHp = definition?.npc_duel ? (entity(hurt.tar_id)?.hp ?? hp) : hp,
+                view = enemyHpView(definition, replyHp),
                 accepted = acceptedHurtNotification(r.battle_info[source].hurt_info, hurt, view.hp, currentSp)
             if (definition?.hp_phases) {
                 flush()
