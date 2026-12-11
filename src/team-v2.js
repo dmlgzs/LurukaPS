@@ -9,6 +9,7 @@ import { TeamV2TargetChanges } from './team-v2-target-change.js'
 import { TeamV2RunLedger } from './team-v2-run-ledger.js'
 import { TeamV2Preparation } from './team-v2-preparation.js'
 import { enterPreparedTeamV2Run } from './team-v2-entry.js'
+import { teamRouteIndex } from './team-v2-route-index.js'
 import { observeArtifactSource } from './source-diagnostics.js'
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
@@ -63,7 +64,7 @@ export class TeamV2Service {
           v.id AS run_id,v.revision AS run_revision,v.phase
           FROM team_v2_members m LEFT JOIN team_v2_rooms r ON r.id=m.team_id
           LEFT JOIN team_v2_runs v ON v.id=json_extract(r.payload,'$.run_id') WHERE m.player_id=?`)
-        this.localChangeCount = this.db.prepare('SELECT total_changes()').pluck().safeIntegers(true)
+        this.routeIndex = teamRouteIndex(this.db)
         this.preparation = new TeamV2Preparation(this, { enter: (c, room) => enterPreparedTeamV2Run(this, c, room) })
     }
     requireTransaction() {
@@ -159,7 +160,7 @@ export class TeamV2Service {
     }
     roomFor(id) {
         ensure(positive(id), 'Invalid TeamV2 member identity', ErrorCode.ReqParamsError)
-        const index = this.memberIndexByPlayer.get(id)
+        const index = this.routeIndex.member(id, this.memberIndexByPlayer)
         if (!index) return null
         const room = this.getRoom(index.team_id)
         ensure(room, 'Orphan TeamV2 member index', ErrorCode.GameConfig)
@@ -167,13 +168,12 @@ export class TeamV2Service {
     }
     readBattleRouting(id) {
         ensure(positive(id), 'Invalid TeamV2 member identity', ErrorCode.ReqParamsError)
-        // Stack-local read view, never a cross-request no-team cache. DML or
-        // transaction boundaries force observe back through the normal lookup.
+        // Committed single-process metadata; transaction-local reads use SQL.
         return Object.freeze({
             [battleReadOwner]: this,
             id,
-            route: this.battleRoutingByPlayer.get(id),
-            changes: this.localChangeCount.get(),
+            route: this.routeIndex.route(id, this.battleRoutingByPlayer),
+            changes: this.routeIndex.token,
             outsideTransaction: !this.db.inTransaction,
         })
     }
@@ -756,7 +756,7 @@ export class TeamV2Service {
             battleRead.route === undefined &&
             battleRead.outsideTransaction &&
             !this.db.inTransaction &&
-            this.localChangeCount.get() === battleRead.changes
+            this.routeIndex.token === battleRead.changes
         let room = unchangedSolo ? null : this.roomFor(c.id)
         if (
             !room ||

@@ -20,19 +20,30 @@ test('file reads retain committed membership visibility and durable/deferred rol
         service = new TeamV2Service(store, new Tables(configuration().tables)),
         account = store.login('file-read-visibility-test', () => ({ value: 0 })),
         id = account.id,
-        disk = () => JSON.parse(external.prepare('SELECT state FROM players WHERE account_id=?').get(id).state)
+        disk = () => JSON.parse(external.prepare('SELECT state FROM players WHERE account_id=?').get(id).state),
+        // Raw file reads retain immediate visibility; the process routing index
+        // deliberately adopts external writes only after reopening the Store.
+        read = () => ({ route: service.battleRoutingByPlayer.get(id) })
     try {
         const mapped = store.db.pragma('mmap_size', { simple: true })
         assert(Number.isSafeInteger(mapped) && mapped >= 0)
         t.diagnostic(`SQLite mapping bytes: ${mapped}`)
         assert.equal(store.db.pragma('journal_mode', { simple: true }), 'delete')
-        assert.equal(service.readBattleRouting(id).route, undefined)
+        assert.equal(read().route, undefined)
         external.prepare('INSERT INTO team_v2_members(player_id,team_id,site) VALUES(?,7,1)').run(id)
-        const joined = service.readBattleRouting(id)
+        const joined = read()
         assert(joined.route, 'a committed membership must be visible on the next request')
         assert.equal(joined.route.member_team_id, 7, 'new request sees another connection commit')
+        assert.equal(service.readBattleRouting(id).route, undefined, 'external writes do not update the process index')
+        const reopened = new Store(file)
+        try {
+            const fresh = new TeamV2Service(reopened, new Tables(configuration().tables))
+            assert.equal(fresh.readBattleRouting(id).route.member_team_id, 7, 'reopening loads external changes')
+        } finally {
+            reopened.close()
+        }
         assert.throws(
-            () => service.observe({ id }, joined),
+            () => store.db.transaction(() => service.observe({ id }, joined))(),
             (e) => e.code === ErrorCode.GameConfig && /Orphan TeamV2 member index/.test(e.message),
         )
         assert.throws(
@@ -43,9 +54,9 @@ test('file reads retain committed membership visibility and durable/deferred rol
                 })(),
             /external-rollback/,
         )
-        assert.equal(service.readBattleRouting(id).route.member_team_id, 7)
+        assert.equal(read().route.member_team_id, 7)
         external.prepare('DELETE FROM team_v2_members WHERE player_id=?').run(id)
-        assert.equal(service.readBattleRouting(id).route, undefined)
+        assert.equal(read().route, undefined)
 
         const options = { defer: true, fork: (base) => ({ ...base }) }
         store.transact(id, 1, (state) => (state.value = 1), options)

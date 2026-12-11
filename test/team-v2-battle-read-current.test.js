@@ -6,14 +6,20 @@ import { Tables } from '../src/player.js'
 import { configuration } from '../src/config.js'
 import { ErrorCode } from '../src/error-codes.js'
 
-test('battle read reuses only unchanged solo metadata and next requests still query current membership', () => {
+test('battle read reuses committed solo metadata and follows own-connection membership writes', () => {
     const store = new Store(':memory:'),
         service = new TeamV2Service(store, new Tables(configuration().tables)),
         c = { id: 1 },
         original = service.memberIndexByPlayer.get,
+        roomFor = service.roomFor,
         orphan = () => store.db.prepare('INSERT INTO team_v2_members(player_id,team_id,site) VALUES(1,7,1)').run(),
         remove = () => store.db.prepare('DELETE FROM team_v2_members WHERE player_id=1').run()
-    let reads = 0
+    let reads = 0,
+        lookups = 0
+    service.roomFor = function (...args) {
+        lookups++
+        return roomFor.apply(this, args)
+    }
     service.memberIndexByPlayer.get = function (...args) {
         reads++
         return original.apply(this, args)
@@ -30,7 +36,7 @@ test('battle read reuses only unchanged solo metadata and next requests still qu
         assert.equal(joined.route.member_team_id, 7)
         assert.throws(() => service.observe(c, joined), isOrphan, 'positive and orphan membership retain validation')
         remove()
-        assert.equal(service.readBattleRouting(1).route, undefined, 'a new request always performs a fresh read')
+        assert.equal(service.readBattleRouting(1).route, undefined, 'a new request sees the committed removal')
         const after = reads
         store.db.transaction(() => assert.equal(service.observe(c, service.readBattleRouting(1)), false))()
         assert.equal(reads, after + 1, 'active SQL transactions do not use the shortcut')
@@ -51,11 +57,12 @@ test('battle read reuses only unchanged solo metadata and next requests still qu
             'a view made inside a rolled-back transaction is never reused',
         )
         remove()
-        const beforeFallback = reads
+        const beforeFallback = lookups
         assert.equal(service.observe(c, { id: 1, route: undefined }), false)
-        assert.equal(reads, beforeFallback + 1, 'an unowned hint cannot skip the normal lookup')
+        assert.equal(lookups, beforeFallback + 1, 'an unowned hint cannot skip the normal lookup')
     } finally {
         service.memberIndexByPlayer.get = original
+        service.roomFor = roomFor
         store.close()
     }
 })
