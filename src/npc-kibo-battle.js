@@ -25,6 +25,7 @@ import { arenaSummonPositionAllowed } from './npc-kibo-geometry.js'
 import { updateNpcArenaPause } from './npc-kibo-pause.js'
 import { clearArenaCardControls, publishArenaControls } from './npc-kibo-controls.js'
 import { arenaBaseProperties, arenaBasePropertyValue } from './npc-kibo-properties.js'
+import { snapshotNpcArenaKey } from './npc-arena-key-snapshot.js'
 import { resetArenaOrigins } from './npc-kibo-origins.js'
 import { publishArenaStageBuffs, arenaFeverInfo } from './npc-kibo-stage-buffs.js'
 import {
@@ -168,6 +169,19 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
         'Arena score configuration unavailable',
         ErrorCode.GameConfig,
     )
+    const keySelection = snapshotNpcArenaKey(tables, state, selfAttributes.infos)
+    if (!['selected', 'empty'].includes(keySelection.status))
+        console.warn(
+            '[npc-arena-key] ' +
+                JSON.stringify({
+                    event: 'selection-source-unavailable',
+                    duel: duel.id,
+                    status: keySelection.status,
+                    missingGrades: keySelection.candidates
+                        .filter((row) => row.grade === null)
+                        .map((row) => row.source_guid),
+                }),
+        )
     return (battle.npcDuel = {
         version: 1,
         duel_id: duel.id,
@@ -179,6 +193,7 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
         trainer_grade: selfAttributes.hero_info.hero_grade,
         trainer_skill_infos: structuredClone(selfAttributes.hero_info.skills ?? []),
         formation_snapshot: structuredClone(selectedArenaGroup(state)),
+        key_selection: keySelection,
         team_elements: captureNpcRosterElements(tables, state, selfAttributes.infos, generation),
         actors,
         enemy_attributes: {
