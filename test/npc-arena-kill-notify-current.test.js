@@ -41,8 +41,10 @@ test('accepted NPC10705 emits one10757 after HP and score, with whole-request ro
         })
         const kill = packets.findIndex((p) => p.id === 10757),
             hp = packets.findIndex((p) => p.id === 10009),
-            score = packets.findIndex((p) => p.id === 11805)
+            score = packets.findIndex((p) => p.id === 11805),
+            hurtAck = packets.findIndex((p) => p.id === 10706)
         assert(hp >= 0 && score > hp && kill > score, 'kill UI follows authoritative HP and score updates')
+        assert(hurtAck > kill, 'official kill notification precedes the hurt ACK that can finish local death')
         assert.equal(f.state().combat.entities[enemy.uuid].hp, 0)
         assert.equal(run().statistics[own.uuid].kill, 1)
         assert.equal(run().scores[2], 875)

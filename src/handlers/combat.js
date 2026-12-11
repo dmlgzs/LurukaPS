@@ -1043,7 +1043,8 @@ export function registerCombat(on) {
                 flush()
             } else notifications.push({ hurt_info: accepted })
         }
-        flush()
+        const deferArenaHurt = !c.sharedBattle && battle.npcDuel?.map_id === c.state.world.map_id
+        if (!deferArenaHurt) flush()
         if (c.sharedBattle) return
         recordPlayerDamageReport(c, playerDamage)
         effectAcquisitions?.finish()
@@ -1066,6 +1067,8 @@ export function registerCombat(on) {
         recordDamagePeakReport(c, { effective: effectiveDamagePeak, native: nativeDamagePeak })
         recordNpcArenaDeaths(c)
         if (arenaKillNotices) for (const notice of arenaKillNotices) c.push('CSProtoKiboDuelKillEvent', notice)
+        // Current arena order: authoritative HP, score, kill notice, hurt ACK.
+        if (deferArenaHurt) flush()
         if (arenaKillsBefore !== c.state.combat.npcDuel?.accepted_kill_events && recordNpcFastKill(c))
             notifyConditionAchievements(c, 'npc-fast-kill')
         settleNoDamageBossDeaths(c, deadGroups)
