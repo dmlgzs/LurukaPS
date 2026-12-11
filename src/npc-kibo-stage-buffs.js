@@ -1,7 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import fs from 'node:fs'
 import { ensure } from './handlers/common.js'
-import { arenaContext, arenaMillis, secondsToArenaMs } from './npc-kibo-time.js'
+import { arenaContext, arenaMillis, arenaEffectiveEndSeconds, secondsToArenaMs } from './npc-kibo-time.js'
 import { arenaElementPacket } from './npc-kibo-controls.js'
 
 const { elements } = JSON.parse(
@@ -44,8 +44,8 @@ const elapsed = (c) => {
         ? 0
         : Math.max(
               0,
-              secondsToArenaMs(run.pause?.server_at ?? Math.min(c.now, run.end_at)) -
-                  secondsToArenaMs(run.regular_started_at),
+              secondsToArenaMs(run.pause?.server_at ?? Math.min(c.now, arenaEffectiveEndSeconds(c))) -
+                  secondsToArenaMs(run.action_started_at ?? run.regular_started_at),
           )
 }
 

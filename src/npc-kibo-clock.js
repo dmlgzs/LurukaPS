@@ -1,5 +1,11 @@
 import { ErrorCode } from './error-codes.js'
-import { arenaContext, arenaMillis, arenaActionMillis, secondsToArenaMs } from './npc-kibo-time.js'
+import {
+    arenaContext,
+    arenaMillis,
+    arenaActionMillis,
+    arenaEffectiveEndSeconds,
+    secondsToArenaMs,
+} from './npc-kibo-time.js'
 import { ensure } from './handlers/common.js'
 import { pairs } from './battle.js'
 import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
@@ -42,6 +48,7 @@ export function startArenaClock(c) {
     battle.npcDuel = {
         ...run,
         regular_started_at: c.now,
+        action_started_at: c.now,
         end_at: c.now + Number(c.tables.find('kibo_duel', run.duel_id).time),
         score_at: c.now,
         energy: { 1: { ...energy }, 2: { ...energy } },
@@ -129,7 +136,7 @@ export function advanceArenaEnergy(c) {
         const previous = run.energy[camp]
         let points = previous.points,
             from = previous.at,
-            to = Math.min(c.now, run.end_at)
+            to = Math.min(c.now, arenaEffectiveEndSeconds(c))
         const fromMs = secondsToArenaMs(from),
             toMs = secondsToArenaMs(to)
         const events = effects.filter((effect) => effect.camp === camp)
@@ -138,7 +145,9 @@ export function advanceArenaEnergy(c) {
                 [
                     fromMs,
                     toMs,
-                    ...timing.schedule.map((segment) => secondsToArenaMs(run.regular_started_at + segment.at)),
+                    ...timing.schedule.map((segment) =>
+                        secondsToArenaMs((run.action_started_at ?? run.regular_started_at) + segment.at),
+                    ),
                     ...events.flatMap((effect) => [effect.at_ms, effect.at_ms + (effect.duration_ms ?? 0)]),
                 ].filter((at) => at >= fromMs && at <= toMs),
             ),
@@ -148,7 +157,7 @@ export function advanceArenaEnergy(c) {
                 end = boundaries[i],
                 middle = (start + end) / 2
             const segment = timing.schedule.findLast(
-                (item) => secondsToArenaMs(run.regular_started_at + item.at) <= middle,
+                (item) => secondsToArenaMs((run.action_started_at ?? run.regular_started_at) + item.at) <= middle,
             )
             const percent = events
                 .filter(
@@ -178,7 +187,7 @@ export function arenaCostStage(c) {
     c = arenaContext(c)
     const run = c.state.combat?.npcDuel
     if (!run || run.regular_started_at === undefined || run.result) return false
-    const elapsed = (run.pause?.server_at ?? c.now) - run.regular_started_at
+    const elapsed = (run.pause?.server_at ?? c.now) - (run.action_started_at ?? run.regular_started_at)
     // Native UpdateRecoverSpeed uses battleTime > costTime[n][0]. The UI's
     // event7 selects costTime[0][1]; event6/in_speed_stage is separate Fever.
     return arenaTiming(c.tables, run.duel_id)

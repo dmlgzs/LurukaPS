@@ -5,7 +5,7 @@ import { captureNpcRosterElements } from './npc-duel-roster-progress.js'
 import { recordNoviceNpcDeployment } from './novice-duel-events.js'
 import { recordNpcFirstElement } from './npc-first-element-progress.js'
 import { notifyConditionAchievements } from './achievements.js'
-import { arenaContext, arenaMillis, arenaActionMillis } from './npc-kibo-time.js'
+import { arenaContext, arenaMillis, arenaActionMillis, arenaSimulationMillis } from './npc-kibo-time.js'
 import { arenaScoreOutcome, sealArenaScoreOutcome } from './npc-kibo-outcome-time.js'
 import { ensure } from './handlers/common.js'
 import { combatState } from './combat-state.js'
@@ -314,7 +314,7 @@ export function setArenaInFight(c, actor, move, inFight, first = false, notify =
         run.in_fight[actor.uuid] = {
             move,
             first,
-            entered_at: arenaActionMillis(c) / 1000,
+            entered_at: arenaSimulationMillis(c) / 1000,
             ...(previous.pause ? { entered_report_at: c.now } : {}),
         }
         run.ever_summoned = { ...run.ever_summoned, [actor.uuid]: true }

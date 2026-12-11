@@ -1,6 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { arenaMillis, secondsToArenaMs } from './npc-kibo-time.js'
+import { arenaMillis, arenaPauseAnchorMillis } from './npc-kibo-time.js'
 
 // ModuleKiboArenaScore0601d738 reads the named campaign clock. NPC arena
 // deadlines are epoch seconds, unlike the abyss room-relative clock.
@@ -9,9 +9,10 @@ export function npcArenaClockSnapshot(c) {
         campaign = c.state.multiCampaign
     if (!run || run.map_id !== c.state.world.map_id || campaign?.duel_id !== run.duel_id) return null
     ensure([2, 3, 4, 5, 6, 7].includes(campaign.arena_status), 'Invalid NPC clock phase', ErrorCode.GameConfig)
+    const anchor = arenaPauseAnchorMillis(run)
     const sync = arenaMillis(c),
-        paused = [3, 4].includes(campaign.arena_status) && !!run.pause,
-        current = paused ? secondsToArenaMs(run.pause.server_at) : sync,
+        paused = [3, 4].includes(campaign.arena_status) && anchor !== null,
+        current = paused ? anchor : sync,
         total = run.clock_total_paused_ms ?? 0
     ensure(
         [current, total].every((value) => Number.isSafeInteger(value) && value >= 0),
@@ -36,7 +37,8 @@ export function publishNpcArenaClock(c) {
 // no trustworthy complete pause history, so never reconstruct it from age.
 export function npcArenaClockPauseTotal(run, nowMs) {
     const before = run.clock_total_paused_ms ?? 0,
-        delta = run.pause ? Math.max(0, nowMs - secondsToArenaMs(run.pause.server_at)) : 0,
+        anchor = arenaPauseAnchorMillis(run),
+        delta = anchor === null ? 0 : Math.max(0, nowMs - anchor),
         total = before + delta
     ensure(
         [before, delta, total].every((value) => Number.isSafeInteger(value) && value >= 0),
