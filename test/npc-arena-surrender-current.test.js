@@ -32,6 +32,9 @@ test('11710 surrender exits immediately without a kill camera, rewards or duplic
             results = f.decode(packets, 'SCProtoKiboDuelArenaResultInfoSync'),
             story = f.decode(packets, 'SCProtoKiboDuelArenaStingerInfoSync')[0],
             run = f.state().combat.npcDuel
+        const replyIndex = packets.findIndex((packet) => packet.id === 11710),
+            resultIndex = packets.findIndex((packet) => packet.id === 11806)
+        assert(replyIndex >= 0 && replyIndex < resultIndex, 'masked11710 completes before the result page is driven')
         assert.deepEqual(
             stages.map((stage) => stage.status),
             [5, 6, 7],

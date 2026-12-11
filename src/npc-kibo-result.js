@@ -217,7 +217,9 @@ export function registerNpcArenaResults(on, tables) {
     })
     on('KiboDuelSurrender', (c) => {
         c = arenaContext(c)
-        settleNpcArena(c, { result: 2, reason: 3 })
+        // Current QuitKiBoDuel sends a masked11710. Official replies first,
+        // then drives the result page with11806 and the terminal stage batch.
+        settleNpcArena({ ...c, pushBefore: c.push }, { result: 2, reason: 3 })
         return {}
     })
     on('KiboRealStart', (c) => {
