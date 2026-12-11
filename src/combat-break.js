@@ -20,25 +20,29 @@ import { ensure } from './handlers/common.js'
 import { combatSessionScope } from './combat-hurt-receipts.js'
 import { ErrorCode } from './error-codes.js'
 const acceptedHurtBreakEdges = new WeakSet()
-const damageJournalDrafts = new WeakMap()
+const recordMapDrafts = new WeakMap()
 const indexedKey = (id) => {
     const n = Number(id)
     return n >= 0 && n < 0xffffffff && Number.isInteger(n) && String(n) === id
 }
 
-function writableDamageJournal(c) {
-    const battle = c.state.combat,
-        draft = damageJournalDrafts.get(c)
-    if (draft?.battle !== battle || draft.map !== battle.breakDamageElements) {
-        const map = { ...battle.breakDamageElements }
-        battle.breakDamageElements = map
-        damageJournalDrafts.set(c, { battle, map })
+function writableRecordMap(c, field) {
+    const battle = c.state.combat
+    let frame = recordMapDrafts.get(c)
+    if (frame?.battle !== battle) {
+        frame = { battle, maps: {} }
+        recordMapDrafts.set(c, frame)
     }
-    return battle.breakDamageElements
+    let draft = frame.maps[field]
+    if (!draft || draft.map !== battle[field]) {
+        battle[field] = { ...battle[field] }
+        draft = frame.maps[field] = { map: battle[field] }
+    }
+    return draft
 }
 function saveDamageElement(c, id, record) {
-    const map = writableDamageJournal(c),
-        draft = damageJournalDrafts.get(c)
+    const draft = writableRecordMap(c, 'breakDamageElements'),
+        map = draft.map
     if (Object.hasOwn(map, id)) {
         map[id] = record
         return
@@ -414,8 +418,7 @@ export function observeServerBreakHurt(c, hurt) {
     const index = hurt.dmg_inc_id || hurt.verify_info?.battle_index,
         key = JSON.stringify([battle.runtimeEpoch, points.generation, id, hurt.element_uniqueId, index || eventTime])
     if (battle.serverBreakHurtReceipts?.[key]) return
-    battle.serverBreakHurtReceipts = { ...battle.serverBreakHurtReceipts }
-    boundedSet(battle.serverBreakHurtReceipts, key, true, 2048)
+    boundedSet(writableRecordMap(c, 'serverBreakHurtReceipts').map, key, true, 2048)
     changePoints(c, id, points, force ? -points.max : -roundEven(amount), force, record.attacker, oneBreak)
     if (oneBreak && !force && consumeJointStrikeHit(c, id, hurt.from_id)) {
         const next = battle.serverBreaks[id],
@@ -544,7 +547,7 @@ export function observeServerBreakElement(c, e, previous) {
         }
     }
     if (e.op === 2 && prior) {
-        writableDamageJournal(c)[id] = { ...prior, ended_at: c.now }
+        writableRecordMap(c, 'breakDamageElements').map[id] = { ...prior, ended_at: c.now }
         return
     }
     if (![1, 7, 10].includes(e.op)) return
