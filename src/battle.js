@@ -21,10 +21,16 @@ import { dungeonEntryCooldowns } from './dungeon-entry-cooldowns.js'
 // CBT3 client evidence: ui_configtpl_herotpl.lua:getHeroConfigAtt;
 // ui_store_hero_data_heroattrmoduleinfo.lua:addSub; const.lua:SpecialAttList.
 export const specialAttributes = new Set([1, 3, 5, 201, 229, 230])
+const parsedPairs = new Map()
 export function pairs(value) {
+    // Cache private parsed values, never a mutable Map returned to callers.
+    // Text keys naturally invalidate when a table/configuration value changes.
+    if (!value) return new Map()
+    const text = String(value),
+        cached = parsedPairs.get(text)
+    if (cached) return new Map(cached)
     const result = new Map()
-    if (!value) return result
-    for (const item of String(value).split('|')) {
+    for (const item of text.split('|')) {
         const [id, text, ...extra] = item.split('#')
         if (text === '') continue // Empty values are present in the extracted template tables.
         const key = Number(id),
@@ -32,6 +38,11 @@ export function pairs(value) {
         if (extra.length || !Number.isInteger(key) || key <= 0 || text === undefined || !Number.isFinite(number))
             throw Error(`Invalid attribute pair ${item}`)
         result.set(key, number)
+    }
+    if (text.length <= 4096 && result.size <= 256) {
+        if (parsedPairs.size === 512) parsedPairs.delete(parsedPairs.keys().next().value)
+        parsedPairs.set(text, result)
+        return new Map(result)
     }
     return result
 }
