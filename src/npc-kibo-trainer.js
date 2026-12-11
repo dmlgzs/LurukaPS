@@ -5,6 +5,13 @@ import { mainHeroConfigId } from './main-hero.js'
 import { retireTrialActors, temporaryHeroes } from './trial-actors.js'
 import { heroModules } from './battle.js'
 
+export function arenaNpcUnitId(tables, duel) {
+    const spawner = tables.find('world_spawner', duel.worldSpawnerId),
+        unit = spawner && tables.find('unit', spawner.resourceId)
+    ensure(unit, 'Arena NPC resource unit reference unavailable', ErrorCode.GameConfig)
+    return unit.id
+}
+
 export function arenaTrainerInfo(tables, state, hero, selectedSkills) {
     const info = heroModules(tables, state, hero),
         attrs = new Map(),

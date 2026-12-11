@@ -11,6 +11,7 @@ import { ensure } from './handlers/common.js'
 import { combatState } from './combat-state.js'
 import { npcDuelEntry, selectedArenaGroup } from './npc-kibo-duel.js'
 import { arenaPetAttributes, arenaSkillLevels } from './kibo-arena-attributes.js'
+import { arenaNpcUnitId } from './npc-kibo-trainer.js'
 import {
     beginNpcArenaPresentation,
     publishNpcArenaPresentation,
@@ -183,10 +184,10 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
         enemy_attributes: {
             infos: enemyInfos,
             // A displayed world NPC is not a pet at the recommended combat level.
-            // Current11700 identifies it by world_spawner and neutral level1.
+            // Current11700 uses world_spawner.resourceId, not the spawn ID.
             hero_info: {
                 hero_guid: String(npcId),
-                hero_conf_id: duel.worldSpawnerId,
+                hero_conf_id: arenaNpcUnitId(tables, duel),
                 hero_lv: 1,
                 hero_star: 0,
                 hero_grade: 0,
@@ -219,7 +220,14 @@ export function npcArenaPlayers(state, selfAttributes, tables) {
                 player_id: run.npc_id,
                 player_camp: 2,
                 dungeon_id: state.multiCampaign.dungeon_id,
-                attr: run.enemy_attributes,
+                attr: {
+                    ...run.enemy_attributes,
+                    // Rebuild the display reference for pre-fix saved runs too.
+                    hero_info: {
+                        ...run.enemy_attributes.hero_info,
+                        hero_conf_id: arenaNpcUnitId(tables, duel),
+                    },
+                },
                 name: tables.find('world_spawner', duel.worldSpawnerId)?.name ?? '',
             },
         ],

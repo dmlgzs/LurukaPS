@@ -62,3 +62,55 @@ test('current11801 aggregates existing hero modules and intrinsic skills;11700 k
         f.close()
     }
 })
+
+test('ordinary NPC trainer uses the spawner resource unit for fresh and rebuilt roster sync', () => {
+    const f = npc501Fixture('duel-npc-trainer-resource-current')
+    try {
+        const duel = f.tables.find('kibo_duel', 1003),
+            spawner = f.tables.find('world_spawner', duel.worldSpawnerId),
+            unit = f.tables.find('unit', spawner.resourceId)
+        assert.notEqual(duel.worldSpawnerId, unit.id, 'real ordinary NPC distinguishes spawn and model IDs')
+        f.call('GMCommands', {
+            cmds: duel.enemy
+                .split('|')
+                .slice(0, 4)
+                .map((id) => ({
+                    command: Buffer.from(`give 5 ${id} 1`).toString('base64'),
+                })),
+        })
+        f.call('KiboDuelGetGroup', { u32: duel.id })
+        const formation = structuredClone(f.state().kiboDuelGroups[0])
+        const owned = f.state().pets.slice(0, 4)
+        assert.equal(owned.length, 4, 'fixture grants four owned pets for the ordinary mixed roster')
+        for (const slot of formation.pet_guids)
+            if (slot.id === '0') Object.assign(slot, { id: String(owned.shift().guid), is_trial: false })
+        assert.equal(formation.pet_guids.filter((pet) => pet.id !== '0').length, 8)
+        f.call('KiboDuelGroupChange', { type: 6, group: formation })
+        f.call('MultiCampaignCreate', { dungeon_id: duel.dungeonId })
+        const before = f.state().combat.npcDuel
+        assert.equal(before.enemy_attributes.hero_info.hero_conf_id, unit.id)
+
+        const verify = (packets) => {
+            const roster = f.decode(packets, 'SCProtoKiboDuelPVPAllInfoSync')[0],
+                npc = roster.player_info.find((player) => player.player_camp === 2),
+                card = f
+                    .decode(packets, 'CSProtoKiboDuelArenaPlayerBaseInfo')[0]
+                    .infos.find((player) => player.player_camp === 2)
+            assert.equal(npc.attr.hero_info.hero_conf_id, unit.id)
+            assert.equal(card.hero_conf_id, unit.id)
+            assert.equal(npc.player_id, before.npc_id)
+            assert.equal(npc.attr.hero_info.hero_guid, String(before.npc_id))
+            assert.equal(npc.attr.hero_info.hero_lv, 1)
+            assert.equal(f.state().combat.npcDuel.start_time, before.start_time)
+            assert.deepEqual(Object.keys(f.state().combat.npcDuel.actors), Object.keys(before.actors))
+        }
+        verify(f.call('MultiCampaignPlayerLoaded'))
+        f.store.transact(f.session.id, 0, (state) => {
+            state.combat.npcDuel.enemy_attributes.hero_info.hero_conf_id = duel.worldSpawnerId
+            state.combat.npcDuel.entities_sent = false
+        })
+        verify(f.call('MultiCampaignPlayerLoaded'))
+    } finally {
+        f.close()
+    }
+})
