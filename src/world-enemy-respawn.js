@@ -28,7 +28,14 @@ function retireRuntime(battle, members) {
     battle.skillEffects = Object.fromEntries(
         Object.entries(battle.skillEffects ?? {}).filter(([, row]) => !ids.has(row?.uuid)),
     )
-    for (const field of ['shields', 'serverBreaks', 'breakValues', 'breakCombines', 'energyRemainders'])
+    for (const field of [
+        'shields',
+        'serverBreaks',
+        'breakValues',
+        'breakCombines',
+        'energyRemainders',
+        'energyNaturalRemainders',
+    ])
         battle[field] = Object.fromEntries(Object.entries(battle[field] ?? {}).filter(([id]) => !ids.has(id)))
     // Keep process-wide hurt receipts and unrelated actors. A new generation
     // supplies the existing activation-time barrier, not a fresh damage log.

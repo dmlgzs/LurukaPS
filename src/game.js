@@ -514,6 +514,7 @@ function forkBattleReport(base) {
                   bullets: { ...base.combat.bullets },
                   petSp: { ...base.combat.petSp },
                   energyRemainders: { ...base.combat.energyRemainders },
+                  energyNaturalRemainders: { ...base.combat.energyNaturalRemainders },
                   energyTrace: base.combat.energyTrace?.slice(),
                   ...(base.combat.nearDeathReports ? { nearDeathReports: base.combat.nearDeathReports.slice() } : {}),
               }
@@ -605,6 +606,7 @@ function forkFastCombat(base, name, request) {
     if (name === 'CSProtoSkillStart') {
         battle.petSp = { ...battle.petSp }
         battle.energyRemainders = { ...battle.energyRemainders }
+        battle.energyNaturalRemainders = { ...battle.energyNaturalRemainders }
     }
     if (name === 'CSProtoBulletActionChange')
         for (const action of request.action_info ?? []) {

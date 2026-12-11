@@ -242,6 +242,7 @@ export function registerCombat(on) {
             if (value) {
                 value.sp = 0
                 if (battle.energyRemainders) battle.energyRemainders[id] = 0
+                if (battle.energyNaturalRemainders) battle.energyNaturalRemainders[id] = 0
                 c.push('CSProtoObjBattleInfoSync', {
                     infos: [{ uuid: id, hp: value.hp, sp: 0, alive_state: value.alive_state, reason: 0 }],
                 })
@@ -259,6 +260,7 @@ export function registerCombat(on) {
                 battle.petSp ??= {}
                 battle.petSp[id] = 0
                 if (battle.energyRemainders) battle.energyRemainders[id] = 0
+                if (battle.energyNaturalRemainders) battle.energyNaturalRemainders[id] = 0
                 c.push('CSProtoObjBattleInfoSync', { infos: [{ uuid: id, sp: 0, reason: 0 }] })
             }
             const beforeWindowNotice = c.state.petSkillWindowProgress?.noticeRevision ?? 0

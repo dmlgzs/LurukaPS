@@ -37,7 +37,14 @@ function selfState(c, id) {
     battle.skillEffects = Object.fromEntries(
         Object.entries(battle.skillEffects ?? {}).filter(([, r]) => r?.uuid !== id),
     )
-    for (const key of ['shields', 'serverBreaks', 'breakValues', 'breakCombines', 'energyRemainders']) {
+    for (const key of [
+        'shields',
+        'serverBreaks',
+        'breakValues',
+        'breakCombines',
+        'energyRemainders',
+        'energyNaturalRemainders',
+    ]) {
         if (!Object.hasOwn(battle[key] ?? {}, id)) continue
         battle[key] = { ...battle[key] }
         delete battle[key][id]

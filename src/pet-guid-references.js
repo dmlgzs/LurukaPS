@@ -273,6 +273,7 @@ export function migratePetReferences(state, mapping, protocol) {
             'petSp',
             'energySpecs',
             'energyRemainders',
+            'energyNaturalRemainders',
             'shields',
             'petPresentation',
         ])

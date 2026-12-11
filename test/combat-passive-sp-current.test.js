@@ -83,7 +83,9 @@ test('official4170/2084 passive SP keeps fractional precision across repeated107
                 ids.map(
                     (id) =>
                         f.state().player.heros_info.battle_infos.find((h) => h.hero_id === id).sp +
-                        (f.state().combat.energyRemainders[id] ?? 0) / 1000,
+                        ((f.state().combat.energyRemainders[id] ?? 0) +
+                            (f.state().combat.energyNaturalRemainders?.[id] ?? 0)) /
+                            1000,
                 )
         f.store.transact(account, 0, (state) => {
             qualifyCurrentCombatWorld(f.tables, state)
@@ -129,6 +131,7 @@ test('official4170/2084 passive SP keeps fractional precision across repeated107
         f.store.transact(account, 0, (state) => {
             for (const h of state.player.heros_info.battle_infos) if (ids.includes(h.hero_id)) h.sp = 0
             state.combat.energyRemainders = {}
+            state.combat.energyNaturalRemainders = {}
         })
         for (let half = 0; half < 2; half++) {
             f.advanceMs(30000)

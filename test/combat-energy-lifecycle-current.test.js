@@ -14,7 +14,14 @@ test('natural SP ticks without10705 and settles control, pause, ultimate and rec
         let ids, enemy
         const account = f.state().player.basic_info.id,
             sp = () => ids.map((id) => f.state().player.heros_info.battle_infos.find((h) => h.hero_id === id).sp),
-            total = () => sp().map((v, i) => v + (f.state().combat.energyRemainders[ids[i]] ?? 0) / 1000),
+            total = () =>
+                sp().map(
+                    (v, i) =>
+                        v +
+                        ((f.state().combat.energyRemainders[ids[i]] ?? 0) +
+                            (f.state().combat.energyNaturalRemainders?.[ids[i]] ?? 0)) /
+                            1000,
+                ),
             relation = (inc) =>
                 f.call('PlayerHatredIncSync', { inc, info: { id: String(account), target_obj_ids: [enemy] } })
         f.store.transact(account, 0, (state) => {

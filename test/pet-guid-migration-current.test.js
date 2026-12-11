@@ -532,6 +532,7 @@ test('combat and arena typed actor references migrate without rewriting bullet/e
         petSp: { [a]: 17 },
         energySpecs: { [a]: { kind: 'pet', maxSp: 100, rate: 3 } },
         energyRemainders: { [a]: 77 },
+        energyNaturalRemainders: { [a]: 33 },
         energyActorKey: `${hero}:${a}`,
         shields: { [a]: [{ id: 500001, val: 4 }] },
         skillEffects: { [`${a}:500001`]: { uuid: a, skill_id: 500001, updated_at: 1 } },
@@ -585,6 +586,8 @@ test('combat and arena typed actor references migrate without rewriting bullet/e
     assert.equal(battle.elements[a].buff.cfg_id, 500001)
     assert.equal(battle.petSp[x], 17)
     assert.equal(battle.energyRemainders[x], 77)
+    assert.equal(battle.energyNaturalRemainders[x], 33)
+    assert(!Object.hasOwn(battle.energyNaturalRemainders, a))
     assert.equal(battle.energyActorKey, `${hero}:${x}`)
     assert.deepEqual(battle.shields[x], before.combat.shields[a])
     assert.ok(battle.skillEffects[`${x}:500001`])

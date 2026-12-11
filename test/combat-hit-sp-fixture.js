@@ -65,7 +65,10 @@ export function hitSpFixture(name, { pets = false, heroIds = [199001, 108001] } 
     const total = (id) => {
         const state = f.state(),
             hero = state.player.heros_info.battle_infos.find((h) => h.hero_id === id)
-        return (hero?.sp ?? state.combat.petSp?.[id] ?? 0) + (state.combat.energyRemainders?.[id] ?? 0) / 1000
+        return (
+            (hero?.sp ?? state.combat.petSp?.[id] ?? 0) +
+            ((state.combat.energyRemainders?.[id] ?? 0) + (state.combat.energyNaturalRemainders?.[id] ?? 0)) / 1000
+        )
     }
     const start = (id = heroes[0], skill = 19900101, index) => {
         const key = index ?? ((BigInt(account) << 32n) + BigInt(++cast)).toString()

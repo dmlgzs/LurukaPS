@@ -6,6 +6,16 @@ import { sceneModePayload } from './scene-mode.js'
 import { arenaBaseProperties, combatFloatPropertyValue } from './npc-kibo-properties.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import policy from '../configs/combat-energy-policy.json' with { type: 'json' }
+
+ensure(
+    policy.version === 1 &&
+        typeof policy.enabled === 'boolean' &&
+        policy.model === 'separate-natural-and-explicit-fractions',
+    'Invalid combat energy policy',
+    ErrorCode.GameConfig,
+)
+const separateEnergy = (state) => policy.enabled && !state.sharedTeamRun && !state.combat?.npcDuel
 
 function energyActors(c, battle) {
     const active = activeFormationManager(c.state),
@@ -50,7 +60,11 @@ export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
         anchor = battle.energyUpdatedAtMs ?? nowMs,
         seconds = active && battle.energyRecoverActive === true ? Math.max(0, nowMs - anchor) / 1000 : 0,
         manager = activeFormationManager(c.state),
-        control = manager?.groups.find((g) => g.id === manager.cur_group)?.control
+        control = manager?.groups.find((g) => g.id === manager.cur_group)?.control,
+        separate = separateEnergy(c.state)
+    // The old mixed carry stays in energyRemainders. Its historical source
+    // cannot be reconstructed; preserve it, without inventing natural credit.
+    if (separate) battle.energyNaturalRemainders ??= {}
     ensure(Number.isSafeInteger(nowMs) && nowMs >= 0, 'Invalid energy clock', ErrorCode.GameConfig)
     battle.energyUpdatedAt = c.now
     // Native recoverInterval uses localTime, which advances outside combat
@@ -84,6 +98,7 @@ export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
             after = Math.floor(bounded / 1000)
         if (spec.kind === 'hero' && !hero) return
         battle.energyRemainders[id] = bounded % 1000
+        if (separate && after >= spec.maxSp) battle.energyNaturalRemainders[id] = 0
         if (hero) hero.sp = after
         else battle.petSp[id] = after
         if (after !== before)
@@ -102,7 +117,14 @@ export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
             const hero = heroInfo(id)
             if (hero && (hero.hp <= 0 || hero.alive_state !== 0)) continue
             const rate = recoveryRate(c.tables, battle, id, spec, control)
-            if (Number.isFinite(rate) && rate > 0) set(id, spec, current(id, spec) + rate * 1000 * seconds)
+            if (!Number.isFinite(rate) || rate <= 0) continue
+            const gain = rate * 1000 * seconds
+            if (separate) {
+                const raw = (battle.energyNaturalRemainders[id] ?? 0) + gain,
+                    whole = Math.floor(raw / 1000)
+                battle.energyNaturalRemainders[id] = raw - whole * 1000
+                set(id, spec, current(id, spec) + whole * 1000)
+            } else set(id, spec, current(id, spec) + gain)
         }
     const reported = (id, snapshot, delta = 0) => {
         const spec = specs.get(id)
@@ -187,7 +209,8 @@ export function nextCombatEnergyAt(tables, state, nowMs) {
     if (state.world.pause?.operate && tables.find('scene_mode', mode?.mode)?.isTimeStop === 1) return 0
     if (battle.energyModel !== 3 || !battle.energySpecs) return nowMs
     const manager = activeFormationManager(state),
-        control = manager?.groups.find((g) => g.id === manager.cur_group)?.control
+        control = manager?.groups.find((g) => g.id === manager.cur_group)?.control,
+        remainders = separateEnergy(state) ? battle.energyNaturalRemainders : battle.energyRemainders
     let next = Infinity
     for (const [id, spec] of Object.entries(battle.energySpecs)) {
         const hero = spec.kind === 'hero' && state.player.heros_info.battle_infos.find((h) => h.hero_id === id)
@@ -198,7 +221,7 @@ export function nextCombatEnergyAt(tables, state, nowMs) {
         if (Number.isFinite(rate) && rate > 0)
             next = Math.min(
                 next,
-                battle.energyUpdatedAtMs + Math.ceil(((1 - (battle.energyRemainders?.[id] ?? 0) / 1000) / rate) * 1000),
+                battle.energyUpdatedAtMs + Math.ceil(((1 - (remainders?.[id] ?? 0) / 1000) / rate) * 1000),
             )
     }
     return Number.isFinite(next) && playerIsInBattle(state) ? next : 0
@@ -220,6 +243,7 @@ export function forkCombatEnergyState(base) {
             ...base.combat,
             petSp: { ...base.combat?.petSp },
             energyRemainders: { ...base.combat?.energyRemainders },
+            energyNaturalRemainders: { ...base.combat?.energyNaturalRemainders },
         },
     }
 }

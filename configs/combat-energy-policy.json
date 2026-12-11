@@ -1,0 +1,19 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "approved": true,
+    "enabled": true,
+    "officiallyVerified": false,
+    "model": "separate-natural-and-explicit-fractions",
+    "clock": "existing-online-server-clock-with-pause",
+    "legacyFraction": "retain-in-existing-explicit-pool-start-natural-at-zero",
+    "history": "preserve-visible-sp-no-backfill",
+    "todo": [
+        "User approved this candidate on2026-12-12. Natural and hit/instant fractions must not combine to create a point early; this is not a claim that private official accumulators were recovered.",
+        "Official20261211222103 lines1864/2048/2055/2063 and uncapped20261211235505 lines493/835 show natural settlement-phase differences. Pure-notification time projections miss later notices by10/171.5/7/1ms; those residuals do not bound the candidate's earlier integer lead, which can approach one2.4-second cycle.",
+        "Recover the official natural start, pause/resume and integer-settlement phase. Do not add a fixed delay, alter current110/226/227 rates or correct balances from official snapshots.",
+        "Old mixed remainders cannot be reconstructed by source. Retain them as explicit carry, start the new natural pool at zero and never rewrite integer balances or backfill history.",
+        "Old lines2436/2451 lost information at100 SP. The uncapped sample validates equivalent source amounts and timing, not the old hidden overflow or exact backend fractions.",
+        "Online cooldown, hit-source gates, sharing and legacy shared/arena energy paths retain their existing behavior. Real local-client validation remains pending. Analysis: azurjs/docs/SP-SPLIT-IMPLEMENTATION-AND-CAPTURE-COMPARISON-1.0.0-20261212.md in the workspace."
+    ]
+}
