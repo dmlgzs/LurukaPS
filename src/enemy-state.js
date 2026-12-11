@@ -20,6 +20,7 @@ import {
 } from './dungeon-enemy-scale.js'
 import { enemyHpPhases } from './enemy-hp-phases.js'
 import { rebornDoorEnemySource } from './reborn-door-source.js'
+import { enemyDifficultyLevel, defaultMonsterLevel } from './enemy-level-lookups.js'
 const catalogs = new WeakMap()
 export function enemyBaseHpValue(tables, definition) {
     const pack = tables.find('enemy_pack', definition.pack_id),
@@ -266,21 +267,13 @@ export function enemyDefinition(tables, state, uuid) {
         ([1, 4].includes(pack?.levelPolicy) ? selectedWorldDifficulty(tables, state) : undefined)
     const configured =
         pack?.levelPolicy === 3 && dungeon
-            ? tables
-                  .get('world_difficulty_obj_level')
-                  .find((row) => row.groupid === parameter && row.difficultLv === dungeon.diffType && row.mapid === 0)
-                  ?.monsterLevel
+            ? enemyDifficultyLevel(tables, parameter, dungeon.diffType, 0)
             : [1, 4].includes(pack?.levelPolicy)
-              ? tables
-                    .get('world_difficulty_obj_level')
-                    .find(
-                        (r) =>
-                            r.groupid === parameter && r.difficultLv === difficulty && r.mapid === state.world.map_id,
-                    )?.monsterLevel
+              ? enemyDifficultyLevel(tables, parameter, difficulty, state.world.map_id)
               : pack?.levelPolicy === 2
                 ? parameter
                 : undefined
-    const defaultLevel = Number(tables.get('game').find((r) => r.title === 'DEFAULT_MONSTER_LEVEL')?.value ?? 1)
+    const defaultLevel = defaultMonsterLevel(tables)
     const level = Math.max(
         1,
         pack?.levelPolicy === 3 && dungeon
