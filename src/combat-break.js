@@ -39,6 +39,10 @@ function writableDamageJournal(c) {
 function saveDamageElement(c, id, record) {
     const map = writableDamageJournal(c),
         draft = damageJournalDrafts.get(c)
+    if (Object.hasOwn(map, id)) {
+        map[id] = record
+        return
+    }
     if (draft.keys === undefined) {
         const keys = Object.keys(map)
         draft.keys = keys.some(indexedKey) ? null : keys
@@ -50,13 +54,11 @@ function saveDamageElement(c, id, record) {
         draft.keys = null
         return boundedSet(map, id, record, 2048)
     }
-    if (!Object.hasOwn(map, id)) {
-        if (draft.keys.length - draft.head >= 2048) delete map[draft.keys[draft.head++]]
-        draft.keys.push(id)
-        if (draft.head >= 2048) {
-            draft.keys = draft.keys.slice(draft.head)
-            draft.head = 0
-        }
+    if (draft.keys.length - draft.head >= 2048) delete map[draft.keys[draft.head++]]
+    draft.keys.push(id)
+    if (draft.head >= 2048) {
+        draft.keys = draft.keys.slice(draft.head)
+        draft.head = 0
     }
     map[id] = record
 }
