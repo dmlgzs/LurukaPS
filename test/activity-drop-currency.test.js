@@ -134,3 +134,18 @@ test('activity balances use exact uint64 and event+attr identity; synthetic seco
     )
     assert.deepEqual(overflow, before)
 })
+
+test('registered PT drops tolerate extra display fields but still enforce the currency and payout', () => {
+    const pool = policy.pools[0]
+    const event = { ...pool.parentFields, dropList: String(pool.dropId) }
+    const provider = { get: () => [event], find: (name, id) => tables.find(name, id) }
+    const rows = pool.sourcePool.map((row) => ({ ...row, description: 'Local edit' }))
+    const catalog = { get: () => rows, drops: WorldObjectCatalog.prototype.drops }
+    const roll = () => rollActivityRewardDrop(provider, state(), pool.eventId, pool.dropId, catalog, random)
+    assert.equal(roll().activity[0].itemnum, rows[0].minValue)
+    for (const key of ['itemId', 'type', 'maxValue']) {
+        rows[0][key]++
+        assert.throws(roll, (error) => error.code === ErrorCode.FunctionClosed)
+        rows[0][key]--
+    }
+})

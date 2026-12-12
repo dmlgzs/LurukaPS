@@ -26,13 +26,25 @@ const members = (event) =>
         .filter(Boolean)
         .map(Number)
         .sort((a, b) => a - b)
-const parentFields = (event) => ({
-    id: event.id,
-    type: event.type,
-    ptCurrencyId: event.ptCurrencyId,
-    ptShopId: event.ptShopId,
-    dropIds: members(event),
-})
+// Only the registered type-2 payout is supported. Presentation fields and
+// unrelated drops on the same activity do not change its currency namespace.
+function matchesCurrencyPool(pool, registered) {
+    if (pool.length !== registered.sourcePool.length || new Set(pool.map((row) => row.id)).size !== pool.length)
+        return false
+    return pool.every((row) => {
+        const source = registered.sourcePool.find((item) => item.id === row.id)
+        return (
+            source &&
+            row.type === policy.sourceType &&
+            row.itemId === registered.currencyId &&
+            row.dropGroupId === source.dropGroupId &&
+            row.minValue === source.minValue &&
+            row.maxValue === source.maxValue &&
+            row.splitNum === source.splitNum &&
+            row.param === source.param
+        )
+    })
+}
 ensure(
     policy.version === 1 &&
         policy.officiallyVerified === false &&
@@ -182,8 +194,9 @@ export function rollActivityRewardDrop(tables, state, activityId, dropId, catalo
             parents.length === 1 &&
             parents[0].id === activityId &&
             registered.eventId === activityId &&
-            fingerprint(parentFields(parents[0])) === fingerprint(registered.parentFields) &&
-            fingerprint(pool) === registered.sourcePoolFingerprint &&
+            parents[0].ptShopId === registered.parentFields.ptShopId &&
+            parents[0].ptCurrencyId === registered.currencyId &&
+            matchesCurrencyPool(pool, registered) &&
             tables.find('currency', registered.currencyId),
         'Activity currency drop source is not classified',
         ErrorCode.FunctionClosed,
