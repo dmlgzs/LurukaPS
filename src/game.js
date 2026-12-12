@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { refreshRandomHabitats } from './world-random-habitats.js'
 import { refreshWorldEnemyRespawns } from './world-enemy-respawn.js'
 import { worldEnemyRespawnDue } from './world-enemy-respawn-state.js'
@@ -510,6 +511,30 @@ function forkWithoutPets(base) {
     const draft = deserialize(serialize(other))
     if (shareJournals) for (const key of combatJournals) if (Object.hasOwn(combat, key)) draft.combat[key] = combat[key]
     return { ...draft, pets }
+}
+// Keep the ordinary observers. Only in-flight solo telemetry and unfinished
+// achievement counters can wait for the existing combat flush.
+function persistCombatNotice(draft, base) {
+    const before = base.achievements?.entries,
+        after = draft.achievements?.entries
+    if (before && after) {
+        for (const [id, entry] of Object.entries(after)) {
+            if (
+                (entry.finishTime || entry.claimed || before[id]?.finishTime || before[id]?.claimed) &&
+                !isDeepStrictEqual(entry, before[id])
+            )
+                return true
+        }
+        for (const id of Object.keys(before)) if (!Object.hasOwn(after, id)) return true
+    }
+    const expected = { ...base, world: { ...base.world, control_ready: draft.world.control_ready } }
+    if (before && after) expected.achievements = { ...base.achievements, entries: after }
+    return !isDeepStrictEqual(draft, expected)
+}
+function forkCombatNotice(base) {
+    const draft = forkWithoutPets(base)
+    draft.pets = structuredClone(base.pets)
+    return draft
 }
 function forkMovement(base) {
     return { ...base, world: { ...base.world, pos: { ...base.world.pos } } }
@@ -1918,6 +1943,12 @@ export class Game {
                             : forkFastCombat(base, e.name, r),
                 }),
             )
+        const pendingSolo = e.name === 'CSProtoSwitchGroupControlEnd' && this.store.pending.get(session.id)?.state
+        const combatNotice =
+            !!pendingSolo &&
+            !pendingSolo.sharedTeamRun &&
+            !this.teamV2.runs.routingVersion.get(session.id)?.run_id &&
+            !this.store.commitHook
         const battleTeamRead =
             e.name === 'CSProtoBattleInfoReduce' && deferredMessages.has(e.name)
                 ? this.teamV2.readBattleRouting(session.id)
@@ -2762,6 +2793,12 @@ export class Game {
                                 : deferredMessages.has(e.name)
                                   ? forkWithoutPets
                                   : undefined,
+                        ...(combatNotice && {
+                            defer: true,
+                            logDeferred: true,
+                            persistWhen: persistCombatNotice,
+                            fork: forkCombatNotice,
+                        }),
                     }),
                 ),
             ),
