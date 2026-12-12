@@ -113,7 +113,7 @@ test('idle ticks borrow versioned reads while an elapsed deadline still commits 
         store.flushPending()
         reads = 0
         assert.deepEqual(tick(), [])
-        assert.equal(reads, 1)
+        assert.equal(reads, 0, 'the new token reads the flushed JSON without reloading the player')
         assert.equal(
             store.read(id, (state) => state.tickReadMarker, { cacheKey: session }),
             2,

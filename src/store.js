@@ -4,6 +4,10 @@ import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
 export class Store {
+    // One flush interval, at most eight 1M-code-unit strings (16 MiB of UTF-16).
+    // Keep the committed JSON, never a mutable reference to a former draft.
+    #flushed = new Map()
+
     constructor(filename, { flushIntervalMs = 5000 } = {}) {
         if (!Number.isInteger(flushIntervalMs) || flushIntervalMs < 1000 || flushIntervalMs > 60000)
             throw Error('Invalid deferred flush interval')
@@ -88,6 +92,13 @@ export class Store {
         if (!row) throw Error('Player not found')
         return { state: JSON.parse(row.state), revision: row.revision }
     }
+    #savedRow(id) {
+        if (!this.db.inTransaction) {
+            const row = this.#flushed.get(id)
+            if (row) return row
+        }
+        return this.playerById.get(id)
+    }
     // Trusted synchronous queries must not mutate this borrowed state. In-memory
     // movement/combat can be read without cloning or scheduling a database write.
     // A cacheKey opts a live owner into reusing an unchanged SQL snapshot;
@@ -103,7 +114,7 @@ export class Store {
                 snapshot = cacheKey ? this.readSnapshots.get(cacheKey) : undefined
             if (snapshot?.id === id && snapshot.token === token) state = snapshot.state
             else {
-                const row = this.playerById.get(id)
+                const row = this.#savedRow(id)
                 if (!row) throw Error('Player not found')
                 state = JSON.parse(row.state)
                 // Opt-in snapshots belong to their live owner, not a global
@@ -116,6 +127,8 @@ export class Store {
         return result
     }
     releaseReadSnapshot(cacheKey) {
+        const snapshot = this.readSnapshots.get(cacheKey)
+        if (snapshot && this.savedReadTokens.get(snapshot.id) === snapshot.token) this.#flushed.delete(snapshot.id)
         this.readSnapshots.delete(cacheKey)
     }
     // Synchronous trusted ranking projection: no profile cap, no global flush, no borrowed writes.
@@ -192,7 +205,7 @@ export class Store {
             throw Error('Administrative operation requires its target durable transaction')
         if (defer) {
             const pending = this.pending.get(id),
-                row = pending ? null : this.playerById.get(id)
+                row = pending ? null : this.#savedRow(id)
             if (!pending && !row) throw Error('Player not found')
             const base = pending?.state ?? JSON.parse(row.state),
                 revision = pending?.revision ?? row.revision
@@ -216,6 +229,7 @@ export class Store {
                     : previousLogs
                 this.pending.set(id, { state, revision, ...(logs.length ? { logs } : {}) })
             }
+            if (!pending) this.#flushed.delete(id)
             return result
         }
         const related = new Map()
@@ -266,6 +280,7 @@ export class Store {
             for (const peer of [id, ...related.keys()]) {
                 this.pending.delete(peer)
                 this.savedReadTokens.delete(peer)
+                this.#flushed.delete(peer)
             }
         return result
     }
@@ -326,21 +341,29 @@ export class Store {
             .get(peer, String(account), readOrder).n
     }
     flushPending() {
-        if (!this.pending.size) return
+        if (!this.pending.size) return this.#flushed.clear()
+        const flushed = new Map()
         this.db
             .transaction(() => {
-                for (const [id, { state, logs }] of this.pending) {
-                    this.savePlayer.run(JSON.stringify(state), Date.now(), id)
+                for (const [id, { state, logs, revision }] of this.pending) {
+                    const json = JSON.stringify(state)
+                    const saved = this.savePlayer.run(json, Date.now(), id)
+                    if (saved.changes === 1 && flushed.size < 8 && json.length <= 1024 * 1024)
+                        flushed.set(id, { state: json, revision: revision + 1 })
                     for (const entry of logs ?? []) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                 }
             })
             .immediate()
+        // Never publish a nested savepoint as a committed snapshot.
+        if (!this.db.inTransaction) this.#flushed = flushed
+        else this.#flushed.clear()
         for (const id of this.pending.keys()) this.savedReadTokens.delete(id)
         this.pending.clear()
     }
     close() {
         clearInterval(this.flushTimer)
         this.flushPending()
+        this.#flushed.clear()
         this.readSnapshots = new WeakMap()
         this.db.close()
     }
