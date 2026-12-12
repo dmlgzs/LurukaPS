@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "approved": true,
+    "count": "builder-geneNum-ordinary-plus-one-species-innate",
+    "selection": "quality-then-pool-relative-weights-without-replacement",
+    "emptyQuality": "exclude-and-renormalize",
+    "difficulty": "selected-map-row-pool-replaces-builder-base",
+    "missingInnate": "no-invented-species-gene",
+    "TODO": [
+        "User approved this table-driven local draw order; the official server generation algorithm was not recovered.",
+        "Wild birth genes use PET_WILD_DNA_POOL as a builder-rule reference. Existing aptitude generation is kept separate in this change.",
+        "Only explicit configured species innate candidates are used. Missing candidates are diagnosed, never filled with unrelated species genes.",
+        "Nonzero geneRare branches, elite/mutation generation and shiny extra guarantees require their own confirmed source rules.",
+        "Seal one preview per admitted spawn. Difficulty changes affect newly generated previews, not an already sealed specimen or owned pet."
+    ]
+}

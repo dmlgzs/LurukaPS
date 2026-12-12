@@ -17,58 +17,12 @@ import { requirePetModel } from './pet-model-eligibility.js'
 import { initialPetLaborFromPolicy, fixedPetLabor } from './pet-labor.js'
 import laborPolicy from '../configs/pet-labor-policy.json' with { type: 'json' }
 import { customizedPetAppearanceDefinition, customizedPetAppearance } from './customized-pet-appearance.js'
+import { initialPetGenes } from './pet-birth-genes.js'
+export { initialPetGenes } from './pet-birth-genes.js'
 
 // Scores and localized fields come from the same validated versioned export.
 const petScores = new Map(readTable('pet').map((row) => [row.id, row.gradeScore]))
 const fixedPetFactors = new Set([1, 3, 4, 5, 201, 229, 230])
-const skillIdsByTables = new WeakMap()
-function validGeneSkills(tables) {
-    let ids = skillIdsByTables.get(tables)
-    if (!ids) {
-        ids = new Set(
-            tables
-                .get('skill_level')
-                .filter((row) => row.level === 1)
-                .map((row) => row.skillId),
-        )
-        skillIdsByTables.set(tables, ids)
-    }
-    return ids
-}
-function candidates(tables, text, rarity) {
-    const ids = String(text || '')
-            .split('|')
-            .filter(Boolean)
-            .map(Number),
-        selected = []
-    for (let i = 0; i < ids.length;) {
-        const first = tables.find('pet_dna', ids[i])
-        if (!first) {
-            i++
-            continue
-        }
-        const variants = [ids[i]]
-        if (
-            first.rarity === 3 &&
-            ids.length >= i + 3 &&
-            [4, 5].every((r, j) => tables.find('pet_dna', ids[i + j + 1])?.rarity === r)
-        )
-            variants.push(ids[i + 1], ids[i + 2])
-        const preferred = variants[Math.min(variants.length - 1, Math.max(0, rarity - 3))]
-        if (validGeneSkills(tables).has(preferred) && tables.find('skill', preferred)) selected.push(preferred)
-        i += variants.length
-    }
-    return selected
-}
-export function initialPetGenes(tables, config) {
-    const max = Number(tables.get('game').find((row) => row.title === 'PET_DNA_MAX_NUM')?.value) || 8
-    const rarity = Number(config.petrare) || 3
-    const talent = candidates(tables, config.petTalentDna, rarity),
-        recommended = candidates(tables, config.dnaRecommend, rarity)
-    return [...new Set([...talent, ...recommended])]
-        .slice(0, max)
-        .map((gene_id, index) => ({ pos: index + 1, gene_id, gene_lv: 1 }))
-}
 export function initialPetLabor(tables, configId) {
     return initialPetLaborFromPolicy(tables, configId, laborPolicy)
 }
@@ -137,13 +91,13 @@ export function repairPetProfiles(tables, state, now) {
             changed = true
         }
         if (repairPetComprehension(tables, pet)) changed = true
-        if (!Array.isArray(pet.gene_infos) || pet.gene_infos.length === 0) {
-            const genes = initialPetGenes(tables, config)
-            if (!Array.isArray(pet.gene_infos) || genes.length) {
-                pet.gene_infos = genes
-                changed = true
-            }
+        // Empty is a valid retained genome, not permission to roll new genes
+        // on login. Existing trained/full genomes are never regenerated here.
+        if (pet.gene_infos === undefined) {
+            pet.gene_infos = []
+            changed = true
         }
+        ensure(Array.isArray(pet.gene_infos), 'Malformed saved pet gene list', ErrorCode.GameConfig)
         const unlocked = Math.ceil(Math.max(0, ...pet.gene_infos.map((g) => g.pos)) / 2)
         if (!Number.isInteger(pet.gene_state) || pet.gene_state < unlocked) {
             pet.gene_state = unlocked
@@ -201,7 +155,7 @@ export function petData(tables, configId, guid, box, builderRuleId = 1001, rng =
         roulette_pos: 0,
     }
     if (tables.find('mount', configId)) pet.speed = randomMountSpeed(tables, rng)
-    pet.gene_infos = initialPetGenes(tables, config)
+    pet.gene_infos = initialPetGenes(tables, config, context.geneRuleId ?? builderRuleId, rng, context.genePools)
     pet.gene_state = Math.ceil(pet.gene_infos.length / 2)
     pet.grade = petGrade(tables, pet)
     pet.labor_infos = initialPetLabor(tables, configId)
@@ -430,11 +384,14 @@ function decorateCustomizedPet(tables, pet, { config, fixedGenes, maxGenes, labo
 }
 // Pure profile construction: no account, slot, GUID sequence or acquisition
 // record is touched. Uses the same customization rules as actual rewards.
-export function customizedPetData(tables, customizedId, guid = '0', box = 0) {
+export function customizedPetData(tables, customizedId, guid = '0', box = 0, context = {}) {
     const definition = customizedPetRewardDefinition(tables, customizedId)
     return decorateCustomizedPet(
         tables,
-        petData(tables, definition.config.petId, guid, box, definition.config.builderRule || 1001),
+        petData(tables, definition.config.petId, guid, box, definition.config.builderRule || 1001, undefined, {
+            ...context,
+            geneRuleId: definition.config.builderRule || context.geneRuleId || 1001,
+        }),
         definition,
         customizedComprehension(definition.comprehensionRows),
     )

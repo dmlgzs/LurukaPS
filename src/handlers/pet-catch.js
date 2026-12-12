@@ -21,6 +21,8 @@ import { randomBytes } from 'node:crypto'
 import { hasSpecialPetCardAppearance, planPetCardAppearance, applyPetCardAppearance } from '../hatch-card-appearance.js'
 import catchPolicy from '../../configs/pet-catch-policy.json' with { type: 'json' }
 import { catchAttemptSnapshot, recordCatchAttempt, hasCurrentCatchAttempt } from '../pet-catch-history.js'
+import { worldDifficultyCatalogue, selectedWorldDifficulty } from '../world-difficulty-catalogue.js'
+import { birthGenePoolIds, compatibleBirthGenes } from '../pet-birth-genes.js'
 
 // A disconnected client cannot finish its thrown-card animation. Restore any
 // unconsumed reservations before sending the next login inventory snapshot.
@@ -105,9 +107,51 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
         specimen.map_id !== c.state.world.map_id ||
         specimen.enemy_id !== enemy.config_id ||
         specimen.customized_id !== customizedId ||
-        (scoped && !sameCaptureSpawnScope(specimen.capture_scope, spawn))
+        (scoped && !sameCaptureSpawnScope(specimen.capture_scope, spawn)) ||
+        specimen.gene_source?.version !== 1
     ) {
-        const rolled = customizedId ? customizedPetData(c.tables, customizedId) : petData(c.tables, petId, '0', 0)
+        const customized = customizedId ? customizedPetRewardDefinition(c.tables, customizedId).config : null,
+            ruleId =
+                customized?.builderRule ||
+                Number(c.tables.get('game').find((row) => row.title === 'PET_WILD_DNA_POOL')?.value),
+            rule = c.tables.find('pet_builder_rule', ruleId),
+            difficulty = selectedWorldDifficulty(c.tables, c.state),
+            row = worldDifficultyCatalogue(c.tables).maps.get(c.state.world.map_id)?.get(difficulty)
+        ensure(rule, 'Wild birth gene builder is unavailable', ErrorCode.GeneConfIsNull)
+        const poolIds = birthGenePoolIds(row?.dnaPoolList || rule.petDnaPoolId),
+            geneContext = { geneRuleId: ruleId, genePools: poolIds },
+            fresh = customizedId
+                ? customizedPetData(c.tables, customizedId, '0', 0, geneContext)
+                : petData(c.tables, petId, '0', 0, undefined, undefined, geneContext)
+        let rolled = fresh
+        const sameSource =
+            specimen?.config_id === petId &&
+            specimen?.map_id === c.state.world.map_id &&
+            specimen?.enemy_id === enemy.config_id &&
+            specimen?.customized_id === customizedId &&
+            (!scoped || sameCaptureSpawnScope(specimen.capture_scope, spawn))
+        // Upgrade only uncaught legacy previews. Keep all their other already
+        // published attributes; owned pets and paid result receipts are untouched.
+        if (sameSource && specimen.profile) {
+            rolled = {
+                ...structuredClone(specimen.profile),
+                gene_infos: fresh.gene_infos,
+                gene_state: Math.ceil(fresh.gene_infos.length / 2),
+            }
+            if (
+                !customizedId &&
+                compatibleBirthGenes(
+                    c.tables,
+                    c.tables.find('pet', petId),
+                    specimen.profile.gene_infos,
+                    ruleId,
+                    poolIds,
+                )
+            )
+                rolled.gene_infos = structuredClone(specimen.profile.gene_infos)
+            rolled.gene_state = Math.max(rolled.gene_state, specimen.profile.gene_state ?? 0)
+            rolled.grade = petGrade(c.tables, rolled)
+        }
         // Retain the attributes already published by the earlier normal-pet
         // preview schema. Its invisible fields were never sealed; generate
         // those once and recompute grade from the retained actual attributes.
@@ -119,7 +163,8 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
             Array.isArray(specimen.gene_infos) &&
             Array.isArray(specimen.comprehension)
         ) {
-            rolled.gene_infos = structuredClone(specimen.gene_infos)
+            if (compatibleBirthGenes(c.tables, c.tables.find('pet', petId), specimen.gene_infos, ruleId, poolIds))
+                rolled.gene_infos = structuredClone(specimen.gene_infos)
             rolled.comprehension = structuredClone(specimen.comprehension)
             rolled.gene_state = Math.ceil(rolled.gene_infos.length / 2)
             rolled.grade = petGrade(c.tables, rolled)
@@ -130,6 +175,7 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
             map_id: c.state.world.map_id,
             enemy_id: enemy.config_id,
             profile: rolled,
+            gene_source: { version: 1, rule_id: ruleId, pool_ids: poolIds, map_id: c.state.world.map_id, difficulty },
             ...(scoped ? { capture_scope: spawn } : {}),
             grade: rolled.grade,
             gene_infos: rolled.gene_infos,
