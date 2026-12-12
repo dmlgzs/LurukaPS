@@ -524,14 +524,11 @@ function forkBattleReport(base) {
                   petSp: { ...base.combat.petSp },
                   energyRemainders: { ...base.combat.energyRemainders },
                   energyNaturalRemainders: { ...base.combat.energyNaturalRemainders },
-                  energyTrace: base.combat.energyTrace?.slice(),
-                  ...(base.combat.nearDeathReports ? { nearDeathReports: base.combat.nearDeathReports.slice() } : {}),
               })
             : undefined
     return {
         ...base,
         combat,
-        bossBattleTrace: base.bossBattleTrace?.slice(),
         player: {
             ...player,
             basic_info: structuredClone(player.basic_info),

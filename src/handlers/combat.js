@@ -416,6 +416,9 @@ export function registerCombat(on) {
                 ? c.state.entrust.run
                 : null
         let entrustDamageChanged = false,
+            energyTrace,
+            bossTrace,
+            nearDeathTrace,
             cultScoreDirty = false,
             ownedDeaths,
             arenaKillNotices,
@@ -780,7 +783,7 @@ export function registerCombat(on) {
                     continue
                 }
                 if (h.from_sp !== undefined || h.tar_sp !== undefined || h.delta_sp !== undefined) {
-                    const trace = (battle.energyTrace ??= [])
+                    const trace = (energyTrace ??= battle.energyTrace = battle.energyTrace?.slice() ?? [])
                     trace.push({
                         time: c.now,
                         from: h.from_id,
@@ -830,7 +833,7 @@ export function registerCombat(on) {
                 reportSp(h.tar_id, h.tar_sp, h.delta_sp)
                 applySpRecovery(c, hitSp, energy)
                 if (heroBefore !== undefined) {
-                    const trace = (c.state.bossBattleTrace ??= [])
+                    const trace = (bossTrace ??= c.state.bossBattleTrace = c.state.bossBattleTrace?.slice() ?? [])
                     trace.push({
                         source: h.from_id,
                         source_config: boss?.config_id ?? null,
@@ -851,7 +854,7 @@ export function registerCombat(on) {
                 const enemy = entity(h.tar_id)
                 if (enemy?.max_hp) recordBreakCombineDamage(c, h, Math.max(0, (prior ?? enemy.max_hp) - enemy.hp))
                 if (enemy?.max_hp && enemy.hp <= Math.max(200, enemy.max_hp / 10)) {
-                    const trace = (battle.nearDeathReports ??= [])
+                    const trace = (nearDeathTrace ??= battle.nearDeathReports = battle.nearDeathReports?.slice() ?? [])
                     trace.push({
                         target: h.tar_id,
                         source: h.from_id,
