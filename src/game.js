@@ -495,12 +495,20 @@ const fastCombatTelemetry = new Set([
     'CSProtoShieldInfoDel',
     'CSProtoPerfectDefense',
 ])
+const combatJournals = ['breakDamageElements', 'serverBreakHurtReceipts']
 function forkWithoutPets(base) {
     const { pets, ...other } = base
-    // This is an in-memory copy, never a persisted V8 payload. Preserve the
-    // pending draft's aliases/undefined values without JSON canonicalization;
-    // pet mutations keep their existing separate copy-on-write path.
-    return { ...deserialize(serialize(other)), pets }
+    // Like pets, these journals detach on first write (combat-break.js).
+    // Leave placeholders only for existing fields to preserve key order.
+    const combat = other.combat,
+        shareJournals = combat?.breakDamageElements || combat?.serverBreakHurtReceipts
+    if (shareJournals) {
+        other.combat = { ...combat }
+        for (const key of combatJournals) if (Object.hasOwn(combat, key)) other.combat[key] = undefined
+    }
+    const draft = deserialize(serialize(other))
+    if (shareJournals) for (const key of combatJournals) if (Object.hasOwn(combat, key)) draft.combat[key] = combat[key]
+    return { ...draft, pets }
 }
 function forkMovement(base) {
     return { ...base, world: { ...base.world, pos: { ...base.world.pos } } }
