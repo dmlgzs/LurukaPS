@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import programs from '../configs/pet-gene-element-programs.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const caches = new WeakMap(),
     validated = new WeakMap()
@@ -41,69 +41,59 @@ function data(tables) {
     caches.set(tables, result)
     return result
 }
+// The compiled artifact is frozen; external formula and skill rows remain provider-specific.
+let programsChecked = false
+function validatePrograms() {
+    if (programsChecked) return
+    const { sourceFingerprint, ...core } = programs
+    ensure(
+        programs.version === 1 &&
+            observeArtifactSource('pet-gene-projection.js:programs', () => programs) &&
+            programs.mode === 'current-native-gene-elements' &&
+            sourceFingerprint === hash(core),
+        'Invalid gene element projection source',
+        ErrorCode.GameConfig,
+    )
+    ensure(
+        programs.programs &&
+            typeof programs.programs === 'object' &&
+            !Array.isArray(programs.programs) &&
+            Object.entries(programs.programs).every(
+                ([key, program]) =>
+                    Number.isSafeInteger(Number(key)) &&
+                    Number(key) > 0 &&
+                    String(Number(key)) === key &&
+                    program?.binding?.id === Number(key),
+            ),
+        'Invalid gene element projection source directory',
+        ErrorCode.GameConfig,
+    )
+    const exportedBindings = Object.values(programs.programs)
+        .map((program) => program.binding)
+        .sort((a, b) => a.id - b.id)
+    ensure(
+        programs.bindingsFingerprint === hash(exportedBindings),
+        'Gene element projection source directory is inconsistent',
+        ErrorCode.GameConfig,
+    )
+    programsChecked = true
+}
 function elementProgram(tables, config, geneId) {
     let validation = validated.get(tables)
     if (!validation) {
-        const bindings = [...config.dna.keys()]
-            .sort((a, b) => a - b)
-            .filter((id) => config.skills.get(id)?.skillType === 2 && !config.numeric.has(id))
-            .map((id) => ({
-                id,
-                level: 1,
-                skillType: 2,
-                subSkillId: config.levels.get(id + ':1')?.subSkillId,
-                skillLogicType: config.logic.get(id)?.skillLogicType,
-            }))
-        const { sourceFingerprint, ...core } = programs
-        ensure(
-            programs.version === 1 &&
-                observeArtifactSource('pet-gene-projection.js:programs', () => programs) &&
-                programs.mode === 'current-native-gene-elements' &&
-                sourceFingerprint === hash(core),
-            'Invalid gene element projection source',
-            ErrorCode.GameConfig,
-        )
-        ensure(
-            programs.programs &&
-                typeof programs.programs === 'object' &&
-                !Array.isArray(programs.programs) &&
-                Object.entries(programs.programs).every(
-                    ([key, program]) =>
-                        Number.isSafeInteger(Number(key)) &&
-                        Number(key) > 0 &&
-                        String(Number(key)) === key &&
-                        program?.binding?.id === Number(key),
-                ),
-            'Invalid gene element projection source directory',
-            ErrorCode.GameConfig,
-        )
-        // Check the exported artifact's own consistency, not an allowlist of
-        // the complete external table directory. Unrelated source changes are
-        // provenance notices; every actually used binding is checked below.
-        const exportedBindings = Object.values(programs.programs)
-            .map((program) => program.binding)
-            .sort((a, b) => a.id - b.id)
-        ensure(
-            programs.bindingsFingerprint === hash(exportedBindings),
-            'Gene element projection source directory is inconsistent',
-            ErrorCode.GameConfig,
-        )
-        noticeSourceFingerprint('pet-gene-projection.js:bindings', programs.bindingsFingerprint, hash(bindings))
+        validatePrograms()
         validation = { genes: new Set(), formulae: new Map(tables.get('element_formula').map((row) => [row.id, row])) }
         validated.set(tables, validation)
     }
     const program = programs.programs[geneId]
     ensure(program, 'Gene element projection is unavailable', ErrorCode.GeneConfIsNull)
     if (!validation.genes.has(geneId)) {
-        const binding = {
-            id: geneId,
-            level: 1,
-            skillType: config.skills.get(geneId)?.skillType,
-            subSkillId: config.levels.get(geneId + ':1')?.subSkillId,
-            skillLogicType: config.logic.get(geneId)?.skillLogicType,
-        }
+        const binding = program.binding
         ensure(
-            hash(program.binding) === hash(binding) &&
+            binding.level === 1 &&
+                binding.skillType === config.skills.get(geneId)?.skillType &&
+                binding.subSkillId === config.levels.get(geneId + ':1')?.subSkillId &&
+                binding.skillLogicType === config.logic.get(geneId)?.skillLogicType &&
                 Array.isArray(program.elements) &&
                 program.elements.length > 0 &&
                 program.projection === 'native-slot0-elements-not-flat-attributes',

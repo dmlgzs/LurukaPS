@@ -115,7 +115,11 @@ test('missing a previously numeric row cannot silently reclassify that gene or s
 })
 
 test('referenced current formula changes or missing rows cannot borrow a stale program while numeric definitions remain independent', () => {
-    const elementId = definitions.find((entry) => entry.projection.mode === 'element').row.id,
+    const uses = (entry, id) =>
+        entry.projection.mode === 'element' &&
+        entry.projection.program.elements.some((element) => element.formula.id === id)
+    const elementId = definitions.find((entry) => uses(entry, 3) && uses(entry, 5)).row.id,
+        onlyRatio = definitions.find((entry) => uses(entry, 3) && !uses(entry, 5)).row.id,
         numericId = definitions.find((entry) => entry.projection.mode === 'numeric').row.id
     for (const transform of [
         (rows) => rows.map((row) => (row.id === 3 ? { ...row, functionOutput: 'A' } : row)),
@@ -129,6 +133,10 @@ test('referenced current formula changes or missing rows cannot borrow a stale p
         )
         assert.deepEqual(petGeneProjection(bad, numericId), { mode: 'numeric', skillType: 2 })
     }
+    const withoutFlat = Object.create(tables)
+    withoutFlat.get = (name) =>
+        name === 'element_formula' ? tables.get(name).filter((row) => row.id !== 5) : tables.get(name)
+    assert.equal(petGeneProjection(withoutFlat, onlyRatio).mode, 'element')
     const unrelated = Object.create(tables)
     unrelated.get = (name) =>
         name === 'element_formula'
