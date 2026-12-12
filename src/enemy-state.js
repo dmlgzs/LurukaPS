@@ -36,7 +36,7 @@ export function enemyBaseHpValue(tables, definition) {
     if (!base || !growth) return null
     return Math.fround(Math.fround(pairValue(base.baseAttribute, 5) * pairValue(growth.baseAttribute, 5)) / 10000)
 }
-export function enemyDefinition(tables, state, uuid) {
+export function enemyDefinition(tables, state, uuid, report = null) {
     if (state.abyssRun?.map_id === state.world.map_id) tables = abyssTables(tables)
     const arena = state.combat?.npcDuel
     const actor = arena?.map_id === state.world.map_id ? arena.actors[String(uuid)] : null
@@ -54,6 +54,28 @@ export function enemyDefinition(tables, state, uuid) {
         slot = Number((id >> 32n) & 0xffffffn),
         object = Number(id & 0xffffffffn)
     if (![3, 4, 7].includes(kind)) return null
+    // A single report can revisit the same fixed spawn for every Add, Free and Hurt.
+    // Dynamic rosters and dungeon/task overrides must be resolved at the point of use.
+    const map = state.world.map_id
+    const reusable =
+        report &&
+        kind === 3 &&
+        !arena &&
+        !state.rebornDoors?.active &&
+        !state.entrust?.run &&
+        !state.storyCampaign &&
+        !state.cultTrial &&
+        !state.abyssRun &&
+        !state.worldObjects?.[map + ':' + object]?.expand_data
+    const previous = reusable && report.get(uuid)
+    if (
+        previous &&
+        previous.map === map &&
+        previous.activations === state.combat?.enemyActivations &&
+        previous.level === state.combat?.entities?.[uuid]?.level &&
+        (previous.difficulty === undefined || previous.difficulty === selectedWorldDifficulty(tables, state))
+    )
+        return previous.definition
     let cached = catalogs.get(tables)
     if (!cached) {
         cached = { world: new WorldObjectCatalog(tables, tables.abyss_directory), graphs: new TaskGraphs(tables) }
@@ -69,7 +91,8 @@ export function enemyDefinition(tables, state, uuid) {
         taskSourceNode,
         activationSource,
         scaleGroupId,
-        rebornSource
+        rebornSource,
+        fixedSpawn
     if (kind === 7) {
         for (const [key, entry] of Object.entries(state.playableEnemies ?? {})) {
             if (!key.startsWith(state.world.map_id + ':')) continue
@@ -127,6 +150,7 @@ export function enemyDefinition(tables, state, uuid) {
                 const dynamic = record?.expand_data?.dynamic_obj
                 const spawner = cached.world.find('world_spawner', dynamic?.spawner_id || row.spawnerId)
                 if (spawner?.objectType === 50) {
+                    fixedSpawn = true
                     groupId = dynamic?.expand_id || row.expandId
                     scaleGroupId = groupId
                 }
@@ -320,7 +344,7 @@ export function enemyDefinition(tables, state, uuid) {
         maxHp = Math.floor(phaseBase)
     }
     if (!Number.isSafeInteger(maxHp) || maxHp <= 0 || maxHp > 0xffffffff) return null
-    return {
+    const definition = {
         config_id: enemy.id,
         pack_id: packId,
         level,
@@ -333,4 +357,13 @@ export function enemyDefinition(tables, state, uuid) {
         group_size: groupSize,
         ...(activationSource ? { activation_source: activationSource } : {}),
     }
+    if (reusable && fixedSpawn)
+        report.set(uuid, {
+            map,
+            activations: state.combat?.enemyActivations,
+            level: state.combat?.entities?.[uuid]?.level,
+            difficulty,
+            definition,
+        })
+    return definition
 }

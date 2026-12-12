@@ -455,10 +455,11 @@ export function registerCombat(on) {
                 c.sharedBattle?.spawned(id)?.vitals?.sp
             )
         }
-        const preparedGroups = new Set()
+        const preparedGroups = new Set(),
+            fixedSpawns = new Map()
         const prepareEnemy = (id) => {
             if (c.sharedBattle) return c.sharedBattle.definition(id)
-            let definition = enemyDefinition(c.tables, c.state, id)
+            let definition = enemyDefinition(c.tables, c.state, id, fixedSpawns)
             const root = combatEnemyRoot(id)
             if (!definition || definition.npc_duel || !root || preparedGroups.has(root)) return definition
             const count = definition.group_size ?? 1
@@ -518,7 +519,8 @@ export function registerCombat(on) {
                 sourceKind,
             })
             preparedGroups.add(root)
-            definition = enemyDefinition(c.tables, c.state, id)
+            if (current !== battle.enemyActivations?.[root]) fixedSpawns.clear()
+            definition = enemyDefinition(c.tables, c.state, id, fixedSpawns)
             return definition
         }
         const update = (id, values, source, applyHp = true, hurt, sourceDefinition, friendlyTarget) => {
