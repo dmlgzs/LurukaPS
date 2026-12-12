@@ -1367,9 +1367,25 @@ export class Game {
                 retimeCollections(this.tables, state, now)
                 if (!this.productionWorkPolicy) refreshProduction(state, now)
                 refreshHomeWorkState(this.tables, state, now, session.token)
-                for (const id of Object.keys(state.petCaptureResults ?? {}))
-                    if (currentCaptureResult(state, id) && state.combat?.entities?.[id]?.captured !== true)
-                        retireCapturedEnemy({ state, now, pushBefore: () => {} }, id)
+                for (const id of Object.keys(state.petCaptureResults ?? {})) {
+                    if (!currentCaptureResult(state, id) || state.combat?.entities?.[id]?.captured === true) continue
+                    // Clearing hatred settles energy before loginPackets resets the old clock.
+                    // The full login snapshot below publishes the recovered state.
+                    resetCombatEnergyClock(state)
+                    retireCapturedEnemy(
+                        {
+                            state,
+                            now,
+                            tables: this.tables,
+                            id: session.id,
+                            combatSessionId: session.token,
+                            arena_now_ms: arenaNowMs,
+                            push: () => {},
+                            pushBefore: () => {},
+                        },
+                        id,
+                    )
+                }
                 const battle = []
                 recoverBossFirstClears(this.tables, state, now)
                 syncBattle({ state, tables: this.tables, push: (name, value) => battle.push(this.packet(name, value)) })
