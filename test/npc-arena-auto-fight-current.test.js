@@ -7,6 +7,15 @@ test('11871 uses current area unlock and leaves card deployment to the client tr
     try {
         f.prepare()
         f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+        f.ready()
+        f.call('ControlMapAI', { control_type: 1, status: 1 })
+        f.advance(31000)
+        f.tick()
+        assert.equal(f.state().multiCampaign.arena_status, 4)
+        assert(
+            f.state().combat.npcDuel.energy[1].points >= 100,
+            'a duplicate deploy AI would have enough points to act',
+        )
         const [condition, area, level] = f.duel.autoCondition.split('|').map(Number)
         assert.equal(condition, 12100)
         assert.equal(f.tables.find('common_condition', condition).name, 'KiboDuelAreaLevel')
@@ -26,8 +35,13 @@ test('11871 uses current area unlock and leaves card deployment to the client tr
         assert.equal(f.decode(packets, 'SCProtoSummonTimelinePlaySync').length, 0)
         f.call('KiboDuelArenaAutoFightSync', { status: 1 })
         assert.deepEqual(f.state().combat.npcDuel, { ...initial, auto_fight: true })
+        f.advance(20)
+        const afterTick = f.tick()
+        assert.equal(f.decode(afterTick, 'SCProtoKiboInFightChange').length, 0)
+        assert.deepEqual(f.state().combat.npcDuel.in_fight, initial.in_fight)
+        const current = structuredClone(f.state().combat.npcDuel)
         f.call('KiboDuelArenaAutoFightSync', { status: 2 })
-        assert.deepEqual(f.state().combat.npcDuel, { ...initial, auto_fight: false })
+        assert.deepEqual(f.state().combat.npcDuel, { ...current, auto_fight: false })
     } finally {
         f.close()
     }

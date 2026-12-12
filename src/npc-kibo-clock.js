@@ -13,7 +13,15 @@ import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
 import { arenaScoreClockStart } from './npc-kibo-score.js'
 export { advanceArenaScores } from './npc-kibo-score.js'
 
+const timingCatalogs = new WeakMap()
+
 export function arenaTiming(tables, duelId) {
+    let catalog = timingCatalogs.get(tables)
+    if (!catalog) {
+        catalog = new Map()
+        timingCatalogs.set(tables, catalog)
+    }
+    if (catalog.has(duelId)) return catalog.get(duelId)
     const duel = tables.find('kibo_duel', duelId),
         cost = pairs(duel.cost)
     const initial = cost.get(307),
@@ -37,7 +45,14 @@ export function arenaTiming(tables, duelId) {
     ].sort((a, b) => a.at - b.at)
     const gcd = Number(tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_GCD')?.value)
     ensure(gcd >= 0, 'Arena global cooldown configuration unavailable', ErrorCode.GameConfig)
-    return { initial: initial * 100, max: max * 100, schedule, gcd }
+    const timing = Object.freeze({
+        initial: initial * 100,
+        max: max * 100,
+        schedule: Object.freeze(schedule.map((row) => Object.freeze(row))),
+        gcd,
+    })
+    catalog.set(duelId, timing)
+    return timing
 }
 
 export function startArenaClock(c) {
