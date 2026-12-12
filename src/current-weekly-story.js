@@ -11,7 +11,6 @@ import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnos
 // output; it is not a Native resource-alias transformation or a zeroGuard model.
 const SOURCE_FINGERPRINT = '8b810b1e486f81139f7e00d88774b87d1a91a0ba5eb78ba9a6b60117a34b2c5c'
 const MODEL_FINGERPRINT = 'a4ba708d0399fcad93b6cb32be71d39c2e004db223cdc773006cf0f18b93222c'
-const PROFILES_FINGERPRINT = '7b032d389e217f7afec19e7d7f97b609d3d6749a3f532f8d41b0ab8096c96bc7'
 const digest = (value) =>
     createHash('sha256')
         .update(JSON.stringify(value) ?? 'null')
@@ -19,18 +18,20 @@ const digest = (value) =>
 const valid = (condition, message) => ensure(condition, message, ErrorCode.GameConfig)
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
 const plain = (value) => value && typeof value === 'object' && !Array.isArray(value)
-const tableChecks = new WeakMap()
 let compiled
 
 function currentContract() {
     if (compiled) return compiled
     const url = new URL('../configs/current-weekly-intro.json', import.meta.url)
     ensure(fs.existsSync(url), 'Current weekly intro capability is unavailable', ErrorCode.FunctionClosed)
+    let parsed
     try {
-        compiled = JSON.parse(fs.readFileSync(url, 'utf8'))
+        parsed = JSON.parse(fs.readFileSync(url, 'utf8'))
     } catch {
         valid(false, 'Current weekly intro contract is damaged')
     }
+    requireBossStoryContract(parsed)
+    compiled = parsed
     return compiled
 }
 
@@ -48,28 +49,30 @@ function fields(text) {
     return result
 }
 
-function validateTables(tables, profile) {
-    valid(plain(profile.tableFingerprints), 'Weekly table fingerprint catalogue is unavailable')
-    let cache = tableChecks.get(tables)
-    if (!cache) tableChecks.set(tables, (cache = new Map()))
-    const checked = new Map()
-    for (const name of Object.keys(profile.tableFingerprints)) {
-        const rows = tables.get(name)
-        valid(Array.isArray(rows), 'Current weekly table is unavailable')
-        const old = cache.get(name)
-        if (!old || old.rows !== rows || old.length !== rows.length) {
-            const identities = new Set()
-            for (const row of rows) {
-                valid(
-                    plain(row) && positive(row.id) && !identities.has(row.id),
-                    'Weekly current table identity is invalid or duplicated',
-                )
-                identities.add(row.id)
-            }
-            cache.set(name, { rows, length: rows.length })
+// The server replaces table arrays on reload. Cache positions, never snapshots
+// of their gameplay values. Rebuild if the array grows or the target moves.
+const indexes = new WeakMap()
+function lookup(rows, id) {
+    valid(Array.isArray(rows), 'Weekly source table is unavailable')
+    let index = indexes.get(rows)
+    if (!index || index.size !== rows.length || rows[index.get(id)]?.id !== id) {
+        index = new Map()
+        for (const [position, row] of rows.entries()) {
+            valid(
+                plain(row) && positive(row.id) && !index.has(row.id),
+                'Weekly current table identity is invalid or duplicated',
+            )
+            index.set(row.id, position)
         }
-        checked.set(name, rows)
+        indexes.set(rows, index)
     }
+    const row = rows[index.get(id)]
+    valid(row, 'Weekly source row is missing or ambiguous')
+    return row
+}
+
+function validateTables(tables, profile) {
+    valid(plain(profile.tableFingerprints), 'Weekly table catalogue is unavailable')
     valid(
         Array.isArray(profile.rowBindings) && profile.rowBindings.length > 0,
         'Weekly source row bindings are unavailable',
@@ -80,23 +83,17 @@ function validateTables(tables, profile) {
             plain(binding) && typeof binding.table === 'string' && positive(binding.id),
             'Weekly source row binding is damaged',
         )
-        const rows = checked.get(binding.table)
         valid(
-            rows && !seen.has(binding.table + ':' + binding.id),
+            Object.hasOwn(profile.tableFingerprints, binding.table) && !seen.has(binding.table + ':' + binding.id),
             'Weekly source binding is duplicated or outside its table catalogue',
         )
         seen.add(binding.table + ':' + binding.id)
-        const matches = rows.filter((row) => row.id === binding.id)
-        valid(matches.length === 1, 'Current weekly source row is missing or ambiguous')
+        one(tables, binding.table, binding.id)
     }
 }
 
 function one(tables, name, id) {
-    const rows = tables.get(name)
-    valid(Array.isArray(rows), 'Weekly source table is unavailable')
-    const matches = rows.filter((row) => row.id === id)
-    valid(matches.length === 1, 'Weekly source row is missing or ambiguous')
-    return matches[0]
+    return lookup(tables.get(name), id)
 }
 
 function derivePlan(tables, run, profile) {
@@ -133,10 +130,10 @@ function derivePlan(tables, run, profile) {
                 .filter((token) => /^autoBattleIndex#/i.test(token))
             valid(tokens.length <= 1, 'Weekly automatic stage index is duplicated')
             if (!tokens.length) return []
-            const index = Number(tokens[0].split('#')[1]),
+            const stageIndex = Number(tokens[0].split('#')[1]),
                 type = one(tables, 'world_spawner', row.spawnerId).objectType
-            valid(positive(index), 'Weekly automatic stage index is invalid')
-            return [{ index, type, row }]
+            valid(positive(stageIndex), 'Weekly automatic stage index is invalid')
+            return [{ index: stageIndex, type, row }]
         })
         .sort((a, b) => a.index - b.index)
     valid(
@@ -279,8 +276,6 @@ function requireBossStoryContract(contract) {
         'Current weekly intro source or capability model changed',
     )
     noticeSourceFingerprint('weekly-intro:source', SOURCE_FINGERPRINT, contract.sourceFingerprint)
-    noticeSourceFingerprint('weekly-intro:model', MODEL_FINGERPRINT, digest(contract.model))
-    noticeSourceFingerprint('weekly-intro:profiles', PROFILES_FINGERPRINT, digest(contract.profiles))
     valid(
         contract.policy?.origin === 'LOCAL' &&
             contract.policy.id === 'current-weekly-server-boss-intro-v1' &&
@@ -299,7 +294,7 @@ export function currentWeeklyStoryPlan(tables, run, contract = currentContract()
         plain(run) && run.kind === 'weekly' && [run.entrust_id, run.dungeon_id, run.map_id].every(positive),
         'Weekly intro run identity is invalid',
     )
-    requireBossStoryContract(contract)
+    if (contract !== compiled) requireBossStoryContract(contract)
     const matches = contract.profiles.filter(
         (profile) =>
             profile.weekly_id === run.entrust_id &&
@@ -341,7 +336,7 @@ export function currentMaterialBossStoryPlan(tables, run, contract) {
     valid(Number.isSafeInteger(tag) && tag >= 0 && tag <= 0xffffffff, 'Material boss tag is malformed')
     if (tag === 0) return null
     contract ??= currentContract()
-    requireBossStoryContract(contract)
+    if (contract !== compiled) requireBossStoryContract(contract)
     ensure(
         materialIntroPolicy.version === 1 &&
             materialIntroPolicy.enabled &&

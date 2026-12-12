@@ -56,7 +56,6 @@ export function currentMaterialBlueprintStages(tables, scene, material, indexed,
         'Current material graph source or topology changed',
     )
     noticeSourceFingerprint('material-execution:source', sourceFingerprint, contract.sourceFingerprint)
-    noticeSourceFingerprint('material-execution:model', modelFingerprint, digest(contract.model))
     const front = contract.source.front,
         server = contract.source.server
     valid(
