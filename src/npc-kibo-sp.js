@@ -281,6 +281,40 @@ export function recordArenaPropertyChange(c, request) {
     mergeArenaProperties(c, request)
 }
 
+// Administrative test aid: only a living own card in the current arena hand.
+// Resolve the limit through the same skill/property model as ordinary SP.
+export function fillArenaHandSp(c, selector) {
+    c = arenaContext(c)
+    const run = c.state.combat?.npcDuel,
+        key = String(selector ?? '')
+    ensure(/^\d+$/.test(key), 'Expected arena pet config ID or GUID', ErrorCode.InvalidArgument)
+    ensure(
+        run &&
+            !run.result &&
+            run.entities_sent &&
+            run.map_id === c.state.world.map_id &&
+            c.state.multiCampaign?.arena_status === 4,
+        'Arena energy command requires an active duel',
+        ErrorCode.InvalidLogic,
+    )
+    const own = Object.values(run.actors).filter((actor) => actor.camp === 1),
+        exact = own.filter((actor) => actor.uuid === key || actor.source_guid === key),
+        matches = exact.length ? exact : own.filter((actor) => String(actor.config_id) === key)
+    ensure(matches.length === 1, 'Arena card missing or ambiguous; use its GUID', ErrorCode.InvalidArgument)
+    const actor = matches[0],
+        entity = c.state.combat.entities[actor.uuid]
+    ensure(!run.in_fight[actor.uuid], 'Return the arena pet to hand before filling energy', ErrorCode.InvalidLogic)
+    ensure(entity?.hp > 0 && (entity.alive_state ?? 0) === 0, 'Arena card is not alive', ErrorCode.InvalidLogic)
+    advanceArenaSp(c)
+    const max = arenaProperty(c, actor.uuid, 6, arenaSpConfig(c.tables, actor.config_id).max),
+        now = arenaSimulationMillis(c),
+        clock = spClock(c, actor, now)
+    ensure(Number.isFinite(max) && max > 0, 'Invalid arena SP limit', ErrorCode.GameConfig)
+    putSp(c, actor.uuid, max * 1000, { ...clock, at: Math.max(clock.at, now) })
+    publishArenaSp(c)
+    return { config: actor.config_id, uuid: actor.uuid, sp: max }
+}
+
 export function publishArenaSp(c, force = false) {
     c = arenaContext(c)
     const run = c.state.combat?.npcDuel
