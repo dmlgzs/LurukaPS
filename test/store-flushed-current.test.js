@@ -186,3 +186,59 @@ test('large committed snapshots share a batch budget and a skipped row leaves ro
         store.close()
     }
 })
+
+test('direct commits retain only the committed JSON and revision until the next draft', () => {
+    const store = new Store(':memory:')
+    try {
+        const id = store.login('direct-cache', () => ({ n: 0 })).id
+        const draft = store.transact(id, 1, (s) => {
+            s.n = 1
+            return s
+        })
+        draft.n = 99
+        const reads = countReads(store)
+        assert.equal(
+            store.read(id, (s) => s.n),
+            1,
+        )
+        assert.equal(reads(), 0)
+        assert.throws(
+            () =>
+                store.transact(id, 2, (s) => {
+                    s.n = 2
+                    throw Error('rollback')
+                }),
+            /rollback/,
+        )
+        const afterFailure = reads()
+        store.transact(
+            id,
+            3,
+            (s) => {
+                s.n++
+            },
+            deferred,
+        )
+        assert.equal(reads(), afterFailure)
+        assert.equal(store.pending.get(id).revision, 1)
+        assert.equal(store.pending.get(id).state.n, 2)
+        store.flushPending()
+        store.transact(id, 4, (s) => {
+            s.n = 3
+        })
+        const before = reads()
+        store.transact(
+            id,
+            5,
+            (s) => {
+                s.n++
+            },
+            deferred,
+        )
+        assert.equal(reads(), before)
+        assert.equal(store.pending.get(id).revision, 3)
+        assert.equal(store.pending.get(id).state.n, 4)
+    } finally {
+        store.close()
+    }
+})

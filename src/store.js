@@ -3,6 +3,13 @@ import { publicProfile } from './public-profile.js'
 import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
+// At most eight entries. Recompute the budget on insertion so all eviction paths stay independent.
+function retainSnapshot(cache, id, state, revision) {
+    if (cache.size >= 8) return
+    let remaining = 8 * 1024 * 1024
+    for (const row of cache.values()) remaining -= row.state.length
+    if (state.length <= remaining) cache.set(id, { state, revision })
+}
 export class Store {
     // One flush interval, at most eight strings sharing 16 MiB of UTF-16.
     // Keep the committed JSON, never a mutable reference to a former draft.
@@ -233,10 +240,11 @@ export class Store {
             return result
         }
         const related = new Map()
-        let unchanged = false
+        let unchanged = false,
+            committed
         const result = this.db
             .transaction(() => {
-                const { state } = this.load(id)
+                const { state, revision } = this.load(id)
                 const previous = skipUnchanged ? JSON.stringify(state) : null
                 // Rare social operations may update another account. Borrow no
                 // live pending state, and publish neither account before the
@@ -259,7 +267,9 @@ export class Store {
                     unchanged = true
                     return result
                 }
-                this.savePlayer.run(serialized, Date.now(), id)
+                const saved = this.savePlayer.run(serialized, Date.now(), id)
+                if (saved.changes === 1 && !related.size && !this.commitHook)
+                    committed = { serialized, revision: revision + 1 }
                 for (const entry of this.pending.get(id)?.logs ?? [])
                     this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                 this.log.run(id, messageId, 'ok', Date.now())
@@ -282,6 +292,8 @@ export class Store {
                 this.savedReadTokens.delete(peer)
                 this.#flushed.delete(peer)
             }
+        if (committed && !this.db.inTransaction)
+            retainSnapshot(this.#flushed, id, committed.serialized, committed.revision)
         return result
     }
     nextSequence(name, max = 0xffffffff) {
@@ -343,16 +355,12 @@ export class Store {
     flushPending() {
         if (!this.pending.size) return this.#flushed.clear()
         const flushed = new Map()
-        let remaining = 8 * 1024 * 1024 // UTF-16 code units across this batch
         this.db
             .transaction(() => {
                 for (const [id, { state, logs, revision }] of this.pending) {
                     const json = JSON.stringify(state)
                     const saved = this.savePlayer.run(json, Date.now(), id)
-                    if (saved.changes === 1 && flushed.size < 8 && json.length <= remaining) {
-                        flushed.set(id, { state: json, revision: revision + 1 })
-                        remaining -= json.length
-                    }
+                    if (saved.changes === 1) retainSnapshot(flushed, id, json, revision + 1)
                     for (const entry of logs ?? []) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                 }
             })
