@@ -37,3 +37,46 @@ test('control notice joins pending solo combat, rolls back failures and flushes 
     store.flushPending()
     assert.equal(JSON.parse(disk().state).world.control_ready, uuid)
 })
+
+test('summon lifecycle keeps receipts isolated on encode failure, retry and flush', (t) => {
+    const { store, protocol, id, uuid, call, disk, state, start } = fixture('combat-summon-notice')
+    t.after(() => store.close())
+    const request = (n) => ({
+        unit_id: uuid,
+        summon_info: {
+            unit_id: String((17n << 56n) | (BigInt(n) << 32n) | BigInt(id)),
+            config_id: 0,
+            summon_type: 3,
+            skill_id: 10101004,
+        },
+        verify_info: { battle_index: String(n) },
+    })
+    const create = (n) => call('CreateSummon', request(n))
+    create(1)
+    store.flushPending()
+    start()
+    const old = disk(),
+        encode = protocol.encode
+    let fail = protocol.byName.get('SCProtoCreateSummon').rsp
+    protocol.encode = function (type, ...args) {
+        if (type === fail) throw Error('notice codec')
+        return encode.call(this, type, ...args)
+    }
+    assert.throws(() => create(2), /notice codec/)
+    assert(!state().combat.summonRequests['2'])
+    fail = null
+    create(2)
+    create(2)
+    const unit_id = request(2).summon_info.unit_id,
+        remove = () => call('RemoveSummon', { unit_id, op: 0 })
+    fail = protocol.byName.get('CSProtoRemoveSummonSync').rsp
+    assert.throws(remove, /notice codec/)
+    assert(state().combat.summons[unit_id])
+    assert(!state().combat.summonRequests['2'].removed)
+    protocol.encode = encode
+    remove()
+    assert.equal(disk().revision, old.revision)
+    assert(!state().combat.summons[unit_id])
+    store.flushPending()
+    assert.equal(JSON.parse(disk().state).combat.summonRequests['2'].removed, true)
+})

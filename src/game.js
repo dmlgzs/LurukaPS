@@ -514,7 +514,28 @@ function forkWithoutPets(base) {
 }
 // Keep the ordinary observers. Only in-flight solo telemetry and unfinished
 // achievement counters can wait for the existing combat flush.
-function persistCombatNotice(draft, base) {
+const summonRuntimeKeys = [
+    'summons',
+    'summonRequests',
+    'summonSession',
+    'skills',
+    'entities',
+    'bullets',
+    'elements',
+    'hatred',
+    'energyNaturalRemainders',
+    'energyRemainders',
+    'energyLocalTimeMs',
+    'energyLocalRunning',
+    'energyUpdatedAtMs',
+    'energyUpdatedAt',
+    'energyRecoverActive',
+    'energyActorKey',
+    'energyModel',
+    'energySpecs',
+    'petSp',
+]
+function persistCombatNotice(draft, base, summon = false) {
     const before = base.achievements?.entries,
         after = draft.achievements?.entries
     if (before && after) {
@@ -527,7 +548,13 @@ function persistCombatNotice(draft, base) {
         }
         for (const id of Object.keys(before)) if (!Object.hasOwn(after, id)) return true
     }
-    const expected = { ...base, world: { ...base.world, control_ready: draft.world.control_ready } }
+    const expected = { ...base }
+    if (!summon) expected.world = { ...base.world, control_ready: draft.world.control_ready }
+    if (summon && draft.combat && base.combat) {
+        expected.combat = { ...base.combat }
+        for (const key of summonRuntimeKeys)
+            if (Object.hasOwn(draft.combat, key)) expected.combat[key] = draft.combat[key]
+    }
     if (before && after) expected.achievements = { ...base.achievements, entries: after }
     return !isDeepStrictEqual(draft, expected)
 }
@@ -1943,10 +1970,13 @@ export class Game {
                             : forkFastCombat(base, e.name, r),
                 }),
             )
-        const pendingSolo = e.name === 'CSProtoSwitchGroupControlEnd' && this.store.pending.get(session.id)?.state
+        const summonNotice = e.name === 'CSProtoCreateSummon' || e.name === 'CSProtoRemoveSummon'
+        const pendingSolo =
+            (summonNotice || e.name === 'CSProtoSwitchGroupControlEnd') && this.store.pending.get(session.id)?.state
         const combatNotice =
             !!pendingSolo &&
             !pendingSolo.sharedTeamRun &&
+            !pendingSolo.combat?.npcDuel &&
             !this.teamV2.runs.routingVersion.get(session.id)?.run_id &&
             !this.store.commitHook
         const battleTeamRead =
@@ -2796,7 +2826,7 @@ export class Game {
                         ...(combatNotice && {
                             defer: true,
                             logDeferred: true,
-                            persistWhen: persistCombatNotice,
+                            persistWhen: (draft, base) => persistCombatNotice(draft, base, summonNotice),
                             fork: forkCombatNotice,
                         }),
                     }),
