@@ -78,6 +78,7 @@ test('actual legal trial and owned deployments of the same species merge; surren
         assert.equal(run(f).noviceSpeciesVictoryReceipt.configIds.length, 7)
         assert.equal(value(f), 0)
         f.call('MultiCampaignRestart')
+        f.call('MultiCampaignPlayerLoaded')
         f.call('MultiCampaignPlayerLoadFinish')
         f.call('KiboDuelArenaFirstConfirmReq')
         f.finishPresentation()

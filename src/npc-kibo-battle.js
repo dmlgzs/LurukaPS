@@ -453,6 +453,14 @@ export function reportNpcArenaLoadFinish(c) {
         return
     }
     if (info.arena_status === 2) {
+        if (run.restart_of !== undefined) {
+            c.pushBefore('SCProtoKiboDuelArenaInfoSync', { status: 2, status_endtime: '0', enter_type: 0 })
+            c.pushBefore(
+                'SCProtoKiboDuelArenaFirstInfoSync',
+                arenaFirstCardInfo(c.tables, c.state, c.id, c.state.kiboDuelFirstGuid, true),
+            )
+            c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+        }
         const seconds = Number(
             c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_FIRST_KIBO_TIME')?.value,
         )

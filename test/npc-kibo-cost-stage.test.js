@@ -176,6 +176,7 @@ test('a restarted arena begins with the configured normal interval and publishes
         f.set(f.run().exit_at)
         f.tick()
         f.call('MultiCampaignRestart')
+        f.call('MultiCampaignPlayerLoaded')
         f.call('MultiCampaignPlayerLoadFinish')
         f.call('KiboDuelArenaFirstConfirmReq')
         f.set(f.run().intro_until)

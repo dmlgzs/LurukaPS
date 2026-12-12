@@ -1,0 +1,61 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { npcArenaFixture } from './npc-arena-501-fixture.js'
+
+test('11850 reloads the same arena before ACK and waits for9596 and9602 before starting FIRST', () => {
+    const f = npcArenaFixture('npc-restart-current', 1003)
+    try {
+        f.prepare()
+        f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+        f.ready()
+        f.call('KiboDuelSurrender')
+        const before = structuredClone(f.state()),
+            old = before.combat.npcDuel
+        assert.equal(before.multiCampaign.arena_status, 7)
+        const packets = f.call('MultiCampaignRestart')
+        const cut = packets.findIndex((p) => p.id === 9103)
+        assert(cut >= 0 && cut < packets.findIndex((p) => p.id === 11850))
+        assert.deepEqual(
+            f.decode(packets, 'CSProtoWorldMapSync').map((p) => [p.cmd, p.map_id]),
+            [[256, old.map_id]],
+        )
+        assert(packets.some((p) => p.id === 11823))
+        assert(!packets.some((p) => [11700, 11064, 11800].includes(p.id)))
+        assert.equal(f.state().combat.npcDuel.generation, old.generation + 1)
+        assert.deepEqual(f.state().worldHistory, before.worldHistory)
+        assert.deepEqual(f.state().kiboDuelRecords, before.kiboDuelRecords)
+        assert.equal(f.state().kiboDuelLoadingCompleteAt, undefined)
+        assert(!f.call('MultiCampaignRestart').some((p) => p.id === 9103))
+        assert.throws(() => f.call('MultiCampaignPlayerLoadFinish'), /not been published/)
+        const loaded = f.call('MultiCampaignPlayerLoaded')
+        assert(loaded.some((p) => p.id === 11700))
+        const entities = f
+            .decode(loaded, 'SCProtoBatchObjAppearNtf')
+            .flatMap((p) => p.obj)
+            .filter((p) => p.obj.obj_type === 20)
+        assert.equal(entities.length, 16)
+        assert(entities.every((p) => !old.actors[p.agent_uid]))
+        assert(!f.call('MultiCampaignPlayerLoaded').some((p) => p.id === 11064))
+        const ready = f.call('MultiCampaignPlayerLoadFinish')
+        assert.deepEqual(
+            f.decode(ready, 'SCProtoKiboDuelArenaInfoSync').map((p) => p.status),
+            [2, 3],
+        )
+        assert.equal(f.decode(ready, 'SCProtoKiboDuelArenaCardInfoSync').at(-1).pet_guids.length, 8)
+        const selected = f.decode(ready, 'SCProtoKiboDuelArenaCardInfoSync').at(-1).pet_guids[1]
+        f.call('KiboDuelArenaSetFirstReq', { pet_guid: selected })
+        f.call('KiboDuelArenaFirstConfirmReq')
+        f.advance(Math.ceil(f.state().combat.npcDuel.intro_until * 1000) - f.nowMs)
+        f.tick()
+        assert.equal(f.state().multiCampaign.arena_status, 4)
+        const fresh = f.state().combat.npcDuel
+        assert.equal(Object.keys(fresh.in_fight).length, 2)
+        assert(
+            Object.keys(fresh.in_fight).some(
+                (id) => fresh.actors[id].camp === 1 && fresh.actors[id].source_guid === selected,
+            ),
+        )
+    } finally {
+        f.close()
+    }
+})

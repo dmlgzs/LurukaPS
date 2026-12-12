@@ -105,6 +105,7 @@ function nonterminalOldScores(f, enemyScore) {
 }
 function restartRegular(f) {
     f.call('MultiCampaignRestart')
+    f.call('MultiCampaignPlayerLoaded')
     f.call('MultiCampaignPlayerLoadFinish')
     f.call('KiboDuelArenaFirstConfirmReq')
     f.finishPresentation()

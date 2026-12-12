@@ -334,7 +334,12 @@ test('same-scene restart keeps return location and paid receipts while retiring 
         const old = structuredClone(f.state().combat.npcDuel)
         const history = structuredClone(f.state().worldHistory)
         const restarted = f.call('MultiCampaignRestart')
-        assert.ok(!restarted.some((packet) => packet.id === 9103), 'restart must not cut the world scene')
+        assert.ok(
+            restarted.some(
+                (packet) => packet.id === 9103 && packet.data.cmd === 256 && packet.data.map_id === old.map_id,
+            ),
+            'restart reloads the same arena',
+        )
         assert.ok(restarted.some((packet) => packet.id === 11065))
         assert.equal(f.state().combat.npcDuel.generation, old.generation + 1)
         assert.deepEqual(f.state().worldHistory, history)
@@ -345,6 +350,7 @@ test('same-scene restart keeps return location and paid receipts while retiring 
         assert.equal(f.state().combat.npcDuel.ultra_choices, undefined)
         f.call('MultiCampaignRestart')
         assert.equal(f.state().combat.npcDuel.generation, old.generation + 1)
+        f.call('MultiCampaignPlayerLoaded')
         f.call('MultiCampaignPlayerLoadFinish')
         f.call('KiboDuelArenaFirstConfirmReq')
         f.finishPresentation()
@@ -399,6 +405,7 @@ test('settled arena relogin accepts9602/9604 without reopening the match; explic
         assert.equal(f.state().multiCampaign.arena_status, 2)
         assert.equal(f.state().combat.npcDuel.generation, finished.generation + 1)
         assert.equal(f.state().combat.npcDuel.result, undefined)
+        f.call('MultiCampaignPlayerLoaded')
         f.call('MultiCampaignPlayerLoadFinish')
         f.call('KiboDuelArenaFirstConfirmReq')
         f.finishPresentation()

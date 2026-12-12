@@ -443,6 +443,14 @@ export function registerKiboDuel(on, tables, protocol) {
         c.pushBefore('CSProtoKiboDuelArenaPlayerBaseInfo', {
             infos: [{ player_id: c.id, name, player_camp: 1, hero_guid: hero.guid, hero_conf_id: hero.conf_id }],
         })
+        // Official11850 re-enters the same map before replying. Let the
+        // new SceneProxy report9596 before publishing the next roster.
+        if (restarting) {
+            worldSync(c, {}, 256, false)
+            pushSceneMode(c)
+            publishNpcArenaClock(c)
+            c.resetSoloArenaLobby?.()
+        }
         c.pushBefore('SCProtoKiboDuelSingleInfoSync', {
             player_id: c.id,
             player_camp: 1,
@@ -450,6 +458,7 @@ export function registerKiboDuel(on, tables, protocol) {
             attr: arenaAttributePayload(tables, c.state),
             name,
         })
+        if (restarting) return {}
         c.pushBefore('CSProtoKiboDuelAttrInfoSync', arenaAttributePayload(tables, c.state))
         c.resetSoloArenaLobby?.()
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', { pet_guids: petGuids })
@@ -457,7 +466,7 @@ export function registerKiboDuel(on, tables, protocol) {
             'SCProtoKiboDuelArenaFirstInfoSync',
             arenaFirstCardInfo(tables, c.state, c.id, c.state.kiboDuelFirstGuid, true),
         )
-        if (!restarting) worldSync(c, {}, 256, false)
+        worldSync(c, {}, 256, false)
         const run = c.state.combat.npcDuel,
             phase = c.state.multiCampaign.arena_status
         const arenaInfo = {
@@ -506,10 +515,8 @@ export function registerKiboDuel(on, tables, protocol) {
         delete c.state.combat
         delete c.state.kiboDuelLoadingCompleteAt
         delete c.state.kiboDuelFirstConfirmedAt
-        const output = { ...c, pushBefore: c.push }
-        createNpcArena(output, { dungeon_id: dungeon }, true)
-        syncNpcArenaEntities(output, arenaAttributePayload(tables, c.state))
-        c.state.combat.npcDuel = { ...c.state.combat.npcDuel, entities_sent: true, restart_of: run.generation }
+        createNpcArena({ ...c, push: c.pushBefore }, { dungeon_id: dungeon }, true)
+        c.state.combat.npcDuel = { ...c.state.combat.npcDuel, entities_sent: false, restart_of: run.generation }
     }
     on('MultiCampaignRestart', (c) => {
         if (['material', 'weekly', 'crisis'].includes(c.state.entrust?.run?.kind)) return restartMaterialDungeon(c)
