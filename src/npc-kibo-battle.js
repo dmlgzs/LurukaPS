@@ -2,7 +2,7 @@ import { markArenaScoreMembership } from './npc-kibo-score.js'
 import { refundArenaDeathPoints } from './npc-kibo-death-cost.js'
 import { finishNpcArenaSummonCycle } from './npc-kibo-ai.js'
 import { ErrorCode } from './error-codes.js'
-import { arenaFirstCardInfo } from './npc-kibo-card.js'
+import { publishArenaPicks } from './npc-kibo-card.js'
 import { arenaCorpseRetireAt, rearmArenaCorpses } from './npc-kibo-corpses.js'
 import { captureNpcRosterElements } from './npc-duel-roster-progress.js'
 import { recordNoviceNpcDeployment } from './novice-duel-events.js'
@@ -33,6 +33,7 @@ import { beginArenaSummonPresentation, publishArenaNoSummonMovie } from './npc-a
 import { resetArenaOrigins } from './npc-kibo-origins.js'
 import { publishArenaStageBuffs, arenaFeverInfo } from './npc-kibo-stage-buffs.js'
 import {
+    arenaTiming,
     startArenaClock,
     consumeArenaPoint,
     advanceArenaEnergy,
@@ -397,14 +398,7 @@ export function syncNpcArenaEntities(c, selfAttributes) {
         })),
     })
     c.pushBefore('SCProtoKiboDuelPVPAllInfoSync', players)
-    //11802 is keyed by player ID, including the NPC. The enemy roster alone
-    // does not populate KiboArenaStore.firstPickInfo or the selection UI.
-    const enemyFirst = Object.values(run.actors).find((actor) => actor.camp === 2)
-    ensure(enemyFirst, 'No NPC first arena pet')
-    c.pushBefore(
-        'SCProtoKiboDuelArenaFirstInfoSync',
-        arenaFirstCardInfo(c.tables, c.state, run.npc_id, enemyFirst.source_guid),
-    )
+    if (c.state.multiCampaign.arena_status >= 4) publishArenaPicks(c, true)
     c.pushBefore('SCProtoBatchObjAppearNtf', npcArenaAppearances(c.state))
     for (const uuid of Object.keys(run.actors))
         c.pushBefore('SCProtoControlChangeByAddNtf', { agent_uid: uuid, cli_data: { uuid } })
@@ -454,13 +448,19 @@ export function reportNpcArenaLoadFinish(c) {
     }
     if (info.arena_status === 2) {
         if (run.restart_of !== undefined) {
+            c.pushBefore('SCProtoKiboDuelArenaScoreInfoSync', { score_infos: [] })
+            c.pushBefore('SCProtoKiboDuelArenaInfoSync', { status: 1, enter_type: 0 })
             c.pushBefore('SCProtoKiboDuelArenaInfoSync', { status: 2, status_endtime: '0', enter_type: 0 })
-            c.pushBefore(
-                'SCProtoKiboDuelArenaFirstInfoSync',
-                arenaFirstCardInfo(c.tables, c.state, c.id, c.state.kiboDuelFirstGuid, true),
-            )
-            c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
         }
+        // Prime the HUD only. REGULAR owns the actual recovery clock and debit.
+        const timing = arenaTiming(c.tables, run.duel_id)
+        c.pushBefore('SCProtoKiboDuelArenaActionPointSync', {
+            current_points: timing.initial,
+            max_points: timing.max,
+            next_recover_time: '0',
+        })
+        publishArenaPicks(c, false)
+        c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
         const seconds = Number(
             c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_FIRST_KIBO_TIME')?.value,
         )

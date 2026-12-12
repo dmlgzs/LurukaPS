@@ -39,12 +39,26 @@ test('11850 reloads the same arena before ACK and waits for9596 and9602 before s
         const ready = f.call('MultiCampaignPlayerLoadFinish')
         assert.deepEqual(
             f.decode(ready, 'SCProtoKiboDuelArenaInfoSync').map((p) => p.status),
-            [2, 3],
+            [1, 2, 3],
         )
         assert.equal(f.decode(ready, 'SCProtoKiboDuelArenaCardInfoSync').at(-1).pet_guids.length, 8)
+        const initial = f.decode(ready, 'SCProtoKiboDuelArenaActionPointSync')
+        assert.equal(initial.length, 1)
+        assert.equal(initial[0].current_points, 100)
+        assert.equal(initial[0].max_points, 300)
+        assert.equal(f.state().combat.npcDuel.energy, undefined)
+        assert.equal(f.decode(ready, 'SCProtoKiboDuelArenaFirstInfoSync')[1].pet_guid, '0')
         const selected = f.decode(ready, 'SCProtoKiboDuelArenaCardInfoSync').at(-1).pet_guids[1]
         f.call('KiboDuelArenaSetFirstReq', { pet_guid: selected })
-        f.call('KiboDuelArenaFirstConfirmReq')
+        const confirmed = f.call('KiboDuelArenaFirstConfirmReq')
+        assert.deepEqual(
+            confirmed.map((p) => p.id).filter((id) => [11803, 11813, 11802, 11807, 11800].includes(id)),
+            [11803, 11813, 11802, 11802, 11807, 11800],
+        )
+        const picks = f.decode(confirmed, 'SCProtoKiboDuelArenaFirstInfoSync')
+        assert.equal(picks[0].pet_guid, selected)
+        const opponent = Object.values(f.state().combat.npcDuel.actors).find((a) => a.camp === 2)
+        assert.equal(picks[1].pet_guid, opponent.source_guid)
         f.advance(Math.ceil(f.state().combat.npcDuel.intro_until * 1000) - f.nowMs)
         f.tick()
         assert.equal(f.state().multiCampaign.arena_status, 4)

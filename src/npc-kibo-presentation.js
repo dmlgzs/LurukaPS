@@ -1,3 +1,4 @@
+import { publishArenaPicks } from './npc-kibo-card.js'
 import { ErrorCode } from './error-codes.js'
 import { arenaContext, arenaMillis } from './npc-kibo-time.js'
 import { publishNpcArenaClock, npcArenaClockPauseTotal, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
@@ -69,7 +70,10 @@ export function beginNpcArenaPresentation(c, replay = false) {
             { player_id: run.npc_id, isConfirm: true },
         ],
     })
-    publishNpcArenaPresentation(c)
+    // Send the confirmed pair after the masked11813 ACK and before stage2.
+    const output = replay ? c : { ...c, pushBefore: c.push }
+    if (!replay) publishArenaPicks(output, true)
+    publishNpcArenaPresentation(output)
 }
 
 export function beginNpcArenaSettlement(c) {

@@ -48,10 +48,7 @@ test('CBT3 NPC1016 loads through9596 without9509; duplicate callbacks preserve a
         assert.ok(loaded.findIndex((x) => x.id === 11055) < loaded.findIndex((x) => x.id === 11064))
         assert.equal(loaded.find((x) => x.id === 11700).data.player_info.length, 2)
         const npcInfo = loaded.find((x) => x.id === 11700).data.player_info[1]
-        const npcFirst = loaded.find((x) => x.id === 11802).data
-        assert.equal(npcFirst.id, npcInfo.player_id)
-        assert.equal(npcFirst.pet_guid, npcInfo.attr.infos[0].pet_guid.guid)
-        assert.ok(loaded.findIndex((x) => x.id === 11700) < loaded.findIndex((x) => x.id === 11802))
+        assert(!loaded.some((x) => x.id === 11802))
         assert.ok(loaded.findIndex((x) => x.id === 11700) < loaded.findIndex((x) => x.id === 11064))
         assert.equal(state().multiCampaign.arena_status, 2)
         assert.equal(state().multiCampaign.status, 3)
@@ -69,7 +66,10 @@ test('CBT3 NPC1016 loads through9596 without9509; duplicate callbacks preserve a
         assert.ok(!call('MultiCampaignPlayerLoadFinish').some((x) => x.id === 11800))
         assert.ok(!call('MultiCampaignPlayerLoadingPageComplete').some((x) => x.id === 11800))
         assert.equal(state().combat.npcDuel.first_until, deadline)
-        call('KiboDuelArenaFirstConfirmReq')
+        const confirmed = call('KiboDuelArenaFirstConfirmReq')
+        const npcFirst = confirmed.find((x) => x.id === 11802 && x.data.id === npcInfo.player_id).data
+        assert.equal(npcFirst.id, npcInfo.player_id)
+        assert.equal(npcFirst.pet_guid, npcInfo.attr.infos[0].pet_guid.guid)
         assert.equal(state().multiCampaign.arena_status, 6)
         assert.equal(state().combat.npcDuel.regular_started_at, undefined)
         now = state().combat.npcDuel.intro_until
@@ -98,7 +98,10 @@ test('CBT3 NPC1016 loads through9596 without9509; duplicate callbacks preserve a
         assert.deepEqual(state().world.pos, trainerSpawn.pos)
         assert.equal(state().world.angle, trainerSpawn.angle)
         const resumed = call('MultiCampaignPlayerLoaded')
-        assert.notEqual(resumed.find((x) => x.id === 11802).data.pet_guid, npcFirst.pet_guid)
+        assert.notEqual(
+            resumed.find((x) => x.id === 11700).data.player_info[1].attr.infos[0].pet_guid.guid,
+            npcFirst.pet_guid,
+        )
         assert.equal(resumed.find((x) => x.id === 11055).data.mode, 9)
         assert.ok(resumed.findIndex((x) => x.id === 11055) < resumed.findIndex((x) => x.id === 11064))
         const restarted = resumed.find((x) => x.id === 11064).data.obj
