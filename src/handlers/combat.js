@@ -1,3 +1,4 @@
+import { stopArenaCastsOnWipe } from '../npc-kibo-interrupt.js'
 import { syncBulletLinkVisual } from '../bullet-link-visual-sync.js'
 import { ownedVehicle } from '../vehicles.js'
 import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-source-scope.js'
@@ -1091,10 +1092,11 @@ export function registerCombat(on) {
                     program.record(c, characterDamageCounts.get(program.condition))
         recordOverlimitDamageReport(c, overlimitCounts)
         recordDamagePeakReport(c, { effective: effectiveDamagePeak, native: nativeDamagePeak })
-        recordNpcArenaDeaths(c)
+        const arenaDeaths = recordNpcArenaDeaths(c)
         if (arenaKillNotices) for (const notice of arenaKillNotices) c.push('CSProtoKiboDuelKillEvent', notice)
         // Current arena order: authoritative HP, score, kill notice, hurt ACK.
         if (deferArenaHurt) flush()
+        if (arenaDeaths) stopArenaCastsOnWipe(c)
         if (arenaKillsBefore !== c.state.combat.npcDuel?.accepted_kill_events && recordNpcFastKill(c))
             notifyConditionAchievements(c, 'npc-fast-kill')
         settleNoDamageBossDeaths(c, deadGroups)

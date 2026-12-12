@@ -136,7 +136,7 @@ export function recordArenaSpElement(c, event) {
     recordArenaSpEffect(c, event)
 }
 
-export function applyArenaCast(c, actor, skill, origin = 'server', networkIndex = '0') {
+export function applyArenaCast(c, actor, skill, origin = 'server', networkIndex = '0', target) {
     c = arenaContext(c)
     const now = arenaSimulationMillis(c)
     const clock = spClock(c, actor, now)
@@ -182,6 +182,7 @@ export function applyArenaCast(c, actor, skill, origin = 'server', networkIndex 
                 slot: skill.skill_slot,
                 origin,
                 network_index: networkIndex,
+                ...(target ? { target } : {}),
                 at: now,
                 ended: false,
             },

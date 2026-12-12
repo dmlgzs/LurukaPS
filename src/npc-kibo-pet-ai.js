@@ -263,7 +263,7 @@ export function advanceArenaPetAI(c) {
                 if (logic.selfCDGroup) ai.groups[`self:${logic.selfCDGroup}`] = now + logic.selfCD
                 if (logic.publicCDGroup) ai.groups[`public:${logic.publicCDGroup}`] = now + logic.publicCD
                 ai.gcd_until = now + logic.GCD
-                applyArenaCast(c, actor, selected)
+                applyArenaCast(c, actor, selected, 'server', '0', target.uuid)
             }
         }
         ai.target = target.uuid

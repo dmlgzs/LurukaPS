@@ -1,3 +1,4 @@
+import { stopArenaCasts } from './npc-kibo-interrupt.js'
 import { markArenaScoreMembership } from './npc-kibo-score.js'
 import { refundArenaDeathPoints } from './npc-kibo-death-cost.js'
 import { finishNpcArenaSummonCycle } from './npc-kibo-ai.js'
@@ -334,6 +335,7 @@ export function setArenaInFight(c, actor, move, inFight, first = false, notify =
 }
 
 export function deployArenaPet(c, actor, move, replacement = '0') {
+    if (replacement !== '0') stopArenaCasts(c, [replacement])
     const previous = c.state.combat.npcDuel,
         changes = [setArenaInFight(c, actor, move, true, false, false)]
     if (replacement !== '0')
@@ -616,6 +618,7 @@ export function registerNpcArenaSummons(on) {
         }
         consumeArenaPoint(c, camp)
         if (camp === 1 && beginArenaSummonPresentation(c, actor, move, replacement)) {
+            if (replacement !== '0') stopArenaCasts(c, [replacement])
             c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
             publishArenaEnergy(c)
             return {}
