@@ -58,7 +58,7 @@ static int fake_wrong_namespace;
 static const char *fake_class_namespace(void *klass) { (void)klass; return fake_wrong_namespace?"Wrong.Space":"Azur"; }
 static const char *fake_image_name(void *image) { return image==(void *)1?"One.dll":"Two.dll"; }
 static int runtime_resolution_test(BYTE *code) {
-    size_t offset; BYTE changed[64]={0}; void *target=code; int ok;
+    size_t offset=0; BYTE changed[64]={0}; void *target=code; int ok;
     rt.domain_get=fake_domain; rt.assemblies=fake_assemblies; rt.assembly_image=fake_image;
     rt.find_class=fake_find_class; rt.methods=fake_get_methods; rt.method_name=fake_method_name;
     rt.param_count=fake_count; rt.param_type=fake_param; rt.return_type=fake_return; rt.method_flags=fake_flags;

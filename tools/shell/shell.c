@@ -98,7 +98,7 @@ static void log_line(const char *fmt, ...) {
     }
     AcquireSRWLockExclusive(&log_lock);
     if (log_file) {
-        SYSTEMTIME now; char stamp[32]; const char *line=text,*end;
+        SYSTEMTIME now; char stamp[48]; const char *line=text,*end;
         GetLocalTime(&now);
         snprintf(stamp,sizeof(stamp),"[%04u-%02u-%02uT%02u:%02u:%02u.%03u] ",
             now.wYear,now.wMonth,now.wDay,now.wHour,now.wMinute,now.wSecond,now.wMilliseconds);
@@ -558,6 +558,8 @@ static int install_patches(HMODULE game) {
             hook=31; callback=(const void *)sdk_manager_login_replacement; original_slot=&sdk_manager_login_original; break;
         case SITE_ServerSelectStart:
             if (!sites[SITE_ServerSelectConfirm].address) return 0;
+            if (local_account && !rt.invoke &&
+                !bind_export(runtime_module,"il2cpp_runtime_invoke",&rt.invoke,sizeof(rt.invoke))) return 0;
             hook=32; callback=(const void *)server_select_start; original_slot=&server_select_start_original; break;
         case SITE_LuaStart:
             if (!sites[SITE_LuaDoString].address) return 0;
