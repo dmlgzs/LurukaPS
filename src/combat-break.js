@@ -364,6 +364,18 @@ export function matchesAcceptedHurtBreakEdge(c, edge) {
         edge.damage.attacker === edge.hurt.from_id
     )
 }
+// A removal cannot introduce a blocker. Adds and layer updates invalidate
+// this report-local proof before the next hit. Mixed rosters use the old scan.
+export function canBreakTarget(c, id) {
+    const elements = c.state.combat.elements
+    if (c.unrestrictedElements === elements && elements) return true
+    const rows = Object.values(elements)
+    if (rows.every((row) => row && configFor(row.buff?.cfg_id)?.canBreak !== false)) {
+        c.unrestrictedElements = elements
+        return true
+    }
+    return !rows.some((row) => row.tar_id === id && configFor(row.buff?.cfg_id)?.canBreak === false)
+}
 export function observeServerBreakHurt(c, hurt) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
     // Compute native WeaknessPointChange inputs; HP loss is not a Break amount.
@@ -433,9 +445,7 @@ export function observeServerBreakHurt(c, hurt) {
     const oneBreak = !!config.useOneBreak,
         definition = enemyDefinition(c.tables, c.state, id),
         threshold = F(points.max * F((c.tables.find('enemy', definition.config_id)?.breakPoint ?? 0) / 10000)),
-        canBreak = !Object.values(battle.elements).some(
-            (row) => row.tar_id === id && configFor(row.buff?.cfg_id)?.canBreak === false,
-        ),
+        canBreak = canBreakTarget(c, id),
         force = oneBreak && canBreak && points.value < threshold
     // Different damage ticks of a DOT share an element UID. Native damage
     // indices or verify battle indices distinguish those ticks from retries.
@@ -559,6 +569,7 @@ export function observeServerBreakElement(c, e, previous) {
         prior = damageRecord(battle, id),
         cfg = e.buff?.cfg_id ?? prior?.config_id ?? previous?.buff?.cfg_id,
         config = configFor(cfg)
+    if (config?.canBreak === false) c.unrestrictedElements = undefined
     if (config?.family === 'ConfigTSpecialElementParams' && [1, 2].includes(e.op)) {
         // Native setter is last-write; reset writes0 instead of restoring an
         // older still-active percentage. CannotBreak counters remain per UID.

@@ -416,6 +416,8 @@ export function registerCombat(on) {
                 ? c.state.entrust.run
                 : null
         let entrustDamageChanged = false,
+            elementMap,
+            elementCount,
             energyTrace,
             bossTrace,
             nearDeathTrace,
@@ -951,10 +953,22 @@ export function registerCombat(on) {
                     !priorTeachingElement || priorTeachingElement.tar_id === e.tar_id,
                     'Element belongs to another combat target',
                 )
-                if (e.op === 2) delete battle.elements[id]
-                else if ([1, 7, 10].includes(e.op)) {
+                if (e.op === 2) {
+                    if (elementMap === battle.elements && Object.hasOwn(elementMap, id)) elementCount--
+                    delete battle.elements[id]
+                } else if ([1, 7, 10].includes(e.op)) {
                     ensure(id !== '0' && e.buff, 'Missing element data')
-                    boundedSet(battle.elements, id, { ...e, updated_at: c.now }, 2048)
+                    if (elementMap !== battle.elements) {
+                        elementMap = battle.elements
+                        elementCount = Object.keys(elementMap).length
+                    }
+                    const value = { ...e, updated_at: c.now }
+                    // At capacity keep the original Object.keys eviction order.
+                    if (elementCount >= 2048) boundedSet(elementMap, id, value, 2048)
+                    else {
+                        if (!Object.hasOwn(elementMap, id)) elementCount++
+                        elementMap[id] = value
+                    }
                 } else if (battle.elements[id]) {
                     const prev = battle.elements[id]
                     battle.elements[id] = { ...prev, ...e, buff: { ...prev.buff, ...e.buff }, updated_at: c.now }
