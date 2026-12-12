@@ -105,10 +105,36 @@ test('source,model,profile range and compiled row claims cannot be rewritten to 
     )
 })
 
+test('weekly intro accepts local display edits without rebuilding its source fingerprints', () => {
+    const run = runFor(profile(101))
+    const rows = structuredClone(tables.get('dungeon'))
+    rows.find((row) => row.id === run.dungeon_id).name = '本地修改'
+    assert.deepEqual(
+        currentWeeklyStoryPlan(tableView('dungeon', rows), run, contract),
+        currentWeeklyStoryPlan(tables, run, contract),
+    )
+})
+
 test('current table row mutation and warmed-cache length drift fail without changing source tables', () => {
     const p = profile(101),
         run = runFor(p)
+    const group = p.rowBindings.find((binding) => binding.table === 'world_enemy_group').id
+    const pack = p.rowBindings.find((binding) => binding.table === 'enemy_pack').id
     for (const [name, id, mutate] of [
+        [
+            'world_enemy_group',
+            group,
+            (row) => {
+                row.enemyList = String(pack) + '|' + pack
+            },
+        ],
+        [
+            'enemy_pack',
+            pack,
+            (row) => {
+                row.enemyId = tables.get('enemy').find((enemy) => enemy.id !== row.enemyId).id
+            },
+        ],
         [
             'dungeon_scene',
             p.scene_id,
@@ -142,7 +168,7 @@ test('current table row mutation and warmed-cache length drift fail without chan
             view = tableView(name, rows)
         currentWeeklyStoryPlan(view, run, contract)
         mutate(rows.find((row) => row.id === id))
-        assert.throws(() => currentWeeklyStoryPlan(view, run, contract), configError)
+        assert.throws(() => currentWeeklyStoryPlan(view, run, contract), configError, name)
     }
     const name = 'worldmap_' + p.map_id,
         rows = structuredClone(tables.get(name)),

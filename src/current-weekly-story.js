@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -52,19 +53,11 @@ function validateTables(tables, profile) {
     let cache = tableChecks.get(tables)
     if (!cache) tableChecks.set(tables, (cache = new Map()))
     const checked = new Map()
-    for (const [name, expected] of Object.entries(profile.tableFingerprints)) {
-        valid(
-            plain(expected) &&
-                Number.isSafeInteger(expected.rows) &&
-                expected.rows >= 0 &&
-                /^[a-f0-9]{64}$/.test(expected.canonicalSha256),
-            'Weekly table fingerprint is damaged',
-        )
+    for (const name of Object.keys(profile.tableFingerprints)) {
         const rows = tables.get(name)
         valid(Array.isArray(rows), 'Current weekly table is unavailable')
         const old = cache.get(name)
-        if (!old || old.rows !== rows || old.length !== rows.length || old.hash !== expected.canonicalSha256) {
-            noticeSourceFingerprint('weekly-story:' + name, expected.canonicalSha256, digest(rows))
+        if (!old || old.rows !== rows || old.length !== rows.length) {
             const identities = new Set()
             for (const row of rows) {
                 valid(
@@ -73,7 +66,7 @@ function validateTables(tables, profile) {
                 )
                 identities.add(row.id)
             }
-            cache.set(name, { rows, length: rows.length, hash: expected.canonicalSha256 })
+            cache.set(name, { rows, length: rows.length })
         }
         checked.set(name, rows)
     }
@@ -84,10 +77,7 @@ function validateTables(tables, profile) {
     const seen = new Set()
     for (const binding of profile.rowBindings) {
         valid(
-            plain(binding) &&
-                typeof binding.table === 'string' &&
-                positive(binding.id) &&
-                /^[a-f0-9]{64}$/.test(binding.rowSha256),
+            plain(binding) && typeof binding.table === 'string' && positive(binding.id),
             'Weekly source row binding is damaged',
         )
         const rows = checked.get(binding.table)
@@ -98,15 +88,6 @@ function validateTables(tables, profile) {
         seen.add(binding.table + ':' + binding.id)
         const matches = rows.filter((row) => row.id === binding.id)
         valid(matches.length === 1, 'Current weekly source row is missing or ambiguous')
-        noticeSourceFingerprint(
-            'weekly-story:row:' + binding.table + ':' + binding.id,
-            binding.rowSha256,
-            digest(matches[0]),
-        )
-        valid(
-            digest(matches[0]) === binding.rowSha256,
-            'Referenced weekly source row changed; regenerate its execution contract',
-        )
     }
 }
 
@@ -177,7 +158,23 @@ function derivePlan(tables, run, profile) {
             .filter(Boolean)
             .map(Number)
     valid(packs.length > 0 && packs.every(positive), 'Weekly boss roster is invalid')
-    for (const pack of packs) one(tables, 'enemy_pack', pack)
+    const packRows = packs.map((id) => one(tables, 'enemy_pack', id))
+    // Material encounters share the parser but do not have weekly roster bindings.
+    if (run.kind === 'weekly') {
+        const enemies = packRows.map((pack) => pack.enemyId)
+        for (const id of enemies) one(tables, 'enemy', id)
+        for (const [table, ids] of [
+            ['world_enemy_group', [group.id]],
+            ['enemy_pack', packs],
+            ['enemy', enemies],
+        ]) {
+            const bound = profile.rowBindings.filter((binding) => binding.table === table)
+            valid(
+                bound.length === ids.length && bound.every((binding) => ids.includes(binding.id)),
+                'Weekly boss roster differs from its bound group, packs or enemies',
+            )
+        }
+    }
     let triggerId = Number(params.bossTriggerID),
         localTriggerSource
     if (params.bossTriggerID === undefined) {
@@ -328,7 +325,7 @@ export function currentWeeklyStoryPlan(tables, run, contract = currentContract()
         'Weekly intro declared source path changed',
     )
     const plan = derivePlan(tables, run, profile)
-    valid(digest(plan) === digest(profile.plan), 'Compiled weekly intro plan differs from its current source')
+    valid(isDeepStrictEqual(plan, profile.plan), 'Compiled weekly intro plan differs from its current source')
     return plan
 }
 
