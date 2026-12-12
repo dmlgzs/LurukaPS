@@ -1,6 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { arenaContext, arenaMillis } from './npc-kibo-time.js'
-import { publishNpcArenaClock, npcArenaClockPauseTotal } from './npc-kibo-campaign-clock.js'
+import { publishNpcArenaClock, npcArenaClockPauseTotal, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import { arenaScoreOutcome } from './npc-kibo-outcome-time.js'
 import fs from 'node:fs'
 import { ensure } from './handlers/common.js'
@@ -52,7 +52,7 @@ export function beginNpcArenaPresentation(c, replay = false) {
     if (replay)
         c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
             status: 3,
-            status_endtime: String(Math.ceil(c.now)),
+            status_endtime: npcArenaDeadlineSeconds(c, c.now),
             enter_type: 0,
         })
     c.state.combat.npcDuel = {

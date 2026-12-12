@@ -1,3 +1,4 @@
+import { npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import { ErrorCode } from './error-codes.js'
 import fs from 'node:fs'
 import { ensure } from './handlers/common.js'
@@ -127,7 +128,7 @@ export function publishArenaStageBuffs(c) {
     if (!run.fever_sent)
         c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
             status: 4,
-            status_endtime: String(Math.ceil(run.end_at)),
+            status_endtime: npcArenaDeadlineSeconds(c, run.end_at),
             enter_type: 0,
             ...stage,
         })

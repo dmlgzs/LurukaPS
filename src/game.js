@@ -139,7 +139,7 @@ import { recordActivityLoginDays } from './activity-login-days.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
 import { abyssDataSnapshot } from './abyss-data.js'
 import { abyssClockSnapshot } from './abyss-clock.js'
-import { npcArenaClockSnapshot } from './npc-kibo-campaign-clock.js'
+import { npcArenaClockSnapshot, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import { registerAbyssChallenge } from './handlers/abyss-challenge.js'
 import { ensureAbyssScene } from './abyss-scene.js'
 import { recoverRetiredAbyssRun } from './abyss-source-recovery.js'
@@ -1501,15 +1501,23 @@ export class Game {
                             now,
                             arena_now_ms: this.arenaTime(now),
                         }),
-                        status_endtime: String(
-                            Math.ceil(
-                                activeState.combat?.npcDuel?.result
-                                    ? (activeState.combat.npcDuel.exit_at ?? now)
-                                    : (activeState.combat?.npcDuel?.end_at ??
-                                          activeState.combat?.npcDuel?.first_until ??
-                                          now),
-                            ),
-                        ),
+                        status_endtime:
+                            [3, 4].includes(arena_status) && !activeState.combat?.npcDuel?.result
+                                ? npcArenaDeadlineSeconds(
+                                      { state: activeState },
+                                      arena_status === 3
+                                          ? activeState.combat.npcDuel.first_until
+                                          : activeState.combat.npcDuel.end_at,
+                                  )
+                                : String(
+                                      Math.ceil(
+                                          activeState.combat?.npcDuel?.result
+                                              ? (activeState.combat.npcDuel.exit_at ?? now)
+                                              : (activeState.combat?.npcDuel?.end_at ??
+                                                    activeState.combat?.npcDuel?.first_until ??
+                                                    now),
+                                      ),
+                                  ),
                         enter_type: 0,
                     }),
                 )

@@ -37,7 +37,7 @@ import { syncStoryCampaignEnemies } from './story-campaign.js'
 import { exitEntrust, syncEntrust, startMaterialDungeon, restartMaterialDungeon } from './entrust.js'
 import { acknowledgeAbyssSceneLoaded } from '../abyss-scene.js'
 import { publishAbyssClock } from '../abyss-clock.js'
-import { publishNpcArenaClock } from '../npc-kibo-campaign-clock.js'
+import { publishNpcArenaClock, npcArenaDeadlineSeconds } from '../npc-kibo-campaign-clock.js'
 import { publishAbyssEnemyPresence } from '../abyss-presence.js'
 
 const ids = (text) =>
@@ -458,7 +458,14 @@ export function registerKiboDuel(on, tables, protocol) {
             arenaFirstCardInfo(tables, c.state, c.id, c.state.kiboDuelFirstGuid, true),
         )
         if (!restarting) worldSync(c, {}, 256, false)
-        const arenaInfo = { status_endtime: String(c.now + Number(duel.time || 300)), enter_type: 0 }
+        const run = c.state.combat.npcDuel,
+            phase = c.state.multiCampaign.arena_status
+        const arenaInfo = {
+            status_endtime: [3, 4].includes(phase)
+                ? npcArenaDeadlineSeconds(c, phase === 3 ? run.first_until : run.end_at)
+                : String(c.now + Number(duel.time || 300)),
+            enter_type: 0,
+        }
         pushSceneMode(c)
         publishNpcArenaClock(c)
         c.push('SCProtoKiboDuelArenaInfoSync', { ...arenaInfo, status: c.state.multiCampaign.arena_status })

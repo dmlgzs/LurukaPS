@@ -1,3 +1,4 @@
+import { npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import { ErrorCode } from './error-codes.js'
 import {
     arenaContext,
@@ -144,7 +145,7 @@ export function publishArenaCostStage(c) {
         return
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 4,
-        status_endtime: String(Math.ceil(run.end_at)),
+        status_endtime: npcArenaDeadlineSeconds(c, run.end_at),
         enter_type: 0,
         cost_change: true,
         ...arenaFeverInfo(c),

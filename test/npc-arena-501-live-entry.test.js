@@ -117,10 +117,13 @@ test('actual501 publishes campaign clock and two initial AI decisions without118
         assert.equal(f.state().combat.npcDuel.pause.server_at, pauseAt)
         assert.equal(f.state().combat.npcDuel.end_at, deadline)
         f.advance(1000)
-        const resumed = clock(f.call('GamePause', { operate: false, game_time: String(f.nowMs) }))
+        const resumedPackets = f.call('GamePause', { operate: false, game_time: String(f.nowMs) }),
+            resumed = clock(resumedPackets),
+            wireDeadline = Number(f.decode(resumedPackets, 'SCProtoKiboDuelArenaInfoSync').at(-1).status_endtime)
         assert.equal(resumed.paused, false)
         assert.equal(BigInt(resumed.total_paused_ms) - BigInt(paused.total_paused_ms), 3000n)
-        assert.equal(remaining(resumed, f.nowMs, f.state().combat.npcDuel.end_at), 299)
+        assert.equal(remaining(resumed, f.nowMs, wireDeadline), 299)
+        assert.equal(resumed.now_ms, paused.now_ms, 'resuming the world preserves the frozen logical instant')
         const afterResume = f.state().combat.npcDuel.end_at,
             total = f.state().combat.npcDuel.clock_total_paused_ms
         f.advance(100)

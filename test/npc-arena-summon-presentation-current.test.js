@@ -69,7 +69,9 @@ test('11810 emits S1/KEY movies, reserves the card once, accepts visual echoes a
         })
         f.call('SkillStop', { unit_id: run.trainer_guid, skill_id: String(pending.skill_id), op_time: String(f.nowMs) })
         f.advance(pending.pause_due_ms - f.nowMs)
-        assert.equal(f.decode(f.tick(), 'SCProtoKiboDuelSkillPauseSync')[0].pause, true)
+        const pausePackets = f.tick()
+        assert.equal(f.decode(pausePackets, 'SCProtoKiboDuelSkillPauseSync')[0].pause, true)
+        const pausedClock = f.clocks(pausePackets).at(-1)
         const priorEnd = f.state().combat.npcDuel.end_at
         const beforeEnd = structuredClone(f.state())
         f.game.packet = function (name, ...args) {
@@ -83,6 +85,13 @@ test('11810 emits S1/KEY movies, reserves the card once, accepts visual echoes a
             playId = f.protocol.byName.get('SCProtoKiboInFightChange').id,
             pauseId = f.protocol.byName.get('SCProtoKiboDuelSkillPauseSync').id
         assert(ended.findIndex((p) => p.id === playId) < ended.findIndex((p) => p.id === pauseId))
+        assert(ended.findIndex((p) => p.id === 9205) < ended.findIndex((p) => p.id === playId))
+        assert.equal(f.clocks(ended).at(-1).now_ms, pausedClock.now_ms)
+        assert.equal(
+            f.decode(ended, 'SCProtoKiboDuelArenaInfoSync').length,
+            0,
+            'movie release does not replay the battle stage',
+        )
         assert(f.state().combat.npcDuel.in_fight[normal.uuid])
         assert(f.state().combat.npcDuel.end_at > priorEnd)
         assert(f.state().combat.npcDuel.energy[1].points > points)

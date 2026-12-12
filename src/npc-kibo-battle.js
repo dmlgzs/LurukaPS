@@ -18,7 +18,7 @@ import {
     publishNpcArenaPresentation,
     publishNpcArenaSettlement,
 } from './npc-kibo-presentation.js'
-import { publishNpcArenaClock } from './npc-kibo-campaign-clock.js'
+import { publishNpcArenaClock, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import { stopArenaPetAI } from './npc-kibo-pet-ai.js'
 import { publishArenaStatistics } from './npc-kibo-statistics.js'
 import { advanceArenaSp, arenaSpConfig, publishArenaSp } from './npc-kibo-sp.js'
@@ -459,7 +459,7 @@ export function reportNpcArenaLoadFinish(c) {
         c.state.combat.npcDuel = { ...c.state.combat.npcDuel, first_until: c.now + seconds }
         c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
             status: 3,
-            status_endtime: String(Math.ceil(c.now + seconds)),
+            status_endtime: npcArenaDeadlineSeconds(c, c.now + seconds),
             enter_type: 0,
         })
     } else if (!wasLoaded && [3, 4].includes(info.arena_status)) {
@@ -475,7 +475,7 @@ export function reportNpcArenaLoadFinish(c) {
         // 9602, including when pause prevents every subsequent battle tick.
         c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
             status: info.arena_status,
-            status_endtime: String(Math.ceil(info.arena_status === 3 ? run.first_until : run.end_at)),
+            status_endtime: npcArenaDeadlineSeconds(c, info.arena_status === 3 ? run.first_until : run.end_at),
             enter_type: 0,
             ...arenaFeverInfo(c),
         })
@@ -528,7 +528,7 @@ export function finishNpcArenaPresentation(c) {
     publishArenaEnergy(c)
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 4,
-        status_endtime: String(Math.ceil(c.state.combat.npcDuel.end_at)),
+        status_endtime: npcArenaDeadlineSeconds(c, c.state.combat.npcDuel.end_at),
         enter_type: 0,
     })
     // Preserve already-deployed first pets from a saved pre-fix introduction.

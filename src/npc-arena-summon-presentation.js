@@ -4,7 +4,6 @@ import { npcArenaClockPauseTotal, publishNpcArenaClock } from './npc-kibo-campai
 import { shiftArenaSimulationClocks } from './npc-kibo-simulation-clocks.js'
 import { advanceArenaScores, arenaHand, advanceArenaEnergy, publishArenaEnergy } from './npc-kibo-clock.js'
 import { advanceArenaSp } from './npc-kibo-sp.js'
-import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
 import { recordArenaSkillOrigin } from './npc-kibo-origins.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -82,8 +81,8 @@ function freeze(c) {
         ...c.state.combat.npcDuel,
         summon_perform: { ...perform, paused: true, pause_started_ms: arenaMillis(c) },
     }
-    c.pushBefore('SCProtoKiboDuelSkillPauseSync', { guid: run.trainer_guid, pause: true })
     publishNpcArenaClock(c)
+    c.pushBefore('SCProtoKiboDuelSkillPauseSync', { guid: run.trainer_guid, pause: true })
     return true
 }
 
@@ -167,6 +166,7 @@ function close(c, deploy) {
             issued_ms: perform.issued_ms,
         },
     }
+    publishNpcArenaClock(c)
     if (
         deploy &&
         phase === 4 &&
@@ -181,14 +181,7 @@ function close(c, deploy) {
         deploy(c, run.actors[perform.actor_uuid], perform.move, replacement)
     }
     if (perform.paused) c.pushBefore('SCProtoKiboDuelSkillPauseSync', { guid: run.trainer_guid, pause: false })
-    publishNpcArenaClock(c)
     if (phase === 4 && deploy) {
-        c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
-            status: 4,
-            status_endtime: String(Math.ceil(c.state.combat.npcDuel.end_at)),
-            enter_type: 0,
-            ...arenaFeverInfo(c),
-        })
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
         publishArenaEnergy(c)
     }

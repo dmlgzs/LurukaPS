@@ -1,6 +1,6 @@
 import { arenaContext, arenaMillis, arenaPauseAnchorMillis, secondsToArenaMs } from './npc-kibo-time.js'
 import { shiftArenaSimulationClocks } from './npc-kibo-simulation-clocks.js'
-import { publishNpcArenaClock, npcArenaClockPauseTotal } from './npc-kibo-campaign-clock.js'
+import { publishNpcArenaClock, npcArenaClockPauseTotal, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import {
     advanceArenaEnergy,
     advanceArenaScores,
@@ -123,7 +123,7 @@ export function updateNpcArenaPause(c, request) {
     const costStage = phase === 4 && arenaCostStage(c)
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: phase,
-        status_endtime: String(Math.ceil(until)),
+        status_endtime: npcArenaDeadlineSeconds(c, until),
         enter_type: 0,
         ...(costStage ? { cost_change: true } : {}),
         ...arenaFeverInfo(c),

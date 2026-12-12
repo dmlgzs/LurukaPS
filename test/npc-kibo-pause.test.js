@@ -176,7 +176,10 @@ test('server pause freezes battle timeout, scores, action/SP energy, paths and d
         assert.equal(f.state().combat.entities[pet.uuid].hp, hp)
         assert.equal(f.store.db.prepare('SELECT total_changes() AS n').get().n, writes)
         const resumed = f.call('GamePause', { operate: false, game_time: String((start + 600) * 1000 + 100) })
-        assert.equal(resumed.find((packet) => packet.id === 11800).data.status_endtime, String(base.end_at + 600))
+        assert.equal(
+            resumed.find((packet) => packet.id === 11800).data.status_endtime,
+            String(Math.ceil(base.end_at - (base.clock_total_paused_ms ?? 0) / 1000)),
+        )
         const run = f.run()
         assert.equal(run.pause, undefined)
         assert.equal(run.start_time, base.start_time)
