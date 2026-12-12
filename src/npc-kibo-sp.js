@@ -4,6 +4,7 @@ import { arenaPetSkills, arenaSkillLogic } from './kibo-arena-attributes.js'
 import { ensure, GameError } from './handlers/common.js'
 import { boundedSet } from './combat-state.js'
 import { arenaProperty, mergeArenaProperties } from './npc-kibo-properties.js'
+import { arenaSpEffectCandidate, recordArenaSpEffect } from './npc-kibo-sp-effects.js'
 
 const catalogs = new WeakMap()
 const F = Math.fround,
@@ -13,16 +14,17 @@ const float = (value) => F(F(Number(value)) / 65536)
 
 // SPSystem.Initialize starts with0.1 seconds remaining. Its field/background
 // step multiplies in MyFloat before converting to float for RecoverSP.
-export function arenaPassiveSpStep(c, uuid, field) {
+export function arenaPassiveSpStep(c, uuid, field, at) {
     const actor = c.state.combat.npcDuel.actors[uuid]
     const rate = field
         ? BigInt.asIntN(
               64,
-              fixed(arenaSpConfig(c.tables, actor.config_id).passive) + fixed(arenaProperty(c, uuid, 110, 0, false)),
+              fixed(arenaSpConfig(c.tables, actor.config_id).passive) +
+                  fixed(arenaProperty(c, uuid, 110, 0, false, null, 0, null, at)),
           )
-        : fixed(arenaProperty(c, uuid, 226, 0, false))
+        : fixed(arenaProperty(c, uuid, 226, 0, false, null, 0, null, at))
     const step = float(BigInt.asIntN(64, (rate * fixed(0.1)) >> 16n))
-    return F(step * F(1 + arenaProperty(c, uuid, 227)))
+    return F(step * F(1 + arenaProperty(c, uuid, 227, undefined, true, null, 0, null, at)))
 }
 
 function spClock(c, actor, now) {
@@ -108,11 +110,11 @@ export function advanceArenaSp(c) {
             locked = Math.max(0, Math.ceil((clock.lock_until - firstAt) / SP_STEP_MS))
         let milli = clock.milli
         if (c.state.combat.entities[actor.uuid]?.hp > 0 && !c.state.world.pause?.operate && steps > locked) {
-            const gain = arenaPassiveSpStep(c, actor.uuid, !!field),
-                max = Math.max(0, arenaProperty(c, actor.uuid, 6, arenaSpConfig(c.tables, actor.config_id).max))
+            const max = Math.max(0, arenaProperty(c, actor.uuid, 6, arenaSpConfig(c.tables, actor.config_id).max))
             // A delayed server poll batches discrete steps, not one large
             // floating-point recovery. Clamp and SetSp quantize each step.
             for (let step = locked; step < steps; step++) {
+                const gain = arenaPassiveSpStep(c, actor.uuid, !!field, firstAt + step * SP_STEP_MS)
                 const value = float(fixed(Math.max(0, Math.min(max, F(F(milli / 1000) + gain)))))
                 const unchanged = value * 1000 === milli
                 milli = value * 1000
@@ -125,6 +127,13 @@ export function advanceArenaSp(c) {
             remainder_ms: total % SP_STEP_MS,
         })
     }
+}
+
+export function recordArenaSpElement(c, event) {
+    if (!arenaSpEffectCandidate(c, event)) return
+    c = arenaContext(c)
+    advanceArenaSp(c)
+    recordArenaSpEffect(c, event)
 }
 
 export function applyArenaCast(c, actor, skill, origin = 'server', networkIndex = '0') {

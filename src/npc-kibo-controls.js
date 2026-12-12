@@ -6,7 +6,7 @@ const { elements } = JSON.parse(fs.readFileSync(new URL('../configs/npc-arena-co
 const time = (c) => BigInt(arenaSimulationMillis(c))
 const active = (c, effect) => effect.expires_ms === null || BigInt(effect.expires_ms) > time(c)
 
-function reportedExpiry(c, begin, duration, paused) {
+export function arenaElementReportedExpiry(c, begin, duration, paused) {
     if (BigInt(duration) === 0n) return null
     const wall = BigInt(arenaMillis(c)),
         start = BigInt(begin) || wall,
@@ -201,7 +201,7 @@ export function recordArenaControlEvent(c, event) {
         previous.begin_ms === begin &&
         previous.duration_ms === duration &&
         (previous.reported_pause_ms ?? '0') === paused
-    const expires = reportedExpiry(c, begin, duration, paused)
+    const expires = arenaElementReportedExpiry(c, begin, duration, paused)
     const effect = {
         config_id: buff.cfg_id,
         target,

@@ -20,6 +20,11 @@ export function shiftArenaSimulationClocks(run, ms, phase = 4) {
             at: shifted(value.at, ms),
             lock_until: deadline(value.lock_until, ms),
         })),
+        sp_effects: map(run.sp_effects, (value) => ({
+            ...value,
+            expires_ms:
+                value.expires_ms === null ? null : (BigInt(value.expires_ms) + BigInt(Math.round(ms))).toString(),
+        })),
         in_fight: map(run.in_fight, (value) => ({
             ...value,
             entered_report_at: value.entered_report_at ?? value.entered_at,

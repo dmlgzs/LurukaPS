@@ -15,6 +15,7 @@ import { arenaExecutionFormula } from './npc-kibo-formula-context.js'
 import { arenaOutputFormulaId } from './npc-kibo-damage-amounts.js'
 import { arenaUnitGrade } from './npc-kibo-unit-grade.js'
 import { matchesNpcWeatherSource } from './npc-weather-entity.js'
+import { arenaCurrentProperties } from './npc-kibo-properties.js'
 
 const { elements, conflicts } = JSON.parse(
     fs.readFileSync(new URL('../configs/npc-arena-damage.json', import.meta.url), 'utf8'),
@@ -79,7 +80,7 @@ function executionProperties(c, run, record) {
         if (run.actors[uuid]?.base_properties) {
             const entity = c.state.combat.entities[uuid]
             result[uuid] = {
-                arena_properties: structuredClone(entity?.arena_properties ?? {}),
+                arena_properties: structuredClone(arenaCurrentProperties(c, uuid)),
                 hp: entity?.hp,
                 sp: entity?.sp,
                 alive_state: entity?.alive_state,

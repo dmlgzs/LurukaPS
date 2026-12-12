@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { arenaSpEffectValues } from './npc-kibo-sp-effects.js'
 
 // SPSystem resets these base values in InitKiboRingConfig. Reports contain
 // absolute dynamic components; external components are frozen at arena entry.
@@ -69,7 +70,7 @@ function dynamic(values, type, tags = null) {
     return q(value)
 }
 
-export function arenaProperty(c, uuid, id, base, normalized = true, tags = null, component = 0, snapshot = null) {
+export function arenaProperty(c, uuid, id, base, normalized = true, tags = null, component = 0, snapshot = null, at) {
     const catalog = propertyCatalog(c.tables)
     const row = catalog.get(id)
     ensure(row, 'Arena property configuration unavailable', ErrorCode.GameConfig)
@@ -83,8 +84,20 @@ export function arenaProperty(c, uuid, id, base, normalized = true, tags = null,
         if (row.attrDefault === -10000) return 0 // This property was not installed by the client.
         external = { base: row.attrDefault, extra: 0, percent: 0 }
     }
-    const values = (snapshot ? snapshot.arena_properties : c.state.combat.entities[uuid]?.arena_properties)?.[id] ?? {}
+    const values = snapshot ? (snapshot.arena_properties?.[id] ?? {}) : projectedProperties(c, uuid, id, at)
     return propertyValue(row, external, values, normalized, tags, component, snapshot?.native_snapshot === true)
+}
+
+// Absolute attr_change reports already contain any projected buffs. Retain
+// the projection at that report, then apply only subsequent effect deltas.
+// This includes a reported zero and avoids counting the same effect twice.
+function projectedProperties(c, uuid, id, at) {
+    const entity = c.state.combat.entities[uuid],
+        values = entity?.arena_properties?.[id] ?? {},
+        baseline = entity?.arena_sp_effect_baseline?.[id] ?? 0,
+        projected = arenaSpEffectValues(c, uuid, id, at),
+        delta = Math.fround(projected - baseline)
+    return delta ? { ...values, '4:0': Math.fround((values['4:0'] ?? 0) + delta) } : values
 }
 
 export function arenaBasePropertyValue(tables, bases, id) {
@@ -169,12 +182,21 @@ export function combatFloatPropertyValue(tables, bases, changes, id) {
     return value
 }
 
+export function arenaCurrentProperties(c, uuid) {
+    const properties = { ...c.state.combat.entities[uuid]?.arena_properties }
+    for (const id of [110, 226, 227]) {
+        const values = projectedProperties(c, uuid, id)
+        if (Object.hasOwn(properties, id) || Object.keys(values).length) properties[id] = values
+    }
+    return properties
+}
+
 export function captureArenaProperties(c, uuid) {
     const base = c.state.combat.npcDuel?.actors[uuid]?.base_properties
     ensure(base, 'Arena base properties unavailable', ErrorCode.InvalidLogic)
     return structuredClone({
         base_properties: base,
-        arena_properties: c.state.combat.entities[uuid]?.arena_properties ?? {},
+        arena_properties: arenaCurrentProperties(c, uuid),
     })
 }
 
@@ -186,7 +208,8 @@ export function mergeArenaProperties(c, request) {
     const updates = (request.attrButeInfos ?? []).filter((row) => catalog.has(row.attrId))
     if (!updates.length) return false
     const previous = c.state.combat.entities[uuid],
-        properties = { ...previous.arena_properties }
+        properties = { ...previous.arena_properties },
+        baselines = { ...previous.arena_sp_effect_baseline }
     for (const row of updates) {
         ensure((row.attr_values ?? []).length <= 256, 'Too many arena property components')
         const values = { ...properties[row.attrId] }
@@ -197,6 +220,7 @@ export function mergeArenaProperties(c, request) {
             if (![3, 4, 5, 6].includes(type)) continue // Native ignores other types in this report.
             ensure(Number.isFinite(value) && Math.abs(value) < 2 ** 47, 'Invalid arena property value')
             const key = type === 6 ? '6:0' : `${type}:${tag}`
+            if (key === '4:0') baselines[row.attrId] = arenaSpEffectValues(c, uuid, row.attrId)
             if ((type === 6 && value === -100000) || (type !== 6 && value === 0)) delete values[key]
             else values[key] = value
         }
@@ -205,7 +229,7 @@ export function mergeArenaProperties(c, request) {
     }
     c.state.combat.entities = {
         ...c.state.combat.entities,
-        [uuid]: { ...previous, arena_properties: properties },
+        [uuid]: { ...previous, arena_properties: properties, arena_sp_effect_baseline: baselines },
     }
     return true
 }

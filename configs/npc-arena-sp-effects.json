@@ -1,0 +1,82 @@
+{
+    "schema": 1,
+    "origin": "CURRENT_CLIENT_STATIC",
+    "sources": {
+        "azurconfig": {
+            "packageVersion": "3403586",
+            "sha256": "e4304d39186920e5d65900ea3fd2952c44d9226120a8b9329344805d575f1d41"
+        },
+        "vstring": {
+            "packageVersion": "3403586",
+            "sha256": "720996dfa07cc9a70fb03931d746b9da7bdadde3351afd20d2b90e001740420d"
+        }
+    },
+    "getter_sha256": "b734b3502205404bee39c08ef0ea9f44f172b573dd2137585e8e7bc464543053",
+    "elements": {
+        "16001132": {
+            "attribute": 227,
+            "formula": 5,
+            "parameters": [5000, 0, 0, 0, 0, 0, 10000, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "16002064": {
+            "attribute": 227,
+            "formula": 5,
+            "parameters": [3000, 0, 0, 0, 0, 0, 10000, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "500035034": {
+            "attribute": 226,
+            "formula": 5,
+            "parameters": [2, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "500048020": {
+            "attribute": 226,
+            "formula": 5,
+            "parameters": [2, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "500419007": {
+            "attribute": 226,
+            "formula": 5,
+            "parameters": [2, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "510200961": {
+            "attribute": 226,
+            "formula": 5,
+            "parameters": [15, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "510202095": {
+            "attribute": 226,
+            "formula": 5,
+            "parameters": [2, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "510202463": {
+            "attribute": 226,
+            "formula": 5,
+            "parameters": [25, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "510202464": {
+            "attribute": 226,
+            "formula": 5,
+            "parameters": [20, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "510203063": {
+            "attribute": 226,
+            "formula": 5,
+            "parameters": [15, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "510206061": {
+            "attribute": 226,
+            "formula": 5,
+            "parameters": [15, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "520201012": {
+            "attribute": 226,
+            "formula": 5,
+            "parameters": [2000, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        }
+    },
+    "unsupported": {
+        "500357003": "Conditional/frequency/snapshot property execution not compiled",
+        "500358005": "Conditional/frequency/snapshot property execution not compiled",
+        "500358011": "Conditional/frequency/snapshot property execution not compiled"
+    }
+}

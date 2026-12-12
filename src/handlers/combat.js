@@ -69,6 +69,7 @@ import {
     recordArenaSkillStart,
     recordArenaSkillStop,
     recordArenaPropertyChange,
+    recordArenaSpElement,
     publishArenaSp,
 } from '../npc-kibo-sp.js'
 import { enemyDefinition } from '../enemy-state.js'
@@ -953,6 +954,7 @@ export function registerCombat(on) {
                     !priorTeachingElement || priorTeachingElement.tar_id === e.tar_id,
                     'Element belongs to another combat target',
                 )
+                recordArenaSpElement(c, e)
                 if (e.op === 2) {
                     if (elementMap === battle.elements && Object.hasOwn(elementMap, id)) elementCount--
                     delete battle.elements[id]
