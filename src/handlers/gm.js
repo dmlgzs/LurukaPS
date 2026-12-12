@@ -19,6 +19,8 @@ import { fillArenaHandSp } from '../npc-kibo-sp.js'
 import { rememberMap, worldSync } from './world.js'
 import { deliveryKey } from '../task-delivery.js'
 import { applyGMPetAppearance, parseGMPetSpecial } from '../gm-pet-appearance.js'
+import { finalizeFlashBirthGenes } from '../pet-flash-birth-genes.js'
+import { petGrade } from '../pets.js'
 import {
     TaskGraphs,
     acceptAvailableSideTasks,
@@ -192,6 +194,7 @@ export function createGMRunner({ enabled = true } = {}) {
                     const pet = c.state.pets.find((pet) => pet.guid === item.guid)
                     ensure(pet, 'New GM pet instance is missing', ErrorCode.GameConfig)
                     applyGMPetAppearance(c.tables, pet, appearance)
+                    if (finalizeFlashBirthGenes(c.tables, pet)?.changed) pet.grade = petGrade(c.tables, pet)
                 }
             syncPlayer({ ...c, push: c.pushBefore })
             result = `Granted ${reward.itemtype}:${reward.itemid} x${reward.itemnum}`

@@ -7,11 +7,28 @@
     "emptyQuality": "exclude-and-renormalize",
     "difficulty": "selected-map-row-pool-replaces-builder-base",
     "missingInnate": "no-invented-species-gene",
+    "flash": {
+        "enabled": true,
+        "approved": true,
+        "countSource": "PET_DNA_FLASH_NUM",
+        "placement": "replace-last-ordinary-within-count",
+        "candidates": "species-specialDna-equal-declared-candidates",
+        "existing": "retain-explicit-UR-and-mark",
+        "marker": "ur_pos",
+        "missing": "preserve-birth-diagnose-unconfigured-species"
+    },
+    "systemGuarantee": {
+        "enabled": false,
+        "countSource": "PET_DNA_SYSTEM_GUARANTEED_NUM",
+        "raritySource": "PET_DNA_SYSTEM_GUARANTEED_RARITY",
+        "reason": "dictionary-key-semantics-unconfirmed-user-selected-defer"
+    },
     "TODO": [
         "User approved this table-driven local draw order; the official server generation algorithm was not recovered.",
         "Wild birth genes use PET_WILD_DNA_POOL as a builder-rule reference. Existing aptitude generation is kept separate in this change.",
         "Only explicit configured species innate candidates are used. Missing candidates are diagnosed, never filled with unrelated species genes.",
-        "Nonzero geneRare branches, elite/mutation generation and shiny extra guarantees require their own confirmed source rules.",
+        "Flash sources use the configured count and species specialDna, inside the ordinary gene count. This list has no independent weight column, so LOCAL selection is equal declared candidates. Normal-pool UR weights, including zero weights, are not repurposed for this dedicated guarantee.",
+        "Nonzero geneRare branches and elite/mutation generation are not active in the current table. System guarantee dictionary keys remain unconfirmed and disabled at the user's choice.",
         "Seal one preview per admitted spawn. Difficulty changes affect newly generated previews, not an already sealed specimen or owned pet."
     ]
 }

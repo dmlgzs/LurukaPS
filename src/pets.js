@@ -18,6 +18,7 @@ import { initialPetLaborFromPolicy, fixedPetLabor } from './pet-labor.js'
 import laborPolicy from '../configs/pet-labor-policy.json' with { type: 'json' }
 import { customizedPetAppearanceDefinition, customizedPetAppearance } from './customized-pet-appearance.js'
 import { initialPetGenes } from './pet-birth-genes.js'
+import { finalizeFlashBirthGenes } from './pet-flash-birth-genes.js'
 export { initialPetGenes } from './pet-birth-genes.js'
 
 // Scores and localized fields come from the same validated versioned export.
@@ -379,6 +380,7 @@ function decorateCustomizedPet(tables, pet, { config, fixedGenes, maxGenes, labo
     if (config.homeTalent > 0) pet.talent_id = [config.homeTalent]
     if (config.mountType === 1) pet.speed = config.mountSpeed
     Object.assign(pet, customizedPetAppearance(tables, appearance, pet))
+    finalizeFlashBirthGenes(tables, pet, { fixed: config.dnaType === 1 })
     pet.grade = petGrade(tables, pet)
     return pet
 }

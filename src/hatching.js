@@ -14,7 +14,8 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { selectBaseHatchSpecies, constrainedEggPools } from './egg-pools.js'
 import { hatchGuaranteeRule, planHatchGuarantee, recordHatchGuarantee } from './hatch-guarantees.js'
-import { createPets } from './pets.js'
+import { createPets, petGrade } from './pets.js'
+import { finalizeFlashBirthGenes } from './pet-flash-birth-genes.js'
 import { hatchSeconds } from './hatching-time.js'
 import { observePermanentPetAcquisition, PetAcquisitionSource } from './pet-acquisition-context.js'
 export function hatchBuilding(state, guid) {
@@ -125,6 +126,9 @@ export function claimHatch(c, job) {
     const [pet] = pets
     const appearance = applyHatchEffects(c.tables, pet, plan, rng)
     const cardAppearance = settleHatchCardAppearance(c, job, pet, egg.hatch_build_guid)
+    // Isolate this new draw from the sealed appearance/aptitude stream.
+    const flashGenes = finalizeFlashBirthGenes(c.tables, pet, { rng: hatchRandom(seed + ':flash-birth-genes-v1') })
+    if (flashGenes?.changed) pet.grade = petGrade(c.tables, pet)
     const card = completeHatchCard(c.state, job, pet, egg.hatch_build_guid, cardAppearance)
     recordHatchReceipt(c.state, {
         buildGuid: egg.hatch_build_guid,
@@ -138,6 +142,7 @@ export function claimHatch(c, job) {
         ...(plan.probabilityAudit ? { affix_probability: plan.probabilityAudit } : {}),
         ...(card ? { hatch_card: card } : {}),
         ...(appearance ? { appearance } : {}),
+        ...(flashGenes ? { flash_genes: flashGenes } : {}),
     })
     recordHatchGuarantee(c.state, guarantee)
     job.petId = petId

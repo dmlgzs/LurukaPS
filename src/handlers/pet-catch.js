@@ -23,6 +23,7 @@ import catchPolicy from '../../configs/pet-catch-policy.json' with { type: 'json
 import { catchAttemptSnapshot, recordCatchAttempt, hasCurrentCatchAttempt } from '../pet-catch-history.js'
 import { worldDifficultyCatalogue, selectedWorldDifficulty } from '../world-difficulty-catalogue.js'
 import { birthGenePoolIds, compatibleBirthGenes } from '../pet-birth-genes.js'
+import { finalizeFlashBirthGenes, isFlashBirth } from '../pet-flash-birth-genes.js'
 
 // A disconnected client cannot finish its thrown-card animation. Restore any
 // unconsumed reservations before sending the next login inventory snapshot.
@@ -108,7 +109,8 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
         specimen.enemy_id !== enemy.config_id ||
         specimen.customized_id !== customizedId ||
         (scoped && !sameCaptureSpawnScope(specimen.capture_scope, spawn)) ||
-        specimen.gene_source?.version !== 1
+        specimen.gene_source?.version !== 1 ||
+        (isFlashBirth(specimen?.profile) && specimen.gene_source?.flash_guarantee?.version !== 1)
     ) {
         const customized = customizedId ? customizedPetRewardDefinition(c.tables, customizedId).config : null,
             ruleId =
@@ -169,13 +171,22 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
             rolled.gene_state = Math.ceil(rolled.gene_infos.length / 2)
             rolled.grade = petGrade(c.tables, rolled)
         }
+        const flashGenes = finalizeFlashBirthGenes(c.tables, rolled, { fixed: customized?.dnaType === 1 })
+        if (flashGenes?.changed) rolled.grade = petGrade(c.tables, rolled)
         specimen = {
             config_id: petId,
             customized_id: customizedId,
             map_id: c.state.world.map_id,
             enemy_id: enemy.config_id,
             profile: rolled,
-            gene_source: { version: 1, rule_id: ruleId, pool_ids: poolIds, map_id: c.state.world.map_id, difficulty },
+            gene_source: {
+                version: 1,
+                rule_id: ruleId,
+                pool_ids: poolIds,
+                map_id: c.state.world.map_id,
+                difficulty,
+                ...(flashGenes ? { flash_guarantee: flashGenes } : {}),
+            },
             ...(scoped ? { capture_scope: spawn } : {}),
             grade: rolled.grade,
             gene_infos: rolled.gene_infos,
