@@ -11,8 +11,6 @@ const digest = (value) =>
         .digest('hex')
 const sourceFingerprint = 'ec9b6f931f868fa41ab5f12d31b45c6082ea1e809dc5cf7b0f04d8fc9eed399d'
 const modelFingerprint = '9308130fa4416c0bf6c4c8e7a1f0861f548a817b3e4e4fbaabecb3df22e432ff'
-const tableHashes = new WeakMap()
-const currentPlans = new WeakMap()
 let currentCompiled
 const valid = (condition, message) => ensure(condition, message, ErrorCode.GameConfig)
 const sameIds = (a, b) => JSON.stringify([...a].sort((x, y) => x - y)) === JSON.stringify([...b].sort((x, y) => x - y))
@@ -99,9 +97,6 @@ export function currentMaterialBlueprintStages(tables, scene, material, indexed,
             .map((id) => one('enemy_pack', Number(id))),
     )
     const snapshot = {
-        scene,
-        material,
-        indexed,
         currentScene: one('dungeon_scene', scene.id),
         currentMaterial: one('dungeon_material', material.id),
         front: one('world_blueprint', front.blueprintId),
@@ -109,54 +104,22 @@ export function currentMaterialBlueprintStages(tables, scene, material, indexed,
         city: one('world_city', scene.mapId),
         dungeon: one('dungeon', material.dungeonId),
         boxes: get('stamina_chest_drop').filter((row) => row.worldFilter === `4|${material.dungeonId}`),
-        source,
-        spawners,
-        groups,
-        packs,
     }
-    const signature = digest([entry, snapshot])
-    let plans = currentPlans.get(tables)
-    if (!plans) currentPlans.set(tables, (plans = new Map()))
-    const key = material.id + ':' + scene.id
-    const previous = plans.get(key)
-    if (previous && previous.refs.every(({ name, rows, length }) => get(name) === rows && rows.length === length)) {
-        valid(previous.signature === signature, 'Current material selected source changed')
-        return previous.stages
-    }
-    const required = [
-        'dungeon',
-        'dungeon_material',
-        'dungeon_scene',
-        'enemy_pack',
-        'stamina_chest_drop',
-        'world_blueprint',
-        'world_city',
-        'world_enemy_group',
-        'world_spawner',
-        'worldmap_' + scene.mapId,
-    ]
     valid(
-        Array.isArray(entry.tableFingerprints) &&
-            entry.tableFingerprints.length === required.length &&
-            entry.tableFingerprints.every((row) => row && typeof row.table === 'string') &&
-            new Set(entry.tableFingerprints.map((row) => row.table)).size === required.length,
-        'Current material table fingerprints unavailable',
-    )
-    let hashes = tableHashes.get(tables)
-    if (!hashes) tableHashes.set(tables, (hashes = new Map()))
-    const refs = required.map((name) => {
-        const expected = entry.tableFingerprints.find((row) => row.table === name),
-            rows = get(name)
-        valid(expected && /^[a-f0-9]{64}$/.test(expected.canonicalSha256), 'Current material table declaration changed')
-        let cached = hashes.get(name)
-        if (!cached || cached.rows !== rows || cached.length !== rows.length)
-            hashes.set(name, (cached = { rows, length: rows.length, hash: digest(rows) }))
-        noticeSourceFingerprint('material-stages:' + name, expected.canonicalSha256, cached.hash)
-        return { name, rows, length: rows.length }
-    })
-    valid(
-        digest(scene) === digest(snapshot.currentScene) &&
-            digest(material) === digest(snapshot.currentMaterial) &&
+        snapshot.currentScene &&
+            [
+                'mapId',
+                'blueprintId',
+                'serverBlueprintId',
+                'victoryCondition',
+                'param',
+                'listIntParam',
+                'intParam',
+                'boolParam',
+                'extraParam',
+                'stringParam',
+            ].every((key) => scene[key] === snapshot.currentScene[key]) &&
+            material.dungeonId === snapshot.currentMaterial?.dungeonId &&
             snapshot.city?.id === scene.mapId &&
             snapshot.dungeon?.id === material.dungeonId,
         'Current material route definition changed',
@@ -304,7 +267,6 @@ export function currentMaterialBlueprintStages(tables, scene, material, indexed,
             ),
         'Current material stage order conflicts with explicit anchors',
     )
-    plans.set(key, { signature, refs, stages })
     return stages
 }
 

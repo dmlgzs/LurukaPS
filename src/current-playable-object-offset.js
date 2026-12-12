@@ -1,6 +1,4 @@
 import fs from 'node:fs'
-import path from 'node:path'
-import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { GameError, ensure } from './handlers/common.js'
 import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
@@ -16,7 +14,6 @@ function catalogue(tables) {
     if (caches.has(tables)) return caches.get(tables)
     try {
         const data = JSON.parse(fs.readFileSync(new URL('../configs/playable-object-offsets.json', import.meta.url))),
-            raw = fs.readFileSync(path.join(tables.dir, 'playable.json')),
             ids = new Set(tables.get('playable').map((row) => row.id)),
             seen = new Set(),
             result = new Map()
@@ -24,16 +21,10 @@ function catalogue(tables) {
             data.format === 1 &&
                 observeArtifactSource('current-playable-object-offset.js:data', () => data) &&
                 hash(data.manifest_sha256) &&
-                hash(data.playable_table_sha256) &&
                 Array.isArray(data.plays) &&
                 Array.isArray(data.missing_play_ids),
             'Current playable object asset source does not match',
             ErrorCode.GameConfig,
-        )
-        noticeSourceFingerprint(
-            'playable-offsets:table',
-            data.playable_table_sha256,
-            createHash('sha256').update(raw).digest('hex'),
         )
         for (const play of data.plays) {
             ensure(

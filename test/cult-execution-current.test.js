@@ -150,6 +150,8 @@ test('valid cache allows unrelated appended rows and still rejects selected enem
     const view = changedTables(),
         route = route305()
     cultExecutionPlan(view, route)
+    view.get('dungeon').find((row) => row.id === route.dungeon_id).name = 'Local display edit'
+    assert.doesNotThrow(() => cultExecutionPlan(view, route))
     view.get('world_spawner').push({ ...view.get('world_spawner')[0], id: 9999999 })
     assert.doesNotThrow(() => cultExecutionPlan(view, route))
     const another = changedTables(),

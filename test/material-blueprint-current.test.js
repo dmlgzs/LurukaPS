@@ -259,6 +259,16 @@ test('current dual graph source SHA,topology SHA and LOCAL policy cannot be self
         })
         .sort((a, b) => a.index - b.index)
     assert.equal(currentMaterialBlueprintStages(tables, config.scene, config.material, indexed, contract).length, 4)
+    assert.equal(
+        currentMaterialBlueprintStages(
+            tables,
+            { ...config.scene, name: 'Local display edit' },
+            { ...config.material, desc: 'Local description' },
+            indexed,
+            contract,
+        ).length,
+        4,
+    )
     for (const mutate of [
         (value) => {
             value.sourceFingerprint = '0'.repeat(64)

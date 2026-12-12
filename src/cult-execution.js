@@ -7,8 +7,6 @@ import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnos
 // These are evidence identities, not per-trial or per-scene behavior rules.
 const sourceFingerprint = 'e192aa5ec21c7c55ccc11e5fd8f699beb8c1b96a4076db002803995b154e82f0'
 const graphFingerprint = '442b189e99e5f5b1468bad735de741b17bef59505da79c0147d52764b19cf0f7'
-const cache = new WeakMap()
-const tableHashes = new WeakMap()
 const rowIndices = new WeakMap()
 const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const positive = (value) => Number.isSafeInteger(value) && value > 0
@@ -65,43 +63,6 @@ function guard(tables, route) {
         packs,
     }
 }
-function validateTables(tables, execution, mapId) {
-    const required = [
-        'dungeon_scene',
-        'world_city',
-        'world_blueprint',
-        'worldmap_' + mapId,
-        'world_spawner',
-        'world_enemy_group',
-        'enemy_pack',
-        'game_events_cul_trial',
-        'game_events_cul_trial_wave',
-        'dungeon',
-    ]
-    valid(
-        Array.isArray(execution.tableFingerprints) &&
-            execution.tableFingerprints.length === required.length &&
-            execution.tableFingerprints.every((row) => row && typeof row.table === 'string') &&
-            new Set(execution.tableFingerprints.map((row) => row.table)).size === required.length,
-        'Cultivation execution table fingerprints unavailable',
-    )
-    let hashes = tableHashes.get(tables)
-    if (!hashes) tableHashes.set(tables, (hashes = new Map()))
-    return required.map((name) => {
-        const expected = execution.tableFingerprints.find((row) => row.table === name)
-        const rows = tables.get(name)
-        valid(
-            expected && Array.isArray(rows) && /^[a-f0-9]{64}$/.test(expected.canonicalSha256),
-            'Cultivation execution table declaration changed',
-        )
-        let stored = hashes.get(name)
-        if (!stored || stored.rows !== rows || stored.length !== rows.length)
-            hashes.set(name, (stored = { rows, length: rows.length, hash: digest(rows) }))
-        noticeSourceFingerprint('cult-execution:' + name, expected.canonicalSha256, stored.hash)
-        return { name, rows, lengthAtValidation: rows.length }
-    })
-}
-
 export function cultExecutionPlan(tables, route) {
     if (route?.execution === undefined) return undefined
     valid(
@@ -136,23 +97,7 @@ export function cultExecutionPlan(tables, route) {
             e.blueprint_id === 300310,
         'Cultivation execution route binding changed',
     )
-    let plans = cache.get(tables)
-    if (!plans) cache.set(tables, (plans = new WeakMap()))
-    const signature = digest(route)
-    const prior = plans.get(route)
     const current = guard(tables, route)
-    const currentSignature = digest(current)
-    if (
-        prior &&
-        prior.signature === signature &&
-        prior.refs.every(
-            ({ name, rows, lengthAtValidation }) => tables.get(name) === rows && rows.length === lengthAtValidation,
-        )
-    ) {
-        valid(prior.currentSignature === currentSignature, 'Cultivation execution enemy or scoring source changed')
-        return prior.plan
-    }
-    const refs = validateTables(tables, e, route.scene_id)
     valid(
         current.scene?.id === e.scene_id &&
             current.scene.mapId === e.map_id &&
@@ -203,8 +148,8 @@ export function cultExecutionPlan(tables, route) {
     valid(
         expectedRoster.every((part) => part.length === 2 && part.every(positive)) &&
             new Set(expectedRoster.map(([id]) => id)).size === expectedRoster.length &&
-            digest([...actualRoster].sort((a, b) => a[0] - b[0])) ===
-                digest(expectedRoster.sort((a, b) => a[0] - b[0])),
+            expectedRoster.length === actualRoster.size &&
+            expectedRoster.every(([id, count]) => actualRoster.get(id) === count),
         'Cultivation execution dungeon roster changed',
     )
     const tagGroups = new Map()
@@ -271,7 +216,6 @@ export function cultExecutionPlan(tables, route) {
         metadataOnlyWaves: metadata,
         scoreRows: waves.map((wave) => wave.score),
     })
-    plans.set(route, { signature, currentSignature, refs, plan })
     return plan
 }
 
