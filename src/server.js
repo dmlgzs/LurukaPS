@@ -539,6 +539,7 @@ export async function startServer(config, logger = console) {
                     buildPipe,
                     jobName,
                     version,
+                    latestVersion: version,
                     waterMark: { accessKeyId: '', accessKeySecret: '', url: '' },
                     serverSlots: { releaseServer: slot },
                     hotSlots: { releaseHot: hotVersion },

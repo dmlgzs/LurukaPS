@@ -53,6 +53,7 @@ test('offline startup responses complete version queries without creating accoun
             assert.deepEqual(cdn.value.data.cdnBak, config.cdnBackupUrls)
             assert.notEqual(cdn.value.data.cdn, origin + '/')
             const patch = await request('patchV1', { hotVersion: '11.22.33.44.55' })
+            assert.equal(patch.value.data.latestVersion, config.version)
             assert.equal(
                 patch.value.data.hotSlots.releaseHot,
                 source.hotRevision,
@@ -77,18 +78,21 @@ test('offline startup responses complete version queries without creating accoun
             const asset = await fetch(origin + '/chs/windows/30_package_1938420.hash')
             assert.equal(asset.status, 404, 'No fabricated hash or implicit resource proxy')
         })
-        await t.test('OBT patch preserves the observed wire shape and advertises only the local gate', async () => {
+        await t.test('OBT patch adds local-SDK package metadata and preserves official fields', async () => {
             const { status, value } = await request('v1_0/patch', {
                 zoneId: '22',
                 buildPipe: '1',
                 jobName: config.jobName,
                 version: 'untrusted-package-version',
+                latestVersion: 'untrusted-latest-version',
                 hotVersion: '1.1.1.1.1',
             })
             assert.equal(status, 200)
             assert.equal(value.api, 'PatchV1')
             assert.equal(value.code, 0)
             assert.equal(value.data.version, '1.0.0.30')
+            assert.equal(value.data.latestVersion, config.version, 'local SDK sees the configured supported package')
+            assert.notEqual(value.data.latestVersion, source.hotRevision, 'package version is not a resource revision')
             assert.equal(value.data.hotSlots.releaseHot, source.hotRevision)
             assert.equal(value.data.pkgUrl, '', 'Preserve the observed empty package-download URL')
             assert.deepEqual(
@@ -100,6 +104,7 @@ test('offline startup responses complete version queries without creating accoun
                     'buildPipe',
                     'jobName',
                     'version',
+                    'latestVersion',
                     'waterMark',
                     'serverSlots',
                     'hotSlots',
@@ -108,7 +113,9 @@ test('offline startup responses complete version queries without creating accoun
                     'isForceHot',
                 ].sort(),
             )
-            assert(!('latestVersion' in value.data), 'Do not invent a field absent from the official response')
+            // Official discovery still omits latestVersion. This one deliberate
+            // compatibility field is read by the client's SDK-disabled branch;
+            // the exact key-set assertion above still rejects unrelated fields.
             const slot = value.data.serverSlots.releaseServer
             assert(!('hotHistory' in slot), 'Do not fabricate history missing from the actual release slot')
             const gate = slot.serverInfo[0]
