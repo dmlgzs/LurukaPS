@@ -6,12 +6,12 @@ import { combatSessionScope } from './combat-hurt-receipts.js'
 import { registeredWorldSummonChain } from './damage-owner.js'
 import { activeFormationManager } from './trial-actors.js'
 import { arenaSkillLogic } from './kibo-arena-attributes.js'
-import { observeArtifactSources } from './source-diagnostics.js'
+import { observeArtifactSource, observeArtifactSources } from './source-diagnostics.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
 observeArtifactSources('combat-hit-sp', catalog.sources)
-observeArtifactSources('combat-hit-sp-global', catalog.globalSource)
+observeArtifactSource('combat-hit-sp-global', catalog.globalSource)
 const F = Math.fround,
     object = (v) => v && typeof v === 'object' && !Array.isArray(v),
     warnings = new Set(),

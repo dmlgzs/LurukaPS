@@ -85,7 +85,7 @@ export async function startServer(config, logger = console) {
         hotRevision: tableHotRevision(config.tables) ?? discoveryHotRevision(config.discoveryProfile),
     }
     validateAdminConfig(config)
-    configureSourceDiagnostics(config, logger)
+    configureSourceDiagnostics(config, logger, { summarize: true })
     validateProductionWorkPolicy(config.productionWorkPolicy)
     const gachaArtwork = new GachaArtwork()
     const runtime = {

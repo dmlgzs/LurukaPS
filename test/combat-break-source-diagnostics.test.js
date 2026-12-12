@@ -62,3 +62,21 @@ test('nested source diagnostics retain changed and missing inputs and deduplicat
         configureSourceDiagnostics(config, { warn() {} })
     }
 })
+
+test('startup groups version differences and counts each source once across repeated reads', async () => {
+    const config = configuration(),
+        warnings = []
+    const logger = { warn: (line) => warnings.push(JSON.parse(line.slice('[source-version] '.length))) }
+    const inputs = { a: { packageVersion: '98765432' }, b: { packageVersion: '98765432' } }
+    try {
+        configureSourceDiagnostics(config, logger, { summarize: true })
+        observeArtifactSources('local-summary', inputs)
+        await Promise.resolve()
+        observeArtifactSources('local-summary', inputs)
+        await Promise.resolve()
+        assert.equal(warnings.length, 1)
+        assert.equal(warnings[0].sources.find((s) => s.package === '98765432').count, 2)
+    } finally {
+        configureSourceDiagnostics(config, { warn() {} })
+    }
+})

@@ -25,6 +25,32 @@ function check(component, actual) {
         (actual.client && context.client && actual.client !== context.client) ||
         (actual.package && context.packages.size && !context.packages.has(actual.package))
     if (!mismatch) return
+    if (context.groups) {
+        const batch = context
+        const label = JSON.stringify(actual)
+        if (batch.reported.get(component) === label) return
+        batch.reported.set(component, label)
+        if (!batch.groups.size)
+            queueMicrotask(() => {
+                const sources = [...batch.groups.values()].map(({ actual, components }) => ({
+                    ...actual,
+                    count: components.size,
+                }))
+                batch.groups.clear()
+                batch.logger?.warn?.(
+                    '[source-version] ' +
+                        JSON.stringify({
+                            event: 'source-version-summary',
+                            expected: [...batch.packages],
+                            sources,
+                            action: 'continue-with-structural-validation',
+                        }),
+                )
+            })
+        if (!batch.groups.has(label)) batch.groups.set(label, { actual, components: new Set() })
+        batch.groups.get(label).components.add(component)
+        return
+    }
     const record = {
             event: 'source-version-differs',
             component,
@@ -62,7 +88,7 @@ export function observeArtifactSources(component, sourceMap) {
     }
     return valid
 }
-export function configureSourceDiagnostics(config, logger = console) {
+export function configureSourceDiagnostics(config, logger = console, { summarize = false } = {}) {
     context = {
         client: client(config.version),
         packages: new Set(
@@ -71,6 +97,8 @@ export function configureSourceDiagnostics(config, logger = console) {
                 .filter((s) => /^\d{5,}$/.test(s)),
         ),
         logger,
+        groups: summarize ? new Map() : undefined,
+        reported: summarize ? new Map() : undefined,
     }
     for (const [component, source] of sources) check(component, source)
 }
