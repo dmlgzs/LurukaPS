@@ -4,7 +4,7 @@ import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
 export class Store {
-    // One flush interval, at most eight 1M-code-unit strings (16 MiB of UTF-16).
+    // One flush interval, at most eight strings sharing 16 MiB of UTF-16.
     // Keep the committed JSON, never a mutable reference to a former draft.
     #flushed = new Map()
 
@@ -343,13 +343,16 @@ export class Store {
     flushPending() {
         if (!this.pending.size) return this.#flushed.clear()
         const flushed = new Map()
+        let remaining = 8 * 1024 * 1024 // UTF-16 code units across this batch
         this.db
             .transaction(() => {
                 for (const [id, { state, logs, revision }] of this.pending) {
                     const json = JSON.stringify(state)
                     const saved = this.savePlayer.run(json, Date.now(), id)
-                    if (saved.changes === 1 && flushed.size < 8 && json.length <= 1024 * 1024)
+                    if (saved.changes === 1 && flushed.size < 8 && json.length <= remaining) {
                         flushed.set(id, { state: json, revision: revision + 1 })
+                        remaining -= json.length
+                    }
                     for (const entry of logs ?? []) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                 }
             })

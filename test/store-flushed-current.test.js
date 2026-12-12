@@ -131,7 +131,7 @@ test('flush retention is bounded by batch, player count and JSON length', () => 
                 id,
                 1,
                 (s) => {
-                    if (!i) s.large = 'x'.repeat(1024 * 1024)
+                    if (!i) s.large = 'x'.repeat(8 * 1024 * 1024)
                 },
                 deferred,
             )
@@ -146,6 +146,42 @@ test('flush retention is bounded by batch, player count and JSON length', () => 
         store.flushPending()
         store.read(ids[1], (s) => s.i)
         assert.equal(reads(), 3, 'an idle flush releases the previous batch')
+    } finally {
+        store.close()
+    }
+})
+
+test('large committed snapshots share a batch budget and a skipped row leaves room for smaller profiles', () => {
+    const store = new Store(':memory:')
+    try {
+        const ids = [5, 4, 2].map((size) => {
+            const { id } = store.login('large-' + size, () => ({ size }))
+            store.transact(
+                id,
+                1,
+                (s) => {
+                    s.payload = '星'.repeat(size * 1024 * 1024)
+                },
+                deferred,
+            )
+            return id
+        })
+        store.flushPending()
+        const reads = countReads(store)
+        for (const [i, id] of ids.entries()) {
+            store.transact(
+                id,
+                2,
+                (s) => {
+                    assert.equal(s.payload.length, s.size * 1024 * 1024)
+                    assert.equal(s.payload.at(-1), '星')
+                    delete s.payload
+                },
+                deferred,
+            )
+            assert.equal(reads(), [0, 1, 1][i])
+            assert.equal(store.pending.get(id).revision, 1)
+        }
     } finally {
         store.close()
     }
