@@ -29,6 +29,7 @@ import { currentCaptureResult } from './pet-capture-scope.js'
 import { recoverOrphanCultPresentation } from './cult-presentation-recovery.js'
 import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
+import { forkCombatJournal } from './damage-journal.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
@@ -516,8 +517,7 @@ function forkMovement(base) {
 function forkBattleReport(base) {
     const player = base.player,
         combat = base.combat
-            ? {
-                  ...base.combat,
+            ? Object.assign(forkCombatJournal(base.combat), {
                   entities: { ...base.combat.entities },
                   elements: { ...base.combat.elements },
                   bullets: { ...base.combat.bullets },
@@ -526,7 +526,7 @@ function forkBattleReport(base) {
                   energyNaturalRemainders: { ...base.combat.energyNaturalRemainders },
                   energyTrace: base.combat.energyTrace?.slice(),
                   ...(base.combat.nearDeathReports ? { nearDeathReports: base.combat.nearDeathReports.slice() } : {}),
-              }
+              })
             : undefined
     return {
         ...base,

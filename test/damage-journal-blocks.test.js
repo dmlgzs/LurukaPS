@@ -1,0 +1,58 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { forkCombatJournal, damageRecord } from '../src/damage-journal.js'
+import { observeServerBreakElement } from '../src/combat-break.js'
+import { boundedSet } from '../src/combat-state.js'
+
+test('legacy flat history forks across blocks and serializes in FIFO order without leaking rejected edits', () => {
+    const key = (i) => String(4294967295 + i)
+    const target = '216172782113783850'
+    const source = {
+        breakDamageElements: Object.fromEntries(
+            Array.from({ length: 2048 }, (_, i) => [key(i), { target, config_id: 108001062 }]),
+        ),
+    }
+    const expected = structuredClone(source.breakDamageElements)
+    const apply = (c, id, op = 1) =>
+        observeServerBreakElement(c, {
+            uniqueId: id,
+            tar_id: target,
+            op,
+            buff: { cfg_id: 108001062, attacker_id: '1', source_id: '1', from_params: 10800112 },
+        })
+    const context = (battle) => ({ state: { combat: forkCombatJournal(battle) }, now: 10 })
+    let prior = source
+    for (let batch = 0; batch < 18; batch++) {
+        const c = context(prior),
+            next = c.state.combat
+        for (let i = 0; i < 71; i++) {
+            const id = key(2048 + batch * 71 + i)
+            apply(c, id)
+            assert(!damageRecord(prior, id))
+            const row = damageRecord(next, id)
+            assert.equal(row.target, target)
+            boundedSet(expected, id, row, 2048)
+        }
+        const middle = key(1800)
+        apply(c, middle, 2)
+        expected[middle] = { ...expected[middle], ended_at: 10 }
+        const discarded = context(next)
+        apply(discarded, key(10000))
+        apply(discarded, key(1900), 2)
+        assert(!damageRecord(next, key(10000)))
+        assert.equal(damageRecord(next, key(1900)).ended_at, undefined)
+        prior = next
+    }
+    assert.equal(source.breakDamageElements[key(1800)].ended_at, undefined)
+    const mixed = context(prior)
+    apply(mixed, '7')
+    apply(mixed, key(11000))
+    assert(!damageRecord(mixed.state.combat, '7'))
+    assert.deepEqual(structuredClone(prior).breakDamageElements, expected)
+    assert.deepEqual(Object.keys(prior.breakDamageElements), Object.keys(expected))
+    assert.equal(JSON.stringify(prior), JSON.stringify({ breakDamageElements: expected }))
+    const reopened = context(JSON.parse(JSON.stringify(prior)))
+    assert.equal(damageRecord(reopened.state.combat, key(1800)).ended_at, 10)
+    reopened.state.combat.breakDamageElements = {}
+    assert(!damageRecord(reopened.state.combat, key(1800)))
+})

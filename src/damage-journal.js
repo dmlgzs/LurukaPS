@@ -1,0 +1,99 @@
+// Only ordinary battle forks use blocks. Reading the public field (including
+// JSON.stringify and structuredClone) materializes the original ordered object.
+const journals = new WeakMap()
+const blockSize = 64
+const limit = 2048
+const nativeKey = (id) => /^[1-9]\d{9,19}$/.test(id) && (id.length > 10 || id >= '4294967295')
+
+function materialize() {
+    const journal = journals.get(this)
+    if (!journal.flat) {
+        const map = Object.create(null)
+        for (const block of journal.blocks) for (const [id, row] of block) map[id] = row
+        journal.flat = Object.setPrototypeOf(map, Object.prototype)
+        journal.blocks = null
+        journal.owned.clear()
+    }
+    return journal.flat
+}
+
+function replace(value) {
+    Object.defineProperty(this, 'breakDamageElements', { value, writable: true, configurable: true, enumerable: true })
+    journals.delete(this)
+}
+
+function active(battle) {
+    const journal = journals.get(battle)
+    return journal?.blocks && Object.getOwnPropertyDescriptor(battle, 'breakDamageElements')?.get === materialize
+        ? journal
+        : null
+}
+
+export function forkCombatJournal(base) {
+    const previous = active(base)
+    let blocks, size, copy
+    if (previous) {
+        blocks = previous.blocks.slice()
+        size = previous.size
+        copy = Object.create(null)
+        for (const key of Object.keys(base)) copy[key] = key === 'breakDamageElements' ? undefined : base[key]
+        Object.setPrototypeOf(copy, Object.prototype)
+    } else {
+        copy = { ...base }
+        const map = copy.breakDamageElements
+        if (!map || Object.getPrototypeOf(map) !== Object.prototype || Object.getOwnPropertySymbols(map).length)
+            return copy
+        const keys = Object.keys(map)
+        size = keys.length
+        // Legacy/mixed integer keys require the original Object.keys eviction order.
+        if (size < blockSize || size > limit || !keys.every(nativeKey)) return copy
+        blocks = []
+        for (let i = 0; i < size; i++) {
+            if (i % blockSize === 0) blocks.push(new Map())
+            blocks.at(-1).set(keys[i], map[keys[i]])
+        }
+    }
+    journals.set(copy, { blocks, size, owned: new Set() })
+    return Object.defineProperty(copy, 'breakDamageElements', { get: materialize, set: replace })
+}
+
+function locate(blocks, id) {
+    for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i].has(id)) return i
+    return -1
+}
+
+export function damageRecord(battle, id) {
+    const journal = active(battle)
+    if (!journal) return battle.breakDamageElements?.[id]
+    const key = String(id)
+    return journal.blocks[locate(journal.blocks, key)]?.get(key)
+}
+
+export function writeDamageRecord(battle, id, row) {
+    const journal = active(battle)
+    if (!journal || !nativeKey(id)) return false
+    const { blocks, owned } = journal
+    function writable(i) {
+        if (!owned.has(blocks[i])) {
+            blocks[i] = new Map(blocks[i])
+            owned.add(blocks[i])
+        }
+        return blocks[i]
+    }
+    const existing = locate(blocks, id)
+    if (existing >= 0) writable(existing).set(id, row)
+    else {
+        if (journal.size === limit) {
+            const first = writable(0)
+            first.delete(first.keys().next().value)
+            if (!first.size) owned.delete(blocks.shift())
+        } else journal.size++
+        if (blocks.at(-1).size === blockSize) {
+            const tail = new Map()
+            blocks.push(tail)
+            owned.add(tail)
+        }
+        writable(blocks.length - 1).set(id, row)
+    }
+    return true
+}

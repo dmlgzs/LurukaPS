@@ -18,6 +18,7 @@ import { boundedSet } from './combat-state.js'
 import { observeArtifactSources } from './source-diagnostics.js'
 import { ensure } from './handlers/common.js'
 import { combatSessionScope } from './combat-hurt-receipts.js'
+import { damageRecord, writeDamageRecord } from './damage-journal.js'
 import { ErrorCode } from './error-codes.js'
 const acceptedHurtBreakEdges = new WeakSet()
 const recordMapDrafts = new WeakMap()
@@ -61,6 +62,7 @@ function writableRecordMap(c, field) {
     return draft
 }
 function saveJournalEntry(c, field, id, record) {
+    if (field === 'breakDamageElements' && writeDamageRecord(c.state.combat, id, record)) return
     const draft = writableRecordMap(c, field),
         map = draft.map
     if (Object.hasOwn(map, id)) {
@@ -312,7 +314,7 @@ function weaknessFormula(c, record, configId, config, hurt, max) {
 // typed config, never from the claimed HP or an unrelated element template.
 function matchingDamageElement(c, hurt, generation) {
     const battle = c.state.combat,
-        record = battle.breakDamageElements?.[hurt.element_uniqueId],
+        record = damageRecord(battle, hurt.element_uniqueId),
         id = hurt.tar_id,
         config = record && configFor(record.config_id),
         // Current AddDamageData leaves Hurt.verifyInfo unset. Its correlated
@@ -336,7 +338,7 @@ function matchingDamageElement(c, hurt, generation) {
 export function currentServerDamageElement(c, hurt, requiredDamageType) {
     const battle = c.state.combat
     if (c.state.sharedTeamRun || battle?.npcDuel || battle?.map_id !== c.state.world.map_id) return null
-    const record = battle.breakDamageElements?.[hurt.element_uniqueId]
+    const record = damageRecord(battle, hurt.element_uniqueId)
     if (!record || (requiredDamageType !== undefined && configFor(record.config_id)?.damageType !== requiredDamageType))
         return null
     const activation = battle.enemyActivations?.[combatEnemyRoot(hurt.tar_id)]
@@ -554,7 +556,7 @@ export function observeServerBreakElement(c, e, previous) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
     const battle = c.state.combat,
         id = String(e.uniqueId),
-        prior = battle.breakDamageElements?.[id],
+        prior = damageRecord(battle, id),
         cfg = e.buff?.cfg_id ?? prior?.config_id ?? previous?.buff?.cfg_id,
         config = configFor(cfg)
     if (config?.family === 'ConfigTSpecialElementParams' && [1, 2].includes(e.op)) {
@@ -569,7 +571,8 @@ export function observeServerBreakElement(c, e, previous) {
         }
     }
     if (e.op === 2 && prior) {
-        writableRecordMap(c, 'breakDamageElements').map[id] = { ...prior, ended_at: c.now }
+        const ended = { ...prior, ended_at: c.now }
+        if (!writeDamageRecord(battle, id, ended)) writableRecordMap(c, 'breakDamageElements').map[id] = ended
         return
     }
     if (![1, 7, 10].includes(e.op)) return
