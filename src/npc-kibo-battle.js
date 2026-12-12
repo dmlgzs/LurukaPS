@@ -1,5 +1,6 @@
 import { markArenaScoreMembership } from './npc-kibo-score.js'
 import { refundArenaDeathPoints } from './npc-kibo-death-cost.js'
+import { finishNpcArenaSummonCycle } from './npc-kibo-ai.js'
 import { ErrorCode } from './error-codes.js'
 import { arenaFirstCardInfo } from './npc-kibo-card.js'
 import { arenaCorpseRetireAt, rearmArenaCorpses } from './npc-kibo-corpses.js'
@@ -638,7 +639,10 @@ export function registerNpcArenaSummons(on) {
             const { npc_summon: intent, ...rest } = c.state.combat.npcDuel
             c.state.combat.npcDuel = rest
             if (!run.result && c.state.multiCampaign?.arena_status === 4 && run.map_id === c.state.world.map_id) {
-                c.state.combat.npcDuel = { ...rest, npc_queue: { ...rest.npc_queue, [intent.pet_guid]: intent } }
+                c.state.combat.npcDuel = {
+                    ...rest,
+                    npc_queue: { ...rest.npc_queue, [intent.pet_guid]: { ...intent, from_trainer_ai: true } },
+                }
                 advanceArenaEnergy(c)
                 processNpcArenaQueue(c)
             }
@@ -819,6 +823,7 @@ export function processNpcArenaQueue(c) {
     delete queue[uuid]
     c.state.combat.npcDuel = { ...c.state.combat.npcDuel, npc_queue: queue }
     deployArenaPet(c, actor, { pos: request.pos, angle: (((request.angle ?? 0) % 360) + 360) % 360 }, replacement)
+    if (request.from_trainer_ai) finishNpcArenaSummonCycle(c)
 }
 
 export function recordNpcArenaDeaths(c) {

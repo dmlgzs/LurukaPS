@@ -96,7 +96,7 @@ test('current501 hard trainer resumes ordered deployment after the guide-control
         const change = f.decode(packets, 'SCProtoKiboInFightChange').flatMap((packet) => packet.changes)
         assert(change.some((item) => item.kibo_guid === expected.uuid && item.in_fight))
         const after = f.state().combat.npcDuel
-        assert(after.ai_next_at >= f.nowMs - 900 && after.ai_next_at <= f.nowMs - 800)
+        assert(after.ai_next_at >= f.nowMs + 100 && after.ai_next_at <= f.nowMs + 200)
         const timing = arenaTiming(f.tables, f.duel.id)
         const previousEnergy = before.combat.npcDuel.energy[2]
         const elapsed = previousEnergy.at - after.regular_started_at,

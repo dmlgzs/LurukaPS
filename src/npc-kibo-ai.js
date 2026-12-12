@@ -4,6 +4,20 @@ const configuration = JSON.parse(fs.readFileSync(new URL('../configs/npc-arena-a
 const profiles = new Map([configuration, ...(configuration.variants ?? [])].map((profile) => [profile.source, profile]))
 const unsupported = new Set()
 
+export function finishNpcArenaSummonCycle(c) {
+    c = arenaContext(c)
+    const run = c.state.combat.npcDuel,
+        duel = c.tables.find('kibo_duel', run.duel_id),
+        rules = profiles.get(duel.behaviortree)
+    if (!rules) return
+    // Both current graphs put SetFloatRandom -> Wait after SummonKibo in
+    // the successful sequence. Resource waits and failed picks do not sleep.
+    c.state.combat.npcDuel = {
+        ...run,
+        ai_next_at: arenaMillis(c) + rules.wait_min_ms + c.randomInt(0, rules.wait_max_ms - rules.wait_min_ms + 1),
+    }
+}
+
 export function advanceNpcArenaAI(c) {
     c = arenaContext(c)
     const battle = c.state.combat,
@@ -18,6 +32,7 @@ export function advanceNpcArenaAI(c) {
     )
         return
     if (run.npc_summon || Object.keys(run.npc_queue ?? {}).length || arenaMillis(c) < (run.ai_next_at ?? 0)) return
+    if (run.energy[2].points < 100 - 1e-7 || arenaMillis(c) < run.gcd_until[2]) return
     const duel = c.tables.find('kibo_duel', run.duel_id)
     const rules = profiles.get(duel.behaviortree)
     if (!rules) {
@@ -33,9 +48,7 @@ export function advanceNpcArenaAI(c) {
     let candidates = Object.values(run.actors).filter(
         (actor) => actor.camp === 2 && !run.in_fight[actor.uuid] && battle.entities[actor.uuid]?.hp > 0,
     )
-    const next = arenaMillis(c) + rules.wait_min_ms + c.randomInt(0, rules.wait_max_ms - rules.wait_min_ms + 1)
-    battle.npcDuel = { ...run, ai_next_at: next }
-    if (!candidates.length || run.energy[2].points < 100 - 1e-7 || arenaMillis(c) < run.gcd_until[2]) return
+    if (!candidates.length) return
     let replace
     if (active.length >= duel.KiboNumber) {
         if (run.energy[2].points < rules.replacement_points * 100 - 1e-7) return
