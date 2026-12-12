@@ -70,7 +70,8 @@ function saveJournalEntry(c, field, id, record) {
     if (draft.keys === undefined) {
         const keys = draft.seedKeys ?? Object.keys(map)
         draft.seedKeys = undefined
-        draft.keys = keys.some(indexedKey) ? null : keys
+        // Object.keys on our plain maps lists every array index before other strings.
+        draft.keys = keys.length && indexedKey(keys[0]) ? null : keys
         draft.head = 0
     }
     // Native uint64 UIDs follow insertion order. Numeric legacy/test keys use
