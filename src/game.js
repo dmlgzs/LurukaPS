@@ -2051,6 +2051,7 @@ export class Game {
                 const context = {
                     id: session.id,
                     combatSnapshotsHandled: true,
+                    decodedBattleReport: battleReport && !state.sharedTeamRun ? r : undefined,
                     rebornDoors: this.rebornDoors,
                     editPlayer: transaction?.editPlayer,
                     previousMapId: state.world.map_id,

@@ -20,7 +20,7 @@ export function i64(value) {
 }
 // Request-side inverse of current1.0 BattleService.Add*/SendBattleInfoDatas
 // (IL06000694..06000697); IDs and request-relative timestamps are distinct.
-export function expandBattleReport(request) {
+export function expandBattleReport(request, consumeDecoded = false) {
     const dictionary = request.uint64_dic ?? [],
         rows = request.battle_info ?? []
     ensure(dictionary.length <= 4096 && rows.length <= 1024, 'Battle report exceeds limits')
@@ -38,7 +38,9 @@ export function expandBattleReport(request) {
         v.op_time = BigInt.asUintN(64, base - BigInt(u64(v.op_time))).toString()
     }
     return rows.map((raw) => {
-        const row = structuredClone(raw)
+        // A fresh wire decode owns each row. Keep compressed Hurt fields for
+        // the ACK and retain full isolation for shared or caller-built input.
+        const row = consumeDecoded && !raw.hurt_info ? raw : structuredClone(raw)
         ensure(
             [row.hurt_info, row.element_info, row.attr_change].filter(Boolean).length === 1,
             'Battle row must contain exactly one event',

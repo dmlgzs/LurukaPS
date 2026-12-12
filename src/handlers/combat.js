@@ -400,7 +400,7 @@ export function registerCombat(on) {
         // The configured boss intro is a cinematic barrier, not a kill report.
         // Ignore stale HP reports until the issued story's 11468 callback.
         if (c.state.abyssRun?.map_id === c.state.world.map_id && c.state.abyssRun.phase === 'intro') return {}
-        const rows = expandBattleReport(r),
+        const rows = expandBattleReport(r, c.decodedBattleReport === r && !c.sharedBattle),
             previewRows = cultPreviewReport(c, rows)
         if (previewRows?.size === rows.length) return {}
         const battle = combatState(c.state, c.now),
@@ -706,7 +706,7 @@ export function registerCombat(on) {
                 } else boundedSet(battle.entities, id, { ...previous, ...values, updated_at: c.now }, 512)
             }
         }
-        for (const row of rows) {
+        for (const [sourceIndex, row] of rows.entries()) {
             // Preserve original row positions for hurt receipts and raw wire
             // dictionary references; only preview-local rows were consumed.
             if (previewRows?.has(row)) continue
@@ -751,7 +751,7 @@ export function registerCombat(on) {
                     duplicate = c.sharedBattle
                         ? h.hp_change !== undefined &&
                           (targetHero || targetDefinition || c.sharedBattle.spawned(h.tar_id)?.vitals) &&
-                          c.sharedBattle.duplicate(h, rows.indexOf(row))
+                          c.sharedBattle.duplicate(h, sourceIndex)
                         : battle.npcDuel
                           ? arenaHurtIsDuplicate(c, h)
                           : (h.hp_change !== undefined || hitSp) &&
@@ -774,12 +774,12 @@ export function registerCombat(on) {
                     // second HP/statistics/SP application.
                     if (hp !== undefined)
                         enemyHurts.push({
-                            source: rows.indexOf(row),
+                            source: sourceIndex,
                             hp,
                             definition: c.sharedBattle ? null : targetDefinition,
                             duplicate: true,
                         })
-                    c.sharedBattle?.noteHurt(rows.indexOf(row), h)
+                    c.sharedBattle?.noteHurt(sourceIndex, h)
                     continue
                 }
                 if (h.from_sp !== undefined || h.tar_sp !== undefined || h.delta_sp !== undefined) {
@@ -880,7 +880,7 @@ export function registerCombat(on) {
                     enemy?.hp
                 if (acceptedHp !== undefined)
                     enemyHurts.push({
-                        source: rows.indexOf(row),
+                        source: sourceIndex,
                         hp: acceptedHp,
                         definition: c.sharedBattle ? null : targetDefinition,
                         transition:
@@ -888,7 +888,7 @@ export function registerCombat(on) {
                             enemyHpView(targetDefinition, prior ?? targetDefinition.max_hp).phase !==
                                 enemyHpView(targetDefinition, acceptedHp).phase,
                     })
-                c.sharedBattle?.noteHurt(rows.indexOf(row), h)
+                c.sharedBattle?.noteHurt(sourceIndex, h)
             }
             if (row.attr_change) {
                 const a = row.attr_change

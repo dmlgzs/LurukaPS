@@ -6,6 +6,7 @@ import { protocolSchemaShape, protocolSchemaOptions } from './protocol-schema.js
 const sourceTextBytes = (bytes, source) =>
     source?.textFingerprint === 'utf8-lf' ? Buffer.from(bytes.toString('utf8').replaceAll('\r\n', '\n')) : bytes
 export class Protocol {
+    #types = new Map()
     constructor(base) {
         const protocolBytes = fs.readFileSync(path.join(base, 'configs/protocol.json'))
         this.entries = JSON.parse(protocolBytes)
@@ -125,7 +126,9 @@ export class Protocol {
         if (this.source && this.missing.length) throw Error('Active protocol has missing message definitions')
     }
     type(name) {
-        return this.root.lookupType(name.includes('.') ? name : `cs.${name}`)
+        const key = name.includes('.') ? name : `cs.${name}`
+        if (!this.#types.has(key)) this.#types.set(key, this.root.lookupType(key))
+        return this.#types.get(key)
     }
     encode(name, value) {
         if (!name) return Buffer.alloc(0)
