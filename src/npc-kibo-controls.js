@@ -1,3 +1,4 @@
+import { stopArenaMove } from './npc-kibo-movement.js'
 import { arenaContext, arenaMillis, arenaSimulationMillis } from './npc-kibo-time.js'
 import fs from 'node:fs'
 import { ensure } from './handlers/common.js'
@@ -239,7 +240,7 @@ export function recordArenaControlEvent(c, event) {
         taunts[target] = { uid: id, attacker: effect.attacker }
     let petAI = run.pet_ai
     if (spec.block_move && spec.apply_to !== 2 && effect.layer > 0 && active(c, effect) && petAI?.[target]?.moving) {
-        c.pushBefore('SCProtoKiboStopMove', { uuid: target })
+        stopArenaMove(c, target, petAI[target])
         petAI = { ...petAI, [target]: { ...petAI[target], moving: false } }
     }
     c.state.combat.npcDuel = {

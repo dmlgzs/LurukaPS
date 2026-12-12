@@ -1,3 +1,4 @@
+import { startArenaMove, stopArenaMove } from './npc-kibo-movement.js'
 import { arenaContext, arenaMillis, secondsToArenaMs } from './npc-kibo-time.js'
 import fs from 'node:fs'
 import { arenaPetSkills } from './kibo-arena-attributes.js'
@@ -86,7 +87,7 @@ export function stopArenaPetAI(c) {
     if (!run?.pet_ai) return
     const petAI = { ...run.pet_ai }
     for (const [uuid, ai] of Object.entries(petAI)) {
-        if (ai.moving && run.in_fight[uuid]) c.pushBefore('SCProtoKiboStopMove', { uuid })
+        if (ai.moving && run.in_fight[uuid]) stopArenaMove(c, uuid, ai)
         petAI[uuid] = { ...ai, moving: false }
     }
     c.state.combat.npcDuel = { ...run, pet_ai: petAI }
@@ -150,7 +151,7 @@ export function advanceArenaPetAI(c) {
         const ai = { ...previous, cooldowns: { ...previous.cooldowns }, groups: { ...previous.groups } }
         const control = arenaControlState(c, actor.uuid)
         if (!control.can_move && ai.moving) {
-            c.pushBefore('SCProtoKiboStopMove', { uuid: actor.uuid })
+            stopArenaMove(c, actor.uuid, ai)
             ai.moving = false
         }
         const enemies = active.filter((other) => other.camp !== actor.camp)
@@ -184,7 +185,7 @@ export function advanceArenaPetAI(c) {
                     distance(position(actor), position(a)) - distance(position(actor), position(b)) || a.slot - b.slot,
             )[0]
         if (!target) {
-            if (ai.moving) c.pushBefore('SCProtoKiboStopMove', { uuid: actor.uuid })
+            if (ai.moving) stopArenaMove(c, actor.uuid, ai)
             petAI[actor.uuid] = { ...ai, moving: false, locked: false, target: undefined }
             continue
         }
@@ -215,27 +216,10 @@ export function advanceArenaPetAI(c) {
             : (selected ?? profile.skills[0]).logic.useDirection + profile.radius + (targetProfile?.radius ?? 0)
         const range = locked ? attackRange : Math.min(attackRange, profile.lockRange)
         const gap = distance(position(actor), position(target))
-        const moveAction = !locked && profile.engage ? 1 : 0
         if (gap > range) {
-            if (
-                control.can_move &&
-                (!ai.moving || ai.target !== target.uuid || ai.move_range !== range || ai.move_action !== moveAction)
-            ) {
-                c.pushBefore('SCProtoKiboStartMove', {
-                    uuid: actor.uuid,
-                    target: position(target),
-                    target_uuid: target.uuid,
-                    precision: range,
-                    move_action_type: moveAction,
-                    angular_velocity: profile.policy.angular_velocity,
-                    dir_change_slerp_time: profile.policy.dir_change_slerp_time,
-                })
-                ai.moving = true
-                ai.move_range = range
-                ai.move_action = moveAction
-            }
+            if (control.can_move) startArenaMove(c, actor, ai, profile, target, locked)
         } else {
-            if (ai.moving) c.pushBefore('SCProtoKiboStopMove', { uuid: actor.uuid })
+            if (ai.moving) stopArenaMove(c, actor.uuid, ai)
             ai.moving = false
             if (locked && selected && now >= ai.gcd_until) {
                 const pos = position(actor),

@@ -81,7 +81,9 @@ test('actual501 publishes campaign clock and two initial AI decisions without118
             first.sort((a, b) => a.camp - b.camp).map((a) => a.config_id),
             [500134, 500020],
         )
-        const moved = f.decode(actions, 'SCProtoKiboStartMove')
+        const moved = [...f.decode(actions, 'SCProtoKiboStartMove'), ...f.decode(actions, 'SCProtoEntityStartMove')]
+        assert.equal(f.decode(actions, 'SCProtoEntityStartMove')[0].uuid, first[0].uuid)
+        assert.equal(f.decode(actions, 'SCProtoKiboStartMove')[0].move_action_type, 1)
         const skills = f.decode(actions, 'SCProtoSkillStartSync')
         for (const actor of first) {
             const moves = moved.filter((p) => p.uuid === actor.uuid),

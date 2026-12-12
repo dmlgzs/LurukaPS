@@ -88,7 +88,7 @@ test('both camps approach beyond lock range; movement remains a client path comm
     assert.equal(commands.length, 2)
     assert.equal(commands[0].data.target_uuid, f.enemy.uuid)
     assert.equal(commands[1].data.target_uuid, f.self.uuid)
-    assert.equal(commands[0].data.move_action_type, 1, 'IfEngage uses the configured approach action')
+    assert.equal(commands[0].data.move_action_type, 2, 'IfEngage uses the configured approach action')
     assert.ok(commands[0].data.precision > 0 && commands[0].data.precision <= 3.5)
     assert.equal(f.tick(102).length, 0, 'unchanged tracked target does not restart the move every tick')
     assert.equal(f.c.state.combat.entities[f.enemy.uuid].hp, hp)
@@ -106,12 +106,16 @@ test('the native capsule half-height cap prevents casting just beyond actual mel
     run.in_fight[f.self.uuid].move.pos.z = 14060
     const initial = f.tick(101)
     assert.equal(initial.filter((packet) => packet.name === 'SCProtoSkillStartSync').length, 0)
-    const move = initial.find((packet) => packet.name === 'SCProtoKiboStartMove' && packet.data.uuid === f.self.uuid)
-    assert.ok(Math.abs(move.data.precision - 3.3) < 1e-5)
-    recordNpcArenaMovement(f.c, { uuid: f.self.uuid, info: { pos: { x: 13000, y: 9995, z: 14100 } } })
+    const move = initial.find((packet) => packet.name === 'SCProtoEntityStartMove' && packet.data.uuid === f.self.uuid)
+    assert.ok(Math.abs(move.data.precision - 0.1) < 1e-5)
+    assert.equal(move.data.target_uuid, f.enemy.uuid)
     assert.ok(
-        f.tick(102).some((packet) => packet.name === 'SCProtoSkillStartSync' && packet.data.unit_id === f.self.uuid),
+        Math.abs(arenaPetAIProfile(tables, 500022).radius + arenaPetAIProfile(tables, 500083).radius + 2 - 3.3) < 1e-5,
     )
+    recordNpcArenaMovement(f.c, { uuid: f.self.uuid, info: { pos: { x: 13000, y: 9995, z: 14100 } } })
+    const reached = f.tick(102)
+    assert(reached.some((p) => p.name === 'SCProtoEntityStopMove' && p.data.uuid === f.self.uuid))
+    assert(reached.some((p) => p.name === 'SCProtoSkillStartSync' && p.data.unit_id === f.self.uuid))
 })
 
 test('the arena collider runtime override takes precedence over the raw unit collider', () => {
@@ -199,7 +203,7 @@ test('Game.tick drives server pet AI after the movie without immediate SQLite wr
         call('ControlMapAI', { control_type: 1, status: 1 })
         const changes = store.db.prepare('SELECT total_changes() AS n').get().n
         now++
-        assert.equal(game.tick(session.id, session).filter((packet) => packet.id === 11706).length, 2)
+        assert.equal(game.tick(session.id, session).filter((packet) => [11704, 11706].includes(packet.id)).length, 2)
         assert.equal(store.db.prepare('SELECT total_changes() AS n').get().n, changes)
     } finally {
         store.close()
