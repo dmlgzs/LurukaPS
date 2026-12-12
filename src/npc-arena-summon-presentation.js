@@ -1,3 +1,4 @@
+import petTiming from '../configs/npc-arena-pet-timelines.json' with { type: 'json' }
 import timing from '../configs/npc-arena-summon-timing.json' with { type: 'json' }
 import { arenaContext, arenaMillis, arenaActionMillis, arenaPauseAnchorMillis } from './npc-kibo-time.js'
 import { npcArenaClockPauseTotal, publishNpcArenaClock } from './npc-kibo-campaign-clock.js'
@@ -23,6 +24,10 @@ function settings(tables) {
         parameters.set(tables, {
             count,
             cooldown,
+            petEnabled: /^(true|1)$/i.test(game.get('KIBO_DUEL_SKILL_TIMELINE_SWITCH')),
+            petCooldowns: ['', 'TEAM_', 'SINGLE_'].map((prefix) =>
+                Number(game.get('KIBO_DUEL_SKILL_TIMELINE_' + prefix + 'COOLDOWN')),
+            ),
             normal: Number(game.get('KIBO_DUEL_SUMMON_NORM_TIMELINE_SKILL')),
             key: Number(game.get('KIBO_DUEL_SUMMON_KEY_TIMELINE_SKILL')),
             normalEnabled: String(game.get('KIBO_DUEL_SUMMON_NORM_TIMELINE_SWITCH')).toLowerCase() === 'true',
@@ -71,6 +76,42 @@ export function publishArenaNoSummonMovie(c) {
     })
 }
 
+// The three cooldowns share campaign time. A skipped movie never advances
+// them. A missing server freeze track leaves the normal cast untouched.
+export function beginArenaPetTimeline(c, actor, skill) {
+    const track = petTiming.tracks[skill.skill_id + ':' + skill.index]
+    const run = c.state.combat.npcDuel
+    if (!track || run.summon_perform || run.pause || run.result) return false
+    const { petEnabled, petCooldowns } = settings(c.tables)
+    if (!petEnabled) return false
+    ensure(
+        petCooldowns.every((v) => Number.isSafeInteger(v) && v >= 0),
+        'Invalid duel skill timeline cooldowns',
+        ErrorCode.GameConfig,
+    )
+    const now = arenaMillis(c),
+        campaign = now - (run.clock_total_paused_ms ?? 0)
+    const last = run.pet_timeline_at ?? {},
+        keys = ['global', 'camp:' + actor.camp, actor.uuid]
+    if (keys.some((key, i) => last[key] !== undefined && campaign - last[key] < petCooldowns[i])) return false
+    const [fps, start, frames] = track
+    c.state.combat.npcDuel = {
+        ...run,
+        pet_timeline_at: { ...last, global: campaign, [keys[1]]: campaign, [actor.uuid]: campaign },
+        summon_perform: {
+            kind: 'pet',
+            actor_uuid: actor.uuid,
+            skill_id: skill.skill_id,
+            issued_ms: now,
+            paused: false,
+            pause_due_ms: now + Math.ceil((start * 1000) / fps),
+            end_ms: now + Math.ceil(((start + frames) * 1000) / fps),
+        },
+    }
+    if (!start) freeze(c)
+    return true
+}
+
 function freeze(c) {
     const run = c.state.combat.npcDuel,
         perform = run.summon_perform
@@ -82,7 +123,10 @@ function freeze(c) {
         summon_perform: { ...perform, paused: true, pause_started_ms: arenaMillis(c) },
     }
     publishNpcArenaClock(c)
-    c.pushBefore('SCProtoKiboDuelSkillPauseSync', { guid: run.trainer_guid, pause: true })
+    c.pushBefore('SCProtoKiboDuelSkillPauseSync', {
+        guid: perform.kind === 'pet' ? perform.actor_uuid : run.trainer_guid,
+        pause: true,
+    })
     return true
 }
 
@@ -160,12 +204,16 @@ function close(c, deploy) {
         clock_total_paused_ms: perform.paused ? npcArenaClockPauseTotal(run, now) : run.clock_total_paused_ms,
         clock_pause_checkpoint_ms: perform.paused ? (run.pause ? now : undefined) : run.clock_pause_checkpoint_ms,
         summon_perform: undefined,
-        last_summon_perform: {
-            skill_id: perform.skill_id,
-            skill_index: perform.skill_index,
-            issued_ms: perform.issued_ms,
-        },
+        last_summon_perform:
+            perform.kind === 'pet'
+                ? run.last_summon_perform
+                : {
+                      skill_id: perform.skill_id,
+                      skill_index: perform.skill_index,
+                      issued_ms: perform.issued_ms,
+                  },
     }
+    if (perform.kind === 'pet') deploy = null
     publishNpcArenaClock(c)
     if (
         deploy &&
@@ -180,7 +228,11 @@ function close(c, deploy) {
         const replacement = run.in_fight[perform.replacement] ? perform.replacement : '0'
         deploy(c, run.actors[perform.actor_uuid], perform.move, replacement)
     }
-    if (perform.paused) c.pushBefore('SCProtoKiboDuelSkillPauseSync', { guid: run.trainer_guid, pause: false })
+    if (perform.paused)
+        c.pushBefore('SCProtoKiboDuelSkillPauseSync', {
+            guid: perform.kind === 'pet' ? perform.actor_uuid : run.trainer_guid,
+            pause: false,
+        })
     if (phase === 4 && deploy) {
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
         publishArenaEnergy(c)
@@ -215,6 +267,20 @@ export function advanceArenaSummonPresentation(c, deploy) {
     ) {
         close(c, null)
         return false
+    }
+    if (perform.kind === 'pet') {
+        const cast = run.arena_casts?.[perform.actor_uuid]
+        if (
+            !run.in_fight[perform.actor_uuid] ||
+            cast?.ended ||
+            cast?.skill_id !== perform.skill_id ||
+            !(c.state.combat.entities[perform.actor_uuid]?.hp > 0) ||
+            (!perform.paused && arenaMillis(c) >= perform.end_ms)
+        ) {
+            close(c, null)
+            return false
+        }
+        if (!perform.paused && arenaMillis(c) < perform.pause_due_ms) return false
     }
     advanceArenaEnergy(c)
     if (!perform.paused && arenaMillis(c) >= perform.pause_due_ms) freeze(c)

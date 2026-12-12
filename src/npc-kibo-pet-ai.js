@@ -1,3 +1,4 @@
+import { beginArenaPetTimeline } from './npc-arena-summon-presentation.js'
 import { startArenaMove, stopArenaMove } from './npc-kibo-movement.js'
 import { arenaContext, arenaMillis, secondsToArenaMs } from './npc-kibo-time.js'
 import fs from 'node:fs'
@@ -249,6 +250,7 @@ export function advanceArenaPetAI(c) {
                 // Native OnSyncStartSkill executes a server cast directly;
                 // it has no full-SP admission check. Do not publish a transient
                 // full value before the already-paid command and its remainder.
+                if (selected.skill_slot === 206 && beginArenaPetTimeline(c, actor, skill)) skill.play_timeline = true
                 c.pushBefore('SCProtoSkillStartSync', { unit_id: actor.uuid, skill, op_time: String(now) })
                 battle.skills = { ...battle.skills }
                 boundedSet(
@@ -267,6 +269,7 @@ export function advanceArenaPetAI(c) {
         ai.target = target.uuid
         ai.locked = locked
         petAI[actor.uuid] = ai
+        if (battle.npcDuel.summon_perform?.paused) break
     }
     // Discard actions for dead/returned cards; retain their skill cooldowns
     // so returning a living card cannot reset its attack cooldown.
