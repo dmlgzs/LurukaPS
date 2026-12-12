@@ -1,4 +1,4 @@
-import { heroModules, petModules, pairs, specialAttributes } from './battle.js'
+import { heroModules, petModules, templateProducts, specialAttributes } from './battle.js'
 import { temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { enemyDefinition } from './enemy-state.js'
 import { arenaBaseProperties, combatPropertyValue } from './npc-kibo-properties.js'
@@ -39,16 +39,13 @@ export function breakActor(c, uuid) {
                 (3000 + (pack?.templateID || config?.enemyType)) * 1000 + enemy.level,
             )
         if (!base || !growth) return null
-        const a = pairs(base.baseAttribute),
-            b = pairs(growth.baseAttribute)
         bases = {}
-        for (const [id, value] of a)
-            if (b.has(id))
-                bases[id] = {
-                    base: F(F(value * b.get(id)) / (specialAttributes.has(id) ? 10000 : 1)),
-                    percent: 0,
-                    extra: 0,
-                }
+        for (const [id, value] of templateProducts(base.baseAttribute, growth.baseAttribute))
+            bases[id] = {
+                base: F(F(value) / (specialAttributes.has(id) ? 10000 : 1)),
+                percent: 0,
+                extra: 0,
+            }
         level = enemy.level
         camp = pack?.ECampType ?? 2
     } else return null

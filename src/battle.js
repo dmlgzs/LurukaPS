@@ -49,6 +49,23 @@ function parsePairs(value, clone) {
 export function pairs(value) {
     return parsePairs(value, true)
 }
+// Parsed template maps are private and keyed by their exact source text.
+// Return a private copy before applying equipment, aptitude or other bonuses.
+const products = new WeakMap()
+export function templateProducts(base, factors) {
+    return multiplyTemplates(parsePairs(base, false), parsePairs(factors, false))
+}
+function multiplyTemplates(a, b) {
+    let byFactor = products.get(a)
+    if (!byFactor) products.set(a, (byFactor = new WeakMap()))
+    let result = byFactor.get(b)
+    if (!result) {
+        result = new Map()
+        for (const [id, n] of a) if (b.has(id)) result.set(id, n * b.get(id))
+        byFactor.set(b, result)
+    }
+    return new Map(result)
+}
 // Scalar consumers cannot mutate the private cached Map.
 export function pairValue(value, id) {
     return value ? parsePairs(value, false).get(id) : undefined
@@ -180,10 +197,9 @@ export function heroModules(tables, state, hero) {
     const property = requireRow(tables, 'unit_property', config.propertyId)
     // CBT3 Lua selects template_hero by level; rank is not part of that lookup.
     const growth = requireRow(tables, 'template_hero', hero.hero_lv)
-    const factors = pairs(requireRow(tables, 'template_value', property.baseAttributeId).baseAttribute)
-    const base = pairs(requireRow(tables, 'template_value', growth.baseAttribute).baseAttribute)
-    const attributes = new Map()
-    for (const [id, value] of base) if (factors.has(id)) attributes.set(id, value * factors.get(id))
+    const factors = parsePairs(requireRow(tables, 'template_value', property.baseAttributeId).baseAttribute, false)
+    const base = parsePairs(requireRow(tables, 'template_value', growth.baseAttribute).baseAttribute, false)
+    const attributes = multiplyTemplates(base, factors)
     for (const [id, value] of runeBonuses(tables, hero).attrs)
         attributes.set(id, (attributes.get(id) ?? 0) + value * (specialAttributes.has(id) ? 10000 : 1))
     const modules = [
@@ -472,10 +488,8 @@ export function petModules(tables, state, pet, heroes) {
     }
     const baseRow = requireRow(tables, 'template_value', pet.config_id)
     const growth = requireRow(tables, 'template_value', 5001000 + pet.lv)
-    const factors = pairs(growth.baseAttribute),
-        base = pairs(baseRow.baseAttribute),
-        attrs = new Map()
-    for (const [id, n] of base) if (factors.has(id)) attrs.set(id, n * factors.get(id))
+    const factors = parsePairs(growth.baseAttribute, false)
+    const attrs = multiplyTemplates(parsePairs(baseRow.baseAttribute, false), factors)
     const hobby = pairs(requireRow(tables, 'pet_hobby', pet.feature || 1).baseAttribute)
     const info = new Map(tables.get('battle_info').map((r) => [r.attrVal, r]))
     const groups = new Map()
