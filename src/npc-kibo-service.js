@@ -1,3 +1,4 @@
+import { expireArenaCasts } from './npc-kibo-interrupt.js'
 import { arenaContext } from './npc-kibo-time.js'
 import { ARENA_TICK_HZ } from './npc-kibo-time.js'
 import { advanceNpcArenaAI } from './npc-kibo-ai.js'
@@ -95,6 +96,7 @@ export function tickNpcArena(c) {
             settleNpcArena(c)
             return
         }
+        expireArenaCasts(c)
         advanceArenaEnergy(c)
         publishArenaStageBuffs(c)
         publishArenaCostStage(c)

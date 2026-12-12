@@ -1,4 +1,5 @@
-import { arenaMillis } from './npc-kibo-time.js'
+import policy from '../configs/npc-arena-cast-policy.json' with { type: 'json' }
+import { arenaMillis, arenaSimulationMillis } from './npc-kibo-time.js'
 // Only interrupt live casts issued by this arena. Completed casts and
 // unrelated hero skills have independent lifecycles.
 export function stopArenaCasts(c, actors, emit = c.pushBefore) {
@@ -40,4 +41,33 @@ export function stopArenaCastsOnWipe(c) {
         }),
         c.push,
     )
+}
+
+// The raw cast timestamp remains available for matching network callbacks.
+// Compare only timestamps in the same campaign domain, including across pauses.
+export function expireArenaCasts(c) {
+    const run = c.state.combat.npcDuel
+    if (
+        !run.arena_casts ||
+        run.result ||
+        run.map_id !== c.state.world.map_id ||
+        c.state.multiCampaign?.arena_status !== 4
+    )
+        return
+    const now = arenaSimulationMillis(c) - (run.clock_total_paused_ms ?? 0)
+    let expired
+    for (const uuid in run.in_fight) {
+        const cast = run.arena_casts[uuid]
+        if (
+            !cast ||
+            cast.ended ||
+            cast.slot !== 206 ||
+            cast.origin !== 'server' ||
+            !Number.isSafeInteger(cast.campaign_start_ms) ||
+            !(c.state.combat.entities[uuid]?.hp > 0)
+        )
+            continue
+        if (now - cast.campaign_start_ms >= policy.campaignLimitMs) (expired ??= []).push(uuid)
+    }
+    if (expired) stopArenaCasts(c, expired)
 }

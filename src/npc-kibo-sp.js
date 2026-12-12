@@ -184,6 +184,9 @@ export function applyArenaCast(c, actor, skill, origin = 'server', networkIndex 
                 network_index: networkIndex,
                 ...(target ? { target } : {}),
                 at: now,
+                ...(origin === 'server' && skill.skill_slot === 206
+                    ? { campaign_start_ms: now - (current.clock_total_paused_ms ?? 0) }
+                    : {}),
                 ended: false,
             },
         },

@@ -1,0 +1,6 @@
+{
+    "schema": 1,
+    "origin": "LOCAL: official 11101/11103 timing and current arena AI cast lifecycle",
+    "campaignLimitMs": 10000,
+    "todo": "Only one long skill has reached this boundary in the captured matches. Verify other long casts and the official backend scope."
+}
