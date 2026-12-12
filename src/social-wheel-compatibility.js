@@ -1,15 +1,15 @@
 import compatibility from '../configs/social-wheel-compatibility.json' with { type: 'json' }
-import { socialActionIdentity, socialActionFingerprint } from './social-wheel-identity.js'
+import { socialActionIdentity } from './social-wheel-identity.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const models = new WeakMap()
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
 function model(tables) {
     if (models.has(tables)) return models.get(tables)
     const rows = tables.get('social_wheel'),
-        actions = socialActionIdentity(rows),
+        actions = new Map(socialActionIdentity(rows).map((row) => [row.id, row.action])),
         ids = new Set(rows.map((row) => row.id))
     ensure(
         compatibility.schemaVersion === 1 &&
@@ -26,22 +26,10 @@ function model(tables) {
         'Social wheel compatibility does not match the current action catalogue',
         ErrorCode.GameConfig,
     )
-    noticeSourceFingerprint(
-        'social-wheel:actions',
-        compatibility.target.actionFingerprint,
-        socialActionFingerprint(rows),
-    )
     const result = {
         version: compatibility.target.catalogVersion,
-        mappings: new Map(
-            compatibility.mappings
-                .filter(
-                    (row) =>
-                        !ids.has(row.from) &&
-                        actions.some((action) => action.id === row.to && action.action === row.action),
-                )
-                .map((row) => [row.from, row.to]),
-        ),
+        actions,
+        mappings: new Map(compatibility.mappings.filter((row) => !ids.has(row.from)).map((row) => [row.from, row])),
     }
     models.set(tables, result)
     return result
@@ -50,11 +38,27 @@ function model(tables) {
 // Pure projection: read-only visual requests must not mutate borrowed state.
 // Only absent-version, proven old IDs that do not exist currently may migrate.
 export function projectSavedSocialWheel(tables, data, slots) {
-    const current = model(tables)
     // A catalogue label records an earlier migration; it is not a build gate.
     // Already-versioned slots keep their IDs rather than reapplying CBT3 maps.
-    if (data?.catalogVersion !== undefined) return { slots, version: data.catalogVersion, needsWrite: false }
-    const converted = slots.map((row) => ({ ...row, id: current.mappings.get(row.id) ?? row.id }))
+    if (data?.catalogVersion !== undefined) {
+        ensure(
+            typeof data.catalogVersion === 'string' && data.catalogVersion.length > 0,
+            'Invalid saved social wheel version',
+            ErrorCode.GameConfig,
+        )
+        return { slots, version: data.catalogVersion, needsWrite: false }
+    }
+    const current = model(tables)
+    const converted = slots.map((row) => {
+        const mapping = current.mappings.get(row.id)
+        if (!mapping) return { ...row }
+        ensure(
+            current.actions.get(mapping.to) === mapping.action,
+            'Saved action has no matching current animation',
+            ErrorCode.GameConfig,
+        )
+        return { ...row, id: mapping.to }
+    })
     const changed = slots.some((row, index) => row.id !== converted[index].id)
     return {
         slots: converted,

@@ -6,7 +6,7 @@ import { productionMaterialRows } from './production-materials.js'
 import { homeCondition } from './home-grid.js'
 import { TaskGraphs } from './tasks.js'
 import policy from '../configs/home-wishlist-identity-policy.json' with { type: 'json' }
-import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
@@ -63,9 +63,11 @@ export function requireHomeWishlistAccess(tables, state) {
 }
 function catalog(tables) {
     if (catalogs.has(tables)) return catalogs.get(tables)
-    const products = tables.get('products'),
-        ids = products.map((r) => r.id)
-    valid(ids.every(positive) && new Set(ids).size === ids.length, 'Current wishlist product directory is malformed')
+    const products = new Map()
+    for (const row of tables.get('products')) {
+        valid(positive(row?.id) && !products.has(row.id), 'Current wishlist product directory is malformed')
+        products.set(row.id, row)
+    }
     const quality = new Map()
     for (const row of tables.get('products_multi_quality')) {
         valid(positive(row.id) && typeof row.productId === 'string', 'Wishlist cooking output directory is malformed')
@@ -82,9 +84,8 @@ function catalog(tables) {
         }
     }
     const result = {
-        products: new Map(products.map((r) => [r.id, r])),
+        products,
         quality,
-        idsSha256: digest(ids.sort((a, b) => a - b)),
     }
     catalogs.set(tables, result)
     return result
@@ -300,7 +301,6 @@ export function bootstrapHomeWishlistIdentity(tables, state) {
     })
     const ledger = { version: 1, policyId: policy.policyId }
     if (reasons.length) {
-        noticeSourceFingerprint('home-wishlist:products', policy.target.productIdsSha256, data.idsSha256)
         ledger.archive = {
             rows: structuredClone(rows),
             nextWishUid: next,

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import policy from '../configs/home-building-compatibility.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
@@ -50,8 +50,7 @@ export function validateHomeBuildingCompatibilityPolicy(value) {
         'Retired home-building source identity fingerprint changed',
     )
     valid(
-        observeArtifactSource('home-building-availability.js:value.target', () => value.target) &&
-            /^[a-f0-9]{64}$/.test(value.target.buildingIdsSha256),
+        observeArtifactSource('home-building-availability.js:value.target', () => value.target),
         'Retired home-building target identity policy is damaged',
     )
 }
@@ -59,14 +58,16 @@ validateHomeBuildingCompatibilityPolicy(policy)
 const retired = new Map(policy.source.identities.map((row) => [row.id, row]))
 const catalogs = new WeakMap()
 function index(rows, key, title) {
-    valid(
-        Array.isArray(rows) &&
-            rows.length > 0 &&
-            rows.every((row) => object(row) && positive(row[key])) &&
-            new Set(rows.map((row) => row[key])).size === rows.length,
-        `Current home-building ${title} directory is malformed`,
-    )
-    return new Map(rows.map((row) => [row[key], row]))
+    valid(Array.isArray(rows) && rows.length > 0, 'Current home-building directory is missing')
+    const result = new Map()
+    for (const row of rows) {
+        valid(
+            object(row) && positive(row[key]) && !result.has(row[key]),
+            `Current home-building ${title} directory is malformed`,
+        )
+        result.set(row[key], row)
+    }
+    return result
 }
 function catalog(tables) {
     let result = catalogs.get(tables)
@@ -76,7 +77,6 @@ function catalog(tables) {
         buildings,
         objects: index(tables.get('home_object'), 'id', 'object'),
         groups: index(tables.get('home_building_group'), 'groupId', 'group'),
-        idsSha256: digest([...buildings.keys()].sort((a, b) => a - b)),
     }
     catalogs.set(tables, result)
     return result
@@ -101,6 +101,5 @@ export function homeBuildingAvailability(tables, id) {
     }
     const identity = retired.get(id)
     ensure(identity, 'Unknown missing home-building configuration', ErrorCode.BuildConfNotFound)
-    noticeSourceFingerprint('home-buildings:identities', policy.target.buildingIdsSha256, data.idsSha256)
     return { available: false, identity, reason: 'retired-current-catalog' }
 }

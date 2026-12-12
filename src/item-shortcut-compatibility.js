@@ -1,8 +1,9 @@
+import { catalogIds } from './catalog-ids.js'
 import { createHash } from 'node:crypto'
 import policy from '../configs/item-shortcut-compatibility.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
-import { observeArtifactSource, noticeSourceFingerprint } from './source-diagnostics.js'
+import { observeArtifactSource } from './source-diagnostics.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
@@ -39,23 +40,13 @@ export function compileItemShortcutCompatibility(items, source = policy) {
                 source.source.historicalItemsSha256,
                 source.source.historicalSourceSha256,
                 source.source.historicalItemIdsSha256,
-                source.target.currentItemIdsSha256,
-                source.target.currentItemsSha256,
             ].every((hash) => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)),
         'Historical item-shortcut identities are malformed',
     )
-    valid(
-        Array.isArray(items) &&
-            items.length > 0 &&
-            items.every((row) => object(row) && positive(row.id)) &&
-            new Set(items.map((row) => row.id)).size === items.length,
-        'Current item-shortcut identity catalogue is malformed',
-    )
-    const current = new Set(items.map((row) => row.id)),
-        historicalSet = new Set(historical),
-        retiredSet = new Set(retiredIds),
-        currentHash = digest([...current].sort((a, b) => a - b))
-    noticeSourceFingerprint('item-shortcuts:identities', source.target.currentItemIdsSha256, currentHash)
+    const current = catalogIds(items, 0xffffffff)
+    valid(current, 'Current item-shortcut identity catalogue is malformed')
+    const historicalSet = new Set(historical),
+        retiredSet = new Set(retiredIds)
     const retired = (id) => {
         // A current row always wins. Historical flags never grant current
         // execution/quickbar eligibility, including after an ID is reused.

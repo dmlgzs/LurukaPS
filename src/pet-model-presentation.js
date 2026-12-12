@@ -1,14 +1,12 @@
-import { createHash } from 'node:crypto'
+import { catalogIds } from './catalog-ids.js'
 import { ErrorCode } from './error-codes.js'
 import { starterPetSync } from './starter-pet-choice.js'
 import { ensure } from './handlers/common.js'
 import { petModelEligibility } from './pet-model-eligibility.js'
 import { taskPetPresentation } from './task-pet-presentation.js'
-import { noticeSourceFingerprint } from './source-diagnostics.js'
 import { preciseStationPetPresentation } from './home-station-lock.js'
 import { petDuelComprehensionPresentation } from './pet-duel-comprehension.js'
 
-const currentIdsHash = '42a449c72ed8e91cb4e88d5606c185dc1902d599496ea76a87d7950812383ebf'
 // Set difference of the complete historical259 and current258 pet catalogs.
 // Historical sorted-ID SHA256:974c1e5087d3c0d1942d163c342ef1a55709367c96b66f0307eed96830d92e41.
 // Identity evidence only: never read an old table or translate a saved pet ID.
@@ -18,22 +16,16 @@ const retired = new Set([
 ])
 const catalogs = new WeakMap()
 function currentCatalog(tables) {
-    let catalog = catalogs.get(tables)
+    const catalog = catalogs.get(tables)
     if (catalog) return catalog
     const rows = tables.get('pet')
-    ensure(
-        Array.isArray(rows) &&
-            rows.length > 0 &&
-            rows.every((row) => Number.isSafeInteger(row?.id) && row.id > 0) &&
-            new Set(rows.map((row) => row.id)).size === rows.length,
-        'Current pet identity catalog is malformed',
-        ErrorCode.GameConfig,
-    )
+    const ids = catalogIds(rows)
+    ensure(ids, 'Current pet identity catalog is malformed', ErrorCode.GameConfig)
     // Reuse the shared pet/unit structural validation; an unrelated missing
     // model is not grounds to reject another valid owned/sent pet.
     petModelEligibility(tables, rows[0].id)
-    catalogs.set(tables, (catalog = new Set(rows.map((row) => row.id))))
-    return catalog
+    catalogs.set(tables, ids)
+    return ids
 }
 function guid(value) {
     const text = String(value)
@@ -93,13 +85,6 @@ export function petModelPresentation(tables, state, payload) {
     if (!hidden.size) return payload
     // A changed catalogue does not invalidate already-known retired IDs.
     // Current rows always win; saved assets remain untouched by projection.
-    noticeSourceFingerprint(
-        'pet-presentation:identities',
-        currentIdsHash,
-        createHash('sha256')
-            .update(JSON.stringify([...catalog].sort((a, b) => a - b)))
-            .digest('hex'),
-    )
     for (const key of ['add_guid', 'guid'])
         ensure(
             bag?.[key] === undefined || Array.isArray(bag[key]),

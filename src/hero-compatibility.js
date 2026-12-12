@@ -1,31 +1,18 @@
-import { createHash } from 'node:crypto'
+import { catalogIds } from './catalog-ids.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { noticeSourceFingerprint } from './source-diagnostics.js'
 
-// Exact 1.0.0/3217420 hero ID export, not a fallback catalog. CBT3's
-// 104001 was an owned Han Youyou variant. The current client has no row
+// CBT3's 104001 was an owned Han Youyou variant. The current client has no row
 // for it and HeroData.SetConfigIds does not remap normal server IDs.
-const currentHeroIds = '50d8ec9351e1264d4bf59c86cc923f8f0c2953b0f6fee279bdf199f4df5b24d9'
 export function currentHeroAvailable(tables, hero) {
     if (hero.abyss) return true // Snapshot attributes are resolved by heroModules, not the current hero table.
     if (tables.find('hero', hero.conf_id)) return true
-    const ids = tables
-        .get('hero')
-        .map((row) => row.id)
-        .sort((a, b) => a - b)
-    const signature = createHash('sha256').update(JSON.stringify(ids)).digest('hex')
-    ensure(
-        ids.length > 0 && ids.every((id) => Number.isSafeInteger(id) && id > 0) && new Set(ids).size === ids.length,
-        'Current hero identity catalogue is malformed',
-        ErrorCode.GameConfig,
-    )
+    ensure(catalogIds(tables.get('hero')), 'Current hero identity catalogue is malformed', ErrorCode.GameConfig)
     ensure(
         hero.conf_id === 104001 && !hero.trail && !hero.abyss,
         `Missing hero row ${hero.conf_id}`,
         ErrorCode.GameConfig,
     )
-    noticeSourceFingerprint('hero-compatibility:identities', currentHeroIds, signature)
     return false
 }
 
