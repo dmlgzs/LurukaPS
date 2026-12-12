@@ -448,6 +448,8 @@ export function registerKiboDuel(on, tables, protocol) {
         if (restarting) {
             worldSync(c, {}, 256, false)
             pushSceneMode(c)
+            // Official NPC rematches explicitly restore client damage reporting.
+            c.pushBefore('SCProtoServerDamageModeSync', { is_server_damage: false })
             publishNpcArenaClock(c)
             c.resetSoloArenaLobby?.()
         }

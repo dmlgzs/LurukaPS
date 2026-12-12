@@ -19,6 +19,9 @@ test('11850 reloads the same arena before ACK and waits for9596 and9602 before s
             f.decode(packets, 'CSProtoWorldMapSync').map((p) => [p.cmd, p.map_id]),
             [[256, old.map_id]],
         )
+        const mode = packets.findIndex((p) => p.id === 9142)
+        assert(mode > cut && mode < packets.findIndex((p) => p.id === 11850))
+        assert.deepEqual(f.decode(packets, 'SCProtoServerDamageModeSync'), [{ is_server_damage: false }])
         assert(packets.some((p) => p.id === 11823))
         assert(!packets.some((p) => [11700, 11064, 11800].includes(p.id)))
         assert.equal(f.state().combat.npcDuel.generation, old.generation + 1)
