@@ -4,7 +4,7 @@ import { ensure } from './handlers/common.js'
 import { TaskGraphs, nodeConditions, conditionValue } from './tasks.js'
 import { deliveryKey } from './task-delivery.js'
 import { validateTaskNpcRangeAdmission, validateTaskRangeEvent } from './task-condition-events.js'
-import { tableExportManifest } from './table-source.js'
+import { taskOverrideNodeIds } from './task-action-data.js'
 import policy from '../configs/task-condition-event-policy.json' with { type: 'json' }
 
 const catalogs = new WeakMap()
@@ -86,12 +86,21 @@ function definition(c, ctx) {
     const unit = c.tables.find('unit', spawner.resourceId)
     return hash([
         ctx.condition,
-        npc,
-        template,
-        spawner,
-        { id: unit.id, model: unit.model },
-        policy,
-        tableExportManifest(c.tables).packageVersions,
+        npc.createNpcId,
+        npc.sceneId,
+        npc.npcId,
+        npc.isAllTask,
+        npc.isOverride,
+        npc.isAllTask ? null : taskOverrideNodeIds(npc),
+        template.cityId,
+        template.spawnerId,
+        spawner.basicType,
+        spawner.objectType,
+        spawner.resourceId,
+        unit.id,
+        unit.model,
+        policy.npc_range_enabled,
+        policy.npc_range_authority,
     ])
 }
 

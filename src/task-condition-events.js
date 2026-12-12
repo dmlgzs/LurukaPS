@@ -43,12 +43,12 @@ function validateNpcRangeAuthority(c, task, data, context, policy, alreadyAccept
     if (alreadyAccepted >= 1) return
     ensure(task.client_trace === true, 'Task range is not the traced task', ErrorCode.InvalidArgument)
     const manifest = tableExportManifest(c.tables)
-    ensure(
-        manifest && Object.values(manifest.packageVersions ?? {}).length > 0,
-        'Task NPC authority requires a complete table source',
-        ErrorCode.GameConfig,
-    )
-    noticePackageVersions('task-npc-range:packages', policy.package_version, Object.values(manifest.packageVersions))
+    if (manifest)
+        noticePackageVersions(
+            'task-npc-range:packages',
+            policy.package_version,
+            Object.values(manifest.packageVersions),
+        )
     const { graph, node } = acknowledgedRangeNode(task, context, requireBefore)
     const matches = graph.npcs.filter((npc) => npc.createNpcId === data.listenObject)
     ensure(
