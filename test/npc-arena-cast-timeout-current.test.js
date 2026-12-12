@@ -65,3 +65,63 @@ test('a long arena cast expires at ten campaign seconds across world pause and r
         f.close()
     }
 })
+import policy from '../configs/npc-arena-cast-policy.json' with { type: 'json' }
+import { expirePausedCasts, pausedCastDeadline } from '../src/npc-kibo-interrupt.js'
+import { npcArenaTickDue } from '../src/npc-kibo-service.js'
+
+test('optional world pause watchdog binds the issued track and never catches up after resume', () => {
+    const cast = { skill_id: 50003705, origin: 'server', slot: 206, at: 1000, issued_track: 0, ended: false }
+    const skill = { skill_id: cast.skill_id, index: 0, segment: 0, begin_time: '1000' }
+    const run = {
+        map_id: 1,
+        pause: { server_at: 2 },
+        in_fight: { a: {} },
+        arena_casts: { a: cast },
+        scores: { 1: 20, 2: 20 },
+        end_at: 90,
+    }
+    const state = {
+        world: { map_id: 1 },
+        multiCampaign: { arena_status: 4 },
+        combat: { npcDuel: run, entities: { a: { hp: 20 } }, skills: { a: { skill } } },
+    }
+    const packets = [],
+        c = { state, now: 5.333, pushBefore: (name, payload) => packets.push([name, payload]) }
+    const old = policy.pausedFrameTimeout.enabled
+    try {
+        policy.pausedFrameTimeout.enabled = false
+        assert.equal(pausedCastDeadline(state), Infinity)
+        policy.pausedFrameTimeout.enabled = true
+        assert.equal(pausedCastDeadline(state), 5333)
+        for (const patch of [
+            { ended: true },
+            { slot: 1 },
+            { origin: 'client' },
+            { issued_track: 999 },
+            { issued_track: undefined },
+        ]) {
+            run.arena_casts.a = { ...cast, ...patch }
+            assert.equal(pausedCastDeadline(state), Infinity)
+        }
+        run.arena_casts.a = cast
+        // The client echo may replace the battle cache after issuance.
+        state.combat.skills.a.skill = { ...skill, begin_time: '1003', index: 999 }
+        assert.equal(pausedCastDeadline(state), 5333)
+        delete run.pause
+        expirePausedCasts(c)
+        run.pause = { server_at: 6 }
+        assert.equal(pausedCastDeadline(state), Infinity)
+        run.pause = { server_at: 2 }
+        assert.equal(npcArenaTickDue(state, 5.333), true)
+        expirePausedCasts({ ...c, now: 5.332 })
+        assert.deepEqual(packets, [])
+        expirePausedCasts(c)
+        expirePausedCasts(c)
+        assert.deepEqual(packets, [
+            ['CSProtoSkillStopSync', { unit_id: 'a', skill_id: cast.skill_id, op_time: '5333' }],
+        ])
+        assert.equal(pausedCastDeadline(state), Infinity)
+    } finally {
+        policy.pausedFrameTimeout.enabled = old
+    }
+})

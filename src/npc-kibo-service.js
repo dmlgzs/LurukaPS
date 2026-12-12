@@ -1,4 +1,4 @@
-import { expireArenaCasts } from './npc-kibo-interrupt.js'
+import { expireArenaCasts, expirePausedCasts, pausedCastDeadline } from './npc-kibo-interrupt.js'
 import { arenaContext } from './npc-kibo-time.js'
 import { ARENA_TICK_HZ } from './npc-kibo-time.js'
 import { advanceNpcArenaAI } from './npc-kibo-ai.js'
@@ -27,11 +27,15 @@ import { beginNpcArenaSettlement, finishNpcArenaSettlement } from './npc-kibo-pr
 import { arenaCorpseDeadline, retireArenaCorpses } from './npc-kibo-corpses.js'
 import { secondsToArenaMs } from './npc-kibo-time.js'
 
+export function arenaWallDeadline(state) {
+    return Math.min(arenaCorpseDeadline(state), pausedCastDeadline(state))
+}
+
 export function npcArenaTickDue(state, now) {
     const run = state.combat?.npcDuel,
         phase = state.multiCampaign?.arena_status
     if (!run || run.map_id !== state.world.map_id) return false
-    if (arenaCorpseDeadline(state) <= secondsToArenaMs(now)) return true
+    if (arenaWallDeadline(state) <= secondsToArenaMs(now)) return true
     if (phase === 4 && npcArenaOutcome(state, now)) return true
     if (run.pause && !run.summon_perform) return false
     const ready = run.entities_sent !== false && state.kiboDuelLoadingCompleteAt !== undefined
@@ -81,6 +85,7 @@ export function tickNpcArena(c) {
     if (run.pause) {
         const terminal = npcArenaOutcome(c.state, c.now)
         if (terminal) settleNpcArena(c, terminal)
+        else expirePausedCasts(c)
         return
     }
     if (c.state.multiCampaign.arena_status === 3 && c.now >= run.first_until) startNpcArenaRound(c)

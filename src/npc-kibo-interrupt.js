@@ -1,5 +1,6 @@
+import durations from '../configs/npc-arena-cast-durations.json' with { type: 'json' }
 import policy from '../configs/npc-arena-cast-policy.json' with { type: 'json' }
-import { arenaMillis, arenaSimulationMillis } from './npc-kibo-time.js'
+import { arenaMillis, arenaSimulationMillis, secondsToArenaMs } from './npc-kibo-time.js'
 // Only interrupt live casts issued by this arena. Completed casts and
 // unrelated hero skills have independent lifecycles.
 export function stopArenaCasts(c, actors, emit = c.pushBefore) {
@@ -40,6 +41,56 @@ export function stopArenaCastsOnWipe(c) {
             return target && run.actors[target]?.camp !== camp && Object.hasOwn(run.dead, target)
         }),
         c.push,
+    )
+}
+
+// Optional policy for a deadline reached inside a world pause. Never infer a
+// missing trajectory or restart a wall timer when a presentation ends.
+function pausedDeadline(state, uuid) {
+    const { combat } = state,
+        run = combat.npcDuel,
+        cast = run.arena_casts?.[uuid]
+    if (
+        !cast ||
+        cast.ended ||
+        cast.origin !== 'server' ||
+        cast.slot !== 206 ||
+        !(combat.entities[uuid]?.hp > 0) ||
+        !Number.isSafeInteger(cast.issued_track) ||
+        durations.segment !== 0 ||
+        !Number.isSafeInteger(cast.at)
+    )
+        return Infinity
+    const track = durations.tracks[cast.skill_id + ':' + cast.issued_track]
+    const rule = policy.pausedFrameTimeout
+    if (!track || track[1] !== rule.fps || !(track[0] > 0)) return Infinity
+    const ms = Math.round((track[0] * 1000) / track[1])
+    const deadline = cast.at + ms + rule.graceMs
+    return ms < policy.campaignLimitMs && deadline >= secondsToArenaMs(run.pause.server_at) ? deadline : Infinity
+}
+
+export function pausedCastDeadline(state) {
+    const run = state.combat?.npcDuel
+    if (
+        !policy.pausedFrameTimeout.enabled ||
+        !run?.pause ||
+        run.summon_perform ||
+        run.result ||
+        run.map_id !== state.world.map_id ||
+        state.multiCampaign?.arena_status !== 4
+    )
+        return Infinity
+    let next = Infinity
+    for (const uuid in run.in_fight) next = Math.min(next, pausedDeadline(state, uuid))
+    return next
+}
+
+export function expirePausedCasts(c) {
+    const now = arenaMillis(c)
+    if (pausedCastDeadline(c.state) > now) return
+    stopArenaCasts(
+        c,
+        Object.keys(c.state.combat.npcDuel.in_fight).filter((uuid) => pausedDeadline(c.state, uuid) <= now),
     )
 }
 

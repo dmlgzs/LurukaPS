@@ -172,7 +172,9 @@ export function applyArenaCast(c, actor, skill, origin = 'server', networkIndex 
         at: now,
         lock_until: skill.skill_slot === 206 ? now + skill.logic.kiBoVersusCoolDown : clock.lock_until,
     })
-    const current = c.state.combat.npcDuel
+    // 11100 replaces combat.skills. Preserve only the original 11101 track.
+    const current = c.state.combat.npcDuel,
+        issued = c.state.combat.skills?.[actor.uuid]?.skill
     c.state.combat.npcDuel = {
         ...current,
         arena_casts: {
@@ -185,7 +187,15 @@ export function applyArenaCast(c, actor, skill, origin = 'server', networkIndex 
                 ...(target ? { target } : {}),
                 at: now,
                 ...(origin === 'server' && skill.skill_slot === 206
-                    ? { campaign_start_ms: now - (current.clock_total_paused_ms ?? 0) }
+                    ? {
+                          campaign_start_ms: now - (current.clock_total_paused_ms ?? 0),
+                          ...(issued?.skill_id === skill.skill_id &&
+                          issued.begin_time === String(now) &&
+                          !issued.play_timeline &&
+                          issued.segment === 0
+                              ? { issued_track: issued.index }
+                              : {}),
+                      }
                     : {}),
                 ended: false,
             },

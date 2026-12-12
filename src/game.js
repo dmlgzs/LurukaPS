@@ -153,8 +153,7 @@ import { materialDungeonSnapshot, materialCampaignSnapshot } from './material-du
 import { prepareWeeklyQuota, weeklyDungeonSnapshot, weeklyQuotaDue } from './weekly-dungeons.js'
 import { prepareCropOutcomes } from './crop-rewards.js'
 import { reconcileHomeStage } from './home-stage.js'
-import { npcArenaTickDue, forkNpcArenaRuntime, tickNpcArena } from './npc-kibo-service.js'
-import { arenaCorpseDeadline } from './npc-kibo-corpses.js'
+import { arenaWallDeadline, npcArenaTickDue, forkNpcArenaRuntime, tickNpcArena } from './npc-kibo-service.js'
 import { secondsToArenaMs } from './npc-kibo-time.js'
 import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
 import { npcArenaStatistics } from './npc-kibo-statistics.js'
@@ -2898,7 +2897,7 @@ export class Game {
         const check = this.store.read(id, (state) => {
             const run = state.combat?.npcDuel,
                 phase = state.multiCampaign?.arena_status,
-                corpseAt = arenaCorpseDeadline(state)
+                wallAt = arenaWallDeadline(state)
             const active =
                 !!run &&
                 run.map_id === state.world.map_id &&
@@ -2906,7 +2905,7 @@ export class Game {
                     (!run.pause ||
                         run.summon_perform ||
                         (phase === 4 && (run.scores[1] <= 0 || run.scores[2] <= 0)))) ||
-                    Number.isFinite(corpseAt)) &&
+                    Number.isFinite(wallAt)) &&
                 run.entities_sent !== false &&
                 state.kiboDuelLoadingCompleteAt !== undefined
             const deadline =
@@ -2923,8 +2922,8 @@ export class Game {
                 active,
                 due: active && npcArenaTickDue(state, exact),
                 wake:
-                    active && (Number.isFinite(deadline) || Number.isFinite(corpseAt))
-                        ? Math.min(Number.isFinite(deadline) ? secondsToArenaMs(deadline) : Infinity, corpseAt)
+                    active && (Number.isFinite(deadline) || Number.isFinite(wallAt))
+                        ? Math.min(Number.isFinite(deadline) ? secondsToArenaMs(deadline) : Infinity, wallAt)
                         : 0,
             }
         })
