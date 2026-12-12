@@ -198,6 +198,7 @@ static int resolve_site(size_t index) {
     return 1;
 }
 static int site_enabled(size_t i) {
+    if (!anti_hx && (i==SITE_AntiHXInit || i==SITE_AntiHXSet)) return 0;
     if (show_debug_server_select && (i==SITE_ServerSelectStart || i==SITE_ServerSelectConfirm) &&
         !(local_account && (setting_enabled(&redirect_api) || runtime_controls_enabled))) return 0;
     if (!touch_mode && i>=SITE_TouchMultiPlatform) return 0;
@@ -214,6 +215,7 @@ static int site_enabled(size_t i) {
     return 1;
 }
 static int bootstrap_required(size_t i) {
+    if (i==SITE_AntiHXInit || i==SITE_AntiHXSet) return 0;
     if (i>=SITE_TouchMultiPlatform) return 0; /* May reside in differential assemblies. */
     if (i==SITE_CapturePack || i==SITE_CaptureUnpack || i==SITE_CameraClear) return 0;
     return i==SITE_Start || i==SITE_LaunchOptionStart || i==SITE_InfoEnableSdk ||

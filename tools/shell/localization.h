@@ -18,6 +18,7 @@ static volatile LONG ui_language_preference=UI_LANG_AUTO;
     X(TXT_DATA_TOGGLE,L"游戏数据重定向",L"Redirect game data") \
     X(TXT_REGISTRY_TOGGLE,L"注册表重定向",L"Redirect registry") \
     X(TXT_FADE_TOGGLE,L"反虚化",L"Prevent character fading") \
+    X(TXT_ANTI_HX_TOGGLE,L"反和谐",L"Anti-censorship") \
     X(TXT_TCP_TOGGLE,L"仅使用 TCP",L"TCP only") \
     X(TXT_CAPTURE_TOGGLE,L"抓取协议消息",L"Capture messages") \
     X(TXT_TOUCH_TOGGLE,L"启用触屏模式",L"Enable touch mode") \

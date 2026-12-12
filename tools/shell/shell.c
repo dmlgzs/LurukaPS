@@ -67,7 +67,7 @@ static FieldOffsetFn field_offset;
 static ClassNameFn class_name,class_namespace;
 static RequestFn request_original,request_tt2_original;
 static GetJsonFn get_json_original;
-static BYTE *hook_pages[33];
+static BYTE *hook_pages[35];
 static wchar_t selected_open_id[129];
 static FILE *log_file;
 static wchar_t api_url[1024] = L"http://127.0.0.1:20001";
@@ -76,6 +76,7 @@ static volatile LONG tcp_only=1,camera_fade=1,redirect_api=1,capture_messages=0;
 static int check_mode=0,local_account=1,redirect_appdata=1,redirect_registry=1;
 static int touch_mode;
 static int show_debug_server_select;
+static int anti_hx;
 static int runtime_controls_enabled;
 static volatile LONG live_settings_ready;
 static SRWLOCK settings_lock=SRWLOCK_INIT;
@@ -509,6 +510,7 @@ static int prepare_hook(BYTE *base,size_t site,const void *callback,size_t index
 #include "runtime_impl.h"
 #include "touch_mode.h"
 #include "server_selection.h"
+#include "anti_hx.h"
 #include "restart_routing.h"
 #include "protocol_capture.h"
 #include "live_hooks.h"
@@ -561,6 +563,11 @@ static int install_patches(HMODULE game) {
             if (local_account && !rt.invoke &&
                 !bind_export(runtime_module,"il2cpp_runtime_invoke",&rt.invoke,sizeof(rt.invoke))) return 0;
             hook=32; callback=(const void *)server_select_start; original_slot=&server_select_start_original; break;
+        case SITE_AntiHXInit:
+            if (!sites[SITE_AntiHXSet].address) return 0;
+            hook=33; callback=(const void *)anti_hx_init; original_slot=&anti_hx_init_original; break;
+        case SITE_AntiHXSet:
+            hook=34; callback=(const void *)anti_hx_set; original_slot=&anti_hx_set_original; break;
         case SITE_LuaStart:
             if (!sites[SITE_LuaDoString].address) return 0;
             hook=7; callback=(const void *)lua_start_replacement; original_slot=&lua_start_original; break;
@@ -714,6 +721,7 @@ static int read_config(const wchar_t *path) {
     capture_messages=read_boolean(path,L"capture_messages",0);
     touch_mode=read_boolean(path,L"touch_mode",0);
     show_debug_server_select=read_boolean(path,L"show_debug_server_select",0);
+    anti_hx=read_boolean(path,L"anti_hx",0);
     /* One extra character distinguishes a valid 128-character identity from
      * truncated input. A bad prefill must not prevent correcting it in the UI. */
     n=GetPrivateProfileStringW(L"shell",L"open_id",L"",prefill,130,path);
@@ -721,7 +729,7 @@ static int read_config(const wchar_t *path) {
     if (n>=129 || (n && !valid_open_id(prefill)))
         log_line("Ignoring invalid prefilled open_id; enter an account in the dialog (value not logged)");
     else wcscpy(selected_open_id,prefill);
-    return show_debug_server_select>=0 && touch_mode>=0 && capture_messages>=0 && tcp_only>=0 && camera_fade>=0 && redirect_api>=0 && local_account>=0 && redirect_appdata>=0 && redirect_registry>=0;
+    return anti_hx>=0 && show_debug_server_select>=0 && touch_mode>=0 && capture_messages>=0 && tcp_only>=0 && camera_fade>=0 && redirect_api>=0 && local_account>=0 && redirect_appdata>=0 && redirect_registry>=0;
 }
 #include "live_settings.h"
 #include "launcher_ui.h"
@@ -904,6 +912,7 @@ static int identity_self_test(void) {
 }
 #include "runtime_tests.h"
 #include "server_selection_tests.h"
+#include "anti_hx_tests.h"
 #include "local_sdk_tests.h"
 #include "transport_routing_tests.h"
 #include "portable_paths_tests.h"
@@ -957,7 +966,7 @@ static int self_test(void) {
             release_hook_slot(0);
         }
     }
-    ok=ok && client_config_name_test() && launch_switches_test() && prefill_config_self_test() && routing_self_test() && identity_self_test() && assembly_manifest_test() && runtime_resolution_test(page) && staged_loading_test(page+512) && local_sdk_self_test() && transport_routing_test(page) && bootstrap_trampoline_test(page+128) && server_selection_self_test();
+    ok=ok && client_config_name_test() && launch_switches_test() && prefill_config_self_test() && routing_self_test() && identity_self_test() && assembly_manifest_test() && runtime_resolution_test(page) && staged_loading_test(page+512) && local_sdk_self_test() && transport_routing_test(page) && bootstrap_trampoline_test(page+128) && server_selection_self_test() && anti_hx_self_test();
     VirtualFree(page,0,MEM_RELEASE);
     log_line("Patch transaction, executable code and page protection: %s",ok?"PASS":"FAIL");
     log_line("Selective discovery routing and 9-argument Win64 trampoline: %s",ok?"PASS":"FAIL");
@@ -1013,7 +1022,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             GetPrivateProfileStringW(L"shell",L"open_id",L"",saved,129,fixture);
             rc=shown==1 && !wcscmp(selected_open_id,L"ui-smoke-account")?0:1;
             if (wcscmp(saved,L"ui-smoke-account") || !read_config(fixture) || !capture_messages || redirect_api || local_account ||
-                redirect_appdata || redirect_registry || camera_fade || tcp_only || !touch_mode || !show_debug_server_select) rc=1;
+                redirect_appdata || redirect_registry || camera_fade || tcp_only || !touch_mode || !show_debug_server_select || !anti_hx) rc=1;
             DeleteFileW(fixture);
             log_line("Native account dialog smoke test: %s",rc?"FAIL":"PASS"); goto done;
         }
