@@ -4,7 +4,7 @@
     "origin": "LOCAL",
     "userApproved": true,
     "targetVersion": "1.0.0",
-    "packageVersion": "3217420",
+    "packageVersion": "3403586",
     "migrationOnly": true,
     "approvalSummary": "用户批准：封存产物/回执保留；旧过期未生成次数不补并归档；未来明确对应保留比例；无法对应归档后按当前配方重启。",
     "rules": {

@@ -91,12 +91,12 @@
     ],
     "sources": {
         "azurconfig": {
-            "packageVersion": "3217420",
-            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+            "packageVersion": "3403586",
+            "sha256": "e4304d39186920e5d65900ea3fd2952c44d9226120a8b9329344805d575f1d41"
         },
         "vstring": {
-            "packageVersion": "3217420",
-            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+            "packageVersion": "3403586",
+            "sha256": "720996dfa07cc9a70fb03931d746b9da7bdadde3351afd20d2b90e001740420d"
         }
     }
 }

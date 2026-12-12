@@ -42,7 +42,7 @@ function fixture(name, store = new Store(':memory:')) {
 }
 
 test('runtime playable enemies bind current source version,tables and all current pack references', () => {
-    assert.equal(source.version, '3217420')
+    assert.equal(source.version, '3403586')
     assert.equal(source.clientVersion, '1.0.0')
     assert.equal(source.playables.length, 596)
     for (const [name, key] of [

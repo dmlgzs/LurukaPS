@@ -19,7 +19,7 @@ const descriptor = {
 }
 
 export function currentSunyaInput(tables, roster) {
-    assert.equal(sources.version, '3217420')
+    assert.equal(sources.version, '3403586')
     const source = sources.playables.find((row) => row.id === descriptor.playId)
     assert.equal(source.source_sha256, descriptor.sourceSha256)
     const playable = tables.find('playable', descriptor.playId)

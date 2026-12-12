@@ -2,7 +2,7 @@
     "schema_version": 1,
     "origin": "LOCAL",
     "target_version": "1.0.0",
-    "package_version": "3217420",
+    "package_version": "3403586",
     "room_id_namespace": "team_v2_room",
     "member_limit": 3,
     "invitation_ttl_seconds": 30,

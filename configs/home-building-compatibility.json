@@ -218,7 +218,7 @@
     },
     "target": {
         "clientVersion": "1.0.0",
-        "packageVersion": "3217420",
+        "packageVersion": "3403586",
         "buildingIdsSha256": "7dbfabfe931bdc73c017ff2f8b83b3bae77de54a3255f3de9e7d790344f4dbaa"
     },
     "todo": "The current catalog has no proven replacement. Preserve raw ownership and shortcut history; this is limited safe presentation, not restored furniture availability."

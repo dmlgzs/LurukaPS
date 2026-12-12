@@ -1,9 +1,9 @@
 {
     "format": 1,
     "client_version": "1.0.0",
-    "package_version": "3217420",
-    "manifest_sha256": "ce7bb0118ed6c1e0d71d0728f7fd0236d156a0f6a497908bc2b7fe5af02ba361",
-    "playable_table_sha256": "96596d1fadbcdbc7329adefe95386475c631e809b89b15eefbc9671ff0649306",
+    "package_version": "3403586",
+    "manifest_sha256": "1d23ea3db10e2a92d7d810acf25c2d7bee9e7f204f76bcb9b03053846e9f60d3",
+    "playable_table_sha256": "50b2a83b99ec65622e8c728a529b33024f3a8f7f646e8bb64dc67618f0b3d767",
     "missing_play_ids": [20024, 20119, 62059, 62326],
     "plays": [
         {
@@ -9068,7 +9068,7 @@
         },
         {
             "id": 12061,
-            "source_sha256": "eabab958de33b33917eed9c03447a6797a8b07d560d52c30d48d91655bd0844d",
+            "source_sha256": "33330741f2230e40485ea9f889969f1ea35e0795cf2f392224048f235f50e2d9",
             "new_framework": false,
             "objects": [
                 [0, 0, 0, 0],
@@ -14642,7 +14642,7 @@
         },
         {
             "id": 62113,
-            "source_sha256": "4e1d3eb10e6ec31e253328d6b8ada16403f3fa93891d4e8bd07e0e6ee658d67e",
+            "source_sha256": "e529c9f0882e62e98e65d5c4e4ba7103879aca671f88602cef68af70ced6df4b",
             "new_framework": true,
             "objects": [
                 [0, 1.9693984985351562, -0.3087310791015625, 3.690185546875],

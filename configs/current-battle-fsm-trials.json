@@ -1,12 +1,12 @@
 {
     "schemaVersion": 1,
     "clientVersion": "1.0.0",
-    "packageVersion": "3217420",
+    "packageVersion": "3403586",
     "origin": "CURRENT_CLIENT_STATIC",
     "provenance": {
         "globalAsset": "Config/Battle/ast_globalBattleConfig.asset",
         "globalAssetSha256": "7291a007a741fb5aff1867de6d67979cd4d25df7fcb374c63a750e1eacfd9b0c",
-        "manifestSha256": "ce7bb0118ed6c1e0d71d0728f7fd0236d156a0f6a497908bc2b7fe5af02ba361",
+        "manifestSha256": "1d23ea3db10e2a92d7d810acf25c2d7bee9e7f204f76bcb9b03053846e9f60d3",
         "algorithm": "exact global battleTypeEnumDic -> exact container-bound FSM serializedGraph -> enabled typed trial actions",
         "sourceCount": 87,
         "parsedCount": 84

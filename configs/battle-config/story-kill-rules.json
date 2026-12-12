@@ -1,12 +1,12 @@
 {
     "schemaVersion": 1,
     "clientVersion": "1.0.0",
-    "packageVersion": "3217420",
+    "packageVersion": "3403586",
     "origin": "CURRENT_CLIENT_STATIC",
     "source": {
         "globalAssetSha256": "7291a007a741fb5aff1867de6d67979cd4d25df7fcb374c63a750e1eacfd9b0c",
         "fsmCatalogueSha256": "3f8958f41e5e5ea17f11a777924606fbc527f819d20b3de5b57ab7dcce9a26d8",
-        "vstringSha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+        "vstringSha256": "720996dfa07cc9a70fb03931d746b9da7bdadde3351afd20d2b90e001740420d",
         "worldEnemyGroupSha256": "bc91245ed99b92a5b7116fa3106b2788ff3e4dd05c3469d5e1b4352fedf06142",
         "storyTableSha256": "0d33232a39f4f890f658ca36fb01dd5460a205cec77550b83fa7790d99851f2a"
     },

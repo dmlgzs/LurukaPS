@@ -2,7 +2,7 @@
     "schemaVersion": 1,
     "kind": "current-teaching-proof-ir",
     "targetVersion": "1.0.0",
-    "packageVersion": "3217420",
+    "packageVersion": "3403586",
     "evidenceSha256": "b9fb1037b38a8d3f122afda66516e8f9ac08c27bea49d8a0c492b95e0e3ad2f1",
     "clockPolicy": {
         "id": "local-server-clock-v1",

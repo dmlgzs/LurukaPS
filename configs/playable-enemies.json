@@ -1,14 +1,14 @@
 {
-  "version": "3217420",
+  "version": "3403586",
   "clientVersion": "1.0.0",
   "provenance": {
-    "manifestSha256": "ce7bb0118ed6c1e0d71d0728f7fd0236d156a0f6a497908bc2b7fe5af02ba361",
-    "vstringSha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
-    "playableTableSha256": "96596d1fadbcdbc7329adefe95386475c631e809b89b15eefbc9671ff0649306",
+    "manifestSha256": "1d23ea3db10e2a92d7d810acf25c2d7bee9e7f204f76bcb9b03053846e9f60d3",
+    "vstringSha256": "720996dfa07cc9a70fb03931d746b9da7bdadde3351afd20d2b90e001740420d",
+    "playableTableSha256": "50b2a83b99ec65622e8c728a529b33024f3a8f7f646e8bb64dc67618f0b3d767",
     "enemyGroupTableSha256": "bc91245ed99b92a5b7116fa3106b2788ff3e4dd05c3469d5e1b4352fedf06142",
     "enemyPackTableSha256": "5feb50b06ef052d7279caddce2a8ca0a3562970b68c056216b26248482a45e1c",
     "groupSource": "Exact manifest/container-selected PlayableConfig local DynamicsPropertySetting.enemyGroupId;current external world_enemy_group.enemyList",
-    "assetSha256Meaning": "Exact CRC-verified3217420 bundle extent before UnityCN decoding"
+    "assetSha256Meaning": "Exact CRC-verified selected-package bundle extent before UnityCN decoding"
   },
   "unavailable": [
     {
@@ -3415,10 +3415,10 @@
     },
     {
       "id": 12061,
-      "source_sha256": "eabab958de33b33917eed9c03447a6797a8b07d560d52c30d48d91655bd0844d",
+      "source_sha256": "33330741f2230e40485ea9f889969f1ea35e0795cf2f392224048f235f50e2d9",
       "new_framework": false,
       "groups": [],
-      "fingerprint": "3abc62f2e57c7909abd683ff523a8814f5eb95373256b3b099ed7594da911231"
+      "fingerprint": "380b01b9ba20ffa7ef436425bd0a00ec7b8d9a0891c15f8ed2f044262970f9e1"
     },
     {
       "id": 12062,
@@ -8732,7 +8732,7 @@
     },
     {
       "id": 62113,
-      "source_sha256": "4e1d3eb10e6ec31e253328d6b8ada16403f3fa93891d4e8bd07e0e6ee658d67e",
+      "source_sha256": "e529c9f0882e62e98e65d5c4e4ba7103879aca671f88602cef68af70ced6df4b",
       "new_framework": true,
       "groups": [
         {
@@ -8752,7 +8752,7 @@
           ]
         }
       ],
-      "fingerprint": "f569227e43f9276343a7f222ca7b15a6cfd54a3991aa109fab437cf75d51f8d1"
+      "fingerprint": "8dab88ccf8ff47fabddc23005c30dffa02f23ec5634c61625b092eef31384ca9"
     },
     {
       "id": 62114,
