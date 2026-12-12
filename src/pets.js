@@ -19,6 +19,7 @@ import laborPolicy from '../configs/pet-labor-policy.json' with { type: 'json' }
 import { customizedPetAppearanceDefinition, customizedPetAppearance } from './customized-pet-appearance.js'
 import { initialPetGenes } from './pet-birth-genes.js'
 import { finalizeFlashBirthGenes } from './pet-flash-birth-genes.js'
+import { provenHatchAptitudePets } from './hatch-aptitude.js'
 export { initialPetGenes } from './pet-birth-genes.js'
 
 // Scores and localized fields come from the same validated versioned export.
@@ -80,6 +81,7 @@ export function petGrade(tables, pet) {
 }
 export function repairPetProfiles(tables, state, now) {
     let changed = false
+    const trustedAptitude = provenHatchAptitudePets(state)
     for (const pet of state.pets) {
         const config = tables.find('pet', pet.config_id)
         if (!config) continue
@@ -91,7 +93,7 @@ export function repairPetProfiles(tables, state, now) {
             pet.color = 0
             changed = true
         }
-        if (repairPetComprehension(tables, pet)) changed = true
+        if (repairPetComprehension(tables, pet, { trustedBirth: trustedAptitude.has(pet.guid) })) changed = true
         // Empty is a valid retained genome, not permission to roll new genes
         // on login. Existing trained/full genomes are never regenerated here.
         if (pet.gene_infos === undefined) {
@@ -140,7 +142,9 @@ export function petData(tables, configId, guid, box, builderRuleId = 1001, rng =
         config_id: configId,
         feature: 1,
         color: 0,
-        comprehension: initialPetComprehension(tables, builderRuleId, rng),
+        comprehension: initialPetComprehension(tables, builderRuleId, rng, {
+            enforceRange: context.aptitudeRange === true,
+        }),
         inherent_skills: initialPetSkills(config),
         lv: 1,
         rank: 1,
@@ -204,9 +208,9 @@ function allocatePets(tables, state, configId, count, factory) {
     for (const pet of created) observePermanentPetAcquisition(state, pet)
     return created
 }
-export function createPets(tables, state, configId, count, builderRuleId = 1001, rng = undefined) {
+export function createPets(tables, state, configId, count, builderRuleId = 1001, rng = undefined, context = {}) {
     return allocatePets(tables, state, configId, count, (guid, box) =>
-        petData(tables, configId, guid, box, builderRuleId, rng),
+        petData(tables, configId, guid, box, builderRuleId, rng, context),
     )
 }
 // A wild specimen has already been rolled and published. Allocation must not

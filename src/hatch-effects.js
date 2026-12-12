@@ -4,6 +4,7 @@ import { createHash, randomInt } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { constrainedEggPools } from './egg-pools.js'
+import { hatchAptitudeRule } from './hatch-aptitude-rule.js'
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
 function privateMap(state, key) {
     const value = state[key]
@@ -33,6 +34,10 @@ export function hatchEffects(tables, egg) {
         ensure(row, 'Missing egg affix configuration', ErrorCode.GameConfig)
         ensure(!row.mutexgroup || !groups.has(row.mutexgroup), 'Conflicting egg affixes', ErrorCode.GameConfig)
         groups.add(row.mutexgroup)
+        if (row.affixtype === 1) {
+            ;(result.aptitudes ??= []).push(hatchAptitudeRule(row))
+            continue
+        }
         if (row.type === 1 && [2, 3, 4].includes(row.affixtype) && !row.effectvalue2) {
             ensure(
                 probabilityPolicy.version === 1 &&

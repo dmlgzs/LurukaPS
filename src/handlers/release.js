@@ -54,6 +54,7 @@ export function registerRelease(on, tables) {
         const ids = new Set(r.pet_list)
         for (const id of ids) if (detachDisplayedPet(c, id)) c.state.homeRevision = (c.state.homeRevision ?? 0) + 1
         c.state.pets = c.state.pets.filter((p) => !ids.has(p.guid))
+        for (const id of ids) if (c.state.hatchAptitudeOrigins) delete c.state.hatchAptitudeOrigins[id]
         for (const id of ids) cancelRemovedMutationPet(c.state, String(id), c.now)
         c.state.petRevision = (c.state.petRevision || 0) + 1
         ledger.lastTime = c.now
@@ -87,6 +88,7 @@ export function registerRelease(on, tables) {
             if (c.state.eggGenerationSeeds) delete c.state.eggGenerationSeeds[id]
             if (c.state.eggGenerationVersions) delete c.state.eggGenerationVersions[id]
             if (c.state.eggAffixProbabilityPlans) delete c.state.eggAffixProbabilityPlans[id]
+            if (c.state.eggAptitudePlans) delete c.state.eggAptitudePlans[id]
             if (c.state.eggHatchConstraints) delete c.state.eggHatchConstraints[id]
         }
         c.state.eggRevision = (c.state.eggRevision || 0) + 1

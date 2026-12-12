@@ -16,6 +16,13 @@ import { selectBaseHatchSpecies, constrainedEggPools } from './egg-pools.js'
 import { hatchGuaranteeRule, planHatchGuarantee, recordHatchGuarantee } from './hatch-guarantees.js'
 import { createPets, petGrade } from './pets.js'
 import { finalizeFlashBirthGenes } from './pet-flash-birth-genes.js'
+import {
+    sealHatchAptitude,
+    applyHatchAptitude,
+    hatchAptitudeBirth,
+    readAcceptedHatchAptitude,
+} from './hatch-aptitude.js'
+import { hatchAptitudeEnabled } from './hatch-aptitude-rule.js'
 import { hatchSeconds } from './hatching-time.js'
 import { observePermanentPetAcquisition, PetAcquisitionSource } from './pet-acquisition-context.js'
 export function hatchBuilding(state, guid) {
@@ -67,6 +74,7 @@ export function startHatch(c, buildGuid, eggGuid) {
         )
     const seed = retainHatchSeed(c, eggGuid, undefined, probability)
     sealHatchAffixProbability(c, egg, plan, seed)
+    sealHatchAptitude(c, egg, plan.aptitudes, seed)
     const start = Math.max(c.now, ...jobs.map((j) => j.start + j.seconds)),
         guid = home.nextProductGuid || 1
     ensure(start + seconds <= 0xffffffff && guid <= 0xffffffff, 'Hatch identity/timestamp exhausted')
@@ -74,6 +82,7 @@ export function startHatch(c, buildGuid, eggGuid) {
     home.nextProductGuid = guid + 1
     jobs.push({
         kind: 'hatch',
+        ...(hatchAptitudeEnabled() ? { aptitude_version: 1 } : {}),
         hatch_card_version: card.version,
         hatch_card: card,
         eggGuid,
@@ -116,19 +125,32 @@ export function claimHatch(c, job) {
             hatchRandom(seed + ':guarantee'),
         ),
         petId = guarantee?.pet_id ?? job.petId
+    ensure(
+        job.aptitude_version === undefined || job.aptitude_version === 1,
+        'Accepted hatch aptitude initialization model is not implemented',
+        ErrorCode.FunctionClosed,
+    )
+    readAcceptedHatchAptitude(c, egg, plan.aptitudes, seed)
     let pets
     try {
-        pets = createPets(c.tables, c.state, petId, 1, builderRuleId, rng)
+        pets = createPets(c.tables, c.state, petId, 1, builderRuleId, rng, {
+            aptitudeRange: job.aptitude_version === 1,
+        })
     } catch (error) {
         ensure(error.code !== ErrorCode.BagPetFullForAdd, error.message, ErrorCode.BagPetFullForHatch)
         throw error
     }
     const [pet] = pets
+    const aptitude = applyHatchAptitude(c, egg, plan.aptitudes, seed, pet, builderRuleId)
+    if (aptitude?.triggered) {
+        const triggered = new Set([...plan.triggered, aptitude.affix_id])
+        plan.triggered = egg.egg_affix.filter((id) => triggered.has(id))
+    }
     const appearance = applyHatchEffects(c.tables, pet, plan, rng)
     const cardAppearance = settleHatchCardAppearance(c, job, pet, egg.hatch_build_guid)
     // Isolate this new draw from the sealed appearance/aptitude stream.
     const flashGenes = finalizeFlashBirthGenes(c.tables, pet, { rng: hatchRandom(seed + ':flash-birth-genes-v1') })
-    if (flashGenes?.changed) pet.grade = petGrade(c.tables, pet)
+    if (flashGenes?.changed || aptitude?.triggered) pet.grade = petGrade(c.tables, pet)
     const card = completeHatchCard(c.state, job, pet, egg.hatch_build_guid, cardAppearance)
     recordHatchReceipt(c.state, {
         buildGuid: egg.hatch_build_guid,
@@ -143,6 +165,8 @@ export function claimHatch(c, job) {
         ...(card ? { hatch_card: card } : {}),
         ...(appearance ? { appearance } : {}),
         ...(flashGenes ? { flash_genes: flashGenes } : {}),
+        ...(aptitude ? { aptitude_affix: aptitude } : {}),
+        ...(job.aptitude_version === 1 ? { aptitude_birth: hatchAptitudeBirth(c, pet, builderRuleId) } : {}),
     })
     recordHatchGuarantee(c.state, guarantee)
     job.petId = petId
@@ -151,6 +175,7 @@ export function claimHatch(c, job) {
     if (c.state.eggGenerationSeeds) delete c.state.eggGenerationSeeds[job.eggGuid]
     if (c.state.eggGenerationVersions) delete c.state.eggGenerationVersions[job.eggGuid]
     if (c.state.eggAffixProbabilityPlans) delete c.state.eggAffixProbabilityPlans[job.eggGuid]
+    if (c.state.eggAptitudePlans) delete c.state.eggAptitudePlans[job.eggGuid]
     if (c.state.eggHatchConstraints) delete c.state.eggHatchConstraints[job.eggGuid]
     c.state.eggRevision = (c.state.eggRevision || 0) + 1
     job.claimed = 1

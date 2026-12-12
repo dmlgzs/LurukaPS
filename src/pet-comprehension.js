@@ -1,26 +1,42 @@
 import { randomInt } from 'node:crypto'
+import { ensure } from './handlers/common.js'
+import { ErrorCode } from './error-codes.js'
 
-// CBT3 pet_builder.statusProb is a per-dimension level weight, and talent is
-// the allowed sum of the six levels. pet_talent_upgrade maps each level to a
-// value range for its attribute. The ordinary local roster uses builder 1001.
+// LOCAL conditional sampler over current statusProb and six-level-sum talent.
+// New hatch jobs additionally constrain each dimension by talentRange. Other
+// callers retain their existing path; this is not an official backend formula.
 const distributions = new WeakMap()
-function distribution(tables, builderRuleId) {
+function distribution(tables, builderRuleId, enforceRange = false) {
     let cache = distributions.get(tables)
     if (!cache) {
         cache = new Map()
         distributions.set(tables, cache)
     }
-    if (cache.has(builderRuleId)) return cache.get(builderRuleId)
+    const key = builderRuleId + ':' + enforceRange
+    if (cache.has(key)) return cache.get(key)
     const rule = tables.find('pet_builder_rule', builderRuleId)
     const builder = tables.get('pet_builder').find((row) => row.ID === rule?.petBuilderId)
     if (!builder?.statusProb || !builder.talent) throw Error(`Missing pet builder aptitude rules ${builderRuleId}`)
-    const weights = String(builder.statusProb)
+    let weights = String(builder.statusProb)
         .split('|')
         .map((token) => token.split('#').map(Number))
         .filter(
             ([level, weight]) =>
                 Number.isInteger(level) && level >= 1 && level <= 9 && Number.isInteger(weight) && weight > 0,
         )
+    if (enforceRange) {
+        const range = String(builder.talentRange).split('|').map(Number)
+        ensure(
+            range.length === 2 &&
+                range.every(Number.isInteger) &&
+                range[0] >= 1 &&
+                range[1] <= 9 &&
+                range[0] <= range[1],
+            'Invalid pet builder aptitude level range ' + builderRuleId,
+            ErrorCode.GameConfig,
+        )
+        weights = weights.filter(([level]) => level >= range[0] && level <= range[1])
+    }
     const [minimum, maximum] = String(builder.talent).split('|').map(Number)
     if (
         !weights.length ||
@@ -41,7 +57,7 @@ function distribution(tables, builderRuleId) {
     for (let total = minimum; total <= maximum; total++) if (dp[6][total] > 0) totals.push([total, dp[6][total]])
     if (!totals.length) throw Error(`Impossible pet builder aptitude total ${builderRuleId}`)
     const result = { weights, dp, totals }
-    cache.set(builderRuleId, result)
+    cache.set(key, result)
     return result
 }
 function weightedChoice(choices, rng) {
@@ -54,8 +70,8 @@ function weightedChoice(choices, rng) {
     }
     return choices.at(-1)[0]
 }
-export function initialPetComprehension(tables, builderRuleId = 1001, rng = randomInt) {
-    const { weights, dp, totals } = distribution(tables, builderRuleId),
+export function initialPetComprehension(tables, builderRuleId = 1001, rng = randomInt, { enforceRange = false } = {}) {
+    const { weights, dp, totals } = distribution(tables, builderRuleId, enforceRange),
         upgrades = tables.get('pet_talent_upgrade')
     let remaining = 6,
         total = weightedChoice(totals, rng)
@@ -73,7 +89,7 @@ export function initialPetComprehension(tables, builderRuleId = 1001, rng = rand
         return { attr_id, value, level, init_level: level, cur_exp: 0 }
     })
 }
-export function repairPetComprehension(tables, pet) {
+export function repairPetComprehension(tables, pet, { trustedBirth = false } = {}) {
     if (!Array.isArray(pet.comprehension) || !pet.comprehension.length) {
         pet.comprehension = initialPetComprehension(tables)
         return true
@@ -85,7 +101,7 @@ export function repairPetComprehension(tables, pet) {
                 row.value === 100 &&
                 ((row.level === 1 && (row.init_level ?? 0) <= 0) || (row.level === 3 && row.init_level === 3)),
         )
-    if (uniformLegacy) {
+    if (uniformLegacy && !trustedBirth) {
         pet.comprehension = initialPetComprehension(tables)
         return true
     }
