@@ -1,5 +1,6 @@
-import { arenaContext, arenaMillis, secondsToArenaMs } from './npc-kibo-time.js'
-import { publishNpcArenaClock, npcArenaClockPauseTotal } from './npc-kibo-campaign-clock.js'
+import { arenaContext, arenaMillis, arenaPauseAnchorMillis, secondsToArenaMs } from './npc-kibo-time.js'
+import { shiftArenaSimulationClocks } from './npc-kibo-simulation-clocks.js'
+import { publishNpcArenaClock, npcArenaClockPauseTotal, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import {
     advanceArenaEnergy,
     advanceArenaScores,
@@ -9,8 +10,10 @@ import {
 } from './npc-kibo-clock.js'
 import { advanceArenaSp, publishArenaSp } from './npc-kibo-sp.js'
 import { stopArenaPetAI } from './npc-kibo-pet-ai.js'
-import { npcArenaOutcome, settleNpcArena } from './npc-kibo-result.js'
+import { npcArenaOutcome } from './npc-kibo-result.js'
 import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
+import { ErrorCode } from './error-codes.js'
+import { ensure } from './handlers/common.js'
 
 const shifted = (value, delta) => (Number.isFinite(value) ? value + delta : value)
 const deadline = (value, delta) => (value ? shifted(value, delta) : value)
@@ -48,10 +51,14 @@ export function updateNpcArenaPause(c, request) {
     if (request.operate) {
         if (!run.pause) {
             advanceArenaScores(c)
-            if (phase === 4 && npcArenaOutcome(c.state, c.now)) {
-                settleNpcArena(c)
-                return false
-            }
+            // A terminal boundary cannot admit a new world pause. Settling
+            // here used to enter STORY and then let the caller pause it.
+            // Reject this request atomically; the normal tick owns settlement.
+            ensure(
+                phase !== 4 || !npcArenaOutcome(c.state, c.now),
+                'NPC arena has reached settlement and cannot be paused',
+                ErrorCode.PlayerPauseErr,
+            )
             advanceArenaEnergy(c)
             advanceArenaSp(c)
             stopArenaPetAI(c)
@@ -75,39 +82,29 @@ export function updateNpcArenaPause(c, request) {
     }
     const pause = run.pause,
         ms = Math.max(0, arenaMillis(c) - secondsToArenaMs(pause.server_at)),
-        delta = ms / 1000
+        delta = ms / 1000,
+        simulationMs = Math.max(0, arenaMillis(c) - arenaPauseAnchorMillis(run))
     const { pause: ignored, ...rest } = run
+    const simulation = shiftArenaSimulationClocks(run, simulationMs, phase)
     const resumed = {
         ...rest,
+        ...simulation,
         clock_total_paused_ms: npcArenaClockPauseTotal(run, arenaMillis(c)),
+        clock_pause_checkpoint_ms: run.summon_perform?.paused ? arenaMillis(c) : undefined,
+        ...(run.action_started_at === undefined ? {} : { action_started_at: shifted(run.action_started_at, delta) }),
         energy: run.energy ? map(run.energy, (value) => ({ ...value, at: shifted(value.at, delta) })) : undefined,
         gcd_until: map(run.gcd_until, (value) => deadline(value, ms)),
-        ai_next_at: deadline(run.ai_next_at, ms),
-        pet_ai: map(run.pet_ai, (value) => ({
-            ...value,
-            moving: false,
-            ready_at: shifted(value.ready_at, ms),
-            gcd_until: deadline(value.gcd_until, ms),
-            cooldowns: map(value.cooldowns, (value) => deadline(value, ms)),
-            groups: map(value.groups, (value) => deadline(value, ms)),
-        })),
-        pet_sp: map(run.pet_sp, (value) => ({
-            ...value,
-            at: shifted(value.at, ms),
-            lock_until: deadline(value.lock_until, ms),
-        })),
-        in_fight: map(run.in_fight, (value) => ({
-            ...value,
-            entered_report_at: value.entered_report_at ?? value.entered_at,
-            entered_at: shifted(value.entered_at, delta),
-        })),
+        pet_ai: map(simulation.pet_ai, (value) => ({ ...value, moving: false })),
         trainer_skills: map(run.trainer_skills, (value) => ({ ...value, ready_at: shifted(value.ready_at, ms) })),
         trainer_effects: (run.trainer_effects ?? []).map((value) => ({ ...value, at_ms: value.at_ms + ms })),
-        controls: map(run.controls, (value) => ({
-            ...value,
-            expires_ms:
-                value.expires_ms === null ? null : (BigInt(value.expires_ms) + BigInt(Math.round(ms))).toString(),
-        })),
+        ...(run.summon_presentation
+            ? {
+                  summon_presentation: {
+                      ...run.summon_presentation,
+                      normal_ready_at_ms: deadline(run.summon_presentation.normal_ready_at_ms, ms),
+                  },
+              }
+            : {}),
         trainer_casts: (run.trainer_casts ?? []).map((value) => {
             if (value.stopped || !value.client_at_ms || value.client_at_ms === '0' || pause.client_at_ms === '0')
                 return value
@@ -120,15 +117,13 @@ export function updateNpcArenaPause(c, request) {
         }),
         last_tick: undefined,
     }
-    for (const key of phase === 3 ? ['first_until'] : ['regular_started_at', 'end_at', 'score_at'])
-        if (run[key] !== undefined) resumed[key] = shifted(run[key], delta)
     c.state.combat.npcDuel = resumed
     publishNpcArenaClock(c)
     const until = phase === 3 ? resumed.first_until : resumed.end_at
     const costStage = phase === 4 && arenaCostStage(c)
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: phase,
-        status_endtime: String(Math.ceil(until)),
+        status_endtime: npcArenaDeadlineSeconds(c, until),
         enter_type: 0,
         ...(costStage ? { cost_change: true } : {}),
         ...arenaFeverInfo(c),

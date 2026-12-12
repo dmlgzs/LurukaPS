@@ -7,11 +7,7 @@ import {
     arenaSnapshotView,
 } from '../src/npc-kibo-snapshots.js'
 import { resetArenaOrigins, withoutArenaOrigins } from '../src/npc-kibo-origins.js'
-import { configuration } from '../src/config.js'
-import { Tables } from '../src/player.js'
-import { Protocol } from '../src/protocol.js'
-import { Store } from '../src/store.js'
-import { Game } from '../src/game.js'
+import { npc501Fixture } from './npc-arena-501-fixture.js'
 import { arenaPetSkills } from '../src/kibo-arena-attributes.js'
 import { arenaElementExecutionInput } from '../src/npc-kibo-damage-inputs.js'
 import { arenaExecutionProperty } from '../src/npc-kibo-execution-properties.js'
@@ -67,28 +63,13 @@ test('client entity rebuild and terminal serialization discard manager storage t
 })
 
 test('real-schema creation/release is transactional with HP, avoids immediate SQLite writes and strips manager state on settlement', () => {
-    const cfg = configuration(),
-        tables = new Tables(cfg.tables),
-        protocol = new Protocol(cfg.base)
-    let now = 1800000000,
-        seq = 1
-    const store = new Store(':memory:'),
-        game = new Game(protocol, store, tables, { clock: () => now }),
-        session = {}
-    const call = (name, data = {}) => {
-        const entry = protocol.byName.get('CSProto' + name)
-        return game.dispatch(session, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, data) })
-    }
-    const state = () => store.load(session.id).state
+    const fixture = npc501Fixture('npc-snapshot-registry'),
+        { tables, store, game, session, call, state } = fixture
     try {
-        call('EnterGame', { open_id: 'npc-snapshot-registry' })
-        call('KiboDuelGetGroup', { u32: 501 })
+        fixture.prepare()
         call('MultiCampaignCreate', { dungeon_id: 40007 })
-        call('MultiCampaignPlayerLoaded')
-        call('MultiCampaignPlayerLoadFinish')
-        call('KiboDuelArenaFirstConfirmReq')
-        now = state().combat.npcDuel.intro_until
-        game.tick(session.id, session)
+        fixture.ready()
+        const now = fixture.nowMs / 1000
         const run = state().combat.npcDuel,
             active = Object.values(run.actors).filter((actor) => run.in_fight[actor.uuid])
         const self = active.find((actor) => actor.camp === 1),

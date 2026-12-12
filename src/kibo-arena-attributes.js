@@ -1,8 +1,36 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { pairs } from './battle.js'
+import { pairs, specialAttributes } from './battle.js'
+import { petDuelComprehension } from './pet-duel-comprehension.js'
+import { geneStartupSkills } from './pet-dna-skills.js'
+import { numericGeneAttributes } from './pet-gene-numeric.js'
+import { petSoulAttributes } from './pet-star-soul.js'
+import { arenaBaseProperties, arenaBasePropertyValue } from './npc-kibo-properties.js'
 const skillLogicIndices = new WeakMap()
 const childSkillIndices = new WeakMap()
+const individualIndices = new WeakMap()
+
+function individualAttributes(tables) {
+    if (!individualIndices.has(tables)) {
+        const rows = tables.get('battle_info'),
+            groups = new Map()
+        for (const row of rows) {
+            const [group, kind] = String(row.attrGroup).split('|').map(Number)
+            if (group > 0 && kind === 3) groups.set(group, row.attrVal)
+        }
+        individualIndices.set(tables, {
+            hobbies: new Map(tables.get('pet_hobby').map((row) => [row.id, pairs(row.baseAttribute)])),
+            ratios: new Set(rows.filter((row) => row.isRatio === 1).map((row) => row.attrVal)),
+            extras: new Map(
+                rows.map((row) => [
+                    row.attrVal,
+                    groups.get(Number(String(row.attrGroup).split('|')[0])) ?? row.attrVal,
+                ]),
+            ),
+        })
+    }
+    return individualIndices.get(tables)
+}
 
 export function arenaSkillLevels(tables, modules) {
     let children = childSkillIndices.get(tables)
@@ -37,7 +65,7 @@ export function arenaPetSkills(tables, petId) {
     const pet = tables.find('pet', petId)
     ensure(pet, 'Arena pet configuration unavailable', ErrorCode.GameConfig)
     const skills = new Map()
-    for (const field of ['fixedSkillList', 'kiboBPropertyskillList', 'kiboSkillList'])
+    for (const field of ['kiboSkillList', 'kiboBPropertyskillList'])
         for (const token of String(pet[field] || '')
             .split('|')
             .filter(Boolean)) {
@@ -47,7 +75,12 @@ export function arenaPetSkills(tables, petId) {
                 'Invalid arena skill configuration',
                 ErrorCode.GameConfig,
             )
-            skills.set(slot, { skill_slot: slot, skill_id: id, skill_lv: level, type: 1 })
+            skills.set(slot, {
+                skill_slot: slot,
+                skill_id: id,
+                skill_lv: level,
+                type: field === 'kiboBPropertyskillList' ? 1 : 0,
+            })
         }
     // These are skill IDs, not pet_dna IDs. Keep them as passive skills.
     return [
@@ -59,7 +92,7 @@ export function arenaPetSkills(tables, petId) {
     ]
 }
 
-export function arenaPetAttributes(tables, petId, level) {
+export function arenaPetAttributes(tables, petId, level, profile = null) {
     const pet = tables.find('pet', petId)
     const growId = Number(tables.get('game').find((row) => row.title === 'PETGROW_ID')?.value)
     const base = tables.find('template_value', pet?.kiboArenaBaseTemplateID || pet?.propertyId)
@@ -79,35 +112,76 @@ export function arenaPetAttributes(tables, petId, level) {
     }
     const attributes = new Map()
     for (const [id, factor] of pairs(growth.baseAttribute))
-        attributes.set(id, Math.fround(Math.fround(factor) * Math.fround(values.get(id) ?? 1)))
-    for (const [id, value] of pairs(pet.kiboBaseAttribute)) attributes.set(id, value)
-    // The client explicitly resets these four attributes in the arena builder.
-    for (const id of [110, 226, 227, 105]) attributes.set(id, 0)
-    // SPSystem.InitKiboRingConfig sets base attribute6 to slot206's capacity.
-    // Publish that same capacity for actors before local SP system startup.
-    const ultimate = skills.find((skill) => skill.skill_slot === 206)
-    const maxSp = ultimate && arenaSkillLogic(tables, ultimate.skill_id)?.kiBoSpMax
-    ensure(maxSp > 0, 'Arena pet maximum energy unavailable', ErrorCode.GameConfig)
-    attributes.set(6, maxSp * 10000)
+        attributes.set(id, (factor * (values.get(id) ?? 1)) / (specialAttributes.has(id) ? 10000 : 1))
+    if (profile) {
+        const model = individualAttributes(tables),
+            hobby = model.hobbies.get(profile.feature || 1)
+        ensure(hobby, 'Pet duel hobby configuration is unavailable', ErrorCode.GameConfig)
+        // Current PetBaseAttrProvider0601c48d: normal traits use multiplication;
+        // ratio traits add their hobby and arena aptitude values instead.
+        for (const row of petDuelComprehension(tables, profile)) {
+            if (!attributes.has(row.attr_id)) continue
+            const before = attributes.get(row.attr_id),
+                trait = hobby.get(row.attr_id) ?? 100
+            attributes.set(
+                row.attr_id,
+                model.ratios.has(row.attr_id) ? before + trait + row.value : before * (trait / 100) * (row.value / 100),
+            )
+        }
+    }
+    for (const [id, value] of pairs(pet.kiboBaseAttribute))
+        attributes.set(id, value / (specialAttributes.has(id) ? 10000 : 1))
+    if (profile) {
+        for (const [id, value] of numericGeneAttributes(tables, profile))
+            attributes.set(id, (attributes.get(id) ?? 0) + value)
+        // Current petState.getPetOriginalProperty_New passes heroId0 in arena:
+        // no hero inheritance. PetStarSoulAttrProvider remains active and
+        // routes cumulative attrSumParam through ResolveAttrGroup.extraId.
+        const extras = individualAttributes(tables).extras
+        for (const [source, value] of petSoulAttributes(tables, profile)) {
+            const id = extras.get(source) ?? source
+            attributes.set(id, (attributes.get(id) ?? 0) + value)
+        }
+    }
+    // These are the pre-initialization wire values. SPSystem overwrites its
+    // runtime bases later; publishing simulator zeroes/capacity here discards
+    // the current roster contract and its outside-battle preview values.
     // Keep wire fixed-point units: the receiving client performs its normal
     // SpecialAttList conversion. Do not apply old-mode KIBO_DUEL_TEMPLATE_*.
     const attrs = {
         attrs: [...attributes]
             .sort((a, b) => a[0] - b[0])
             .map(([attr_id, value]) => {
+                const raw = value * (specialAttributes.has(attr_id) ? 10000 : 1)
                 ensure(
-                    Number.isSafeInteger(Math.trunc(value)),
+                    Number.isSafeInteger(Math.trunc(raw)),
                     'Arena attribute exceeds numeric range',
                     ErrorCode.GameConfig,
                 )
-                return { attr_id, attr_val: String(Math.trunc(value)) }
+                return { attr_id, attr_val: String(Math.trunc(raw)) }
             }),
     }
-    const hp = Math.floor((attributes.get(5) ?? 0) / 10000)
+    const hp = arenaBasePropertyValue(tables, arenaBaseProperties(tables, attrs), 5)
     ensure(hp > 0 && hp <= 0xffffffff, 'Invalid arena pet HP', ErrorCode.GameConfig)
     return {
         attrs,
-        skills: [{ module_type: 4, sub_modules: [{ sub_module_id: 0, attrs: { attrs: [] }, skills: { skills } }] }],
+        skills: [
+            { module_type: 4, sub_modules: [{ sub_module_id: 0, attrs: { attrs: [] }, skills: { skills } }] },
+            ...(profile
+                ? [
+                      {
+                          module_type: 5,
+                          sub_modules: [
+                              {
+                                  sub_module_id: 0,
+                                  attrs: { attrs: [] },
+                                  skills: { skills: geneStartupSkills(tables, profile, { includeNumeric: true }) },
+                              },
+                          ],
+                      },
+                  ]
+                : []),
+        ],
         hp,
     }
 }

@@ -22,6 +22,10 @@ test('current501 hard trainer resumes ordered deployment after the guide-control
         const run = f.state().combat.npcDuel
         const second = enemies().find((actor) => actor.config_id === 500072)
         assert(second && !run.in_fight[second.uuid])
+        // The first deployment paid the initial point. The guide's later
+        // second-card request must use real recovered resources.
+        f.advance(arenaTiming(f.tables, f.duel.id).schedule[0].interval * 1000)
+        f.tick()
         f.call('PVEEnemySummonReq', {
             pet_guid: second.uuid,
             pos: run.positions.enemySummon.pos,
@@ -50,7 +54,7 @@ test('current501 hard trainer resumes ordered deployment after the guide-control
         const encode = f.protocol.encode
         let injected = false
         f.protocol.encode = function (name, value) {
-            if (name === f.protocol.byName.get('SCProtoKiboInFightChange').rsp) {
+            if (name === f.protocol.byName.get('SCProtoKiboDuelPlaySummonActionStart').rsp) {
                 injected = true
                 throw Error('npc-hard-summon-codec')
             }
@@ -65,18 +69,46 @@ test('current501 hard trainer resumes ordered deployment after the guide-control
         assert.deepEqual(f.state(), before)
         assert.deepEqual(f.sql(), sql)
         assert.deepEqual(f.sequences(), sequences)
-        const packets = f.tick()
+        const actionPackets = f.tick()
+        assert.equal(f.decode(actionPackets, 'SCProtoKiboDuelPlaySummonActionStart').length, 1)
+        assert.equal(fighting().length, 2, '11815 starts the native action, not deployment')
+        const pending = f.state().combat.npcDuel.npc_summon
+        assert.equal(pending.pet_guid, expected.uuid)
+        f.advance(1000)
+        const actionBefore = structuredClone(f.state()),
+            actionSql = f.sql()
+        try {
+            f.protocol.encode = function (name, value) {
+                if (name === f.protocol.byId.get(11811).rsp) throw Error('npc-action-finish-codec')
+                return encode.call(this, name, value)
+            }
+            assert.throws(
+                () => f.call('KiboDuelPlaySummonActionFinish', { uuid: String(run.npc_id) }),
+                /npc-action-finish-codec/,
+            )
+            assert.deepEqual(f.state(), actionBefore)
+            assert.deepEqual(f.sql(), actionSql)
+        } finally {
+            f.protocol.encode = encode
+        }
+        const packets = f.call('KiboDuelPlaySummonActionFinish', { uuid: String(run.npc_id) })
         assert.equal(fighting().length, 3)
         const change = f.decode(packets, 'SCProtoKiboInFightChange').flatMap((packet) => packet.changes)
         assert(change.some((item) => item.kibo_guid === expected.uuid && item.in_fight))
         const after = f.state().combat.npcDuel
-        assert(after.ai_next_at >= f.nowMs + 100 && after.ai_next_at <= f.nowMs + 200)
+        assert(after.ai_next_at >= f.nowMs - 900 && after.ai_next_at <= f.nowMs - 800)
         const timing = arenaTiming(f.tables, f.duel.id)
         const previousEnergy = before.combat.npcDuel.energy[2]
-        assert(f.nowMs / 1000 - after.regular_started_at < (timing.schedule[1]?.at ?? Infinity))
+        const elapsed = previousEnergy.at - after.regular_started_at,
+            segment = timing.schedule.findLast((row) => row.at <= elapsed),
+            next = timing.schedule.find((row) => row.at > segment.at)
+        assert(
+            f.nowMs / 1000 - after.regular_started_at < (next?.at ?? Infinity),
+            'the checked recovery interval stays inside one current phase',
+        )
         const recovered = Math.min(
             timing.max,
-            previousEnergy.points + ((f.nowMs / 1000 - previousEnergy.at) * 100) / timing.schedule[0].interval,
+            previousEnergy.points + ((f.nowMs / 1000 - previousEnergy.at) * 100) / segment.interval,
         )
         assert(
             Math.abs(after.energy[2].points - (recovered - 100)) < 1e-6,
@@ -84,6 +116,11 @@ test('current501 hard trainer resumes ordered deployment after the guide-control
         )
         assert.deepEqual(hp(), beforeHp, 'deployment must not fabricate damage or deaths')
         assert(!after.result)
+        assert.equal(
+            f.decode(f.call('KiboDuelPlaySummonActionFinish', { uuid: String(run.npc_id) }), 'SCProtoKiboInFightChange')
+                .length,
+            0,
+        )
         f.advance(250)
         assert.equal(f.decode(f.tick(), 'SCProtoKiboInFightChange').length, 0, 'healthy full field is not replaced')
         assert.equal(fighting().length, f.duel.KiboNumber)

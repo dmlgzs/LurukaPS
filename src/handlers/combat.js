@@ -49,7 +49,9 @@ import { rescueActors, cancelRescue } from '../actor-rescue.js'
 import { recordNpcArenaDeaths } from '../npc-kibo-battle.js'
 import { recordArenaHpStatistics, publishArenaStatistics } from '../npc-kibo-statistics.js'
 import { recordArenaTrainerSkill, recordArenaTrainerStop } from '../npc-kibo-trainer-skills.js'
+import { consumeArenaSummonSkillEcho } from '../npc-arena-summon-presentation.js'
 import { recordArenaControlEvent } from '../npc-kibo-controls.js'
+import { recordArenaGuideCost } from '../npc-kibo-guide-cost.js'
 import { recordArenaDamageElement, arenaDamageRecord, arenaDamageElement } from '../npc-kibo-damage-inputs.js'
 import { arenaNumericalConfig } from '../npc-kibo-damage-amounts.js'
 import { arenaHurtIsDuplicate } from '../npc-kibo-hurt-receipts.js'
@@ -216,6 +218,7 @@ export function registerCombat(on) {
     on('RescueCancel', cancelRescue)
     on('ReviveHero', reviveFriendlyActor)
     const startSkill = (c, r) => {
+        if (consumeArenaSummonSkillEcho(c, r)) return
         if (isRetiredTrialActor(c.state, r.unit_id) || inactivePlayerTransform(c.tables, c.state, r.unit_id)) return
         if (cultPreviewSkill(c, r)) return
         const id = skillActorKey(c, r, r.skill?.skill_id)
@@ -280,6 +283,7 @@ export function registerCombat(on) {
         c.state.sharedTeamRun ? c.sharedTeamRuns.syncSkill(c, r, 'start', startSkill) : startSkill(c, r),
     )
     const stopSkill = (c, r) => {
+        if (consumeArenaSummonSkillEcho(c, r, true)) return
         if (isRetiredTrialActor(c.state, r.unit_id) || inactivePlayerTransform(c.tables, c.state, r.unit_id)) return
         if (cultPreviewSkill(c, r, true)) return
         const skillId = Number(u64(r.skill_id))
@@ -414,6 +418,7 @@ export function registerCombat(on) {
         let entrustDamageChanged = false,
             cultScoreDirty = false,
             ownedDeaths,
+            arenaKillNotices,
             playerDamage = 0n,
             characterHealingCounts,
             effectAcquisitions,
@@ -678,11 +683,13 @@ export function registerCombat(on) {
                     }
                     boundedSet(battle.entities, id, value, 512)
                     rememberCombatEnemyPresentation(c.state, id, definition.pack_id)
-                    if (definition.npc_duel)
-                        recordArenaHpStatistics(c, id, source, previous.hp ?? definition.max_hp, hp, {
+                    if (definition.npc_duel) {
+                        const notice = recordArenaHpStatistics(c, id, source, previous.hp ?? definition.max_hp, hp, {
                             hurt,
                             batchTime: r.base_time,
                         })
+                        if (notice) (arenaKillNotices ??= []).push(notice)
+                    }
                     if (died && !definition.npc_duel && recordGuidedKill(c.tables, c.state, value, c.now))
                         notifyActive(c)
                     changed.set(id, {
@@ -950,6 +957,7 @@ export function registerCombat(on) {
                 recordArenaControlEvent(c, e)
                 recordArenaElementOrigin(c, e)
                 recordArenaDamageElement(c, e)
+                recordArenaGuideCost(c, e)
                 if (rubyConsumption || e.buff?.cfg_id === 103002049 || c.state.combat.rubyConsumeRuntime) {
                     rubyConsumption ??= rubyConsumeObserver(c)
                     rubyConsumption.element(e, priorTeachingElement)
@@ -1010,7 +1018,10 @@ export function registerCombat(on) {
         }
         for (const { source, hp, definition, transition, duplicate } of enemyHurts) {
             const hurt = rows[source].hurt_info,
-                view = enemyHpView(definition, hp),
+                // Arena rows share the final batch HP snapshot already sent in10009.
+                // World phase edges continue using their per-row transition HP.
+                replyHp = definition?.npc_duel ? (entity(hurt.tar_id)?.hp ?? hp) : hp,
+                view = enemyHpView(definition, replyHp),
                 accepted = acceptedHurtNotification(r.battle_info[source].hurt_info, hurt, view.hp, currentSp)
             if (definition?.hp_phases) {
                 flush()
@@ -1037,7 +1048,8 @@ export function registerCombat(on) {
                 flush()
             } else notifications.push({ hurt_info: accepted })
         }
-        flush()
+        const deferArenaHurt = !c.sharedBattle && battle.npcDuel?.map_id === c.state.world.map_id
+        if (!deferArenaHurt) flush()
         if (c.sharedBattle) return
         recordPlayerDamageReport(c, playerDamage)
         effectAcquisitions?.finish()
@@ -1059,6 +1071,9 @@ export function registerCombat(on) {
         recordOverlimitDamageReport(c, overlimitCounts)
         recordDamagePeakReport(c, { effective: effectiveDamagePeak, native: nativeDamagePeak })
         recordNpcArenaDeaths(c)
+        if (arenaKillNotices) for (const notice of arenaKillNotices) c.push('CSProtoKiboDuelKillEvent', notice)
+        // Current arena order: authoritative HP, score, kill notice, hurt ACK.
+        if (deferArenaHurt) flush()
         if (arenaKillsBefore !== c.state.combat.npcDuel?.accepted_kill_events && recordNpcFastKill(c))
             notifyConditionAchievements(c, 'npc-fast-kill')
         settleNoDamageBossDeaths(c, deadGroups)

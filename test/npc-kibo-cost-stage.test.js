@@ -181,7 +181,7 @@ test('a restarted arena begins with the configured normal interval and publishes
         f.set(f.run().intro_until)
         assert.equal(changes(f.tick()).length, 0)
         assert.equal(f.run().cost_stage_sent, undefined)
-        assert.equal(f.run().energy[1].points, 100)
+        assert.equal(f.run().energy[1].points, 0)
         f.set(f.run().regular_started_at + 19)
         assert.equal(changes(f.tick()).length, 1)
     } finally {

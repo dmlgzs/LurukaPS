@@ -1,10 +1,9 @@
-import { arenaContext, arenaMillis, secondsToArenaMs } from './npc-kibo-time.js'
+import { arenaContext, arenaMillis, arenaSimulationMillis } from './npc-kibo-time.js'
 import fs from 'node:fs'
 import { ensure } from './handlers/common.js'
 import { u64 } from './combat-state.js'
 const { elements } = JSON.parse(fs.readFileSync(new URL('../configs/npc-arena-controls.json', import.meta.url), 'utf8'))
-const time = (c) =>
-    BigInt(c.state.combat.npcDuel.pause ? secondsToArenaMs(c.state.combat.npcDuel.pause.server_at) : arenaMillis(c))
+const time = (c) => BigInt(arenaSimulationMillis(c))
 const active = (c, effect) => effect.expires_ms === null || BigInt(effect.expires_ms) > time(c)
 
 function reportedExpiry(c, begin, duration, paused) {

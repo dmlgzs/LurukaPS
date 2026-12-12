@@ -34,7 +34,7 @@ import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-
 import { publishWorldBossDaily } from './world-boss-daily.js'
 import { refreshWorldBossRespawns } from './world-boss-respawn.js'
 import { worldBossRespawnDue } from './world-boss-respawn-state.js'
-import { registerTeamV2 } from './team-v2.js'
+import { registerTeamV2, TeamV2Reason } from './team-v2.js'
 import { withGmBattleSession } from './gm-session-battle.js'
 import { reconcilePetChoiceReceiptGroup } from './pet-choice-receipt-group.js'
 import { prepareStarterPetChoice } from './starter-pet-choice.js'
@@ -139,7 +139,7 @@ import { recordActivityLoginDays } from './activity-login-days.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
 import { abyssDataSnapshot } from './abyss-data.js'
 import { abyssClockSnapshot } from './abyss-clock.js'
-import { npcArenaClockSnapshot } from './npc-kibo-campaign-clock.js'
+import { npcArenaClockSnapshot, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import { registerAbyssChallenge } from './handlers/abyss-challenge.js'
 import { ensureAbyssScene } from './abyss-scene.js'
 import { recoverRetiredAbyssRun } from './abyss-source-recovery.js'
@@ -152,6 +152,7 @@ import { prepareWeeklyQuota, weeklyDungeonSnapshot, weeklyQuotaDue } from './wee
 import { prepareCropOutcomes } from './crop-rewards.js'
 import { reconcileHomeStage } from './home-stage.js'
 import { npcArenaTickDue, forkNpcArenaRuntime, tickNpcArena } from './npc-kibo-service.js'
+import { arenaCorpseDeadline } from './npc-kibo-corpses.js'
 import { secondsToArenaMs } from './npc-kibo-time.js'
 import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
 import { npcArenaStatistics } from './npc-kibo-statistics.js'
@@ -1016,6 +1017,34 @@ export class Game {
         })
         return true
     }
+    resetSoloArenaLobby(c) {
+        if (this.legacyMatchTeams.roomFor(c.id) || this.teamV2.roomFor(c.id)) return false
+        // Current TeamMatchDataBeh keeps these separately from9567. Empty
+        // invite reason0 is a no-op in OnInviteSync; don't invent a cancellation.
+        c.pushBefore('CSProtoTeamV2MatchNotify', {
+            typ: 1,
+            dungeon_system_id: 0,
+            match_time: '0',
+            succeed: false,
+            reason: 1,
+            match: { state: 0, timestamp: '0' },
+        })
+        c.pushBefore('CSProtoTeamV2TeamUpdateNotify', {
+            reason: TeamV2Reason.LOGIN,
+            team: {
+                team_id: '0',
+                typ: 1,
+                captain: 0,
+                member_list: [],
+                state: 0,
+                target: { dungeon_system_id: 0, dungeon_end_time: '0' },
+                limit: { level: 0 },
+                change_target: { dungeon_system_id: 0, dungeon_end_time: '0' },
+                play: { map_id: 0, line_id: 0 },
+            },
+        })
+        return true
+    }
     packet(id, value = {}, meta = {}) {
         const e = typeof id === 'number' ? this.protocol.byId.get(id) : this.protocol.byName.get(id)
         if (!e?.rsp) throw Error(`No response schema for ${id}`)
@@ -1061,6 +1090,14 @@ export class Game {
         }
         for (const packet of packets) {
             if (
+                [11805, 11876].includes(packet.id) &&
+                !packet.error &&
+                (!packet.recipient || packet.recipient === session.id)
+            ) {
+                session.npcArenaTick = true
+                session.npcArenaWakeMs = 0
+            }
+            if (
                 packet.id !== 11800 ||
                 !packet.payload ||
                 packet.error ||
@@ -1068,7 +1105,7 @@ export class Game {
             )
                 continue
             const status = this.protocol.decode(this.protocol.byId.get(11800).rsp, packet.payload).status
-            session.npcArenaTick = [2, 3, 4, 5, 6].includes(status)
+            session.npcArenaTick = [2, 3, 4, 5, 6, 7].includes(status)
             session.npcArenaWakeMs = 0
         }
     }
@@ -1466,15 +1503,23 @@ export class Game {
                             now,
                             arena_now_ms: this.arenaTime(now),
                         }),
-                        status_endtime: String(
-                            Math.ceil(
-                                activeState.combat?.npcDuel?.result
-                                    ? (activeState.combat.npcDuel.exit_at ?? now)
-                                    : (activeState.combat?.npcDuel?.end_at ??
-                                          activeState.combat?.npcDuel?.first_until ??
-                                          now),
-                            ),
-                        ),
+                        status_endtime:
+                            [3, 4].includes(arena_status) && !activeState.combat?.npcDuel?.result
+                                ? npcArenaDeadlineSeconds(
+                                      { state: activeState },
+                                      arena_status === 3
+                                          ? activeState.combat.npcDuel.first_until
+                                          : activeState.combat.npcDuel.end_at,
+                                  )
+                                : String(
+                                      Math.ceil(
+                                          activeState.combat?.npcDuel?.result
+                                              ? (activeState.combat.npcDuel.exit_at ?? now)
+                                              : (activeState.combat?.npcDuel?.end_at ??
+                                                    activeState.combat?.npcDuel?.first_until ??
+                                                    now),
+                                      ),
+                                  ),
                         enter_type: 0,
                     }),
                 )
@@ -2055,6 +2100,7 @@ export class Game {
                 }
                 bindCurrencySpendingContext(context)
                 context.clearSoloCampaignMembers = () => this.clearSoloCampaignMembers(context)
+                context.resetSoloArenaLobby = () => this.resetSoloArenaLobby(context)
                 if (!battleReport) {
                     prepareStamina(this.tables, state, now)
                     preparePetHandbook(this.tables, state)
@@ -2762,20 +2808,35 @@ export class Game {
         if (session?.npcArenaWakeMs > ms) return []
         const check = this.store.read(id, (state) => {
             const run = state.combat?.npcDuel,
-                phase = state.multiCampaign?.arena_status
+                phase = state.multiCampaign?.arena_status,
+                corpseAt = arenaCorpseDeadline(state)
             const active =
                 !!run &&
                 run.map_id === state.world.map_id &&
-                [3, 4, 5, 6].includes(phase) &&
-                !run.pause &&
+                (([3, 4, 5, 6].includes(phase) &&
+                    (!run.pause ||
+                        run.summon_perform ||
+                        (phase === 4 && (run.scores[1] <= 0 || run.scores[2] <= 0)))) ||
+                    Number.isFinite(corpseAt)) &&
                 run.entities_sent !== false &&
                 state.kiboDuelLoadingCompleteAt !== undefined
             const deadline =
-                phase === 3 ? run?.first_until : phase === 6 ? run?.intro_until : phase === 5 ? run?.exit_at : undefined
+                phase === 3
+                    ? run?.first_until
+                    : phase === 6
+                      ? run?.result
+                          ? run.exit_at
+                          : run?.intro_until
+                      : phase === 5
+                        ? run?.exit_at
+                        : undefined
             return {
                 active,
                 due: active && npcArenaTickDue(state, exact),
-                wake: active && Number.isFinite(deadline) ? secondsToArenaMs(deadline) : 0,
+                wake:
+                    active && (Number.isFinite(deadline) || Number.isFinite(corpseAt))
+                        ? Math.min(Number.isFinite(deadline) ? secondsToArenaMs(deadline) : Infinity, corpseAt)
+                        : 0,
             }
         })
         if (session) {

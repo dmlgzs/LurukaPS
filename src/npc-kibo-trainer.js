@@ -3,6 +3,45 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mainHeroConfigId } from './main-hero.js'
 import { retireTrialActors, temporaryHeroes } from './trial-actors.js'
+import { heroModules } from './battle.js'
+
+export function arenaNpcUnitId(tables, duel) {
+    const spawner = tables.find('world_spawner', duel.worldSpawnerId),
+        unit = spawner && tables.find('unit', spawner.resourceId)
+    ensure(unit, 'Arena NPC resource unit reference unavailable', ErrorCode.GameConfig)
+    return unit.id
+}
+
+export function arenaTrainerInfo(tables, state, hero, selectedSkills) {
+    const info = heroModules(tables, state, hero),
+        attrs = new Map(),
+        skills = new Map()
+    for (const module of info.modules)
+        for (const sub of module.sub_modules) {
+            for (const row of sub.attrs?.attrs ?? [])
+                attrs.set(row.attr_id, (attrs.get(row.attr_id) ?? 0n) + BigInt(row.attr_val))
+            for (const skill of sub.skills?.skills ?? []) skills.set(`${skill.skill_slot}:${skill.skill_id}`, skill)
+        }
+    for (const title of ['KIBO_DUEL_SUMMON_NORM_TIMELINE_SKILL', 'KIBO_DUEL_SUMMON_KEY_TIMELINE_SKILL']) {
+        const id = Number(tables.get('game').find((row) => row.title === title)?.value)
+        ensure(tables.find('skill', id), 'Arena summon presentation skill unavailable', ErrorCode.GameConfig)
+        skills.set(`0:${id}`, { skill_slot: 0, skill_id: id, skill_lv: 1, type: 0 })
+    }
+    for (const skill of selectedSkills) skills.set(`${skill.skill_slot}:${skill.skill_id}`, skill)
+    return {
+        hero_guid: hero.guid,
+        hero_conf_id: hero.conf_id,
+        hero_lv: hero.hero_lv,
+        hero_star: hero.hero_star,
+        hero_grade: hero.hero_grade,
+        attrs: {
+            attrs: [...attrs]
+                .sort((a, b) => a[0] - b[0])
+                .map(([attr_id, value]) => ({ attr_id, attr_val: value.toString() })),
+        },
+        skills: [...skills.values()],
+    }
+}
 
 export function arenaTrainer(tables, state, duel, formation) {
     if (!duel.trialRole) {

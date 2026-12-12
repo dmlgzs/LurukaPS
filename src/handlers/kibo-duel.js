@@ -1,6 +1,8 @@
 import { pushSceneMode } from '../scene-mode.js'
+import { cancelArenaSummonPresentation } from '../npc-arena-summon-presentation.js'
 import { startCultTrialBattle } from '../cult-trial.js'
 import { ErrorCode } from '../error-codes.js'
+import { arenaFirstCardInfo } from '../npc-kibo-card.js'
 import { registerNpcArenaResults } from '../npc-kibo-result.js'
 import { duelProgressSnapshot } from '../kibo-duel-progress.js'
 import { KIBO_LOCKED_SLOT, duelPresetSnapshotGroups, registerDuelPresetEditing } from '../kibo-duel-presets.js'
@@ -24,6 +26,7 @@ import {
     prepareArenaTrainer,
     clearArenaTrialTrainer,
     expireArenaTrialTrainer,
+    arenaTrainerInfo,
 } from '../npc-kibo-trainer.js'
 import { trialPayload } from './trial-groups.js'
 import { currentMapMember } from '../current-map-member.js'
@@ -34,7 +37,7 @@ import { syncStoryCampaignEnemies } from './story-campaign.js'
 import { exitEntrust, syncEntrust, startMaterialDungeon, restartMaterialDungeon } from './entrust.js'
 import { acknowledgeAbyssSceneLoaded } from '../abyss-scene.js'
 import { publishAbyssClock } from '../abyss-clock.js'
-import { publishNpcArenaClock } from '../npc-kibo-campaign-clock.js'
+import { publishNpcArenaClock, npcArenaDeadlineSeconds } from '../npc-kibo-campaign-clock.js'
 import { publishAbyssEnemyPresence } from '../abyss-presence.js'
 
 const ids = (text) =>
@@ -179,21 +182,20 @@ export function arenaAttributePayload(tables, state) {
     ensure(group?.pet_guids?.length === 8, 'Arena formation unavailable')
     const duel = tables.find('kibo_duel', state.multiCampaign?.duel_id ?? group.duel_id)
     const hero = arenaTrainer(tables, state, duel, group)
-    const heroBase = heroModules(tables, state, hero),
-        infos = []
+    const infos = []
     for (const entry of group.pet_guids) {
         if (entry.id === '0') continue
         let profile
         if (entry.is_trial) {
             const trial = tables.find('trial_pet', Number(entry.id))
             ensure(trial, 'Trial pet configuration unavailable', ErrorCode.TrialPetNotExist)
-            const source =
-                state.pets.find((p) => p.config_id === trial.trialPet) ?? state.kiboDuelTrialProfiles?.[entry.id]
-            ensure(source, 'Trial pet profile unavailable', ErrorCode.PetNotExist)
-            profile = { ...source, guid: entry.guid, config_id: trial.trialPet, lv: trial.trialPetLevel, hero_id: '0' }
+            // A configured trial is not the player's matching owned instance.
+            // The arena roster carries its species/level and intrinsic skills;
+            // permanent DNA, aptitude and appearance never leak into it.
+            profile = { guid: entry.guid, config_id: trial.trialPet, lv: trial.trialPetLevel }
         } else profile = state.pets.find((p) => p.guid === entry.id)
         ensure(profile, 'Arena pet unavailable')
-        const attributes = arenaPetAttributes(tables, profile.config_id, profile.lv)
+        const attributes = arenaPetAttributes(tables, profile.config_id, profile.lv, entry.is_trial ? null : profile)
         infos.push({
             pet_guid: entry,
             attrs: attributes.attrs,
@@ -202,20 +204,11 @@ export function arenaAttributePayload(tables, state) {
             pet_lv: profile.lv,
             pet_color: profile.color ?? 0,
             special: profile.special ?? 0,
-            gene_list: (profile.gene_infos ?? []).map((g) => g.gene_id),
         })
     }
     return {
         infos,
-        hero_info: {
-            hero_guid: hero.guid,
-            hero_conf_id: hero.conf_id,
-            hero_lv: hero.hero_lv,
-            hero_star: hero.hero_star,
-            hero_grade: hero.hero_grade,
-            attrs: heroBase.modules[0].sub_modules[0].attrs,
-            skills: group.hero_skills ?? [],
-        },
+        hero_info: arenaTrainerInfo(tables, state, hero, group.hero_skills ?? []),
     }
 }
 function saveArenaGroup(arena, protocol, group) {
@@ -458,10 +451,21 @@ export function registerKiboDuel(on, tables, protocol) {
             name,
         })
         c.pushBefore('CSProtoKiboDuelAttrInfoSync', arenaAttributePayload(tables, c.state))
+        c.resetSoloArenaLobby?.()
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', { pet_guids: petGuids })
-        c.pushBefore('SCProtoKiboDuelArenaFirstInfoSync', { id: c.id, pet_guid: c.state.kiboDuelFirstGuid })
+        c.pushBefore(
+            'SCProtoKiboDuelArenaFirstInfoSync',
+            arenaFirstCardInfo(tables, c.state, c.id, c.state.kiboDuelFirstGuid, true),
+        )
         if (!restarting) worldSync(c, {}, 256, false)
-        const arenaInfo = { status_endtime: String(c.now + Number(duel.time || 300)), enter_type: 0 }
+        const run = c.state.combat.npcDuel,
+            phase = c.state.multiCampaign.arena_status
+        const arenaInfo = {
+            status_endtime: [3, 4].includes(phase)
+                ? npcArenaDeadlineSeconds(c, phase === 3 ? run.first_until : run.end_at)
+                : String(c.now + Number(duel.time || 300)),
+            enter_type: 0,
+        }
         pushSceneMode(c)
         publishNpcArenaClock(c)
         c.push('SCProtoKiboDuelArenaInfoSync', { ...arenaInfo, status: c.state.multiCampaign.arena_status })
@@ -492,6 +496,7 @@ export function registerKiboDuel(on, tables, protocol) {
         )
         if (campaign.arena_status === 2 && run.restart_of !== undefined) return
         ensure(run.result && tables.find('kibo_duel', run.duel_id)?.isRechallenge, 'NPC arena cannot restart yet')
+        cancelArenaSummonPresentation(c)
         retireNpcArenaActors(c.state)
         const ids = [String(run.npc_id), ...Object.keys(run.actors)]
         for (const agent_uid of Object.keys(run.actors)) c.pushBefore('SCProtoControlChangeByDelNtf', { agent_uid })
@@ -571,7 +576,7 @@ export function registerKiboDuel(on, tables, protocol) {
             'First pet is not in arena formation',
         )
         c.state.kiboDuelFirstGuid = guid
-        c.pushBefore('SCProtoKiboDuelArenaFirstInfoSync', { id: c.id, pet_guid: guid })
+        c.pushBefore('SCProtoKiboDuelArenaFirstInfoSync', arenaFirstCardInfo(tables, c.state, c.id, guid, true))
         return {}
     })
     on('KiboDuelArenaFirstConfirmReq', (c) => {
@@ -593,6 +598,7 @@ export function registerKiboDuel(on, tables, protocol) {
         const info = c.state.multiCampaign
         ensure(info && info.status >= 2, 'No active dungeon')
         const soloNpc = !!c.state.combat?.npcDuel && c.state.combat.npcDuel.map_id === info.map_id
+        if (soloNpc) cancelArenaSummonPresentation(c)
         clearArenaStageBuffs(c)
         info.status = 1
         info.end_time = String(c.now)
@@ -616,7 +622,10 @@ export function registerKiboDuel(on, tables, protocol) {
         delete c.state.kiboDuelLoadingCompleteAt
         delete c.state.kiboDuelFirstGuid
         delete c.state.kiboDuelFirstConfirmedAt
-        if (soloNpc) c.clearSoloCampaignMembers?.()
+        if (soloNpc) {
+            c.clearSoloCampaignMembers?.()
+            c.resetSoloArenaLobby?.()
+        }
         return {}
     }
     on('MultiCampaignQuit', quit)

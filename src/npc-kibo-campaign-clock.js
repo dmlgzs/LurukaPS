@@ -1,18 +1,19 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { arenaMillis, secondsToArenaMs } from './npc-kibo-time.js'
+import { arenaMillis, arenaPauseAnchorMillis, secondsToArenaMs } from './npc-kibo-time.js'
 
-// ModuleKiboArenaScore0601d738 reads the named campaign clock. NPC arena
-// deadlines are epoch seconds, unlike the abyss room-relative clock.
+// ModuleKiboArenaScore0601d738 and InitPick0601d76c subtract this campaign
+// clock directly from11800. Client Advance does not subtract totalPausedMs.
 export function npcArenaClockSnapshot(c) {
     const run = c.state.combat?.npcDuel,
         campaign = c.state.multiCampaign
     if (!run || run.map_id !== c.state.world.map_id || campaign?.duel_id !== run.duel_id) return null
     ensure([2, 3, 4, 5, 6, 7].includes(campaign.arena_status), 'Invalid NPC clock phase', ErrorCode.GameConfig)
+    const anchor = arenaPauseAnchorMillis(run)
     const sync = arenaMillis(c),
-        paused = [3, 4].includes(campaign.arena_status) && !!run.pause,
-        current = paused ? secondsToArenaMs(run.pause.server_at) : sync,
-        total = run.clock_total_paused_ms ?? 0
+        paused = [3, 4].includes(campaign.arena_status) && anchor !== null,
+        total = run.clock_total_paused_ms ?? 0,
+        current = (paused ? anchor : sync) - total
     ensure(
         [current, total].every((value) => Number.isSafeInteger(value) && value >= 0),
         'Invalid saved NPC campaign clock',
@@ -27,6 +28,19 @@ export function npcArenaClockSnapshot(c) {
     }
 }
 
+// Internal entity/deadline clocks are translated on pause release. Project
+// both clock and phase3/4 UI deadline back to the same continuous wire domain.
+export function npcArenaDeadlineSeconds(c, seconds) {
+    const total = c.state.combat?.npcDuel?.clock_total_paused_ms ?? 0,
+        value = secondsToArenaMs(seconds) - total
+    ensure(
+        Number.isSafeInteger(total) && total >= 0 && Number.isSafeInteger(value) && value >= 0,
+        'Invalid NPC campaign deadline projection',
+        ErrorCode.GameConfig,
+    )
+    return String(Math.ceil(value / 1000))
+}
+
 export function publishNpcArenaClock(c) {
     const snapshot = npcArenaClockSnapshot(c)
     if (snapshot) c.pushBefore('SCProtoPausableClockSync', snapshot)
@@ -36,7 +50,8 @@ export function publishNpcArenaClock(c) {
 // no trustworthy complete pause history, so never reconstruct it from age.
 export function npcArenaClockPauseTotal(run, nowMs) {
     const before = run.clock_total_paused_ms ?? 0,
-        delta = run.pause ? Math.max(0, nowMs - secondsToArenaMs(run.pause.server_at)) : 0,
+        anchor = arenaPauseAnchorMillis(run),
+        delta = anchor === null ? 0 : Math.max(0, nowMs - anchor),
         total = before + delta
     ensure(
         [before, delta, total].every((value) => Number.isSafeInteger(value) && value >= 0),

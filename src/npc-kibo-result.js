@@ -11,7 +11,7 @@ import { recordNoviceNpcSpeciesWin } from './novice-duel-species.js'
 import { NoviceTasks, taskManualModel } from './novice-tasks.js'
 import { arenaScoreOutcome, arenaOutcomeTime } from './npc-kibo-outcome-time.js'
 import { recordNoviceDuelFeverOutcome } from './novice-duel-fever.js'
-import { arenaContext } from './npc-kibo-time.js'
+import { arenaContext, arenaSimulationMillis } from './npc-kibo-time.js'
 import { publishNpcArenaClock } from './npc-kibo-campaign-clock.js'
 import { advanceArenaScores } from './npc-kibo-clock.js'
 import { stopArenaPetAI } from './npc-kibo-pet-ai.js'
@@ -27,6 +27,8 @@ import { selectedArenaGroup } from './npc-kibo-duel.js'
 import { notifyJourney } from './journey.js'
 import { withoutArenaOrigins } from './npc-kibo-origins.js'
 import { clearArenaStageBuffs } from './npc-kibo-stage-buffs.js'
+import { beginNpcArenaSettlement } from './npc-kibo-presentation.js'
+import { cancelArenaSummonPresentation } from './npc-arena-summon-presentation.js'
 
 export function npcArenaOutcome(state, now) {
     const run = state.combat?.npcDuel
@@ -37,7 +39,7 @@ export function npcArenaOutcome(state, now) {
     if (run.scores[2] <= 0) return { result: 1, reason: 1 }
     if (run.scores[1] <= 0) return { result: 2, reason: 1 }
     // CBT3 guide_words: at timeout the side with more remaining points wins.
-    if (!run.pause && run.end_at && now >= run.end_at)
+    if (!run.pause && !run.summon_perform?.paused && run.end_at && now >= run.end_at)
         return { result: run.scores[1] === run.scores[2] ? 3 : run.scores[1] > run.scores[2] ? 1 : 2, reason: 2 }
     return null
 }
@@ -83,6 +85,7 @@ function grant(c, rewards, guids) {
 
 export function settleNpcArena(c, outcome) {
     c = arenaContext(c)
+    cancelArenaSummonPresentation(c)
     advanceArenaScores(c)
     outcome = npcArenaOutcome(c.state, c.now) ?? outcome
     if (c.memoryDraft && (outcome?.result === 1 || naturalNpcConditionSettlement(c, outcome)))
@@ -103,11 +106,12 @@ export function settleNpcArena(c, outcome) {
         notifyActive(c)
     }
     const timing = arenaOutcomeTime(c, outcome)
-    const activeNow = timing.known ? timing.atMs / 1000 : (run.pause?.server_at ?? c.now)
+    const activeNow = timing.known ? timing.atMs / 1000 : arenaSimulationMillis(c) / 1000
     const elapsed = Math.max(0, activeNow - (run.regular_started_at ?? activeNow))
     const remaining = Math.max(0, Number(duel.time) - elapsed)
     const old = c.state.kiboDuelRecords?.[duel.id]
-    const first = outcome.result === 1 && !(Number(old?.success_time) > 0)
+    // Wire eligibility survives a loss; reward credit still requires the win branch below.
+    const first = !(Number(old?.success_time) > 0)
     let mask = 0,
         granted = { rewards: [], pet_exp: [] }
     const goals = String(duel.challenge || '')
@@ -151,7 +155,9 @@ export function settleNpcArena(c, outcome) {
         ;(c.state.kiboDuelRecords ??= {})[duel.id] = {
             id: duel.id,
             star: (old?.star ?? 0) | mask,
-            success_time: Number(old?.success_time) > 0 ? old.success_time : String(Math.floor(activeNow)),
+            // Current10740 stores whole elapsed seconds; zero means uncleared.
+            // Preserve positive legacy receipts, whose past duration is unknown.
+            success_time: Number(old?.success_time) > 0 ? old.success_time : String(Math.max(1, Math.floor(elapsed))),
         }
         ;(c.state.kiboDuelChallengeClaims ??= {})[duel.id] = previousMask | mask
         notifyProgress(c)
@@ -159,15 +165,15 @@ export function settleNpcArena(c, outcome) {
     const result = {
         ...outcome,
         star: mask,
-        clearance_time: String(Math.ceil(remaining)),
+        // Current ExitStage displays elapsed battle time, not challenge time left.
+        clearance_time: String(Math.floor(elapsed)),
         is_first: first,
         is_competition: false,
     }
     const settlementSeconds = Number(
         c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_SETTLEMENT_TIME')?.value,
     )
-    // Current TIME=0 means no extra server wait before the EXIT presentation
-    // stage. Stage7 opens the result UI; MultiCampaignQuit alone leaves map.
+    // TIME is the FINISH wait; DELAY is the separate stage3 presentation.
     ensure(
         Number.isSafeInteger(settlementSeconds) && settlementSeconds >= 0 && settlementSeconds <= 0x7fffffff,
         'NPC settlement duration unavailable',
@@ -197,9 +203,10 @@ export function settleNpcArena(c, outcome) {
     c.pushBefore('SCProtoKiboDuelArenaResultInfoSync', result)
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 5,
-        status_endtime: String(Math.ceil(c.now + settlementSeconds)),
+        status_endtime: settlementSeconds === 0 ? '0' : String(Math.ceil(c.now + settlementSeconds)),
         enter_type: 0,
     })
+    if (settlementSeconds === 0) beginNpcArenaSettlement(c)
     return result
 }
 
@@ -212,7 +219,9 @@ export function registerNpcArenaResults(on, tables) {
     })
     on('KiboDuelSurrender', (c) => {
         c = arenaContext(c)
-        settleNpcArena(c, { result: 2, reason: 3 })
+        // Current QuitKiBoDuel sends a masked11710. Official replies first,
+        // then drives the result page with11806 and the terminal stage batch.
+        settleNpcArena({ ...c, pushBefore: c.push }, { result: 2, reason: 3 })
         return {}
     })
     on('KiboRealStart', (c) => {

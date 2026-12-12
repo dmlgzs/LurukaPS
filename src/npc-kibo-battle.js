@@ -1,16 +1,24 @@
+import { markArenaScoreMembership } from './npc-kibo-score.js'
 import { ErrorCode } from './error-codes.js'
+import { arenaFirstCardInfo } from './npc-kibo-card.js'
+import { arenaCorpseRetireAt, rearmArenaCorpses } from './npc-kibo-corpses.js'
 import { captureNpcRosterElements } from './npc-duel-roster-progress.js'
 import { recordNoviceNpcDeployment } from './novice-duel-events.js'
 import { recordNpcFirstElement } from './npc-first-element-progress.js'
 import { notifyConditionAchievements } from './achievements.js'
-import { arenaContext, arenaMillis, arenaActionMillis } from './npc-kibo-time.js'
+import { arenaContext, arenaMillis, arenaActionMillis, arenaSimulationMillis } from './npc-kibo-time.js'
 import { arenaScoreOutcome, sealArenaScoreOutcome } from './npc-kibo-outcome-time.js'
 import { ensure } from './handlers/common.js'
 import { combatState } from './combat-state.js'
 import { npcDuelEntry, selectedArenaGroup } from './npc-kibo-duel.js'
 import { arenaPetAttributes, arenaSkillLevels } from './kibo-arena-attributes.js'
-import { beginNpcArenaPresentation, publishNpcArenaPresentation } from './npc-kibo-presentation.js'
-import { publishNpcArenaClock } from './npc-kibo-campaign-clock.js'
+import { arenaNpcUnitId } from './npc-kibo-trainer.js'
+import {
+    beginNpcArenaPresentation,
+    publishNpcArenaPresentation,
+    publishNpcArenaSettlement,
+} from './npc-kibo-presentation.js'
+import { publishNpcArenaClock, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import { stopArenaPetAI } from './npc-kibo-pet-ai.js'
 import { publishArenaStatistics } from './npc-kibo-statistics.js'
 import { advanceArenaSp, arenaSpConfig, publishArenaSp } from './npc-kibo-sp.js'
@@ -18,6 +26,8 @@ import { arenaSummonPositionAllowed } from './npc-kibo-geometry.js'
 import { updateNpcArenaPause } from './npc-kibo-pause.js'
 import { clearArenaCardControls, publishArenaControls } from './npc-kibo-controls.js'
 import { arenaBaseProperties, arenaBasePropertyValue } from './npc-kibo-properties.js'
+import { snapshotNpcArenaKey } from './npc-arena-key-snapshot.js'
+import { beginArenaSummonPresentation, publishArenaNoSummonMovie } from './npc-arena-summon-presentation.js'
 import { resetArenaOrigins } from './npc-kibo-origins.js'
 import { publishArenaStageBuffs, arenaFeverInfo } from './npc-kibo-stage-buffs.js'
 import {
@@ -103,6 +113,8 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
         const baseProperties = arenaBaseProperties(tables, info.attrs)
         // SPSystem.InitKiboRingConfig replaces the wire MAXSP external base.
         baseProperties[6] = { base: arenaSpConfig(tables, info.pet_conf_id).max, extra: 0, percent: 0 }
+        // Match SPSystem.InitKiboRingConfig after its wire roster was read.
+        for (const id of [105, 110, 226, 227]) baseProperties[id] = { base: 0, extra: 0, percent: 0 }
         const skillLevels = arenaSkillLevels(tables, info.skills)
         const maxHp = arenaBasePropertyValue(tables, baseProperties, 5)
         ensure(
@@ -159,6 +171,19 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
         'Arena score configuration unavailable',
         ErrorCode.GameConfig,
     )
+    const keySelection = snapshotNpcArenaKey(tables, state, selfAttributes.infos)
+    if (!['selected', 'empty'].includes(keySelection.status))
+        console.warn(
+            '[npc-arena-key] ' +
+                JSON.stringify({
+                    event: 'selection-source-unavailable',
+                    duel: duel.id,
+                    status: keySelection.status,
+                    missingGrades: keySelection.candidates
+                        .filter((row) => row.grade === null)
+                        .map((row) => row.source_guid),
+                }),
+        )
     return (battle.npcDuel = {
         version: 1,
         duel_id: duel.id,
@@ -167,12 +192,27 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
         start_time: campaign.start_time,
         npc_id: npcId,
         trainer_guid: selfAttributes.hero_info.hero_guid,
+        trainer_conf_id: selfAttributes.hero_info.hero_conf_id,
         trainer_grade: selfAttributes.hero_info.hero_grade,
         trainer_skill_infos: structuredClone(selfAttributes.hero_info.skills ?? []),
         formation_snapshot: structuredClone(selectedArenaGroup(state)),
+        key_selection: keySelection,
         team_elements: captureNpcRosterElements(tables, state, selfAttributes.infos, generation),
         actors,
-        enemy_attributes: { infos: enemyInfos, hero_info: { hero_guid: String(npcId), hero_lv: duel.recommendLevel } },
+        enemy_attributes: {
+            infos: enemyInfos,
+            // A displayed world NPC is not a pet at the recommended combat level.
+            // Current11700 uses world_spawner.resourceId, not the spawn ID.
+            hero_info: {
+                hero_guid: String(npcId),
+                hero_conf_id: arenaNpcUnitId(tables, duel),
+                hero_lv: 1,
+                hero_star: 0,
+                hero_grade: 0,
+                attrs: { attrs: [] },
+                skills: [],
+            },
+        },
         positions,
         in_fight: {},
         summon_actions: {},
@@ -198,7 +238,14 @@ export function npcArenaPlayers(state, selfAttributes, tables) {
                 player_id: run.npc_id,
                 player_camp: 2,
                 dungeon_id: state.multiCampaign.dungeon_id,
-                attr: run.enemy_attributes,
+                attr: {
+                    ...run.enemy_attributes,
+                    // Rebuild the display reference for pre-fix saved runs too.
+                    hero_info: {
+                        ...run.enemy_attributes.hero_info,
+                        hero_conf_id: arenaNpcUnitId(tables, duel),
+                    },
+                },
                 name: tables.find('world_spawner', duel.worldSpawnerId)?.name ?? '',
             },
         ],
@@ -209,9 +256,10 @@ export function npcArenaAppearances(state) {
     const run = state.combat.npcDuel
     const obj = (uuid, type, level, data) => ({
         agent_uid: uuid,
-        // FO_Bot_Hero is not in ArenaManager.m_EntityDict. Agent7's
-        // generic UUID removal handles its lifetime on same-scene retries.
-        agent_type: type === 23 ? 7 : 4,
+        // Current AgentType.Pet=5. FO_Bot_Hero still needs the local Agent7
+        // removal route until same-scene restart invokes the NPC-list clean;
+        // Agent2 disappearance targets a Player, not this display-only actor.
+        agent_type: type === 23 ? 7 : 5,
         lv: level,
         obj: {
             obj_id: Number(BigInt(uuid) & 0xffffffffn),
@@ -226,28 +274,30 @@ export function npcArenaAppearances(state) {
     return {
         obj: [
             npc,
-            ...Object.values(run.actors).map((actor) =>
-                obj(actor.uuid, 20, actor.level, {
-                    unit_id: actor.uuid,
-                    fobj_base_data: {
-                        hp: state.combat.entities[actor.uuid]?.hp ?? actor.max_hp,
-                        sp: state.combat.entities[actor.uuid]?.sp ?? 0,
-                        move_info: run.in_fight[actor.uuid]?.move ?? { pos: actor.pos, angle: actor.angle },
-                    },
-                    pet_base_data: {
-                        source_pet_guid: actor.source_guid,
-                        in_fight: !!run.in_fight[actor.uuid],
-                        skin_id: 0,
-                    },
-                }),
-            ),
+            ...Object.values(run.actors)
+                .filter((actor) => !run.aoi_retired?.[actor.uuid])
+                .map((actor) =>
+                    obj(actor.uuid, 20, actor.level, {
+                        unit_id: actor.uuid,
+                        fobj_base_data: {
+                            hp: state.combat.entities[actor.uuid]?.hp ?? actor.max_hp,
+                            sp: state.combat.entities[actor.uuid]?.sp ?? 0,
+                            move_info: run.in_fight[actor.uuid]?.move ?? { pos: actor.pos, angle: actor.angle },
+                        },
+                        pet_base_data: {
+                            source_pet_guid: actor.source_guid,
+                            in_fight: !!run.in_fight[actor.uuid],
+                            skin_id: 0,
+                        },
+                    }),
+                ),
         ],
     }
 }
 
 // All runtime edits replace only small combat branches, preserving rollback
 // isolation under Game.forkFastCombat and avoiding full account copies.
-export function setArenaInFight(c, actor, move, inFight, first = false) {
+export function setArenaInFight(c, actor, move, inFight, first = false, notify = true) {
     c = arenaContext(c)
     const battle = combatState(c.state, c.now)
     if (inFight)
@@ -267,16 +317,28 @@ export function setArenaInFight(c, actor, move, inFight, first = false) {
         run.in_fight[actor.uuid] = {
             move,
             first,
-            entered_at: arenaActionMillis(c) / 1000,
+            entered_at: arenaSimulationMillis(c) / 1000,
             ...(previous.pause ? { entered_report_at: c.now } : {}),
         }
         run.ever_summoned = { ...run.ever_summoned, [actor.uuid]: true }
     } else delete run.in_fight[actor.uuid]
     battle.npcDuel = inFight ? recordNoviceNpcDeployment(c.tables, run, actor, arenaMillis(c)) : run
+    markArenaScoreMembership(c)
     if (!inFight) clearArenaCardControls(c, actor.uuid)
-    c.pushBefore('SCProtoKiboInFightChange', {
-        changes: [{ kibo_guid: actor.uuid, in_fight: inFight, pos: move.pos, angle: move.angle, is_first: first }],
-    })
+    const change = { kibo_guid: actor.uuid, in_fight: inFight, pos: move.pos, angle: move.angle, is_first: first }
+    if (notify) c.pushBefore('SCProtoKiboInFightChange', { changes: [change] })
+    return change
+}
+
+export function deployArenaPet(c, actor, move, replacement = '0') {
+    const previous = c.state.combat.npcDuel,
+        changes = [setArenaInFight(c, actor, move, true, false, false)]
+    if (replacement !== '0')
+        changes.push(
+            setArenaInFight(c, previous.actors[replacement], previous.in_fight[replacement].move, false, false, false),
+        )
+    // Current client consumes the new card and return target in one batch.
+    c.pushBefore('SCProtoKiboInFightChange', { changes })
 }
 
 export function syncNpcArenaEntities(c, selfAttributes) {
@@ -287,6 +349,9 @@ export function syncNpcArenaEntities(c, selfAttributes) {
     // the ring simulator promises that handshake. Retain optional reports.
     const run = {
         ...initial,
+        aoi_retired: {},
+        corpse_retire_at: {},
+        corpses_awaiting_load: true,
         // These entities are created again from the newly sent arena payload.
         trainer_grade:
             selfAttributes.hero_info.hero_guid === initial.trainer_guid
@@ -307,7 +372,7 @@ export function syncNpcArenaEntities(c, selfAttributes) {
         arena_cast_receipts: {},
         control_replay_done: false,
         control_replays: {},
-        energy_sent: undefined,
+        energy_sent_whole: undefined,
         cost_stage_sent: undefined,
         stage_buffs_sent: undefined,
         fever_sent: undefined,
@@ -334,7 +399,10 @@ export function syncNpcArenaEntities(c, selfAttributes) {
     // does not populate KiboArenaStore.firstPickInfo or the selection UI.
     const enemyFirst = Object.values(run.actors).find((actor) => actor.camp === 2)
     ensure(enemyFirst, 'No NPC first arena pet')
-    c.pushBefore('SCProtoKiboDuelArenaFirstInfoSync', { id: run.npc_id, pet_guid: enemyFirst.source_guid })
+    c.pushBefore(
+        'SCProtoKiboDuelArenaFirstInfoSync',
+        arenaFirstCardInfo(c.tables, c.state, run.npc_id, enemyFirst.source_guid),
+    )
     c.pushBefore('SCProtoBatchObjAppearNtf', npcArenaAppearances(c.state))
     for (const uuid of Object.keys(run.actors))
         c.pushBefore('SCProtoControlChangeByAddNtf', { agent_uid: uuid, cli_data: { uuid } })
@@ -352,6 +420,7 @@ export function reportNpcArenaLoadFinish(c) {
     ensure(c.state.combat?.npcDuel?.entities_sent, 'Arena entities have not been published')
     const wasLoaded = c.state.kiboDuelLoadingCompleteAt !== undefined
     c.state.kiboDuelLoadingCompleteAt ??= c.now
+    if (!wasLoaded) rearmArenaCorpses(c)
     if (!wasLoaded) publishArenaControls(c)
     publishArenaStatistics(c, true)
     publishArenaSp(c, true)
@@ -365,9 +434,13 @@ export function reportNpcArenaLoadFinish(c) {
             score_infos: [1, 2].map((camp) => ({ camp, score: run.scores[camp] })),
         })
         c.pushBefore('SCProtoKiboDuelArenaResultInfoSync', run.result)
+        if (info.arena_status === 6) {
+            publishNpcArenaSettlement(c)
+            return
+        }
         c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
             status: info.arena_status,
-            status_endtime: String(Math.ceil(run.exit_at ?? c.now)),
+            status_endtime: info.arena_status === 7 ? '0' : String(Math.ceil(run.exit_at ?? c.now)),
             enter_type: 0,
         })
         return
@@ -386,7 +459,7 @@ export function reportNpcArenaLoadFinish(c) {
         c.state.combat.npcDuel = { ...c.state.combat.npcDuel, first_until: c.now + seconds }
         c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
             status: 3,
-            status_endtime: String(Math.ceil(c.now + seconds)),
+            status_endtime: npcArenaDeadlineSeconds(c, c.now + seconds),
             enter_type: 0,
         })
     } else if (!wasLoaded && [3, 4].includes(info.arena_status)) {
@@ -402,7 +475,7 @@ export function reportNpcArenaLoadFinish(c) {
         // 9602, including when pause prevents every subsequent battle tick.
         c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
             status: info.arena_status,
-            status_endtime: String(Math.ceil(info.arena_status === 3 ? run.first_until : run.end_at)),
+            status_endtime: npcArenaDeadlineSeconds(c, info.arena_status === 3 ? run.first_until : run.end_at),
             enter_type: 0,
             ...arenaFeverInfo(c),
         })
@@ -447,20 +520,31 @@ export function finishNpcArenaPresentation(c) {
     c.state.combat.npcDuel = { ...c.state.combat.npcDuel, intro_completed_at: c.now }
     info.arena_status = 4
     publishNpcArenaClock(c)
-    // Preserve already-deployed first pets from a saved pre-fix introduction.
-    if (!run.in_fight[first.uuid]) setArenaInFight(c, first, run.positions.selfSummon, true, true)
-    if (!run.in_fight[enemyFirst.uuid]) setArenaInFight(c, enemyFirst, run.positions.enemySummon, true, true)
-    if (recordNpcFirstElement(c, first, enemyFirst)) notifyConditionAchievements(c, 'npc-first-element')
     c.pushBefore('SCProtoKiboDuelArenaScoreInfoSync', {
         score_infos: [1, 2].map((camp) => ({ camp, score: run.scores[camp] })),
     })
-    c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+    // Current entry: initialize the HUD, then debit/deploy its first card.
+    // The first selection costs one point but does not start summon GCD.
     publishArenaEnergy(c)
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 4,
-        status_endtime: String(Math.ceil(c.state.combat.npcDuel.end_at)),
+        status_endtime: npcArenaDeadlineSeconds(c, c.state.combat.npcDuel.end_at),
         enter_type: 0,
     })
+    // Preserve already-deployed first pets from a saved pre-fix introduction.
+    if (!run.in_fight[first.uuid]) {
+        consumeArenaPoint(c, 1, { first: true })
+        publishArenaEnergy(c)
+        publishArenaNoSummonMovie(c)
+        setArenaInFight(c, first, run.positions.selfSummon, true, true)
+    }
+    if (!run.in_fight[enemyFirst.uuid]) {
+        consumeArenaPoint(c, 2, { first: true })
+        setArenaInFight(c, enemyFirst, run.positions.enemySummon, true, true)
+    }
+    if (recordNpcFirstElement(c, first, enemyFirst)) notifyConditionAchievements(c, 'npc-first-element')
+    c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+    publishArenaEnergy(c)
 }
 
 export function registerNpcArenaSummons(on) {
@@ -479,6 +563,7 @@ export function registerNpcArenaSummons(on) {
         const actor = run.actors[String(r.pet_guid ?? '0')]
         ensure(actor?.camp === camp, 'Summon actor is not in this arena camp')
         if (camp === 1) ensure(String(r.source_pet_guid ?? '0') === actor.source_guid, 'Arena summon source mismatch')
+        if (camp === 1 && run.summon_perform) return {}
         ensure(
             r.pos && ['x', 'y', 'z'].every((key) => Number.isInteger(r.pos[key]) && Math.abs(r.pos[key]) <= 100000000),
             'Invalid arena summon position',
@@ -509,7 +594,10 @@ export function registerNpcArenaSummons(on) {
         if (c.state.combat.npcDuel.scores[1] <= 0 || c.state.combat.npcDuel.scores[2] <= 0) return {}
         advanceArenaEnergy(c)
         run = c.state.combat.npcDuel
-        if (camp === 2 && (run.energy[2].points < 100 - 1e-7 || arenaMillis(c) < (run.gcd_until[2] ?? 0))) {
+        if (
+            camp === 2 &&
+            (run.summon_perform || run.energy[2].points < 100 - 1e-7 || arenaMillis(c) < (run.gcd_until[2] ?? 0))
+        ) {
             c.state.combat.npcDuel = {
                 ...run,
                 npc_queue: { ...run.npc_queue, [actor.uuid]: { ...r, pos: { ...r.pos } } },
@@ -517,8 +605,13 @@ export function registerNpcArenaSummons(on) {
             return {}
         }
         consumeArenaPoint(c, camp)
-        if (replacement !== '0') setArenaInFight(c, run.actors[replacement], run.in_fight[replacement].move, false)
-        setArenaInFight(c, actor, move, true)
+        if (camp === 1 && beginArenaSummonPresentation(c, actor, move, replacement)) {
+            c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+            publishArenaEnergy(c)
+            return {}
+        }
+        if (camp === 1) publishArenaNoSummonMovie(c)
+        deployArenaPet(c, actor, move, replacement)
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
         publishArenaEnergy(c)
         return {}
@@ -540,19 +633,35 @@ export function registerNpcArenaSummons(on) {
         if (!current && retiredSummonActor(c, uuid)) return
         ensure(current, 'Unknown arena summon animation actor')
         c.state.combat.npcDuel = { ...run, summon_actions: { ...run.summon_actions, [uuid]: c.now } }
+        if (uuid === String(run.npc_id) && run.npc_summon) {
+            const { npc_summon: intent, ...rest } = c.state.combat.npcDuel
+            c.state.combat.npcDuel = rest
+            if (!run.result && c.state.multiCampaign?.arena_status === 4 && run.map_id === c.state.world.map_id) {
+                c.state.combat.npcDuel = { ...rest, npc_queue: { ...rest.npc_queue, [intent.pet_guid]: intent } }
+                advanceArenaEnergy(c)
+                processNpcArenaQueue(c)
+            }
+        }
     })
     on('ControlMapAI', (c, r) => {
         c = arenaContext(c)
         const run = c.state.combat?.npcDuel
         ensure(run && run.map_id === c.state.world.map_id, 'No active NPC arena')
         ensure([0, 1, 2].includes(r.control_type ?? 0) && [1, 2].includes(r.status), 'Invalid arena AI control')
-        c.state.combat.npcDuel = { ...run, ai_control: { ...run.ai_control, [r.control_type ?? 0]: r.status } }
+        c.state.combat.npcDuel = {
+            ...run,
+            ai_control: { ...run.ai_control, [r.control_type ?? 0]: r.status },
+            ...(r.status === 1 && (r.control_type ?? 0) !== 2 ? { npc_summon: undefined } : {}),
+        }
         if (r.status === 1 && (r.control_type ?? 0) !== 1) stopArenaPetAI(c)
         return {}
     })
     on('KiboDuelArenaAutoFightSync', (c, r) => {
         c = arenaContext(c)
         const run = c.state.combat?.npcDuel
+        // Current EnableAutoBattle060075ac controls the local trainer graph;
+        // StartAutoSummon060075c2 still confirms cards through11810. This
+        // message synchronizes the preference, not a second server deploy AI.
         // The UI also sends its stop notification while tearing down a duel.
         if (!run && r.status === 2) return
         ensure(run && [1, 2].includes(r.status), 'Invalid arena automatic battle state')
@@ -673,12 +782,18 @@ export function recordNpcArenaMovement(c, item) {
 export function processNpcArenaQueue(c) {
     c = arenaContext(c)
     const run = c.state.combat?.npcDuel
-    if (!run?.npc_queue || run.pause || c.state.multiCampaign?.arena_status !== 4) return
+    if (!run?.npc_queue || run.pause || run.summon_perform || c.state.multiCampaign?.arena_status !== 4) return
     const entries = Object.entries(run.npc_queue)
     if (!entries.length) return
     const [uuid, request] = entries[0],
-        actor = run.actors[uuid]
-    if (!actor || c.state.combat.entities[uuid]?.hp === 0 || run.in_fight[uuid]) {
+        actor = run.actors[uuid],
+        replacement = String(request.replace_kibo_guid ?? '0')
+    if (
+        !actor ||
+        c.state.combat.entities[uuid]?.hp === 0 ||
+        run.in_fight[uuid] ||
+        (replacement !== '0' && (run.actors[replacement]?.camp !== 2 || !run.in_fight[replacement]))
+    ) {
         const queue = { ...run.npc_queue }
         delete queue[uuid]
         c.state.combat.npcDuel = { ...run, npc_queue: queue }
@@ -693,7 +808,7 @@ export function processNpcArenaQueue(c) {
     }
     const active = Object.keys(run.in_fight).filter((id) => run.actors[id].camp === 2).length
     if (
-        active >= c.tables.find('kibo_duel', run.duel_id).KiboNumber ||
+        active - (replacement !== '0' ? 1 : 0) >= c.tables.find('kibo_duel', run.duel_id).KiboNumber ||
         run.energy[2].points < 100 - 1e-7 ||
         arenaMillis(c) < run.gcd_until[2]
     )
@@ -702,7 +817,7 @@ export function processNpcArenaQueue(c) {
     const queue = { ...c.state.combat.npcDuel.npc_queue }
     delete queue[uuid]
     c.state.combat.npcDuel = { ...c.state.combat.npcDuel, npc_queue: queue }
-    setArenaInFight(c, actor, { pos: request.pos, angle: (((request.angle ?? 0) % 360) + 360) % 360 }, true)
+    deployArenaPet(c, actor, { pos: request.pos, angle: (((request.angle ?? 0) % 360) + 360) % 360 }, replacement)
 }
 
 export function recordNpcArenaDeaths(c) {
@@ -712,7 +827,7 @@ export function recordNpcArenaDeaths(c) {
         previous = battle?.npcDuel
     if (!previous || previous.map_id !== c.state.world.map_id || c.state.multiCampaign?.arena_status !== 4) return false
     // Scores already terminated, or the real timeout precedes this late HP report.
-    if (arenaScoreOutcome(previous) || c.now >= previous.end_at) return false
+    if (arenaScoreOutcome(previous) || arenaSimulationMillis(c) / 1000 >= previous.end_at) return false
     const died = Object.keys(previous.in_fight).filter(
         (uuid) => battle.entities[uuid]?.hp === 0 && !Object.hasOwn(previous.dead, uuid),
     )
@@ -727,17 +842,20 @@ export function recordNpcArenaDeaths(c) {
         ...previous,
         in_fight: { ...previous.in_fight },
         dead: { ...previous.dead },
+        corpse_retire_at: { ...previous.corpse_retire_at },
         scores: { ...previous.scores },
     }
     for (const uuid of died) {
         run.dead[uuid] = c.now
+        run.corpse_retire_at[uuid] = arenaCorpseRetireAt(c.tables, run.actors[uuid], arenaMillis(c))
         delete run.in_fight[uuid]
         const camp = run.actors[uuid].camp
         run.scores[camp] = Math.max(0, run.scores[camp] - penalty)
     }
     // OnKiboDead already removes the local fighting slot; do not send an
     // out-of-fight teleport before the client's death animation has run.
-    battle.npcDuel = sealArenaScoreOutcome(run, arenaMillis(c), run.scores, 'death')
+    battle.npcDuel = sealArenaScoreOutcome(run, arenaSimulationMillis(c), run.scores, 'death')
+    markArenaScoreMembership(c)
     c.push('SCProtoKiboDuelArenaScoreInfoSync', {
         score_infos: [1, 2].map((camp) => ({ camp, score: run.scores[camp] })),
     })

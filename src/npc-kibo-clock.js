@@ -1,15 +1,27 @@
+import { npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import { ErrorCode } from './error-codes.js'
-import { arenaContext, arenaMillis, arenaActionMillis, secondsToArenaMs } from './npc-kibo-time.js'
+import {
+    arenaContext,
+    arenaMillis,
+    arenaActionMillis,
+    arenaEffectiveEndSeconds,
+    secondsToArenaMs,
+} from './npc-kibo-time.js'
 import { ensure } from './handlers/common.js'
 import { pairs } from './battle.js'
 import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
-import { arenaScoreOutcome, sealArenaScoreOutcome } from './npc-kibo-outcome-time.js'
+import { arenaScoreClockStart } from './npc-kibo-score.js'
+export { advanceArenaScores } from './npc-kibo-score.js'
 
-// Local wire cadence, not an official backend rate. Keep a stable window
-// beyond ModuleDuelEnergy's350ms CostInit callback between passive updates.
-const ACTION_POINT_UI_SYNC_MS = 500
+const timingCatalogs = new WeakMap()
 
 export function arenaTiming(tables, duelId) {
+    let catalog = timingCatalogs.get(tables)
+    if (!catalog) {
+        catalog = new Map()
+        timingCatalogs.set(tables, catalog)
+    }
+    if (catalog.has(duelId)) return catalog.get(duelId)
     const duel = tables.find('kibo_duel', duelId),
         cost = pairs(duel.cost)
     const initial = cost.get(307),
@@ -33,7 +45,14 @@ export function arenaTiming(tables, duelId) {
     ].sort((a, b) => a.at - b.at)
     const gcd = Number(tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_GCD')?.value)
     ensure(gcd >= 0, 'Arena global cooldown configuration unavailable', ErrorCode.GameConfig)
-    return { initial: initial * 100, max: max * 100, schedule, gcd }
+    const timing = Object.freeze({
+        initial: initial * 100,
+        max: max * 100,
+        schedule: Object.freeze(schedule.map((row) => Object.freeze(row))),
+        gcd,
+    })
+    catalog.set(duelId, timing)
+    return timing
 }
 
 export function startArenaClock(c) {
@@ -46,78 +65,12 @@ export function startArenaClock(c) {
     battle.npcDuel = {
         ...run,
         regular_started_at: c.now,
+        action_started_at: c.now,
         end_at: c.now + Number(c.tables.find('kibo_duel', run.duel_id).time),
-        score_at: c.now,
+        ...arenaScoreClockStart(c.now),
         energy: { 1: { ...energy }, 2: { ...energy } },
         gcd_until: { 1: 0, 2: 0 },
     }
-}
-
-export function advanceArenaScores(c) {
-    c = arenaContext(c)
-    const battle = c.state.combat,
-        run = battle?.npcDuel
-    if (
-        !run ||
-        run.pause ||
-        run.regular_started_at === undefined ||
-        run.result ||
-        arenaScoreOutcome(run) ||
-        run.score_at >= c.now
-    )
-        return false
-    const counts = { 1: 0, 2: 0 }
-    // Membership describes the interval before a summon/death at this instant.
-    for (const uuid of Object.keys(run.in_fight)) counts[run.actors[uuid].camp]++
-    const empty = counts[1] > 0 && counts[2] === 0 ? 2 : counts[2] > 0 && counts[1] === 0 ? 1 : 0
-    const rates = String(
-        c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_SCORE_VELOCITY')?.value ?? '',
-    )
-        .split('|')
-        .filter(Boolean)
-        .map((text) => {
-            const [at, rate] = text.split('#').map(Number)
-            return { at, rate }
-        })
-        .sort((a, b) => a.at - b.at)
-    ensure(
-        rates.length && rates.every((row) => row.at >= 0 && row.rate >= 0),
-        'Arena score rate unavailable',
-        ErrorCode.GameConfig,
-    )
-    let loss = 0,
-        zeroAtMs
-    const needed = empty ? run.scores[empty] * 1000 - (run.score_remainders?.[empty] ?? 0) : 0
-    if (empty)
-        for (let i = 0; i < rates.length; i++) {
-            const start = Math.max(run.score_at, run.regular_started_at + rates[i].at)
-            const end = Math.min(c.now, run.end_at, run.regular_started_at + (rates[i + 1]?.at ?? Infinity))
-            if (end > start) {
-                const fromMs = secondsToArenaMs(start),
-                    toMs = secondsToArenaMs(end),
-                    amount = (toMs - fromMs) * rates[i].rate
-                if (zeroAtMs === undefined && run.scores[empty] > 0 && rates[i].rate > 0 && loss + amount >= needed)
-                    zeroAtMs = fromMs + Math.ceil((needed - loss) / rates[i].rate)
-                loss += amount
-            }
-        }
-    const scores = { ...run.scores }
-    const fractions = { ...run.score_remainders }
-    let lost = 0
-    if (empty) {
-        const total = loss + (fractions[empty] ?? 0)
-        lost = Math.floor(total / 1000)
-        fractions[empty] = total - lost * 1000
-        scores[empty] = Math.max(0, scores[empty] - lost)
-    }
-    let next = { ...run, score_at: Math.min(c.now, run.end_at), scores, score_remainders: fractions }
-    if (zeroAtMs !== undefined) next = sealArenaScoreOutcome(next, zeroAtMs, scores, 'passive')
-    battle.npcDuel = next
-    if (lost)
-        c.push('SCProtoKiboDuelArenaScoreInfoSync', {
-            score_infos: [1, 2].map((camp) => ({ camp, score: scores[camp] })),
-        })
-    return lost > 0
 }
 
 export function advanceArenaEnergy(c) {
@@ -133,7 +86,7 @@ export function advanceArenaEnergy(c) {
         const previous = run.energy[camp]
         let points = previous.points,
             from = previous.at,
-            to = Math.min(c.now, run.end_at)
+            to = Math.min(c.now, arenaEffectiveEndSeconds(c))
         const fromMs = secondsToArenaMs(from),
             toMs = secondsToArenaMs(to)
         const events = effects.filter((effect) => effect.camp === camp)
@@ -142,7 +95,9 @@ export function advanceArenaEnergy(c) {
                 [
                     fromMs,
                     toMs,
-                    ...timing.schedule.map((segment) => secondsToArenaMs(run.regular_started_at + segment.at)),
+                    ...timing.schedule.map((segment) =>
+                        secondsToArenaMs((run.action_started_at ?? run.regular_started_at) + segment.at),
+                    ),
                     ...events.flatMap((effect) => [effect.at_ms, effect.at_ms + (effect.duration_ms ?? 0)]),
                 ].filter((at) => at >= fromMs && at <= toMs),
             ),
@@ -152,7 +107,7 @@ export function advanceArenaEnergy(c) {
                 end = boundaries[i],
                 middle = (start + end) / 2
             const segment = timing.schedule.findLast(
-                (item) => secondsToArenaMs(run.regular_started_at + item.at) <= middle,
+                (item) => secondsToArenaMs((run.action_started_at ?? run.regular_started_at) + item.at) <= middle,
             )
             const percent = events
                 .filter(
@@ -182,7 +137,7 @@ export function arenaCostStage(c) {
     c = arenaContext(c)
     const run = c.state.combat?.npcDuel
     if (!run || run.regular_started_at === undefined || run.result) return false
-    const elapsed = (run.pause?.server_at ?? c.now) - run.regular_started_at
+    const elapsed = (run.pause?.server_at ?? c.now) - (run.action_started_at ?? run.regular_started_at)
     // Native UpdateRecoverSpeed uses battleTime > costTime[n][0]. The UI's
     // event7 selects costTime[0][1]; event6/in_speed_stage is separate Fever.
     return arenaTiming(c.tables, run.duel_id)
@@ -205,7 +160,7 @@ export function publishArenaCostStage(c) {
         return
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 4,
-        status_endtime: String(Math.ceil(run.end_at)),
+        status_endtime: npcArenaDeadlineSeconds(c, run.end_at),
         enter_type: 0,
         cost_change: true,
         ...arenaFeverInfo(c),
@@ -221,7 +176,11 @@ export function arenaHand(state) {
     return {
         pet_guids: Object.values(run.actors)
             .filter(
-                (actor) => actor.camp === 1 && !run.in_fight[actor.uuid] && state.combat.entities[actor.uuid]?.hp > 0,
+                (actor) =>
+                    actor.camp === 1 &&
+                    !run.in_fight[actor.uuid] &&
+                    run.summon_perform?.actor_uuid !== actor.uuid &&
+                    state.combat.entities[actor.uuid]?.hp > 0,
             )
             .map((actor) => actor.source_guid),
         global_cd_endtime: String(run.gcd_until?.[1] ?? 0),
@@ -234,20 +193,12 @@ export function publishArenaEnergy(c, force = true) {
         timing = arenaTiming(c.tables, run.duel_id)
     if (!run.energy) return
     const current = Math.floor(run.energy[1].points + 1e-7)
-    // OnMainUIShow can clear Filled after the first count packet. Whole-point
-    // updates alone then leave that cell dark. Send changed fractional values
-    // too, coalesced so the native animation can finish. Do not fabricate a
-    //0→1 transition or resend unchanged values. Whole-point/capacity changes
-    // and explicit consumption/pause corrections stay immediate.
-    const marker = `${current}:${timing.max}`,
-        whole = `${Math.floor(current / 100)}:${timing.max}`,
-        now = arenaMillis(c)
-    if (
-        !force &&
-        (run.energy_sent === marker ||
-            (run.energy_sent_whole === whole && now - (run.energy_sync_at ?? -Infinity) < ACTION_POINT_UI_SYNC_MS))
-    )
-        return
+    // Current StartCostRecover drives the fill locally each frame. Only
+    // integer boundaries need passive correction; action/pause snapshots
+    // preserve their fractional authority. Repeated fractions restart its
+    // 350ms CostInit animation and are not required after the first debit.
+    const whole = `${Math.floor(current / 100)}:${timing.max}`
+    if (!force && run.energy_sent_whole === whole) return
     c.pushBefore('SCProtoKiboDuelArenaActionPointSync', {
         current_points: current,
         max_points: timing.max,
@@ -255,13 +206,11 @@ export function publishArenaEnergy(c, force = true) {
     })
     c.state.combat.npcDuel = {
         ...c.state.combat.npcDuel,
-        energy_sent: marker,
         energy_sent_whole: whole,
-        energy_sync_at: now,
     }
 }
 
-export function consumeArenaPoint(c, camp) {
+export function consumeArenaPoint(c, camp, { first = false } = {}) {
     c = arenaContext(c)
     advanceArenaEnergy(c)
     const battle = c.state.combat,
@@ -276,10 +225,11 @@ export function consumeArenaPoint(c, camp) {
         'Not enough arena action points',
         ErrorCode.KiboDuelArenaPointNotEnough,
     )
-    ensure(now >= (run.gcd_until?.[camp] ?? 0), 'Arena summon is cooling down', ErrorCode.KiboDuelArenaGlobalCd)
+    if (!first)
+        ensure(now >= (run.gcd_until?.[camp] ?? 0), 'Arena summon is cooling down', ErrorCode.KiboDuelArenaGlobalCd)
     battle.npcDuel = {
         ...run,
         energy: { ...run.energy, [camp]: { ...run.energy[camp], points: Math.max(0, run.energy[camp].points - 100) } },
-        gcd_until: { ...run.gcd_until, [camp]: now + timing.gcd },
+        ...(first ? {} : { gcd_until: { ...run.gcd_until, [camp]: now + timing.gcd } }),
     }
 }
