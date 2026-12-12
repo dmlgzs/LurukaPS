@@ -4,18 +4,19 @@ import { ErrorCode } from './error-codes.js'
 
 const validIndex = (value) => Number.isInteger(value) && value > 0 && value <= 2147483647
 const sessionScopes = new WeakMap()
+const drafts = new WeakMap()
 
 export function combatSessionScope(c) {
-    let scope = sessionScopes.get(c)
-    if (scope) return scope
     const token = c.combatSessionId ?? c.connectionKey
+    const cached = sessionScopes.get(c)
+    if (cached && cached.token === token) return cached.scope
     ensure(
         typeof token === 'string' && token.length > 0,
         'Combat report has no admitted connection',
         ErrorCode.GameConfig,
     )
-    scope = createHash('sha256').update(token).digest('hex')
-    sessionScopes.set(c, scope)
+    const scope = createHash('sha256').update(token).digest('hex')
+    sessionScopes.set(c, { token, scope })
     return scope
 }
 
@@ -50,6 +51,10 @@ export function validateDamageReceipt(prior) {
 // diagnose conflicts and must never become the duplicate-retention window.
 // Call after actor/activation admission, and only for an HP event being applied.
 export function damageReceipt(previous, hurt) {
+    return recordDamage(previous, hurt, false)
+}
+
+function recordDamage(previous, hurt, owned) {
     const index = hurt.dmg_inc_id ?? 0
     if (index === 0) return { duplicate: false, receipt: previous }
     ensure(validIndex(index), 'Invalid combat damage index')
@@ -80,17 +85,19 @@ export function damageReceipt(previous, hurt) {
         )
         return { duplicate: true, receipt: prior }
     }
-    const ranges = prior.ranges.slice(),
+    const ranges = owned ? prior.ranges : prior.ranges.slice(),
         left = lo > 0 && ranges[lo - 1][1] + 1 === index,
         right = ranges[lo]?.[0] === index + 1
     if (left && right) ranges.splice(lo - 1, 2, [ranges[lo - 1][0], ranges[lo][1]])
     else if (left) ranges[lo - 1] = [ranges[lo - 1][0], index]
     else if (right) ranges[lo] = [index, ranges[lo][1]]
     else ranges.splice(lo, 0, [index, index])
-    const recent = { ...prior.recent, [index]: fingerprint },
-        order = [...prior.order, index]
+    const recent = owned ? prior.recent : { ...prior.recent },
+        order = owned ? prior.order : prior.order.slice()
+    recent[index] = fingerprint
+    order.push(index)
     if (order.length > 512) delete recent[order.shift()]
-    return { duplicate: false, receipt: { ranges, recent, order } }
+    return { duplicate: false, receipt: owned ? prior : { ranges, recent, order } }
 }
 
 export function combatHurtIsDuplicate(c, hurt) {
@@ -104,9 +111,13 @@ export function combatHurtIsDuplicate(c, hurt) {
         scope = combatSessionScope(c),
         saved = battle.hurt_receipts,
         prior = saved?.scope === scope ? saved.receipt : undefined,
-        result = damageReceipt(prior, hurt)
-    // Copy-on-write is required by deferred Store combat transactions. A later
-    // invalid row/encoding failure must not consume an index in the base save.
-    if (result.receipt !== prior) battle.hurt_receipts = { scope, receipt: result.receipt }
+        draft = drafts.get(c),
+        owned = draft?.battle === battle && draft.saved === saved && draft.receipt === prior,
+        result = recordDamage(prior, hurt, owned)
+    // Only a successful first insertion detaches the request's working copy.
+    if (result.receipt !== prior) {
+        battle.hurt_receipts = { scope, receipt: result.receipt }
+        drafts.set(c, { battle, saved: battle.hurt_receipts, receipt: result.receipt })
+    }
     return result.duplicate
 }

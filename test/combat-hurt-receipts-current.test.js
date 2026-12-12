@@ -5,7 +5,7 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
-import { combatHurtIsDuplicate } from '../src/combat-hurt-receipts.js'
+import { combatHurtIsDuplicate, damageReceipt } from '../src/combat-hurt-receipts.js'
 import {
     currentFixedGroup,
     fundCurrentCombatActors,
@@ -41,7 +41,7 @@ test('current ordinary battle acknowledges duplicate global damage indices witho
             fundCurrentCombatActors(tables, draft)
             const manager = draft.player.group_mgrs.find((value) => value.type === 1)
             hero = manager.groups.find((value) => value.id === manager.cur_group).control
-            draft.player.heros_info.battle_infos.find((value) => value.hero_id === hero).sp = 0
+            draft.player.heros_info.battle_infos.find((value) => value.hero_id === hero).sp = 10
             group = currentFixedGroup(tables, draft, { minHp: 100, minSlots: 2 })
         })
         t.diagnostic(
@@ -94,6 +94,7 @@ test('current ordinary battle acknowledges duplicate global damage indices witho
                     uint64_dic: [hero, group.ids[0]],
                     battle_info: [
                         { hurt_info: { from_id: '1', tar_id: '2', hp_change: -7, dmg_inc_id: 5 } },
+                        { hurt_info: { from_id: '1', tar_id: '2', hp_change: -1, dmg_inc_id: 2147483647 } },
                         { hurt_info: { from_id: '1', tar_id: '2', hp_change: -9, dmg_inc_id: 3 } },
                     ],
                 }),
@@ -109,20 +110,22 @@ test('current ordinary battle acknowledges duplicate global damage indices witho
         assert.equal(finalHp, afterFirst - 35)
         hit(5)
         assert.equal(state().combat.entities[group.ids[0]].hp, finalHp)
-        const damageHero = () =>
+        const damageHero = (index, delta) =>
             call('BattleInfoReduce', {
                 base_time: String(now * 1000 + 1),
                 uint64_dic: [group.ids[0], hero],
                 battle_info: [
-                    { hurt_info: { from_id: '1', tar_id: '2', hp_change: -1, delta_sp: 100, dmg_inc_id: 6 } },
+                    { hurt_info: { from_id: '1', tar_id: '2', hp_change: -1, delta_sp: delta, dmg_inc_id: index } },
                 ],
             })
-        damageHero()
+        damageHero(6, 100)
+        assert.equal(state().player.heros_info.battle_infos.find((row) => row.hero_id === hero).sp, 10)
+        damageHero(7, -100)
         const heroAfter = structuredClone(
             state().player.heros_info.battle_infos.find((value) => value.hero_id === hero),
         )
-        assert(heroAfter.sp > 0, 'The first HP event must apply its accompanying SP delta')
-        const heroRetry = damageHero()
+        assert.equal(heroAfter.sp, 9, 'the accepted debit applies once')
+        const heroRetry = damageHero(7, -100)
         assert.deepEqual(
             state().player.heros_info.battle_infos.find((value) => value.hero_id === hero),
             heroAfter,
@@ -154,4 +157,36 @@ test('ordinary receipt retention survives diagnostic eviction and a fresh connec
         'The replaced namespace must stay immutable for deferred rollback',
     )
     assert(!JSON.stringify(c.state).includes('private-connection-'), 'Never persist the raw connection credential')
+})
+
+test('high indices detach once per request, merge gaps and retain accepted hits beyond the diagnostic window', () => {
+    const max = 2147483647,
+        hit = (index) => ({ from_id: '10', tar_id: '20', hp_change: -1, dmg_inc_id: index }),
+        context = (saved) => ({ state: { combat: { hurt_receipts: saved } }, combatSessionId: 'high-index' }),
+        seed = context()
+    for (let i = max - 514; i <= max - 3; i++) combatHurtIsDuplicate(seed, hit(i))
+    const saved = seed.state.combat.hurt_receipts,
+        before = structuredClone(saved),
+        c = context(saved)
+    assert(combatHurtIsDuplicate(c, hit(max - 3)))
+    assert.equal(c.state.combat.hurt_receipts, saved)
+    assert.equal(combatHurtIsDuplicate(c, hit(max)), false)
+    const draft = c.state.combat.hurt_receipts.receipt
+    assert.notEqual(draft.recent, saved.receipt.recent)
+    for (const index of [max - 2, max - 1]) assert.equal(combatHurtIsDuplicate(c, hit(index)), false)
+    assert.equal(c.state.combat.hurt_receipts.receipt, draft)
+    assert.deepEqual(draft.ranges, [[max - 514, max]])
+    assert.equal(draft.order.length, 512)
+    assert.deepEqual(draft.order.slice(-3), [max, max - 2, max - 1])
+    assert.equal(draft.recent[max - 514], undefined)
+    assert(combatHurtIsDuplicate(c, hit(max - 514)))
+    assert.throws(() => combatHurtIsDuplicate(c, { ...hit(max), hp_change: -2 }), /Conflicting/)
+    assert.throws(() => combatHurtIsDuplicate(c, hit(max + 1)), /Invalid combat damage index/)
+    assert.deepEqual(saved, before)
+    const expected = structuredClone(draft)
+    c.state.combat = { ...c.state.combat }
+    assert.equal(combatHurtIsDuplicate(c, hit(7)), false)
+    assert.deepEqual(draft, expected)
+    assert.equal(damageReceipt(draft, hit(8)).duplicate, false)
+    assert.deepEqual(draft, expected, 'shared battle helper keeps its immutable input contract')
 })
