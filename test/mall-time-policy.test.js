@@ -190,3 +190,26 @@ test('the bounded network display endpoint is configurable and rejects 0/0 or ov
             gameConfig,
         )
 })
+
+test('mall schedule reuses loaded time references and refreshes replaced table arrays', (t) => {
+    const tables = fixture(t),
+        rows = baseRows()
+    let reads = 0
+    rows.mall_shop[0] = {
+        get timelimit() {
+            reads++
+            return 20001
+        },
+    }
+    tables.get = (name) => rows[name]
+    const first = mallLocalTimeIds(tables)
+    const initial = reads
+    assert(initial > 0)
+    first.clear()
+    assert(mallLocalTimeIds(tables).has(20001))
+    assert.equal(reads, initial)
+    rows.mall_shop = [{ timelimit: 42 }]
+    assert(mallLocalTimeIds(tables).has(42))
+    rows.mall_shop.push({ timelimit: -1 })
+    assert.throws(() => mallLocalTimeIds(tables), gameConfig)
+})
