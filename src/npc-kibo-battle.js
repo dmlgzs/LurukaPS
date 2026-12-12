@@ -1,4 +1,5 @@
 import { markArenaScoreMembership } from './npc-kibo-score.js'
+import { refundArenaDeathPoints } from './npc-kibo-death-cost.js'
 import { ErrorCode } from './error-codes.js'
 import { arenaFirstCardInfo } from './npc-kibo-card.js'
 import { arenaCorpseRetireAt, rearmArenaCorpses } from './npc-kibo-corpses.js'
@@ -823,8 +824,8 @@ export function processNpcArenaQueue(c) {
 export function recordNpcArenaDeaths(c) {
     c = arenaContext(c)
     advanceArenaScores(c)
-    const battle = c.state.combat,
-        previous = battle?.npcDuel
+    const battle = c.state.combat
+    let previous = battle?.npcDuel
     if (!previous || previous.map_id !== c.state.world.map_id || c.state.multiCampaign?.arena_status !== 4) return false
     // Scores already terminated, or the real timeout precedes this late HP report.
     if (arenaScoreOutcome(previous) || arenaSimulationMillis(c) / 1000 >= previous.end_at) return false
@@ -832,6 +833,8 @@ export function recordNpcArenaDeaths(c) {
         (uuid) => battle.entities[uuid]?.hp === 0 && !Object.hasOwn(previous.dead, uuid),
     )
     if (!died.length) return false
+    refundArenaDeathPoints(c, died)
+    previous = battle.npcDuel
     const penalty = Number(c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_DEAD_SCORE')?.value)
     ensure(
         Number.isInteger(penalty) && penalty > 0,
