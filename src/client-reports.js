@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure, pet } from './handlers/common.js'
 import { pushSceneMode } from './scene-mode.js'
 import { publishWorldCampaignClock } from './world-campaign-clock.js'
+import { readySkillSnapshot } from './dungeon-entry-cooldowns.js'
 import { publishHeroCooldowns } from './hero-cooldowns.js'
 import { settleCombatEnergy } from './combat-energy.js'
 import { publishCombatEnemyActivations, replayCombatEnemyTerminals } from './handlers/world-combat.js'
@@ -87,7 +88,22 @@ export function registerClientReports(on, protocol) {
             c.push('CSProtoDayWeatherSync', { weather: c.state.world.weather ?? 0 })
         pushSceneMode(c)
         publishWorldCampaignClock(c)
-        publishHeroCooldowns(c)
+        const arena = c.state.combat?.npcDuel
+        // Official9151 may arrive on either side of FIRST. Replaying the
+        // scene callback must never refill a running trainer's charges.
+        if (
+            arena &&
+            arena.map_id === c.state.world.map_id &&
+            !arena.result &&
+            !arena.trainer_cooldowns_sent &&
+            arena.regular_started_at === undefined &&
+            [2, 3].includes(c.state.multiCampaign?.arena_status) &&
+            arena.trainer_skill_infos?.length
+        ) {
+            const skills = new Set(arena.trainer_skill_infos.map((skill) => skill.skill_id))
+            c.push('CSProtoSkillChgNtf', readySkillSnapshot(c.tables, arena.trainer_guid, skills))
+            c.state.combat.npcDuel = { ...arena, trainer_cooldowns_sent: true }
+        } else if (!arena) publishHeroCooldowns(c)
         settleCombatEnergy(c)
         const ready = { ...c, pushBefore: c.push }
         publishCombatEnemyActivations(ready)

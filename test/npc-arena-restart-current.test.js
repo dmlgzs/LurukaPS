@@ -48,6 +48,21 @@ test('11850 reloads the same arena before ACK and waits for9596 and9602 before s
         assert.equal(initial[0].max_points, 300)
         assert.equal(f.state().combat.npcDuel.energy, undefined)
         assert.equal(f.decode(ready, 'SCProtoKiboDuelArenaFirstInfoSync')[1].pet_guid, '0')
+        const trainer = f.decode(packets, 'SCProtoKiboDuelSingleInfoSync')[0].attr.hero_info
+        const snapshots = f.decode(f.call('MapLoadFinish'), 'CSProtoSkillChgNtf')
+        assert.equal(snapshots.length, 1)
+        const [snapshot] = snapshots
+        assert.equal(snapshot.guid, trainer.hero_guid)
+        assert.equal(snapshot.force_flush, false)
+        const ids = new Set(trainer.skills.map((s) => s.skill_id))
+        assert.equal(snapshot.skill_info.length, ids.size)
+        assert.deepEqual(new Set(snapshot.skill_info.map((s) => s.skill_id)), ids)
+        const logic = new Map(f.tables.get('skillsub_logic').map((row) => [row.skillId, row]))
+        for (const skill of snapshot.skill_info) {
+            assert.equal(skill.segment, logic.get(skill.skill_id).coolDownCount)
+            assert.equal(skill.cd_time_p, '0')
+        }
+        assert(!f.call('MapLoadFinish').some((p) => p.id === 10800))
         const selected = f.decode(ready, 'SCProtoKiboDuelArenaCardInfoSync').at(-1).pet_guids[1]
         f.call('KiboDuelArenaSetFirstReq', { pet_guid: selected })
         const confirmed = f.call('KiboDuelArenaFirstConfirmReq')

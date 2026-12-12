@@ -22,9 +22,6 @@ export function dungeonEntryCooldowns(c, attributes) {
     )
     if (!policy.enabled) return []
     if (c.state.combat) delete c.state.combat.heroCooldowns
-    if (!logicIndices.has(c.tables))
-        logicIndices.set(c.tables, new Map(c.tables.get('skillsub_logic').map((row) => [row.skillId, row])))
-    const logic = logicIndices.get(c.tables)
     const manager = activeFormationManager(c.state),
         group = manager?.groups.find((entry) => entry.id === manager.cur_group),
         actors = new Map(attributes.map((actor) => [actor.hero_guid, actor]))
@@ -38,34 +35,43 @@ export function dungeonEntryCooldowns(c, attributes) {
                 module.sub_modules.flatMap((sub) => (sub.skills?.skills ?? []).map((skill) => skill.skill_id)),
             ),
         )
-        ensure(
-            [...skills].every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff),
-            'Malformed dungeon entry skill identity',
-            ErrorCode.GameConfig,
-        )
-        return {
-            guid,
-            force_flush: policy.forceFlush,
-            skill_info: [...skills].map((skill_id) => {
-                const segment = logic.get(skill_id)?.coolDownCount
-                ensure(
-                    Number.isSafeInteger(segment) && segment >= 0 && segment <= 0xffffffff,
-                    'Dungeon entry skill charge configuration is unavailable',
-                    ErrorCode.GameConfig,
-                )
-                return {
-                    skill_id,
-                    begin_time: '0',
-                    cd: 0,
-                    cd_time_p: '0',
-                    // SyncSkillCoolDown assigns segment to currentChargeCount.
-                    // Clear time while restoring the current table's charges.
-                    segment,
-                    self_cd: '0',
-                    public_cd: '0',
-                    gcd: '0',
-                }
-            }),
-        }
+        return readySkillSnapshot(c.tables, guid, skills)
     })
+}
+
+// Snapshot only the supplied actor. The arena trainer has its own skill
+// roster and must not clear the ordinary formation's cooldown ledger.
+export function readySkillSnapshot(tables, guid, skills) {
+    if (!logicIndices.has(tables))
+        logicIndices.set(tables, new Map(tables.get('skillsub_logic').map((row) => [row.skillId, row])))
+    const logic = logicIndices.get(tables)
+    ensure(
+        [...skills].every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff),
+        'Malformed dungeon entry skill identity',
+        ErrorCode.GameConfig,
+    )
+    return {
+        guid,
+        force_flush: false,
+        skill_info: [...skills].map((skill_id) => {
+            const segment = logic.get(skill_id)?.coolDownCount
+            ensure(
+                Number.isSafeInteger(segment) && segment >= 0 && segment <= 0xffffffff,
+                'Dungeon entry skill charge configuration is unavailable',
+                ErrorCode.GameConfig,
+            )
+            return {
+                skill_id,
+                begin_time: '0',
+                cd: 0,
+                cd_time_p: '0',
+                // SyncSkillCoolDown assigns segment to currentChargeCount.
+                // Clear time while restoring the current table's charges.
+                segment,
+                self_cd: '0',
+                public_cd: '0',
+                gcd: '0',
+            }
+        }),
+    }
 }
