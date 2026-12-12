@@ -10,6 +10,14 @@ test('11710 surrender exits immediately without a kill camera, rewards or duplic
         f.ready()
         f.call('ControlMapAI', { control_type: 1, status: 1 })
         f.advance(14000)
+        f.store.transact(f.session.id, 0, (state) => {
+            const run = state.combat.npcDuel
+            for (const entry of Object.values(run.in_fight)) entry.move.pos = { ...run.positions.selfSummon.pos }
+        })
+        const starts = f.decode(f.tick(), 'SCProtoSkillStartSync')
+        assert.equal(starts.length, 2)
+        const [finished, active] = starts
+        f.call('SkillStop', { unit_id: finished.unit_id, skill_id: finished.skill.skill_id, op_time: String(f.nowMs) })
         f.call('GamePause', { operate: true, game_time: String(f.nowMs) })
         f.advance(2000)
         const before = structuredClone(f.state()),
@@ -35,6 +43,12 @@ test('11710 surrender exits immediately without a kill camera, rewards or duplic
         const replyIndex = packets.findIndex((packet) => packet.id === 11710),
             resultIndex = packets.findIndex((packet) => packet.id === 11806)
         assert(replyIndex >= 0 && replyIndex < resultIndex, 'masked11710 completes before the result page is driven')
+        const stops = f.decode(packets, 'CSProtoSkillStopSync')
+        assert.deepEqual(stops, [
+            { unit_id: active.unit_id, skill_id: active.skill.skill_id, op_time: String(f.nowMs) },
+        ])
+        assert(run.arena_casts[active.unit_id].ended)
+        assert.equal(f.state().combat.skills[active.unit_id], undefined)
         assert.deepEqual(
             stages.map((stage) => stage.status),
             [5, 6, 7],
@@ -55,6 +69,7 @@ test('11710 surrender exits immediately without a kill camera, rewards or duplic
         assert.deepEqual(f.state().kiboDuelRecords, before.kiboDuelRecords)
         const receipt = structuredClone(run.reward_receipt)
         const duplicate = f.call('KiboDuelSurrender')
+        assert.equal(f.decode(duplicate, 'CSProtoSkillStopSync').length, 0)
         assert.equal(f.decode(duplicate, 'SCProtoKiboDuelArenaResultInfoSync').length, 0)
         assert.equal(f.decode(duplicate, 'SCProtoKiboDuelArenaInfoSync').length, 0)
         assert.deepEqual(f.state().combat.npcDuel.reward_receipt, receipt)

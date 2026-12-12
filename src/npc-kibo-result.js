@@ -11,7 +11,7 @@ import { recordNoviceNpcSpeciesWin } from './novice-duel-species.js'
 import { NoviceTasks, taskManualModel } from './novice-tasks.js'
 import { arenaScoreOutcome, arenaOutcomeTime } from './npc-kibo-outcome-time.js'
 import { recordNoviceDuelFeverOutcome } from './novice-duel-fever.js'
-import { arenaContext, arenaSimulationMillis } from './npc-kibo-time.js'
+import { arenaContext, arenaMillis, arenaSimulationMillis } from './npc-kibo-time.js'
 import { publishNpcArenaClock } from './npc-kibo-campaign-clock.js'
 import { advanceArenaScores } from './npc-kibo-clock.js'
 import { stopArenaPetAI } from './npc-kibo-pet-ai.js'
@@ -81,6 +81,31 @@ function grant(c, rewards, guids) {
         syncPets({ ...c, push: c.pushBefore })
     if (changes.size) c.pushBefore('CSProtoLvUpPetSync', { infos: [...changes.values()] })
     return { rewards: granted, pet_exp: [...changes.values()] }
+}
+
+// Only interrupt live casts issued by this arena. Completed casts and
+// unrelated hero skills have independent lifecycles.
+function stopArenaCasts(c) {
+    const battle = c.state.combat,
+        run = battle.npcDuel
+    let casts, skills
+    for (const uuid of Object.keys(run.in_fight)) {
+        const cast = run.arena_casts?.[uuid]
+        if (!cast || cast.ended || cast.origin !== 'server') continue
+        c.pushBefore('CSProtoSkillStopSync', {
+            unit_id: uuid,
+            skill_id: cast.skill_id,
+            op_time: String(arenaMillis(c)),
+        })
+        casts ??= { ...run.arena_casts }
+        casts[uuid] = { ...cast, ended: true }
+        if (battle.skills?.[uuid]?.skill?.skill_id === cast.skill_id) {
+            skills ??= { ...battle.skills }
+            delete skills[uuid]
+        }
+    }
+    if (casts) battle.npcDuel = { ...run, arena_casts: casts }
+    if (skills) battle.skills = skills
 }
 
 export function settleNpcArena(c, outcome) {
@@ -201,6 +226,7 @@ export function settleNpcArena(c, outcome) {
     })
     // Result must arrive before FINISH/EXIT: ExitStage dereferences it.
     c.pushBefore('SCProtoKiboDuelArenaResultInfoSync', result)
+    stopArenaCasts(c)
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 5,
         status_endtime: settlementSeconds === 0 ? '0' : String(Math.ceil(c.now + settlementSeconds)),
