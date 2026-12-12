@@ -659,6 +659,9 @@ export function registerNpcArenaSummons(on) {
     on('KiboDuelArenaAutoFightSync', (c, r) => {
         c = arenaContext(c)
         const run = c.state.combat?.npcDuel
+        // Current EnableAutoBattle060075ac controls the local trainer graph;
+        // StartAutoSummon060075c2 still confirms cards through11810. This
+        // message synchronizes the preference, not a second server deploy AI.
         // The UI also sends its stop notification while tearing down a duel.
         if (!run && r.status === 2) return
         ensure(run && [1, 2].includes(r.status), 'Invalid arena automatic battle state')
