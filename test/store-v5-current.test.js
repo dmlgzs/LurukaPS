@@ -1,3 +1,4 @@
+import { achievementFixture } from './achievement-fixture.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -133,5 +134,48 @@ test('v5 writes only changed rows, preserves pending G2 and rolls back on failed
         assert.equal(s.combat.energyNaturalRemainders['33'], 2.35)
     } finally {
         next.close()
+    }
+})
+
+test('v5 10705 leaves validated assets untouched and rolls back a failed asset edit', (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const f = achievementFixture('v5-report', file)
+    try {
+        const { store, session, game, call } = f
+        const pulse = () => call('BattleInfoReduce', { base_time: '1800000000000', battle_info: [] })
+        pulse()
+        store.flushPending()
+        pulse()
+        const base = store.pending.get(session.id).state
+        const bag = base.player.sbag_infos
+        assert(Object.isFrozen(bag))
+        const handler = game.handlers.get(10705)
+        let deferred = false
+        game.handlers.set(10705, (c, r) => {
+            deferred = !!Object.getOwnPropertyDescriptor(c.state.player, 'sbag_infos').get
+            return handler(c, r)
+        })
+        pulse()
+        assert(deferred)
+        const current = store.pending.get(session.id)
+        assert.equal(current.state.player.sbag_infos, bag)
+        game.handlers.set(10705, (c) => {
+            c.state.player.sbag_infos.items.push({ guid: '987', itemid: 300000, itemtype: 3, itemnum: 1 })
+            throw Error('cancel battle reward')
+        })
+        assert.throws(pulse, /cancel battle reward/)
+        assert.equal(store.pending.get(session.id), current)
+        assert(!bag.items.some((r) => r.guid === '987'))
+        game.handlers.set(10705, (c) => {
+            c.state.player.sbag_infos.items.push({ guid: '987', itemid: 300000, itemtype: 3, itemnum: 1 })
+            return {}
+        })
+        const packets = pulse()
+        assert(packets.some((p) => p.id === 5008))
+        store.flushPending()
+        assert(store.load(session.id).state.player.sbag_infos.items.some((x) => x.guid === '987'))
+    } finally {
+        f.store.close()
     }
 })

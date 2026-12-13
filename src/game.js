@@ -565,7 +565,54 @@ function forkCombatNotice(base) {
 function forkMovement(base) {
     return { ...base, world: { ...base.world, pos: { ...base.world.pos } } }
 }
-function forkBattleReport(base) {
+// Only cache validation of immutable v5 modules. A changed GUID allocator
+// or a mutable replacement always runs the original repairs.
+const validatedBags = new WeakMap(),
+    validatedSouls = new WeakSet()
+const assetsBefore = new WeakMap()
+function forkV5Report(base) {
+    const state = forkBattleReport(base, true)
+    const player = state.player
+    const original = base.player
+    assetsBefore.set(state, original)
+    for (const key of ['sbag_infos', 'soulessence_infos']) {
+        const value = original[key]
+        function install(next) {
+            Object.defineProperty(player, key, { value: next, enumerable: true, writable: true, configurable: true })
+            return next
+        }
+        Object.defineProperty(player, key, {
+            get: () => install(structuredClone(value)),
+            set: install,
+            configurable: true,
+            enumerable: true,
+        })
+    }
+    return state
+}
+function prepareBattleAssets(state, original) {
+    const { sbag_infos: bag, soulessence_infos: souls } = original
+    if (!validatedSouls.has(souls)) {
+        repairSoulEssenceStars(state)
+        if (Object.isFrozen(souls) && isDeepStrictEqual(souls, state.player.soulessence_infos))
+            validatedSouls.add(souls)
+    }
+    if (!validatedBags.has(bag) || validatedBags.get(bag) !== state.nextItemGuid || state.inventoryVersion !== 1) {
+        upgradeInventory(state)
+        if (Object.isFrozen(bag) && isDeepStrictEqual(bag, state.player.sbag_infos))
+            validatedBags.set(bag, state.nextItemGuid)
+    }
+}
+function assetChanged(player, key, original) {
+    const before = original[key]
+    const d = Object.getOwnPropertyDescriptor(player, key)
+    if (d?.get || isDeepStrictEqual(before, player[key])) {
+        player[key] = before
+        return false
+    }
+    return JSON.stringify(before) !== JSON.stringify(player[key])
+}
+function forkBattleReport(base, lazy = false) {
     const player = base.player,
         combat = base.combat
             ? Object.assign(forkCombatJournal(base.combat), {
@@ -584,8 +631,8 @@ function forkBattleReport(base) {
             ...player,
             basic_info: structuredClone(player.basic_info),
             attr_infos: structuredClone(player.attr_infos),
-            sbag_infos: structuredClone(player.sbag_infos),
-            soulessence_infos: structuredClone(player.soulessence_infos),
+            sbag_infos: lazy ? player.sbag_infos : structuredClone(player.sbag_infos),
+            soulessence_infos: lazy ? player.soulessence_infos : structuredClone(player.soulessence_infos),
             heros_info: { ...player.heros_info, battle_infos: structuredClone(player.heros_info.battle_infos) },
         },
         tasks: structuredClone(base.tasks),
@@ -1994,18 +2041,23 @@ export class Game {
                 // a constant-time envelope check. Combat/movement stay outside.
                 if (!battleReport)
                     requireProductionWorkModel(state, this.productionWorkPolicy, !this.productionWorkPolicy)
-                const saddlesBefore = JSON.stringify(state.mountSaddles)
-                const ownedSaddlesBefore = [...ownedMountSaddles(this.tables, state)]
+                const original = assetsBefore.get(state)
+                const saddlesBefore = battleReport ? null : JSON.stringify(state.mountSaddles)
+                const ownedSaddlesBefore = battleReport ? null : [...ownedMountSaddles(this.tables, state)]
                 const booksBefore = JSON.stringify(state.readingBooks ?? {})
                 const basicBefore = JSON.stringify(state.player.basic_info),
                     attrsBefore = JSON.stringify(state.player.attr_infos)
                 // Repair a stale level-derived link power before pet validators
                 // consume it; the existing attribute delta publishes the change.
                 syncLinkPower(this.tables, state)
-                const essenceBefore = JSON.stringify(state.player.soulessence_infos)
-                repairSoulEssenceStars(state)
-                const bagBefore = JSON.stringify(state.player.sbag_infos)
-                upgradeInventory(state)
+                let essenceBefore, bagBefore
+                if (original) prepareBattleAssets(state, original)
+                else {
+                    essenceBefore = JSON.stringify(state.player.soulessence_infos)
+                    repairSoulEssenceStars(state)
+                    bagBefore = JSON.stringify(state.player.sbag_infos)
+                    upgradeInventory(state)
+                }
                 const statePacket = (name, value, meta = {}) => {
                     if (name === 'CSProtoOnlineModeChange' && this.protocol.retiredNames.has(name)) {
                         const mode = sceneModePayload(this.tables, state, { multiplayer: [2, 4].includes(value.mode) })
@@ -2209,7 +2261,7 @@ export class Game {
                 }
                 if (!battleReport) this.noviceTasks?.observe(state)
                 if (!battleReport) observeActiveSession(this.tables, state, now)
-                const activeCountersBefore = activeCounterSample(state)
+                const activeCountersBefore = battleReport ? null : activeCounterSample(state)
                 const repeatRosterBefore = battleReport ? null : repeatFormationBefore(this.tables, state)
                 if (
                     e.name === 'CSProtoMultiCampaignPlayerLoaded' ||
@@ -2469,10 +2521,19 @@ export class Game {
                 if (!battleReport && pruneItemShortcuts(state, now))
                     context.pushBefore('CSProtoShortcutDataSync', shortcutSnapshot(state, now))
                 const playerDelta = {}
-                if (JSON.stringify(state.player.sbag_infos) !== bagBefore)
+                if (original) assetsBefore.delete(state)
+                if (
+                    original
+                        ? assetChanged(state.player, 'sbag_infos', original)
+                        : JSON.stringify(state.player.sbag_infos) !== bagBefore
+                )
                     playerDelta.sbag_infos = state.player.sbag_infos
-                if (JSON.stringify(state.player.soulessence_infos) !== essenceBefore) {
-                    const previous = JSON.parse(essenceBefore).soulessences ?? []
+                if (
+                    original
+                        ? assetChanged(state.player, 'soulessence_infos', original)
+                        : JSON.stringify(state.player.soulessence_infos) !== essenceBefore
+                ) {
+                    const previous = (original?.soulessence_infos ?? JSON.parse(essenceBefore)).soulessences ?? []
                     const current = new Set(state.player.soulessence_infos.soulessences.map((item) => item.guid))
                     playerDelta.soulessence_infos = {
                         ...state.player.soulessence_infos,
@@ -2818,7 +2879,9 @@ export class Game {
                                   : undefined,
                         fork:
                             e.name === 'CSProtoBattleInfoReduce'
-                                ? forkBattleReport
+                                ? this.store.layoutVersion === 5
+                                    ? forkV5Report
+                                    : forkBattleReport
                                 : deferredMessages.has(e.name)
                                   ? forkWithoutPets
                                   : undefined,
