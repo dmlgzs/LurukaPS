@@ -189,11 +189,15 @@ export function restoreCore(state, values) {
         state.player.attr_infos.attrs = other_attrs
     }
 }
-export function coreProfile(row) {
-    const basic = JSON.parse(row.state).player.basic_info
+export function coreBasic(row) {
+    const basic = JSON.parse(row.state).player?.basic_info
+    if (!basic || typeof basic !== 'object' || Array.isArray(basic)) return basic
     for (const f of fields) if (f.owner === 'basic') hydrate(basic, f, row[f.column])
     merge(basic, row.basic_extra ? JSON.parse(row.basic_extra) : null)
-    return publicProfile(basic)
+    return basic
+}
+export function coreProfile(row) {
+    return publicProfile(coreBasic(row))
 }
 export function coreDelta(before, next) {
     const changes = []

@@ -32,9 +32,11 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
     const mailbox = mailboxQueryNames.has(entry.name)
     if (!mailbox && !readOnlyQueryNames.has(entry.name)) return null
     const historySource = entry.name === 'CSProtoGachaHistory' && game.store.historySource?.(session.id)
+    const basicsOnly =
+        entry.name === 'CSProtoPlayerInfo' && game.store.layoutVersion === 5 && !request.dungeon_query_list?.length
     const invoke = (base) => {
         const state = mailbox ? mailboxDraft(base) : base
-        if (!state && !historySource) return null
+        if (!state && !historySource && !basicsOnly) return null
         const before = [],
             after = [],
             response = invokeResourceHandler(
@@ -43,6 +45,7 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
                     id: session.id,
                     state,
                     historySource,
+                    basicsOnly,
                     tables: game.tables,
                     now,
                     sharedTeamRuns: game.teamV2.runs,
@@ -57,5 +60,5 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
         if (mailbox && !isDeepStrictEqual(state.mailboxV1, base.mailboxV1)) return null
         return [...before, ...(entry.rsp ? [reply(response || {})] : []), ...after]
     }
-    return historySource ? invoke() : game.store.read(session.id, invoke, { cacheKey: session })
+    return historySource || basicsOnly ? invoke() : game.store.read(session.id, invoke, { cacheKey: session })
 }

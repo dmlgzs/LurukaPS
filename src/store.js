@@ -9,7 +9,7 @@ import { PlayerSections, createLegacySections } from './player-sections.js'
 import { Worker } from 'node:worker_threads'
 import { ErrorCode } from './error-codes.js'
 import { publicProfile } from './public-profile.js'
-import { profileColumns, coreProfile } from './player-core-layout.js'
+import { profileColumns, coreProfile, coreBasic } from './player-core-layout.js'
 import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -486,6 +486,24 @@ export class Store {
             .get(name, max)
         if (!row) throw Error('Sequence exhausted')
         return row.value
+    }
+    #basicBatch
+    // Only trusted synchronous profile readers may borrow pending fields.
+    readBasics(ids, project) {
+        const values = new Map(),
+            saved = []
+        for (const id of ids) {
+            const current = this.pending.get(id)
+            if (current) values.set(id, current.state.player?.basic_info)
+            else saved.push(id)
+        }
+        if (saved.length) {
+            this.#basicBatch ??= this.db.prepare(
+                `SELECT account_id,state,${profileColumns} FROM players WHERE account_id IN (SELECT value FROM json_each(?))`,
+            )
+            for (const row of this.#basicBatch.all(JSON.stringify(saved))) values.set(row.account_id, coreBasic(row))
+        }
+        for (const id of ids) if (values.has(id)) project(values.get(id), id)
     }
     publicProfiles(excludeId, limit = 20) {
         if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw Error('Invalid profile limit')
