@@ -188,6 +188,52 @@ test('v5 combat telemetry stays private to its owner and never enters a durable 
         again.close()
     }
 })
+test('v5 summon retries follow the actual connection while saved actors are available for retirement', async (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const f = achievementFixture('v5-summon-retry', file)
+    const { store, session, tables, protocol, call } = f
+    try {
+        store.setOnline(session.id, true, session.token)
+        store.transact(session.id, 0, (s) => {
+            qualifyCurrentCombatWorld(tables, s)
+            fundCurrentCombatActors(tables, s, { heroes: [101014] })
+        })
+        call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        call('MapLoadFinish')
+        const hero = f.state().player.heros_info.heros.find((h) => h.conf_id === 101014)
+        const entry = protocol.byName.get('SCProtoCreateSummon')
+        const spawn = () => {
+            const packets = call('CreateSummon', {
+                unit_id: hero.guid,
+                summon_info: { summon_type: 2, config_id: 480141, skill_id: 10101412, lv: 1, unit_id: '0' },
+                verify_info: { battle_index: '4294967297' },
+            })
+            return protocol.decode(entry.rsp, packets.find((p) => p.id === entry.id).payload).unit_id
+        }
+        const first = spawn()
+        await store.flushDeferred()
+        assert.notEqual(first, '0')
+        assert.equal(spawn(), first)
+        store.flushPending()
+        assert.equal(store.db.prepare("SELECT count(*) FROM receipts WHERE domain='summonRequests'").pluck().get(), 0)
+        assert.equal(
+            store.db.prepare("SELECT count(*) FROM combat_states WHERE entity_key='summonSession'").pluck().get(),
+            0,
+        )
+        session.token = 'new-owner'
+        store.setOnline(session.id, true, session.token)
+        assert(f.state().combat.summons[first])
+        const second = spawn()
+        assert.notEqual(first, second)
+        assert.equal(f.state().combat.summons[first], undefined)
+        call('RemoveSummon', { unit_id: second })
+        await store.flushDeferred()
+        assert.equal(spawn(), '0')
+    } finally {
+        await store.closeAsync()
+    }
+})
 test('v5 updates one pet, preserves borrowed snapshots and rolls back sibling rows', (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5 })

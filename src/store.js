@@ -51,8 +51,13 @@ function copyJournal(rows, previous, retain = false) {
 }
 // Only session telemetry and counters keyed by this exact connection.
 // Unknown legacy shapes and all cross-connection receipts remain durable.
-function connectionField(key, value, scope) {
+function connectionField(key, value, scope, ownsSummons) {
     switch (key) {
+        case 'summonRequests':
+        case 'summonSession':
+            // The next connection rebuilds this pair before its first
+            // summon. Actor records remain available for cleanup.
+            return ownsSummons
         case 'hurt_receipts':
         case 'hitSpRecovery':
             return value?.scope === scope
@@ -86,10 +91,12 @@ export class Store {
         }
         if (battle && typeof battle === 'object' && !Array.isArray(battle)) {
             const combat = (saved.combat = Object.create(null))
+            const ownsSummons = battle.summonSession === connection?.token
             for (const key of Object.keys(battle)) {
                 if (key === 'breakDamageElements') continue
                 const value = battle[key]
-                if (connection && connectionField(key, value, connection.scope)) (session.combat ??= {})[key] = value
+                if (connection && connectionField(key, value, connection.scope, ownsSummons))
+                    (session.combat ??= {})[key] = value
                 else combat[key] = value
             }
         }
@@ -309,13 +316,17 @@ export class Store {
                     if (bossTrace(state.bossBattleTrace)) delete state.bossBattleTrace
                     if (state.combat && typeof state.combat === 'object' && !Array.isArray(state.combat)) {
                         const combat = (state.combat = forkCombatJournal(state.combat, true))
+                        const ownsSummons = combat.summonSession === current.token
                         for (const key of Object.keys(combat))
-                            if (key !== 'breakDamageElements' && connectionField(key, combat[key], current.scope))
+                            if (
+                                key !== 'breakDamageElements' &&
+                                connectionField(key, combat[key], current.scope, ownsSummons)
+                            )
                                 delete combat[key]
                     }
                 }
                 this.savedReadTokens.delete(id)
-                if (scope) this.#connections.set(id, { scope })
+                if (scope) this.#connections.set(id, { scope, token })
                 else this.#connections.delete(id)
             }
         }
