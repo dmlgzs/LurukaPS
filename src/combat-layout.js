@@ -83,7 +83,10 @@ const nested = new Map([
     ['mailboxV1', ['views', 'history', 'requests', 'claims', 'all']],
 ])
 const namespace = (name, key) => (name === 'petGuidMigration' ? 'ext.petMigration.' : 'ext.' + name + '.') + key
-const nestedDomain = new Map([['gacha.draw', ['gacha', 'draw_receipts']]])
+const nestedDomain = new Map([
+    ['gacha.draw', ['gacha', 'draw_receipts']],
+    ['energySpec', ['combat', 'energySpecs']],
+])
 for (const [name, fields] of nested) for (const field of fields) nestedDomain.set(namespace(name, field), [name, field])
 const displayColumns = { runtimeEpoch: 'runtime_epoch', pack_id: 'pack_id' }
 const actorRoots = new Set(['combatReportHighWaterMs', 'trialGroup', 'retiredNpcArenaSummonTrainer'])
@@ -177,6 +180,7 @@ const timers = {
     nextEnemyGeneration: 'next_enemy_generation',
     last_base_time: 'last_base_time_ms',
 }
+const energyFields = { owner: 'owner_guid' }
 const breakFields = {
     val: 'break_value',
     weak_state: 'weak_state',
@@ -286,6 +290,7 @@ const encodedKinds = new Set([
     'effectBlock',
 ])
 function fields(kind, key) {
+    if (kind === 'energySpec') return energyFields
     if (kind === 'taskFinishReceipts' || kind === 'taskAfterReceipts') return rewardFields
     if (kind.startsWith(cooldown)) return cooldownColumns
     if (kind.startsWith(presentation)) return displayColumns
@@ -503,7 +508,10 @@ function project(state, emit, collect, previous, tails) {
             const combat = (head.combat = {})
             for (const [name, x] of Object.entries(v)) {
                 if (name === 'breakDamageElements') continue
-                if (dictionaries.has(name) && object(x)) {
+                if (name === 'energySpecs' && object(x) && (isEnergySnapshot(x) || Object.values(x).every(object))) {
+                    combat[name] = {}
+                    collect('energySpec', x)
+                } else if (dictionaries.has(name) && object(x)) {
                     combat[name] = {}
                     if (name === 'heroCooldowns' && object(x.actors)) {
                         const actors = {}
@@ -669,6 +677,7 @@ function groupSize(groups) {
 }
 function packGroup(kind, input, old, changes) {
     if (old?.value === input) return old
+    const sealed = kind === 'energySpec' && isEnergySnapshot(input)
     const group = emptyGroup()
     let ordinal = 0
     for (const key of Object.keys(input)) {
@@ -691,13 +700,14 @@ function packGroup(kind, input, old, changes) {
                 group,
                 key,
                 ordinal++,
-                freeze(assemble(kind, key, { payload, ...scalars })),
+                sealed ? value : freeze(assemble(kind, key, { payload, ...scalars })),
                 payload.length + key.length + 128,
             )
         }
     }
     if (old) for (const key of old.rows.keys()) if (!group.rows.has(key)) changes.push([kind, key, -1])
-    Object.freeze(group.value)
+    if (sealed) group.value = input
+    else Object.freeze(group.value)
     return group
 }
 const rowKey = (kind, key) => kind + '\0' + key
@@ -956,9 +966,8 @@ export class CombatLayout {
                 if (payload === undefined) return
                 changes.push([kind, key, ordinal, payload, columns])
                 const data =
-                    (payload === '{}' &&
-                        (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string')) ||
-                    (kind === 'checkpoint' && key === 'energySpecs' && isEnergySnapshot(value))
+                    payload === '{}' &&
+                    (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string')
                         ? value
                         : assemble(kind, key, { payload, ...columns })
                 row = entry(kind, key, data, ordinal, payload.length + key.length + 128)

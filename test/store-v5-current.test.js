@@ -1525,6 +1525,55 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
     }
 })
 
+test('v5 stores one energy row per actor, keeps legacy rates and rolls back a changed pet owner', async (t) => {
+    const file = fixture(t)
+    const db = new Store(file, { layoutVersion: 5 })
+    const data = seed()
+    const pet = '9007199254740997'
+    data.combat.energySpecs = {
+        [guid]: { kind: 'hero', maxSp: 100, rate: 4170 },
+        [pet]: {
+            kind: 'pet',
+            owner: guid,
+            maxSp: 95,
+            bases: { 6: { base: 5.25, extra: 0, percent: 0.10000000149011612 } },
+        },
+    }
+    try {
+        db.login('energy-actor', () => data)
+        const owners = db.db
+            .prepare("SELECT owner_guid FROM combat_states WHERE kind='energySpec' ORDER BY ordinal")
+            .pluck()
+        assert.deepEqual(owners.all(), [null, guid])
+        db.db.exec(
+            `CREATE TRIGGER protect_actor BEFORE UPDATE ON combat_states WHEN OLD.kind='energySpec' AND OLD.owner_guid IS NULL BEGIN SELECT RAISE(ABORT,'unchanged actor'); END`,
+        )
+        const edit = (s) => {
+            s.combat.energySpecs[pet].owner = '8'
+        }
+        assert.throws(
+            () =>
+                db.transact(1, 0, (s) => {
+                    edit(s)
+                    throw Error('cancel owner')
+                }),
+            /cancel owner/,
+        )
+        assert.deepEqual(db.load(1).state.combat.energySpecs, data.combat.energySpecs)
+        db.transact(1, 10705, edit, { defer: true })
+        await db.flushDeferred()
+        assert.deepEqual(owners.all(), [null, '8'])
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        data.combat.energySpecs[pet].owner = '8'
+        assert.deepEqual(again.load(1).state, data)
+    } finally {
+        again.close()
+    }
+})
 test('v5 bounded effects preserve order, owner changes, removal and exact SP after asynchronous flush', async (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 }),
