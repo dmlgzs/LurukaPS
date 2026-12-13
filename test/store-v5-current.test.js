@@ -451,6 +451,46 @@ test('v5 world edit tracks nested edits, deletions and insertions, detaches reta
         again.close()
     }
 })
+test('v5 elevator records one actual changed object and none on repeat while preserving nested state', (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const { store, session, game, call, state } = achievementFixture('sparse-elevator', file)
+    try {
+        const id = 1300843,
+            key = '100:' + id
+        store.transact(session.id, 0, (s) => {
+            s.tasks = []
+            s.world.map_id = 100
+            s.worldObjects[key] = {
+                obj_id: id,
+                complete: false,
+                state_data: { step: 0, children: [{ step: 3 }] },
+                claims: {},
+            }
+        })
+        const handler = game.handlers.get(9138)
+        const touched = []
+        game.handlers.set(9138, (c, r) => {
+            assert(hasWorldDraft(c.state))
+            const before = worldView(c.state)
+            const result = handler(c, r)
+            const after = worldView(c.state)
+            touched.push(after === before ? [] : [...worldDelta(before, after)])
+            return result
+        })
+        const use = () => call('WorldMapTakeElevator', { obj_id: id, floor: 1 })
+        const first = use()
+        assert(
+            first.findIndex((p) => p.id === 9103) >= 0 &&
+                first.findIndex((p) => p.id === 9103) < first.findIndex((p) => p.id === 9138),
+        )
+        assert(!use().some((p) => p.id === 9103))
+        assert.deepEqual(touched, [[key], []])
+        assert.deepEqual(state().worldObjects[key].state_data, { step: 1, children: [{ step: 3 }] })
+    } finally {
+        store.close()
+    }
+})
 test('v5 updates one pet, preserves borrowed snapshots and rolls back sibling rows', (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5 })

@@ -45,11 +45,11 @@ export function pointCheckpoint(tables, objectId = 200128) {
     }
 }
 
-export function naturalPointFixture(name) {
+export function naturalPointFixture(name, layoutVersion) {
     const config = configuration()
     const protocol = new Protocol(config.base)
     const tables = new Tables(config.tables)
-    const store = new Store(':memory:')
+    const store = new Store(':memory:', { layoutVersion })
     const session = {}
     let sequence = 1
     const nowMs = 1800000000000

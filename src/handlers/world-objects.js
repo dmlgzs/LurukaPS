@@ -1,5 +1,5 @@
 import { recordPetPuzzleWorldCompletion } from '../pet-puzzle-progress.js'
-import { worldView, editWorld } from '../world-object-draft.js'
+import { worldView, editWorld, putWorld } from '../world-object-draft.js'
 import { ErrorCode } from '../error-codes.js'
 import { activateWorldPoint, isWorldPointObject } from '../world-point-activation.js'
 import { observeWorldPointExploration } from '../world-point-exploration.js'
@@ -184,8 +184,7 @@ export function registerWorldObjects(on, tables) {
         const { row } = catalog.object(c.state.world.map_id, r.obj_id)
         ensure(worldCondition(row.appearCond, c.state, c.tables), 'Repair object is not available')
         const key = `${c.state.world.map_id}:${r.obj_id}`,
-            records = (c.state.worldObjects ??= {}),
-            old = records[key]
+            old = worldView(c.state)?.[key]
         if (old?.complete || old?.claims?.repair) {
             const objects = applyRepairVisuals(tables, c.state, c.state.world.map_id, r.obj_id, catalog)
             if (objects.length)
@@ -200,7 +199,7 @@ export function registerWorldObjects(on, tables) {
                         objs: objects,
                     },
                 })
-            const { claims, ...obj } = old
+            const { claims, ...obj } = worldView(c.state)[key]
             return { obj, rewards: { rewards: [] } }
         }
         const costs = parseRewards(config.cost),
@@ -224,14 +223,13 @@ export function registerWorldObjects(on, tables) {
             ).flat()
         })
         const rewards = grantRewards(tables, c.state, rewardRows)
-        const record = {
+        const record = putWorld(c.state, key, {
             ...old,
             obj_id: r.obj_id,
             complete: true,
             state_data: { ...old?.state_data, step: 1, complete: true },
             claims: { ...old?.claims, repair: { id: r.repair_id, time: c.now } },
-        }
-        records[key] = record
+        })
         const objects = applyRepairVisuals(tables, c.state, c.state.world.map_id, r.obj_id, catalog)
         c.pushBefore('CSProtoWorldMapSync', {
             cmd: 2,
@@ -251,8 +249,8 @@ export function registerWorldObjects(on, tables) {
     on('WorldObjInteract', (c, r) => {
         const requested = r.objs ?? []
         ensure(requested.length <= 64, 'Too many object interactions')
-        const records = (c.state.worldObjects ??= {}),
-            output = [],
+        if (worldView(c.state) == null) c.state.worldObjects = {}
+        const output = [],
             points = [],
             completedBreakables = []
         let awarded = false,
@@ -260,13 +258,13 @@ export function registerWorldObjects(on, tables) {
         for (const input of requested) {
             const id = input.obj?.obj_id,
                 key = `${c.state.world.map_id}:${id}`,
-                dynamic = records[key]?.expand_data?.dynamic_obj,
+                dynamic = worldView(c.state)[key]?.expand_data?.dynamic_obj,
                 sourceRegistered = !isCurrentDynamicWorldObjectId(id) || !!dynamic
             ensure(sourceRegistered, 'Dynamic pickup source is not registered in current map', ErrorCode.WorldObjExist)
             const { row, spawner, pos } = dynamic
                     ? worldItemInteractionSource(tables, c.state, id)
                     : catalog.object(c.state.world.map_id, id),
-                old = records[key] ?? {
+                old = editWorld(c.state, key) ?? {
                     obj_id: id,
                     complete: !!row.initialCompleteState,
                     last_reward_step: 0,
@@ -308,7 +306,7 @@ export function registerWorldObjects(on, tables) {
                 'Invalid world reward mapping',
                 ErrorCode.GameConfig,
             )
-            const record = {
+            let record = {
                 ...old,
                 state_data: {
                     ...old.state_data,
@@ -494,7 +492,8 @@ export function registerWorldObjects(on, tables) {
                 record.last_reward_step = Math.max(old.last_reward_step ?? 0, step)
             }
             record.claims = claims
-            records[key] = record
+            record = putWorld(c.state, key, record)
+            const records = worldView(c.state)
             regionalPuzzleChanged =
                 recordRegionalPuzzleCompletion(
                     c.tables,

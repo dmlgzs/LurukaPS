@@ -1,5 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
-import { worldView, editWorld } from '../world-object-draft.js'
+import { worldView, editWorld, putWorld } from '../world-object-draft.js'
 import fs from 'node:fs'
 import { ensure } from './common.js'
 import { WorldObjectCatalog } from '../world-objects.js'
@@ -22,23 +22,24 @@ export function registerWorldElevator(on, tables) {
         const steps = blueprints.get(blueprint?.path)
         ensure(steps, 'World elevator or puzzle configuration unavailable', ErrorCode.GameConfig)
         ensure(Number.isInteger(r.floor) && steps.includes(r.floor), 'Elevator target is not configured')
-        const records = (c.state.worldObjects ??= {}),
-            key = map + ':' + r.obj_id,
-            old = records[key]
+        const key = map + ':' + r.obj_id,
+            old = worldView(c.state)?.[key]
         const changed = old?.state_data?.step !== r.floor || old?.active === undefined
-        const record = old ?? {
-            obj_id: r.obj_id,
-            active: true,
-            complete: !!row.initialCompleteState,
-            time: c.now,
-            next_time: 0,
-        }
+        const record = old
+            ? { ...old }
+            : {
+                  obj_id: r.obj_id,
+                  active: true,
+                  complete: !!row.initialCompleteState,
+                  time: c.now,
+                  next_time: 0,
+              }
         if (changed) {
             // A sparse 9103 object defaults active to false in CBT3 ServerMap.
             // Preserve explicitly configured visibility, repair only missing data.
             record.active ??= true
             record.state_data = { ...record.state_data, step: r.floor }
-            records[key] = record
+            putWorld(c.state, key, record)
         }
         const { claims, ...obj } = record
         if (changed)

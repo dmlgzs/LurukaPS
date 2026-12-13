@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { worldView } from './world-object-draft.js'
 import { ensure } from './handlers/common.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { recordActiveProgress } from './daily-active.js'
@@ -41,7 +42,7 @@ function history(tables, state, objects = catalog(tables)) {
     let ledger = state.worldChestHistory
     if (ledger === undefined) {
         let total = 0
-        for (const [key, saved] of Object.entries(state.worldObjects ?? {})) {
+        for (const [key, saved] of Object.entries(worldView(state) ?? {})) {
             if (saved?.complete !== true || saved.claims?.complete !== true) continue
             const match = /^([1-9][0-9]*):([1-9][0-9]*)$/.exec(key)
             if (!match) continue
