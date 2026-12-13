@@ -9,6 +9,8 @@ import {
     createCore,
     removeCore,
     coreColumns,
+    starterColumns,
+    storedCoreColumns,
     movementCore,
     coreSize,
     packCore,
@@ -182,6 +184,7 @@ export function ensureLayoutColumns(db) {
         for (const [name, type] of Object.entries(columns))
             if (!present.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
     }
+    add('players', starterColumns)
     add('receipts', {
         generation: 'INTEGER',
         created_at_ms: 'INTEGER CHECK(created_at_ms IS NULL OR created_at_ms%1000=0)',
@@ -607,7 +610,7 @@ function project(state, emit, collect, previous, tails) {
     const head = {},
         position = coords.map(() => null)
     for (const [k, v] of Object.entries(state)) {
-        if (['chatWorldRoom', 'cultRankProgress', 'schema'].includes(k)) head[k] = v
+        if (['chatWorldRoom', 'cultRankProgress', 'schema', 'starterProfile'].includes(k)) head[k] = v
         else if (k === 'player' && object(v)) {
             head.player = {}
             for (const [name, x] of Object.entries(v)) {
@@ -909,7 +912,7 @@ export class CombatLayout {
         this.write = changeWriter(db)
         this.rankReader = rankReader(db)
         this.#layouts = writableLayouts(db, !!this.rankReader)
-        this.select = db.prepare(`SELECT revision,${coords},${coreColumns} FROM players WHERE account_id=?`)
+        this.select = db.prepare(`SELECT revision,${coords},${storedCoreColumns(db)} FROM players WHERE account_id=?`)
         // Historical presentation rows only use two actor fields. Avoid
         // copying all HP, charge, clock and energy columns for every map.
         const displayFilter = `kind GLOB '${presentation}*'`

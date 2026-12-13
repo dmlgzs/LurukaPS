@@ -29,6 +29,8 @@ define('attributes', 'json', 'other_attrs presence')
 define('attributes', 'text', 'stamina')
 define('attributes', 'integer', 'stamina_at_s')
 define('source', 'text', 'clientVersion:schema_source')
+define('source', 'integer', 'schemaVersion:starter_version')
+define('source', 'text', 'mode:starter_mode')
 define('meta', 'json', 'allocators world_context basic_extra')
 const allocatorKeys =
     'petGuidAllocation nextItemGuid nextSummonSequence nextEssenceGuid nextCombatRuntimeEpoch nextCatchKey nextSimpleProductGuid nextOrnamentGuid nextNpcDuelGeneration nextPetSequence nextVehicleGuid nextCultTrialInstanceId nextStoryCampaignInstanceId nextEggGuid nextServerElementTempId nextAbyssInstanceId nextLocalStoryVoteId'.split(
@@ -57,6 +59,13 @@ function merge(root, chunk) {
 }
 
 export const coreColumns = fields.map((f) => f.column)
+// Offline verification and export can open an older v5 file read-only.
+// Missing original columns still indicate a damaged schema.
+export const starterColumns = { starter_version: 'INTEGER', starter_mode: 'TEXT' }
+export function storedCoreColumns(db) {
+    const present = new Set(db.prepare("SELECT name FROM pragma_table_info('players')").pluck().all())
+    return coreColumns.filter((name) => !Object.hasOwn(starterColumns, name) || present.has(name))
+}
 const contextColumn = coreColumns.indexOf('world_context')
 export function movementCore(previous, world) {
     const context = JSON.stringify(take({ ...world }, contextKeys)) ?? null
@@ -90,7 +99,7 @@ export function removeCore(db) {
     if (db.prepare('SELECT 1 FROM accounts WHERE public_uid IS NOT NULL LIMIT 1').get())
         throw Error('Cannot export assigned public UIDs to v4')
     db.exec('DROP INDEX public_uid_unique; ALTER TABLE accounts DROP COLUMN public_uid')
-    for (const name of coreColumns) db.exec('ALTER TABLE players DROP COLUMN ' + name)
+    for (const name of storedCoreColumns(db)) db.exec('ALTER TABLE players DROP COLUMN ' + name)
 }
 const wallet = ['', 'diamond', 'gold', 'stamina']
 function partition(attrs, basic) {

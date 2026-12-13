@@ -3098,6 +3098,57 @@ test('v5 home deadlines use only committed clocks, respect blocked jobs and surv
         again.close()
     }
 })
+test('v5 starter columns retain source, unknown fields and absent legacy markers through rollback', (t) => {
+    const file = fixture(t),
+        store = new Store(file, { layoutVersion: 5 })
+    const profile = { schemaVersion: 1, mode: 'normal', clientVersion: 'other-release', unknown: { key: 7 } }
+    const query = store.db
+        .prepare('SELECT starter_version,starter_mode,schema_source FROM players WHERE account_id=1')
+        .raw()
+    try {
+        store.login('starter', seed)
+        assert.deepEqual(query.get(), [null, null, null])
+        assert(!Object.hasOwn(store.load(1).state, 'starterProfile'))
+        store.transact(1, 0, (s) => {
+            s.starterProfile = structuredClone(profile)
+        })
+        assert.deepEqual(query.get(), [1, 'normal', 'other-release'])
+        assert.equal(
+            store.db.prepare("SELECT count(*) FROM player_extensions WHERE source_key='starterProfile'").pluck().get(),
+            0,
+        )
+        store.db.exec(
+            "CREATE TEMP TRIGGER reject_profile AFTER UPDATE OF starter_mode ON players BEGIN SELECT RAISE(ABORT,'profile rollback'); END",
+        )
+        assert.throws(
+            () =>
+                store.transact(1, 0, (s) => {
+                    s.starterProfile.mode = 'sandbox'
+                }),
+            /profile rollback/,
+        )
+        assert.deepEqual(query.get(), [1, 'normal', 'other-release'])
+    } finally {
+        store.close()
+    }
+    const reopened = new Store(file)
+    try {
+        assert.deepEqual(reopened.load(1).state.starterProfile, profile)
+        reopened.transact(1, 0, (s) => {
+            delete s.starterProfile
+        })
+        assert(!Object.hasOwn(reopened.load(1).state, 'starterProfile'))
+        assert.deepEqual(
+            reopened.db
+                .prepare('SELECT starter_version,starter_mode,schema_source FROM players WHERE account_id=1')
+                .raw()
+                .get(),
+            [null, null, null],
+        )
+    } finally {
+        reopened.close()
+    }
+})
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
     const store = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()
