@@ -5,7 +5,11 @@ import { combatEnemyRoot } from './combat-enemy-lifecycle.js'
 export function enemyWireHp(c, id, hp) {
     if (c.sharedBattle || c.state.sharedTeamRun) return { hp }
     const cached = c.state.combat?.entities?.[id],
-        definition = cached?.hp_phases ? cached : c.tables ? enemyDefinition(c.tables, c.state, id) : null
+        definition = cached?.hp_phases
+            ? cached
+            : c.tables
+              ? enemyDefinition(c.tables, c.state, id, c.fixedSpawns)
+              : null
     return enemyHpView(definition, hp)
 }
 

@@ -210,7 +210,7 @@ function observeProfileBreakElement(c, e) {
         BigInt(time) > BigInt(c.arena_now_ms + 5000)
     )
         return
-    const definition = enemyDefinition(c.tables, c.state, id),
+    const definition = enemyDefinition(c.tables, c.state, id, c.fixedSpawns),
         slot = Number((BigInt(id) >> 32n) & 0xffffffn)
     if (
         !definition ||
@@ -443,7 +443,7 @@ export function observeServerBreakHurt(c, hurt) {
         ErrorCode.GameConfig,
     )
     const oneBreak = !!config.useOneBreak,
-        definition = enemyDefinition(c.tables, c.state, id),
+        definition = enemyDefinition(c.tables, c.state, id, c.fixedSpawns),
         threshold = F(points.max * F((c.tables.find('enemy', definition.config_id)?.breakPoint ?? 0) / 10000)),
         canBreak = canBreakTarget(c, id),
         force = oneBreak && canBreak && points.value < threshold
@@ -486,7 +486,7 @@ function breakRecord(c, id) {
     if (!activation?.active || battle.entities?.[id]?.hp === 0) return null
     const previous = battle.serverBreaks?.[id]
     if (previous && current(c.state, id, previous)) return previous
-    const definition = enemyDefinition(c.tables, c.state, id)
+    const definition = enemyDefinition(c.tables, c.state, id, c.fixedSpawns)
     if (!definition || definition.npc_duel) return null
     const actor = breakActor(c, id),
         raw = actor && breakProperty(c, id, 201, false)
@@ -517,7 +517,7 @@ function saveRecord(c, id, record) {
     c.state.combat.serverBreaks = { ...c.state.combat.serverBreaks, [id]: record }
 }
 function enterBreaking(c, id, record, ms, oneBreak) {
-    const definition = enemyDefinition(c.tables, c.state, id),
+    const definition = enemyDefinition(c.tables, c.state, id, c.fixedSpawns),
         count = dynamicEnabled(c, definition) ? Math.min(0x7fffffff, (record.count ?? 0) + 1) : 0,
         oldRate = dynamicRate(c, id, definition, record.generation, record.count ?? 0),
         newRate = dynamicRate(c, id, definition, record.generation, count),

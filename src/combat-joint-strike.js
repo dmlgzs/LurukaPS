@@ -49,7 +49,7 @@ export function retireInferredBreakCombines(c) {
 }
 export function observeJointStrikePoints(c, id, previous, record) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
-    const definition = enemyDefinition(c.tables, c.state, id),
+    const definition = enemyDefinition(c.tables, c.state, id, c.fixedSpawns),
         enemy = c.tables.find('enemy', definition?.config_id)
     if (enemy?.hpBarWeakness !== 1) return
     let old = c.state.combat.jointStrikes?.[id]
@@ -115,7 +115,7 @@ export function beginJointStrike(c, request, actor) {
     const id = u64(request.target_uuid),
         index = request.index,
         uuid = u64(actor),
-        definition = enemyDefinition(c.tables, c.state, id)
+        definition = enemyDefinition(c.tables, c.state, id, c.fixedSpawns)
     ensure(definition, 'Joint strike target is not in the current scene', ErrorCode.InvalidTarget)
     ensure(Number.isSafeInteger(index) && index > 0, 'Joint strike index is invalid', ErrorCode.InvalidArgument)
     const manager = activeFormationManager(c.state),

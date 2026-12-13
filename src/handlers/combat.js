@@ -454,7 +454,7 @@ export function registerCombat(on) {
             )
         }
         const preparedGroups = new Set(),
-            fixedSpawns = new Map()
+            fixedSpawns = c.fixedSpawns ?? new Map()
         const prepareEnemy = (id) => {
             if (c.sharedBattle) return c.sharedBattle.definition(id)
             let definition = enemyDefinition(c.tables, c.state, id, fixedSpawns)
@@ -465,7 +465,8 @@ export function registerCombat(on) {
             const packIds = Array.from(
                 { length: count },
                 (_, slot) =>
-                    enemyDefinition(c.tables, c.state, (BigInt(root) | (BigInt(slot) << 32n)).toString())?.pack_id,
+                    enemyDefinition(c.tables, c.state, (BigInt(root) | (BigInt(slot) << 32n)).toString(), fixedSpawns)
+                        ?.pack_id,
             )
             // An incomplete actor source cannot establish an encounter roster.
             // Keep its existing damage path rather than inventing other slots.
@@ -1116,11 +1117,17 @@ export function registerCombat(on) {
             })
         }
     }
-    on('BattleInfoReduce', (c, r) =>
-        c.state.sharedTeamRun && c.state.entrust?.run?.map_id === c.state.world.map_id
-            ? c.sharedTeamRuns.reduceBattle(c, r, reduceBattleInfo)
-            : reduceBattleInfo(c, r),
-    )
+    on('BattleInfoReduce', (c, r) => {
+        if (c.state.sharedTeamRun && c.state.entrust?.run?.map_id === c.state.world.map_id)
+            return c.sharedTeamRuns.reduceBattle(c, r, reduceBattleInfo)
+        // All consumers in this report see the same activation guards.
+        c.fixedSpawns = new Map()
+        try {
+            return reduceBattleInfo(c, r)
+        } finally {
+            c.fixedSpawns = undefined
+        }
+    })
     on('RequestHeroElement', (c, r) => {
         const ids = (r.u64s ?? []).map(u64)
         ensure(ids.length <= 256, 'Too many element targets', ErrorCode.InvalidArgument)
