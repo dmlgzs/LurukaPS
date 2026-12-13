@@ -4,6 +4,7 @@ import { deflateSync, inflateSync } from 'node:zlib'
 import { isDeepStrictEqual } from 'node:util'
 import { isEnergySnapshot } from './roster-index.js'
 import { BreakReceiptSnapshot } from './damage-journal.js'
+import { lazyMailHistory } from './mail-history.js'
 import { changedRows, publishRows } from './dirty-rows.js'
 import {
     createCore,
@@ -118,6 +119,7 @@ const byRoot = new Map([
 ])
 const byDomain = new Map([...byRoot].map(([k, v]) => [v, k]))
 const mailDomain = 'ext.mail'
+const mailHistory = namespace('mailboxV1', 'history')
 byDomain.set(mailDomain, 'mail')
 const businessReceipts = new Set([
     'taskAfterReceipts',
@@ -851,7 +853,7 @@ function readGroup(kind) {
         get value() {
             const result = emptyGroup(kind)
             for (const [key, row] of rows) {
-                const item = freeze(assemble(kind, key, row))
+                const item = row.decoded ?? freeze(assemble(kind, key, row))
                 if (kind === mailDomain && mailKey(item, result.rows.size, result.rows) !== key)
                     throw Error('Invalid stored mail identity')
                 groupRow(result, key, row.ordinal, item, row.chars)
@@ -914,6 +916,7 @@ function deferDisplay(parent, name, group, borrow) {
     Object.defineProperty(parent, name, { get, set: replace, configurable: true, enumerable: true })
 }
 function packGroup(kind, input, old, changes) {
+    if (kind === mailHistory && old?.history === input) return old
     if (old?.value === input) return old
     const sealed = kind === 'energySpec' && isEnergySnapshot(input)
     const skill = kind.startsWith(cooldown)
@@ -1001,7 +1004,12 @@ export class CombatLayout {
                 const optional = new Set([rewardFields, ...receiptFields.values()].flatMap(Object.values))
                 for (const name of optional) if (present.has(name)) select.push(name)
             }
-            if (i === 2) select.push('owner', 'counter_value')
+            if (i === 2)
+                select.push(
+                    'owner',
+                    'counter_value',
+                    `CASE WHEN namespace='${mailHistory}' THEN json_extract(payload,'$.mailbox_version') END AS mail_version`,
+                )
             return reader(i, select, filter[i])
         })
         this.readers.push(
@@ -1032,7 +1040,8 @@ export class CombatLayout {
         // Exercise the lazy decoders and reciprocal binding checks even if
         // the Login response consumes only the ID. No mutable clone escapes.
         for (const group of index.collections.values()) if (group.pending && !group.load) void group.value
-        for (const group of index.groups.values()) if (group.pending && group.count === undefined) void group.value
+        for (const group of index.groups.values())
+            if (group.pending && group.count === undefined && !group.history) void group.value
         void state.player?.heros_info?.heros
         return index
     }
@@ -1050,7 +1059,7 @@ export class CombatLayout {
         const ledger = copyDecoded(root)
         ledger.views = index.groups.get(namespace('mailboxV1', 'views'))?.value ?? ledger.views
         if (history) {
-            const group = index.groups.get(namespace('mailboxV1', 'history'))
+            const group = index.groups.get(mailHistory)
             if (group) ledger.history = group.history ??= Object.freeze(Object.values(group.value))
         }
         return { mail: messages.value, mailboxV1: ledger }
@@ -1194,6 +1203,7 @@ export class CombatLayout {
                     if (group) {
                         if (hero !== null && hero !== row[positions.hero_guid]) throw Error('Cooldown owner mismatch')
                         if (map !== null && row[positions.map_id] !== map) throw Error('Presentation map mismatch')
+                        if (kind === mailHistory) r.version = row[positions.mail_version]
                         r.chars = chars
                         group.rows.set(key, r)
                         group.chars += chars
@@ -1250,6 +1260,13 @@ export class CombatLayout {
             if (!target || !Object.hasOwn(parent, name) || Object.keys(target).length)
                 throw Error('Invalid stored collection ' + name)
             if (kind === mailDomain && !Array.isArray(target)) throw Error('Invalid stored mail list')
+            if (kind === mailHistory && Array.isArray(target) && g.pending && (borrow || managedRows)) {
+                g.history ??= lazyMailHistory(g.rows, freeze)
+                if (g.history) {
+                    parent[name] = g.history
+                    continue
+                }
+            }
             if (Array.isArray(target) && kind !== mailDomain) {
                 const items = g.value
                 for (const key of Object.keys(items)) assign(target, key, copyDecoded(items[key]))

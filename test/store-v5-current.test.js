@@ -1,4 +1,5 @@
 import { achievementFixture } from './achievement-fixture.js'
+import { deltaPage } from '../src/mail-history.js'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import { hitSpFixture } from './combat-hit-sp-fixture.js'
 import { advanceCombatEnergy, resetCombatEnergyClock, nextCombatEnergyAt } from '../src/combat-energy.js'
@@ -2020,6 +2021,62 @@ test('v5 recasts track just the changed skill, isolate failures and preserve old
         assert.deepEqual(read(again.load(1).state), { 7: { skill_id: 7, charge_count: 0 }, 8: skills[8] })
     } finally {
         again.close()
+    }
+})
+test('v5 cold dense mail history opens only the requested deltas and preserves the prior revision', (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5 })
+    const state = seed()
+    const history = Array.from({ length: 120 }, (_, i) => ({
+        base_version: String(i),
+        mailbox_version: String(i + 1),
+        changes: [{ mail_id: guid, mail: { content: 'a'.repeat(256) } }],
+    }))
+    state.mailboxV1 = {
+        schema: 1,
+        initialized: true,
+        version: '120',
+        history,
+        views: {},
+        claims: {},
+        requests: {},
+        all: {},
+    }
+    try {
+        db.login('dense-mail', () => state)
+        const layout = new CombatLayout(db.db)
+        const row = db.playerById.get(1)
+        const index = layout.validateLogin(1, row)
+        const group = index.groups.get('ext.mailboxV1.history')
+        const opened = () => Array.from(group.rows.values()).filter((r) => r.decoded).length
+        const copy = JSON.parse(row.state)
+        layout.restore(1, row, copy, false, { managedRows: true })
+        assert.equal(opened(), 0)
+        const log = copy.mailboxV1.history
+        assert(Object.isFrozen(log))
+        assert.deepEqual(deltaPage(log, '102', 2), history.slice(102, 104))
+        assert.equal(opened(), 2)
+        assert.throws(() => {
+            log[102].changes[0].mail.content = 'mutated'
+        }, TypeError)
+        const next = layout.pack(1, copy, row.revision, index)
+        assert.equal(next.index.groups.get('ext.mailboxV1.history'), group)
+        assert.equal(opened(), 2)
+        db.transact(1, 0, (s) => {
+            s.mailboxV1.history[0].changes[0].mail.content = 'replacement'
+        })
+        assert.deepEqual(deltaPage(log, '0', 1), history.slice(0, 1))
+        assert.equal(opened(), 3)
+        assert.equal(db.load(1).state.mailboxV1.history[0].changes[0].mail.content, 'replacement')
+        db.transact(1, 0, (s) => {
+            s.mailboxV1.history[1].mailbox_version = guid
+        })
+        const legacy = new CombatLayout(db.db)
+            .validateLogin(1, db.playerById.get(1))
+            .groups.get('ext.mailboxV1.history')
+        assert.equal(legacy.pending, false)
+        assert.equal(legacy.value[1].mailbox_version, guid)
+    } finally {
+        db.close()
     }
 })
 test('v5 mailbox projection preserves page bytes and sync history without opening other domains', (t) => {

@@ -1,4 +1,5 @@
 import { randomUUID, randomBytes } from 'node:crypto'
+import { deltaPage } from './mail-history.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mailGuid, mailEffectValid } from './mail-lifetime.js'
@@ -346,24 +347,6 @@ function claimCode(results) {
         : success
           ? MailOperationCode.ClaimPartialFailed
           : (results[0]?.code ?? MailOperationCode.NoClaimableReward)
-}
-// A committed journal is immutable for the lifetime of its row group.
-// Only use direct offsets after proving that versions start at one without
-// gaps. Preserve the old selector for imported or mutable journals.
-const denseJournals = new WeakMap()
-function deltaPage(history, since, max) {
-    if (Object.isFrozen(history)) {
-        let dense = denseJournals.get(history)
-        if (dense === undefined) {
-            dense = history.every((row, i) => row?.mailbox_version === String(i + 1))
-            denseJournals.set(history, dense)
-        }
-        if (dense) {
-            if (BigInt(since) >= BigInt(history.length)) return []
-            return history.slice(Number(since), Number(since) + max)
-        }
-    }
-    return history.filter((row) => BigInt(row.mailbox_version) > BigInt(since)).slice(0, max)
 }
 export function registerMailbox(on) {
     on('GetMailboxSummary', (c) => ({
