@@ -382,6 +382,10 @@ export class Store {
         this.#history ??= historyReader(this.db)
         return this.#history.bind(null, id, this.#sections.historyToken(id) ?? this.readCacheToken(id))
     }
+    mailboxSource(id, history) {
+        if (this.pending.has(id) || this.db.inTransaction) return
+        return this.#sections.mailboxSource?.(id, history)
+    }
     hasPlayer(id) {
         return !!this.playerExistence.get(id)
     }

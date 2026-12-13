@@ -1676,6 +1676,62 @@ test('v5 recasts track just the changed skill, isolate failures and preserve old
         again.close()
     }
 })
+test('v5 mailbox projection preserves page bytes and sync history without opening other domains', (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const { store, game, protocol, call, state, session } = achievementFixture('mail-projection', file)
+    let now = 1800000000
+    game.clock = () => now
+    const read = (name, request = {}) => {
+        const e = protocol.byName.get('CSProto' + name)
+        return protocol.decode(e.rsp, call(name, request).find((p) => p.id === e.id).payload)
+    }
+    const summary = () => read('GetMailboxSummary').summary
+    try {
+        store.setOnline(session.id, true, session.token)
+        store.transact(session.id, 0, (s) => {
+            s.mail = [
+                { guid, createtm: now, effecttm: 5, content: Buffer.from('a').toString('base64') },
+                { guid: '3', createtm: now, visible_time: now + 2, content: Buffer.from('b').toString('base64') },
+            ]
+            delete s.mailboxV1
+        })
+        const before = summary()
+        assert.equal(before.total_visible_count, 1)
+        const rev = store.playerById.get(session.id).revision
+        const source = store.mailboxSource(session.id, false)
+        assert.equal(source.mailboxV1.history.length, 0)
+        assert.equal(store.mailboxSource(session.id, true).mailboxV1.history.length, 1)
+        const probe = t.mock.method(store, 'read')
+        assert.deepEqual(summary(), before)
+        assert.equal(read('ListMails', { list_type: 1, limit: 1 }).mails[0].mail_id, guid)
+        assert.equal(read('SyncMailbox', { since_version: '0', max_deltas: 1 }).deltas.length, 1)
+        assert.equal(store.playerById.get(session.id).revision, rev)
+        assert.equal(probe.mock.callCount(), 0)
+        now += 2
+        assert.equal(summary().total_visible_count, 2)
+        assert.equal(summary().total_visible_count, 2)
+        const page = read('ListMails', { list_type: 1, limit: 1 })
+        assert(page.has_more)
+        now += 3
+        assert.equal(summary().total_visible_count, 1)
+        assert.equal(read('ListMails', { list_type: 1, limit: 1 }).mails[0].mail_id, '3')
+        assert.equal(state().mailboxV1.history.length, 3)
+        assert.equal(summary().total_visible_count, 1)
+        now -= 4
+        assert.equal(read('ListMails', { list_type: 1, limit: 1 }).mails[0].mail_id, guid)
+        store.transact(session.id, 0, (s) => (s.mail[0].content = Buffer.from('new').toString('base64')), {
+            defer: true,
+        })
+        assert.equal(store.mailboxSource(session.id, false), undefined)
+        assert.equal(
+            read('ListMails', { list_type: 1, limit: 1 }).mails[0].content,
+            Buffer.from('new').toString('base64'),
+        )
+    } finally {
+        store.close()
+    }
+})
 test('v5 mail keeps uint64 row identity and array order through removal, replay and rollback', async (t) => {
     const file = fixture(t),
         out = file + '.v5',

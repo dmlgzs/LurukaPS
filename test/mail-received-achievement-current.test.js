@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
+import { storedPlayer } from './stored-player-fixture.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { observeMailbox } from '../src/mailbox.js'
 import { birthdayMailValue } from '../src/mail-received-progress.js'
@@ -92,7 +93,7 @@ test('current birthday-mail achievement follows a visible template receipt, not 
         )
         assert(current().claimed)
         assert.deepEqual(f.state().mailboxV1.receivedBirthday, receipt)
-        assert.deepEqual(JSON.parse(sql().state).mailboxV1.receivedBirthday, receipt)
+        assert.deepEqual(storedPlayer(f.store, f.session.id).mailboxV1.receivedBirthday, receipt)
         const unknown = f.state(),
             futureReceipt = { version: 9, retained: 'unknown statistics are not a failed mail delivery' },
             another = '9007199254740999'

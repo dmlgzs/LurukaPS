@@ -25,7 +25,7 @@ function mailboxDraft(base) {
     // Initialization, malformed ledgers and calendar changes retain the full
     // observer/transaction path. These readers only write root fields/history.
     if (!root || root.schema !== 1 || root.initialized !== true || !Array.isArray(root.history)) return null
-    return { ...base, mailboxV1: { ...root, history: root.history.slice() } }
+    return { mail: base.mail, mailboxV1: { ...root, history: root.history.slice() } }
 }
 
 export function tryReadQuery(game, session, entry, request, { now, reply, pushSeq }) {
@@ -34,6 +34,7 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
     const historySource = entry.name === 'CSProtoGachaHistory' && game.store.historySource?.(session.id)
     const basicsOnly =
         entry.name === 'CSProtoPlayerInfo' && game.store.layoutVersion === 5 && !request.dungeon_query_list?.length
+    const projection = mailbox && game.store.mailboxSource?.(session.id, entry.name === 'CSProtoSyncMailbox')
     const invoke = (base) => {
         const state = mailbox ? mailboxDraft(base) : base
         if (!state && !historySource && !basicsOnly) return null
@@ -45,6 +46,7 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
                     id: session.id,
                     state,
                     historySource,
+                    projectedMailbox: !!projection,
                     basicsOnly,
                     tables: game.tables,
                     now,
@@ -60,5 +62,6 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
         if (mailbox && !isDeepStrictEqual(state.mailboxV1, base.mailboxV1)) return null
         return [...before, ...(entry.rsp ? [reply(response || {})] : []), ...after]
     }
+    if (projection) return invoke(projection)
     return historySource || basicsOnly ? invoke() : game.store.read(session.id, invoke, { cacheKey: session })
 }

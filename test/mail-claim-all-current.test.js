@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
+import { storedPlayer } from './stored-player-fixture.js'
 
 test('current Game5908 precedes5909 and claims two mails once with atomic rollback and fresh-connection sequence reuse', () => {
     const f = petModelFixture('mail-claim-all-current'),
@@ -30,6 +31,15 @@ test('current Game5908 precedes5909 and claims two mails once with atomic rollba
         }),
         persisted = () => ({
             player: f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+            ...(f.store.layoutVersion === 5
+                ? {
+                      mailRows: f.store.db
+                          .prepare(
+                              "SELECT * FROM player_extensions WHERE account_id=? AND (namespace='ext.mail' OR namespace LIKE 'ext.mailboxV1.%') ORDER BY namespace,ordinal",
+                          )
+                          .all(f.session.id),
+                  }
+                : {}),
             logs: f.store.db.prepare('SELECT * FROM request_log ORDER BY id').all(),
         })
     try {
@@ -104,7 +114,7 @@ test('current Game5908 precedes5909 and claims two mails once with atomic rollba
         assert.equal(nextUpdate.results[0].rewards.rewards[0].itemnum, 5)
         assert.equal(f.state().player.basic_info.gold, gold + 21)
         f.store.flushPending()
-        const saved = JSON.parse(persisted().player.state)
+        const saved = storedPlayer(f.store, f.session.id)
         assert([...ids, third].every((id) => saved.mail.find((m) => m.guid === id).fetch === true))
         assert.equal(saved.player.basic_info.gold, gold + 21)
         assert.equal(Object.keys(saved.mailboxV1.all).length, 2)

@@ -144,14 +144,29 @@ function ledger(state) {
     mailGuid(root.version, true, ErrorCode.MailConfigError)
     return root
 }
-export function observeMailbox(tables, state, now) {
+// Only the storage reader supplies both frozen roots. A new delivery,
+// flag change, expiration or clock rewind must revalidate visibility.
+const verifiedViews = new WeakMap()
+export function observeMailbox(tables, state, now, projected = false) {
     config(uint(now) && Array.isArray(state.mail), 'Malformed mailbox state or clock')
     limits(tables)
-    const root = ledger(state),
-        next = {},
+    const root = ledger(state)
+    const stable = projected && root.initialized && Object.isFrozen(state.mail) && Object.isFrozen(root.views)
+    const verified = stable && verifiedViews.get(state.mail)
+    if (verified && verified.views === root.views && now >= verified.from && now < verified.until) {
+        for (const mail of Object.values(root.views)) observeBirthdayMail(tables, state, mail, now)
+        return { root, summary: summary(root), delta: null }
+    }
+    let until = Infinity
+    const next = {},
         ids = new Set()
     for (const mail of state.mail) {
         const converted = view(mail, now)
+        if (stable) {
+            const { visible_time, expire_time } = converted.data
+            if (visible_time > now) until = Math.min(until, visible_time)
+            if (expire_time > now) until = Math.min(until, expire_time)
+        }
         config(!ids.has(converted.id), 'Duplicate saved mail identity')
         ids.add(converted.id)
         if (converted.visible) {
@@ -174,7 +189,7 @@ export function observeMailbox(tables, state, now) {
         root.views = next
         delta = { base_version, mailbox_version: root.version, summary: summary(root), changes }
         root.history.push(copy(delta))
-    }
+    } else if (stable) verifiedViews.set(state.mail, { views: root.views, from: now, until })
     return { root, summary: summary(root), delta }
 }
 // A narrow bridge for legacy delivery producers (gift code etc.) that already
@@ -207,7 +222,7 @@ function find(c, value) {
     return root.views[selected] ? c.state.mail.find((mail) => String(mail.guid) === selected) : null
 }
 function page(c, request) {
-    const { root } = observeMailbox(c.tables, c.state, c.now),
+    const { root } = observeMailbox(c.tables, c.state, c.now, c.projectedMailbox),
         listType = request.list_type
     if (![ListType.All, ListType.Unread, ListType.Favorite].includes(listType))
         return { code: MailOperationCode.UnknownEnum }
@@ -314,12 +329,12 @@ function claimCode(results) {
 }
 export function registerMailbox(on) {
     on('GetMailboxSummary', (c) => ({
-        summary: observeMailbox(c.tables, c.state, c.now).summary,
+        summary: observeMailbox(c.tables, c.state, c.now, c.projectedMailbox).summary,
         code: MailOperationCode.Ok,
     }))
     on('ListMails', page)
     on('SyncMailbox', (c, r) => {
-        const { root } = observeMailbox(c.tables, c.state, c.now),
+        const { root } = observeMailbox(c.tables, c.state, c.now, c.projectedMailbox),
             since = mailGuid(r.since_version, true, ErrorCode.InvalidArgument),
             max = r.max_deltas || 100
         if (!uint(max) || max > limits(c.tables).capacity) return { code: MailOperationCode.InvalidArgument }

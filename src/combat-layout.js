@@ -932,6 +932,22 @@ export class CombatLayout {
     isOnline(id) {
         return this.#online.has(id)
     }
+    // Only the three mailbox readers consume this projection. Claims and
+    // request receipts are never read here; a visibility change must rerun
+    // the normal transaction on the complete state.
+    mailboxSource(id, history) {
+        const index = this.#online.get(id)
+        const root = index?.rows.get(rowKey('ext.root', 'mailboxV1'))?.value
+        const messages = index?.groups.get(mailDomain)
+        if (!messages || !root?.initialized || !Array.isArray(root.history) || !object(root.views)) return
+        const ledger = copyDecoded(root)
+        ledger.views = index.groups.get(namespace('mailboxV1', 'views'))?.value ?? ledger.views
+        if (history) {
+            const group = index.groups.get(namespace('mailboxV1', 'history'))
+            if (group) ledger.history = Object.values(group.value)
+        }
+        return { mail: messages.value, mailboxV1: ledger }
+    }
     cacheStats() {
         function usage(cache) {
             let accounts = 0,
