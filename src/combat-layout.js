@@ -623,6 +623,7 @@ export class CombatLayout {
         )
     }
     publish(id, revision, index) {
+        if (this.#cache.get(id) === index) return
         this.#cache.delete(id)
         if (index.chars > maxChars) return
         publishCollections(index.collections)
@@ -633,7 +634,7 @@ export class CombatLayout {
             total -= this.#cache.get(oldest).chars
             this.#cache.delete(oldest)
         }
-        this.#cache.set(id, { ...index, revision })
+        this.#cache.set(id, { ...index, accountId: id, revision })
     }
     clear() {
         this.#cache.clear()
@@ -643,6 +644,8 @@ export class CombatLayout {
         if (cached?.revision === revision) return cached
         const player = this.select.get(id)
         const index = {
+            accountId: id,
+            revision,
             rows: new Map(),
             groups: new Map(),
             collections: new Map(),
@@ -734,9 +737,12 @@ export class CombatLayout {
         restoreCore(state, index.core)
         if (borrow && state.petCatchPreviews) Object.freeze(state.petCatchPreviews)
         if (borrow && state.combatEnemyPresentations) Object.freeze(state.combatEnemyPresentations)
+        return index
     }
-    pack(id, state, revision) {
-        const previous = this.#index(id, revision)
+    pack(id, state, revision, baseline) {
+        if (baseline && (baseline.accountId !== id || baseline.revision !== revision))
+            throw Error('Mismatched player baseline')
+        const previous = baseline ?? this.#index(id, revision)
         const rows = new Map(),
             changes = [],
             order = new Map()

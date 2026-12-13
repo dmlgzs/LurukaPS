@@ -518,6 +518,129 @@ test('v5 shares only equal inheritable pity and preserves distinct retired pool 
         again.close()
     }
 })
+test('v5 opt-in queries skip unrelated domains, preserve pending logs and isolate retained references', () => {
+    const db = new Store(':memory:', { layoutVersion: 5 })
+    const state = seed()
+    state.sample = { v: 0 }
+    try {
+        db.login('query', () => state)
+        const revision = () => db.playerById.get(1).revision
+        const token = db.readCacheToken(1)
+        let retained
+        const stringify = JSON.stringify
+        try {
+            JSON.stringify = function (value, ...args) {
+                assert(
+                    !value?.player?.basic_info && value?.[0]?.data?.length !== 70000,
+                    'unexpected whole player or pet encode',
+                )
+                return stringify(value, ...args)
+            }
+            db.transact(
+                1,
+                5900,
+                (s) => {
+                    retained = s
+                    assert.equal(s.sample.v, 0)
+                    assert(Object.getOwnPropertyDescriptor(s, 'pets').get)
+                    s.temporary = undefined
+                },
+                { skipUnchanged: true },
+            )
+        } finally {
+            JSON.stringify = stringify
+        }
+        assert.equal(revision(), 0)
+        assert.equal(db.readCacheToken(1), token)
+        retained.pets[0].name = 'detached'
+        assert.equal(db.load(1).state.pets[0].name, 'test')
+        db.transact(
+            1,
+            10705,
+            (s) => {
+                s.sample.v = 3
+            },
+            { defer: true, logDeferred: true },
+        )
+        const pending = db.pending.get(1)
+        db.transact(
+            1,
+            5900,
+            (s) => {
+                assert.equal(s.sample.v, 3)
+            },
+            { skipUnchanged: true },
+        )
+        assert.equal(db.pending.get(1), pending)
+        assert.throws(
+            () =>
+                db.transact(
+                    1,
+                    5900,
+                    (s) => {
+                        s.pets[0].name = 'bad'
+                        throw Error('reject')
+                    },
+                    { skipUnchanged: true },
+                ),
+            /reject/,
+        )
+        db.transact(
+            1,
+            5900,
+            (s) => {
+                delete s.sample
+                s.world.pos.x = 0
+                s.pets[0].name = 'new'
+            },
+            { skipUnchanged: true },
+        )
+        assert.equal(revision(), 1)
+        assert.deepEqual(db.db.prepare('select message_id from request_log order by id').pluck().all(), [10705, 5900])
+        const saved = db.load(1).state
+        assert.equal(saved.world.pos.x, 0)
+        assert(!Object.hasOwn(saved, 'sample'))
+        assert.equal(saved.pets[0].name, 'new')
+    } finally {
+        db.close()
+    }
+})
+test('a cold v5 query publishes its index only after the transaction succeeds', (t) => {
+    const file = fixture(t)
+    const first = new Store(file, { layoutVersion: 5 })
+    first.login('cold', seed)
+    first.close()
+    const db = new Store(file)
+    const noop = () => db.transact(1, 5900, (s) => s.world.map_id, { skipUnchanged: true })
+    try {
+        const prepare = db.db.prepare.bind(db.db)
+        let visits = 0
+        db.db.prepare = (sql) => {
+            if (sql.includes('SELECT * FROM pets WHERE')) visits++
+            return prepare(sql)
+        }
+        assert.throws(
+            () =>
+                db.transact(
+                    1,
+                    5900,
+                    () => {
+                        throw Error('cancel')
+                    },
+                    { skipUnchanged: true },
+                ),
+            /cancel/,
+        )
+        assert.equal(visits, 1)
+        assert.equal(noop(), 100)
+        assert.equal(visits, 2)
+        assert.equal(noop(), 100)
+        assert.equal(visits, 2)
+        assert.equal(db.playerById.get(1).revision, 0)
+    } finally {
+        db.close()
+    }
+})
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
     const store = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()

@@ -1,4 +1,5 @@
 import { CombatLayout, createLayout } from './combat-layout.js'
+import { queryDraft } from './query-draft.js'
 import { sealDamageJournal, restoreDamageJournal, reusableDamageRecord } from './damage-journal.js'
 import { playerWriter, batchCommitted } from './player-writer.js'
 import { randomUUID } from 'node:crypto'
@@ -51,18 +52,18 @@ function copyJournal(rows, previous, retain = false) {
 export class Store {
     #sections
     #lock
-    #snapshot(id, state, revision) {
+    #snapshot(id, state, revision, baseline) {
         const battle = state.combat
         const sealed = battle && this.layoutVersion === 5 && sealDamageJournal(battle)
         if (sealed) {
             const combat = {}
             for (const k of Object.keys(battle)) if (k !== 'breakDamageElements') combat[k] = battle[k]
-            return { ...this.#sections.pack(id, { ...state, combat }, revision), journal: sealed }
+            return { ...this.#sections.pack(id, { ...state, combat }, revision, baseline), journal: sealed }
         }
-        if (!battle?.breakDamageElements) return this.#sections.pack(id, state, revision)
+        if (!battle?.breakDamageElements) return this.#sections.pack(id, state, revision, baseline)
         const { breakDamageElements, ...combat } = battle
         return {
-            ...this.#sections.pack(id, { ...state, combat }, revision),
+            ...this.#sections.pack(id, { ...state, combat }, revision, baseline),
             journal: copyJournal(breakDamageElements, this.#journals.get(id)?.journal, this.layoutVersion === 5),
         }
     }
@@ -73,9 +74,10 @@ export class Store {
         if (journal) this.#journals.set(id, { revision, journal })
         else this.#journals.delete(id)
     }
-    #decode(id, row, borrow = false) {
+    #decode(id, row, borrow = false, transaction) {
         const state = JSON.parse(row.state)
-        this.#sections.restore(id, row, state, borrow)
+        const baseline = this.#sections.restore(id, row, state, borrow)
+        if (transaction) transaction.baseline = baseline
         if (state.combat) {
             const live = this.#journals.get(id)
             if (live?.revision !== row.revision) delete state.combat.breakDamageElements
@@ -213,6 +215,18 @@ export class Store {
         const row = this.playerById.get(id)
         if (!row) throw Error('Player not found')
         return { state: this.#decode(id, row), revision: row.revision }
+    }
+    #edit(id, query = false) {
+        if (this.layoutVersion !== 5) return this.load(id)
+        const pending = this.pending.get(id)
+        if (pending && !query) return this.load(id)
+        const row = pending ?? this.playerById.get(id)
+        if (!row) throw Error('Player not found')
+        const transaction = { revision: row.revision }
+        const source = pending ? pending.state : this.#decode(id, row, query, transaction)
+        if (query) Object.assign(transaction, queryDraft(source))
+        else transaction.state = source
+        return transaction
     }
     #savedRow(id) {
         if (!this.db.inTransaction) {
@@ -375,11 +389,13 @@ export class Store {
         const related = new Map(),
             published = new Map()
         let unchanged = false,
+            cleanIndex,
             committed
         const result = this.db
             .transaction(() => {
-                const { state, revision } = this.load(id)
-                const previous = skipUnchanged ? JSON.stringify(state) : null
+                const primary = this.#edit(id, skipUnchanged)
+                const { state } = primary
+                const previous = skipUnchanged && !primary.unchanged ? JSON.stringify(state) : null
                 // Rare social operations may update another account. Borrow no
                 // live pending state, and publish neither account before the
                 // caller finishes encoding every response/notification.
@@ -387,7 +403,7 @@ export class Store {
                     if (!Number.isSafeInteger(peer) || peer < 1 || peer > 0xffffffff)
                         throw Error('Invalid related player')
                     if (peer === id) return state
-                    if (!related.has(peer)) related.set(peer, this.load(peer))
+                    if (!related.has(peer)) related.set(peer, this.#edit(peer))
                     return related.get(peer).state
                 }
                 const result = fn(state, { editPlayer })
@@ -396,14 +412,24 @@ export class Store {
                 // output. Only a truly unchanged private draft can avoid the
                 // player write and success log. Related-account edits remain
                 // conservatively durable even when the main draft is equal.
-                if (skipUnchanged && related.size === 0 && JSON.stringify(state) === previous) {
+                if (
+                    skipUnchanged &&
+                    related.size === 0 &&
+                    (primary.unchanged ? primary.unchanged() : JSON.stringify(state) === previous)
+                ) {
                     unchanged = true
+                    cleanIndex = primary.baseline
                     return result
                 }
                 const ids = [id, ...related.keys()]
                 for (const peer of related.size ? ids.slice().sort((a, b) => a - b) : ids) {
-                    const draft = peer === id ? { state, revision } : related.get(peer)
-                    const snap = this.#snapshot(peer, draft.state, draft.revision)
+                    const draft = peer === id ? primary : related.get(peer)
+                    const snap = this.#snapshot(
+                        peer,
+                        draft.projection ? draft.projection() : draft.state,
+                        draft.revision,
+                        draft.baseline,
+                    )
                     this.#sql.save(peer, draft.revision, snap)
                     published.set(peer, [draft.revision + 1, snap.journal, snap.index])
                     if (!related.size && !this.commitHook) committed = snap
@@ -416,6 +442,9 @@ export class Store {
                 return result
             })
             .immediate()
+        // Read-only transactions can seed the same immutable index as load().
+        // Never publish from a savepoint or overwrite a pending generation.
+        if (cleanIndex && !this.db.inTransaction) this.#sections.publish(id, cleanIndex.revision, cleanIndex)
         if (!this.db.inTransaction) for (const [peer, detail] of published) this.#publish(peer, ...detail)
         if (!unchanged)
             for (const peer of [id, ...related.keys()]) {
