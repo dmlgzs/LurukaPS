@@ -1357,6 +1357,7 @@ export class Game {
                 session.entered = false
                 return [reply({ open_id: r.open_id, pid: a.id, guid: a.id, server_token: session.token })]
             }
+            let resumeArena = false
             const packets = this.store.transact(session.id, e.id, (state, transaction) => {
                 requireProductionWorkModel(state, this.productionWorkPolicy)
                 enterHeroFoodSession(state, now, session.token)
@@ -1590,7 +1591,7 @@ export class Game {
                     !state.abyssRun
                 )
                     this.clearSoloCampaignMembers(entryContext)
-                return this.teamV2.runs.withSessionEntry(entryContext, () => [
+                const entryPackets = this.teamV2.runs.withSessionEntry(entryContext, () => [
                     ...this.loginPackets(state, session, r, frame, e.id),
                     ...battle,
                     this.packet('SCProtoMedicineInfo', medicineCooldownPayload(state, now)),
@@ -1599,10 +1600,13 @@ export class Game {
                     ),
                     ...entryPushes,
                 ])
+                resumeArena = !!state.multiCampaign?.arena_status
+                return entryPackets
             })
             session.entered = true
-            const activeState = this.store.load(session.id).state,
-                campaign = activeState.multiCampaign
+            // Only arena or room restoration needs another detached save.
+            const activeState = resumeArena ? this.store.load(session.id).state : undefined,
+                campaign = activeState?.multiCampaign
             const team = this.legacyMatchTeams.loginSnapshot(session.id, activeState)
             if (team) packets.push(this.packet('CSProtoMatchTeamDataSync', team))
             if (campaign?.arena_status) {

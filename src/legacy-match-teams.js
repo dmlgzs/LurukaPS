@@ -267,7 +267,7 @@ export class LegacyMatchTeams {
     loginSnapshot(id, state) {
         try {
             const room = this.roomFor(id)
-            return room ? { ...this.snapshot(room, id, state), reason: 1 } : null
+            return room ? { ...this.snapshot(room, id, state ?? this.store.load(id).state), reason: 1 } : null
         } catch (error) {
             // Preserve a damaged optional room ledger for diagnosis without
             // turning an unrelated player's login into an unrecoverable loop.

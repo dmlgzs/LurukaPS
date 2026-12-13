@@ -1429,6 +1429,28 @@ test('v5 private copies isolate nested SQL data, reserved keys and the published
         db.close()
     }
 })
+test('v5 solo login and full reconnect do not load a detached player again after commit', (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const { store, game, protocol } = achievementFixture('v5-solo-entry', file)
+    try {
+        const read = t.mock.method(store, 'load')
+        const session = {}
+        const send = (name, seq, data) => {
+            const entry = protocol.byName.get('CSProto' + name)
+            return game.dispatch(session, { id: entry.id, seq, payload: protocol.encode(entry.req, data) })
+        }
+        const req = { open_id: 'v5-solo-entry' }
+        send('Login', 1, req)
+        store.setOnline(session.id, true, session.token)
+        const replies = send('EnterGame', 2, { ...req, reconnect: true })
+        assert.equal(replies.at(-1).id, 5001)
+        assert(replies.some((p) => p.id === 9853))
+        assert.equal(read.mock.callCount(), 0)
+    } finally {
+        store.close()
+    }
+})
 test('v5 identity-only login rejects conflicting legacy fields inside a deferred pet row', (t) => {
     const db = new Store(fixture(t), { layoutVersion: 5 })
     try {
