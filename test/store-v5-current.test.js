@@ -37,6 +37,46 @@ const seed = () => ({
     tasks: [],
     unknown: { feature: [null, false, 0] },
 })
+test('v5 updates one pet, preserves borrowed snapshots and rolls back sibling rows', (t) => {
+    const file = fixture(t)
+    const db = new Store(file, { layoutVersion: 5 })
+    const initial = seed()
+    initial.pets.push({ guid, lv: 2, is_lock: false, gene_infos: [] })
+    initial.worldObjects = { '100:1': { obj_id: 1, last_reward_step: null, active: true } }
+    initial.storyWatches = {}
+    initial.petHandbook = { 3: { pet_id: 3, colors: [] } }
+    try {
+        db.login('entity', () => initial)
+        db.db.exec(
+            "CREATE TRIGGER untouched BEFORE UPDATE ON pets WHEN OLD.guid='9007199254740997' BEGIN SELECT RAISE(ABORT,'rewrote first pet'); END",
+        )
+        db.transact(1, 0, (s) => {
+            s.pets[1].lv++
+        })
+        assert.equal(db.db.prepare('SELECT lv FROM pets WHERE guid=?').get(guid).lv, 3)
+        db.db.exec(
+            "CREATE TRIGGER reject_update BEFORE UPDATE ON world_objects BEGIN SELECT RAISE(ABORT,'world failed'); END",
+        )
+        assert.throws(
+            () =>
+                db.transact(1, 0, (s) => {
+                    s.pets[1].lv++
+                    s.worldObjects['100:1'].active = false
+                }),
+            /world failed/,
+        )
+        initial.pets[1].lv = 3
+        assert.deepEqual(db.load(1).state, initial)
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(again.load(1).state, initial)
+    } finally {
+        again.close()
+    }
+})
 test('v4 copy migrates without gameplay, restart round-trips and export preserves old data', async (t) => {
     const file = fixture(t),
         out = file + '.new',

@@ -1,6 +1,14 @@
 // v5 P1: one current combat context per player, distinguished by runtimeEpoch.
 // The v3/v4 source remains usable until an explicit offline cutover.
 import { isDeepStrictEqual } from 'node:util'
+import {
+    createCollections,
+    removeCollections,
+    collectionWriter,
+    packCollections,
+    readCollections,
+    restoreCollections,
+} from './entity-layout.js'
 const location = {
     map_id: 'current_map_id',
     point_id: 'point_id',
@@ -71,10 +79,12 @@ const tableFor = (kind) => (receipts.has(kind) ? 1 : kind.startsWith('ext.') ? 2
 const attrs = [...Object.values(combatColumns), 'remainder']
 const coords = Object.values(location)
 export function removeLayout(db) {
+    removeCollections(db)
     db.exec('DROP TABLE combat_states; DROP TABLE player_extensions; DROP TABLE receipts;')
     for (const name of coords) db.exec('ALTER TABLE players DROP COLUMN ' + name)
 }
 export function createLayout(db) {
+    createCollections(db)
     for (const col of coords)
         db.exec(`ALTER TABLE players ADD COLUMN ${col} ${col.endsWith('_guid') ? 'TEXT' : 'INTEGER'}`)
     db.exec(`CREATE TABLE combat_states(
@@ -132,6 +142,7 @@ function assemble(kind, key, row) {
     return cols?.value ? value.value : value
 }
 export function changeWriter(db) {
+    const saveCollections = collectionWriter(db)
     const position = db.prepare(`UPDATE players SET ${coords.map((k) => k + '=?').join(',')} WHERE account_id=?`)
     const statements = domains.map((table, i) => {
         const [kind, key, ...values] = columns[i]
@@ -148,6 +159,7 @@ export function changeWriter(db) {
         }
     })
     return (id, changes) => {
+        saveCollections(id, changes.collections)
         if (changes.position) position.run(...changes.position, id)
         for (const [kind, key, ordinal, payload, scalars] of changes.rows) {
             const s = statements[tableFor(kind)]
@@ -181,10 +193,11 @@ function receiptBlocks(emit, kind, values) {
 
 // Copy only the shape of moved containers. JSON represents absent vs empty
 // collections exactly. No config lookup, rewards, or login logic on migration.
-function project(state, emit) {
+function project(state, emit, sizes) {
     const head = {},
         position = coords.map(() => null)
     for (const [k, v] of Object.entries(state)) {
+        if (Object.hasOwn(sizes, k)) continue
         if (['chatWorldRoom', 'cultRankProgress', 'schema'].includes(k)) head[k] = v
         else if (k === 'player' && object(v)) {
             head.player = {}
@@ -315,12 +328,18 @@ export class CombatLayout {
         const cached = this.#cache.get(id)
         if (cached?.revision === revision) return cached
         const player = this.select.get(id)
-        const index = { rows: new Map(), chars: 0, position: coords.map((k) => player?.[k] ?? null) }
+        const index = {
+            rows: new Map(),
+            collections: new Map(),
+            chars: 0,
+            position: coords.map((k) => player?.[k] ?? null),
+        }
         if (!player) {
             if (revision !== 0) throw Error('Missing player at revision ' + revision)
             return index
         }
         if (player.revision !== revision) throw Error('Player revision mismatch: ' + id)
+        readCollections(this.db, id, index, freeze)
         for (const [i, stmt] of this.readers.entries()) {
             for (const r of stmt.all(id)) {
                 const kind = r[columns[i][0]],
@@ -339,6 +358,7 @@ export class CombatLayout {
         const index = this.#index(id, row.revision)
         if (state.__v5Rows !== index.rows.size) throw Error('Incomplete v5 player rows for ' + id)
         delete state.__v5Rows
+        restoreCollections(state, index, borrow)
         for (const [i, key] of Object.keys(location).entries()) {
             const v = index.position[i]
             if (v !== null) assign(['x', 'y', 'z'].includes(key) ? state.world.pos : state.world, key, v)
@@ -378,14 +398,19 @@ export class CombatLayout {
             rows.set(k, row)
             chars += row.chars
         }
-        const { head, position } = project(state, emit)
-        const json = JSON.stringify({ ...head, __v5Rows: rows.size })
+        const collections = packCollections(state, previous.collections, freeze)
+        const { head, position } = project(state, emit, collections.sizes)
+        const json = JSON.stringify({ ...head, __collections: collections.sizes, __v5Rows: rows.size })
         for (const [k, r] of previous.rows) if (!rows.has(k)) changes.push([r.kind, r.key, -1])
         return {
             json,
             sections: {},
-            index: { rows, chars, position },
-            changes: { rows: changes, position: same(position, previous.position) ? null : position },
+            index: { rows, collections: collections.groups, chars: chars + collections.chars, position },
+            changes: {
+                rows: changes,
+                collections: collections.changes,
+                position: same(position, previous.position) ? null : position,
+            },
         }
     }
 }
