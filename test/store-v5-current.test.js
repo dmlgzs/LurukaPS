@@ -118,6 +118,48 @@ test('v5 keeps asset identities, quantities and order receipts atomic', () => {
         db.close()
     }
 })
+test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
+    const store = new Store(':memory:', { layoutVersion: 5 })
+    const state = seed()
+    Object.assign(state.player.basic_info, {
+        gold: 0,
+        diamond: 40,
+        name: 'demo',
+        lv: 5,
+        wardrobe: {},
+        is_created: false,
+    })
+    state.player.attr_infos = {
+        attrs: [
+            { attr_id: 3, attr_val: '0' },
+            { attr_id: 98, attr_val: '2' },
+            { attr_id: 1, attr_val: '40' },
+        ],
+    }
+    state.chatWorldRoom = 7
+    try {
+        store.login('wallet', () => state)
+        assert.deepEqual(store.load(1).state, state)
+        assert.equal(store.maxWorldChatRoom(), 7)
+        assert.deepEqual(store.publicProfiles(2), [{ id: 1, name: 'demo', lv: 5, wardrobe: {} }])
+        assert.throws(
+            () =>
+                store.transact(1, 0, (s) => {
+                    s.player.basic_info.diamond++
+                }),
+            /mirror mismatch/,
+        )
+        const row = store.db.prepare('SELECT state,diamond,gold,stamina,other_attrs FROM players').get()
+        assert.equal(row.gold, 0)
+        assert.equal(row.diamond, 40)
+        assert.equal(row.stamina, '0')
+        assert.equal(JSON.parse(row.state).player.basic_info.diamond, undefined)
+        assert.deepEqual(JSON.parse(row.other_attrs), [state.player.attr_infos.attrs[1]])
+        assert.deepEqual(store.load(1).state, state)
+    } finally {
+        store.close()
+    }
+})
 test('v4 copy migrates without gameplay, restart round-trips and export preserves old data', async (t) => {
     const file = fixture(t),
         out = file + '.new',

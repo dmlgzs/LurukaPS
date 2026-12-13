@@ -4,6 +4,7 @@ import { PlayerSections } from './player-sections.js'
 import { Worker } from 'node:worker_threads'
 import { ErrorCode } from './error-codes.js'
 import { publicProfile } from './public-profile.js'
+import { profileColumns, coreProfile } from './player-core-layout.js'
 import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -297,7 +298,7 @@ export class Store {
         return this.db
             .prepare(
                 `SELECT max(1,coalesce(max(room),1)) AS count FROM (
-    SELECT CAST(json_extract(state,'$.chatWorldRoom') AS INTEGER) AS room FROM players
+    SELECT ${this.layoutVersion === 5 ? 'chat_room' : "CAST(json_extract(state,'$.chatWorldRoom') AS INTEGER)"} AS room FROM players
     UNION ALL SELECT CAST(target_id AS INTEGER) FROM chat_messages WHERE chat_type=2
   ) WHERE room BETWEEN 1 AND 4294967295`,
             )
@@ -435,9 +436,12 @@ export class Store {
         if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw Error('Invalid profile limit')
 
         return this.db
-            .prepare('SELECT state FROM players WHERE account_id<>? ORDER BY updated_at DESC,account_id LIMIT ?')
+            .prepare(
+                `SELECT state${this.layoutVersion === 5 ? ',' + profileColumns : ''} FROM players WHERE account_id<>? ORDER BY updated_at DESC,account_id LIMIT ?`,
+            )
             .all(excludeId, limit)
             .map((row) => {
+                if (this.layoutVersion === 5) return coreProfile(row)
                 const state = JSON.parse(row.state),
                     basic = state.player.basic_info
                 return publicProfile(basic)

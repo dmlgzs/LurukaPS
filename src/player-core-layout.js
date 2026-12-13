@@ -1,0 +1,149 @@
+// Ordered metadata for SQL parameters. Unknown fields remain in the legacy
+// shell. A SQL NULL means absent, while a JSON null is stored as text.
+import { publicProfile } from './public-profile.js'
+const fields = []
+function define(owner, type, names) {
+    for (const pair of names.split(' ')) {
+        const [field, column = field] = pair.split(':')
+        fields.push({ owner, type, field, column })
+    }
+}
+define(
+    'basic',
+    'integer',
+    'zone_id sex lv exp regtm:regtm_s language gold diamond home_lv skip_guide nest_guide_finish last_change_name_time:last_change_name_time_s show_case show_case_id',
+)
+define('basic', 'flag', 'is_created')
+define('basic', 'text', 'name sign account:account_name')
+define('basic', 'json', 'wardrobe birthday stand_plates scene_showcase lock_system')
+define('player', 'json', 'guide_infos settings home_settings custom_options')
+define(
+    'world',
+    'integer',
+    'weather status mount_status world_time:world_time_s world_time_updated_at:world_time_updated_at_s',
+)
+define('world', 'text', 'status_arg')
+define('root', 'integer', 'chatWorldRoom:chat_room schema:state_schema')
+define('root', 'json', 'staminaRecovery:stamina_recovery')
+define('attributes', 'json', 'other_attrs presence')
+define('attributes', 'text', 'stamina')
+export const coreColumns = fields.map((f) => f.column)
+export const profileColumns = fields.filter((f) => f.owner === 'basic').map((f) => f.column)
+export const coreSize = (values) => values.reduce((n, value) => n + (typeof value === 'string' ? value.length : 8), 0)
+
+export function createCore(db) {
+    db.exec(
+        'ALTER TABLE accounts ADD COLUMN public_uid TEXT; CREATE UNIQUE INDEX public_uid_unique ON accounts(public_uid) WHERE public_uid IS NOT NULL',
+    )
+    for (const { column, type } of fields) {
+        const declaration =
+            type === 'json'
+                ? 'TEXT CHECK(' + column + ' IS NULL OR json_valid(' + column + '))'
+                : type === 'text'
+                  ? 'TEXT'
+                  : type === 'flag'
+                    ? 'INTEGER CHECK(' + column + ' IN (0,1))'
+                    : 'INTEGER'
+        db.exec('ALTER TABLE players ADD COLUMN ' + column + ' ' + declaration)
+    }
+}
+export function removeCore(db) {
+    if (db.prepare('SELECT 1 FROM accounts WHERE public_uid IS NOT NULL LIMIT 1').get())
+        throw Error('Cannot export assigned public UIDs to v4')
+    db.exec('DROP INDEX public_uid_unique; ALTER TABLE accounts DROP COLUMN public_uid')
+    for (const name of coreColumns) db.exec('ALTER TABLE players DROP COLUMN ' + name)
+}
+const wallet = ['', 'diamond', 'gold', 'stamina']
+function partition(attrs, basic) {
+    const presence = [],
+        other_attrs = []
+    let stamina
+    for (const [at, row] of attrs.entries()) {
+        const id = row.attr_id,
+            key = wallet[id]
+        if (!Number.isInteger(id) || !key) {
+            other_attrs.push(row)
+            continue
+        }
+        const { attr_val, ...shape } = row
+        if (typeof attr_val !== 'string' || presence.some((p) => p.atId === id))
+            throw Error('Invalid currency attribute ' + id)
+        if (id === 3) stamina = attr_val
+        else if (String(basic?.[key]) !== attr_val) throw Error('Currency mirror mismatch ' + key)
+        presence.push({ at, atId: id, shape })
+    }
+    return { other_attrs, presence, stamina }
+}
+function owners(root) {
+    return { root, player: root.player, basic: root.player?.basic_info, world: root.world, attributes: {} }
+}
+export function packCore(root) {
+    // root is already detached by packCollections. Never modify borrowed children.
+    if (root.player && typeof root.player === 'object') {
+        root.player = { ...root.player }
+        if (root.player.basic_info) root.player.basic_info = { ...root.player.basic_info }
+    }
+    if (root.world) root.world = { ...root.world }
+    const targets = owners(root)
+    const info = root.player?.attr_infos
+    if (Array.isArray(info?.attrs)) {
+        targets.attributes = partition(info.attrs, targets.basic)
+        root.player.attr_infos = { ...info }
+        delete root.player.attr_infos.attrs
+    }
+    return fields.map(({ owner, field, type }) => {
+        const value = targets[owner]?.[field]
+        if (value === undefined) return null
+        if (
+            type === 'integer'
+                ? !Number.isSafeInteger(value)
+                : type === 'flag'
+                  ? typeof value !== 'boolean'
+                  : type === 'text'
+                    ? typeof value !== 'string'
+                    : false
+        )
+            return null
+        delete targets[owner][field]
+        return type === 'json' ? JSON.stringify(value) : type === 'flag' ? Number(value) : value
+    })
+}
+function hydrate(target, { field, type }, v) {
+    if (v == null) return
+    if (!target || Object.hasOwn(target, field)) throw Error('Invalid v5 player field ' + field)
+    target[field] = type === 'json' ? JSON.parse(v) : type === 'flag' ? Boolean(v) : v
+}
+export function restoreCore(state, values) {
+    const targets = owners(state)
+    for (const [i, f] of fields.entries()) hydrate(targets[f.owner], f, values[i])
+    const { other_attrs, presence, stamina } = targets.attributes
+    if (other_attrs) {
+        for (const { at, atId, shape } of presence) {
+            const amount = atId === 3 ? stamina : targets.basic[wallet[atId]]
+            if (amount == null || at > other_attrs.length || atId !== shape.attr_id)
+                throw Error('Invalid wallet projection')
+            other_attrs.splice(at, 0, { ...shape, attr_val: String(amount) })
+        }
+        state.player.attr_infos.attrs = other_attrs
+    }
+}
+export function coreProfile(row) {
+    const basic = JSON.parse(row.state).player.basic_info
+    for (const f of fields) if (f.owner === 'basic') hydrate(basic, f, row[f.column])
+    return publicProfile(basic)
+}
+export function coreDelta(before, next) {
+    const changes = []
+    for (let i = 0; i < next.length; i++) if (next[i] !== before[i]) changes.push(i, next[i])
+    return changes
+}
+export function writeCore(db, id, updates) {
+    if (!updates?.length) return
+    const set = [],
+        values = []
+    for (let i = 0; i < updates.length; i += 2) {
+        set.push(coreColumns[updates[i]] + '=?')
+        values.push(updates[i + 1])
+    }
+    db.prepare('UPDATE players SET ' + set + ' WHERE account_id=?').run(...values, id)
+}

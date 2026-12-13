@@ -2,6 +2,16 @@
 // The v3/v4 source remains usable until an explicit offline cutover.
 import { isDeepStrictEqual } from 'node:util'
 import {
+    createCore,
+    removeCore,
+    coreColumns,
+    coreSize,
+    packCore,
+    restoreCore,
+    coreDelta,
+    writeCore,
+} from './player-core-layout.js'
+import {
     createCollections,
     removeCollections,
     collectionWriter,
@@ -79,11 +89,13 @@ const tableFor = (kind) => (receipts.has(kind) ? 1 : kind.startsWith('ext.') ? 2
 const attrs = [...Object.values(combatColumns), 'remainder']
 const coords = Object.values(location)
 export function removeLayout(db) {
+    removeCore(db)
     removeCollections(db)
     db.exec('DROP TABLE combat_states; DROP TABLE player_extensions; DROP TABLE receipts;')
     for (const name of coords) db.exec('ALTER TABLE players DROP COLUMN ' + name)
 }
 export function createLayout(db) {
+    createCore(db)
     createCollections(db)
     for (const col of coords)
         db.exec(`ALTER TABLE players ADD COLUMN ${col} ${col.endsWith('_guid') ? 'TEXT' : 'INTEGER'}`)
@@ -160,6 +172,7 @@ export function changeWriter(db) {
     })
     return (id, changes) => {
         saveCollections(id, changes.collections)
+        writeCore(db, id, changes.core)
         if (changes.position) position.run(...changes.position, id)
         for (const [kind, key, ordinal, payload, scalars] of changes.rows) {
             const s = statements[tableFor(kind)]
@@ -311,7 +324,7 @@ export class CombatLayout {
     constructor(db) {
         this.db = db
         this.write = changeWriter(db)
-        this.select = db.prepare(`SELECT revision,${coords} FROM players WHERE account_id=?`)
+        this.select = db.prepare(`SELECT revision,${coords},${coreColumns} FROM players WHERE account_id=?`)
         this.readers = domains.map((t) => db.prepare(`SELECT * FROM ${t} WHERE account_id=? ORDER BY 1,2,ordinal`))
     }
     publish(id, revision, index) {
@@ -336,6 +349,7 @@ export class CombatLayout {
         const index = {
             rows: new Map(),
             collections: new Map(),
+            core: coreColumns.map((k) => player?.[k] ?? null),
             chars: 0,
             position: coords.map((k) => player?.[k] ?? null),
         }
@@ -345,6 +359,7 @@ export class CombatLayout {
         }
         if (player.revision !== revision) throw Error('Player revision mismatch: ' + id)
         readCollections(this.db, id, index, freeze)
+        index.chars += coreSize(index.core)
         for (const [i, stmt] of this.readers.entries()) {
             for (const r of stmt.all(id)) {
                 const kind = r[columns[i][0]],
@@ -374,6 +389,7 @@ export class CombatLayout {
                     : structuredClone(r.value)
             restoreRow(state, r.kind, r.key, value)
         }
+        restoreCore(state, index.core)
         restoreCollections(state, index, borrow)
         if (borrow && state.petCatchPreviews) Object.freeze(state.petCatchPreviews)
     }
@@ -405,15 +421,23 @@ export class CombatLayout {
             chars += row.chars
         }
         const collections = packCollections(state, previous.collections, freeze)
+        const core = packCore(collections.rest)
         const { head, position } = project(collections.rest, emit)
         const json = JSON.stringify({ ...head, __collections: collections.sizes, __v5Rows: rows.size })
         for (const [k, r] of previous.rows) if (!rows.has(k)) changes.push([r.kind, r.key, -1])
         return {
             json,
             sections: {},
-            index: { rows, collections: collections.groups, chars: chars + collections.chars, position },
+            index: {
+                rows,
+                core,
+                collections: collections.groups,
+                chars: chars + collections.chars + coreSize(core),
+                position,
+            },
             changes: {
                 rows: changes,
+                core: coreDelta(previous.core, core),
                 collections: collections.changes,
                 position: same(position, previous.position) ? null : position,
             },
