@@ -744,7 +744,24 @@ export async function startServer(config, logger = console) {
         store.close()
         throw error
     }
-    const productionTimer = setInterval(() => {
+    // These checks settle by absolute deadlines. During a worker commit,
+    // queue at most one check per timer and re-read ownership on resumption.
+    function maintenanceTimer(check) {
+        let queued = false
+        function resume() {
+            queued = false
+            poll()
+        }
+        function poll() {
+            if (closing || queued) return
+            const pending = store.layoutVersion === 5 && store.activeFlush
+            if (!pending) return check()
+            queued = true
+            pending.then(resume, resume)
+        }
+        return setInterval(poll, 1000).unref()
+    }
+    const productionTimer = maintenanceTimer(() => {
         for (const [socket, { session, replay }] of sessions) {
             if (!session.entered || owners.get(session.id) !== socket || store.waitingForCommit(session.id)) continue
             try {
@@ -753,11 +770,10 @@ export async function startServer(config, logger = console) {
                 logger.warn(`Production update: ${err.message}`)
             }
         }
-    }, 1000)
-    productionTimer.unref()
+    })
     // Preparation,run and proposal deadlines advance without a gameplay RPC.
     // Each ledger selects due rows before reading/writing player profiles.
-    const teamChangeTimer = setInterval(() => {
+    const teamChangeTimer = maintenanceTimer(() => {
         for (const [label, worker] of [
             ['preparation', game.teamV2.preparation],
             ['run', game.teamV2.runs],
@@ -778,8 +794,7 @@ export async function startServer(config, logger = console) {
         } catch (error) {
             logger.warn('Legacy team proposal maintenance: ' + error.message)
         }
-    }, 1000)
-    teamChangeTimer.unref()
+    })
     const arenaTimer = setInterval(() => {
         for (const [socket, { session, replay }] of sessions) {
             if (

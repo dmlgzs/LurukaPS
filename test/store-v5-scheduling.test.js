@@ -22,6 +22,15 @@ test(
         })
         const database = path.join(dir, 'offline.sqlite')
         new Store(database, { layoutVersion: 5 }).close()
+        const maintenance = [],
+            timers = globalThis.setInterval
+        const capture = t.mock.method(globalThis, 'setInterval', (fn, ms, ...args) => {
+            if (ms === 1000 && fn.name === 'poll') {
+                maintenance.push(fn)
+                return timers(fn, 60000, ...args)
+            }
+            return timers(fn, ms, ...args)
+        })
         const server = await startServer(
             {
                 ...configuration(),
@@ -37,6 +46,7 @@ test(
             { warn: () => {} },
         )
         const { protocol, game, store } = server
+        capture.mock.restore()
         const sockets = []
         async function connect() {
             const socket = net.connect(server.tcp.address().port, '127.0.0.1')
@@ -76,6 +86,13 @@ test(
                 req = { open_id: 'flush-test' }
             assert.equal(await exchange(a, packet(1, 'Login', req)), 1001)
             pending = barrier.promise
+            assert.equal(maintenance.length, 2)
+            const check = t.mock.method(game.teamV2.preparation, 'maintenance')
+            for (const tick of maintenance) {
+                tick()
+                tick()
+            }
+            assert.equal(check.mock.callCount(), 0)
             a.write(Buffer.concat([packet(2, 'EnterGame', req), packet(3, 'Ping')]))
             await paused.promise
             assert.equal(await exchange(b, packet(1, 'Ping')), protocol.byName.get('CSProtoPing').id)
@@ -85,6 +102,15 @@ test(
             await disconnected
             barrier.resolve()
             await new Promise((resolve) => setImmediate(resolve))
+            assert.equal(check.mock.callCount(), 1)
+            const failedFlush = Promise.withResolvers()
+            pending = failedFlush.promise
+            for (const tick of maintenance) tick()
+            pending = null
+            failedFlush.reject(Error('maintenance retry'))
+            await new Promise((resolve) => setImmediate(resolve))
+            assert.equal(check.mock.callCount(), 2)
+            check.mock.restore()
             assert.equal(entered, 0)
             const resume = Promise.withResolvers()
             const waiting = Promise.withResolvers()
