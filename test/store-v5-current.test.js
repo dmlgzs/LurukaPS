@@ -782,6 +782,53 @@ test('v5 separates empty reward receipts across task epochs without reinterpreti
         again.close()
     }
 })
+test('v5 home deadlines use only committed clocks, respect blocked jobs and survive retry', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const state = {
+        home: {
+            builds: [],
+            productionJobs: {
+                2: [{ kind: 'hatch', reportedPhase: 1, start: 70, seconds: 30, count: 1, reportedDone: 0 }],
+            },
+            productionWork: { nextAt: 100 },
+            collectionProduction: {
+                3: { pet: '0', clocks: [{ next: 5 }] },
+                4: { blocked: true, pet: '1', clocks: [{ next: 4 }] },
+            },
+            ranches: { 5: { product_pets: [{ drop_times: [{ time: 150 }] }] } },
+        },
+        homeEmptyWorkProgress: { revision: 2, nextAt: 90 },
+    }
+    try {
+        db.login('scheduler', () => state)
+        assert.deepEqual(db.dueHomes(69), [])
+        assert.deepEqual(db.dueHomes(70), [{ account_id: 1, deadline: 70 }])
+        assert.throws(
+            () =>
+                db.transact(1, 0, (s) => {
+                    delete s.home.productionJobs
+                    throw Error('cancel clock')
+                }),
+            /cancel clock/,
+        )
+        assert.equal(db.dueHomes(80)[0].deadline, 70)
+        db.transact(1, 0, (s) => (s.home.productionJobs['2'][0].reportedPhase = 2), { defer: true })
+        assert.deepEqual(db.dueHomes(200), [])
+        await db.flushDeferred()
+        state.home.productionJobs['2'][0].reportedPhase = 2
+        assert.deepEqual(db.dueHomes(200), [{ account_id: 1, deadline: 90 }])
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(again.load(1).state, state)
+        assert.equal(again.dueHomes(100)[0].deadline, 90)
+    } finally {
+        again.close()
+    }
+})
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
     const store = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()

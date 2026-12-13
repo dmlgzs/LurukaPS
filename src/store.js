@@ -1,5 +1,6 @@
 import { CombatLayout, createLayout } from './combat-layout.js'
 import { queryDraft } from './query-draft.js'
+import { homeDeadlines } from './home-deadlines.js'
 import { sealDamageJournal, restoreDamageJournal, reusableDamageRecord } from './damage-journal.js'
 import { playerWriter, batchCommitted } from './player-writer.js'
 import { randomUUID } from 'node:crypto'
@@ -68,6 +69,13 @@ export class Store {
         }
     }
     #sql
+    #deadlines
+    dueHomes(now) {
+        if (this.layoutVersion !== 5) return []
+        if (!Number.isSafeInteger(now) || now < 0) throw Error('Invalid home deadline clock')
+        this.#deadlines ??= homeDeadlines(this.db)
+        return this.#deadlines.all(now, now).filter((row) => !this.pending.has(row.account_id))
+    }
     #journals = new Map()
     #publish(id, revision, journal, index) {
         if (index) this.#sections.publish(id, revision, index)

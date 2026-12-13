@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { splitPity, joinPity } from './gacha-storage.js'
 import { indexRoster } from './roster-index.js'
+import { createHomeIndexes, workDeadline, queueDeadline, collectionDeadline, ranchDeadline } from './home-deadlines.js'
 import { compactBindings, restoreBindings, bindingFlags, accessorySlot, heroList } from './binding-layout.js'
 import { changedRows, publishRows } from './dirty-rows.js'
 import { coreDelta } from './player-core-layout.js'
@@ -17,6 +18,7 @@ function collection(table, options) {
             fields.push({ field: leaf ?? field, parent: leaf ? prefix : null, column, type })
         }
     }
+    if (options.deadline) fields.push({ column: 'next_at_s', type: 'integer', derive: options.deadline })
     return { table, fields, ...options }
 }
 const layouts = new Map([
@@ -296,9 +298,22 @@ for (const path of ['home.builds', 'home.storedBuilds'])
         text: 'station_pet_guid',
         json: 'locate product production_queue workers crop_info ranch collect_build_data pet_canteen auto_info dorm hatch specials',
     })
-for (const name of ['home.ranches', 'home.worldCollections', 'home.productionJobs', 'home.cropOutcomes'])
+for (const name of ['home.worldCollections', 'home.cropOutcomes'])
     add(name, 'home_buildings', { integer: 'build_id start_time end_time', json: 'product_infos drops product_pets' })
+add('home.productionJobs', 'home_buildings', {
+    wrap: 'production_queue',
+    json: 'production_queue',
+    deadline: queueDeadline,
+})
+add('home.ranches', 'home_buildings', {
+    integer: 'build_id start_time end_time',
+    json: 'product_infos drops product_pets',
+    deadline: ranchDeadline,
+})
+add('home.collectionProduction', 'home_buildings', { json: 'clocks', deadline: collectionDeadline })
+header('homeEmptyWorkProgress', 'home', { integer: 'revision:revision_no nextAt:next_at_s', json: 'active' })
 header('home', 'home', {
+    deadline: workDeadline,
     integer: 'level exp stage levelRewardedThrough:level_rewarded_through',
     text: 'name experienceTotal:experience_total',
     json: 'tree shortcuts settings productionWork:work_policy',
@@ -414,6 +429,7 @@ export function createCollections(db) {
         extra TEXT CHECK(extra IS NULL OR json_valid(extra)),
         PRIMARY KEY(account_id,kind,${pk})) WITHOUT ROWID`)
     }
+    createHomeIndexes(db)
 }
 export function removeCollections(db) {
     for (const table of tables.keys()) db.exec('DROP TABLE ' + table)
@@ -424,7 +440,8 @@ function encode(spec, value) {
     const extra = spec.wrap ? { [spec.wrap]: value } : { ...value }
     if (spec.nested && extra[spec.nested]) extra[spec.nested] = { ...extra[spec.nested] }
     if (spec.key) delete extra[spec.key]
-    const data = spec.fields.map(({ field, type, parent }) => {
+    const data = spec.fields.map(({ field, type, parent, derive }) => {
+        if (derive) return derive(value)
         const owner = parent ? extra[parent] : extra
         const v = owner?.[field]
         if (v === undefined) return null
@@ -450,7 +467,8 @@ function decode(spec, key, values) {
     const row = JSON.parse(values.at(-1) ?? '{}')
     if (!row || typeof row !== 'object' || Array.isArray(row)) return row
     if (spec.key) row[spec.key] = spec.numeric ? Number(key) : key
-    for (const [i, { field, type, parent }] of spec.fields.entries()) {
+    for (const [i, { field, type, parent, derive }] of spec.fields.entries()) {
+        if (derive) continue
         const value = values[i]
         if (value === null) continue
         const owner = parent ? row[parent] : row
