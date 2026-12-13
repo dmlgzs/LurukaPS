@@ -1369,6 +1369,45 @@ test('v5 online accounts keep independent 10705 baselines across overlapping sav
         store.close()
     }
 })
+test('v5 identity login validates once per revision and shares no mutable player across login and entry', (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5 })
+    const resolve = () => db.login('entry', seed, { identityOnly: true })
+    let visits = 0
+    observePetQueries(t, db.db, () => visits++)
+    try {
+        assert.deepEqual(resolve(), { id: 1 })
+        assert.equal(visits, 1)
+        db.setOnline(1, true, 'entry')
+        assert.deepEqual(resolve(), { id: 1 })
+        const privateCopy = db.login('entry', seed)
+        privateCopy.state.pets[0].name = 'outside'
+        db.transact(1, 5001, (s) => {
+            assert.equal(s.pets[0].name, 'test')
+            s.world.pos.y = 7
+        })
+        assert.equal(visits, 1)
+        db.db
+            .prepare("UPDATE players SET revision=revision+1,state=json_set(state,'$.__v5Rows',-1) WHERE account_id=1")
+            .run()
+        assert.throws(resolve, /Incomplete v5 player rows/)
+        assert.throws(resolve, /Incomplete v5 player rows/)
+        assert.equal(visits, 3)
+    } finally {
+        db.close()
+    }
+})
+test('v5 identity-only login rejects conflicting legacy fields inside a deferred pet row', (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5 })
+    try {
+        db.login('invalid-pet', seed)
+        db.db.exec("UPDATE pets SET config_id=1,extra=json_set(extra,'$.config_id',2) WHERE kind='pets'")
+        assert.throws(() => db.login('invalid-pet', seed, { identityOnly: true }), /Duplicate stored field config_id/)
+        db.db.exec("UPDATE pets SET extra=json_remove(extra,'$.config_id') WHERE kind='pets'")
+        assert.deepEqual(db.login('invalid-pet', seed, { identityOnly: true }), { id: 1 })
+    } finally {
+        db.close()
+    }
+})
 test('a cold v5 query publishes its index only after the transaction succeeds', (t) => {
     const file = fixture(t)
     const first = new Store(file, { layoutVersion: 5 })

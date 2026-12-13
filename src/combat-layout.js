@@ -831,6 +831,20 @@ export class CombatLayout {
     onlineRow(id) {
         return this.#online.get(id)?.header
     }
+    verifiedLogin(id, revision) {
+        const index = this.#online.get(id) ?? this.#cache.get(id)
+        return index?.revision === revision && index.loginVerified === true
+    }
+    validateLogin(id, row) {
+        const state = JSON.parse(row.state)
+        const index = this.restore(id, row, state, true)
+        // Exercise the lazy decoders and reciprocal binding checks even if
+        // the Login response consumes only the ID. No mutable clone escapes.
+        for (const group of index.collections.values()) if (group.pending) void group.value
+        for (const group of index.groups.values()) if (group.pending) void group.value
+        void state.player?.heros_info?.heros
+        return index
+    }
     isOnline(id) {
         return this.#online.has(id)
     }

@@ -301,10 +301,11 @@ export class Store {
         }, flushIntervalMs)
         this.flushTimer.unref()
     }
-    login(openId, factory) {
+    login(openId, factory, { identityOnly = false } = {}) {
         if (typeof openId !== 'string' || !openId.trim() || Buffer.byteLength(openId) > 128)
             throw Error('Invalid open_id')
-        return this.db
+        let verified
+        const result = this.db
             .transaction(() => {
                 let account = this.accountByOpen.get(openId)
                 if (!account) {
@@ -319,9 +320,26 @@ export class Store {
                         .run(id, initial.json, Date.now())
                     this.#sections.write(id, initial.changes)
                 }
-                return { id: account.id, ...this.load(account.id) }
+                const id = account.id
+                if (!identityOnly || this.layoutVersion !== 5) return { id, ...this.load(id) }
+                this.#assertWritable(id)
+                if (!this.pending.has(id)) {
+                    const row = this.playerById.get(id)
+                    if (!row) throw Error('Player not found')
+                    if (!this.#sections.verifiedLogin(id, row.revision)) {
+                        verified = this.#sections.validateLogin(id, row)
+                    }
+                }
+                return { id }
             })
             .immediate()
+        // Login and EnterGame only consume the ID. Publish the checked row
+        // index after commit, never the caller's mutable decoded state.
+        if (verified && !this.db.inTransaction) {
+            verified.loginVerified = true
+            this.#sections.publish(result.id, verified.revision, verified)
+        }
+        return result
     }
     // Opaque cache keys, not SQL revisions: deferred records deliberately keep
     // their saved revision until flush. Tokens never retain a large old state.

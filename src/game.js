@@ -1341,11 +1341,15 @@ export class Game {
             }
             ensure(!session.entered, 'Already entered game')
             ensure(!session.openId || session.openId === r.open_id, 'Account switch requires reconnect')
-            const a = this.store.login(r.open_id, (id, openId) => {
-                const state = seedPlayer(this.tables, id, openId, { mode: this.newAccountStarterProfile })
-                initializeFreshStoryClearProofState(state)
-                return state
-            })
+            const a = this.store.login(
+                r.open_id,
+                (id, openId) => {
+                    const state = seedPlayer(this.tables, id, openId, { mode: this.newAccountStarterProfile })
+                    initializeFreshStoryClearProofState(state)
+                    return state
+                },
+                { identityOnly: true },
+            )
             session.id = a.id
             session.openId = r.open_id
             session.token = session.token || randomBytes(24).toString('hex')
