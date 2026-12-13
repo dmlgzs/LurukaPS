@@ -1627,6 +1627,13 @@ test('receipt blocks preserve 2048 entries and exact order through eviction, reo
     try {
         db.login('sample', () => data)
         assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM receipts WHERE domain='breakBlock'").get().n, 32)
+        db.db.exec(`CREATE TEMP TABLE touched(key TEXT);
+            CREATE TEMP TRIGGER changed AFTER UPDATE ON receipts WHEN NEW.domain='breakBlock'
+              BEGIN INSERT INTO touched VALUES(NEW.source_key); END;
+            CREATE TEMP TRIGGER added AFTER INSERT ON receipts WHEN NEW.domain='breakBlock'
+              BEGIN INSERT INTO touched VALUES(NEW.source_key); END;
+            CREATE TEMP TRIGGER removed AFTER DELETE ON receipts WHEN OLD.domain='breakBlock'
+              BEGIN INSERT INTO touched VALUES(OLD.source_key); END;`)
         db.transact(
             1,
             10705,
@@ -1637,6 +1644,7 @@ test('receipt blocks preserve 2048 entries and exact order through eviction, reo
             { defer: true },
         )
         db.flushPending()
+        assert.deepEqual(db.db.prepare('SELECT key FROM touched ORDER BY key').pluck().all(), ['0', '32'])
         assert.throws(
             () =>
                 db.transact(1, 10705, (s) => {
@@ -1653,6 +1661,18 @@ test('receipt blocks preserve 2048 entries and exact order through eviction, reo
         const after = again.load(1).state.combat
         assert.deepEqual(Object.keys(after.serverBreakHurtReceipts), [...Object.keys(saved).slice(1), '4:2048'])
         assert.deepEqual(after.hurt_receipts, data.combat.hurt_receipts)
+        const expected = Object.keys(after.serverBreakHurtReceipts)
+        for (const n of [63, 1, 70]) {
+            again.transact(1, 10705, (s) => {
+                for (let i = 0; i < n; i++) {
+                    delete s.combat.serverBreakHurtReceipts[expected.shift()]
+                    const key = '4:' + (Number(expected.at(-1).slice(2)) + 1)
+                    s.combat.serverBreakHurtReceipts[key] = true
+                    expected.push(key)
+                }
+            })
+            assert.deepEqual(Object.keys(again.load(1).state.combat.serverBreakHurtReceipts), expected)
+        }
     } finally {
         again.close()
     }

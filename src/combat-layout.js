@@ -421,27 +421,42 @@ function freeze(value) {
 
 // Preserve insertion order for bounded receipt eviction. A block is the
 // persistence unit, never the deduplication window or a replacement for ranges.
-function receiptBlocks(emit, kind, values) {
+function receiptBlocks(emit, kind, values, previous, tails) {
     const effects = kind === 'effectBlock'
+    const keys = Object.keys(values)
+    if (!keys.length) return
     let block = [],
-        index = 0
-    for (const key of Object.keys(values)) {
-        if (effects && block.length && block[0][1]?.tar_id !== values[key]?.tar_id) {
-            emit(kind, String(index++), block)
-            block = []
-        }
-        block.push([key, values[key]])
-        if (block.length === (effects ? 24 : 64)) {
-            emit(kind, String(index++), block)
-            block = []
+        index = 0,
+        capacity = effects ? 24 : 64
+    // Sliding receipts lose a prefix. Align the surviving suffix with its
+    // old last block so a single eviction doesn't rewrite every full block.
+    const prior = previous[kind]
+    if (prior) {
+        const tail = prior.encoded ? JSON.parse(prior.encoded) : null
+        const end = keys.lastIndexOf(tail ? tail.at(-1)?.[0] : prior.last) + 1
+        const before = Math.max(0, end - (tail ? tail.length : prior.size))
+        const first = prior.ordinal - Math.ceil(before / 64)
+        if (end && first >= 0 && Number.isSafeInteger(first + keys.length)) {
+            index = first
+            capacity = before % 64 || 64
         }
     }
-    if (block.length) emit(kind, String(index), block)
+    for (const key of keys) {
+        if (block.length === capacity || (effects && block.length && block[0][1]?.tar_id !== values[key]?.tar_id)) {
+            emit(kind, String(index), block, index)
+            index++
+            block = []
+            if (!effects) capacity = 64
+        }
+        block.push([key, values[key]])
+    }
+    emit(kind, String(index), block, index)
+    if (!effects) tails[kind] = { ordinal: index, last: keys.at(-1), size: block.length }
 }
 
 // Copy only the shape of moved containers. JSON represents absent vs empty
 // collections exactly. No config lookup, rewards, or login logic on migration.
-function project(state, emit, collect) {
+function project(state, emit, collect, previous, tails) {
     const head = {},
         position = coords.map(() => null)
     for (const [k, v] of Object.entries(state)) {
@@ -498,13 +513,13 @@ function project(state, emit, collect) {
                             collect(cooldown + guid, skills)
                         }
                         for (const key of Object.keys(x)) emit(name, key, key === 'actors' ? actors : x[key])
-                    } else if (name === 'elements') receiptBlocks(emit, 'effectBlock', x)
-                    else if (name === 'serverBreakHurtReceipts') receiptBlocks(emit, 'breakBlock', x)
+                    } else if (name === 'elements') receiptBlocks(emit, 'effectBlock', x, previous, tails)
+                    else if (name === 'serverBreakHurtReceipts') receiptBlocks(emit, 'breakBlock', x, previous, tails)
                     else for (const key of Object.keys(x)) emit(name, key, x[key])
                 } else if (name === 'hurt_receipts' && object(x?.receipt?.recent)) {
                     const { recent, ...other } = x.receipt
                     emit('hurt_receipts', '', { ...x, receipt: { ...other, recent: {} } })
-                    receiptBlocks(emit, 'recentBlock', recent)
+                    receiptBlocks(emit, 'recentBlock', recent, previous, tails)
                 } else emit('checkpoint', name, x)
             }
         } else if (businessReceipts.has(k) && (object(v) || Array.isArray(v))) {
@@ -741,6 +756,7 @@ export class CombatLayout {
         }
         const player = this.select.get(id)
         const index = {
+            tails: {},
             accountId: id,
             revision,
             rows: new Map(),
@@ -801,6 +817,7 @@ export class CombatLayout {
                           ? { kind, key, ordinal: r.ordinal, chars, encoded: r.payload }
                           : entry(kind, key, assemble(kind, key, r), r.ordinal, chars)
                     index.rows.set(rowKey(kind, key), v)
+                    if (kind === 'breakBlock' || kind === 'recentBlock') index.tails[kind] = v
                     index.chars += v.chars
                 }
             }
@@ -928,7 +945,8 @@ export class CombatLayout {
         }
         const collections = packCollections(state, previous.collections, freeze, collect)
         const core = packCore(collections.rest)
-        const { head, position } = project(collections.rest, emit, collect)
+        const tails = {}
+        const { head, position } = project(collections.rest, emit, collect, previous.tails, tails)
         for (const [kind, g] of previous.groups)
             if (!groups.has(kind)) for (const key of g.rows.keys()) changes.push([kind, key, -1])
         const json = JSON.stringify({
@@ -941,6 +959,7 @@ export class CombatLayout {
             json,
             sections: {},
             index: {
+                tails,
                 header: this.#online.has(id) ? { state: json, revision: revision + 1 } : undefined,
                 rows,
                 groups,
