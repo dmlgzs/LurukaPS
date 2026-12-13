@@ -215,12 +215,13 @@ export async function startServer(config, logger = console) {
                 return
             }
             try {
-                const state = store.load(session.id).state,
-                    now = Math.floor(Date.now() / 1000),
-                    packet = game.packet(
-                        'CSProtoChatInfoChange',
-                        serverChatNotice(tables, state, ENTRY_WORLD_CHAT_TEXT_BASE64, now),
-                    )
+                const now = Math.floor(Date.now() / 1000)
+                const notice = store.read(
+                    session.id,
+                    (state) => serverChatNotice(tables, state, ENTRY_WORLD_CHAT_TEXT_BASE64, now),
+                    { cacheKey: session },
+                )
+                const packet = game.packet('CSProtoChatInfoChange', notice)
                 if (deliverTo(session.id, packet)) logger.info(`Entry world chat: delivered 9932 to ${session.id}`)
                 else logger.warn(`Entry world chat: delivery rejected for ${session.id}`)
             } catch (err) {
@@ -250,14 +251,17 @@ export async function startServer(config, logger = console) {
             session.wireKey?.fill(0)
             sockets.delete(socket)
             sessions.delete(socket)
-            store.releaseReadSnapshot(session)
             if (session.entryChatNoticeTimer) clearTimeout(session.entryChatNoticeTimer)
-            if (owners.get(session.id) === socket) {
+            const owner = owners.get(session.id) === socket
+            if (owner) {
                 try {
                     game.closeFoodSession(session)
                 } catch (error) {
                     logger.warn(`Food disconnect checkpoint: ${error.message}`)
                 }
+            }
+            store.releaseReadSnapshot(session)
+            if (owner) {
                 owners.delete(session.id)
                 store.setOnline(session.id, false)
                 if (session.entered) {

@@ -6,6 +6,7 @@ import path from 'node:path'
 import { mountLifecycleFixture, mountProtocol as protocol } from './mount-lifecycle-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 import { mountNoFoodValue, mountNoFoodDue } from '../src/mount-no-food-progress.js'
+import { storedPlayer } from './stored-player-fixture.js'
 
 test('current accepted same-instance empty ride is strictly over10s, interrupts online boundaries and commits once with atomic9900', () => {
     const name = 'mount-no-food-current',
@@ -44,10 +45,10 @@ test('current accepted same-instance empty ride is strictly over10s, interrupts 
         f.game.tick(f.session.id, f.session)
         assert.equal(value(), 0, 'exactly10s is not strictly over10s')
         assert.equal(receipt()?.finishTime ?? 0, 0)
-        f.call('GamePause', { operate: true, game_time: '100' })
+        f.call('GamePause', { operate: true, game_time: String(f.time.now * 1000) })
         assert.equal(f.state().mountNoFoodRuntime, undefined)
         f.time.now += 100
-        f.call('GamePause', { operate: false, game_time: '100' })
+        f.call('GamePause', { operate: false, game_time: String(f.time.now * 1000) })
         const resumed = f.state().mountNoFoodRuntime.start
         assert.equal(resumed, f.time.now)
         f.time.now += 6
@@ -119,7 +120,7 @@ test('current accepted same-instance empty ride is strictly over10s, interrupts 
         assert.equal(f.state().mountNoFoodProgress.maxSeconds, 11)
         assert.equal(f.state().mountNoFoodProgress.witness.mount, b)
         assert(receipt().finishTime > 0)
-        assert.equal(JSON.parse(sql().state).mountNoFoodProgress.revision, 1)
+        assert.equal(storedPlayer(f.store, f.session.id).mountNoFoodProgress.revision, 1)
         const revision = f.state().mountNoFoodProgress.revision
         f.mount(b)
         f.game.tick(f.session.id, f.session)

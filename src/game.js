@@ -1906,15 +1906,15 @@ export class Game {
             return [reply(response)]
         }
         if (clientAIReports.has(e.name)) {
-            session.aiControl = invokeResourceHandler(
-                handler,
-                {
-                    id: session.id,
-                    tables: this.tables,
-                    state: this.store.load(session.id).state,
-                    aiControl: session.aiControl,
-                },
-                r,
+            session.aiControl = this.store.read(
+                session.id,
+                (state) =>
+                    invokeResourceHandler(
+                        handler,
+                        { id: session.id, tables: this.tables, state, aiControl: session.aiControl },
+                        r,
+                    ),
+                { cacheKey: session },
             )
             return []
         }
@@ -3012,13 +3012,15 @@ export class Game {
     }
     closeFoodSession(session) {
         if (!session?.entered || !session.id) return
-        const current = this.store.load(session.id).state
-        if (
-            !current.heroFood &&
-            !current.mountNoFoodRuntime &&
-            !Object.values(current.combat?.friendlyPets ?? {}).some((row) => row.alive_state === 1)
+        const due = this.store.read(
+            session.id,
+            (state) =>
+                !!state.heroFood ||
+                !!state.mountNoFoodRuntime ||
+                Object.values(state.combat?.friendlyPets ?? {}).some((row) => row.alive_state === 1),
+            { cacheKey: session },
         )
-            return
+        if (!due) return
         this.store.transact(session.id, 0, (state) => {
             const c = {
                 state,

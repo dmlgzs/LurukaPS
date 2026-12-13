@@ -5,8 +5,9 @@ import { Protocol } from '../src/protocol.js'
 import { Tables } from '../src/player.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { currentFixedGroup } from './combat-normal-current-fixture.js'
 
-test('AI control reports merge in connection memory without SQLite writes or sender echo', () => {
+test('AI control reports merge in connection memory without SQLite writes or sender echo', (t) => {
     const cfg = configuration(),
         protocol = new Protocol(cfg.base),
         tables = new Tables(cfg.tables)
@@ -21,11 +22,12 @@ test('AI control reports merge in connection memory without SQLite writes or sen
     try {
         call('EnterGame', { open_id: 'ai-memory' })
         call('EnterWorldMap', { map_id: 100, point_id: 10045 })
-        const uuid = '216172782118283809'
+        const uuid = store.read(session.id, (state) => currentFixedGroup(tables, state).ids[0])
         const saved = () => store.db.prepare('SELECT state, revision FROM players WHERE account_id=?').get(session.id)
         const writesBefore = saved()
         const logCount = store.db.prepare('SELECT count(*) AS n FROM request_log').get().n
         const original = JSON.stringify(store.load(session.id).state)
+        const loads = t.mock.method(store, 'load')
         assert.deepEqual(call('BattleAutoFightSync', { status: 2 }), [])
         for (let index = 0; index < 20; index++) {
             assert.deepEqual(
@@ -85,6 +87,7 @@ test('AI control reports merge in connection memory without SQLite writes or sen
         assert.equal(entry.blackboard.size, 1)
         call('BattleHateListInfoChange', { info: [{ uuid, info: [{ uuid: '1', value: 0 }] }] })
         assert.equal(session.aiControl.entries.get(uuid).hate.size, 0)
+        assert.equal(loads.mock.callCount(), 0)
         store.flushPending()
         assert.deepEqual(saved(), writesBefore)
         assert.equal(store.db.prepare('SELECT count(*) AS n FROM request_log').get().n, logCount)
