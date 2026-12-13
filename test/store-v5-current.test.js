@@ -27,6 +27,7 @@ import { findActor, linkedPets } from '../src/roster-index.js'
 import { editPet, petView, petDelta } from '../src/roster-draft.js'
 import {
     forkCombatJournal,
+    recordBreakReceipt,
     writeDamageRecord,
     damageRecord,
     ownDamageRecord,
@@ -3975,6 +3976,82 @@ test('v5 seals only private blocks during flush and detaches nested skill snapsh
         assert.equal(again.load(1).state.combat.breakDamageElements, undefined)
     } finally {
         again.close()
+    }
+})
+test('v5 native Break receipts share untouched blocks and survive draft failure and reconnect', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 }),
+        data = seed()
+    const key = (i) => JSON.stringify([4, 2, guid, String(i), i + 1])
+    const rows = Array.from({ length: 2048 }, (_, i) => [key(i), true])
+    data.combat.serverBreakHurtReceipts = Object.fromEntries(rows)
+    const fork = (s) => ({ ...s, combat: forkCombatJournal(s.combat) })
+    try {
+        db.login('receipts', () => data)
+        db.setOnline(1, true, 'first')
+        db.transact(
+            1,
+            10705,
+            (s) => {
+                assert.equal(recordBreakReceipt(s.combat, key(0)), false)
+                assert.equal(recordBreakReceipt(s.combat, key(2048)), true)
+            },
+            { fork, defer: true },
+        )
+        const first = db.pending.get(1).state.combat
+        assert.throws(
+            () =>
+                db.transact(
+                    1,
+                    10705,
+                    (s) => {
+                        assert.equal(recordBreakReceipt(s.combat, key(2048)), false)
+                        for (let i = 2049; i <= 2114; i++) assert.equal(recordBreakReceipt(s.combat, key(i)), true)
+                        throw Error('reject after block boundary')
+                    },
+                    { fork, defer: true },
+                ),
+            /reject after block boundary/,
+        )
+        assert.equal(db.pending.get(1).state.combat, first)
+        const retained = forkCombatJournal(first, true)
+        assert.equal(recordBreakReceipt(retained, key(1)), false)
+        assert.equal(recordBreakReceipt(retained, key(2048)), false)
+        assert.equal(recordBreakReceipt(retained, key(0)), true)
+        const exposed = retained.serverBreakHurtReceipts
+        delete exposed[key(2)]
+        assert.equal(recordBreakReceipt(retained, key(2)), null)
+        db.transact(
+            1,
+            10705,
+            (s) => {
+                assert.equal(recordBreakReceipt(s.combat, key(2)), false)
+                for (let i = 2049; i <= 2114; i++) assert.equal(recordBreakReceipt(s.combat, key(i)), true)
+            },
+            { fork, defer: true },
+        )
+        assert.deepEqual(
+            Object.keys(first.serverBreakHurtReceipts),
+            Array.from({ length: 2048 }, (_, i) => key(i + 1)),
+        )
+        await db.flushDeferred()
+        db.setOnline(1, false, 'first')
+    } finally {
+        await db.closeAsync()
+    }
+    const reopened = new Store(file)
+    try {
+        const battle = reopened.load(1).state.combat
+        assert.deepEqual(
+            Object.keys(battle.serverBreakHurtReceipts),
+            Array.from({ length: 2048 }, (_, i) => key(i + 67)),
+        )
+        assert.equal(recordBreakReceipt(forkCombatJournal(battle), key(2114)), false)
+        battle.serverBreakHurtReceipts[7] = true
+        delete battle.serverBreakHurtReceipts[key(2114)]
+        assert.equal(recordBreakReceipt(forkCombatJournal(battle), key(2114)), null)
+    } finally {
+        reopened.close()
     }
 })
 test('receipt blocks preserve 2048 entries and exact order through eviction, reopen and rollback', (t) => {

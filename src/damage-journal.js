@@ -1,6 +1,8 @@
 // Only ordinary battle forks use blocks. Reading the public field (including
 // JSON.stringify and structuredClone) materializes the original ordered object.
-const journals = new WeakMap()
+const damage = journalField('breakDamageElements')
+const receipts = journalField('serverBreakHurtReceipts')
+const { active, attach } = damage
 const immutable = new WeakSet()
 const sealedBlocks = new WeakSet()
 
@@ -36,16 +38,6 @@ export function sealDamageJournal(battle) {
     return attach(saved, blocks, source.size)
 }
 
-function attach(copy, blocks, size) {
-    journals.set(copy, { blocks, size, owned: new Set() })
-    return Object.defineProperty(copy, 'breakDamageElements', {
-        get: materialize,
-        set: replace,
-        enumerable: true,
-        configurable: true,
-    })
-}
-
 export function restoreDamageJournal(battle, saved, borrow, copy) {
     const source = active(saved)
     if (!source) return false
@@ -61,28 +53,39 @@ const blockSize = 64
 const limit = 2048
 const nativeKey = (id) => /^[1-9]\d{9,19}$/.test(id) && (id.length > 10 || id >= '4294967295')
 
-function materialize() {
-    const journal = journals.get(this)
-    if (!journal.flat) {
+function journalField(field) {
+    const journals = new WeakMap()
+    function materialize() {
+        const journal = journals.get(this)
+        if (journal.flat) return journal.flat
         const map = Object.create(null)
         for (const block of journal.blocks) for (const [id, row] of block) map[id] = row
         journal.flat = Object.setPrototypeOf(map, Object.prototype)
         journal.blocks = null
         journal.owned.clear()
+        return journal.flat
     }
-    return journal.flat
-}
-
-function replace(value) {
-    Object.defineProperty(this, 'breakDamageElements', { value, writable: true, configurable: true, enumerable: true })
-    journals.delete(this)
-}
-
-function active(battle) {
-    const journal = journals.get(battle)
-    return journal?.blocks && Object.getOwnPropertyDescriptor(battle, 'breakDamageElements')?.get === materialize
-        ? journal
-        : null
+    function replace(value) {
+        Object.defineProperty(this, field, { value, writable: true, configurable: true, enumerable: true })
+        journals.delete(this)
+    }
+    return {
+        active(battle) {
+            const journal = journals.get(battle)
+            return journal?.blocks && Object.getOwnPropertyDescriptor(battle, field)?.get === materialize
+                ? journal
+                : null
+        },
+        attach(copy, blocks, size) {
+            journals.set(copy, { blocks, size, owned: new Set() })
+            return Object.defineProperty(copy, field, {
+                get: materialize,
+                set: replace,
+                enumerable: true,
+                configurable: true,
+            })
+        },
+    }
 }
 // Count without opening the lazy 2048-entry getter.
 export function journalCount(saved) {
@@ -90,9 +93,11 @@ export function journalCount(saved) {
 }
 
 // Preserve property order without opening the 2048-entry history getter.
-export function combatHeader(base) {
+export function combatHeader(base, skipReceipts = false) {
     const copy = Object.create(null)
-    for (const key of Object.keys(base)) copy[key] = key === 'breakDamageElements' ? undefined : base[key]
+    for (const key of Object.keys(base))
+        copy[key] =
+            key === 'breakDamageElements' || (skipReceipts && key === 'serverBreakHurtReceipts') ? undefined : base[key]
     return Object.setPrototypeOf(copy, Object.prototype)
 }
 export function carryDamageJournal(base, draft) {
@@ -117,38 +122,44 @@ export function sharesDamageJournal(base, draft) {
 }
 export function forkCombatJournal(base, retainOnly = false) {
     const previous = active(base)
+    const priorReceipts = receipts.active(base)
     // A skill or bullet fork must not expand a 2048-entry history just to
     // carry it forward. A flat legacy journal remains flat until a hit.
-    if (retainOnly && !previous) return { ...base }
-    let blocks, size, copy
+    if (retainOnly && !previous && !priorReceipts) return { ...base }
+    const copy = previous || priorReceipts ? combatHeader(base, !!priorReceipts) : { ...base }
+    if (priorReceipts && !previous && Object.hasOwn(base, 'breakDamageElements'))
+        copy.breakDamageElements = base.breakDamageElements
+    if (priorReceipts || (!retainOnly && copy.serverBreakHurtReceipts))
+        forkBlocks(receipts, priorReceipts, copy, copy.serverBreakHurtReceipts)
+    if (previous || (!retainOnly && copy.breakDamageElements))
+        forkBlocks(damage, previous, copy, copy.breakDamageElements)
+    return copy
+}
+function forkBlocks(field, previous, copy, map) {
     if (previous) {
-        blocks = previous.blocks.slice()
         previous.owned.clear()
-        size = previous.size
-        copy = combatHeader(base)
-    } else {
-        copy = { ...base }
-        const map = copy.breakDamageElements
-        if (!map || Object.getPrototypeOf(map) !== Object.prototype || Object.getOwnPropertySymbols(map).length)
-            return copy
-        const keys = Object.keys(map)
-        size = keys.length
-        // Legacy/mixed integer keys require the original Object.keys eviction order.
-        if (size < blockSize || size > limit || !keys.every(nativeKey)) return copy
-        blocks = []
-        for (let start = 0; start < size; start += blockSize) {
-            const block = new Map()
-            let safe = true
-            for (let i = start; i < Math.min(start + blockSize, size); i++) {
-                const row = map[keys[i]]
-                block.set(keys[i], row)
-                safe = safe && immutable.has(row)
-            }
-            if (safe) sealedBlocks.add(block)
-            blocks.push(block)
-        }
+        return field.attach(copy, previous.blocks.slice(), previous.size)
     }
-    return attach(copy, blocks, size)
+    if (Object.getPrototypeOf(map) !== Object.prototype || Object.getOwnPropertySymbols(map).length) return
+    const keys = Object.keys(map)
+    const size = keys.length
+    // Legacy/mixed integer keys require the original Object.keys eviction order.
+    if (size < blockSize || size > limit) return
+    if (field === damage ? !keys.every(nativeKey) : !keys.every((key) => key.startsWith('[') && map[key] === true))
+        return
+    const blocks = []
+    for (let start = 0; start < size; start += blockSize) {
+        const block = new Map()
+        let safe = field === damage
+        for (let i = start; i < Math.min(start + blockSize, size); i++) {
+            const row = map[keys[i]]
+            block.set(keys[i], row)
+            safe = safe && immutable.has(row)
+        }
+        if (safe) sealedBlocks.add(block)
+        blocks.push(block)
+    }
+    field.attach(copy, blocks, size)
 }
 
 function locate(blocks, id) {
@@ -166,6 +177,17 @@ export function damageRecord(battle, id) {
 export function writeDamageRecord(battle, id, row) {
     const journal = active(battle)
     if (!journal || !nativeKey(id)) return false
+    return writeRecord(journal, id, row, locate(journal.blocks, id))
+}
+// Only native JSON tuple receipts enter this path. A mixed legacy map
+// retains its original ordering and bounded writer.
+export function recordBreakReceipt(battle, key) {
+    const journal = receipts.active(battle)
+    if (!journal) return null
+    if (locate(journal.blocks, key) >= 0) return false
+    return writeRecord(journal, key, true, -1)
+}
+function writeRecord(journal, id, row, existing) {
     const { blocks, owned } = journal
     function writable(i) {
         if (!owned.has(blocks[i])) {
@@ -176,7 +198,6 @@ export function writeDamageRecord(battle, id, row) {
         }
         return blocks[i]
     }
-    const existing = locate(blocks, id)
     if (existing < 0) {
         if (journal.size === limit) {
             const first = writable(0)

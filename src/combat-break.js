@@ -18,7 +18,13 @@ import { boundedSet } from './combat-state.js'
 import { observeArtifactSources } from './source-diagnostics.js'
 import { ensure } from './handlers/common.js'
 import { combatSessionScope } from './combat-hurt-receipts.js'
-import { damageRecord, writeDamageRecord, ownDamageRecord, endDamageRecord } from './damage-journal.js'
+import {
+    damageRecord,
+    writeDamageRecord,
+    ownDamageRecord,
+    endDamageRecord,
+    recordBreakReceipt,
+} from './damage-journal.js'
 import { ErrorCode } from './error-codes.js'
 const acceptedHurtBreakEdges = new WeakSet()
 const recordMapDrafts = new WeakMap()
@@ -451,8 +457,12 @@ export function observeServerBreakHurt(c, hurt) {
     // indices or verify battle indices distinguish those ticks from retries.
     const index = hurt.dmg_inc_id || hurt.verify_info?.battle_index,
         key = JSON.stringify([battle.runtimeEpoch, points.generation, id, hurt.element_uniqueId, index || eventTime])
-    if (battle.serverBreakHurtReceipts?.[key]) return
-    saveJournalEntry(c, 'serverBreakHurtReceipts', key, true)
+    const recorded = recordBreakReceipt(battle, key)
+    if (recorded === false) return
+    if (recorded === null) {
+        if (battle.serverBreakHurtReceipts?.[key]) return
+        saveJournalEntry(c, 'serverBreakHurtReceipts', key, true)
+    }
     changePoints(c, id, points, force ? -points.max : -roundEven(amount), force, record.attacker, oneBreak)
     if (oneBreak && !force && consumeJointStrikeHit(c, id, hurt.from_id)) {
         const next = battle.serverBreaks[id],
