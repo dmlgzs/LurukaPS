@@ -681,6 +681,38 @@ test('v5 progress sends dirty IDs across overlapping generations, rejected edits
         again.close()
     }
 })
+test('v5 saves revision, profile and position in one guarded player update on both connections', async (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5, flushIntervalMs: 60000 })
+    try {
+        db.login('combined-header', seed)
+        db.db.exec(`CREATE TABLE header_log(rev INTEGER, name TEXT, x INTEGER);
+            CREATE TRIGGER record_header AFTER UPDATE ON players BEGIN
+                INSERT INTO header_log VALUES(NEW.revision, NEW.name, NEW.pos_x);
+            END;
+            CREATE TRIGGER no_y BEFORE UPDATE OF pos_y ON players BEGIN SELECT RAISE(ABORT,'unrelated y'); END;`)
+        db.transact(1, 1, (s) => {
+            s.player.basic_info.name = 'alpha'
+            s.world.pos.x = 11
+        })
+        db.transact(
+            1,
+            2,
+            (s) => {
+                delete s.player.basic_info.name
+                s.world.pos.x = 12
+            },
+            { defer: true },
+        )
+        await db.flushDeferred()
+        assert.deepEqual(db.db.prepare('SELECT * FROM header_log ORDER BY rev').raw().all(), [
+            [1, 'alpha', 11],
+            [2, null, 12],
+        ])
+        assert.equal(db.load(1).state.player.basic_info.name, undefined)
+    } finally {
+        db.close()
+    }
+})
 test('v5 failed preparation stops new deferred work and lets an unrelated owner retry without losing audit', async (t) => {
     const db = new Store(fixture(t), { layoutVersion: 5, flushIntervalMs: 60000 })
     let offline = true,

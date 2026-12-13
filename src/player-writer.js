@@ -8,11 +8,14 @@ export function playerWriter(db, writeSections, checkRevision) {
     const log = db.prepare('INSERT INTO request_log(account_id,message_id,status,created_at) VALUES(?,?,?,?)')
     function save(id, revision, snap) {
         if (!db.inTransaction) throw Error('Player save outside transaction')
-        if (savePlayer.run(snap.json, Date.now(), id, revision).changes !== 1) {
-            checkRevision?.(id, revision)
-            throw Error('Player revision mismatch: ' + id)
+        if (writeSections.save) {
+            if (writeSections.save(id, revision, snap)) return
+        } else if (savePlayer.run(snap.json, Date.now(), id, revision).changes === 1) {
+            writeSections(id, snap.changes, revision + 1)
+            return
         }
-        writeSections(id, snap.changes, revision + 1)
+        checkRevision?.(id, revision)
+        throw Error('Player revision mismatch: ' + id)
     }
     function audit(id, logs, messageId) {
         for (const entry of logs ?? []) log.run(id, entry.messageId, 'ok', entry.createdAt)

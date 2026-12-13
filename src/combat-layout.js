@@ -455,7 +455,7 @@ function extensionOwner(kind, key) {
     return '/' + path
 }
 export function changeWriter(db) {
-    const update = columnWriter(db)
+    const { update, saveHeader } = columnWriter(db)
     const saveCollections = collectionWriter(db, update)
     // A fixed set of masks: clear old columns even if the new wire value is absent.
     const statements = new Map()
@@ -496,10 +496,20 @@ export function changeWriter(db) {
         statements.set(mask, stmt)
         return stmt
     }
-    return (id, changes, generation = 0) => {
-        saveCollections(id, changes.collections)
+    // Inserts and offline migration already own the player row.
+    function write(id, changes, generation = 0) {
         update('players', coreColumns, changes.core, 'account_id=?', id)
         update('players', coords, changes.position, 'account_id=?', id)
+        children(id, changes, generation)
+    }
+    write.save = (id, revision, snap) => {
+        if (!saveHeader(id, revision, snap, coords)) return false
+        children(id, snap.changes, revision + 1)
+        return true
+    }
+    return write
+    function children(id, changes, generation) {
+        saveCollections(id, changes.collections)
         for (const [kind, key, ordinal, payload, scalars] of changes.rows) {
             const i = tableFor(kind)
             if (ordinal === -1) removals[i].run(id, kind, key)

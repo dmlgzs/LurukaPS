@@ -208,14 +208,13 @@ export function coreDelta(before, next) {
 // an absent index leaves it untouched. Bound masks across all domains.
 export function columnWriter(db) {
     const statements = new Map()
-    return (table, columns, updates, where, ...keys) => {
-        if (!updates?.length) return
-        const set = [],
-            values = []
-        for (let i = 0; i < updates.length; i += 2) {
+    function append(set, values, columns, updates) {
+        for (let i = 0; i < (updates?.length ?? 0); i += 2) {
             set.push(columns[updates[i]] + '=?')
             values.push(updates[i + 1])
         }
+    }
+    function statementFor(table, set, where) {
         const sql = 'UPDATE ' + table + ' SET ' + set + ' WHERE ' + where
         let statement = statements.get(sql)
         if (!statement) {
@@ -223,6 +222,22 @@ export function columnWriter(db) {
             if (statements.size >= 64) statements.delete(statements.keys().next().value)
             statements.set(sql, statement)
         }
-        if (statement.run(...values, ...keys).changes !== 1) throw Error('Missing stored row in ' + table)
+        return statement
     }
+    function update(table, columns, updates, where, ...keys) {
+        if (!updates?.length) return
+        const set = [],
+            values = []
+        append(set, values, columns, updates)
+        if (statementFor(table, set, where).run(...values, ...keys).changes !== 1)
+            throw Error('Missing stored row in ' + table)
+    }
+    function saveHeader(id, revision, { json, changes }, coords) {
+        const set = ['state=?', 'revision=revision+1', 'updated_at=?'],
+            values = [json, Date.now()]
+        append(set, values, coreColumns, changes.core)
+        append(set, values, coords, changes.position)
+        return statementFor('players', set, 'account_id=? AND revision=?').run(...values, id, revision).changes === 1
+    }
+    return { update, saveHeader }
 }
