@@ -11,7 +11,31 @@ function retainSnapshot(cache, id, state, revision) {
     for (const row of cache.values()) remaining -= row.state.length
     if (state.length <= remaining) cache.set(id, { state, revision })
 }
+// LOCAL: damage-element attribution lives for this Store only. The numeric
+// damage and Break receipts, HP and generation fences remain durable.
+function snapshot(state) {
+    const battle = state.combat
+    if (!battle?.breakDamageElements) return { json: JSON.stringify(state) }
+    const { breakDamageElements, ...combat } = battle
+    return { json: JSON.stringify({ ...state, combat }), journal: structuredClone(breakDamageElements) }
+}
 export class Store {
+    #journals = new Map()
+    #publish(id, revision, journal) {
+        if (journal) this.#journals.set(id, { revision, journal })
+        else this.#journals.delete(id)
+    }
+    #decode(id, row, borrow = false) {
+        const state = JSON.parse(row.state)
+        if (state.combat) {
+            const live = this.#journals.get(id)
+            if (live?.revision === row.revision)
+                state.combat.breakDamageElements = borrow ? live.journal : structuredClone(live.journal)
+            else delete state.combat.breakDamageElements
+        }
+        return state
+    }
+
     // One flush interval, at most eight strings sharing 16 MiB of UTF-16.
     // Keep the committed JSON, never a mutable reference to a former draft.
     #flushed = new Map()
@@ -76,7 +100,7 @@ export class Store {
                     account = { id, open_id: openId }
                     this.db
                         .prepare('INSERT INTO players(account_id,state,updated_at) VALUES(?,?,?)')
-                        .run(id, JSON.stringify(factory(id, openId)), Date.now())
+                        .run(id, snapshot(factory(id, openId)).json, Date.now())
                 }
                 return { id: account.id, ...this.load(account.id) }
             })
@@ -99,7 +123,7 @@ export class Store {
         if (pending) return { state: structuredClone(pending.state), revision: pending.revision }
         const row = this.playerById.get(id)
         if (!row) throw Error('Player not found')
-        return { state: JSON.parse(row.state), revision: row.revision }
+        return { state: this.#decode(id, row), revision: row.revision }
     }
     #savedRow(id) {
         if (!this.db.inTransaction) {
@@ -125,7 +149,7 @@ export class Store {
             else {
                 const row = this.#savedRow(id)
                 if (!row) throw Error('Player not found')
-                state = JSON.parse(row.state)
+                state = this.#decode(id, row, true)
                 // Opt-in snapshots belong to their live owner, not a global
                 // profile cache. Only trusted read-only callbacks may borrow them.
                 if (cacheKey) this.readSnapshots.set(cacheKey, { id, token, state })
@@ -220,7 +244,7 @@ export class Store {
             const pending = this.pending.get(id),
                 row = pending ? null : this.#savedRow(id)
             if (!pending && !row) throw Error('Player not found')
-            const base = pending?.state ?? JSON.parse(row.state),
+            const base = pending?.state ?? this.#decode(id, row, true),
                 revision = pending?.revision ?? row.revision
             const state = fork ? fork(base) : structuredClone(base),
                 result = fn(state)
@@ -230,18 +254,21 @@ export class Store {
                 const previousLogs = this.pending.get(id)?.logs ?? []
                 const committed = this.db
                     .transaction(() => {
-                        const json = JSON.stringify(state)
-                        const saved = this.savePlayer.run(json, Date.now(), id)
+                        const snap = snapshot(state)
+                        const saved = this.savePlayer.run(snap.json, Date.now(), id)
                         for (const entry of previousLogs) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                         this.log.run(id, messageId, 'ok', Date.now())
-                        return saved.changes === 1 ? json : null
+                        return saved.changes === 1 ? snap : null
                     })
                     .immediate()
                 this.pending.delete(id)
                 this.savedReadTokens.delete(id)
                 this.#flushed.delete(id)
-                if (committed && !this.db.inTransaction)
-                    retainSnapshot(this.#flushed, id, committed, (pending?.revision ?? revision) + 1)
+                if (committed && !this.db.inTransaction) {
+                    const next = (pending?.revision ?? revision) + 1
+                    this.#publish(id, next, committed.journal)
+                    retainSnapshot(this.#flushed, id, committed.json, next)
+                }
             } else {
                 const previousLogs = pending?.logs ?? []
                 const logs = logDeferred
@@ -253,13 +280,14 @@ export class Store {
             return result
         }
         this.#finishFlush()
-        const related = new Map()
+        const related = new Map(),
+            published = new Map()
         let unchanged = false,
             committed
         const result = this.db
             .transaction(() => {
                 const { state, revision } = this.load(id)
-                const previous = skipUnchanged ? JSON.stringify(state) : null
+                const previous = skipUnchanged ? snapshot(state).json : null
                 // Rare social operations may update another account. Borrow no
                 // live pending state, and publish neither account before the
                 // caller finishes encoding every response/notification.
@@ -267,12 +295,13 @@ export class Store {
                     if (!Number.isSafeInteger(peer) || peer < 1 || peer > 0xffffffff)
                         throw Error('Invalid related player')
                     if (peer === id) return state
-                    if (!related.has(peer)) related.set(peer, this.load(peer).state)
-                    return related.get(peer)
+                    if (!related.has(peer)) related.set(peer, this.load(peer))
+                    return related.get(peer).state
                 }
                 const result = fn(state, { editPlayer })
                 if (result?.then) throw Error('Asynchronous player transaction is forbidden')
-                const serialized = JSON.stringify(state)
+                const snap = snapshot(state),
+                    serialized = snap.json
                 // Opt-in queries still run every observer and encode all wire
                 // output. Only a truly unchanged private draft can avoid the
                 // player write and success log. Related-account edits remain
@@ -282,13 +311,16 @@ export class Store {
                     return result
                 }
                 const saved = this.savePlayer.run(serialized, Date.now(), id)
+                if (saved.changes === 1) published.set(id, [revision + 1, snap.journal])
                 if (saved.changes === 1 && !related.size && !this.commitHook)
                     committed = { serialized, revision: revision + 1 }
                 for (const entry of this.pending.get(id)?.logs ?? [])
                     this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                 this.log.run(id, messageId, 'ok', Date.now())
                 for (const [peer, draft] of related) {
-                    this.savePlayer.run(JSON.stringify(draft), Date.now(), peer)
+                    const data = snapshot(draft.state)
+                    if (this.savePlayer.run(data.json, Date.now(), peer).changes === 1)
+                        published.set(peer, [draft.revision + 1, data.journal])
                     for (const entry of this.pending.get(peer)?.logs ?? [])
                         this.log.run(peer, entry.messageId, 'ok', entry.createdAt)
                     this.log.run(peer, messageId, 'ok', Date.now())
@@ -300,6 +332,7 @@ export class Store {
                 return result
             })
             .immediate()
+        if (!this.db.inTransaction) for (const [peer, detail] of published) this.#publish(peer, ...detail)
         if (!unchanged)
             for (const peer of [id, ...related.keys()]) {
                 this.pending.delete(peer)
@@ -380,7 +413,7 @@ export class Store {
         if (this.db.inTransaction) throw Error('Cannot schedule a nested player flush')
         const rows = []
         for (const [id, { state, revision, logs = [] }] of this.pending) {
-            rows.push({ id, revision, logs, json: JSON.stringify(state) })
+            rows.push({ id, revision, logs, ...snapshot(state) })
         }
         if (!this.#writer) {
             const writer = new Worker(new URL('./store-writer.js', import.meta.url), {
@@ -410,7 +443,7 @@ export class Store {
         const status = new Int32Array(new SharedArrayBuffer(4))
         const writer = this.#writer
         const seq = ++this.#sequence
-        writer.postMessage({ rows, status, seq })
+        writer.postMessage({ rows: rows.map(({ journal, ...row }) => row), status, seq })
         for (const row of rows) row.token = this.readCacheToken(row.id)
         writer.ref()
         this.#flight = { rows, status, seq, ...Promise.withResolvers() }
@@ -432,7 +465,8 @@ export class Store {
             return
         }
         this.#flushed.clear()
-        for (const { id, json, revision, logs, token } of job.rows) {
+        for (const { id, json, revision, logs, token, journal } of job.rows) {
+            this.#publish(id, revision + 1, journal)
             const pending = this.pending.get(id)
             this.savedReadTokens.delete(id)
             if (!pending) continue
@@ -453,20 +487,26 @@ export class Store {
             if (!this.pending.size) return
         }
         if (!this.pending.size) return this.#flushed.clear()
-        const flushed = new Map()
+        const flushed = new Map(),
+            published = new Map()
         this.db
             .transaction(() => {
                 for (const [id, { state, logs, revision }] of this.pending) {
-                    const json = JSON.stringify(state)
+                    const { json, journal } = snapshot(state)
                     const saved = this.savePlayer.run(json, Date.now(), id)
-                    if (saved.changes === 1) retainSnapshot(flushed, id, json, revision + 1)
+                    if (saved.changes === 1) {
+                        retainSnapshot(flushed, id, json, revision + 1)
+                        published.set(id, [revision + 1, journal])
+                    }
                     for (const entry of logs ?? []) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                 }
             })
             .immediate()
         // Never publish a nested savepoint as a committed snapshot.
-        if (!this.db.inTransaction) this.#flushed = flushed
-        else this.#flushed.clear()
+        if (!this.db.inTransaction) {
+            this.#flushed = flushed
+            for (const [id, detail] of published) this.#publish(id, ...detail)
+        } else this.#flushed.clear()
         for (const id of this.pending.keys()) this.savedReadTokens.delete(id)
         this.pending.clear()
     }
@@ -475,6 +515,7 @@ export class Store {
         this.flushPending()
         this.#flushed.clear()
         this.readSnapshots = new WeakMap()
+        this.#journals.clear()
         this.#writer?.terminate()
         this.#writer = undefined
         this.db.close()

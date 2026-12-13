@@ -44,7 +44,11 @@ test('first 10705 after flush avoids a player reload, including a failed notific
         assert.equal(Object.keys(next.state.combat.serverBreakHurtReceipts).length, 2)
         store.flushPending()
         assert.equal(disk().revision, saved.revision + 1)
-        assert.deepEqual(JSON.parse(disk().state), JSON.parse(JSON.stringify(next.state)))
+        const expected = JSON.parse(JSON.stringify(next.state))
+        assert.deepEqual(JSON.parse(JSON.stringify(f.state())), expected)
+        assert(Object.keys(expected.combat.breakDamageElements).length > 0)
+        delete expected.combat.breakDamageElements
+        assert.deepEqual(JSON.parse(disk().state), expected)
     } finally {
         protocol.encode = encode
         f.close()
