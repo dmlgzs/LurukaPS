@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { taskBirthPoint } from '../src/task-scenes.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 
 const config = configuration(),
     tables = new Tables(config.tables),
@@ -98,6 +99,7 @@ test('actual9102 fall returns to the last accepted grounded pose without healing
 test('fall clears riding but preserves the current controlled hero and uses the accepted mount ground report', () => {
     const f = fixture('fall-mount')
     try {
+        f.edit((s) => fundCurrentCombatActors(tables, s, { heroes: [], pet: true }))
         const s = f.state(),
             mount = s.pets[0].guid,
             manager = s.player.group_mgrs.find((entry) => entry.type === 1),
@@ -174,6 +176,9 @@ test('new login does not reuse a previous connection ground snapshot', () => {
 test('without current ground, real opened checkpoints take precedence and a closed checkpoint cannot be used', () => {
     const f = fixture('fall-open-checkpoint')
     try {
+        f.edit((s) => {
+            if (!s.world.points.includes(10045)) s.world.points.push(10045)
+        })
         f.call('WorldPoint', { point_id: 10045 })
         const a = taskBirthPoint(tables, 100401, 100),
             b = taskBirthPoint(tables, 100402, 100),
