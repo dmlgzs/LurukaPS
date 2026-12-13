@@ -663,6 +663,7 @@ function packGroup(kind, input, old, changes) {
 const rowKey = (kind, key) => kind + '\0' + key
 export class CombatLayout {
     #cache = new Map()
+    #online = new Map()
     #pinned
     constructor(db, pinned) {
         this.#pinned = pinned
@@ -676,10 +677,32 @@ export class CombatLayout {
             return { stmt, positions }
         })
     }
+    setOnline(id, online) {
+        if (!online) this.#online.delete(id)
+        else if (!this.#online.has(id)) {
+            this.#online.set(id, this.#cache.get(id))
+            this.#cache.delete(id)
+        }
+    }
+    onlineRow(id) {
+        return this.#online.get(id)?.header
+    }
     publish(id, revision, index) {
-        if (this.#cache.get(id) === index) return
+        const live = this.#online.has(id)
+        const cache = live ? this.#online : this.#cache
+        if (cache.get(id) === index) return
         this.#cache.delete(id)
-        if (index.chars > maxChars) return
+        if (index.chars + (index.header?.state.length ?? 0) > maxChars) {
+            if (live) this.#online.set(id, undefined)
+            return
+        }
+        if (live) {
+            publishCollections(index.collections)
+            this.#online.set(id, { ...index, accountId: id, revision })
+            return
+        }
+        // The owner may have disconnected since the worker took its snapshot.
+        if (index.header) index = { ...index, header: undefined }
         let total = index.chars
         for (const value of this.#cache.values()) total += value.chars
         if (this.#cache.size >= 8 || total > maxChars) {
@@ -700,11 +723,12 @@ export class CombatLayout {
     }
     clear() {
         this.#cache.clear()
+        this.#online.clear()
     }
     #index(id, revision) {
-        const cached = this.#cache.get(id)
+        const cached = this.#online.get(id) ?? this.#cache.get(id)
         if (cached?.revision === revision) {
-            if (this.#cache.size > 1) {
+            if (this.#cache.size > 1 && !this.#online.has(id)) {
                 this.#cache.delete(id)
                 this.#cache.set(id, cached)
             }
@@ -912,6 +936,7 @@ export class CombatLayout {
             json,
             sections: {},
             index: {
+                header: this.#online.has(id) ? { state: json, revision: revision + 1 } : undefined,
                 rows,
                 groups,
                 core,

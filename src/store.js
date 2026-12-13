@@ -13,8 +13,8 @@ import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
 // At most eight entries. Recompute the budget on insertion so all eviction paths stay independent.
-function retainSnapshot(cache, id, state, revision, sections) {
-    if (cache.size >= 8) return
+function retainSnapshot(cache, id, revision, { json: state, sections, index }) {
+    if (index?.header || cache.size >= 8) return
     let remaining = 8 * 1024 * 1024
     for (const row of cache.values()) remaining -= row.chars
     const chars = Object.values(sections).reduce((n, text) => n + text.length, state.length)
@@ -99,7 +99,7 @@ export class Store {
     // Keep the committed JSON, never a mutable reference to a former draft.
     #flushed = new Map()
 
-    constructor(filename, { flushIntervalMs = 5000, exclusive = false, layoutVersion, online } = {}) {
+    constructor(filename, { flushIntervalMs = 5000, exclusive = false, layoutVersion } = {}) {
         if (!Number.isInteger(flushIntervalMs) || flushIntervalMs < 1000 || flushIntervalMs > 60000)
             throw Error('Invalid deferred flush interval')
         if (filename !== ':memory:') fs.mkdirSync(path.dirname(filename), { recursive: true })
@@ -114,14 +114,14 @@ export class Store {
             }
         }
         try {
-            this.#open(filename, flushIntervalMs, layoutVersion, online)
+            this.#open(filename, flushIntervalMs, layoutVersion)
         } catch (error) {
             this.db?.close()
             this.#lock?.close()
             throw error
         }
     }
-    #open(filename, flushIntervalMs, layoutVersion, online) {
+    #open(filename, flushIntervalMs, layoutVersion) {
         this.db = new Database(filename)
         this.db.pragma('foreign_keys = ON')
         this.db.pragma('busy_timeout = 5000')
@@ -161,7 +161,7 @@ export class Store {
         })()
         this.#sections =
             this.layoutVersion === 5
-                ? new CombatLayout(this.db, (id) => this.pending.has(id) || online?.has(id))
+                ? new CombatLayout(this.db, (id) => this.pending.has(id))
                 : new PlayerSections(this.db)
         this.accountByOpen = this.db.prepare('SELECT * FROM accounts WHERE open_id=?')
         this.playerById = this.db.prepare('SELECT state,revision FROM players WHERE account_id=?')
@@ -239,9 +239,13 @@ export class Store {
         else transaction.state = source
         return transaction
     }
+    setOnline(id, online) {
+        this.#sections.setOnline?.(id, online)
+        if (!online) this.#flushed.delete(id)
+    }
     #savedRow(id) {
         if (!this.db.inTransaction) {
-            const row = this.#flushed.get(id)
+            const row = this.#sections.onlineRow?.(id) ?? this.#flushed.get(id)
             if (row) return row
         }
         return this.playerById.get(id)
@@ -386,7 +390,7 @@ export class Store {
                 if (committed && !this.db.inTransaction) {
                     const next = (pending?.revision ?? revision) + 1
                     this.#publish(id, next, committed.journal, committed.index)
-                    retainSnapshot(this.#flushed, id, committed.json, next, committed.sections)
+                    retainSnapshot(this.#flushed, id, next, committed)
                 }
             } else {
                 const previousLogs = pending?.logs ?? []
@@ -463,8 +467,7 @@ export class Store {
                 this.savedReadTokens.delete(peer)
                 this.#flushed.delete(peer)
             }
-        if (committed && !this.db.inTransaction)
-            retainSnapshot(this.#flushed, id, committed.json, published.get(id)[0], committed.sections)
+        if (committed && !this.db.inTransaction) retainSnapshot(this.#flushed, id, published.get(id)[0], committed)
         return result
     }
     nextSequence(name, max = 0xffffffff) {
@@ -603,7 +606,8 @@ export class Store {
             return
         }
         this.#flushed.clear()
-        for (const { id, json, revision, logs, token, journal, sections, index } of job.rows) {
+        for (const row of job.rows) {
+            const { id, revision, logs, token, journal, index } = row
             this.#publish(id, revision + 1, journal, index)
             const pending = this.pending.get(id)
             this.savedReadTokens.delete(id)
@@ -611,7 +615,7 @@ export class Store {
             pending.revision = revision + 1
             if (this.readCacheToken(id) === token) {
                 this.pending.delete(id)
-                retainSnapshot(this.#flushed, id, json, revision + 1, sections)
+                retainSnapshot(this.#flushed, id, revision + 1, row)
             } else if (logs.length && pending.logs) {
                 const saved = new Set(logs)
                 pending.logs = pending.logs.filter((entry) => !saved.has(entry))
@@ -640,7 +644,7 @@ export class Store {
                 for (const [id, { state, revision }] of ordered) {
                     const snap = this.#snapshot(id, state, revision)
                     this.#sql.save(id, revision, snap)
-                    retainSnapshot(flushed, id, snap.json, revision + 1, snap.sections)
+                    retainSnapshot(flushed, id, revision + 1, snap)
                     published.set(id, [revision + 1, snap.journal, snap.index])
                 }
                 for (const [id, { logs }] of queued) this.#sql.audit(id, logs)

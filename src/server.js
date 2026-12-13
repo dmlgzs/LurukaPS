@@ -94,13 +94,8 @@ export async function startServer(config, logger = console) {
         offlinePayments: config.offlinePayments ?? true,
     }
     new DelayedCrc(config.crcDelay ?? 0) // Validate before opening the database/listeners.
-    const owners = new Map()
     const protocol = new Protocol(config.base),
-        store = new Store(config.database, {
-            exclusive: true,
-            flushIntervalMs: config.stateFlushMs ?? 5000,
-            online: owners,
-        }),
+        store = new Store(config.database, { exclusive: true, flushIntervalMs: config.stateFlushMs ?? 5000 }),
         tables = new Tables(config.tables),
         game = new Game(protocol, store, tables, {
             crcDelay: config.crcDelay ?? 0,
@@ -115,6 +110,7 @@ export async function startServer(config, logger = console) {
         logger,
     )
     const sockets = new Set(),
+        owners = new Map(),
         sessions = new Map()
     let closing = false
     game.legacyMatchTeams.isOnline = (id) => {
@@ -258,6 +254,7 @@ export async function startServer(config, logger = console) {
                     logger.warn(`Food disconnect checkpoint: ${error.message}`)
                 }
                 owners.delete(session.id)
+                store.setOnline(session.id, false)
                 if (session.entered) {
                     notifyLegacyTeamPresence(session.id, false)
                     notifyTeamV2Presence(session.id, false)
@@ -349,6 +346,7 @@ export async function startServer(config, logger = console) {
                                 old && old !== socket && sessions.get(old)?.session.entered
                             if (old && old !== socket) old.destroy()
                             owners.set(session.id, socket)
+                            if (!old) store.setOnline(session.id, true)
                             // A real Login1001 can replace an entered owner
                             // before the new connection has sent EnterGame.
                             // Its old close callback must not erase the new

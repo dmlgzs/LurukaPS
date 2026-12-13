@@ -613,8 +613,7 @@ test('v5 opt-in queries skip unrelated domains, preserve pending logs and isolat
     }
 })
 test('v5 cache protects live and dirty baselines, evicts the least recently read offline account and caps admission', (t) => {
-    const online = new Set([1])
-    const db = new Store(fixture(t), { layoutVersion: 5, online })
+    const db = new Store(fixture(t), { layoutVersion: 5 })
     try {
         for (let id = 1; id <= 10; id++)
             db.login('cache-' + id, () => {
@@ -629,6 +628,7 @@ test('v5 cache protects live and dirty baselines, evicts the least recently read
             return prepare(sql)
         }
         const read = (id) => db.read(id, (s) => s.pets[0].name)
+        db.setOnline(1, true)
         read(1)
         read(2)
         db.transact(
@@ -653,18 +653,116 @@ test('v5 cache protects live and dirty baselines, evicts the least recently read
         assert.equal(visits, 10)
         read(4)
         assert.equal(visits, 11)
-        for (let id = 1; id <= 10; id++) online.add(id)
+        for (let id = 2; id <= 10; id++) if (id !== 5) db.transact(id, 0, () => {}, { defer: true })
         read(5)
         read(5)
         assert.equal(visits, 13)
-        online.delete(1)
+        db.flushPending()
         read(5)
         read(5)
         assert.equal(visits, 14)
+        db.setOnline(1, false)
         read(1)
         assert.equal(visits, 15)
     } finally {
         db.close()
+    }
+})
+test('v5 online accounts keep independent 10705 baselines across overlapping saves and reconnect', async (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const { game, protocol, store, session } = achievementFixture('parallel-1', file)
+    try {
+        const sessions = [session]
+        let seq = 100
+        function send(s, name, data) {
+            const entry = protocol.byName.get('CSProto' + name)
+            return game.dispatch(s, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, data) })
+        }
+        for (let id = 2; id <= 12; id++) {
+            const s = {}
+            send(s, 'EnterGame', { open_id: 'parallel-' + id })
+            assert.equal(s.id, id)
+            sessions.push(s)
+        }
+        const pulse = (s) => send(s, 'BattleInfoReduce', { base_time: '1800000000000', battle_info: [] })
+        for (const s of sessions) {
+            store.setOnline(s.id, true)
+            store.transact(s.id, 0, (state) => {
+                state.probe = s.id
+            })
+            pulse(s)
+        }
+        const get = store.playerById.get.bind(store.playerById)
+        let headers = 0,
+            collections = 0
+        store.playerById.get = (id) => {
+            headers++
+            return get(id)
+        }
+        const prepare = store.db.prepare.bind(store.db)
+        store.db.prepare = (sql) => {
+            if (sql.includes('SELECT * FROM pets WHERE')) collections++
+            return prepare(sql)
+        }
+        const first = store.flushDeferred()
+        pulse(sessions[11])
+        await first
+        assert(store.pending.has(12))
+        await store.flushDeferred()
+        for (const s of sessions) {
+            pulse(s)
+            assert.equal(store.pending.get(s.id).state.probe, s.id)
+        }
+        assert.deepEqual([headers, collections], [0, 0])
+        await store.flushDeferred()
+        assert.throws(
+            () =>
+                store.withCommitHook(
+                    11,
+                    () => {
+                        throw Error('cancel audit')
+                    },
+                    () =>
+                        store.transact(11, 0, (s) => {
+                            s.probe = -1
+                        }),
+                ),
+            /cancel audit/,
+        )
+        assert.equal(
+            store.read(11, (s) => s.probe),
+            11,
+        )
+        store.transact(
+            11,
+            0,
+            (s) => {
+                s.probe = 111
+            },
+            { defer: true },
+        )
+        const saving = store.flushDeferred()
+        store.setOnline(11, false)
+        await saving
+        store.setOnline(11, true)
+        assert.equal(
+            store.read(11, (s) => s.probe),
+            111,
+        )
+        store.transact(11, 0, (s) => {
+            s.probe = 11
+        })
+        headers = collections = 0
+        store.setOnline(12, false)
+        store.setOnline(12, true)
+        pulse(sessions[11])
+        assert.equal(store.pending.get(12).state.probe, 12)
+        assert.deepEqual([headers, collections], [1, 1])
+        store.flushPending()
+        for (const s of sessions) assert.equal(store.load(s.id).state.probe, s.id)
+    } finally {
+        store.close()
     }
 })
 test('a cold v5 query publishes its index only after the transaction succeeds', (t) => {
