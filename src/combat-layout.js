@@ -81,12 +81,16 @@ const dictionaries = new Set([
     'hitSpRecovery',
 ])
 const presentation = 'enemyPresentation:'
+const trackingDeaths = 'ext.petTrackingDeaths:'
 const cooldown = 'cooldown:'
 const cooldownColumns = { charge_count: 'charge_count', skill_id: 'config_id' }
 const nested = new Map([
     ['petGuidMigration', ['aliases', 'sources']],
     ['anniversaryClientReports', ['recent', 'receipts']],
     ['mailboxV1', ['views', 'history', 'requests', 'claims', 'all']],
+    ['pamiMail', ['letters']],
+    ['captureTalentProgress', ['captures']],
+    ['playableCompletionProgress', ['entries']],
 ])
 const namespace = (name, key) => (name === 'petGuidMigration' ? 'ext.petMigration.' : 'ext.' + name + '.') + key
 const nestedDomain = new Map([
@@ -100,6 +104,7 @@ const byRoot = new Map([
     ['retiredTrialActors', 'retiredTrialActors'],
     ['retiredNpcArenaActors', 'retiredNpcArenaActors'],
     ['petCatchPreviews', 'ext.preview'],
+    ['petCatchCards', 'ext.catchCards'],
     ['itemAcquisitionCounts', 'ext.items'],
 ])
 const byDomain = new Map([...byRoot].map(([k, v]) => [v, k]))
@@ -453,6 +458,7 @@ const prefixes = new Map([
 // A JSON pointer identifies the owning field. Collection entries keep
 // their independent source_key rather than duplicating each GUID here.
 function extensionOwner(kind, key) {
+    if (kind.startsWith(trackingDeaths)) return '/petTrackingDeaths/' + kind.slice(trackingDeaths.length)
     if (prefixes.has(kind)) return prefixes.get(kind) + '/' + key.replaceAll('~', '~0').replaceAll('/', '~1')
     const path = byDomain.get(kind) ?? nestedDomain.get(kind)?.join('/')
     if (!path) throw Error('Unknown extension owner ' + kind)
@@ -663,13 +669,18 @@ function project(state, emit, collect, previous, tails) {
         } else if (businessReceipts.has(k) && (object(v) || Array.isArray(v))) {
             head[k] = Array.isArray(v) ? [] : {}
             collect(k, v)
-        } else if (k === 'combatEnemyPresentations' && object(v)) {
+        } else if ((k === 'combatEnemyPresentations' || k === 'petTrackingDeaths') && object(v)) {
             const maps = (head[k] = {})
             for (const [map, actors] of Object.entries(v)) {
-                if (!object(actors) || !/^\d+$/.test(map) || !Number.isSafeInteger(Number(map)))
+                if (!object(actors) || !/^\d+$/.test(map) || !Number.isSafeInteger(Number(map))) {
+                    if (k === 'petTrackingDeaths') {
+                        assign(maps, map, actors)
+                        continue
+                    }
                     throw Error('Invalid enemy presentation map')
+                }
                 assign(maps, map, {})
-                collect(presentation + map, actors)
+                collect((k === 'petTrackingDeaths' ? trackingDeaths : presentation) + map, actors)
             }
         } else if (k === 'mail' && Array.isArray(v)) {
             head.mail = []
@@ -792,6 +803,7 @@ function groupRow(group, key, ordinal, value, chars) {
 }
 const groupedDomain = (kind) =>
     byDomain.has(kind) ||
+    kind.startsWith(trackingDeaths) ||
     businessReceipts.has(kind) ||
     kind.startsWith(presentation) ||
     kind.startsWith(cooldown) ||
@@ -1135,23 +1147,15 @@ export class CombatLayout {
         }
         restoreCollections(state, index, borrow, managedRows, freeze)
         for (const [kind, g] of index.groups) {
-            const pair = nestedDomain.get(kind),
-                display = kind.startsWith(presentation),
-                skill = kind.startsWith(cooldown)
-            const parent = display
-                ? state.combatEnemyPresentations
-                : skill
-                  ? state.combat?.heroCooldowns?.actors
-                  : pair
-                    ? state[pair[0]]
-                    : state
-            const name = display
-                ? kind.slice(presentation.length)
-                : skill
-                  ? kind.slice(cooldown.length)
-                  : (pair?.[1] ?? byDomain.get(kind) ?? kind)
+            let pair = nestedDomain.get(kind)
+            if (kind.startsWith(trackingDeaths)) pair = ['petTrackingDeaths', kind.slice(trackingDeaths.length)]
+            else if (kind.startsWith(presentation)) pair = ['combatEnemyPresentations', kind.slice(presentation.length)]
+            const skill = kind.startsWith(cooldown)
+            const parent = skill ? state.combat?.heroCooldowns?.actors : pair ? state[pair[0]] : state
+            const name = skill ? kind.slice(cooldown.length) : (pair?.[1] ?? byDomain.get(kind) ?? kind)
             const target = parent?.[name]
-            if (!target || Object.keys(target).length) throw Error('Invalid stored collection ' + name)
+            if (!target || !Object.hasOwn(parent, name) || Object.keys(target).length)
+                throw Error('Invalid stored collection ' + name)
             if (kind === mailDomain && !Array.isArray(target)) throw Error('Invalid stored mail list')
             if (Array.isArray(target) && kind !== mailDomain) {
                 const items = g.value

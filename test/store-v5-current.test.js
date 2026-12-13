@@ -1589,6 +1589,65 @@ test('v5 missing worker ACK verifies every ordered member and related transactio
         store.close()
     }
 })
+test('v5 splits capture, tracking, completion and Pami facts by their original owner keys', async (t) => {
+    const file = fixture(t),
+        source = new Store(file),
+        target = file + '.v5',
+        back = file + '.v4'
+    const initial = seed()
+    initial.petCatchCards = { 1: { state: 'reserved' }, 2: { state: 'used', result_guid: guid } }
+    initial.captureTalentProgress = { version: 1, captures: { [guid]: { talent_id: 4 }, 2: { talent_id: 3 } } }
+    initial.pamiMail = { version: 1, letters: { 1: { reply: [] }, 2: { reply: [{ text_id: 1 }] } } }
+    initial.playableCompletionProgress = { entries: { a: { score: 1 }, b: { score: 2 } } }
+    initial.petTrackingDeaths = { 100: { [guid]: { time: 2 } }, 101: { [guid]: { time: 3 } }, 102: {}, unknown: null }
+    try {
+        source.login('facts', () => initial)
+    } finally {
+        source.close()
+    }
+    await migrateStorage(file, target)
+    const db = new Store(target)
+    const edit = (s) => {
+        s.petCatchCards[1].state = 'refunded'
+        s.pamiMail.letters[1].reply.push({ text_id: 3 })
+        s.playableCompletionProgress.entries.a.score++
+        s.captureTalentProgress.captures[2].talent_id = 2
+        s.petTrackingDeaths[101][guid].time++
+    }
+    try {
+        const old = db.read(1, (s) => s)
+        const get = () => db.db.prepare('SELECT ns,k FROM edits ORDER BY ns').raw().all()
+        db.db.exec(`CREATE TABLE edits(ns TEXT,k TEXT);
+        CREATE TRIGGER track_ext AFTER UPDATE ON player_extensions BEGIN INSERT INTO edits VALUES(NEW.namespace,NEW.source_key); END;
+        CREATE TRIGGER fail_history AFTER UPDATE ON player_extensions WHEN NEW.namespace='ext.pamiMail.letters' BEGIN SELECT RAISE(ABORT,'blocked letter'); END`)
+        assert.throws(() => db.transact(1, 0, edit), /blocked letter/)
+        assert.deepEqual(get(), [])
+        assert.deepEqual(db.load(1).state, initial)
+        db.db.exec('DROP TRIGGER fail_history')
+        db.transact(1, 0, edit, { defer: true })
+        await db.flushDeferred()
+        assert.deepEqual(get(), [
+            ['ext.captureTalentProgress.captures', '2'],
+            ['ext.catchCards', '1'],
+            ['ext.pamiMail.letters', '1'],
+            ['ext.petTrackingDeaths:101', guid],
+            ['ext.playableCompletionProgress.entries', 'a'],
+        ])
+        assert.deepEqual(old, initial)
+        edit(initial)
+        assert.deepEqual(db.load(1).state, initial)
+        db.db.exec('DROP TRIGGER track_ext; DROP TABLE edits')
+    } finally {
+        await db.closeAsync()
+    }
+    await migrateStorage(target, back, { reverse: true })
+    const restored = new Store(back)
+    try {
+        assert.deepEqual(restored.load(1).state, initial)
+    } finally {
+        restored.close()
+    }
+})
 test('v5 separates enemy presentations per map, exact high water and acquisition counters', (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 }),

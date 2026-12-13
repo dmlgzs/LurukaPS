@@ -13,8 +13,9 @@ import {
 } from '../src/capture-talent-progress.js'
 import { journeyModel } from '../src/journey.js'
 import { Store } from '../src/store.js'
+import { storedPlayer } from './stored-player-fixture.js'
 import { Game } from '../src/game.js'
-import { petData } from '../src/pets.js'
+import { petData, petGrade } from '../src/pets.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { achievementCatalogue } from '../src/achievements.js'
 
@@ -30,6 +31,8 @@ test('current fixed customized catch seals its actual talent4 fact once with ful
     let closed = false,
         coldStore
     try {
+        // Keep the admitted catch deterministic across injected codec failures.
+        f.game.rng = (min, max) => (max === undefined ? 0 : min)
         const goals = [4060301, 4060302, 4060303],
             model = journeyModel(f.tables)
         assert(goals.every((id) => model.byTarget.get(id).supported))
@@ -164,25 +167,24 @@ test('current fixed customized catch seals its actual talent4 fact once with ful
             normalExpected = captureTalentSnapshot(f.tables, normalProfile)
         assert.equal(normalExpected.total_iv, 16)
         assert.equal(normalExpected.talent_id, 6)
-        f.store.transact(f.session.id, 0, (s) => {
-            s.petCatchPreviews ??= {}
-            s.petCatchPreviews[normalUuid] = {
-                config_id: 500820,
-                customized_id: 0,
-                map_id: 100,
-                enemy_id: normalEnemy.config_id,
-                profile: normalProfile,
-                grade: normalProfile.grade,
-                gene_infos: normalProfile.gene_infos,
-                comprehension: normalProfile.comprehension,
-            }
-        })
-        const normalPreview = f.call('GetCatchPetInfo', {
+        const previewRequest = {
             tar_id: [normalUuid],
             day_weather: 1,
             reason: 1,
             pet_len_id: 7,
+        }
+        f.call('GetCatchPetInfo', previewRequest)
+        f.store.transact(f.session.id, 0, (s) => {
+            const sample = s.petCatchPreviews[normalUuid]
+            assert.equal(sample.config_id, 500820)
+            assert.equal(sample.enemy_id, normalEnemy.config_id)
+            assert.equal(sample.customized_id, 0)
+            // Keep the actual spawn scope and gene source. Only this case's
+            // six aptitude values are selected for the tier-six assertion.
+            sample.comprehension = sample.profile.comprehension = normalProfile.comprehension
+            sample.grade = sample.profile.grade = petGrade(f.tables, sample.profile)
         })
+        const normalPreview = f.call('GetCatchPetInfo', previewRequest)
         assert.deepEqual(
             decode(normalPreview.find((p) => p.id === f.protocol.byName.get('CSProtoSyncCatchPetInfo').id)).pets[0]
                 .comprehension,
@@ -196,7 +198,8 @@ test('current fixed customized catch seals its actual talent4 fact once with ful
             highSql = sql(),
             highSequences = f.store.db.prepare('SELECT name,value FROM sequences ORDER BY name').all()
         f.protocol.encode = function (type, data) {
-            if (type === f.protocol.byId.get(9900).rsp) throw Error('capture-talent-achievement-codec')
+            if (type === f.protocol.byId.get(9900).rsp && data.achievements?.some((row) => row.id === 4020010))
+                throw Error('capture-talent-achievement-codec')
             return encode.call(this, type, data)
         }
         try {
@@ -210,7 +213,7 @@ test('current fixed customized catch seals its actual talent4 fact once with ful
         const highPackets = f.call('CatchPet', highRequest),
             highResult = decode(highPackets.find((p) => p.id === f.protocol.byName.get('CSProtoCatchPet').id)),
             finalBook = structuredClone(captureTalentFacts(f.state())),
-            achievement = decode(highPackets.find((p) => p.id === 9900))
+            achievements = highPackets.filter((p) => p.id === 9900).flatMap((p) => decode(p).achievements)
         assert.equal(highResult.success, true)
         assert.equal(finalBook.revision, 2)
         assert.equal(finalBook.captures[highResult.guid].talent_id, 6)
@@ -219,7 +222,10 @@ test('current fixed customized catch seals its actual talent4 fact once with ful
         assert.equal(captureTalentExactCount(f.state(), 6), 1)
         assert.equal(f.state().journey.targets[4060303].complete, true)
         assert.equal(f.state().journey.targets[4060302].value, 0)
-        assert.deepEqual(achievement.achievements.find((r) => r.id === 4020010).count, [1])
+        assert.deepEqual(
+            achievements.filter((r) => r.id === 4020010).map((r) => r.count),
+            [[1]],
+        )
         assert(f.state().achievements.entries[4020010].finishTime > 0)
         assert.equal(f.state().achievements.entries[4020011].value, 1)
         assert.equal(f.state().achievements.entries[4020012].value, 1)
@@ -234,11 +240,7 @@ test('current fixed customized catch seals its actual talent4 fact once with ful
         game.dispatch(session, { id: enter.id, seq: 1, payload: f.protocol.encode(enter.req, { open_id: f.name }) })
         assert.deepEqual(captureTalentFacts(coldStore.load(session.id).state), finalBook)
         assert.equal(coldStore.load(session.id).state.journey.targets[4060301].complete, true)
-        assert.deepEqual(
-            JSON.parse(coldStore.db.prepare('SELECT state FROM players WHERE account_id=?').get(session.id).state)
-                .captureTalentProgress,
-            finalBook,
-        )
+        assert.deepEqual(storedPlayer(coldStore, session.id).captureTalentProgress, finalBook)
     } finally {
         if (!closed) f.store.close()
         coldStore?.close()
