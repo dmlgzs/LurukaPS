@@ -260,7 +260,7 @@ import {
 } from './handlers/playable-lifecycle.js'
 import { registerPetSkill } from './handlers/pet-skill.js'
 import { registerRoulette, roulettePayload } from './handlers/roulette.js'
-import { upgradeInventory } from './inventory.js'
+import { upgradeInventory, inventoryBefore, inventoryChanged } from './inventory.js'
 import { registerMonthly, monthlyPayload } from './monthly-card.js'
 import { registerPlayableSaves } from './handlers/playable-saves.js'
 import { registerLocalPayments } from './handlers/local-payments.js'
@@ -2135,7 +2135,7 @@ export class Game {
                 else {
                     essenceBefore = JSON.stringify(state.player.soulessence_infos)
                     repairSoulEssenceStars(state)
-                    bagBefore = JSON.stringify(state.player.sbag_infos)
+                    bagBefore = inventoryBefore(state.player.sbag_infos)
                     upgradeInventory(state)
                 }
                 const statePacket = (name, value, meta = {}) => {
@@ -2608,7 +2608,7 @@ export class Game {
                 if (
                     original
                         ? assetChanged(state.player, 'sbag_infos', original)
-                        : JSON.stringify(state.player.sbag_infos) !== bagBefore
+                        : inventoryChanged(bagBefore, state.player.sbag_infos)
                 )
                     playerDelta.sbag_infos = state.player.sbag_infos
                 if (

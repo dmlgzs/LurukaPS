@@ -1,6 +1,7 @@
 // Revision tokens never retain a save or a previous row. Only immutable
 // dictionaries originating in the published index qualify for sparse writes.
 const versions = new WeakMap()
+export const trackedRows = (value) => versions.has(value)
 const storyFields = ['storyIds', 'storyWatches']
 export const managedFields = [...storyFields, 'gacha.history', 'player.sbag_infos.items']
 export function copyWithTrackedRows(base) {

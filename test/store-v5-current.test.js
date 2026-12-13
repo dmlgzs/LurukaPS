@@ -5,7 +5,7 @@ import {
     fundCurrentCombatActors,
 } from './combat-normal-current-fixture.js'
 import { refreshTaskProgress } from '../src/tasks.js'
-import { addItems, spend, upgradeInventory } from '../src/inventory.js'
+import { addItems, spend, upgradeInventory, inventoryBefore, inventoryChanged } from '../src/inventory.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -310,6 +310,44 @@ test('v5 inventory reports exact stack positions and preserves expiry, zero coun
         assert.equal(after.nextItemGuid, '9007199254740995')
     } finally {
         read.close()
+    }
+})
+test('v5 inventory delta skips unchanged and net-zero edits but invalidates on allocator, row or shell replacement', (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5 })
+    const data = seed()
+    data.player.basic_info.gold = 0
+    data.player.sbag_infos = { items: [{ guid: '33', itemtype: 3, itemid: 42, itemnum: 5 }] }
+    data.inventoryVersion = 1
+    data.nextItemGuid = '34'
+    try {
+        db.login('bag-sync', () => data, { identityOnly: true })
+        db.transact(
+            1,
+            0,
+            (s) => {
+                const bag = s.player.sbag_infos
+                const before = inventoryBefore(bag)
+                assert.equal(before, bag.items)
+                upgradeInventory(s)
+                s.nextItemGuid = '1'
+                upgradeInventory(s)
+                assert.equal(s.nextItemGuid, '34')
+                assert(!inventoryChanged(before, bag))
+                spend(s, new Map([[42, 2]]))
+                assert(inventoryChanged(before, bag))
+                addItems(s, [{ itemid: 42, itemnum: 2 }])
+                assert(!inventoryChanged(before, bag))
+                assert(inventoryChanged(before, { ...bag, extra: true }))
+                bag.items = structuredClone(bag.items)
+                assert(!inventoryChanged(before, bag))
+                bag.items[0].itemnum++
+                assert(inventoryChanged(before, bag))
+            },
+            { managedRows: true },
+        )
+        assert.equal(db.load(1).state.player.sbag_infos.items[0].itemnum, 6)
+    } finally {
+        db.close()
     }
 })
 test('v5 exchange escrow and snack returns update only the reserved stack and preserve its GUID', (t) => {

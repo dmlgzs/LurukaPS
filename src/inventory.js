@@ -1,13 +1,39 @@
 import { recordNoviceCounter } from './novice-counters.js'
-import { editStacks } from './dirty-rows.js'
+import { editStacks, trackedRows, changedRows } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { syncCurrencyMirrors } from './currency.js'
 import { pruneAutoCropShortcuts } from './home.js'
 import { observeCurrencySpend, observeItemSpend } from './currency-spending-context.js'
+const validIdentities = new WeakMap()
+function simpleBag(bag) {
+    return bag && Object.hasOwn(bag, 'items') && Object.keys(bag).length === 1
+}
+export function inventoryBefore(bag) {
+    return simpleBag(bag) && trackedRows(bag.items) ? bag.items : JSON.stringify(bag)
+}
+export function inventoryChanged(before, bag) {
+    if (!Array.isArray(before)) return before !== JSON.stringify(bag)
+    if (simpleBag(bag)) {
+        if (before === bag.items) return false
+        const keys = changedRows(before, bag.items)
+        if (keys) {
+            if (before.length !== bag.items.length) return true
+            for (const key of keys) if (JSON.stringify(before[key]) !== JSON.stringify(bag.items[key])) return true
+            return false
+        }
+    }
+    return JSON.stringify({ items: before }) !== JSON.stringify(bag)
+}
 export function upgradeInventory(state) {
-    const items = state.player.sbag_infos.items,
-        used = new Set()
+    const items = state.player.sbag_infos.items
+    if (
+        state.inventoryVersion === 1 &&
+        typeof state.nextItemGuid === 'string' &&
+        validIdentities.get(items) === state.nextItemGuid
+    )
+        return
+    const used = new Set()
     let next = BigInt(state.nextItemGuid ?? '1')
     const allocate = () => {
         while (used.has(String(next))) next++
@@ -40,6 +66,7 @@ export function upgradeInventory(state) {
     for (const id of used) if (BigInt(id) >= next) next = BigInt(id) + 1n
     state.nextItemGuid = String(next)
     state.inventoryVersion = 1
+    if (trackedRows(items)) validIdentities.set(items, state.nextItemGuid)
 }
 export function aggregateCosts(items) {
     ensure(Array.isArray(items) && items.length > 0 && items.length <= 100, 'Invalid item selection')
