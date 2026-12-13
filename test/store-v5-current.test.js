@@ -2296,6 +2296,45 @@ test('v4 copy migrates without gameplay, restart round-trips and export preserve
         restored.close()
     }
 })
+test('v5 actor columns clear on removal or type change and preserve legacy fields across rollback and reopen', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 }),
+        state = seed()
+    state.combat.entities[guid] = { hp: 100, uuid: guid, object_id: 5, marker: { v: 2 }, ['__proto__']: 7 }
+    state.combat.breakValues = { [guid]: { val: 12, max_val: 18, chg_time_p: guid }, legacy: 0 }
+    const edit = (s) => {
+        const actor = s.combat.entities[guid]
+        actor.hp = '80'
+        actor.marker.v++
+        delete actor.uuid
+        s.combat.breakValues[guid].val = 0
+        s.player.heros_info.battle_infos[0].sp = 0
+    }
+    try {
+        db.login('actor-vector', () => state)
+        const read = db.db.prepare("SELECT hp,uuid FROM combat_states WHERE kind='entities' AND entity_key=?")
+        assert.deepEqual(read.get(guid), { hp: 100, uuid: guid })
+        db.db.exec(
+            "CREATE TEMP TRIGGER reject_actor AFTER UPDATE ON combat_states WHEN NEW.kind='entities' BEGIN SELECT RAISE(ABORT,'rollback actor'); END",
+        )
+        assert.throws(() => db.transact(1, 10705, edit), /rollback actor/)
+        assert.deepEqual(db.load(1).state, state)
+        db.db.exec('DROP TRIGGER reject_actor')
+        db.transact(1, 10705, edit, { defer: true })
+        await db.flushDeferred()
+        edit(state)
+        assert.deepEqual(read.get(guid), { hp: null, uuid: null })
+        assert.deepEqual(db.load(1).state, state)
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(again.load(1).state, state)
+    } finally {
+        again.close()
+    }
+})
 test('v5 writes only changed rows, preserves pending G2 and rolls back on failed receipt', async (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5, flushIntervalMs: 60000 })

@@ -286,19 +286,41 @@ const actorFields = new Map([
 const columnLists = new Map(
     [...actorFields].map(([kind, cols]) => [kind, ['ordinal', 'payload', ...Object.values(cols)]]),
 )
-function actorRow(kind, key, ordinal, payload, values) {
-    const cols = columnLists.get(kind),
-        vector = [ordinal, payload]
-    let chars = payload.length + key.length + 128
-    for (let i = 2; i < cols.length; i++) {
-        const v = values[cols[i]] ?? null
-        vector.push(v)
+const actorSlots = new Map(
+    [...actorFields].map(([kind, cols]) => [kind, new Map(Object.keys(cols).map((name, i) => [name, i + 2]))]),
+)
+function actorRow(kind, key, vector) {
+    let chars = vector[1].length + key.length + 128
+    for (let i = 2; i < vector.length; i++) {
+        const v = vector[i]
         chars += typeof v === 'string' ? v.length : 8
     }
-    return { kind, key, ordinal, vector, chars }
+    return { kind, key, ordinal: vector[0], vector, chars }
+}
+// Reuse the SQL column order for hot updates. Missing fields must clear
+// the old column even when a legacy value moves back into the payload.
+function actorVector(kind, ordinal, value) {
+    const cols = columnLists.get(kind),
+        slots = actorSlots.get(kind)
+    const vector = Array(cols.length).fill(null)
+    vector[0] = ordinal
+    let extra
+    if (!object(value)) {
+        if (kind !== 'breakValues') throw Error('Invalid v5 row: ' + kind)
+        vector[1] = JSON.stringify(value)
+        return vector
+    }
+    for (const name of Object.keys(value)) {
+        const i = slots.get(name),
+            v = value[name]
+        if (i !== undefined && (textCols.has(cols[i]) ? typeof v === 'string' : Number.isSafeInteger(v))) vector[i] = v
+        else (extra ??= Object.create(null))[name] = v
+    }
+    vector[1] = extra ? JSON.stringify(extra) : '{}'
+    return vector
 }
 function readActor(row) {
-    const value = JSON.parse(row.vector[1])
+    const value = row.vector[1] === '{}' ? {} : JSON.parse(row.vector[1])
     let i = 2
     for (const field in actorFields.get(row.kind)) {
         const v = row.vector[i++]
@@ -350,7 +372,7 @@ function split(kind, key, value) {
         return Array.isArray(value) ? [{}, { reward_lines: JSON.stringify(value) }] : [{ value }, {}]
     if (!cols) return [value, {}]
     if (!cols.value && !object(value)) {
-        if (kind === 'breakValues' || receiptFields.has(kind)) return [value, {}]
+        if (receiptFields.has(kind)) return [value, {}]
         throw Error('Invalid v5 row: ' + kind)
     }
     const rest = cols.value ? { value } : { ...value },
@@ -1008,7 +1030,11 @@ export class CombatLayout {
                         continue
                     }
                     const v = actorFields.has(kind)
-                        ? actorRow(kind, key, r.ordinal, r.payload, r)
+                        ? actorRow(
+                              kind,
+                              key,
+                              columnLists.get(kind).map((name) => r[name] ?? null),
+                          )
                         : encodedKinds.has(kind)
                           ? encodedRow(kind, key, r.ordinal, r.payload)
                           : entry(kind, key, assemble(kind, key, r), r.ordinal, chars)
@@ -1109,14 +1135,20 @@ export class CombatLayout {
             }
             let row = old
             if (actorFields.has(kind)) {
-                const [rest, data] = split(kind, key, value)
-                const payload = JSON.stringify(rest)
-                row = actorRow(kind, key, ordinal, payload, data)
+                const vector = actorVector(kind, ordinal, value)
                 if (old) {
-                    const diff = coreDelta(old.vector, row.vector)
-                    if (diff.length) changes.push([kind, key, -2, diff])
-                    else row = old
-                } else changes.push([kind, key, ordinal, payload, data])
+                    const diff = coreDelta(old.vector, vector)
+                    if (diff.length) {
+                        changes.push([kind, key, -2, diff])
+                        row = actorRow(kind, key, vector)
+                    }
+                } else {
+                    const data = {},
+                        cols = columnLists.get(kind)
+                    for (let i = 2; i < cols.length; i++) if (vector[i] !== null) data[cols[i]] = vector[i]
+                    changes.push([kind, key, ordinal, vector[1], data])
+                    row = actorRow(kind, key, vector)
+                }
             } else if (encodedKinds.has(kind)) {
                 if (!old?.pairs || old.ordinal !== ordinal || !samePairs(old.pairs, value)) {
                     const encoded = JSON.stringify(value)
