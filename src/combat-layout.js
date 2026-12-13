@@ -186,6 +186,7 @@ export function ensureLayoutColumns(db) {
             if (!present.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
     }
     add('players', starterColumns)
+    add('combat_states', breakColumns)
     add('receipts', {
         generation: 'INTEGER',
         created_at_ms: 'INTEGER CHECK(created_at_ms IS NULL OR created_at_ms%1000=0)',
@@ -230,6 +231,7 @@ const timers = {
     last_base_time: 'last_base_time_ms',
 }
 const energyFields = { owner: 'owner_guid' }
+const breakColumns = { break_percent: 'INTEGER', break_count: 'INTEGER' }
 const breakFields = {
     val: 'break_value',
     weak_state: 'weak_state',
@@ -253,6 +255,7 @@ const attrs = [
         ...Object.values(combatColumns),
         ...Object.values(timers),
         ...Object.values(breakFields),
+        ...Object.keys(breakColumns),
         ...decimalColumns,
     ]),
 ]
@@ -300,6 +303,18 @@ const actorFields = new Map([
     ['entities', combatColumns],
     ['vital', combatColumns],
     ['breakValues', breakFields],
+    ['serverBreakLocks', { generation: 'generation', percent: 'break_percent' }],
+    ['serverBreakCounts', { generation: 'generation', count: 'break_count' }],
+    [
+        'serverBreaks',
+        {
+            generation: 'generation',
+            pack_id: 'pack_id',
+            value: 'break_value',
+            weak_state: 'weak_state',
+            count: 'break_count',
+        },
+    ],
 ])
 const columnLists = new Map(
     [...actorFields].map(([kind, cols]) => [kind, ['ordinal', 'payload', ...Object.values(cols)]]),
@@ -324,7 +339,7 @@ function actorVector(kind, ordinal, value) {
     vector[0] = ordinal
     let extra
     if (!object(value)) {
-        if (kind !== 'breakValues') throw Error('Invalid v5 row: ' + kind)
+        if (kind === 'entities' || kind === 'vital') throw Error('Invalid v5 row: ' + kind)
         vector[1] = JSON.stringify(value)
         return vector
     }
@@ -342,7 +357,10 @@ function readActor(row) {
     let i = 2
     for (const field in actorFields.get(row.kind)) {
         const v = row.vector[i++]
-        if (v !== null) value[field] = v
+        if (v !== null) {
+            if (!object(value) || Object.hasOwn(value, field)) throw Error('Conflicting combat column ' + field)
+            value[field] = v
+        }
     }
     return value
 }
@@ -354,8 +372,6 @@ const encodedKinds = new Set([
     'summons',
     'summonRequests',
     'hitSpRecovery',
-    'serverBreaks',
-    'serverBreakLocks',
     'hurt_receipts',
     'breakBlock',
     'recentBlock',
@@ -970,8 +986,13 @@ export class CombatLayout {
             return { i, stmt, positions }
         }
         this.readers = domains.map((_, i) => {
-            // Older read-only sources may predate the typed receipt fields.
+            // Earlier read-only snapshots may predate typed Break and receipt columns.
             const select = [...columns[i], 'ordinal', 'payload']
+            if (i === 0) {
+                const present = new Set(db.prepare("SELECT name FROM pragma_table_info('combat_states')").pluck().all())
+                for (const name of Object.keys(breakColumns))
+                    if (!present.has(name)) select.splice(select.indexOf(name), 1)
+            }
             if (i === 1) {
                 const present = new Set(db.prepare("SELECT name FROM pragma_table_info('receipts')").pluck().all())
                 const optional = new Set([rewardFields, ...receiptFields.values()].flatMap(Object.values))

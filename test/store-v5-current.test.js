@@ -4302,6 +4302,79 @@ test('v5 seals only private blocks during flush and detaches nested skill snapsh
         again.close()
     }
 })
+test('v5 Break rows preserve old payloads, explicit zero, fractional points and generation changes', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 }),
+        initial = seed()
+    const b = initial.combat
+    b.serverBreakLocks = { [guid]: { generation: 2, percent: 500, unknown: true }, other: { generation: 4 } }
+    b.serverBreakCounts = { [guid]: { generation: 2, count: 7 } }
+    b.serverBreaks = {
+        [guid]: { generation: 2, pack_id: 12, value: 10.125, count: 7, weak_state: 1, last_tick_ms: 123 },
+    }
+    try {
+        db.login('break-columns', () => initial)
+        const q = db.db.prepare(
+            'SELECT generation,break_percent,break_count,break_value,payload FROM combat_states WHERE kind=? AND entity_key=?',
+        )
+        assert.equal(q.get('serverBreakLocks', guid).break_percent, 500)
+        assert.equal(q.get('serverBreakLocks', 'other').break_percent, null)
+        assert.equal(q.get('serverBreakCounts', guid).break_count, 7)
+        assert.equal(JSON.parse(q.get('serverBreaks', guid).payload).value, 10.125)
+        // Simulate the previous v5 format, before the first typed update.
+        db.db
+            .prepare(
+                "UPDATE combat_states SET generation=NULL,break_percent=NULL,payload=? WHERE kind='serverBreakLocks' AND entity_key=?",
+            )
+            .run(JSON.stringify(b.serverBreakLocks[guid]), guid)
+    } finally {
+        db.close()
+    }
+    const resumed = new Store(file)
+    const update = (s) => {
+        s.combat.serverBreakLocks[guid] = { generation: 3, percent: 0, unknown: true }
+        s.combat.serverBreaks[guid].value = 0
+        delete s.combat.serverBreakCounts[guid].count
+    }
+    try {
+        assert.deepEqual(resumed.load(1).state, initial)
+        resumed.db.exec(
+            "CREATE TEMP TRIGGER reject_break AFTER UPDATE OF break_percent ON combat_states BEGIN SELECT RAISE(ABORT,'rollback break'); END",
+        )
+        assert.throws(() => resumed.transact(1, 0, update), /rollback break/)
+        assert.deepEqual(resumed.load(1).state, initial)
+        resumed.db.exec('DROP TRIGGER reject_break')
+        resumed.transact(1, 0, update, { defer: true })
+        await resumed.flushDeferred()
+        assert.deepEqual(
+            resumed.db
+                .prepare(
+                    "SELECT generation,break_percent,payload FROM combat_states WHERE kind='serverBreakLocks' AND entity_key=?",
+                )
+                .raw()
+                .get(guid),
+            [3, 0, '{"unknown":true}'],
+        )
+        assert.equal(
+            resumed.db.prepare("SELECT break_value FROM combat_states WHERE kind='serverBreaks'").pluck().get(),
+            0,
+        )
+    } finally {
+        await resumed.closeAsync()
+    }
+    const after = new Store(file)
+    try {
+        update(initial)
+        assert.deepEqual(after.load(1).state, initial)
+        after.db
+            .prepare("UPDATE combat_states SET payload=? WHERE kind='serverBreakLocks' AND entity_key=?")
+            .run('{"percent":500}', guid)
+        const reader = new CombatLayout(after.db)
+        assert.throws(() => reader.validateLogin(1, after.playerById.get(1)), /Conflicting combat column percent/)
+    } finally {
+        after.close()
+    }
+})
 test('v5 native Break receipts share untouched blocks and survive draft failure and reconnect', async (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 }),
