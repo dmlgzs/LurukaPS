@@ -3150,6 +3150,65 @@ test('v5 ranking reads period rows with exact scores and overlays current and pe
         restored.close()
     }
 })
+test('v5 preflight matches live shared rooms to account slots, leases and run generations', async (t) => {
+    const file = fixture(t),
+        db = new Store(file)
+    const members = [
+        { id: 1, site: 1, lease: 3 },
+        { id: 2, site: 2, lease: 4 },
+    ]
+    const room = {
+        schema_version: 1,
+        id: '8',
+        captain: 1,
+        revision: 2,
+        run_generation: 1,
+        run_id: 'team-v2-run:1',
+        members,
+    }
+    const run = {
+        schema_version: 1,
+        id: room.run_id,
+        team_id: room.id,
+        captain: 1,
+        revision: 2,
+        generation: 1,
+        phase: 'playing',
+        map_id: 100,
+        members,
+    }
+    try {
+        for (const { id, lease } of members)
+            db.login('member-' + id, () => ({
+                world: { map_id: 100 },
+                entrust: { run: { instance_id: id, map_id: 100, status: 2 } },
+                sharedTeamRun: { id: run.id, entry_instance_id: id, generation: 1, lease },
+            }))
+        db.db.exec(`CREATE TABLE team_v2_rooms(id INTEGER PRIMARY KEY,revision INTEGER,payload TEXT);
+        CREATE TABLE team_v2_members(player_id INTEGER PRIMARY KEY,team_id INTEGER,site INTEGER);
+        CREATE TABLE team_v2_runs(id TEXT PRIMARY KEY,team_id INTEGER,generation INTEGER,revision INTEGER,phase TEXT,payload TEXT);
+        INSERT INTO team_v2_members VALUES(1,8,1),(2,8,2);
+        INSERT INTO chat_messages(sender_id,chat_type,target_id,payload) VALUES(1,0,'2','{}')`)
+        db.db.prepare('INSERT INTO team_v2_rooms VALUES(8,2,?)').run(JSON.stringify(room))
+        db.db.prepare("INSERT INTO team_v2_runs VALUES(?,8,1,2,'playing',?)").run(run.id, JSON.stringify(run))
+        assert.equal(preflight(file).players.length, 2)
+        db.db.exec("UPDATE chat_messages SET target_id='9'")
+        assert.throws(() => preflight(file), /direct chat recipient/)
+        db.db.exec("UPDATE chat_messages SET target_id='2';UPDATE team_v2_members SET site=3 WHERE player_id=2")
+        assert.throws(() => preflight(file), /membership index mismatch/)
+        db.db.exec('UPDATE team_v2_members SET site=2 WHERE player_id=2;UPDATE team_v2_runs SET generation=2')
+        await assert.rejects(migrateStorage(file, file + '.bad'), /generation mismatch/)
+        assert(!fs.existsSync(file + '.bad'))
+        db.db.exec('UPDATE team_v2_runs SET generation=1')
+        db.transact(2, 0, (s) => (s.sharedTeamRun.lease = 5))
+        assert.throws(() => preflight(file), /player binding/)
+        db.transact(2, 0, (s) => (s.sharedTeamRun.lease = 4))
+    } finally {
+        db.close()
+    }
+    await migrateStorage(file, file + '.new')
+    assert.deepEqual(preflight(file + '.new').shared, preflight(file).shared)
+})
 test('v5 migration checks shared ledgers and rejects a changed audit row before publication', async (t) => {
     const file = fixture(t),
         target = file + '.new',

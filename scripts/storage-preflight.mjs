@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createHash } from 'node:crypto'
-import { sharedProof } from './shared-storage.mjs'
+import { sharedProof, checkSharedLinks } from './shared-storage.mjs'
 import { CombatLayout } from '../src/combat-layout.js'
 import { PlayerSections } from '../src/player-sections.js'
 
@@ -167,6 +167,7 @@ export function inspectStorage(db) {
     const reader = version === 5 ? new CombatLayout(db) : version === 4 ? new PlayerSections(db) : null
     const accounts = db.prepare('SELECT id,open_id FROM accounts ORDER BY id').all()
     const players = [],
+        bindings = new Map(),
         known = new Map()
     const read = db.prepare('SELECT revision,state FROM players WHERE account_id=?')
     if (db.prepare('SELECT count(*) FROM players').pluck().get() !== accounts.length)
@@ -193,6 +194,13 @@ export function inspectStorage(db) {
             )
         } else if (state.__playerSections !== undefined) throw Error('Unexpected legacy manifest: ' + id)
         reader?.restore(id, row, state, false)
+        if (state.sharedTeamRun)
+            bindings.set(id, {
+                ref: state.sharedTeamRun,
+                instance: state.entrust?.run?.instance_id,
+                entryMap: state.entrust?.run?.map_id,
+                map: state.world?.map_id,
+            })
         players.push({
             id,
             revision: row.revision,
@@ -201,6 +209,7 @@ export function inspectStorage(db) {
             ...audit(id, state, known),
         })
     }
+    checkSharedLinks(db, tables, accounts, bindings)
     return {
         version,
         tables,
