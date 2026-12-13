@@ -1,0 +1,137 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import fs from 'node:fs'
+import { base } from '../src/config.js'
+import { Store } from '../src/store.js'
+import { migrateStorage } from '../scripts/migrate-storage.mjs'
+
+function fixture(t) {
+    fs.mkdirSync(path.join(base, 'data'), { recursive: true })
+    const dir = fs.mkdtempSync(path.join(base, 'data/v5-'))
+    t.after(() => {
+        for (const f of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, f))
+        fs.rmdirSync(dir)
+    })
+    return path.join(dir, 'fixture.sqlite')
+}
+const guid = '18446744073709551615'
+const seed = () => ({
+    player: {
+        basic_info: { id: 1 },
+        heros_info: { heros: [], battle_infos: [{ hero_id: guid, hp: 120, sp: 5, alive_state: 0 }] },
+    },
+    world: { map_id: 100, pos: { x: 4, y: 5, z: 6 }, points: [5, 3], mount: '0' },
+    combat: {
+        runtimeEpoch: 4,
+        map_id: 100,
+        entities: { [guid]: { hp: 100 } },
+        petSp: { 33: 0 },
+        energyNaturalRemainders: { 33: 2.35 },
+        bullets: {},
+        hurt_receipts: { scope: 'test', receipt: { order: [1], ranges: [[1, 1]], recent: { 1: 'one' } } },
+    },
+    pets: [{ guid: '9007199254740997', name: 'test', data: 'a'.repeat(70000) }],
+    playerDamageProgress: { total: guid },
+    tasks: [],
+    unknown: { feature: [null, false, 0] },
+})
+test('v4 copy migrates without gameplay, restart round-trips and export preserves old data', async (t) => {
+    const file = fixture(t),
+        out = file + '.new',
+        back = file + '.back'
+    const store = new Store(file)
+    const original = seed()
+    store.login('sample', () => original)
+    store.close()
+    const bytes = fs.readFileSync(file)
+    await migrateStorage(file, out)
+    assert.deepEqual(fs.readFileSync(file), bytes)
+    await assert.rejects(migrateStorage(file, out), /EEXIST/)
+    const db = new Store(out)
+    try {
+        assert.equal(db.layoutVersion, 5)
+        assert.deepEqual(db.load(1).state, original)
+        assert.equal(
+            db.db.prepare("SELECT hp FROM combat_states WHERE kind='vital' AND entity_key=?").get(guid).hp,
+            120,
+        )
+        assert.equal(
+            db.db.prepare("SELECT exact_value FROM player_extensions WHERE source_key='playerDamageProgress'").get()
+                .exact_value,
+            guid,
+        )
+        db.transact(1, 1, (s) => (s.world.pos.y = 99))
+    } finally {
+        db.close()
+    }
+    await migrateStorage(out, back, { reverse: true })
+    original.world.pos.y = 99
+    const restored = new Store(back)
+    try {
+        assert.deepEqual(restored.load(1).state, original)
+    } finally {
+        restored.close()
+    }
+})
+test('v5 writes only changed rows, preserves pending G2 and rolls back on failed receipt', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5, flushIntervalMs: 60000 })
+    try {
+        db.login('sample', seed)
+        db.db.exec(
+            "CREATE TRIGGER no_cold BEFORE UPDATE ON player_extensions BEGIN SELECT RAISE(ABORT,'rewrote unrelated module'); END",
+        )
+        const hit = (n) =>
+            db.transact(
+                1,
+                10705,
+                (s) => {
+                    s.combat.entities[guid].hp = n
+                    s.player.heros_info.battle_infos[0].sp++
+                    s.combat.breakDamageElements = { a: { n } }
+                },
+                { defer: true },
+            )
+        hit(98)
+        const first = db.flushDeferred()
+        hit(96)
+        await first
+        assert.equal(db.load(1).state.combat.entities[guid].hp, 96)
+        assert.equal(db.db.prepare("SELECT hp FROM combat_states WHERE kind='entities'").get().hp, 98)
+        db.flushPending()
+        assert.equal(db.load(1).state.combat.breakDamageElements.a.n, 96)
+        db.db.exec(
+            "CREATE TRIGGER fail_receipt BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT,'receipt failed'); END",
+        )
+        assert.throws(
+            () =>
+                db.transact(1, 10705, (s) => {
+                    s.world.pos.x = 14
+                    s.combat.serverBreakHurtReceipts = { hit: true }
+                    s.combat.entities[guid].hp = 0
+                }),
+            /receipt failed/,
+        )
+        assert.equal(db.load(1).state.world.pos.x, 4)
+        assert.equal(db.load(1).state.combat.entities[guid].hp, 96)
+        db.db.exec('DROP TRIGGER fail_receipt')
+        db.transact(1, 10705, (s) => {
+            delete s.combat.entities[guid]
+            s.combat.hurt_receipts.receipt.recent = { 2: 'two' }
+        })
+    } finally {
+        db.close()
+    }
+    const next = new Store(file)
+    try {
+        const s = next.load(1).state
+        assert.equal(s.combat.breakDamageElements, undefined)
+        assert.deepEqual(s.combat.entities, {})
+        assert.equal(s.player.heros_info.battle_infos[0].sp, 7)
+        assert.deepEqual(s.combat.hurt_receipts.receipt.recent, { 2: 'two' })
+        assert.equal(s.combat.energyNaturalRemainders['33'], 2.35)
+    } finally {
+        next.close()
+    }
+})

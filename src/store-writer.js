@@ -1,3 +1,4 @@
+import { changeWriter } from './combat-layout.js'
 import { sectionWriter } from './player-sections.js'
 import Database from 'better-sqlite3'
 import { parentPort, workerData } from 'node:worker_threads'
@@ -11,7 +12,7 @@ parentPort.on('message', ({ rows, status, seq, batchId }) => {
     try {
         db = new Database(workerData, { fileMustExist: true, timeout: 5000 })
         db.pragma('foreign_keys = ON')
-        const writeSections = sectionWriter(db)
+        const writeSections = db.pragma('user_version', { simple: true }) === 5 ? changeWriter(db) : sectionWriter(db)
         const save = db.prepare(
             'UPDATE players SET state=?,revision=revision+1,updated_at=? WHERE account_id=? AND revision=?',
         )

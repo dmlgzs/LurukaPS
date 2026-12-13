@@ -27,9 +27,11 @@ function sourceFor(store, c, target) {
     const ids = new Set(
         store.db
             .prepare(
-                "SELECT account_id FROM players WHERE json_extract(state,'$.combat.map_id')=? AND json_type(state,?)='object'",
+                store.layoutVersion === 5
+                    ? "SELECT c.account_id FROM combat_states c JOIN players p USING(account_id) WHERE p.current_map_id=? AND c.kind='bullets' AND c.entity_key=?"
+                    : "SELECT account_id FROM players WHERE json_extract(state,'$.combat.map_id')=? AND json_type(state,?)='object'",
             )
-            .all(c.state.world.map_id, `$.combat.bullets."${target}"`)
+            .all(c.state.world.map_id, store.layoutVersion === 5 ? target : `$.combat.bullets."${target}"`)
             .map((row) => row.account_id),
     )
     for (const id of store.pending.keys()) ids.add(id)

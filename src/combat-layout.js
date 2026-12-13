@@ -1,0 +1,356 @@
+// v5 P1: one current combat context per player, distinguished by runtimeEpoch.
+// The v3/v4 source remains usable until an explicit offline cutover.
+import { isDeepStrictEqual } from 'node:util'
+const location = {
+    map_id: 'current_map_id',
+    point_id: 'point_id',
+    angle: 'angle',
+    area_id: 'area_id',
+    control_ready: 'control_guid',
+    mount: 'mount_guid',
+    x: 'pos_x',
+    y: 'pos_y',
+    z: 'pos_z',
+}
+const combatColumns = {
+    hp: 'hp',
+    sp: 'sp',
+    alive_state: 'alive_state',
+    rescue_val: 'rescue_val',
+    generation: 'generation',
+    max_hp: 'max_hp',
+    level: 'level',
+    config_id: 'config_id',
+    pack_id: 'pack_id',
+}
+const dictionaries = new Set([
+    'entities',
+    'bullets',
+    'skills',
+    'elements',
+    'summons',
+    'petSp',
+    'energyRemainders',
+    'energyNaturalRemainders',
+    'heroCooldowns',
+    'enemyActivations',
+    'enemyAlivePending',
+    'enemyTerminals',
+    'breakValues',
+    'serverBreaks',
+    'serverBreakCounts',
+    'serverBreakLocks',
+    'monsterScenes',
+    'serverBreakHurtReceipts',
+    'summonRequests',
+    'hitSpRecovery',
+])
+const receipts = new Set(['serverBreakHurtReceipts', 'summonRequests', 'hitSpRecovery', 'hurt_receipts', 'recent'])
+const cold = new Set([
+    'pets',
+    'worldObjects',
+    'petCatchPreviews',
+    'storyWatches',
+    'playableEnemies',
+    'combatEnemyPresentations',
+    'petHandbook',
+    'gacha',
+    'mall',
+])
+const domains = ['combat_states', 'receipts', 'player_extensions']
+const object = (x) => x !== null && typeof x === 'object' && !Array.isArray(x)
+const tableFor = (kind) => (receipts.has(kind) ? 1 : kind.startsWith('ext.') ? 2 : 0)
+const attrs = [...Object.values(combatColumns), 'remainder']
+const coords = Object.values(location)
+export function removeLayout(db) {
+    db.exec('DROP TABLE combat_states; DROP TABLE player_extensions; DROP TABLE receipts;')
+    for (const name of coords) db.exec('ALTER TABLE players DROP COLUMN ' + name)
+}
+export function createLayout(db) {
+    for (const col of coords)
+        db.exec(`ALTER TABLE players ADD COLUMN ${col} ${col.endsWith('_guid') ? 'TEXT' : 'INTEGER'}`)
+    db.exec(`CREATE TABLE combat_states(
+ account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
+ kind TEXT NOT NULL,entity_key TEXT NOT NULL,ordinal INTEGER NOT NULL,
+ ${attrs.map((k) => k + (k === 'remainder' ? ' REAL' : ' INTEGER')).join(',')}, payload TEXT NOT NULL CHECK(json_valid(payload)),
+ PRIMARY KEY(account_id,kind,entity_key)) WITHOUT ROWID;
+ CREATE INDEX combat_lookup ON combat_states(kind,entity_key,account_id) WHERE kind='bullets';
+ CREATE TABLE receipts(
+ account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
+ domain TEXT NOT NULL,source_key TEXT NOT NULL,ordinal INTEGER NOT NULL,payload TEXT NOT NULL CHECK(json_valid(payload)),
+ PRIMARY KEY(account_id,domain,source_key)) WITHOUT ROWID;
+ CREATE TABLE player_extensions(
+ account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
+ namespace TEXT NOT NULL,source_key TEXT NOT NULL,ordinal INTEGER NOT NULL, exact_value TEXT,
+ payload TEXT NOT NULL CHECK(json_valid(payload)),
+ PRIMARY KEY(account_id,namespace,source_key)) WITHOUT ROWID;`)
+}
+const columns = [
+    ['kind', 'entity_key', ...attrs],
+    ['domain', 'source_key'],
+    ['namespace', 'source_key', 'exact_value'],
+]
+function fields(kind, key) {
+    if (kind === 'entities' || kind === 'vital') return combatColumns
+    if (kind === 'petSp') return { value: 'sp' }
+    if (kind === 'energyRemainders' || kind === 'energyNaturalRemainders') return { value: 'remainder' }
+    if (kind === 'ext.root' && key === 'playerDamageProgress') return { total: 'exact_value' }
+}
+function split(kind, key, value) {
+    const cols = fields(kind, key)
+    if (!cols) return [value, {}]
+    if (!cols.value && !object(value)) throw Error('Invalid v5 row: ' + kind)
+    const rest = cols.value ? { value } : { ...value },
+        scalars = {}
+    for (const [name, col] of Object.entries(cols)) {
+        const v = rest[name]
+        if (
+            col === 'exact_value'
+                ? typeof v === 'string'
+                : col === 'remainder'
+                  ? Number.isFinite(v)
+                  : Number.isSafeInteger(v)
+        ) {
+            scalars[col] = v
+            delete rest[name]
+        }
+    }
+    return [rest, scalars]
+}
+function assemble(kind, key, row) {
+    const value = JSON.parse(row.payload)
+    const cols = fields(kind, key)
+    if (cols) for (const [name, col] of Object.entries(cols)) if (row[col] != null) value[name] = row[col]
+    return cols?.value ? value.value : value
+}
+export function changeWriter(db) {
+    const position = db.prepare(`UPDATE players SET ${coords.map((k) => k + '=?').join(',')} WHERE account_id=?`)
+    const statements = domains.map((table, i) => {
+        const [kind, key, ...values] = columns[i]
+        const names = ['account_id', kind, key, 'ordinal', 'payload', ...values]
+        return {
+            remove: db.prepare(`DELETE FROM ${table} WHERE account_id=? AND ${kind}=? AND ${key}=?`),
+            upsert: db.prepare(
+                `INSERT INTO ${table}(${names}) VALUES(${names.map(() => '?')}) ON CONFLICT(account_id,${kind},${key}) DO UPDATE SET ${names
+                    .slice(3)
+                    .map((n) => n + '=excluded.' + n)
+                    .join(',')}`,
+            ),
+            values,
+        }
+    })
+    return (id, changes) => {
+        if (changes.position) position.run(...changes.position, id)
+        for (const [kind, key, ordinal, payload, scalars] of changes.rows) {
+            const s = statements[tableFor(kind)]
+            if (ordinal === -1) s.remove.run(id, kind, key)
+            else s.upsert.run(id, kind, key, ordinal, payload, ...s.values.map((k) => scalars[k] ?? null))
+        }
+    }
+}
+function freeze(value) {
+    if (value && typeof value === 'object') {
+        for (const item of Object.values(value)) freeze(item)
+        Object.freeze(value)
+    }
+    return value
+}
+
+// Copy only the shape of moved containers. JSON represents absent vs empty
+// collections exactly. No config lookup, rewards, or login logic on migration.
+function project(state, emit) {
+    const head = {},
+        position = coords.map(() => null)
+    for (const [k, v] of Object.entries(state)) {
+        if (['chatWorldRoom', 'cultRankProgress', 'schema'].includes(k)) head[k] = v
+        else if (k === 'player' && object(v)) {
+            head.player = {}
+            for (const [name, x] of Object.entries(v)) {
+                if (name === 'basic_info') head.player[name] = x
+                else if (name === 'heros_info' && object(x)) {
+                    head.player.heros_info = {}
+                    for (const [field, value] of Object.entries(x)) {
+                        if (field === 'battle_infos' && Array.isArray(value)) {
+                            head.player.heros_info.battle_infos = []
+                            const ids = new Set()
+                            for (const [i, actor] of value.entries()) {
+                                const key = String(actor.hero_id)
+                                if (!/^\d+$/.test(key) || ids.has(key)) throw Error('Invalid or duplicate battle hero')
+                                ids.add(key)
+                                emit('vital', key, actor, i)
+                            }
+                        } else emit('ext.heroes', field, value)
+                    }
+                } else emit('ext.player', name, x)
+            }
+        } else if (k === 'world' && object(v)) {
+            const world = (head.world = {})
+            for (const [name, x] of Object.entries(v)) {
+                if (name === 'pos' && object(x)) {
+                    world.pos = { ...x }
+                    for (const axis of ['x', 'y', 'z'])
+                        if (Number.isSafeInteger(x[axis])) {
+                            position[coords.indexOf(location[axis])] = x[axis]
+                            delete world.pos[axis]
+                        }
+                } else if (
+                    Object.hasOwn(location, name) &&
+                    !['x', 'y', 'z'].includes(name) &&
+                    (location[name].endsWith('_guid') ? typeof x === 'string' : Number.isSafeInteger(x))
+                ) {
+                    position[coords.indexOf(location[name])] = x
+                } else emit('ext.world', name, x)
+            }
+        } else if (k === 'combat' && object(v)) {
+            const combat = (head.combat = {})
+            for (const [name, x] of Object.entries(v)) {
+                if (name === 'breakDamageElements') continue
+                if (dictionaries.has(name) && object(x)) {
+                    combat[name] = {}
+                    for (const key of Object.keys(x)) emit(name, key, x[key])
+                } else if (name === 'hurt_receipts' && object(x?.receipt?.recent)) {
+                    const { recent, ...other } = x.receipt
+                    emit('hurt_receipts', '', { ...x, receipt: { ...other, recent: {} } })
+                    for (const id of Object.keys(recent)) emit('recent', id, recent[id])
+                } else emit('checkpoint', name, x)
+            }
+        } else emit('ext.root', k, v)
+    }
+    return { head, position }
+}
+function assign(target, key, value) {
+    if (!target || Object.hasOwn(target, key)) throw Error('Invalid v5 player field ' + key)
+    Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
+}
+function restoreRow(state, kind, key, value) {
+    switch (kind) {
+        case 'ext.root':
+            return assign(state, key, value)
+        case 'ext.player':
+            return assign(state.player, key, value)
+        case 'ext.heroes':
+            return assign(state.player.heros_info, key, value)
+        case 'ext.world':
+            return assign(state.world, key, value)
+        case 'vital':
+            return state.player.heros_info.battle_infos.push(value)
+        case 'checkpoint':
+            return assign(state.combat, key, value)
+        case 'hurt_receipts':
+            return assign(state.combat, kind, value)
+        case 'recent':
+            return assign(state.combat.hurt_receipts.receipt.recent, key, value)
+        default:
+            if (!dictionaries.has(kind)) throw Error('Unknown combat domain ' + kind)
+            assign(state.combat[kind], key, value)
+    }
+}
+// The resident index contains only published rows. The next index is private
+// until the matching account revision commits. An evicted index can be rebuilt.
+const maxChars = 8 * 1024 * 1024
+const same = (a, b) => a === b || isDeepStrictEqual(a, b)
+function entry(kind, key, value, ordinal, chars) {
+    const shared =
+        (kind === 'ext.root' && cold.has(key)) ||
+        (kind === 'ext.player' && ['sbag_infos', 'soulessence_infos'].includes(key))
+    return { kind, key, ordinal, chars, value: shared ? freeze(value) : value, shared }
+}
+const rowKey = (kind, key) => kind + '\0' + key
+export class CombatLayout {
+    #cache = new Map()
+    constructor(db) {
+        this.db = db
+        this.write = changeWriter(db)
+        this.select = db.prepare(`SELECT revision,${coords} FROM players WHERE account_id=?`)
+        this.readers = domains.map((t) => db.prepare(`SELECT * FROM ${t} WHERE account_id=? ORDER BY 1,2,ordinal`))
+    }
+    publish(id, revision, index) {
+        this.#cache.delete(id)
+        if (index.chars > maxChars) return
+        let total = index.chars
+        for (const value of this.#cache.values()) total += value.chars
+        while (this.#cache.size >= 8 || total > maxChars) {
+            const oldest = this.#cache.keys().next().value
+            total -= this.#cache.get(oldest).chars
+            this.#cache.delete(oldest)
+        }
+        this.#cache.set(id, { ...index, revision })
+    }
+    clear() {
+        this.#cache.clear()
+    }
+    #index(id, revision) {
+        const cached = this.#cache.get(id)
+        if (cached?.revision === revision) return cached
+        const player = this.select.get(id)
+        const index = { rows: new Map(), chars: 0, position: coords.map((k) => player?.[k] ?? null) }
+        if (!player) {
+            if (revision !== 0) throw Error('Missing player at revision ' + revision)
+            return index
+        }
+        if (player.revision !== revision) throw Error('Player revision mismatch: ' + id)
+        for (const [i, stmt] of this.readers.entries()) {
+            for (const r of stmt.all(id)) {
+                const kind = r[columns[i][0]],
+                    key = r[columns[i][1]]
+                if (tableFor(kind) !== i) throw Error('Invalid player domain ' + kind)
+                const chars = r.payload.length + key.length + 128
+                const v = entry(kind, key, assemble(kind, key, r), r.ordinal, chars)
+                index.rows.set(rowKey(kind, key), v)
+                index.chars += chars
+            }
+        }
+        if (!this.db.inTransaction) this.publish(id, revision, index)
+        return index
+    }
+    restore(id, row, state, borrow) {
+        const index = this.#index(id, row.revision)
+        if (state.__v5Rows !== index.rows.size) throw Error('Incomplete v5 player rows for ' + id)
+        delete state.__v5Rows
+        for (const [i, key] of Object.keys(location).entries()) {
+            const v = index.position[i]
+            if (v !== null) assign(['x', 'y', 'z'].includes(key) ? state.world.pos : state.world, key, v)
+        }
+        for (const r of index.rows.values()) {
+            const value = borrow && r.shared ? r.value : structuredClone(r.value)
+            restoreRow(state, r.kind, r.key, value)
+        }
+    }
+    pack(id, state, revision) {
+        const previous = this.#index(id, revision)
+        const rows = new Map(),
+            changes = [],
+            order = new Map()
+        let chars = 0
+        function emit(kind, key, value, ordinal) {
+            if (value === undefined) return
+            const k = rowKey(kind, key),
+                old = previous.rows.get(k)
+            if (ordinal === undefined) {
+                const min = order.get(kind) ?? 0
+                ordinal = old && old.ordinal >= min ? old.ordinal : min
+                order.set(kind, ordinal + 1)
+            }
+            let row = old
+            if (!old || old.ordinal !== ordinal || !same(old.value, value)) {
+                const [rest, columns] = split(kind, key, value)
+                const payload = JSON.stringify(rest)
+                if (payload === undefined) return
+                changes.push([kind, key, ordinal, payload, columns])
+                const data = assemble(kind, key, { payload, ...columns })
+                row = entry(kind, key, data, ordinal, payload.length + key.length + 128)
+            }
+            rows.set(k, row)
+            chars += row.chars
+        }
+        const { head, position } = project(state, emit)
+        const json = JSON.stringify({ ...head, __v5Rows: rows.size })
+        for (const [k, r] of previous.rows) if (!rows.has(k)) changes.push([r.kind, r.key, -1])
+        return {
+            json,
+            sections: {},
+            index: { rows, chars, position },
+            changes: { rows: changes, position: same(position, previous.position) ? null : position },
+        }
+    }
+}

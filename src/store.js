@@ -1,3 +1,4 @@
+import { CombatLayout, createLayout } from './combat-layout.js'
 import { randomUUID } from 'node:crypto'
 import { PlayerSections } from './player-sections.js'
 import { Worker } from 'node:worker_threads'
@@ -62,7 +63,8 @@ export class Store {
         this.#sections.write(id, snap.changes)
     }
     #journals = new Map()
-    #publish(id, revision, journal) {
+    #publish(id, revision, journal, index) {
+        if (index) this.#sections.publish(id, revision, index)
         if (journal) this.#journals.set(id, { revision, journal })
         else this.#journals.delete(id)
     }
@@ -82,7 +84,7 @@ export class Store {
     // Keep the committed JSON, never a mutable reference to a former draft.
     #flushed = new Map()
 
-    constructor(filename, { flushIntervalMs = 5000, exclusive = false } = {}) {
+    constructor(filename, { flushIntervalMs = 5000, exclusive = false, layoutVersion } = {}) {
         if (!Number.isInteger(flushIntervalMs) || flushIntervalMs < 1000 || flushIntervalMs > 60000)
             throw Error('Invalid deferred flush interval')
         if (filename !== ':memory:') fs.mkdirSync(path.dirname(filename), { recursive: true })
@@ -97,21 +99,32 @@ export class Store {
             }
         }
         try {
-            this.#open(filename, flushIntervalMs)
+            this.#open(filename, flushIntervalMs, layoutVersion)
         } catch (error) {
             this.db?.close()
             this.#lock?.close()
             throw error
         }
     }
-    #open(filename, flushIntervalMs) {
+    #open(filename, flushIntervalMs, layoutVersion) {
         this.db = new Database(filename)
         this.db.pragma('foreign_keys = ON')
         this.db.pragma('busy_timeout = 5000')
         // DELETE journal also works on VMware shared folders; use a local disk for production.
         this.db.pragma('journal_mode = DELETE')
         const version = this.db.pragma('user_version', { simple: true })
-        if (version > 4) throw Error(`Database schema ${version} is newer than this server`)
+        if (layoutVersion !== undefined && layoutVersion !== 5 && layoutVersion !== 4)
+            throw Error('Unknown storage layout')
+        if (layoutVersion && version && layoutVersion !== version)
+            throw Error('Use offline migration to change storage layout')
+        this.layoutVersion = version === 5 || layoutVersion === 5 ? 5 : 4
+        if (
+            version === 0 &&
+            layoutVersion === 5 &&
+            this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table'").get()
+        )
+            throw Error('New storage requires an empty file')
+        if (version > 5) throw Error(`Database schema ${version} is newer than this server`)
         this.db.transaction(() => {
             this.db
                 .exec(`CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY AUTOINCREMENT, open_id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
@@ -123,9 +136,11 @@ export class Store {
       CREATE INDEX IF NOT EXISTS chat_target ON chat_messages(chat_type,target_id,id);
       CREATE TABLE IF NOT EXISTS player_sections(account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE, name TEXT NOT NULL,payload TEXT NOT NULL CHECK(json_valid(payload)),PRIMARY KEY(account_id,name)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS store_batch_head(account_id INTEGER PRIMARY KEY REFERENCES players(account_id) ON DELETE CASCADE,revision INTEGER NOT NULL,batch_id TEXT NOT NULL);
-      PRAGMA user_version = 4;`)
+      `)
+            if (this.layoutVersion === 5 && version === 0) createLayout(this.db)
+            if (version !== this.layoutVersion) this.db.pragma('user_version = ' + this.layoutVersion)
         })()
-        this.#sections = new PlayerSections(this.db)
+        this.#sections = this.layoutVersion === 5 ? new CombatLayout(this.db) : new PlayerSections(this.db)
         this.accountByOpen = this.db.prepare('SELECT * FROM accounts WHERE open_id=?')
         this.playerById = this.db.prepare('SELECT state,revision FROM players WHERE account_id=?')
         this.playerExistence = this.db.prepare('SELECT 1 AS found FROM players WHERE account_id=?')
@@ -332,7 +347,7 @@ export class Store {
                 this.#flushed.delete(id)
                 if (committed && !this.db.inTransaction) {
                     const next = (pending?.revision ?? revision) + 1
-                    this.#publish(id, next, committed.journal)
+                    this.#publish(id, next, committed.journal, committed.index)
                     retainSnapshot(this.#flushed, id, committed.json, next, committed.sections)
                 }
             } else {
@@ -376,7 +391,7 @@ export class Store {
                 }
                 const snap = this.#snapshot(id, state, revision)
                 this.#save(id, snap, revision)
-                published.set(id, [revision + 1, snap.journal])
+                published.set(id, [revision + 1, snap.journal, snap.index])
                 if (!related.size && !this.commitHook) committed = snap
                 for (const entry of this.pending.get(id)?.logs ?? [])
                     this.log.run(id, entry.messageId, 'ok', entry.createdAt)
@@ -384,7 +399,7 @@ export class Store {
                 for (const [peer, draft] of related) {
                     const data = this.#snapshot(peer, draft.state, draft.revision)
                     this.#save(peer, data, draft.revision)
-                    published.set(peer, [draft.revision + 1, data.journal])
+                    published.set(peer, [draft.revision + 1, data.journal, data.index])
                     for (const entry of this.pending.get(peer)?.logs ?? [])
                         this.log.run(peer, entry.messageId, 'ok', entry.createdAt)
                     this.log.run(peer, messageId, 'ok', Date.now())
@@ -509,7 +524,7 @@ export class Store {
         const writer = this.#writer
         const seq = ++this.#sequence,
             batchId = randomUUID()
-        writer.postMessage({ batchId, rows: rows.map(({ journal, sections, ...row }) => row), status, seq })
+        writer.postMessage({ batchId, rows: rows.map(({ journal, sections, index, ...row }) => row), status, seq })
         for (const row of rows) row.token = this.readCacheToken(row.id)
         writer.ref()
         this.#flight = { batchId, rows, status, seq, ...Promise.withResolvers() }
@@ -531,8 +546,8 @@ export class Store {
             return
         }
         this.#flushed.clear()
-        for (const { id, json, revision, logs, token, journal, sections } of job.rows) {
-            this.#publish(id, revision + 1, journal)
+        for (const { id, json, revision, logs, token, journal, sections, index } of job.rows) {
+            this.#publish(id, revision + 1, journal, index)
             const pending = this.pending.get(id)
             this.savedReadTokens.delete(id)
             if (!pending) continue
@@ -561,7 +576,7 @@ export class Store {
                     const snap = this.#snapshot(id, state, revision)
                     this.#save(id, snap, revision)
                     retainSnapshot(flushed, id, snap.json, revision + 1, snap.sections)
-                    published.set(id, [revision + 1, snap.journal])
+                    published.set(id, [revision + 1, snap.journal, snap.index])
                     for (const entry of logs ?? []) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                 }
             })
@@ -580,6 +595,7 @@ export class Store {
         this.#flushed.clear()
         this.readSnapshots = new WeakMap()
         this.#journals.clear()
+        this.#sections.clear?.()
         this.#writer?.terminate()
         this.#writer = undefined
         this.db.close()
