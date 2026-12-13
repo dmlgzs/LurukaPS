@@ -64,6 +64,51 @@ const seed = () => ({
     tasks: [],
     unknown: { feature: [null, false, 0] },
 })
+test('v5 full high-index session receipts detach both ways and retain legacy payloads', async (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5 })
+    try {
+        db.login('high-ring', seed)
+        db.setOnline(1, true, 'high-session')
+        let retained
+        const max = 2147483647
+        db.transact(
+            1,
+            10705,
+            (s) => {
+                const c = { state: s, combatSessionId: 'high-session' }
+                for (let i = max; i >= max - 512; i--)
+                    assert.equal(combatHurtIsDuplicate(c, { dmg_inc_id: i, hp_change: -1 }), false)
+                retained = s.combat.hurt_receipts.receipt
+            },
+            { defer: true },
+        )
+        const before = structuredClone(retained)
+        assert.equal(before.order.length, 512)
+        assert.equal(before.recent[max], undefined)
+        const flushing = db.flushDeferred()
+        retained.order.length = 0
+        retained.recent[max - 1] = 'changed'
+        retained.ranges[0][0] = 1
+        await flushing
+        const read = () => db.load(1).state.combat.hurt_receipts.receipt
+        assert.deepEqual(read(), before)
+        const result = read()
+        result.recent[max - 2] = 'mutated'
+        result.order.shift()
+        result.ranges[0][1] = 1
+        assert.deepEqual(read(), before)
+        db.transact(1, 10705, (s) => {
+            const c = { state: s, combatSessionId: 'high-session' }
+            assert(combatHurtIsDuplicate(c, { dmg_inc_id: max, hp_change: -1 }))
+            assert.throws(() => combatHurtIsDuplicate(c, { dmg_inc_id: max - 2, hp_change: -2 }), /Conflicting/)
+            s.combat.hurt_receipts.receipt.recent[max - 1] = { legacy: [1] }
+        })
+        read().recent[max - 1].legacy.push(2)
+        assert.deepEqual(read().recent[max - 1], { legacy: [1] })
+    } finally {
+        await db.closeAsync()
+    }
+})
 test('v5 connection receipts follow commit, rollback and owner changes without losing durable damage or Break', async (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 })
