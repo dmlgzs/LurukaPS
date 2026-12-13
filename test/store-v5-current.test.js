@@ -1676,6 +1676,72 @@ test('v5 recasts track just the changed skill, isolate failures and preserve old
         again.close()
     }
 })
+test('v5 mail keeps uint64 row identity and array order through removal, replay and rollback', async (t) => {
+    const file = fixture(t),
+        out = file + '.v5',
+        back = file + '.v4'
+    const initial = seed()
+    initial.mail = [
+        { guid: '3', title: 'A' },
+        { guid, content: 'B', read: false },
+        { guid: '9007199254740993', content: 'C', reward: { rewards: [{ itemtype: 10, itemid: 2, itemnum: 1 }] } },
+    ]
+    const old = new Store(file)
+    old.login('mail', () => initial)
+    old.close()
+    await migrateStorage(file, out)
+    const db = new Store(out)
+    try {
+        const keys = () =>
+            db.db
+                .prepare("SELECT source_key FROM player_extensions WHERE namespace='ext.mail' ORDER BY ordinal")
+                .pluck()
+                .all()
+        assert.deepEqual(
+            keys(),
+            initial.mail.map((x) => x.guid),
+        )
+        assert.equal(
+            db.db
+                .prepare("SELECT COUNT(*) FROM player_extensions WHERE namespace='ext.root' AND source_key='mail'")
+                .pluck()
+                .get(),
+            0,
+        )
+        const previous = db.read(1, (s) => s.mail)
+        assert(Object.isFrozen(previous[2].reward.rewards))
+        db.db
+            .exec(`CREATE TRIGGER no_rewrite BEFORE UPDATE ON player_extensions WHEN OLD.namespace='ext.mail' AND OLD.source_key!='${guid}' BEGIN SELECT RAISE(ABORT,'rewrote unrelated mail');END;
+            CREATE TRIGGER cancel_mail AFTER DELETE ON player_extensions WHEN OLD.namespace='ext.mail' BEGIN SELECT RAISE(ABORT,'rollback mail'); END`)
+        const change = (s) => {
+            s.mail.shift()
+            s.mail[0].read = true
+        }
+        assert.throws(() => db.transact(1, 0, change), /rollback mail/)
+        assert.deepEqual(db.load(1).state, initial)
+        db.db.exec('DROP TRIGGER cancel_mail')
+        db.transact(1, 0, change, { defer: true })
+        await db.flushDeferred()
+        assert.deepEqual(previous, initial.mail)
+        change(initial)
+        assert.deepEqual(keys(), [guid, '9007199254740993'])
+        assert.deepEqual(db.load(1).state, initial)
+        db.db.exec('DROP TRIGGER no_rewrite')
+        const legacy = [{ guid, duplicate: true }, { legacy: true }]
+        db.transact(1, 0, (s) => s.mail.push(...legacy))
+        initial.mail.push(...legacy)
+        assert.deepEqual(keys(), [guid, '9007199254740993', '@2', '@3'])
+    } finally {
+        await db.closeAsync()
+    }
+    await migrateStorage(out, back, { reverse: true })
+    const copy = new Store(back)
+    try {
+        assert.deepEqual(copy.load(1).state, initial)
+    } finally {
+        copy.close()
+    }
+})
 test('v5 keeps per-actor charge counts, empty actors, and ordered client history after reopen', async (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 }),

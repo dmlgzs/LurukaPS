@@ -103,6 +103,8 @@ const byRoot = new Map([
     ['itemAcquisitionCounts', 'ext.items'],
 ])
 const byDomain = new Map([...byRoot].map(([k, v]) => [v, k]))
+const mailDomain = 'ext.mail'
+byDomain.set(mailDomain, 'mail')
 const businessReceipts = new Set([
     'taskAfterReceipts',
     'taskEvents',
@@ -669,6 +671,9 @@ function project(state, emit, collect, previous, tails) {
                 assign(maps, map, {})
                 collect(presentation + map, actors)
             }
+        } else if (k === 'mail' && Array.isArray(v)) {
+            head.mail = []
+            collect(mailDomain, v)
         } else if (byRoot.has(k) && (object(v) || Array.isArray(v))) {
             head[k] = Array.isArray(v) ? [] : {}
             collect(byRoot.get(k), v)
@@ -766,11 +771,24 @@ function entry(kind, key, value, ordinal, chars) {
 }
 // Immutable per-domain rows retain their SQL ordinal. A mutable draft
 // can never be retained by identity, even after a successful flush.
+// Do not coerce uint64 GUIDs to numbers. Retain malformed or duplicate
+// legacy entries by position so the mail service can still diagnose them.
+function mailKey(mail, slot, rows) {
+    const id = mail?.guid,
+        key = String(id)
+    return (typeof id === 'string' || Number.isSafeInteger(id)) &&
+        /^[1-9]\d{0,19}$/.test(key) &&
+        BigInt(key) <= 0xffffffffffffffffn &&
+        !rows.has(key)
+        ? key
+        : '@' + slot
+}
 function groupRow(group, key, ordinal, value, chars) {
     if (group.rows.has(key)) throw Error('Invalid v5 player field ' + key)
     group.rows.set(key, { ordinal, value, chars })
     group.chars += chars
-    group.value[key] = value
+    if (Array.isArray(group.value)) group.value.push(value)
+    else group.value[key] = value
 }
 const groupedDomain = (kind) =>
     byDomain.has(kind) ||
@@ -778,8 +796,8 @@ const groupedDomain = (kind) =>
     kind.startsWith(presentation) ||
     kind.startsWith(cooldown) ||
     nestedDomain.has(kind)
-function emptyGroup() {
-    return { rows: new Map(), value: Object.create(null), chars: 0 }
+function emptyGroup(kind) {
+    return { rows: new Map(), value: kind === mailDomain ? [] : Object.create(null), chars: 0 }
 }
 function readGroup(kind) {
     const rows = new Map()
@@ -788,9 +806,13 @@ function readGroup(kind) {
         chars: 0,
         pending: true,
         get value() {
-            const result = emptyGroup()
-            for (const [key, row] of rows)
-                groupRow(result, key, row.ordinal, freeze(assemble(kind, key, row)), row.chars)
+            const result = emptyGroup(kind)
+            for (const [key, row] of rows) {
+                const item = freeze(assemble(kind, key, row))
+                if (kind === mailDomain && mailKey(item, result.rows.size, result.rows) !== key)
+                    throw Error('Invalid stored mail identity')
+                groupRow(result, key, row.ordinal, item, row.chars)
+            }
             sealCollection(result.value)
             if (kind.startsWith(cooldown)) publishRows(result.value)
             this.rows = result.rows
@@ -810,18 +832,20 @@ function packGroup(kind, input, old, changes) {
     const sealed = kind === 'energySpec' && isEnergySnapshot(input)
     const skill = kind.startsWith(cooldown)
     const dirty = skill && old && changedRows(old.value, input)
-    const group = dirty ? { rows: new Map(old.rows), value: input, chars: old.chars } : emptyGroup()
+    const group = dirty ? { rows: new Map(old.rows), value: input, chars: old.chars } : emptyGroup(kind)
     let ordinal = 0
-    for (const key of dirty || Object.keys(input)) {
-        const value = input[key]
+    for (const position of dirty || (kind === mailDomain ? input.keys() : Object.keys(input))) {
+        const value = kind === mailDomain ? (input[position] ?? null) : input[position]
         if (value === undefined) continue
+        const key = kind === mailDomain ? mailKey(value, group.rows.size, group.rows) : position
         const prior = old?.rows.get(key)
         if (dirty) ordinal = prior.ordinal
         if (prior && prior.ordinal >= ordinal && same(value, prior.value)) {
             if (dirty) continue
             group.rows.set(key, prior)
             group.chars += prior.chars
-            group.value[key] = prior.value
+            if (kind === mailDomain) group.value.push(prior.value)
+            else group.value[key] = prior.value
             ordinal = prior.ordinal + 1
         } else {
             const [rest, scalars] = split(kind, key, value)
@@ -1099,7 +1123,8 @@ export class CombatLayout {
                   : (pair?.[1] ?? byDomain.get(kind) ?? kind)
             const target = parent?.[name]
             if (!target || Object.keys(target).length) throw Error('Invalid stored collection ' + name)
-            if (Array.isArray(target)) {
+            if (kind === mailDomain && !Array.isArray(target)) throw Error('Invalid stored mail list')
+            if (Array.isArray(target) && kind !== mailDomain) {
                 const items = g.value
                 for (const key of Object.keys(items)) assign(target, key, copyDecoded(items[key]))
             } else if (borrow && g.pending && pair?.[0] !== 'mailboxV1') {
