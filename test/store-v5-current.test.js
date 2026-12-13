@@ -381,6 +381,52 @@ test('v5 missing worker ACK verifies every ordered member and related transactio
         store.close()
     }
 })
+test('v5 separates enemy presentations per map, exact high water and acquisition counters', (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 }),
+        state = seed()
+    state.combatEnemyPresentations = {
+        100: { [guid]: { runtimeEpoch: 3, pack_id: 17 } },
+        101: { [guid]: { runtimeEpoch: 4, pack_id: 9 } },
+    }
+    state.itemAcquisitionCounts = { '3:42': 0, '13:42': 2 }
+    state.combatReportHighWaterMs = '9007199254740993'
+    state.petGuidMigration = { aliases: { 1: guid }, sources: [{ id: 2 }], version: 1 }
+    try {
+        db.login('actors', () => state)
+        db.db.exec(
+            "CREATE TRIGGER old_map BEFORE UPDATE ON combat_states WHEN OLD.map_id=100 BEGIN SELECT RAISE(ABORT,'updated unrelated map'); END",
+        )
+        db.transact(1, 0, (s) => {
+            s.combatEnemyPresentations[101][guid].runtimeEpoch++
+            s.itemAcquisitionCounts['13:42']++
+        })
+        state.combatEnemyPresentations[101][guid].runtimeEpoch++
+        state.itemAcquisitionCounts['13:42']++
+        assert.equal(
+            db.db.prepare('SELECT runtime_epoch FROM combat_states WHERE map_id=101 AND entity_key=?').get(guid)
+                .runtime_epoch,
+            5,
+        )
+        assert.equal(
+            db.db.prepare("SELECT counter_value FROM player_extensions WHERE source_key='13:42'").get().counter_value,
+            3,
+        )
+        assert.equal(
+            db.db.prepare("SELECT high_water_ms FROM combat_states WHERE entity_key='combatReportHighWaterMs'").get()
+                .high_water_ms,
+            state.combatReportHighWaterMs,
+        )
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(again.load(1).state, state)
+    } finally {
+        again.close()
+    }
+})
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
     const store = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()

@@ -73,6 +73,16 @@ const dictionaries = new Set([
     'summonRequests',
     'hitSpRecovery',
 ])
+const presentation = 'enemyPresentation:'
+const displayColumns = { runtimeEpoch: 'runtime_epoch', pack_id: 'pack_id' }
+const actorRoots = new Set(['combatReportHighWaterMs', 'trialGroup', 'retiredNpcArenaSummonTrainer'])
+const byRoot = new Map([
+    ['retiredTrialActors', 'retiredTrialActors'],
+    ['retiredNpcArenaActors', 'retiredNpcArenaActors'],
+    ['petCatchPreviews', 'ext.preview'],
+    ['itemAcquisitionCounts', 'ext.items'],
+])
+const byDomain = new Map([...byRoot].map(([k, v]) => [v, k]))
 const businessReceipts = new Set([
     'taskAfterReceipts',
     'taskEvents',
@@ -186,7 +196,7 @@ export function createLayout(db) {
  PRIMARY KEY(account_id,domain,source_key)) WITHOUT ROWID;
  CREATE TABLE player_extensions(
  account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
- namespace TEXT NOT NULL,source_key TEXT NOT NULL,ordinal INTEGER NOT NULL, exact_value TEXT,
+ namespace TEXT NOT NULL,source_key TEXT NOT NULL,ordinal INTEGER NOT NULL, exact_value TEXT,counter_value INTEGER CHECK(counter_value IS NULL OR exact_value IS NULL),
  owner TEXT,source_revision INTEGER,source_hash TEXT,codec_version INTEGER,updated_at_ms INTEGER,
  payload TEXT NOT NULL CHECK(json_valid(payload)),
  PRIMARY KEY(account_id,namespace,source_key)) WITHOUT ROWID;`)
@@ -197,6 +207,9 @@ const columns = [
     ['namespace', 'source_key', 'exact_value'],
 ]
 function fields(kind, key) {
+    if (kind.startsWith(presentation)) return displayColumns
+    if (kind === 'ext.items') return { value: 'counter_value' }
+    if (kind === 'actorRoot' && key === 'combatReportHighWaterMs') return { value: 'high_water_ms' }
     if (kind === 'entities' || kind === 'vital') return combatColumns
     if (kind === 'petSp') return { value: 'sp' }
     if (kind === 'breakValues') return breakFields
@@ -260,9 +273,10 @@ export function changeWriter(db) {
     )
     function statement(i, kind, key) {
         const shape = fields(kind, key)
-        const mask = shape?.value ?? (shape ? kind : i)
+        const mask = shape === displayColumns ? presentation : (shape?.value ?? (shape ? kind : i))
         if (statements.has(mask)) return statements.get(mask)
         const values = Object.values(shape ?? {})
+        if (shape === displayColumns) values.push('map_id')
         const names = ['account_id', ...columns[i].slice(0, 2), 'ordinal', 'payload', ...values]
         const sql = db.prepare(
             'INSERT INTO ' +
@@ -395,9 +409,26 @@ function project(state, emit, collect) {
         } else if (businessReceipts.has(k) && (object(v) || Array.isArray(v))) {
             head[k] = Array.isArray(v) ? [] : {}
             collect(k, v)
-        } else if (k === 'petCatchPreviews' && object(v)) {
-            head.petCatchPreviews = {}
-            collect('ext.preview', v)
+        } else if (k === 'combatEnemyPresentations' && object(v)) {
+            const maps = (head[k] = {})
+            for (const [map, actors] of Object.entries(v)) {
+                if (!object(actors) || !/^\d+$/.test(map) || !Number.isSafeInteger(Number(map)))
+                    throw Error('Invalid enemy presentation map')
+                assign(maps, map, {})
+                collect(presentation + map, actors)
+            }
+        } else if (byRoot.has(k) && (object(v) || Array.isArray(v))) {
+            head[k] = Array.isArray(v) ? [] : {}
+            collect(byRoot.get(k), v)
+        } else if (actorRoots.has(k)) emit('actorRoot', k, v)
+        else if (k === 'petGuidMigration' && object(v)) {
+            const shell = { ...v }
+            for (const field of ['aliases', 'sources'])
+                if (object(v[field]) || Array.isArray(v[field])) {
+                    shell[field] = Array.isArray(v[field]) ? [] : {}
+                    collect('ext.petMigration.' + field, v[field])
+                }
+            emit('ext.root', k, shell)
         } else emit('ext.root', k, v)
     }
     return { head, position }
@@ -408,6 +439,9 @@ function assign(target, key, value) {
 }
 function restoreRow(state, kind, key, value) {
     switch (kind) {
+        case 'actorRoot':
+            if (!actorRoots.has(key)) throw Error('Invalid actor root')
+            return assign(state, key, value)
         case 'ext.root':
             return assign(state, key, value)
         case 'ext.player':
@@ -460,7 +494,12 @@ function groupRow(group, key, ordinal, value, chars) {
     group.chars += chars
     assign(group.value, key, value)
 }
-const groupedDomain = (kind) => kind === 'ext.preview' || businessReceipts.has(kind)
+const groupedDomain = (kind) =>
+    byDomain.has(kind) ||
+    businessReceipts.has(kind) ||
+    kind.startsWith(presentation) ||
+    kind === 'ext.petMigration.aliases' ||
+    kind === 'ext.petMigration.sources'
 function emptyGroup() {
     return { rows: new Map(), value: {}, chars: 0 }
 }
@@ -483,10 +522,18 @@ function packGroup(kind, input, old, changes) {
             assign(group.value, key, prior.value)
             ordinal = prior.ordinal + 1
         } else {
-            const payload = JSON.stringify(value)
+            const [rest, scalars] = split(kind, key, value)
+            const payload = JSON.stringify(rest)
             if (payload === undefined) continue
-            changes.push([kind, key, ordinal, payload, {}])
-            groupRow(group, key, ordinal++, freeze(JSON.parse(payload)), payload.length + key.length + 128)
+            if (kind.startsWith(presentation)) scalars.map_id = Number(kind.slice(presentation.length))
+            changes.push([kind, key, ordinal, payload, scalars])
+            groupRow(
+                group,
+                key,
+                ordinal++,
+                freeze(assemble(kind, key, { payload, ...scalars })),
+                payload.length + key.length + 128,
+            )
         }
     }
     if (old) for (const key of old.rows.keys()) if (!group.rows.has(key)) changes.push([kind, key, -1])
@@ -551,7 +598,9 @@ export class CombatLayout {
                 if (groupedDomain(kind)) {
                     let g = index.groups.get(kind)
                     if (!g) index.groups.set(kind, (g = emptyGroup()))
-                    groupRow(g, key, r.ordinal, freeze(JSON.parse(r.payload)), chars)
+                    if (kind.startsWith(presentation) && r.map_id !== Number(kind.slice(presentation.length)))
+                        throw Error('Presentation map mismatch')
+                    groupRow(g, key, r.ordinal, freeze(assemble(kind, key, r)), chars)
                     index.chars += chars
                     continue
                 }
@@ -584,16 +633,24 @@ export class CombatLayout {
             restoreRow(state, r.kind, r.key, value)
         }
         for (const [kind, g] of index.groups) {
-            const name = kind === 'ext.preview' ? 'petCatchPreviews' : kind
-            const target = state[name]
+            const display = kind.startsWith(presentation),
+                migration = kind.startsWith('ext.petMigration.')
+            const parent = display ? state.combatEnemyPresentations : migration ? state.petGuidMigration : state
+            const name = display
+                ? kind.slice(presentation.length)
+                : migration
+                  ? kind.slice('ext.petMigration.'.length)
+                  : (byDomain.get(kind) ?? kind)
+            const target = parent?.[name]
             if (!target || Object.keys(target).length) throw Error('Invalid stored collection ' + name)
             if (Array.isArray(target)) {
                 for (const [key, row] of g.rows) assign(target, key, structuredClone(row.value))
-            } else state[name] = borrow ? g.value : structuredClone(g.value)
+            } else parent[name] = borrow ? g.value : structuredClone(g.value)
         }
         restoreCore(state, index.core)
         restoreCollections(state, index, borrow)
         if (borrow && state.petCatchPreviews) Object.freeze(state.petCatchPreviews)
+        if (borrow && state.combatEnemyPresentations) Object.freeze(state.combatEnemyPresentations)
     }
     pack(id, state, revision) {
         const previous = this.#index(id, revision)
