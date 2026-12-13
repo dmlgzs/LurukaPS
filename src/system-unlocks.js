@@ -194,11 +194,16 @@ function evaluate(m, state, existing) {
     return [...open].sort((a, b) => a - b)
 }
 
+const invalidProgress = 'Saved system unlock progress is unavailable or malformed'
+function checkedIds(values) {
+    valid(Array.isArray(values) && values.every(positive), invalidProgress)
+    const ids = new Set(values)
+    valid(ids.size === values.length, invalidProgress)
+    return ids
+}
 function readProgress(state) {
     const row = state.systemUnlockProgress,
-        mode = starterProfileMode(state),
-        uniqueIds = (values) =>
-            Array.isArray(values) && values.every(positive) && new Set(values).size === values.length
+        mode = starterProfileMode(state)
     valid(
         object(row) &&
             row.version === 1 &&
@@ -206,19 +211,17 @@ function readProgress(state) {
             typeof row.sourceHash === 'string' &&
             /^[a-f0-9]{64}$/.test(row.sourceHash) &&
             uint(row.revision) &&
-            uniqueIds(row.unlocked) &&
-            uniqueIds(row.opaqueLocked) &&
-            uniqueIds(row.retiredUnlocked ?? []) &&
             typeof row.observedSignature === 'string',
-        'Saved system unlock progress is unavailable or malformed',
+        invalidProgress,
     )
-    const open = new Set(row.unlocked),
-        retired = new Set(row.retiredUnlocked ?? [])
+    const open = checkedIds(row.unlocked),
+        retired = checkedIds(row.retiredUnlocked ?? [])
+    checkedIds(row.opaqueLocked)
     valid(
         !row.opaqueLocked.some((id) => open.has(id) || retired.has(id)) && !row.unlocked.some((id) => retired.has(id)),
         'Saved system unlock identity sets conflict',
     )
-    return row
+    return { row, open }
 }
 function priorProjection(state, row) {
     const locks = savedLockList(state),
@@ -242,7 +245,9 @@ export class SystemUnlocks {
         this.model = model(tables)
     }
     inspect(state) {
-        const row = readProgress(state)
+        return this.#checkDirectory(readProgress(state).row)
+    }
+    #checkDirectory(row) {
         valid(row.sourceHash === this.model.hash, 'System unlock source needs preparation before current access')
         valid(
             row.unlocked.every((id) => this.model.byId.has(id)) &&
@@ -305,8 +310,7 @@ export class SystemUnlocks {
         noticeSourceFingerprint('system-unlocks:directory', original.sourceHash, this.model.hash)
         return row
     }
-    locked(row) {
-        const open = new Set(row.unlocked)
+    locked(row, open = new Set(row.unlocked)) {
         return [...this.model.ids.filter((id) => !open.has(id)), ...row.opaqueLocked].sort((a, b) => a - b)
     }
     prepare(state) {
@@ -329,7 +333,7 @@ export class SystemUnlocks {
                 observedSignature:
                     unlocked.length === this.model.ids.length ? 'all-open' : signature(this.model, state),
             }
-        } else if (readProgress(state).sourceHash !== this.model.hash) {
+        } else if (readProgress(state).row.sourceHash !== this.model.hash) {
             state.systemUnlockProgress = this.migrateSource(state, state.systemUnlockProgress)
         } else {
             const row = { ...this.inspect(state) },
@@ -349,15 +353,15 @@ export class SystemUnlocks {
         return state.player.basic_info.lock_system
     }
     observe(state) {
-        const pending = readProgress(state)
+        const { row: pending, open } = readProgress(state)
         if (pending.sourceHash !== this.model.hash) {
             // A new directory is prepared at the real EnterGame boundary.
             // Pre-entry housekeeping must not emit premature10600 or mutate it.
             priorProjection(state, pending)
             return null
         }
-        const original = this.inspect(state),
-            before = this.locked(original)
+        const original = this.#checkDirectory(pending),
+            before = this.locked(original, open)
         valid(
             hash([...savedLockList(state)].sort((a, b) => a - b)) === hash(before),
             'System lock projection differs from its saved progression',
@@ -367,8 +371,7 @@ export class SystemUnlocks {
         if (current === original.observedSignature) return null
         const row = { ...original }
         const next = evaluate(this.model, state, row.unlocked),
-            old = new Set(row.unlocked),
-            ids = next.filter((id) => !old.has(id))
+            ids = next.filter((id) => !open.has(id))
         row.observedSignature = current
         state.systemUnlockProgress = row
         if (!ids.length) return null

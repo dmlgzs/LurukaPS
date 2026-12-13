@@ -22,6 +22,21 @@ const minimal = (mode, locks = []) => ({
     tasks: [],
     taskRecords: [],
 })
+test('unlock observation validates changed identities on every request without sharing a prior open set', () => {
+    const systems = new SystemUnlocks(tables),
+        s = minimal('normal')
+    systems.prepare(s)
+    const row = s.systemUnlockProgress
+    assert.equal(systems.observe(s), null)
+    assert.ok(row.unlocked.length)
+    row.unlocked.push(row.unlocked[0])
+    assert.throws(() => systems.observe(s), /unavailable or malformed/)
+    row.unlocked.pop()
+    row.retiredUnlocked = [row.unlocked[0]]
+    assert.throws(() => systems.observe(s), /identity sets conflict/)
+    row.retiredUnlocked = []
+    assert.equal(systems.observe(s), null)
+})
 class Consumer {
     locks = new Set()
     events = []
@@ -355,10 +370,13 @@ test('real deferred BattleInfoReduce keeps the exact pending/base references thr
         f.store.db.exec(
             "CREATE TEMP TRIGGER fail_pending_unlock BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'pending-unlock-SQL'); END",
         )
-        assert.throws(() => f.hurt(ids[1]), /pending-unlock-SQL/)
-        assert.equal(f.store.pending.get(f.session.id), pending)
-        assert.deepEqual(f.saved(), saved)
-        f.store.db.exec('DROP TRIGGER fail_pending_unlock')
+        try {
+            assert.throws(() => f.hurt(ids[1]), /pending-unlock-SQL/)
+            assert.equal(f.store.pending.get(f.session.id), pending)
+            assert.deepEqual(f.saved(), saved)
+        } finally {
+            f.store.db.exec('DROP TRIGGER fail_pending_unlock')
+        }
         f.hurt(ids[1])
         assert(f.row().systemUnlockProgress.unlocked.includes(510))
         assert.equal(f.client.count(510), 1)
