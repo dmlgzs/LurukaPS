@@ -179,3 +179,43 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
         f.store.close()
     }
 })
+
+test('receipt blocks preserve 2048 entries and exact order through eviction, reopen and rollback', (t) => {
+    const file = fixture(t)
+    const db = new Store(file, { layoutVersion: 5 })
+    const data = seed()
+    const saved = Object.fromEntries(Array.from({ length: 2048 }, (_, i) => ['4:' + i, true]))
+    data.combat.serverBreakHurtReceipts = saved
+    try {
+        db.login('sample', () => data)
+        assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM receipts WHERE domain='breakBlock'").get().n, 32)
+        db.transact(
+            1,
+            10705,
+            (s) => {
+                delete s.combat.serverBreakHurtReceipts['4:0']
+                s.combat.serverBreakHurtReceipts['4:2048'] = true
+            },
+            { defer: true },
+        )
+        db.flushPending()
+        assert.throws(
+            () =>
+                db.transact(1, 10705, (s) => {
+                    s.combat.serverBreakHurtReceipts = {}
+                    throw Error('cancel')
+                }),
+            /cancel/,
+        )
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        const after = again.load(1).state.combat
+        assert.deepEqual(Object.keys(after.serverBreakHurtReceipts), [...Object.keys(saved).slice(1), '4:2048'])
+        assert.deepEqual(after.hurt_receipts, data.combat.hurt_receipts)
+    } finally {
+        again.close()
+    }
+})

@@ -45,7 +45,15 @@ const dictionaries = new Set([
     'summonRequests',
     'hitSpRecovery',
 ])
-const receipts = new Set(['serverBreakHurtReceipts', 'summonRequests', 'hitSpRecovery', 'hurt_receipts', 'recent'])
+const receipts = new Set([
+    'breakBlock',
+    'recentBlock',
+    'serverBreakHurtReceipts',
+    'summonRequests',
+    'hitSpRecovery',
+    'hurt_receipts',
+    'recent',
+])
 const cold = new Set([
     'pets',
     'worldObjects',
@@ -156,6 +164,21 @@ function freeze(value) {
     return value
 }
 
+// Preserve insertion order for bounded receipt eviction. A block is the
+// persistence unit, never the deduplication window or a replacement for ranges.
+function receiptBlocks(emit, kind, values) {
+    let block = [],
+        index = 0
+    for (const key of Object.keys(values)) {
+        block.push([key, values[key]])
+        if (block.length === 64) {
+            emit(kind, String(index++), block)
+            block = []
+        }
+    }
+    if (block.length) emit(kind, String(index), block)
+}
+
 // Copy only the shape of moved containers. JSON represents absent vs empty
 // collections exactly. No config lookup, rewards, or login logic on migration.
 function project(state, emit) {
@@ -207,11 +230,12 @@ function project(state, emit) {
                 if (name === 'breakDamageElements') continue
                 if (dictionaries.has(name) && object(x)) {
                     combat[name] = {}
-                    for (const key of Object.keys(x)) emit(name, key, x[key])
+                    if (name === 'serverBreakHurtReceipts') receiptBlocks(emit, 'breakBlock', x)
+                    else for (const key of Object.keys(x)) emit(name, key, x[key])
                 } else if (name === 'hurt_receipts' && object(x?.receipt?.recent)) {
                     const { recent, ...other } = x.receipt
                     emit('hurt_receipts', '', { ...x, receipt: { ...other, recent: {} } })
-                    for (const id of Object.keys(recent)) emit('recent', id, recent[id])
+                    receiptBlocks(emit, 'recentBlock', recent)
                 } else emit('checkpoint', name, x)
             }
         } else emit('ext.root', k, v)
@@ -238,6 +262,14 @@ function restoreRow(state, kind, key, value) {
             return assign(state.combat, key, value)
         case 'hurt_receipts':
             return assign(state.combat, kind, value)
+        case 'breakBlock':
+        case 'recentBlock': {
+            const target =
+                kind === 'breakBlock' ? state.combat.serverBreakHurtReceipts : state.combat.hurt_receipts.receipt.recent
+            if (!Array.isArray(value) || value.length > 64) throw Error('Invalid receipt block')
+            for (const [id, record] of value) assign(target, id, record)
+            return
+        }
         case 'recent':
             return assign(state.combat.hurt_receipts.receipt.recent, key, value)
         default:
@@ -312,7 +344,10 @@ export class CombatLayout {
             if (v !== null) assign(['x', 'y', 'z'].includes(key) ? state.world.pos : state.world, key, v)
         }
         for (const r of index.rows.values()) {
-            const value = borrow && r.shared ? r.value : structuredClone(r.value)
+            const value =
+                (borrow && r.shared) || r.value === null || typeof r.value !== 'object'
+                    ? r.value
+                    : structuredClone(r.value)
             restoreRow(state, r.kind, r.key, value)
         }
     }
