@@ -4,7 +4,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { worldDelta, reinsertedWorldKeys } from './world-object-draft.js'
 import { splitPity, joinPity } from './gacha-storage.js'
-import { activityOwner, activityRows, joinActivities } from './activity-storage.js'
+import { activityOwner, activityRows, joinActivities, seasonRows, joinSeasons } from './activity-storage.js'
 import { indexRoster } from './roster-index.js'
 import { petDelta } from './roster-draft.js'
 import { createHomeIndexes, workDeadline, queueDeadline, collectionDeadline, ranchDeadline } from './home-deadlines.js'
@@ -412,6 +412,8 @@ for (const name of [
     add(name, 'activities', {
         ...(name === 'battlePass.seasons'
             ? {
+                  entries: seasonRows,
+                  join: joinSeasons,
                   dimensions: {
                       cycle_start_s: (key) => numericPart(key.split(':')[1]),
                       season_id: (key) => numericPart(key.split(':')[0]),
@@ -423,7 +425,13 @@ for (const name of [
         json: 'condition_values',
     })
 }
-for (const name of ['journey', 'noviceTasks', 'battlePass', 'repeatEvent', 'dailyActive']) header(name, 'activities')
+for (const name of ['journey', 'noviceTasks', 'battlePass', 'repeatEvent']) header(name, 'activities')
+add('dailyActive', 'activities', {
+    single: true,
+    entries: (value) => seasonRows({ head: value }),
+    join: (rows) => joinSeasons(rows).head,
+    json: 'condition_values',
+})
 for (const name of [
     'playableEnemies',
     'playableFinishes',

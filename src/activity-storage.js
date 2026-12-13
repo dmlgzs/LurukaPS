@@ -17,6 +17,50 @@ const sections = {
     growupRuntime: ['eventReplies'],
 }
 const object = (x) => x !== null && typeof x === 'object' && !Array.isArray(x)
+// Day and week roll over independently. Keep each period's bounded
+// counter map separate from level rewards, purchases and UI signatures.
+const cycleKey = /^(head|\d+:\d+):(day|week|forever)$/
+export function* seasonRows(seasons) {
+    const periods = []
+    for (const [id, entry] of Object.entries(seasons)) {
+        if (cycleKey.test(id)) throw Error('Reserved activity period key')
+        const daily = id === 'head'
+        const tasks = daily ? entry : entry?.tasks
+        if (!object(tasks) || (!daily && !/^\d+:\d+$/.test(id))) {
+            yield [id, entry]
+            continue
+        }
+        const shell = { ...tasks }
+        for (const name of ['day', 'week', 'forever']) {
+            const row = tasks[name]
+            if (!object(row)) continue
+            const { counts, ...period } = row
+            shell[name] = {}
+            periods.push([id + ':' + name, { period, condition_values: counts }, true])
+        }
+        yield [id, daily ? shell : { ...entry, tasks: shell }]
+    }
+    yield* periods
+}
+export function joinSeasons(rows) {
+    const result = { ...rows }
+    for (const [key, row] of Object.entries(rows)) {
+        const match = cycleKey.exec(key)
+        if (!match) continue
+        const [, id, name] = match,
+            daily = id === 'head',
+            entry = result[id]
+        const tasks = daily ? entry : entry?.tasks
+        if (!object(row?.period) || !object(tasks?.[name]) || Object.keys(tasks[name]).length)
+            throw Error('Invalid activity period owner')
+        const period = { ...row.period }
+        if (row.condition_values !== undefined) period.counts = row.condition_values
+        const next = { ...tasks, [name]: period }
+        result[id] = daily ? next : { ...entry, tasks: next }
+        delete result[key]
+    }
+    return result
+}
 const prefix = '@cult:'
 export function activityOwner(key) {
     return key.startsWith(prefix) ? key.slice(prefix.length, key.indexOf(':', prefix.length)) : key

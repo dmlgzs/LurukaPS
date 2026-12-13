@@ -2544,6 +2544,73 @@ test('v5 cultivation stores events and assistants independently of historical en
         result.close()
     }
 })
+test('v5 daily rollover and battle pass counters never rewrite weekly claims or other seasons', async (t) => {
+    const file = fixture(t),
+        source = new Store(file),
+        target = file + '.v5',
+        back = file + '.v4'
+    const day = { key: 10, counts: { 'spent:10:3': 5 }, claimed: [] },
+        week = { key: 2, counts: { 1: 2 }, claimed: [8] }
+    const initial = {
+        dailyActive: { day, week, signature: 'unchanged' },
+        battlePass: {
+            activeKey: '1001:50',
+            seasons: {
+                '1001:50': {
+                    level: 2,
+                    free: [1],
+                    tasks: { day, week, forever: { key: '1001:50', counts: { 9: 7 } } },
+                    premiumOrders: { a: { time: 8 } },
+                },
+                '1001:25': { level: 5, tasks: { week } },
+            },
+        },
+    }
+    try {
+        source.login('cycles', () => initial)
+    } finally {
+        source.close()
+    }
+    await migrateStorage(file, target)
+    const db = new Store(target)
+    const change = (s) => {
+        s.dailyActive.day = { key: 11, counts: {}, claimed: [] }
+        s.battlePass.seasons['1001:50'].tasks.day.counts['spent:10:3']++
+    }
+    try {
+        const old = db.read(1, (s) => s.battlePass.seasons)
+        db.db
+            .exec(`CREATE TRIGGER unrelated_period BEFORE UPDATE ON activities WHEN OLD.source_key NOT IN ('1001:50:day','head:day') BEGIN SELECT RAISE(ABORT,'unrelated period');END;
+        CREATE TRIGGER failed_period BEFORE UPDATE ON activities WHEN OLD.source_key='head:day' BEGIN SELECT RAISE(ABORT,'period rollback');END`)
+        assert.throws(() => db.transact(1, 0, change), /period rollback/)
+        assert.deepEqual(db.load(1).state, initial)
+        db.db.exec('DROP TRIGGER failed_period')
+        db.transact(1, 0, change, { defer: true })
+        await db.flushDeferred()
+        assert.deepEqual(old, initial.battlePass.seasons)
+        change(initial)
+        assert.deepEqual(db.load(1).state, initial)
+        assert.equal(
+            db.db
+                .prepare(
+                    "SELECT condition_values FROM activities WHERE kind='battlePass.seasons' AND source_key='1001:50:day'",
+                )
+                .pluck()
+                .get(),
+            '{"spent:10:3":6}',
+        )
+        db.db.exec('DROP TRIGGER unrelated_period')
+    } finally {
+        await db.closeAsync()
+    }
+    await migrateStorage(target, back, { reverse: true })
+    const again = new Store(back)
+    try {
+        assert.deepEqual(again.load(1).state, initial)
+    } finally {
+        again.close()
+    }
+})
 test('map, season and dungeon coordinates project distinct keys without changing the wire state', (t) => {
     const file = fixture(t)
     const state = seed()
