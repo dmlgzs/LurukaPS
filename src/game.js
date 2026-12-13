@@ -633,7 +633,7 @@ function forkV5Report(base) {
     const player = state.player
     const original = base.player
     assetsBefore.set(state, { player: original, events: base.taskEvents })
-    lazyCopy(state, 'taskEvents', base.taskEvents)
+    if (!Object.isFrozen(base.taskEvents)) lazyCopy(state, 'taskEvents', base.taskEvents)
     for (const key of noticeAssets) lazyCopy(player, key, original[key])
     return state
 }
@@ -682,7 +682,7 @@ function forkBattleReport(base, lazy = false) {
             soulessence_infos: lazy ? player.soulessence_infos : structuredClone(player.soulessence_infos),
             heros_info: { ...player.heros_info, battle_infos: structuredClone(player.heros_info.battle_infos) },
         },
-        tasks: structuredClone(base.tasks),
+        tasks: lazy && Object.isFrozen(base.tasks) ? base.tasks : structuredClone(base.tasks),
         taskEvents: lazy ? base.taskEvents : structuredClone(base.taskEvents),
         ...(base.entrust?.run
             ? {

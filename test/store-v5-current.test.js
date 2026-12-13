@@ -1,4 +1,5 @@
 import { achievementFixture } from './achievement-fixture.js'
+import { refreshTaskProgress } from '../src/tasks.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -1085,8 +1086,11 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
         control()
         pulse()
         store.flushPending()
+        const borrowed = store.read(session.id, (s) => s.tasks)
+        assert(borrowed.length > 0 && Object.isFrozen(borrowed))
         pulse()
         const base = store.pending.get(session.id).state
+        assert.equal(base.tasks, borrowed)
         const bag = base.player.sbag_infos
         assert(Object.isFrozen(bag))
         const controlId = f.protocol.byName.get('CSProtoSwitchGroupControlEnd').id
@@ -1126,6 +1130,38 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
         assert(packets.some((p) => p.id === 5008))
         store.flushPending()
         assert(store.load(session.id).state.player.sbag_infos.items.some((x) => x.guid === '987'))
+        const index = borrowed.findIndex((t) => t.nodes.length)
+        assert(index >= 0)
+        store.transact(session.id, 0, (s) => {
+            s.tasks[index].nodes[0].node_values.push(0xdeadbeef)
+        })
+        const stale = store.read(session.id, (s) => s.tasks)
+        assert(Object.isFrozen(stale[index]))
+        const update = (abort) =>
+            store.transact(
+                session.id,
+                0,
+                (s) => {
+                    const changed = refreshTaskProgress(f.tables, s)
+                    assert(changed.includes(s.tasks[index]))
+                    if (abort) throw Error('abort task')
+                },
+                { defer: true, fork: (base) => ({ ...base }) },
+            )
+        assert.throws(() => update(true), /abort task/)
+        assert.equal(
+            store.read(session.id, (s) => s.tasks),
+            stale,
+        )
+        update(false)
+        const repaired = store.read(session.id, (s) => s.tasks)
+        assert.equal(stale[index].nodes[0].node_values.at(-1), 0xdeadbeef)
+        assert.deepEqual(repaired[index], borrowed[index])
+        stale.forEach((t, i) => {
+            if (i !== index) assert.equal(repaired[i], t)
+        })
+        store.flushPending()
+        assert.deepEqual(store.load(session.id).state.tasks[index], repaired[index])
     } finally {
         f.store.close()
     }
