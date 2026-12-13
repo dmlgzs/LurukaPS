@@ -1,6 +1,6 @@
 import { CombatLayout, createLayout } from './combat-layout.js'
 import { randomUUID } from 'node:crypto'
-import { PlayerSections } from './player-sections.js'
+import { PlayerSections, createLegacySections } from './player-sections.js'
 import { Worker } from 'node:worker_threads'
 import { ErrorCode } from './error-codes.js'
 import { publicProfile } from './public-profile.js'
@@ -135,9 +135,13 @@ export class Store {
       CREATE TABLE IF NOT EXISTS chat_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,sender_id INTEGER NOT NULL REFERENCES accounts(id),chat_type INTEGER NOT NULL,target_id TEXT NOT NULL,scope_map INTEGER NOT NULL DEFAULT 0,payload TEXT NOT NULL CHECK(json_valid(payload)));
       CREATE INDEX IF NOT EXISTS chat_sender ON chat_messages(chat_type,sender_id,id);
       CREATE INDEX IF NOT EXISTS chat_target ON chat_messages(chat_type,target_id,id);
-      CREATE TABLE IF NOT EXISTS player_sections(account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE, name TEXT NOT NULL,payload TEXT NOT NULL CHECK(json_valid(payload)),PRIMARY KEY(account_id,name)) WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS store_batch_head(account_id INTEGER PRIMARY KEY REFERENCES players(account_id) ON DELETE CASCADE,revision INTEGER NOT NULL,batch_id TEXT NOT NULL);
       `)
+            if (this.layoutVersion === 4) createLegacySections(this.db)
+            if (
+                version === 5 &&
+                !this.db.prepare("SELECT 1 FROM pragma_table_info('players') WHERE name='layout_version'").get()
+            )
+                throw Error('Experimental v5 layout detected. Export with its original version before import.')
             if (this.layoutVersion === 5 && version === 0) createLayout(this.db)
             if (version !== this.layoutVersion) this.db.pragma('user_version = ' + this.layoutVersion)
         })()
@@ -516,7 +520,9 @@ export class Store {
                 // A lost acknowledgement must match this exact batch, not just a revision.
                 if (!Atomics.load(job.status, 0)) {
                     const receipt = this.db.prepare(
-                        'SELECT 1 FROM store_batch_head h JOIN players p USING(account_id) WHERE h.account_id=? AND h.batch_id=? AND h.revision=? AND p.revision=h.revision',
+                        this.layoutVersion === 5
+                            ? "SELECT 1 FROM receipts h JOIN players p USING(account_id) WHERE h.account_id=? AND h.domain='@commit' AND h.source_key='' AND h.batch_id=? AND h.to_revision=? AND p.revision=h.to_revision"
+                            : 'SELECT 1 FROM store_batch_head h JOIN players p USING(account_id) WHERE h.account_id=? AND h.batch_id=? AND h.revision=? AND p.revision=h.revision',
                     )
                     const committed = job.rows.every((r) => receipt.get(r.id, job.batchId, r.revision + 1))
                     Atomics.store(job.status, 0, committed ? 1 : -1)

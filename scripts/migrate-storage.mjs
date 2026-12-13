@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import { Store } from '../src/store.js'
 import { CombatLayout, createLayout, removeLayout } from '../src/combat-layout.js'
-import { PlayerSections } from '../src/player-sections.js'
+import { PlayerSections, createLegacySections } from '../src/player-sections.js'
 
 function checkDatabase(db) {
     if (db.pragma('integrity_check', { simple: true }) !== 'ok' || db.pragma('foreign_key_check').length)
@@ -64,10 +64,15 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
         const read = dest.prepare('SELECT account_id,revision,state FROM players WHERE account_id=?')
         dest.transaction(() => {
             if (!reverse) createLayout(dest)
+            else createLegacySections(dest)
             const reader = reverse ? new CombatLayout(dest) : new PlayerSections(dest)
             const writer = reverse ? new PlayerSections(dest) : new CombatLayout(dest)
             const save = dest.prepare('UPDATE players SET state=? WHERE account_id=? AND revision=?')
-            const wipe = dest.prepare('DELETE FROM player_sections WHERE account_id=?')
+            const manifest = reverse
+                ? null
+                : dest.prepare(`INSERT INTO player_extensions
+                (account_id,namespace,source_key,ordinal,owner,source_revision,source_hash,codec_version,updated_at_ms,payload)
+                VALUES(?,'@migration','source',0,'legacy',?,?,5,?,?)`)
             for (const account of accounts) {
                 const row = read.get(account.account_id)
                 const id = row.account_id
@@ -80,6 +85,8 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
                 }
                 reader.restore(id, row, state, false)
                 validate(id, state)
+                const sourceHash = hash(state)
+                const omit = state.combat?.breakDamageElements !== undefined
                 if (state.combat?.breakDamageElements !== undefined) {
                     delete state.combat.breakDamageElements
                     omitted++
@@ -87,14 +94,29 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
                 const next = writer.pack(id, state, row.revision)
                 if (save.run(next.json, id, row.revision).changes !== 1) throw Error('Migration revision mismatch')
                 writer.write(id, next.changes)
-                if (!reverse) wipe.run(id)
+                manifest?.run(
+                    id,
+                    row.revision,
+                    sourceHash,
+                    Date.now(),
+                    JSON.stringify({ sourceVersion: version, omitted: omit ? ['combat.breakDamageElements'] : [] }),
+                )
                 const restored = JSON.parse(next.json)
                 writer.clear?.()
                 writer.restore(id, { revision: row.revision }, restored, false)
                 if (!isDeepStrictEqual(restored, state)) throw Error('Round-trip mismatch for player ' + id)
                 digests.set(id, hash(restored))
             }
-            if (reverse) removeLayout(dest)
+            if (reverse) {
+                dest.exec(`INSERT INTO store_batch_head(account_id,revision,batch_id)
+                    SELECT account_id,to_revision,batch_id FROM receipts WHERE domain='@commit' AND source_key=''`)
+                removeLayout(dest)
+            } else {
+                dest.exec(`INSERT INTO receipts(account_id,domain,source_key,ordinal,payload,from_revision,to_revision,batch_id)
+                    SELECT account_id,'@commit','',0,'{}',revision-1,revision,batch_id FROM store_batch_head;
+                    DROP TABLE store_batch_head;
+                    DROP TABLE player_sections;`)
+            }
             dest.pragma('user_version = ' + (reverse ? 4 : 5))
             checkDatabase(dest)
         }).immediate()

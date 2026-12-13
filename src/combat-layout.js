@@ -110,12 +110,14 @@ const tableFor = (kind) => (receipts.has(kind) ? 1 : kind.startsWith('ext.') ? 2
 const attrs = [...Object.values(combatColumns), 'remainder']
 const coords = Object.values(location)
 export function removeLayout(db) {
+    db.exec('ALTER TABLE players DROP COLUMN layout_version')
     removeCore(db)
     removeCollections(db)
     db.exec('DROP TABLE combat_states; DROP TABLE player_extensions; DROP TABLE receipts;')
     for (const name of coords) db.exec('ALTER TABLE players DROP COLUMN ' + name)
 }
 export function createLayout(db) {
+    db.exec('ALTER TABLE players ADD COLUMN layout_version INTEGER NOT NULL DEFAULT 5 CHECK(layout_version=5)')
     createCore(db)
     createCollections(db)
     for (const col of coords)
@@ -129,10 +131,12 @@ export function createLayout(db) {
  CREATE TABLE receipts(
  account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
  domain TEXT NOT NULL,source_key TEXT NOT NULL,ordinal INTEGER NOT NULL,payload TEXT NOT NULL CHECK(json_valid(payload)),
+ from_revision INTEGER,to_revision INTEGER,batch_id TEXT,
  PRIMARY KEY(account_id,domain,source_key)) WITHOUT ROWID;
  CREATE TABLE player_extensions(
  account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
  namespace TEXT NOT NULL,source_key TEXT NOT NULL,ordinal INTEGER NOT NULL, exact_value TEXT,
+ owner TEXT,source_revision INTEGER,source_hash TEXT,codec_version INTEGER,updated_at_ms INTEGER,
  payload TEXT NOT NULL CHECK(json_valid(payload)),
  PRIMARY KEY(account_id,namespace,source_key)) WITHOUT ROWID;`)
 }
@@ -350,7 +354,10 @@ export class CombatLayout {
         this.db = db
         this.write = changeWriter(db)
         this.select = db.prepare(`SELECT revision,${coords},${coreColumns} FROM players WHERE account_id=?`)
-        this.readers = domains.map((t) => db.prepare(`SELECT * FROM ${t} WHERE account_id=? ORDER BY 1,2,ordinal`))
+        const filter = ['', " AND domain<>'@commit'", " AND namespace<>'@migration'"]
+        this.readers = domains.map((t, i) =>
+            db.prepare(`SELECT * FROM ${t} WHERE account_id=?${filter[i]} ORDER BY 1,2,ordinal`),
+        )
     }
     publish(id, revision, index) {
         this.#cache.delete(id)

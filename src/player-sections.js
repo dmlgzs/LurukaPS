@@ -1,4 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
+export function createLegacySections(db) {
+    db.exec(`CREATE TABLE IF NOT EXISTS player_sections(account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE, name TEXT NOT NULL,payload TEXT NOT NULL CHECK(json_valid(payload)),PRIMARY KEY(account_id,name)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS store_batch_head(account_id INTEGER PRIMARY KEY REFERENCES players(account_id) ON DELETE CASCADE,revision INTEGER NOT NULL,batch_id TEXT NOT NULL);`)
+}
 // Only large, infrequently updated roots move out of the hot player row.
 // Keep world, combat, public fields and ranking projections directly queryable.
 const roots = new Set([
