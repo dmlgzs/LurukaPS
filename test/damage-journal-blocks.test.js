@@ -4,6 +4,24 @@ import { forkCombatJournal, damageRecord } from '../src/damage-journal.js'
 import { observeServerBreakElement } from '../src/combat-break.js'
 import { boundedSet } from '../src/combat-state.js'
 
+test('fast combat retains blocks without materializing or publishing failed hits', () => {
+    const flat = {
+        breakDamageElements: Object.fromEntries(
+            Array.from({ length: 128 }, (_, i) => [String(5000000000 + i), { value: i }]),
+        ),
+    }
+    assert.equal(forkCombatJournal(flat, true).breakDamageElements, flat.breakDamageElements)
+    const active = forkCombatJournal(flat)
+    const fast = forkCombatJournal(active, true)
+    assert.equal(typeof Object.getOwnPropertyDescriptor(fast, 'breakDamageElements').get, 'function')
+    const failed = forkCombatJournal(fast)
+    observeServerBreakElement(
+        { state: { combat: failed }, now: 10 },
+        { op: 2, uniqueId: '5000000000', tar_id: '1', buff: { cfg_id: 108001062 } },
+    )
+    assert.deepEqual(damageRecord(fast, '5000000000'), { value: 0 })
+    assert.deepEqual(fast.breakDamageElements, flat.breakDamageElements)
+})
 test('legacy flat history forks across blocks and serializes in FIFO order without leaking rejected edits', () => {
     const key = (i) => String(4294967295 + i)
     const target = '216172782113783850'

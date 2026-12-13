@@ -29,8 +29,11 @@ function active(battle) {
         : null
 }
 
-export function forkCombatJournal(base) {
+export function forkCombatJournal(base, retainOnly = false) {
     const previous = active(base)
+    // A skill or bullet fork must not expand a 2048-entry history just to
+    // carry it forward. A flat legacy journal remains flat until a hit.
+    if (retainOnly && !previous) return { ...base }
     let blocks, size, copy
     if (previous) {
         blocks = previous.blocks.slice()

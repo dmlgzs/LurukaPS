@@ -595,6 +595,7 @@ function persistCombatNotice(draft, base, summon = false, lazy = false) {
         // immutable originals, never a mutable previous transaction draft.
         for (const key of noticeCollections) if (base[key] && Object.isFrozen(base[key])) draft[key] = base[key]
         if (Array.isArray(base.pets) && Object.isFrozen(base.pets)) draft.pets = base.pets
+        if (base.journey?.targets && Object.isFrozen(base.journey.targets)) draft.journey.targets = base.journey.targets
         for (const key of noticeAssets)
             if (base.player[key] && Object.isFrozen(base.player[key])) draft.player[key] = base.player[key]
     }
@@ -695,7 +696,7 @@ function forkBattleReport(base, lazy = false) {
 }
 function forkFastCombat(base, name, request) {
     if (name === 'CSProtoReportSKillVector3') return { ...base, world: { ...base.world } }
-    const battle = base.combat ? { ...base.combat } : undefined,
+    const battle = base.combat ? forkCombatJournal(base.combat, true) : undefined,
         state = { ...base, ...(battle ? { combat: battle } : {}) }
     if (name === 'CSProtoRescueObj') {
         const targets = new Set((request.rescue_infos ?? []).map((row) => String(row.tar_uuid ?? '0')))
