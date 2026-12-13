@@ -85,6 +85,7 @@ const dictionaries = new Set([
     'hitSpRecovery',
 ])
 const presentation = 'enemyPresentation:'
+const unopenedMaps = new WeakMap()
 const trackingDeaths = 'ext.petTrackingDeaths:'
 const cooldown = 'cooldown:'
 const cooldownColumns = { charge_count: 'charge_count', skill_id: 'config_id' }
@@ -680,7 +681,10 @@ function project(state, emit, collect, previous, tails) {
             collect(k, v)
         } else if ((k === 'combatEnemyPresentations' || k === 'petTrackingDeaths') && object(v)) {
             const maps = (head[k] = {})
-            for (const [map, actors] of Object.entries(v)) {
+            for (const map of Object.keys(v)) {
+                const lazy =
+                    k === 'combatEnemyPresentations' && unopenedMaps.get(Object.getOwnPropertyDescriptor(v, map)?.get)
+                const actors = lazy || v[map]
                 if (!object(actors) || !/^\d+$/.test(map) || !Number.isSafeInteger(Number(map))) {
                     if (k === 'petTrackingDeaths') {
                         assign(maps, map, actors)
@@ -689,7 +693,7 @@ function project(state, emit, collect, previous, tails) {
                     throw Error('Invalid enemy presentation map')
                 }
                 assign(maps, map, {})
-                collect((k === 'petTrackingDeaths' ? trackingDeaths : presentation) + map, actors)
+                collect((k === 'petTrackingDeaths' ? trackingDeaths : presentation) + map, actors, !!lazy)
             }
         } else if (k === 'mail' && Array.isArray(v)) {
             head.mail = []
@@ -845,8 +849,51 @@ function readGroup(kind) {
 }
 function groupSize(groups) {
     let count = 0
-    for (const g of groups.values()) count += g.rows.size
+    for (const g of groups.values()) count += g.count ?? g.rows.size
     return count
+}
+// Keep one immutable-revision slice per map. Never fetch more rows from SQL
+// when an old view is opened after a different transaction has committed.
+function typedDisplay(kind, map, rows, p) {
+    let chars = 0
+    for (const r of rows) {
+        if (r[p.map_id] !== map) throw Error('Presentation map mismatch')
+        if (r[p.payload] !== '{}' || r[p.runtime_epoch] === null || r[p.pack_id] === null) return
+        chars += 130 + r[p.entity_key].length
+    }
+    const group = {
+        count: rows.length,
+        chars,
+        pending: true,
+        get rows() {
+            return open().rows
+        },
+        get value() {
+            return open().value
+        },
+    }
+    function open() {
+        const result = emptyGroup(kind)
+        for (const r of inOrder(rows, p.ordinal)) {
+            const key = r[p.entity_key]
+            const actor = Object.freeze({ runtimeEpoch: r[p.runtime_epoch], pack_id: r[p.pack_id] })
+            groupRow(result, key, r[p.ordinal], actor, key.length + 130)
+        }
+        sealCollection(result.value)
+        Object.defineProperties(group, { rows: { value: result.rows }, value: { value: result.value } })
+        group.pending = false
+        return result
+    }
+    return group
+}
+function deferDisplay(parent, name, group, borrow) {
+    function replace(value) {
+        Object.defineProperty(parent, name, { value, writable: true, enumerable: true, configurable: true })
+        return value
+    }
+    const get = () => (borrow ? group.value : replace(copyDecoded(group.value)))
+    unopenedMaps.set(get, group)
+    Object.defineProperty(parent, name, { get, set: replace, configurable: true, enumerable: true })
 }
 function packGroup(kind, input, old, changes) {
     if (old?.value === input) return old
@@ -961,7 +1008,7 @@ export class CombatLayout {
         // Exercise the lazy decoders and reciprocal binding checks even if
         // the Login response consumes only the ID. No mutable clone escapes.
         for (const group of index.collections.values()) if (group.pending && !group.load) void group.value
-        for (const group of index.groups.values()) if (group.pending) void group.value
+        for (const group of index.groups.values()) if (group.pending && group.count === undefined) void group.value
         void state.player?.heros_info?.heros
         return index
     }
@@ -1084,16 +1131,24 @@ export class CombatLayout {
             for (let start = 0; start < raw.length;) {
                 const kind = raw[start][domain]
                 if (tableFor(kind) !== i) throw Error('Invalid player domain ' + kind)
+                let end = start + 1
+                while (end < raw.length && raw[end][domain] === kind) end++
+                const items = raw.slice(start, end)
+                start = end
+                const map = kind.startsWith(presentation) ? Number(kind.slice(presentation.length)) : null
+                if (map !== null) {
+                    const display = typedDisplay(kind, map, items, positions)
+                    if (display) {
+                        index.groups.set(kind, display)
+                        index.chars += display.chars
+                        continue
+                    }
+                }
                 const group = groupedDomain(kind) ? readGroup(kind) : null
                 if (group) index.groups.set(kind, group)
                 const sharedFields = group && fields(kind)
                 const owner = group && i === 2 ? extensionOwner(kind) : null
                 const hero = kind.startsWith(cooldown) ? kind.slice(cooldown.length) : null
-                const map = kind.startsWith(presentation) ? Number(kind.slice(presentation.length)) : null
-                let end = start + 1
-                while (end < raw.length && raw[end][domain] === kind) end++
-                const items = raw.slice(start, end)
-                start = end
                 for (const row of inOrder(items, positions.ordinal)) {
                     const key = row[positions[columns[i][1]]]
                     const r = { ordinal: row[positions.ordinal], payload: row[positions.payload] }
@@ -1174,6 +1229,8 @@ export class CombatLayout {
             if (Array.isArray(target) && kind !== mailDomain) {
                 const items = g.value
                 for (const key of Object.keys(items)) assign(target, key, copyDecoded(items[key]))
+            } else if ((borrow || managedRows) && kind.startsWith(presentation)) {
+                deferDisplay(parent, name, g, borrow)
             } else if (borrow && g.pending && pair?.[0] !== 'mailboxV1') {
                 Object.defineProperty(parent, name, {
                     enumerable: true,
@@ -1289,8 +1346,9 @@ export class CombatLayout {
             chars += row.chars
         }
         const groups = new Map()
-        function collect(kind, input) {
-            const g = packGroup(kind, input, previous.groups.get(kind), changes)
+        function collect(kind, input, unopened = false) {
+            const old = previous.groups.get(kind)
+            const g = unopened && input === old ? old : packGroup(kind, unopened ? input.value : input, old, changes)
             groups.set(kind, g)
             chars += g.chars
         }

@@ -1746,6 +1746,84 @@ test('v5 splits capture, tracking, completion and Pami facts by their original o
         restored.close()
     }
 })
+test('v5 historical enemy maps stay isolated across untouched saves, nested changes and deletes', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const initial = seed()
+    initial.combatEnemyPresentations = {
+        100: { [guid]: { runtimeEpoch: 3, pack_id: 7 } },
+        101: { [guid]: { runtimeEpoch: 4, pack_id: 8 } },
+        102: { [guid]: { runtimeEpoch: 5, pack_id: 9, legacy: { n: 8 } } },
+        103: {},
+    }
+    try {
+        db.login('mapped', () => initial)
+    } finally {
+        db.close()
+    }
+    const store = new Store(file)
+    try {
+        const layout = new CombatLayout(store.db)
+        const row = store.playerById.get(1)
+        const verified = layout.validateLogin(1, row)
+        const remote = verified.groups.get('enemyPresentation:101')
+        assert.equal(remote.pending, true)
+        assert.equal(verified.groups.get('enemyPresentation:102').pending, false)
+        const draft = JSON.parse(row.state)
+        layout.restore(1, row, draft, false, { managedRows: true })
+        draft.combatEnemyPresentations[100][guid].runtimeEpoch++
+        const snapshot = layout.pack(1, draft, row.revision, verified)
+        assert.equal(snapshot.index.groups.get('enemyPresentation:101'), remote)
+        assert.equal(remote.pending, true)
+        assert.equal(verified.groups.get('enemyPresentation:100').pending, false)
+        store.login('mapped', seed, { identityOnly: true })
+        store.setOnline(1, true, 'map-reader')
+        const held = store.read(1, (s) => s.combatEnemyPresentations)
+        const edit = (s) => {
+            s.combatEnemyPresentations[100][guid].runtimeEpoch++
+            s.combatEnemyPresentations[102][guid].legacy.n++
+            delete s.combatEnemyPresentations[103]
+        }
+        store.db.exec(
+            "CREATE TEMP TRIGGER guard_map BEFORE UPDATE ON combat_states WHEN OLD.map_id=101 BEGIN SELECT RAISE(ABORT,'wrote untouched map'); END",
+        )
+        assert.throws(
+            () =>
+                store.transact(
+                    1,
+                    0,
+                    (s) => {
+                        edit(s)
+                        throw Error('discard map draft')
+                    },
+                    { managedRows: true },
+                ),
+            /discard map draft/,
+        )
+        store.transact(1, 0, edit, { managedRows: true, defer: true })
+        await store.flushDeferred()
+        assert.deepEqual(held, initial.combatEnemyPresentations)
+        edit(initial)
+        assert.deepEqual(store.load(1).state, initial)
+        store.transact(
+            1,
+            0,
+            (s) => {
+                delete s.combatEnemyPresentations[100]
+            },
+            { managedRows: true },
+        )
+        delete initial.combatEnemyPresentations[100]
+    } finally {
+        await store.closeAsync()
+    }
+    const check = new Store(file)
+    try {
+        assert.deepEqual(check.load(1).state, initial)
+    } finally {
+        check.close()
+    }
+})
 test('v5 separates enemy presentations per map, exact high water and acquisition counters', (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 }),
