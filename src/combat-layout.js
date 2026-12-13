@@ -82,7 +82,7 @@ const nested = new Map([
     ['mailboxV1', ['views', 'history', 'requests', 'claims', 'all']],
 ])
 const namespace = (name, key) => (name === 'petGuidMigration' ? 'ext.petMigration.' : 'ext.' + name + '.') + key
-const nestedDomain = new Map()
+const nestedDomain = new Map([['gacha.draw', ['gacha', 'draw_receipts']]])
 for (const [name, fields] of nested) for (const field of fields) nestedDomain.set(namespace(name, field), [name, field])
 const displayColumns = { runtimeEpoch: 'runtime_epoch', pack_id: 'pack_id' }
 const actorRoots = new Set(['combatReportHighWaterMs', 'trialGroup', 'retiredNpcArenaSummonTrainer'])
@@ -114,6 +114,7 @@ const businessReceipts = new Set([
     'firstShareReward',
 ])
 const receipts = new Set([
+    'gacha.draw',
     ...businessReceipts,
     'breakBlock',
     'recentBlock',
@@ -660,6 +661,7 @@ export class CombatLayout {
                   : structuredClone(r.value)
             restoreRow(state, r.kind, r.key, value)
         }
+        restoreCollections(state, index, borrow)
         for (const [kind, g] of index.groups) {
             const pair = nestedDomain.get(kind),
                 display = kind.startsWith(presentation),
@@ -683,7 +685,6 @@ export class CombatLayout {
             } else parent[name] = borrow && pair?.[0] !== 'mailboxV1' ? g.value : structuredClone(g.value)
         }
         restoreCore(state, index.core)
-        restoreCollections(state, index, borrow)
         if (borrow && state.petCatchPreviews) Object.freeze(state.petCatchPreviews)
         if (borrow && state.combatEnemyPresentations) Object.freeze(state.combatEnemyPresentations)
     }
@@ -731,14 +732,14 @@ export class CombatLayout {
             rows.set(k, row)
             chars += row.chars
         }
-        const collections = packCollections(state, previous.collections, freeze)
-        const core = packCore(collections.rest)
         const groups = new Map()
         function collect(kind, input) {
             const g = packGroup(kind, input, previous.groups.get(kind), changes)
             groups.set(kind, g)
             chars += g.chars
         }
+        const collections = packCollections(state, previous.collections, freeze, collect)
+        const core = packCore(collections.rest)
         const { head, position } = project(collections.rest, emit, collect)
         for (const [kind, g] of previous.groups)
             if (!groups.has(kind)) for (const key of g.rows.keys()) changes.push([kind, key, -1])

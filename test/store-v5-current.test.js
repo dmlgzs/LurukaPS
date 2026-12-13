@@ -464,6 +464,42 @@ test('v5 keeps per-actor charge counts, empty actors, and ordered client history
         again.close()
     }
 })
+test('v5 shares only equal inheritable pity and preserves distinct retired pool counts on reopen', (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const pool = (id, inherit = 1, gacha_type = 1) => ({
+        gacha_type,
+        gacha_pool: { pool_id: id },
+        guarantee_groups: [{ pity_id: id, inherit, group: 2, type: 1 }],
+        pity: [{ pity_id: id, pity_count: 9, is_completed: false }],
+    })
+    const state = {
+        gacha: {
+            pools: { 1: pool(1), 2: pool(2), 3: pool(3, 0), 4: pool(4, 1, 2) },
+            draw_receipts: { old: { reply: { ok: true } } },
+        },
+    }
+    const shared = () => db.db.prepare("SELECT pity_count FROM gacha WHERE source_key LIKE '@pity:%'").pluck().all()
+    try {
+        db.login('pity', () => state)
+        assert.deepEqual(db.load(1).state, state)
+        assert.deepEqual(shared(), [9])
+        assert.equal(db.db.prepare("SELECT count(*) FROM receipts WHERE domain='gacha.draw'").pluck().get(), 1)
+        db.transact(1, 0, (s) => {
+            s.gacha.pools[2].pity[0].pity_count = 10
+        })
+        assert.deepEqual(shared(), [])
+        state.gacha.pools[2].pity[0].pity_count = 10
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(again.load(1).state, state)
+    } finally {
+        again.close()
+    }
+})
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
     const store = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()

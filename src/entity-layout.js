@@ -2,6 +2,7 @@
 // Nullable columns represent an absent property. Explicit nulls and legacy
 // values of a different wire type retain their exact shape in extra.
 import { isDeepStrictEqual } from 'node:util'
+import { splitPity, joinPity } from './gacha-storage.js'
 import { indexRoster } from './roster-index.js'
 import { changedRows, publishRows } from './dirty-rows.js'
 import { coreDelta } from './player-core-layout.js'
@@ -197,15 +198,16 @@ add('gacha.history', 'gacha_history', {
     json: 'item:items',
 })
 add('gacha.pools', 'gacha', {
+    split: splitPity,
+    join: joinPity,
     nested: 'gacha_pool',
     integer:
-        'gacha_type self_choose_item_id gacha_pool.pool_id:pool_id gacha_pool.pool_draw_count:pool_draw_count gacha_pool.received_stage_count:received_stage_count gacha_pool.draw_up_hero_count:draw_up_hero_count gacha_pool.received_up_count:received_up_count',
+        'gacha_type self_choose_item_id pity_count gacha_pool.pool_id:pool_id gacha_pool.pool_draw_count:pool_draw_count gacha_pool.received_stage_count:received_stage_count gacha_pool.draw_up_hero_count:draw_up_hero_count gacha_pool.received_up_count:received_up_count',
     text: 'last_record_id gacha_pool.last_gacha_time:last_gacha_time',
-    flag: 'gacha_pool.received_self_choose:received_self_choose inheritance_initialized',
-    json: 'pity guarantee_groups gacha_pool.triggered_special_rules:triggered_special_rules gacha_pool.aimed_item_ids:aimed_item_ids',
+    flag: 'gacha_pool.received_self_choose:received_self_choose inheritance_initialized is_completed',
+    json: 'pity guarantee_groups gacha_pool.triggered_special_rules:triggered_special_rules gacha_pool.aimed_item_ids:aimed_item_ids links',
 })
 add('gacha.hero_counts', 'gacha', { wrap: 'hero_count', integer: 'hero_count' })
-add('gacha.draw_receipts', 'gacha', { integer: 'pool:pool_id count time:time_s', json: 'reply' })
 add('mall.localOrders', 'mall', {
     integer: 'purchase_sdk_id count created_at:created_at_s',
     text: 'id:order_id mode product_id requested_amount fingerprint',
@@ -583,12 +585,18 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
     }
     return { value: input, rows: old.rows, patch, chars, count }
 }
-export function packCollections(state, previous, freeze) {
+export function packCollections(state, previous, freeze, collect) {
     const owned = new Set()
     const changes = [],
         groups = new Map(),
         sizes = {}
     const rest = { ...state }
+    if (rest.gacha?.draw_receipts) {
+        if (Array.isArray(rest.gacha.draw_receipts) || typeof rest.gacha.draw_receipts !== 'object')
+            throw Error('Invalid gacha receipt map')
+        collect('gacha.draw', rest.gacha.draw_receipts)
+        rest.gacha = { ...rest.gacha, draw_receipts: {} }
+    }
     let chars = 0
     for (const [name, spec] of layouts) {
         const old = previous.get(name),
