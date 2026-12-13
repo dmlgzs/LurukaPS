@@ -880,6 +880,60 @@ test('v5 9705 pages committed history without opening unrelated collections and 
         store.close()
     }
 })
+test('v5 preserves typed receipt identities, timestamps, rewards and legacy shapes across a failed write and reopen', async (t) => {
+    const file = fixture(t)
+    const db = new Store(file, { layoutVersion: 5 })
+    const state = seed()
+    state.gacha = {
+        draw_receipts: {
+            draw: { pool: 9001, count: 10, time: 1793194357, reply: { gacha_results: [{ guid }] } },
+            retired: { pool: 'old', count: 1, time: 'past', reply: null },
+        },
+    }
+    state.hatchReceipts = { egg: { generation_version: 2, petGuid: guid } }
+    state.hatchCardReceipts = { paid: { consumed_at: 1796403419, status: 'queued', egg_guid: guid } }
+    state.petCaptureResults = { capture: { time: 0, pet_id: 12 } }
+    state.storyKillReceipts = { old: { time: Number.MAX_SAFE_INTEGER, story_ids: [1] } }
+    try {
+        db.login('typed-receipts', () => state)
+        const read = db.db.prepare('SELECT * FROM receipts WHERE source_key=?')
+        const draw = read.get('draw')
+        assert.equal(draw.fingerprint, '[9001,10]')
+        assert.equal(draw.created_at_ms, 1793194357000)
+        assert.deepEqual(JSON.parse(draw.result), state.gacha.draw_receipts.draw.reply)
+        assert.equal(draw.payload, '{}')
+        assert.equal(read.get('egg').generation, 2)
+        assert.equal(read.get('paid').outcome, 'queued')
+        assert.equal(read.get('capture').created_at_ms, 0)
+        assert.equal(read.get('old').created_at_ms, null)
+        assert.deepEqual(db.load(1).state, state)
+        db.transact(
+            1,
+            0,
+            (s) => {
+                s.hatchCardReceipts.paid.status = 'claimed'
+            },
+            { defer: true },
+        )
+        db.db.exec(
+            "CREATE TRIGGER reject_claim BEFORE UPDATE ON receipts WHEN NEW.outcome='claimed' BEGIN SELECT RAISE(ABORT,'claim rollback');END",
+        )
+        await assert.rejects(db.flushDeferred(), /claim rollback/)
+        assert.equal(read.get('paid').outcome, 'queued')
+        db.db.exec('DROP TRIGGER reject_claim')
+        await db.flushDeferred()
+        assert.equal(read.get('paid').outcome, 'claimed')
+        state.hatchCardReceipts.paid.status = 'claimed'
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(again.load(1).state, state)
+    } finally {
+        again.close()
+    }
+})
 test('v5 shares only equal inheritable pity and preserves distinct retired pool counts on reopen', (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 })

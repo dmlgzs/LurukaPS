@@ -152,6 +152,25 @@ function taskScope(kind, key) {
     return { scope_key: parts[0], epoch: Number(parts[1]) }
 }
 const rewardFields = { value: 'reward_lines' }
+const receiptFields = new Map([
+    ['gacha.draw', { pool: 'fingerprint', time: 'created_at_ms', reply: 'result' }],
+    ['hatchReceipts', { generation_version: 'generation' }],
+    ['hatchCardReceipts', { consumed_at: 'created_at_ms', status: 'outcome' }],
+    ['petCaptureResults', { time: 'created_at_ms' }],
+    ['storyKillReceipts', { time: 'created_at_ms' }],
+])
+export function ensureReceiptColumns(db) {
+    const present = new Set(db.prepare("SELECT name FROM pragma_table_info('receipts')").pluck().all())
+    for (const [name, type] of Object.entries({
+        generation: 'INTEGER',
+        created_at_ms: 'INTEGER CHECK(created_at_ms IS NULL OR created_at_ms%1000=0)',
+        outcome: 'TEXT',
+        fingerprint:
+            'TEXT CHECK(fingerprint IS NULL OR (json_valid(fingerprint) AND json_array_length(fingerprint)=2))',
+        result: 'TEXT CHECK(result IS NULL OR json_valid(result))',
+    }))
+        if (!present.has(name)) db.exec(`ALTER TABLE receipts ADD COLUMN ${name} ${type}`)
+}
 const cold = new Set([
     'pets',
     'worldObjects',
@@ -241,6 +260,7 @@ export function createLayout(db) {
  owner TEXT,source_revision INTEGER,source_hash TEXT,codec_version INTEGER,updated_at_ms INTEGER,
  payload TEXT NOT NULL CHECK(json_valid(payload)),
  PRIMARY KEY(account_id,namespace,source_key)) WITHOUT ROWID;`)
+    ensureReceiptColumns(db)
 }
 const columns = [
     ['kind', 'entity_key', ...attrs],
@@ -303,6 +323,15 @@ function fields(kind, key) {
     if (kind === 'energyRemainders') return { value: 'energy_remainder' }
     if (kind === 'energyNaturalRemainders') return { value: 'natural_remainder' }
     if (kind === 'ext.root' && key === 'playerDamageProgress') return { total: 'exact_value' }
+    return receiptFields.get(kind)
+}
+function receiptChars(row) {
+    return (
+        (row.reward_lines?.length ?? 0) +
+        (row.result?.length ?? 0) +
+        (row.fingerprint?.length ?? 0) +
+        (row.outcome?.length ?? 0)
+    )
 }
 function split(kind, key, value) {
     const cols = fields(kind, key)
@@ -310,7 +339,7 @@ function split(kind, key, value) {
         return Array.isArray(value) ? [{}, { reward_lines: JSON.stringify(value) }] : [{ value }, {}]
     if (!cols) return [value, {}]
     if (!cols.value && !object(value)) {
-        if (kind === 'breakValues') return [value, {}]
+        if (kind === 'breakValues' || receiptFields.has(kind)) return [value, {}]
         throw Error('Invalid v5 row: ' + kind)
     }
     const rest = cols.value ? { value } : { ...value },
@@ -318,7 +347,21 @@ function split(kind, key, value) {
     for (const name in cols) {
         const col = cols[name],
             v = rest[name]
-        if (
+        if (col === 'created_at_ms') {
+            if (!Number.isSafeInteger(v) || !Number.isSafeInteger(v * 1000)) continue
+            scalars[col] = v * 1000
+        } else if (col === 'fingerprint') {
+            // Gacha retries compare exactly these two request fields.
+            if (!Number.isSafeInteger(v) || !Number.isSafeInteger(rest.count)) continue
+            scalars[col] = JSON.stringify([v, rest.count])
+            delete rest.count
+        } else if (col === 'result') {
+            if (!object(v)) continue
+            scalars[col] = JSON.stringify(v)
+        } else if (col === 'outcome') {
+            if (typeof v !== 'string') continue
+            scalars[col] = v
+        } else if (
             textCols.has(col)
                 ? typeof v === 'string'
                 : flags.has(col)
@@ -328,8 +371,8 @@ function split(kind, key, value) {
                     : Number.isSafeInteger(v)
         ) {
             scalars[col] = flags.has(col) ? Number(v) : decimalColumns.has(col) ? String(v) : v
-            delete rest[name]
-        }
+        } else continue
+        delete rest[name]
     }
     return [rest, scalars]
 }
@@ -338,9 +381,22 @@ function assemble(kind, key, row) {
     const value = JSON.parse(row.payload)
     const cols = fields(kind, key)
     if (cols)
-        for (const [name, col] of Object.entries(cols))
-            if (row[col] != null)
-                value[name] = flags.has(col) ? Boolean(row[col]) : decimalColumns.has(col) ? Number(row[col]) : row[col]
+        for (const [name, col] of Object.entries(cols)) {
+            const v = row[col]
+            if (v == null) continue
+            if (col === 'fingerprint') {
+                const pair = JSON.parse(v)
+                if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(Number.isSafeInteger))
+                    throw Error('Invalid gacha receipt fingerprint')
+                assign(value, 'pool', pair[0])
+                assign(value, 'count', pair[1])
+            } else if (col === 'created_at_ms') {
+                if (!Number.isSafeInteger(v) || v % 1000 !== 0) throw Error('Invalid receipt time')
+                assign(value, name, v / 1000)
+            } else if (col === 'result') assign(value, name, JSON.parse(v))
+            else if (receiptFields.has(kind)) assign(value, name, v)
+            else value[name] = flags.has(col) ? Boolean(v) : decimalColumns.has(col) ? Number(v) : v
+        }
     return cols?.value ? value.value : value
 }
 // The worker compresses only bounded blocks. Text remains readable without
@@ -702,7 +758,7 @@ function packGroup(kind, input, old, changes) {
                 key,
                 ordinal++,
                 sealed ? value : freeze(assemble(kind, key, { payload, ...scalars })),
-                payload.length + key.length + 128,
+                payload.length + key.length + 128 + receiptChars(scalars),
             )
         }
     }
@@ -856,7 +912,7 @@ export class CombatLayout {
                     if (tableFor(kind) !== i) throw Error('Invalid player domain ' + kind)
                     if (Buffer.isBuffer(r.payload))
                         r.payload = inflateSync(r.payload, { maxOutputLength: 512 * 1024 }).toString('utf8')
-                    const chars = r.payload.length + key.length + 128
+                    const chars = r.payload.length + key.length + 128 + (i === 1 ? receiptChars(r) : 0)
                     if (groupedDomain(kind)) {
                         if (kind.startsWith(cooldown) && kind.slice(cooldown.length) !== row[positions.hero_guid])
                             throw Error('Cooldown owner mismatch')

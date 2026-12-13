@@ -1,4 +1,4 @@
-import { CombatLayout, createLayout } from './combat-layout.js'
+import { CombatLayout, createLayout, ensureReceiptColumns } from './combat-layout.js'
 import { queryDraft } from './query-draft.js'
 import { createHistoryIndex, historyReader } from './entity-layout.js'
 import { homeDeadlines } from './home-deadlines.js'
@@ -260,7 +260,10 @@ export class Store {
             )
                 throw Error('Experimental v5 layout detected. Export with its original version before import.')
             if (this.layoutVersion === 5 && version === 0) createLayout(this.db)
-            if (version === 5) createHistoryIndex(this.db)
+            if (version === 5) {
+                createHistoryIndex(this.db)
+                ensureReceiptColumns(this.db)
+            }
             if (version !== this.layoutVersion) this.db.pragma('user_version = ' + this.layoutVersion)
         })()
         this.#sections =
