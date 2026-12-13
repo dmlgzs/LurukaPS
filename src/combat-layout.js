@@ -812,7 +812,7 @@ export class CombatLayout {
     #online = new Map()
     #pinned
     constructor(db, pinned) {
-        this.#readIndex = db.transaction((id, revision) => this.#loadIndex(id, revision))
+        this.#readIndex = db.transaction((id, revision, eager) => this.#loadIndex(id, revision, eager))
         this.#pinned = pinned
         this.db = db
         this.write = changeWriter(db)
@@ -840,7 +840,7 @@ export class CombatLayout {
     }
     validateLogin(id, row) {
         const state = JSON.parse(row.state)
-        const index = this.restore(id, row, state, true)
+        const index = this.restore(id, row, state, true, true)
         // Exercise the lazy decoders and reciprocal binding checks even if
         // the Login response consumes only the ID. No mutable clone escapes.
         for (const group of index.collections.values()) if (group.pending) void group.value
@@ -907,7 +907,7 @@ export class CombatLayout {
         this.#cache.clear()
         this.#online.clear()
     }
-    #index(id, revision) {
+    #index(id, revision, eager = false) {
         const cached = this.#online.get(id) ?? this.#cache.get(id)
         if (cached?.revision === revision) {
             if (this.#cache.size > 1 && !this.#online.has(id)) {
@@ -916,12 +916,12 @@ export class CombatLayout {
             }
             return cached
         }
-        if (this.db.inTransaction) return this.#loadIndex(id, revision)
-        const index = this.#readIndex(id, revision)
+        if (this.db.inTransaction) return this.#loadIndex(id, revision, eager)
+        const index = this.#readIndex(id, revision, eager)
         this.publish(id, revision, index)
         return index
     }
-    #loadIndex(id, revision) {
+    #loadIndex(id, revision, eager) {
         const player = this.select.get(id)
         const index = {
             tails: {},
@@ -940,7 +940,7 @@ export class CombatLayout {
         }
         if (player.revision !== revision) throw Error('Player revision mismatch: ' + id)
         this.#collections ??= collectionReaders(this.db)
-        readCollections(this.#collections, id, index, freeze)
+        readCollections(this.#collections, id, index, freeze, eager)
         index.chars += coreSize(index.core)
         for (const [i, { stmt, positions }] of this.readers.entries()) {
             const raw = stmt.all(id),
@@ -995,8 +995,8 @@ export class CombatLayout {
         }
         return index
     }
-    restore(id, row, state, borrow) {
-        const index = this.#index(id, row.revision)
+    restore(id, row, state, borrow, eager = !borrow) {
+        const index = this.#index(id, row.revision, eager)
         if (state.__v5Rows !== index.rows.size + groupSize(index.groups))
             throw Error('Incomplete v5 player rows for ' + id)
         delete state.__v5Rows

@@ -513,13 +513,15 @@ function encode(spec, value) {
     data.push(Object.keys(extra).length ? JSON.stringify(extra) : null)
     return data
 }
-function decode(spec, key, values) {
-    const row = JSON.parse(values.at(-1) ?? '{}')
+function decode(spec, key, values, positions) {
+    const extra = values[positions ? positions[spec.fields.length] : spec.fields.length]
+    const row = extra == null ? {} : JSON.parse(extra)
     if (!row || typeof row !== 'object' || Array.isArray(row)) return row
     if (spec.key) row[spec.key] = spec.numeric ? Number(key) : key
-    for (const [i, { field, type, parent, derive }] of spec.fields.entries()) {
+    for (let i = 0; i < spec.fields.length; i++) {
+        const { field, type, parent, derive } = spec.fields[i]
         if (derive) continue
-        const value = values[i]
+        const value = values[positions ? positions[i] : i]
         if (value === null) continue
         const owner = parent ? row[parent] : row
         if (Object.hasOwn(owner, field)) throw Error('Duplicate stored field ' + field)
@@ -614,7 +616,7 @@ export function inOrder(rows, ordinal) {
         }
     return rows
 }
-function storedGroup(name, spec, raw, cols, pk, freeze) {
+function storedGroup(name, spec, raw, cols, pk, freeze, eager) {
     const positions = spec.fields.map((f) => cols.indexOf(f.column))
     positions.push(cols.indexOf('extra'))
     const identity = cols.indexOf(pk),
@@ -625,14 +627,15 @@ function storedGroup(name, spec, raw, cols, pk, freeze) {
         for (const row of inOrder(raw, order)) {
             for (const [i, get] of projected)
                 if (i < 0 || row[i] !== get(row[identity])) throw Error('Inconsistent stored key for ' + name)
-            const key = row[identity],
-                values = positions.map((i) => row[i])
-            append(group, key, record(spec, key, row[order], values, freeze))
+            const key = row[identity]
+            let chars = key.length + 160
+            for (const i of positions) chars += typeof row[i] === 'string' ? row[i].length : 8
+            append(group, key, { ordinal: row[order], chars, value: freeze(decode(spec, key, row, positions)) })
         }
         sealCollection(group.value)
         return group
     }
-    if (!deferredRoots.has(name)) return decodeRows()
+    if (eager || !deferredRoots.has(name)) return decodeRows()
     let chars = 0
     for (const row of raw) {
         chars += 160 + row.length * 8
@@ -687,12 +690,12 @@ export function collectionReaders(db) {
     }
     return readers
 }
-export function readCollections(readers, id, index, freeze) {
+export function readCollections(readers, id, index, freeze, eager) {
     for (const { table, pk, stmt, cols, kind, list } of readers) {
         if (list) {
             const raw = JSON.parse(list.ids.get(id))
             if (raw.length) {
-                const group = storedGroup(list.name, layouts.get(list.name), raw, list.cols, pk, freeze)
+                const group = storedGroup(list.name, layouts.get(list.name), raw, list.cols, pk, freeze, eager)
                 index.collections.set(list.name, group)
                 index.chars += group.chars
             }
@@ -705,7 +708,7 @@ export function readCollections(readers, id, index, freeze) {
             let end = start + 1
             while (end < rows.length && rows[end][kind] === name) end++
             const raw = start === 0 && end === rows.length ? rows : rows.slice(start, end)
-            const group = storedGroup(name, spec, raw, cols, pk, freeze)
+            const group = storedGroup(name, spec, raw, cols, pk, freeze, eager)
             index.collections.set(name, group)
             index.chars += group.chars
             start = end
