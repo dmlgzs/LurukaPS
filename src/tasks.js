@@ -23,49 +23,64 @@ import { taskAcceptStoryCompleted, taskAcceptOwnedPetGroup } from './task-accept
 import { taskPackageEligible, taskPackageRestoreRequired, packageIsolatedTaskIds } from './task-package-scope.js'
 export const asList = (value) => (value == null ? [] : Array.isArray(value) ? value : [value])
 const graphTables = new WeakMap()
-// Share validated text only. Nodes, maps and arrays belong to each reader.
-const taskSources = new WeakMap()
+// Asset changes take effect with a new Tables instance. Bound shared retention
+// per table set by both entry count and the size of their source text.
+const graphCaches = new WeakMap()
 const maxTaskChars = 4 * 1024 * 1024
-function rememberSource(cache, filename, stamp, text) {
-    if (text.length > maxTaskChars) return
-    while (cache.files.size >= 128 || cache.chars + text.length > maxTaskChars) {
-        const oldest = cache.files.keys().next().value
-        cache.chars -= cache.files.get(oldest).text.length
-        cache.files.delete(oldest)
+
+function freezeData(value) {
+    if (value && typeof value === 'object') {
+        for (const child of Object.values(value)) freezeData(child)
+        Object.freeze(value)
     }
-    cache.files.set(filename, { stamp, text })
-    cache.chars += text.length
+    return value
+}
+
+// Freezing a Map alone does not protect its entries. Keep the writable map
+// private, including the third argument passed to forEach callbacks.
+function readonlyNodes(nodes) {
+    const reads = Object.create(null)
+    for (const key of ['get', 'has', 'keys', 'values', 'entries', Symbol.iterator]) reads[key] = nodes[key].bind(nodes)
+    const view = new Proxy(nodes, { get: (target, key) => reads[key] ?? target[key] })
+    reads.forEach = (fn, owner) => nodes.forEach((v, k) => fn.call(owner, v, k, view))
+    return Object.freeze(view)
 }
 export class TaskGraphs {
+    #cache
+    // Keep hot references for this reader even when a long scan evicts shared entries.
+    #local = new Map()
     constructor(tables, directory = path.resolve(tables.dir, '../Config/Task')) {
         this.tables = tables
         this.directory = path.resolve(directory)
-        this.cache = new Map()
+        this.#cache = graphCaches.get(tables)
+        if (!this.#cache) graphCaches.set(tables, (this.#cache = { graphs: new Map(), chars: 0 }))
     }
     get(id) {
         ensure(Number.isInteger(id) && id > 0 && id <= 0xffffffff, 'Invalid task id')
-        if (this.cache.has(id)) return this.cache.get(id)
+        const local = this.#local.get(id)
+        if (local) return local
+        const cache = this.#cache,
+            key = this.directory + '/' + id
+        const hit = cache.graphs.get(key)
+        if (hit) {
+            cache.graphs.delete(key)
+            cache.graphs.set(key, hit)
+            this.#local.set(id, hit.graph)
+            return hit.graph
+        }
         const config = this.tables.find('task', id)
         ensure(config, 'Unknown task')
-        // 1.0 exports retain the actual ast_ asset prefix. Compatibility is
-        // limited to the explicitly configured graph directory, never an old
-        // global data tree; an invalid current graph must not fall back.
-        let filename = path.join(this.directory, `ast_task_client_${id}.json`)
-        let stat = fs.statSync(filename, { throwIfNoEntry: false, bigint: true })
-        if (!stat) {
-            filename = path.join(this.directory, `task_client_${id}.json`)
-            stat = fs.statSync(filename, { throwIfNoEntry: false, bigint: true })
+        // Only a missing current asset permits the directory-local legacy name.
+        let text
+        for (const prefix of ['ast_task_client_', 'task_client_']) {
+            try {
+                text = fs.readFileSync(path.join(this.directory, prefix + id + '.json'), 'utf8')
+                break
+            } catch (err) {
+                if (err.code !== 'ENOENT') throw err
+            }
         }
-        ensure(stat, 'Task graph unavailable', ErrorCode.TaskConfFail)
-        let cache = taskSources.get(this.tables)
-        if (!cache) taskSources.set(this.tables, (cache = { files: new Map(), chars: 0 }))
-        const stamp = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':')
-        const saved = cache.files.get(filename)
-        if (saved) {
-            cache.files.delete(filename)
-            cache.chars -= saved.text.length
-        }
-        const text = saved?.stamp === stamp ? saved.text : fs.readFileSync(filename, 'utf8')
+        ensure(text !== undefined, 'Task graph unavailable', ErrorCode.TaskConfFail)
         const raw = JSON.parse(text)
         ensure(raw.taskId === id, 'Mismatched task graph', ErrorCode.GameConfig)
         const nodes = new Map()
@@ -80,22 +95,31 @@ export class TaskGraphs {
         }
         const start = [...nodes.values()].filter((n) => n.nodeType === 10)
         ensure(start.length === 1 && nodes.has(raw.endNodeId), 'Task graph missing start/end', ErrorCode.GameConfig)
-        const graph = {
-            config: structuredClone(config),
+        freezeData(raw)
+        const graph = Object.freeze({
+            config: freezeData(structuredClone(config)),
             dungeonId: this.tables
                 .get('dungeon_task')
                 .find((row) => String(row.taskIds).split('|').map(Number).includes(id))?.dungeonId,
-            nodes,
+            nodes: readonlyNodes(nodes),
             start: start[0].id,
             end: raw.endNodeId,
-            requirements: asList(raw.openReqContent),
-            controllers: asList(raw.commonControllerData),
-            npcs: asList(raw.createNpcData),
-            transports: asList(raw.otherData),
-        }
-        rememberSource(cache, filename, stamp, text)
+            requirements: Object.freeze(asList(raw.openReqContent)),
+            controllers: Object.freeze(asList(raw.commonControllerData)),
+            npcs: Object.freeze(asList(raw.createNpcData)),
+            transports: Object.freeze(asList(raw.otherData)),
+        })
         graphTables.set(graph, this.tables)
-        this.cache.set(id, graph)
+        this.#local.set(id, graph)
+        if (text.length <= maxTaskChars) {
+            while (cache.graphs.size >= 128 || cache.chars + text.length > maxTaskChars) {
+                const oldest = cache.graphs.keys().next().value
+                cache.chars -= cache.graphs.get(oldest).chars
+                cache.graphs.delete(oldest)
+            }
+            cache.graphs.set(key, { graph, chars: text.length })
+            cache.chars += text.length
+        }
         return graph
     }
 }
