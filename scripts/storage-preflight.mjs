@@ -53,6 +53,7 @@ export function orderHash(state) {
     const keys = (value) => Object.keys(value ?? {})
     return hash([
         keys(state.worldObjects),
+        Object.entries(state.activities ?? {}).map(([id, entry]) => [id, keys(entry?.growupRuntime?.eventReplies)]),
         ...orderedCombat.map((name) => keys(battle?.[name])),
         keys(battle?.hurt_receipts?.receipt?.recent),
         keys(cooldown?.pending_charges),

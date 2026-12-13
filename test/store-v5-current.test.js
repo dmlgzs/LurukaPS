@@ -2469,6 +2469,81 @@ test('v5 narrow ID collections preserve ordinals, deferred views and old mixed t
         db.close()
     }
 })
+test('v5 cultivation stores events and assistants independently of historical endings and archive slots', async (t) => {
+    const file = fixture(t),
+        legacy = new Store(file),
+        target = file + '.new',
+        back = file + '.back'
+    const initial = seed()
+    initial.activities = {
+        60001: {
+            opened: 123,
+            other: { kept: true },
+            growup: {
+                action_count: 0,
+                event_datas: [{ event_id: 1 }, { event_id: 1, finish: true }],
+                assist_chars: [
+                    { assist_char_id: 3, bond: 5 },
+                    { assist_char_id: 4, bond: 8 },
+                ],
+                end_data: { complete_end: [{ id: 7, top_rating: '9223372036854775807' }], marker: 1 },
+                final_wins: [],
+            },
+            growupRuntime: { eventReplies: { 'b:1': { id: 2 }, 'a:2': { id: 3 } } },
+            growupPermanent: { levels: { 3: 2 }, endings: { [guid]: { id: 7 } }, upgrades: {} },
+            growupArchive: { archive: [{ archive_id: 2, guid }], trails: [] },
+        },
+        60002: { growup: { event_datas: null, legacy: [] } },
+    }
+    legacy.login('activity', () => initial)
+    legacy.close()
+    await migrateStorage(file, target)
+    const db = new Store(target)
+    const edit = (s) => {
+        const row = s.activities[60001]
+        row.growup.action_count++
+        row.growup.assist_chars[1].bond++
+        row.growup.event_datas.push({ event_id: 9 })
+        row.growupRuntime.eventReplies['c:4'] = { id: 5 }
+    }
+    try {
+        const old = db.read(1, (s) => s.activities)
+        assert.deepEqual(old, initial.activities)
+        assert(Object.isFrozen(old[60001].growup.event_datas))
+        db.db.exec(`CREATE TEMP TABLE written(k TEXT);
+            CREATE TEMP TRIGGER changed AFTER UPDATE ON activities BEGIN INSERT INTO written VALUES(NEW.source_key);END;
+            CREATE TEMP TRIGGER added AFTER INSERT ON activities BEGIN INSERT INTO written VALUES(NEW.source_key);END;
+            CREATE TEMP TRIGGER removed AFTER DELETE ON activities BEGIN INSERT INTO written VALUES(OLD.source_key);END;
+            CREATE TEMP TRIGGER fail_event AFTER INSERT ON activities WHEN NEW.source_key LIKE '%eventReplies%' BEGIN SELECT RAISE(ABORT,'event rollback');END`)
+        assert.throws(() => db.transact(1, 10411, edit), /event rollback/)
+        assert.deepEqual(db.load(1).state, initial)
+        db.db.exec('DROP TRIGGER fail_event')
+        db.transact(1, 10411, edit)
+        const keys = db.db.prepare('SELECT k FROM written ORDER BY k').pluck().all()
+        assert.deepEqual(keys, [
+            '@cult:60001:growup',
+            '@cult:60001:growup.assist_chars:1',
+            '@cult:60001:growup.event_datas:2',
+            '@cult:60001:growupRuntime.eventReplies:c:4',
+        ])
+        assert.deepEqual(old, initial.activities)
+        edit(initial)
+        assert.deepEqual(db.load(1).state, initial)
+        db.transact(1, 10411, (s) => {
+            delete s.activities[60001].growupRuntime.eventReplies['b:1']
+        })
+        delete initial.activities[60001].growupRuntime.eventReplies['b:1']
+    } finally {
+        db.close()
+    }
+    await migrateStorage(target, back, { reverse: true })
+    const result = new Store(back)
+    try {
+        assert.deepEqual(result.load(1).state, initial)
+    } finally {
+        result.close()
+    }
+})
 test('map, season and dungeon coordinates project distinct keys without changing the wire state', (t) => {
     const file = fixture(t)
     const state = seed()

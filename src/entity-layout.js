@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { worldDelta, reinsertedWorldKeys } from './world-object-draft.js'
 import { splitPity, joinPity } from './gacha-storage.js'
+import { activityOwner, activityRows, joinActivities } from './activity-storage.js'
 import { indexRoster } from './roster-index.js'
 import { petDelta } from './roster-draft.js'
 import { createHomeIndexes, workDeadline, queueDeadline, collectionDeadline, ranchDeadline } from './home-deadlines.js'
@@ -393,7 +394,9 @@ export function rankReader(db) {
     }
 }
 add('activities', 'activities', {
-    dimensions: { activity_id: numericPart },
+    dimensions: { activity_id: (key) => numericPart(activityOwner(key)) },
+    entries: activityRows,
+    join: joinActivities,
     integer: 'opened:opened_at_s level exp progress score next_at_s',
     flag: 'claimed',
     json: 'claims:reward_flags',
@@ -835,7 +838,7 @@ export function restoreCollections(state, index, borrow, managedRows, freeze) {
             Object.defineProperty(parent, field, {
                 enumerable: true,
                 configurable: true,
-                get: () => group.value,
+                get: () => (spec.join ? (group.view ??= freeze(spec.join(group.value))) : group.value),
                 set(value) {
                     Object.defineProperty(this, field, { value, writable: true, enumerable: true, configurable: true })
                 },
@@ -843,7 +846,7 @@ export function restoreCollections(state, index, borrow, managedRows, freeze) {
             continue
         }
         const value = group?.value ?? Object.freeze(spec.array ? [] : {})
-        // A joined formation or pity view belongs to this exact row group.
+        // A joined view belongs to this exact row group.
         // Only a deeply immutable projection can skip splitting it on save.
         if (borrow && group && spec.join && !spec.single) group.view ??= freeze(spec.join(value))
         const restored = group?.view ?? (spec.join ? spec.join(value) : value)
@@ -1007,7 +1010,9 @@ export function packCollections(state, previous, freeze, collect, typedRank) {
         } else if (old?.value !== input && old?.view !== input) {
             group = empty(spec)
             let ordinal = 0
-            for (const [k, value] of Object.entries(spec.split ? spec.split(input) : input)) {
+            const entries = spec.entries ? spec.entries(input) : Object.entries(spec.split ? spec.split(input) : input)
+            for (const [k, value, first] of entries) {
+                if (first) ordinal = 0
                 if (value === undefined && !spec.array) continue
                 const key = keyOf(spec, value, k)
                 let row = old?.rows.get(key)
