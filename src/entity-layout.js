@@ -8,7 +8,8 @@ function collection(table, options) {
     for (const type of ['integer', 'text', 'flag', 'json']) {
         for (const name of options[type]?.split(' ') ?? []) {
             const [field, column = field] = name.split(':')
-            fields.push({ field, column, type })
+            const [prefix, leaf] = field.split('.')
+            fields.push({ field: leaf ?? field, parent: leaf ? prefix : null, column, type })
         }
     }
     return { table, fields, ...options }
@@ -126,8 +127,104 @@ for (const name of [
         json: 'redpoints',
     })
 }
+
+// Manager heads retain whether groups was present. Group IDs are scoped by manager type.
+function splitFormations(managers) {
+    const rows = []
+    for (const manager of managers) {
+        const { groups, ...head } = manager
+        if (Array.isArray(groups)) head.groups = []
+        else if (groups !== undefined) head.groups = groups
+        rows.push({ ...head, row_kind: 'manager' })
+        for (const group of groups ?? []) rows.push({ ...group, manager_type: manager.type, row_kind: 'group' })
+    }
+    return rows
+}
+function joinFormations(rows) {
+    const result = []
+    for (const { row_kind, ...entry } of rows) {
+        if (row_kind === 'manager') result.push(Array.isArray(entry.groups) ? { ...entry, groups: [] } : entry)
+        else {
+            const { manager_type, ...group } = entry
+            const current = result.at(-1)
+            if (row_kind !== 'group' || !current?.groups || current.type !== manager_type)
+                throw Error('Orphan formation')
+            current.groups.push(group)
+        }
+    }
+    return result
+}
+add('player.heros_info.heros', 'heroes', {
+    key: 'guid',
+    array: true,
+    integer:
+        'conf_id hero_lv hero_exp hero_rank hero_star hero_grade type favorability_lv favorability_exp hero_skin dorm_id daily_gift_num wguid',
+    text: 'trial_pet hero_rank_reward pet_id',
+    json: 'system_skill_levels rune_ids store_favor_rewards appearance oguid',
+})
+add('player.sbag_infos.items', 'items', {
+    key: 'guid',
+    array: true,
+    integer: 'itemid:item_id itemnum:quantity itemtype:item_type deadtime:deadtime_s',
+})
+for (const path of ['player.soulessence_infos.soulessences', 'ornaments'])
+    add(path, 'equipments', {
+        key: 'guid',
+        numeric: true,
+        array: true,
+        integer: 'id:config_id lv rank advance exp group:group_id score ele_group grade quality slot_no',
+        flag: 'lock:locked',
+        text: 'wear_hero',
+        json: 'infos affixes',
+    })
+add('player.group_mgrs', 'formations', {
+    array: true,
+    split: splitFormations,
+    join: joinFormations,
+    id: (r) => (r.row_kind === 'manager' ? 'm:' + r.type : r.manager_type + ':' + r.id),
+    integer: 'manager_type id:group_id cur_group last_group src type',
+    text: 'row_kind group_name control:control_guid pet_duel_group_info',
+    json: 'heros:slots',
+})
+add('gacha.history', 'gacha_history', {
+    key: 'record_id',
+    array: true,
+    integer: 'pool_id gacha_type',
+    text: 'gacha_time',
+    json: 'item:items',
+})
+add('gacha.pools', 'gacha', {
+    nested: 'gacha_pool',
+    integer:
+        'gacha_type self_choose_item_id gacha_pool.pool_id:pool_id gacha_pool.pool_draw_count:pool_draw_count gacha_pool.received_stage_count:received_stage_count gacha_pool.draw_up_hero_count:draw_up_hero_count gacha_pool.received_up_count:received_up_count',
+    text: 'last_record_id gacha_pool.last_gacha_time:last_gacha_time',
+    flag: 'gacha_pool.received_self_choose:received_self_choose inheritance_initialized',
+    json: 'pity guarantee_groups gacha_pool.triggered_special_rules:triggered_special_rules gacha_pool.aimed_item_ids:aimed_item_ids',
+})
+add('gacha.hero_counts', 'gacha', { wrap: 'hero_count', integer: 'hero_count' })
+add('gacha.draw_receipts', 'gacha', { integer: 'pool:pool_id count time:time_s', json: 'reply' })
+add('mall.localOrders', 'mall', {
+    integer: 'purchase_sdk_id count created_at:created_at_s',
+    text: 'id:order_id mode product_id requested_amount fingerprint',
+    json: 'recharge monthly gift battlepass',
+})
+add('mall.recharges', 'mall', {
+    array: true,
+    identity: ['purchase_sdk_id'],
+    integer: 'purchase_sdk_id count',
+    text: 'first_recharge_time',
+})
+add('mall.popupQueue', 'mall', {
+    array: true,
+    identity: ['popup_id'],
+    integer: 'popup_id pay_source purchase_sdk_id',
+    json: 'monthly_card_data:popup_data',
+})
+for (const path of ['mall.purchases', 'shopPurchases']) add(path, 'mall', { integer: 'period count' })
+
 for (const [name, spec] of layouts) register(name, spec)
 const keyOf = (spec, value, key) => {
+    if (spec.id) return spec.id(value)
     if (spec.identity) return spec.identity.map((f) => value[f]).join(':')
     if (!spec.key) return key
     const id = value[spec.key]
@@ -161,12 +258,14 @@ function encode(spec, value) {
     if (!spec.wrap && (!value || typeof value !== 'object' || Array.isArray(value)))
         return [...spec.fields.map(() => null), JSON.stringify(value)]
     const extra = spec.wrap ? { [spec.wrap]: value } : { ...value }
+    if (spec.nested && extra[spec.nested]) extra[spec.nested] = { ...extra[spec.nested] }
     if (spec.key) delete extra[spec.key]
-    const data = spec.fields.map(({ field, type }) => {
-        const v = extra[field]
+    const data = spec.fields.map(({ field, type, parent }) => {
+        const owner = parent ? extra[parent] : extra
+        const v = owner?.[field]
         if (v === undefined) return null
         if (type === 'json') {
-            delete extra[field]
+            delete owner[field]
             return JSON.stringify(v)
         }
         if (
@@ -177,7 +276,7 @@ function encode(spec, value) {
                   : !Number.isSafeInteger(v)
         )
             return null
-        delete extra[field]
+        delete owner[field]
         return type === 'flag' ? Number(v) : v
     })
     data.push(Object.keys(extra).length ? JSON.stringify(extra) : null)
@@ -187,11 +286,12 @@ function decode(spec, key, values) {
     const row = JSON.parse(values.at(-1) ?? '{}')
     if (!row || typeof row !== 'object' || Array.isArray(row)) return row
     if (spec.key) row[spec.key] = spec.numeric ? Number(key) : key
-    for (const [i, { field, type }] of spec.fields.entries()) {
+    for (const [i, { field, type, parent }] of spec.fields.entries()) {
         const value = values[i]
         if (value === null) continue
-        if (Object.hasOwn(row, field)) throw Error('Duplicate stored field ' + field)
-        row[field] = type === 'json' ? JSON.parse(value) : type === 'flag' ? Boolean(value) : value
+        const owner = parent ? row[parent] : row
+        if (Object.hasOwn(owner, field)) throw Error('Duplicate stored field ' + field)
+        owner[field] = type === 'json' ? JSON.parse(value) : type === 'flag' ? Boolean(value) : value
     }
     return spec.wrap ? row[spec.wrap] : row
 }
@@ -270,7 +370,9 @@ export function restoreCollections(state, index, borrow) {
         if (Object.hasOwn(parent, field) || (group?.rows.size ?? 0) !== sizes[name])
             throw Error('Invalid collection ' + name)
         const value = group?.value ?? Object.freeze(spec.array ? [] : {})
-        parent[field] = borrow ? value : structuredClone(value)
+        const restored = spec.join ? spec.join(value) : value
+        parent[field] = borrow ? restored : structuredClone(restored)
+        if (borrow && ['sbag_infos', 'soulessence_infos'].includes(spec.path[1])) Object.freeze(parent)
     }
     for (const name of index.collections.keys())
         if (!Object.hasOwn(sizes, name)) throw Error('Orphan collection ' + name)
@@ -295,7 +397,7 @@ export function packCollections(state, previous, freeze) {
         if (old?.value !== input) {
             group = empty(spec)
             let ordinal = 0
-            for (const [k, value] of Object.entries(input)) {
+            for (const [k, value] of Object.entries(spec.split ? spec.split(input) : input)) {
                 if (value === undefined && !spec.array) continue
                 const key = keyOf(spec, value, k)
                 let row = old?.rows.get(key)

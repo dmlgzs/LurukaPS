@@ -77,6 +77,47 @@ test('v5 updates one pet, preserves borrowed snapshots and rolls back sibling ro
         again.close()
     }
 })
+test('v5 keeps asset identities, quantities and order receipts atomic', () => {
+    const db = new Store(':memory:', { layoutVersion: 5 })
+    const state = seed()
+    state.player.sbag_infos = {
+        items: [
+            { guid, itemid: 20, itemnum: 0, deadtime: 123 },
+            { guid: '11', itemid: 20, itemnum: 4 },
+        ],
+    }
+    state.player.soulessence_infos = { soulessences: [{ guid: 1, id: 10003 }] }
+    state.ornaments = [{ guid: 1, id: 10004 }]
+    state.player.group_mgrs = [
+        { type: 1, groups: [{ id: 1, heros: [] }] },
+        { type: 2, groups: [{ id: 1, group_name: 'a' }] },
+    ]
+    state.gacha = {
+        history: [{ record_id: guid, pool_id: 9001, item: [] }],
+        draw_receipts: { a: { pool: 9001, reply: {} } },
+    }
+    state.mall = { localOrders: { a: { product_id: 'x', count: 2 } } }
+    try {
+        db.login('assets', () => state)
+        assert.deepEqual(db.load(1).state, state)
+        assert.equal(db.db.prepare('SELECT quantity FROM items WHERE guid=?').get(guid).quantity, 0)
+        assert.equal(db.db.prepare('SELECT record_id FROM gacha_history').get().record_id, guid)
+        db.db.exec("CREATE TRIGGER fail_order BEFORE UPDATE ON mall BEGIN SELECT RAISE(ABORT,'failed order'); END")
+        assert.throws(
+            () =>
+                db.transact(1, 0, (s) => {
+                    s.player.sbag_infos.items[1].itemnum++
+                    s.gacha.history = []
+                    s.mall.localOrders.a.count++
+                }),
+            /failed order/,
+        )
+        assert.equal(db.db.prepare("SELECT quantity FROM items WHERE guid='11'").get().quantity, 4)
+        assert.deepEqual(db.load(1).state, state)
+    } finally {
+        db.close()
+    }
+})
 test('v4 copy migrates without gameplay, restart round-trips and export preserves old data', async (t) => {
     const file = fixture(t),
         out = file + '.new',
