@@ -1,5 +1,7 @@
 import { achievementFixture } from './achievement-fixture.js'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
+import { hitSpFixture } from './combat-hit-sp-fixture.js'
+import { advanceCombatEnergy, resetCombatEnergyClock, nextCombatEnergyAt } from '../src/combat-energy.js'
 import {
     qualifyCurrentCombatWorld,
     currentFixedGroup,
@@ -3592,11 +3594,120 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
     }
 })
 
+test('v5 solo energy cache rebuilds after reopen without changing balances, clocks or fractional carry', async (t) => {
+    const file = fixture(t),
+        f = hitSpFixture('derived-energy', { pets: true, storage: { file, layoutVersion: 5 } })
+    const db = f.store,
+        id = f.account,
+        hero = f.heroes[0]
+    const count = () =>
+        db.db
+            .prepare(
+                "SELECT count(*) FROM combat_states WHERE kind='energySpec' OR entity_key IN ('energySpecs','energyActorKey')",
+            )
+            .pluck()
+            .get()
+    let live
+    try {
+        db.setOnline(id, true, 'energy')
+        db.transact(id, 0, (s) => {
+            delete s.combat.energySpecs
+            delete s.combat.energyActorKey
+        })
+        f.attributes(hero, { 110: 4170 })
+        f.call('PlayerHatredIncSync', { inc: true, info: { id: String(id), target_obj_ids: [f.targets[0]] } })
+        f.advance(1750)
+        f.call('BattleInfoReduce', { base_time: String(f.time()), battle_info: [] })
+        await db.flushDeferred()
+        live = f.state()
+        assert(live.combat.energyNaturalRemainders[hero] > 0)
+        assert.equal(live.combat.energySpecs[f.petIds[0]].owner, hero)
+        assert.equal(count(), 0)
+        f.state().combat.energySpecs[hero].maxSp = 1
+        assert.deepEqual(f.state().combat.energySpecs, live.combat.energySpecs)
+        db.transact(id, 0, (s) => {
+            s.auditProbe = 1
+        })
+        assert.equal(count(), 0)
+        db.db.exec(
+            "CREATE TRIGGER reject_cache BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'cache rollback'); END",
+        )
+        assert.throws(
+            () =>
+                db.transact(id, 0, (s) => {
+                    delete s.combat.energySpecs
+                }),
+            /cache rollback/,
+        )
+        db.db.exec('DROP TRIGGER reject_cache')
+        assert.deepEqual(f.state().combat.energySpecs, live.combat.energySpecs)
+        db.transact(
+            id,
+            10705,
+            (s) => {
+                s.auditProbe++
+            },
+            { defer: true },
+        )
+        const saving = db.flushDeferred()
+        assert(f.state().combat.energySpecs)
+        db.setOnline(id, true, 'replacement')
+        assert.equal(f.state().combat.energySpecs, undefined)
+        await saving
+        assert.equal(f.state().combat.energyActorKey, undefined)
+        assert.equal(count(), 0)
+        assert.deepEqual(f.state().combat.energyNaturalRemainders, live.combat.energyNaturalRemainders)
+    } finally {
+        await db.closeAsync()
+    }
+    const again = new Store(file)
+    try {
+        const cold = again.load(id).state
+        assert.equal(cold.combat.energySpecs, undefined)
+        assert.equal(cold.combat.energyActorKey, undefined)
+        for (const key of [
+            'energyRemainders',
+            'energyNaturalRemainders',
+            'energyUpdatedAtMs',
+            'energyLocalTimeMs',
+            'petSp',
+        ])
+            assert.deepEqual(cold.combat[key], live.combat[key])
+        assert.deepEqual(cold.player.heros_info.battle_infos, live.player.heros_info.battle_infos)
+        const simulate = (state) => {
+            resetCombatEnergyClock(state)
+            const changed = new Map()
+            for (const ms of [f.time() + 60000, f.time() + 62500]) {
+                advanceCombatEnergy(
+                    { state, tables: f.tables, now: Math.floor(ms / 1000), arena_now_ms: ms },
+                    state.combat,
+                    changed,
+                )
+            }
+            const b = state.combat
+            return [
+                b.energySpecs,
+                b.energyActorKey,
+                b.energyRemainders,
+                b.energyNaturalRemainders,
+                b.petSp,
+                state.player.heros_info.battle_infos,
+                changed,
+                nextCombatEnergyAt(f.tables, state, f.time() + 62500),
+            ]
+        }
+        assert.deepEqual(simulate(cold), simulate(live))
+    } finally {
+        again.close()
+    }
+})
 test('v5 stores one energy row per actor, keeps legacy rates and rolls back a changed pet owner', async (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5 })
     const data = seed()
     const pet = '9007199254740997'
+    data.combat.energyModel = 3
+    data.combat.energyActorKey = guid + ':' + pet
     data.combat.energySpecs = {
         [guid]: { kind: 'hero', maxSp: 100, rate: 4170 },
         [pet]: {
@@ -3608,6 +3719,7 @@ test('v5 stores one energy row per actor, keeps legacy rates and rolls back a ch
     }
     try {
         db.login('energy-actor', () => data)
+        db.setOnline(1, true, 'legacy-owner')
         const owners = db.db
             .prepare("SELECT owner_guid FROM combat_states WHERE kind='energySpec' ORDER BY ordinal")
             .pluck()

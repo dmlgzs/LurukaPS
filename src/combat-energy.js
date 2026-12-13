@@ -45,7 +45,7 @@ function energyActors(c, battle) {
     battle.petSp ??= {}
     battle.energyRemainders ??= {}
     battle.energyActorKey = key
-    battle.energySpecs = energySnapshot(specs)
+    battle.energySpecs = energySnapshot(specs, key)
     battle.energyModel = 3
     return specs
 }

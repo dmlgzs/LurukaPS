@@ -13,6 +13,8 @@ import {
     journalCount,
 } from './damage-journal.js'
 import { serialize } from 'node:v8'
+import { isDeepStrictEqual } from 'node:util'
+import { matchesEnergyRoster } from './roster-index.js'
 import { playerWriter, batchCommitted } from './player-writer.js'
 import { randomUUID, createHash } from 'node:crypto'
 import { PlayerSections, createLegacySections } from './player-sections.js'
@@ -85,6 +87,18 @@ function connectionField(key, value, scope, ownsSummons) {
     }
 }
 const bossTrace = (value) => Array.isArray(value) && value.length <= 32
+// A detached synchronous draft may have cloned a previously sealed cache.
+// Never infer provenance from the shape of a legacy row alone.
+function derivedEnergy(state, connection) {
+    const battle = state.combat
+    if (!connection || state.sharedTeamRun || battle?.npcDuel || battle?.energyModel !== 3 || !battle.energySpecs)
+        return
+    const { energySpecs, energyActorKey } = battle
+    if (matchesEnergyRoster(energySpecs, energyActorKey)) return { energySpecs, energyActorKey }
+    const previous = connection.energy
+    if (previous && previous.energyActorKey === energyActorKey && isDeepStrictEqual(previous.energySpecs, energySpecs))
+        return previous
+}
 // Damage-element attribution lives for this Store. Real connection-scoped
 // receipts can only match that connection. Cross-session Break stays durable.
 export class Store {
@@ -133,7 +147,7 @@ export class Store {
             if (snap) {
                 const live = this.#journals.get(id)
                 if (live?.revision === revision) snap.journal = live.journal
-                if (connection.values) snap.index.session = connection
+                if (connection.values || connection.energy) snap.index.session = connection
                 return snap
             }
         }
@@ -143,6 +157,7 @@ export class Store {
         const battle = state.combat
         if (!connection && (!battle || !Object.hasOwn(battle, 'breakDamageElements')))
             return this.#sections.pack(id, state, revision, baseline)
+        const energy = derivedEnergy(state, connection)
         const saved = { ...state },
             session = {}
         if (connection && bossTrace(state.bossBattleTrace)) {
@@ -154,6 +169,7 @@ export class Store {
             const ownsSummons = battle.summonSession === connection?.token
             for (const key of Object.keys(battle)) {
                 if (key === 'breakDamageElements') continue
+                if (energy && (key === 'energySpecs' || key === 'energyActorKey')) continue
                 const value = battle[key]
                 if (connection && connectionField(key, value, connection.scope, ownsSummons))
                     (session.combat ??= {})[key] = value
@@ -173,8 +189,8 @@ export class Store {
             snap.index.journalEpoch = battle.runtimeEpoch
         // The private index never crosses the worker boundary. Publication
         // below is shared by synchronous, deferred and related-player saves.
-        if (Object.keys(session).length)
-            snap.index.session = { scope: connection.scope, values: structuredClone(session) }
+        const values = Object.keys(session).length ? structuredClone(session) : undefined
+        if (values || energy) snap.index.session = { scope: connection.scope, values, energy }
         return snap
     }
     #sql
@@ -190,7 +206,9 @@ export class Store {
         const connection = this.#connections.get(id)
         if (connection) {
             connection.revision = revision
-            connection.values = index?.session?.scope === connection.scope ? index.session.values : undefined
+            const session = index?.session?.scope === connection.scope ? index.session : undefined
+            connection.values = session?.values
+            connection.energy = session?.energy
         }
         if (index?.session) delete index.session
         if (index) this.#sections.publish(id, revision, index)
@@ -208,6 +226,8 @@ export class Store {
             if (session.bossBattleTrace) state.bossBattleTrace = session.bossBattleTrace
         }
         if (state.combat) {
+            if (connection?.revision === row.revision && connection.energy)
+                Object.assign(state.combat, borrow ? connection.energy : structuredClone(connection.energy))
             const live = this.#journals.get(id)
             if (live?.revision !== row.revision) delete state.combat.breakDamageElements
             else if (!restoreDamageJournal(state.combat, live.journal, borrow, copyJournal))
@@ -431,6 +451,10 @@ export class Store {
                     if (state.combat && typeof state.combat === 'object' && !Array.isArray(state.combat)) {
                         const combat = (state.combat = forkCombatJournal(state.combat, true))
                         const ownsSummons = combat.summonSession === current.token
+                        if (derivedEnergy(state, current)) {
+                            delete combat.energyActorKey
+                            delete combat.energySpecs
+                        }
                         for (const key of Object.keys(combat))
                             if (
                                 key !== 'breakDamageElements' &&
