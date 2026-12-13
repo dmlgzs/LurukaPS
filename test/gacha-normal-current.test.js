@@ -7,12 +7,13 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { parseRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { changedRows } from '../src/dirty-rows.js'
 
-function fixture(name, rng = () => 0) {
+function fixture(name, rng = () => 0, layoutVersion) {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),
         protocol = new Protocol(cfg.base),
-        store = new Store(':memory:')
+        store = new Store(':memory:', { layoutVersion })
     let session = {},
         seq = 1,
         packets = []
@@ -45,6 +46,7 @@ function fixture(name, rng = () => 0) {
         s.taskRecords = [{ task_id: 106010, count: 1 }]
     })
     return {
+        game,
         tables,
         protocol,
         store,
@@ -102,6 +104,61 @@ class GachaConsumer {
     }
 }
 
+test('v5 paid ten-draw propagates only new history positions, rolls back and replays without appending', () => {
+    const f = fixture('v5-history-append', () => 0, 5)
+    try {
+        f.gm('item 501001 31')
+        f.call('GachaDraw', { pool_id: 1001, draw_count: 1 })
+        const id = f.state().player.basic_info.id
+        f.store.transact(id, 0, (s) => {
+            s.gacha.nextRecordId = '9007199254740993'
+        })
+        const original = f.game.handlers.get(9701)
+        const keys = []
+        f.game.handlers.set(9701, (c, r) => {
+            const base = c.state.gacha.history
+            const result = original(c, r)
+            const next = c.state.gacha.history
+            assert.equal(next[0], base[0])
+            assert(Object.isFrozen(next))
+            if (next !== base) keys.push([...changedRows(base, next)])
+            return result
+        })
+        const request = f.frame('GachaDraw', { pool_id: 1001, draw_count: 10 })
+        const before = f.saved()
+        f.store.db.exec(
+            "CREATE TRIGGER cancel_draw BEFORE INSERT ON gacha_history WHEN NEW.ordinal=6 BEGIN SELECT RAISE(ABORT,'cancel draw');END",
+        )
+        assert.throws(() => f.dispatch(request), /cancel draw/)
+        f.store.db.exec('DROP TRIGGER cancel_draw')
+        assert.deepEqual(f.saved(), before)
+        const response = f.dispatch(request),
+            saved = f.saved()
+        assert.equal(saved.state.gacha.history.length, 11)
+        assert.equal(saved.state.gacha.history.at(-1).record_id, '9007199254741002')
+        assert.deepEqual(f.dispatch(request).gacha_results, response.gacha_results)
+        assert.deepEqual(f.state().gacha.history, saved.state.gacha.history)
+        assert.deepEqual(
+            keys,
+            Array.from({ length: 2 }, () => Array.from({ length: 10 }, (_, i) => String(i + 1))),
+        )
+        assert.equal(f.store.db.prepare('SELECT count(*) FROM gacha_history').pluck().get(), 11)
+        f.game.handlers.set(9701, original)
+        f.store.transact(
+            id,
+            0,
+            (s) => {
+                s.gacha.nextRecordId = s.gacha.history.at(-1).record_id
+            },
+            { managedHistory: true },
+        )
+        const duplicate = f.saved()
+        assert.throws(() => f.call('GachaDraw', { pool_id: 1001, draw_count: 1 }), /duplicate or not monotonic/)
+        assert.deepEqual(f.saved(), duplicate)
+    } finally {
+        f.close()
+    }
+})
 test('normal empty assets use real ticket grants, current aiming and paid9701; result/history/cold caches and codec/SQL retry agree', () => {
     const f = fixture('gacha-normal-public'),
         client = new GachaConsumer()

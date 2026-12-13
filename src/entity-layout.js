@@ -828,9 +828,11 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
     let chars = old.chars,
         count = old.rows.size,
         nextOrdinal = old.nextOrdinal ?? count
-    for (const key of keys) {
-        const before = old.rows.get(key),
-            value = input[key]
+    for (const position of keys) {
+        const value = input[position],
+            key = keyOf(spec, value, position),
+            before = old.rows.get(key)
+        if (patch.has(key)) throw Error('Duplicate v5 collection key ' + key)
         if (before && isDeepStrictEqual(before.value, value)) continue
         if (!before) count++
         const ordinal = before?.ordinal ?? nextOrdinal++,

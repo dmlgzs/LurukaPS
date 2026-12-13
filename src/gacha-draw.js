@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { sealDrawAppend } from './dirty-rows.js'
 import localPolicy from '../configs/gacha-local-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -10,6 +11,8 @@ import { bindGachaProbabilityModel, gachaRulesForDraw } from './gacha-probabilit
 import { staticTimeRow } from './time-definitions.js'
 
 const max64 = 0xffffffffffffffffn
+// Key by the exact sealed history, never by account or a reusable pool ID.
+const verifiedLastId = new WeakMap()
 const uint = (n) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff
 const identity = (item) => item.itemtype + ':' + item.itemid
 function saved64(value, message) {
@@ -373,7 +376,7 @@ export class GachaDrawEngine {
         }
         entry.inheritance_initialized = true
     }
-    history(state, config, item, now) {
+    history(state, config, item, now, previousId) {
         const ledger = state.gacha
         ensure(Array.isArray(ledger.history), 'Invalid saved gacha history', ErrorCode.GameConfig)
         const value = ledger.nextRecordId
@@ -385,25 +388,29 @@ export class GachaDrawEngine {
         )
         const id = BigInt(value)
         ensure(id > 0n && id <= max64, 'Gacha history identity space exhausted', ErrorCode.GameConfig)
-        const seen = new Set()
-        for (const row of ledger.history) {
-            ensure(
-                row &&
-                    typeof row === 'object' &&
-                    (typeof row.record_id === 'string' ||
-                        (typeof row.record_id === 'number' && Number.isSafeInteger(row.record_id))) &&
-                    /^\d+$/.test(String(row.record_id)),
-                'Invalid saved gacha history identity',
-                ErrorCode.GameConfig,
-            )
-            const prior = BigInt(row.record_id)
-            ensure(
-                prior > 0n && prior < id && !seen.has(String(prior)),
-                'Gacha history identity is duplicate or not monotonic',
-                ErrorCode.GameConfig,
-            )
-            seen.add(String(prior))
+        // Revalidate after replacement, cache eviction or a sequence gap.
+        if (previousId === undefined || id !== BigInt(previousId) + 1n) {
+            const seen = new Set()
+            for (const row of ledger.history) {
+                ensure(
+                    row &&
+                        typeof row === 'object' &&
+                        (typeof row.record_id === 'string' ||
+                            (typeof row.record_id === 'number' && Number.isSafeInteger(row.record_id))) &&
+                        /^\d+$/.test(String(row.record_id)),
+                    'Invalid saved gacha history identity',
+                    ErrorCode.GameConfig,
+                )
+                const prior = BigInt(row.record_id)
+                ensure(
+                    prior > 0n && prior < id && !seen.has(String(prior)),
+                    'Gacha history identity is duplicate or not monotonic',
+                    ErrorCode.GameConfig,
+                )
+                seen.add(String(prior))
+            }
         }
+        if (Object.isFrozen(ledger.history)) ledger.history = ledger.history.slice()
         ledger.history.push({
             record_id: String(id),
             pool_id: config.gachaId,
@@ -541,6 +548,7 @@ export class GachaDrawEngine {
         )
         payGachaTickets(c, this.tables, type.costItem, fee)
         this.inherit(c.state, config, entry, model.rules)
+        const history = ledger.history
         let newHero = false
         for (let i = 0; i < request.draw_count; i++) {
             const roll = random(c.randomInt, model.scale)
@@ -590,8 +598,16 @@ export class GachaDrawEngine {
                     saved.pity_count++
                 }
             }
-            entry.last_record_id = this.history(c.state, config, item, c.now)
+            entry.last_record_id = this.history(
+                c.state,
+                config,
+                item,
+                c.now,
+                i ? entry.last_record_id : verifiedLastId.get(history),
+            )
         }
+        if (ledger.history !== history && sealDrawAppend(history, ledger.history))
+            verifiedLastId.set(ledger.history, entry.last_record_id)
         pool.last_gacha_time = String(c.now)
         const reply = {
             gacha_results: results,

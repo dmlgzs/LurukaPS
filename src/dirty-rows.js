@@ -1,14 +1,18 @@
 // Revision tokens never retain a save or a previous row. Only immutable
 // dictionaries originating in the published index qualify for sparse writes.
 const versions = new WeakMap()
-export const historyFields = ['storyIds', 'storyWatches']
+const storyFields = ['storyIds', 'storyWatches']
+export const historyFields = [...storyFields, 'gacha.history']
 export function copyWithHistory(base) {
-    const shared = historyFields.filter((key) => versions.has(base[key]))
-    if (!shared.length) return structuredClone(base)
+    const shared = storyFields.filter((key) => versions.has(base[key]))
+    const draws = versions.has(base.gacha?.history)
+    if (!shared.length && !draws) return structuredClone(base)
     const draft = { ...base }
+    if (draws) draft.gacha = { ...base.gacha, history: undefined }
     for (const key of shared) draft[key] = undefined
     const copy = structuredClone(draft)
     for (const key of shared) copy[key] = base[key]
+    if (draws) copy.gacha.history = base.gacha.history
     return copy
 }
 
@@ -27,6 +31,21 @@ function link(parent, next, keys) {
     // chain or failed worker can pin unbounded per-request metadata.
     const depth = (parent.depth ?? 0) + 1
     if (depth <= 128) versions.set(next, { parent, keys, depth })
+}
+// The producer owns the new suffix; no previously stored row may be edited.
+export function sealDrawAppend(base, next) {
+    const parent = versions.get(base)
+    if (!parent) return
+    const keys = []
+    for (let i = base.length; i < next.length; i++) {
+        const row = next[i]
+        for (const item of row.item) Object.freeze(item)
+        Object.freeze(row.item)
+        Object.freeze(row)
+        keys.push(String(i))
+    }
+    link(parent, next, keys)
+    return true
 }
 // Scalar IDs are append-only. Watch events replace a whole flat row.
 export function setHistoryRow(state, field, key, value) {
