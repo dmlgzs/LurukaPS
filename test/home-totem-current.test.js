@@ -90,7 +90,8 @@ test('current6195 charges the current tier, updates permanent hero/pet module12 
                 { build_id: 140010, total_num: 1, used_num: 1, unlock: true },
                 { build_id: 140002, total_num: 5, used_num: 0, unlock: true },
             )
-            petGuid = createPets(tables, draft, species.id, 1, 1001, (min) => min)[0].guid
+            petGuid = createPets(tables, draft, species.id, 1, 1001, (min, max) => (max === undefined ? 0 : min))[0]
+                .guid
             grantRewards(tables, draft, [{ itemtype: 10, itemid: 103, itemnum: 50000 }])
             draft.homeRevision++
         })
@@ -104,6 +105,10 @@ test('current6195 charges the current tier, updates permanent hero/pet module12 
         assert.equal(value(oldHero, 52), '60', 'Stored level3 replaces placed level1, not60+20')
         assert.equal(value(oldHero, 5), '800000')
         assert.equal(value(oldPet, 5), '800000')
+        const slot = initial.pets.indexOf(pet)
+        assert.deepEqual(petModules(tables, initial, pet, [oldHero], slot), oldPet)
+        assert.equal(actorTotemAttributes(tables, initial, { ...pet, guid: 'absent' }, 'pet', slot).size, 0)
+        assert.equal(actorTotemAttributes(tables, initial, { ...pet, type: 2 }, 'pet', slot).size, 0)
         assert.equal(value(oldHero, 53), undefined, 'Uninstantiated inventory is not an effect source')
         assert.equal(actorTotemAttributes(tables, initial, { ...hero, trail: true }, 'hero').size, 0)
         const trial = { ...pet, type: 2, hero_id: hero.guid },

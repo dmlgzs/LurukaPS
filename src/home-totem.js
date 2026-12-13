@@ -109,13 +109,16 @@ export function homeTotemAttributes(tables, state) {
     sums.set(state.home, { tables, revision, attrs })
     return new Map(attrs)
 }
-export function isHomeTotemRecipient(state, actor, kind) {
+export function isHomeTotemRecipient(state, actor, kind, slot) {
     if (actor.trial || actor.trail || actor.is_trial || actor.abyss || actor.type === 2) return false
     const owned = kind === 'hero' ? state.player.heros_info.heros : state.pets
+    // Full roster sync already knows this position. A reordered list or
+    // detached actor still needs the ordinary ownership check.
+    if (Number.isInteger(slot) && slot >= 0 && slot < owned.length && owned[slot] === actor) return true
     return owned.some((row) => row.guid === actor.guid)
 }
-export function actorTotemAttributes(tables, state, actor, kind) {
-    if (!isHomeTotemRecipient(state, actor, kind)) return new Map()
+export function actorTotemAttributes(tables, state, actor, kind, slot) {
+    if (!isHomeTotemRecipient(state, actor, kind, slot)) return new Map()
     const attrs = homeTotemAttributes(tables, state)
     return attrs
 }
