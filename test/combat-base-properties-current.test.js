@@ -1,3 +1,4 @@
+import { enemyBreakBases } from '../src/combat-break-properties.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { combatBases } from '../src/combat-base-properties.js'
@@ -39,4 +40,24 @@ test('combat base conversion follows wire order, changed totals and table scope 
     }
     totals.set(110, 4170)
     assert.notEqual(combatBases(tables, totals), first)
+})
+
+test('enemy Break keeps the original float rounding and invalidates either input even on a reused growth row', () => {
+    const base = { baseAttribute: '1#1.7|5#3.1|110#27.77' }
+    const growth = { baseAttribute: '1#7.3|5#7|110#2.3' }
+    const a = enemyBreakBases(base, growth)
+    assert.equal(a, enemyBreakBases(base, growth))
+    assert.equal(a[1].base, Math.fround(Math.fround(1.7 * 7.3) / 10000))
+    assert.equal(a[110].base, Math.fround(27.77 * 2.3))
+    assert.throws(() => {
+        a[1].base = 0
+    }, TypeError)
+    base.baseAttribute = '1#2'
+    const b = enemyBreakBases(base, growth)
+    assert.equal(b[1].base, Math.fround(Math.fround(2 * 7.3) / 10000))
+    assert(!b[110])
+    growth.baseAttribute = '1#3'
+    assert.equal(enemyBreakBases(base, growth)[1].base, Math.fround(6 / 10000))
+    growth.baseAttribute = '1#bad'
+    assert.throws(() => enemyBreakBases(base, growth), /Invalid attribute pair/)
 })

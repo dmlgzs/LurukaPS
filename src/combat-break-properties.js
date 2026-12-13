@@ -1,11 +1,27 @@
 import { heroModules, petModules, templateProducts, specialAttributes } from './battle.js'
 import { temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { enemyDefinition } from './enemy-state.js'
-import { arenaBaseProperties, combatPropertyValue } from './npc-kibo-properties.js'
+import { combatBases } from './combat-base-properties.js'
+import { combatPropertyValue } from './npc-kibo-properties.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
 const F = Math.fround
+// A growth row can be shared by different monsters. Match both source
+// strings before reusing its most recent immutable base.
+const enemyTemplates = new WeakMap()
+export function enemyBreakBases(base, growth) {
+    const cached = enemyTemplates.get(growth)
+    if (cached && cached.base === base.baseAttribute && cached.growth === growth.baseAttribute) return cached.bases
+    const bases = {}
+    for (const [id, value] of templateProducts(base.baseAttribute, growth.baseAttribute)) {
+        bases[id] = Object.freeze({ base: F(F(value) / (specialAttributes.has(id) ? 10000 : 1)), percent: 0, extra: 0 })
+    }
+    Object.freeze(bases)
+    if (Object.keys(bases).length <= 256)
+        enemyTemplates.set(growth, { base: base.baseAttribute, growth: growth.baseAttribute, bases })
+    return bases
+}
 export function breakActor(c, uuid) {
     c.breakActors ??= new Map()
     if (c.breakActors.has(uuid)) return c.breakActors.get(uuid)
@@ -24,9 +40,7 @@ export function breakActor(c, uuid) {
                     attrs.set(row.attr_id, (attrs.get(row.attr_id) ?? 0) + Number(row.attr_val))
                 for (const row of sub.skills?.skills ?? []) skills[row.skill_id] = row.skill_lv
             }
-        bases = arenaBaseProperties(c.tables, {
-            attrs: [...attrs].map(([attr_id, value]) => ({ attr_id, attr_val: String(value) })),
-        })
+        bases = combatBases(c.tables, attrs)
         level = hero?.hero_lv ?? pet.lv
         camp = 2
     } else if (enemy && !enemy.npc_duel) {
@@ -39,13 +53,7 @@ export function breakActor(c, uuid) {
                 (3000 + (pack?.templateID || config?.enemyType)) * 1000 + enemy.level,
             )
         if (!base || !growth) return null
-        bases = {}
-        for (const [id, value] of templateProducts(base.baseAttribute, growth.baseAttribute))
-            bases[id] = {
-                base: F(F(value) / (specialAttributes.has(id) ? 10000 : 1)),
-                percent: 0,
-                extra: 0,
-            }
+        bases = enemyBreakBases(base, growth)
         level = enemy.level
         camp = pack?.ECampType ?? 2
     } else return null
