@@ -3216,6 +3216,20 @@ test('v5 separates empty reward receipts across task epochs without reinterpreti
         again.close()
     }
 })
+test('v5 rejects a changed primary key in an empty table before schema upgrades or migration', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    try {
+        assert.equal(db.db.prepare('SELECT count(*) FROM home_buildings').pluck().get(), 0)
+        db.db.exec('ALTER TABLE home_buildings RENAME COLUMN guid TO source_key')
+        assert.throws(() => new CombatLayout(db.db), /primary key for home_buildings/)
+    } finally {
+        db.close()
+    }
+    assert.throws(() => new Store(file), /primary key for home_buildings/)
+    await assert.rejects(migrateStorage(file, file + '.back', { reverse: true }), /primary key for home_buildings/)
+    assert(!fs.existsSync(file + '.back'))
+})
 test('v5 home deadline index follows recorded crop and shipping clocks without offline settlement', async (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 })

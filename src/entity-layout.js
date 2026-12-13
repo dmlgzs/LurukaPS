@@ -64,6 +64,22 @@ const layouts = new Map([
 ])
 
 const tables = new Map()
+// Physical table keys must not depend on which child layout registers first.
+const guidTables = new Set(['heroes', 'pets', 'items', 'pet_eggs', 'equipments', 'home_buildings'])
+export function checkStorageKeys(db) {
+    const query = db.prepare('SELECT name FROM pragma_table_info(?) WHERE pk>0 ORDER BY pk').pluck()
+    function check(table, expected) {
+        const actual = query.all(table).join(',')
+        if (actual !== expected)
+            throw Error(`Unexpected v5 primary key for ${table}: expected ${expected}, got ${actual || 'none'}`)
+    }
+    check('accounts', 'id')
+    check('players', 'account_id')
+    for (const [table, { pk }] of tables) check(table, 'account_id,kind,' + pk)
+    check('combat_states', 'account_id,kind,entity_key')
+    check('receipts', 'account_id,domain,source_key')
+    check('player_extensions', 'account_id,namespace,source_key')
+}
 // Materialize only proven components of existing business keys. The raw
 // key still distinguishes legacy values and is never rebuilt from a label.
 function numericPart(key) {
@@ -72,7 +88,10 @@ function numericPart(key) {
 }
 function register(name, spec) {
     const t = spec.table
-    if (!tables.has(t)) tables.set(t, { pk: spec.pk ?? spec.key ?? 'source_key', columns: new Map(), names: [] })
+    if (!tables.has(t)) {
+        const pk = guidTables.has(t) ? 'guid' : t === 'gacha_history' ? 'record_id' : 'source_key'
+        tables.set(t, { pk, columns: new Map(), names: [] })
+    }
     const table = tables.get(t)
     table.names.push(name)
     spec.pk = table.pk

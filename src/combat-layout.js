@@ -20,6 +20,7 @@ import {
 } from './player-core-layout.js'
 import {
     createCollections,
+    checkStorageKeys,
     removeCollections,
     collectionWriter,
     packCollections,
@@ -180,6 +181,7 @@ const receiptFields = new Map([
     ['storyKillReceipts', { time: 'created_at_ms' }],
 ])
 export function ensureLayoutColumns(db) {
+    checkStorageKeys(db)
     function add(table, columns) {
         const present = new Set(db.prepare('SELECT name FROM pragma_table_info(?)').pluck().all(table))
         for (const [name, type] of Object.entries(columns))
@@ -969,6 +971,7 @@ export class CombatLayout {
     #online = new Map()
     #pinned
     constructor(db, pinned) {
+        checkStorageKeys(db)
         this.#readIndex = db.transaction((id, revision, eager) => this.#loadIndex(id, revision, eager))
         this.#pinned = pinned
         this.db = db
