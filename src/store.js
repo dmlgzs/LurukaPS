@@ -786,6 +786,9 @@ export class Store {
         return {
             cache: this.#sections.cacheStats?.(),
             pendingAccounts: this.pending.size,
+            preparationFailures: Array.from(this.pending)
+                .filter(([, p]) => p.prepareFailed)
+                .map(([id]) => id),
             frozenAccounts: [...this.#conflicts.keys()],
             committedJournals: { histories, offlineEntries },
             inFlight: {
@@ -804,11 +807,25 @@ export class Store {
         }
         if (this.db.inTransaction) throw Error('Cannot schedule a nested player flush')
         const rows = []
-        for (const [id, { state, revision, logs = [] }] of this.pending) {
+        let failure
+        for (const [id, draft] of this.pending) {
             if (this.#conflicts.has(id)) continue
-            rows.push({ id, revision, logs, ...this.#snapshot(id, state, revision) })
+            const { state, revision, logs = [] } = draft
+            try {
+                rows.push({ id, revision, logs, ...this.#snapshot(id, state, revision) })
+            } catch (error) {
+                if (this.layoutVersion !== 5) throw error
+                // No batch has been sent. Abort once, then exclude only drafts
+                // that still cannot be sealed. Never split a submitted batch.
+                draft.retryRequired = true
+                if (!draft.prepareFailed) {
+                    draft.prepareFailed = true
+                    return Promise.reject(error)
+                }
+                failure ??= error
+            }
         }
-        if (!rows.length) return Promise.reject(this.#conflicts.get(this.pending.keys().next().value))
+        if (!rows.length) return Promise.reject(failure ?? this.#conflicts.get(this.pending.keys().next().value))
         if (!this.#writer) {
             const writer = new Worker(new URL('./store-writer.js', import.meta.url), {
                 workerData: path.resolve(this.db.name),

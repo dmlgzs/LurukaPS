@@ -681,6 +681,58 @@ test('v5 progress sends dirty IDs across overlapping generations, rejected edits
         again.close()
     }
 })
+test('v5 failed preparation stops new deferred work and lets an unrelated owner retry without losing audit', async (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5, flushIntervalMs: 60000 })
+    let offline = true,
+        calls = 0
+    try {
+        const a = db.login('prepare-a', () => ({ n: 1 })).id,
+            b = db.login('prepare-b', () => ({ n: 2 })).id
+        db.transact(
+            a,
+            10705,
+            (s) => {
+                s.n++
+            },
+            { defer: true, logDeferred: true },
+        )
+        db.transact(
+            b,
+            10705,
+            (s) => {
+                Object.defineProperty(s, 'n', {
+                    enumerable: true,
+                    get() {
+                        if (offline) throw Error('failed preparing b')
+                        return 3
+                    },
+                })
+            },
+            { defer: true, logDeferred: true },
+        )
+        await assert.rejects(async () => db.flushDeferred(), /failed preparing b/)
+        assert.equal(db.playerById.get(a).revision, 0)
+        assert.equal(db.requiresDrain(b), true)
+        assert.deepEqual(db.storageStats().preparationFailures, [b])
+        assert.throws(() => db.transact(b, 10705, () => calls++, { defer: true }), /failed preparing b/)
+        assert.equal(calls, 0)
+        await db.flushDeferred()
+        assert.equal(db.playerById.get(a).revision, 1)
+        assert.equal(db.playerById.get(b).revision, 0)
+        assert.equal(db.pending.size, 1)
+        await assert.rejects(db.closeAsync(), /failed preparing b/)
+        offline = false
+        await db.flushDeferred()
+        assert.equal(db.load(b).state.n, 3)
+        assert.equal(db.playerById.get(b).revision, 1)
+        assert.equal(db.requiresDrain(b), false)
+        assert.deepEqual(db.storageStats().preparationFailures, [])
+        assert.equal(db.db.prepare('SELECT count(*) FROM request_log WHERE message_id=10705').pluck().get(), 2)
+    } finally {
+        offline = false
+        db.close()
+    }
+})
 test('v5 revision conflict freezes only the stale owner and retries unrelated acknowledged work once', async (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5, exclusive: true, flushIntervalMs: 60000 })
