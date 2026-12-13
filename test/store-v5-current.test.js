@@ -5,6 +5,7 @@ import {
     fundCurrentCombatActors,
 } from './combat-normal-current-fixture.js'
 import { refreshTaskProgress } from '../src/tasks.js'
+import { applyRepairVisuals } from '../src/world-repairs.js'
 import { addItems, spend, upgradeInventory, inventoryBefore, inventoryChanged } from '../src/inventory.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -487,6 +488,36 @@ test('v5 elevator records one actual changed object and none on repeat while pre
         assert(!use().some((p) => p.id === 9103))
         assert.deepEqual(touched, [[key], []])
         assert.deepEqual(state().worldObjects[key].state_data, { step: 1, children: [{ step: 3 }] })
+    } finally {
+        store.close()
+    }
+})
+test('v5 rechecking an unchanged bridge keeps the entire map borrowed and still repairs a missing child clock', (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const { store, session, tables } = achievementFixture('v5-bridge', file)
+    try {
+        store.transact(session.id, 0, (s) => {
+            s.worldObjects['100:902630'] = { obj_id: 902630, claims: { repair: { id: 10110, time: 100 } } }
+            applyRepairVisuals(tables, s, 100, 902630)
+        })
+        const update = (fn) => store.transact(session.id, 0, fn, { managedRows: true })
+        let child
+        update((s) => {
+            const before = worldView(s)
+            const output = applyRepairVisuals(tables, s, 100, 902630)
+            assert.equal(worldView(s), before)
+            child = '100:' + output.find((row) => !row.active).obj_id
+        })
+        store.transact(session.id, 0, (s) => {
+            delete s.worldObjects[child].time
+        })
+        update((s) => {
+            const before = worldView(s)
+            applyRepairVisuals(tables, s, 100, 902630)
+            assert.deepEqual([...worldDelta(before, worldView(s))], [child])
+            assert.equal(worldView(s)[child].time, 100)
+        })
     } finally {
         store.close()
     }
