@@ -646,11 +646,16 @@ function storedGroup(name, spec, raw, cols, pk, freeze) {
     }
     return result
 }
-export function readCollections(db, id, index, freeze) {
-    for (const [table, { pk }] of tables) {
+export function collectionReaders(db) {
+    return Array.from(tables, ([table, { pk }]) => {
         const stmt = db.prepare(`SELECT * FROM ${table} WHERE account_id=? ORDER BY kind`).raw()
         const cols = stmt.columns().map((c) => c.name),
             kind = cols.indexOf('kind')
+        return { table, pk, stmt, cols, kind }
+    })
+}
+export function readCollections(readers, id, index, freeze) {
+    for (const { table, pk, stmt, cols, kind } of readers) {
         const rows = stmt.all(id)
         for (let start = 0; start < rows.length;) {
             const name = rows[start][kind],

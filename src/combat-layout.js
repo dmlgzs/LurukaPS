@@ -20,6 +20,7 @@ import {
     packCollections,
     publishCollections,
     readCollections,
+    collectionReaders,
     inOrder,
     restoreCollections,
 } from './entity-layout.js'
@@ -712,6 +713,7 @@ function packGroup(kind, input, old, changes) {
 }
 const rowKey = (kind, key) => kind + '\0' + key
 export class CombatLayout {
+    #collections
     #cache = new Map()
     #online = new Map()
     #pinned
@@ -806,7 +808,8 @@ export class CombatLayout {
             return index
         }
         if (player.revision !== revision) throw Error('Player revision mismatch: ' + id)
-        readCollections(this.db, id, index, freeze)
+        this.#collections ??= collectionReaders(this.db)
+        readCollections(this.#collections, id, index, freeze)
         index.chars += coreSize(index.core)
         for (const [i, { stmt, positions }] of this.readers.entries()) {
             const raw = stmt.all(id),

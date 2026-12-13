@@ -746,6 +746,15 @@ test('v5 opt-in queries skip unrelated domains, preserve pending logs and isolat
         db.close()
     }
 })
+// Count actual executions, including statements prepared before the probe.
+function observePetQueries(t, db, visit) {
+    const proto = Object.getPrototypeOf(db.prepare('SELECT 1'))
+    const all = proto.all
+    t.mock.method(proto, 'all', function (...args) {
+        if (this.database === db && this.source.includes('FROM pets WHERE')) visit()
+        return all.apply(this, args)
+    })
+}
 test('v5 cache protects live and dirty baselines, evicts the least recently read offline account and caps admission', (t) => {
     const db = new Store(fixture(t), { layoutVersion: 5 })
     try {
@@ -755,12 +764,8 @@ test('v5 cache protects live and dirty baselines, evicts the least recently read
                 s.player.basic_info.id = id
                 return s
             })
-        const prepare = db.db.prepare.bind(db.db)
         let visits = 0
-        db.db.prepare = (sql) => {
-            if (sql.includes('SELECT * FROM pets WHERE')) visits++
-            return prepare(sql)
-        }
+        observePetQueries(t, db.db, () => visits++)
         const read = (id) => db.read(id, (s) => s.pets[0].name)
         db.setOnline(1, true)
         read(1)
@@ -844,11 +849,7 @@ test('v5 online accounts keep independent 10705 baselines across overlapping sav
             headers++
             return get(id)
         }
-        const prepare = store.db.prepare.bind(store.db)
-        store.db.prepare = (sql) => {
-            if (sql.includes('SELECT * FROM pets WHERE')) collections++
-            return prepare(sql)
-        }
+        observePetQueries(t, store.db, () => collections++)
         const first = store.flushDeferred()
         pulse(sessions[11])
         await first
@@ -959,9 +960,11 @@ test('a cold v5 query publishes its index only after the transaction succeeds', 
     const noop = () => db.transact(1, 5900, (s) => s.world.map_id, { skipUnchanged: true })
     try {
         const prepare = db.db.prepare.bind(db.db)
-        let visits = 0
+        let visits = 0,
+            prepared = 0
+        observePetQueries(t, db.db, () => visits++)
         db.db.prepare = (sql) => {
-            if (sql.includes('SELECT * FROM pets WHERE')) visits++
+            if (sql.includes('SELECT * FROM pets WHERE')) prepared++
             return prepare(sql)
         }
         assert.throws(
@@ -979,6 +982,7 @@ test('a cold v5 query publishes its index only after the transaction succeeds', 
         assert.equal(visits, 1)
         assert.equal(noop(), 100)
         assert.equal(visits, 2)
+        assert.equal(prepared, 1)
         let retained
         db.transact(
             1,
