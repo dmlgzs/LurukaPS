@@ -1451,6 +1451,53 @@ test('v5 solo login and full reconnect do not load a detached player again after
         store.close()
     }
 })
+test('v5 story writer propagates only the appended ID and replaced watch across pending combat and rollback', (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const { store, game, session, call, tables, protocol } = achievementFixture('v5-stories', file)
+    try {
+        const id = tables.get('story').find((r) => r.id && !(r.mapId || r.mapId_id))?.id
+        assert(id)
+        store.transact(session.id, 1, (s) => {
+            s.storyIds = [12, 13]
+            s.storyWatches = { '12:0:0': { story_id: 12, tag: 0 } }
+        })
+        const entry = protocol.byName.get('CSProtoSetStoryId')
+        const handler = game.handlers.get(entry.id)
+        const key = id + ':0:0'
+        let insert = true
+        game.handlers.set(entry.id, (c, r) => {
+            const ids = c.state.storyIds,
+                watches = c.state.storyWatches
+            assert(Object.isFrozen(ids) && Object.isFrozen(watches))
+            const res = handler(c, r)
+            assert.deepEqual([...changedRows(watches, c.state.storyWatches)], [key])
+            assert.equal(watches['12:0:0'], c.state.storyWatches['12:0:0'])
+            if (insert) assert.deepEqual([...changedRows(ids, c.state.storyIds)], ['2'])
+            else assert.equal(ids, c.state.storyIds)
+            return res
+        })
+        const watch = (param) => call('SetStoryId', { story_id: id, story_type: 0, tag: 0, param })
+        call('BattleInfoReduce', { base_time: '1800000000000', battle_info: [] })
+        const prior = store.pending.get(session.id)
+        assert(prior)
+        store.db.exec(
+            "CREATE TRIGGER cancel_watch BEFORE INSERT ON stories WHEN NEW.kind='storyWatches' BEGIN SELECT RAISE(ABORT,'watch rollback');END",
+        )
+        assert.throws(() => watch(1), /watch rollback/)
+        assert.equal(store.pending.get(session.id), prior)
+        assert.deepEqual(prior.state.storyIds, [12, 13])
+        store.db.exec('DROP TRIGGER cancel_watch')
+        watch(2)
+        insert = false
+        watch(3)
+        const saved = store.load(session.id).state
+        assert.deepEqual(saved.storyIds, [12, 13, id])
+        assert.equal(saved.storyWatches[key].click_count, 3)
+    } finally {
+        store.close()
+    }
+})
 test('v5 identity-only login rejects conflicting legacy fields inside a deferred pet row', (t) => {
     const db = new Store(fixture(t), { layoutVersion: 5 })
     try {

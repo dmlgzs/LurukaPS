@@ -848,7 +848,7 @@ export class CombatLayout {
     }
     validateLogin(id, row) {
         const state = JSON.parse(row.state)
-        const index = this.restore(id, row, state, true, true)
+        const index = this.restore(id, row, state, true, { eager: true })
         // Exercise the lazy decoders and reciprocal binding checks even if
         // the Login response consumes only the ID. No mutable clone escapes.
         for (const group of index.collections.values()) if (group.pending) void group.value
@@ -1006,7 +1006,7 @@ export class CombatLayout {
         }
         return index
     }
-    restore(id, row, state, borrow, eager = !borrow) {
+    restore(id, row, state, borrow, { eager = !borrow, managedHistory = false } = {}) {
         const index = this.#index(id, row.revision, eager)
         if (state.__v5Rows !== index.rows.size + groupSize(index.groups))
             throw Error('Incomplete v5 player rows for ' + id)
@@ -1027,7 +1027,7 @@ export class CombatLayout {
                         : structuredClone(r.value))
             restoreRow(state, r.kind, r.key, value)
         }
-        restoreCollections(state, index, borrow)
+        restoreCollections(state, index, borrow, managedHistory)
         for (const [kind, g] of index.groups) {
             const pair = nestedDomain.get(kind),
                 display = kind.startsWith(presentation),

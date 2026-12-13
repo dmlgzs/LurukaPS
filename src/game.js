@@ -1358,7 +1358,7 @@ export class Game {
                 return [reply({ open_id: r.open_id, pid: a.id, guid: a.id, server_token: session.token })]
             }
             let resumeArena = false
-            const packets = this.store.transact(session.id, e.id, (state, transaction) => {
+            const enter = (state, transaction) => {
                 requireProductionWorkModel(state, this.productionWorkPolicy)
                 enterHeroFoodSession(state, now, session.token)
                 restoreWorldTimeProjection(state)
@@ -1602,7 +1602,8 @@ export class Game {
                 ])
                 resumeArena = !!state.multiCampaign?.arena_status
                 return entryPackets
-            })
+            }
+            const packets = this.store.transact(session.id, e.id, enter, { managedHistory: true })
             session.entered = true
             // Only arena or room restoration needs another detached save.
             const activeState = resumeArena ? this.store.load(session.id).state : undefined,
@@ -2864,6 +2865,7 @@ export class Game {
                 systemUnlockPersistence(
                     dnaTreePersistence({
                         commitOwner,
+                        managedHistory: true,
                         defer:
                             deferredMessages.has(e.name) &&
                             !(e.name === 'CSProtoBattleInfoReduce' && battleTeamRead?.route?.run_id),

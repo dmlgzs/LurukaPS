@@ -6,7 +6,7 @@ import { splitPity, joinPity } from './gacha-storage.js'
 import { indexRoster } from './roster-index.js'
 import { createHomeIndexes, workDeadline, queueDeadline, collectionDeadline, ranchDeadline } from './home-deadlines.js'
 import { compactBindings, restoreBindings, bindingFlags, accessorySlot, heroList } from './binding-layout.js'
-import { changedRows, publishRows } from './dirty-rows.js'
+import { changedRows, publishRows, historyFields } from './dirty-rows.js'
 import { coreDelta } from './player-core-layout.js'
 
 function collection(table, options) {
@@ -580,6 +580,7 @@ export function sealCollection(value) {
 function append(group, key, row) {
     if (group.rows.has(key)) throw Error('Duplicate v5 collection key ' + key)
     group.rows.set(key, row)
+    group.nextOrdinal = row.ordinal + 1
     group.chars += row.chars
     if (Array.isArray(group.value)) group.value.push(row.value)
     else group.value[key] = row.value
@@ -656,6 +657,8 @@ function storedGroup(name, spec, raw, cols, pk, freeze, eager) {
         const group = decodeRows()
         Object.defineProperties(result, { value: { value: group.value }, rows: { value: group.rows } })
         result.pending = false
+        result.nextOrdinal = group.nextOrdinal
+        if (historyFields.includes(name)) publishRows(group.value)
         if (name === 'pets') indexRoster(result)
         return result
     }
@@ -743,7 +746,7 @@ export function copyDecoded(value) {
     }
     return copy
 }
-export function restoreCollections(state, index, borrow) {
+export function restoreCollections(state, index, borrow, managedHistory) {
     const owned = new Set()
     const sizes = state.__collections ?? {}
     delete state.__collections
@@ -770,9 +773,9 @@ export function restoreCollections(state, index, borrow) {
         const value = group?.value ?? Object.freeze(spec.array ? [] : {})
         const restored = spec.join ? spec.join(value) : value
         parent[field] =
-            borrow && !spec.single
+            (borrow && !spec.single) || (managedHistory && historyFields.includes(name))
                 ? restored
-                : spec.join || tracked.includes(name)
+                : spec.join || progressFields.includes(name)
                   ? structuredClone(restored)
                   : copyDecoded(restored)
         if (borrow && ['sbag_infos', 'soulessence_infos'].includes(spec.path[1])) Object.freeze(parent)
@@ -781,7 +784,8 @@ export function restoreCollections(state, index, borrow) {
     for (const name of index.collections.keys())
         if (!Object.hasOwn(sizes, name)) throw Error('Orphan collection ' + name)
 }
-const tracked = ['journey.targets', 'achievements.entries']
+const progressFields = ['journey.targets', 'achievements.entries']
+const tracked = [...progressFields, ...historyFields]
 // The combat notice validator has compared every collection except the
 // independently updated achievement entries. Preserve identity across its
 // detached draft, without sharing mutable shells or reordering string keys.
@@ -811,7 +815,7 @@ export function publishCollections(groups) {
     if (!groups.get('pets')?.pending) indexRoster(groups.get('pets'))
     for (const name of tracked) {
         const group = groups.get(name)
-        if (!group) continue
+        if (!group || group.pending) continue
         if (group.patch) {
             for (const [key, row] of group.patch) group.rows.set(key, row)
             delete group.patch
@@ -822,19 +826,21 @@ export function publishCollections(groups) {
 function sparseGroup(name, spec, old, input, keys, changes, freeze) {
     const patch = new Map()
     let chars = old.chars,
-        count = old.rows.size
+        count = old.rows.size,
+        nextOrdinal = old.nextOrdinal ?? count
     for (const key of keys) {
         const before = old.rows.get(key),
             value = input[key]
         if (before && isDeepStrictEqual(before.value, value)) continue
-        const ordinal = before?.ordinal ?? count++,
+        if (!before) count++
+        const ordinal = before?.ordinal ?? nextOrdinal++,
             encoded = encode(spec, value)
         const row = record(spec, key, ordinal, encoded, freeze)
         patch.set(key, row)
         chars += row.chars - (before?.chars ?? 0)
         change(changes, name, spec, key, before, ordinal, encoded)
     }
-    return { value: input, rows: old.rows, patch, chars, count }
+    return { value: input, rows: old.rows, patch, chars, count, nextOrdinal }
 }
 export function packCollections(state, previous, freeze, collect) {
     const owned = new Set()

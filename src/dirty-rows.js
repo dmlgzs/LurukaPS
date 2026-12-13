@@ -1,6 +1,16 @@
 // Revision tokens never retain a save or a previous row. Only immutable
 // dictionaries originating in the published index qualify for sparse writes.
 const versions = new WeakMap()
+export const historyFields = ['storyIds', 'storyWatches']
+export function copyWithHistory(base) {
+    const shared = historyFields.filter((key) => versions.has(base[key]))
+    if (!shared.length) return structuredClone(base)
+    const draft = { ...base }
+    for (const key of shared) draft[key] = undefined
+    const copy = structuredClone(draft)
+    for (const key of shared) copy[key] = base[key]
+    return copy
+}
 
 export function publishRows(value) {
     const token = versions.get(value)
@@ -11,6 +21,26 @@ export function publishRows(value) {
     } else if (Object.isFrozen(value)) versions.set(value, {})
 }
 
+function link(parent, next, keys) {
+    Object.freeze(next)
+    // Fall back to one full comparison for a long outage. No version
+    // chain or failed worker can pin unbounded per-request metadata.
+    const depth = (parent.depth ?? 0) + 1
+    if (depth <= 128) versions.set(next, { parent, keys, depth })
+}
+// Scalar IDs are append-only. Watch events replace a whole flat row.
+export function setHistoryRow(state, field, key, value) {
+    const base = state[field]
+    if (!Object.isFrozen(base)) {
+        base[key] = value
+        return
+    }
+    const next = Array.isArray(base) ? base.slice() : { ...base }
+    next[key] = Object.freeze(value)
+    const parent = versions.get(base)
+    if (parent) link(parent, next, [String(key)])
+    state[field] = next
+}
 // The two progress observers replace complete rows and return exactly the
 // changed IDs. Existing rows are frozen so an in-place edit cannot leak.
 export function observeRows(state, root, field, observe) {
@@ -32,11 +62,7 @@ export function observeRows(state, root, field, observe) {
             if (row?.leafCounts) Object.freeze(row.leafCounts)
             Object.freeze(row)
         }
-        Object.freeze(next)
-        // Fall back to one full comparison for a long outage. No version
-        // chain or failed worker can pin unbounded per-request metadata.
-        const depth = (parent.depth ?? 0) + 1
-        if (depth <= 128) versions.set(next, { parent, keys, depth })
+        link(parent, next, keys)
     }
     return ids
 }

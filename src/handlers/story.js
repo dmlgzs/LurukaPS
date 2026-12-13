@@ -2,6 +2,7 @@ import { recordStoryCampaignStoryReceipt } from '../story-campaign-story-receipt
 import { settleStoryCampaignStory } from './story-campaign.js'
 import { ensure } from './common.js'
 import { registerStoryBattle } from '../story-battle.js'
+import { setHistoryRow } from '../dirty-rows.js'
 import { flushTaskSyncAfterStories } from '../tasks.js'
 export function registerStory(on, tables) {
     registerStoryBattle(on, tables)
@@ -13,11 +14,12 @@ export function registerStory(on, tables) {
         const map = typeof config.mapId === 'number' ? config.mapId : config.mapId_id
         ensure(!map || map === c.state.world.map_id, 'Story belongs to another map')
         c.state.storyIds ??= []
-        if (!c.state.storyIds.includes(r.story_id)) c.state.storyIds.push(r.story_id)
+        if (!c.state.storyIds.includes(r.story_id))
+            setHistoryRow(c.state, 'storyIds', c.state.storyIds.length, r.story_id)
         c.state.storyWatches ??= {}
         const key = `${r.story_id}:${type}:${r.tag || 0}`,
             old = c.state.storyWatches[key]
-        c.state.storyWatches[key] = {
+        setHistoryRow(c.state, 'storyWatches', key, {
             story_id: r.story_id,
             story_type: type,
             tag: r.tag || 0,
@@ -25,7 +27,7 @@ export function registerStory(on, tables) {
             last_time: c.now,
             full_watch: !!old?.full_watch || !r.is_skip,
             click_count: r.param || 0,
-        }
+        })
         recordStoryCampaignStoryReceipt(c, r)
         c.push('CSProtoStorySync', { infos: { infos: [r.story_id] } })
         flushTaskSyncAfterStories(c.tables, c.state, (snapshot) => c.push('CSProtoTaskSync', snapshot))
