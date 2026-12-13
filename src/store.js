@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { PlayerSections } from './player-sections.js'
 import { Worker } from 'node:worker_threads'
 import { ErrorCode } from './error-codes.js'
@@ -45,6 +46,7 @@ function copyJournal(rows, previous) {
 // damage and Break receipts, HP and generation fences remain durable.
 export class Store {
     #sections
+    #lock
     #snapshot(id, state, revision) {
         const battle = state.combat
         if (!battle?.breakDamageElements) return this.#sections.pack(id, state, revision)
@@ -54,8 +56,9 @@ export class Store {
             journal: copyJournal(breakDamageElements, this.#journals.get(id)?.journal),
         }
     }
-    #save(id, snap) {
-        if (this.savePlayer.run(snap.json, Date.now(), id).changes !== 1) throw Error('Player not found')
+    #save(id, snap, revision) {
+        if (this.savePlayer.run(snap.json, Date.now(), id, revision).changes !== 1)
+            throw Error('Player revision mismatch: ' + id)
         this.#sections.write(id, snap.changes)
     }
     #journals = new Map()
@@ -79,10 +82,29 @@ export class Store {
     // Keep the committed JSON, never a mutable reference to a former draft.
     #flushed = new Map()
 
-    constructor(filename, { flushIntervalMs = 5000 } = {}) {
+    constructor(filename, { flushIntervalMs = 5000, exclusive = false } = {}) {
         if (!Number.isInteger(flushIntervalMs) || flushIntervalMs < 1000 || flushIntervalMs > 60000)
             throw Error('Invalid deferred flush interval')
         if (filename !== ':memory:') fs.mkdirSync(path.dirname(filename), { recursive: true })
+        if (exclusive && filename !== ':memory:') {
+            const lock = new Database(path.resolve(filename) + '.owner.sqlite', { timeout: 0 })
+            try {
+                lock.exec('BEGIN EXCLUSIVE')
+                this.#lock = lock
+            } catch (error) {
+                lock.close()
+                throw Error('Player database already in use', { cause: error })
+            }
+        }
+        try {
+            this.#open(filename, flushIntervalMs)
+        } catch (error) {
+            this.db?.close()
+            this.#lock?.close()
+            throw error
+        }
+    }
+    #open(filename, flushIntervalMs) {
         this.db = new Database(filename)
         this.db.pragma('foreign_keys = ON')
         this.db.pragma('busy_timeout = 5000')
@@ -100,6 +122,7 @@ export class Store {
       CREATE INDEX IF NOT EXISTS chat_sender ON chat_messages(chat_type,sender_id,id);
       CREATE INDEX IF NOT EXISTS chat_target ON chat_messages(chat_type,target_id,id);
       CREATE TABLE IF NOT EXISTS player_sections(account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE, name TEXT NOT NULL,payload TEXT NOT NULL CHECK(json_valid(payload)),PRIMARY KEY(account_id,name)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS store_batch_head(account_id INTEGER PRIMARY KEY REFERENCES players(account_id) ON DELETE CASCADE,revision INTEGER NOT NULL,batch_id TEXT NOT NULL);
       PRAGMA user_version = 4;`)
         })()
         this.#sections = new PlayerSections(this.db)
@@ -107,7 +130,7 @@ export class Store {
         this.playerById = this.db.prepare('SELECT state,revision FROM players WHERE account_id=?')
         this.playerExistence = this.db.prepare('SELECT 1 AS found FROM players WHERE account_id=?')
         this.savePlayer = this.db.prepare(
-            'UPDATE players SET state=?,revision=revision+1,updated_at=? WHERE account_id=?',
+            'UPDATE players SET state=?,revision=revision+1,updated_at=? WHERE account_id=? AND revision=?',
         )
         this.log = this.db.prepare('INSERT INTO request_log(account_id,message_id,status,created_at) VALUES(?,?,?,?)')
         this.failedRequest = this.db.prepare(
@@ -297,8 +320,8 @@ export class Store {
                 const previousLogs = this.pending.get(id)?.logs ?? []
                 const committed = this.db
                     .transaction(() => {
-                        const snap = this.#snapshot(id, state, revision)
-                        this.#save(id, snap)
+                        const snap = this.#snapshot(id, state, pending?.revision ?? revision)
+                        this.#save(id, snap, pending?.revision ?? revision)
                         for (const entry of previousLogs) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                         this.log.run(id, messageId, 'ok', Date.now())
                         return snap
@@ -352,7 +375,7 @@ export class Store {
                     return result
                 }
                 const snap = this.#snapshot(id, state, revision)
-                this.#save(id, snap)
+                this.#save(id, snap, revision)
                 published.set(id, [revision + 1, snap.journal])
                 if (!related.size && !this.commitHook) committed = snap
                 for (const entry of this.pending.get(id)?.logs ?? [])
@@ -360,7 +383,7 @@ export class Store {
                 this.log.run(id, messageId, 'ok', Date.now())
                 for (const [peer, draft] of related) {
                     const data = this.#snapshot(peer, draft.state, draft.revision)
-                    this.#save(peer, data)
+                    this.#save(peer, data, draft.revision)
                     published.set(peer, [draft.revision + 1, data.journal])
                     for (const entry of this.pending.get(peer)?.logs ?? [])
                         this.log.run(peer, entry.messageId, 'ok', entry.createdAt)
@@ -471,23 +494,25 @@ export class Store {
                 this.#writer = undefined
                 const job = this.#flight
                 if (!job) return
-                // If the worker died after COMMIT but before signalling, the
-                // atomic batch and the single-writer barrier let us check one row.
+                // A lost acknowledgement must match this exact batch, not just a revision.
                 if (!Atomics.load(job.status, 0)) {
-                    const first = job.rows[0]
-                    const saved = this.db.prepare('SELECT revision FROM players WHERE account_id=?').get(first.id)
-                    Atomics.store(job.status, 0, saved?.revision === first.revision + 1 ? 1 : -1)
+                    const receipt = this.db.prepare(
+                        'SELECT 1 FROM store_batch_head h JOIN players p USING(account_id) WHERE h.account_id=? AND h.batch_id=? AND h.revision=? AND p.revision=h.revision',
+                    )
+                    const committed = job.rows.every((r) => receipt.get(r.id, job.batchId, r.revision + 1))
+                    Atomics.store(job.status, 0, committed ? 1 : -1)
                 }
                 this.#finishFlush('Player writer exited')
             })
         }
         const status = new Int32Array(new SharedArrayBuffer(4))
         const writer = this.#writer
-        const seq = ++this.#sequence
-        writer.postMessage({ rows: rows.map(({ journal, sections, ...row }) => row), status, seq })
+        const seq = ++this.#sequence,
+            batchId = randomUUID()
+        writer.postMessage({ batchId, rows: rows.map(({ journal, sections, ...row }) => row), status, seq })
         for (const row of rows) row.token = this.readCacheToken(row.id)
         writer.ref()
-        this.#flight = { rows, status, seq, ...Promise.withResolvers() }
+        this.#flight = { batchId, rows, status, seq, ...Promise.withResolvers() }
         return this.#flight.promise
     }
     // Synchronous commits and shutdown must see the previous batch outcome
@@ -534,7 +559,7 @@ export class Store {
             .transaction(() => {
                 for (const [id, { state, logs, revision }] of this.pending) {
                     const snap = this.#snapshot(id, state, revision)
-                    this.#save(id, snap)
+                    this.#save(id, snap, revision)
                     retainSnapshot(flushed, id, snap.json, revision + 1, snap.sections)
                     published.set(id, [revision + 1, snap.journal])
                     for (const entry of logs ?? []) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
@@ -558,5 +583,6 @@ export class Store {
         this.#writer?.terminate()
         this.#writer = undefined
         this.db.close()
+        this.#lock?.close()
     }
 }
