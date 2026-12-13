@@ -3,6 +3,7 @@ import Database from 'better-sqlite3'
 import assert from 'node:assert/strict'
 import { CombatLayout } from '../src/combat-layout.js'
 import { PlayerSections } from '../src/player-sections.js'
+import { orderHash } from './storage-preflight.mjs'
 function open(name) {
     const db = new Database(name, { readonly: true, fileMustExist: true })
     db.pragma('query_only = ON')
@@ -19,7 +20,9 @@ function open(name) {
             state = JSON.parse(row.state)
         if (!reader && state.__playerSections) throw Error('Unexpected v3 partition manifest')
         reader?.restore(id, row, state, false)
-        if (state.combat) delete state.combat.breakDamageElements
+        if (version === 5)
+            assert.equal(state.combat?.breakDamageElements, undefined, 'Persisted runtime history for account ' + id)
+        else if (state.combat) delete state.combat.breakDamageElements
         return { revision: row.revision, updated: row.updated_at, state }
     }
     return { db, version, read, ids, accounts }
@@ -35,16 +38,7 @@ try {
         const first = a.read(id),
             second = b.read(id)
         assert.deepEqual(first, second, 'Save mismatch for account ' + id)
-        for (const key of ['serverBreakHurtReceipts', 'elements', 'bullets']) {
-            assert.deepEqual(
-                Object.keys(first.state.combat?.[key] ?? {}),
-                Object.keys(second.state.combat?.[key] ?? {}),
-            )
-        }
-        assert.deepEqual(
-            Object.keys(first.state.combat?.hurt_receipts?.receipt?.recent ?? {}),
-            Object.keys(second.state.combat?.hurt_receipts?.receipt?.recent ?? {}),
-        )
+        assert.equal(orderHash(first.state), orderHash(second.state), 'Save order mismatch for account ' + id)
     }
     const sequences = 'SELECT * FROM sequences ORDER BY name'
     if (a.db.prepare("SELECT 1 FROM sqlite_master WHERE name='sequences'").get())

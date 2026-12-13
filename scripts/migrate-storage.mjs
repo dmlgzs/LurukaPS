@@ -8,7 +8,7 @@ import { Store } from '../src/store.js'
 import { CombatLayout, createLayout, removeLayout } from '../src/combat-layout.js'
 import { PlayerSections, createLegacySections } from '../src/player-sections.js'
 
-import { checkDatabase, inspectStorage, hash } from './storage-preflight.mjs'
+import { checkDatabase, inspectStorage, hash, orderHash } from './storage-preflight.mjs'
 
 // Only the private candidate can have an intermediate schema. Reserve a
 // non-runnable version while converting one account per transaction.
@@ -72,11 +72,12 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
             : dest.prepare(`INSERT INTO player_extensions
         (account_id,namespace,source_key,ordinal,owner,source_revision,source_hash,codec_version,updated_at_ms,payload,status,presence)
         VALUES(?,'@migration','source',0,'legacy',?,?,5,?,?,'verified',?)`)
-        const apply = dest.transaction(({ id, revision, digest }) => {
+        const apply = dest.transaction(({ id, revision, digest, order }) => {
             const row = read.get(id),
                 state = JSON.parse(row.state)
             reader.restore(id, row, state, false)
-            if (row.revision !== revision || hash(state) !== digest) throw Error('Backup mismatch for account ' + id)
+            if (row.revision !== revision || hash(state) !== digest || orderHash(state) !== order)
+                throw Error('Backup mismatch for account ' + id)
             const omit = state.combat?.breakDamageElements !== undefined
             if (omit) {
                 delete state.combat.breakDamageElements
@@ -88,7 +89,8 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
             const restored = JSON.parse(next.json)
             writer.clear?.()
             writer.restore(id, { revision }, restored, false)
-            if (!isDeepStrictEqual(restored, state)) throw Error('Round-trip mismatch for player ' + id)
+            if (!isDeepStrictEqual(restored, state) || orderHash(restored) !== order)
+                throw Error('Round-trip mismatch for player ' + id)
             manifest?.run(
                 id,
                 revision,
@@ -101,7 +103,7 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
                 }),
                 sourcePresence(state),
             )
-            digests.set(id, hash(restored))
+            digests.set(id, { digest: hash(restored), order })
         })
         for (const account of report.players) apply.immediate(account)
         dest.transaction(() => {
@@ -125,8 +127,10 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
     const reopened = new Store(stage)
     try {
         checkDatabase(reopened.db)
-        for (const [id, expected] of digests)
-            if (hash(reopened.load(id).state) !== expected) throw Error('Reopen mismatch: ' + id)
+        for (const [id, { digest, order }] of digests) {
+            const state = reopened.load(id).state
+            if (hash(state) !== digest || orderHash(state) !== order) throw Error('Reopen mismatch: ' + id)
+        }
     } finally {
         reopened.close()
     }

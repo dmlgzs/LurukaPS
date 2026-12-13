@@ -31,7 +31,7 @@ import {
 } from '../src/damage-journal.js'
 import { observeRows, changedRows, writableRows, replaceCooldown } from '../src/dirty-rows.js'
 import { migrateStorage } from '../scripts/migrate-storage.mjs'
-import { preflight } from '../scripts/storage-preflight.mjs'
+import { preflight, hash, orderHash } from '../scripts/storage-preflight.mjs'
 
 function fixture(t) {
     fs.mkdirSync(path.join(base, 'data'), { recursive: true })
@@ -2590,6 +2590,19 @@ test('migration preflight distinguishes temporary slots, aborts on orphans and n
     assert(!fs.existsSync(file + '.bad'))
     const partial = fs.readdirSync(path.dirname(file)).find((x) => x.includes('.partial-'))
     assert.throws(() => new Store(path.join(path.dirname(file), partial)), /newer than this server/)
+})
+test('v5 migration detects reordered world and combat keys even when their content hash agrees', () => {
+    const original = { b: 1, a: 2 },
+        reversed = { a: 2, b: 1 }
+    for (const make of [
+        (value) => ({ worldObjects: value }),
+        (value) => ({ combat: { entities: value } }),
+        (value) => ({ combat: { heroCooldowns: { actors: { hero: value } } } }),
+        (value) => ({ combat: { hurt_receipts: { receipt: { recent: value } } } }),
+    ]) {
+        assert.equal(hash(make(original)), hash(make(reversed)))
+        assert.notEqual(orderHash(make(original)), orderHash(make(reversed)))
+    }
 })
 test('v4 copy migrates without gameplay, restart round-trips and export preserves old data', async (t) => {
     const file = fixture(t),

@@ -30,6 +30,35 @@ export function hash(state) {
         )
         .digest('hex')
 }
+// Canonical content hashes deliberately sort object keys. Keep a separate
+// witness for dictionaries whose iteration drives eviction or presentation.
+const orderedCombat = [
+    'entities',
+    'skills',
+    'bullets',
+    'elements',
+    'summons',
+    'summonRequests',
+    'serverBreakHurtReceipts',
+    'serverBreakReceipts',
+    'jointStrikeReceipts',
+    'skillEffects',
+    'shields',
+    'perfectDefenses',
+    'combineAttacks',
+]
+export function orderHash(state) {
+    const battle = state.combat,
+        cooldown = battle?.heroCooldowns
+    const keys = (value) => Object.keys(value ?? {})
+    return hash([
+        keys(state.worldObjects),
+        ...orderedCombat.map((name) => keys(battle?.[name])),
+        keys(battle?.hurt_receipts?.receipt?.recent),
+        keys(cooldown?.pending_charges),
+        keys(cooldown?.actors).map((id) => [id, keys(cooldown.actors[id])]),
+    ])
+}
 function exact(text) {
     return JSON.parse(text, (_, value) => {
         if (
@@ -162,7 +191,13 @@ export function inspectStorage(db) {
             )
         } else if (state.__playerSections !== undefined) throw Error('Unexpected legacy manifest: ' + id)
         reader?.restore(id, row, state, false)
-        players.push({ id, revision: row.revision, digest: hash(state), ...audit(id, state, known) })
+        players.push({
+            id,
+            revision: row.revision,
+            digest: hash(state),
+            order: orderHash(state),
+            ...audit(id, state, known),
+        })
     }
     return {
         version,
