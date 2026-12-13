@@ -13,7 +13,7 @@ import {
     forkCombatJournal,
     journalCount,
 } from './damage-journal.js'
-import { serialize } from 'node:v8'
+import { serialize, Serializer, Deserializer } from 'node:v8'
 import { isDeepStrictEqual } from 'node:util'
 import { matchesEnergyRoster } from './roster-index.js'
 import { playerWriter, batchCommitted } from './player-writer.js'
@@ -88,6 +88,20 @@ function connectionField(key, value, scope, ownsSummons) {
     }
 }
 const bossTrace = (value) => Array.isArray(value) && value.length <= 32
+// Private, process-only snapshot. Decode once per reader instead of cloning
+// on both sides of the commit. The base V8 codec copies typed array backing
+// stores on read, so a detached draft cannot modify the saved bytes.
+function sealSession(session) {
+    const writer = new Serializer()
+    writer.writeHeader()
+    writer.writeValue(session)
+    return writer.releaseBuffer()
+}
+function openSession(bytes) {
+    const reader = new Deserializer(bytes)
+    reader.readHeader()
+    return reader.readValue()
+}
 // A detached synchronous draft may have cloned a previously sealed cache.
 // Never infer provenance from the shape of a legacy row alone.
 function derivedEnergy(state, connection) {
@@ -193,7 +207,7 @@ export class Store {
             snap.index.journalEpoch = battle.runtimeEpoch
         // The private index never crosses the worker boundary. Publication
         // below is shared by synchronous, deferred and related-player saves.
-        const values = Object.keys(session).length ? structuredClone(session) : undefined
+        const values = Object.keys(session).length ? sealSession(session) : undefined
         if (values || energy) snap.index.session = { scope: connection.scope, values, energy }
         return snap
     }
@@ -225,7 +239,7 @@ export class Store {
         if (transaction) transaction.baseline = baseline
         const connection = this.#connections.get(id)
         if (connection?.revision === row.revision && connection.values) {
-            const session = structuredClone(connection.values)
+            const session = openSession(connection.values)
             if (session.combat) Object.assign(state.combat, session.combat)
             if (session.bossBattleTrace) state.bossBattleTrace = session.bossBattleTrace
         }

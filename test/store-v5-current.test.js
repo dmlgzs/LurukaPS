@@ -108,6 +108,20 @@ test('v5 full high-index session receipts detach both ways and retain legacy pay
         })
         read().recent[max - 1].legacy.push(2)
         assert.deepEqual(read().recent[max - 1], { legacy: [1] })
+        const view = new Uint8Array([8, 9, 10])
+        db.transact(1, 10705, (s) => {
+            s.combat.energyTrace = [{ wire: view, other: view.subarray(1), n: 9007199254740993n }]
+        })
+        view[0] = 99
+        const trace = () => db.load(1).state.combat.energyTrace[0]
+        const first = trace()
+        assert.deepEqual([...first.wire], [8, 9, 10])
+        first.other[0] = 7
+        assert.equal(first.wire[1], 7)
+        assert.deepEqual([...trace().wire], [8, 9, 10])
+        assert.equal(trace().n, 9007199254740993n)
+        db.setOnline(1, true, 'another-session')
+        assert.equal(db.load(1).state.combat.energyTrace, undefined)
     } finally {
         await db.closeAsync()
     }
