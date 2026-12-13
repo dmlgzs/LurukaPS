@@ -3,6 +3,7 @@
 // values of a different wire type retain their exact shape in extra.
 import { isDeepStrictEqual } from 'node:util'
 import { changedRows, publishRows } from './dirty-rows.js'
+import { coreDelta } from './player-core-layout.js'
 
 function collection(table, options) {
     const fields = []
@@ -427,7 +428,7 @@ function decode(spec, key, values) {
     }
     return spec.wrap ? row[spec.wrap] : row
 }
-export function collectionWriter(db) {
+export function collectionWriter(db, update) {
     const queries = new Map()
     return (id, changes) => {
         for (const [name, key, ordinal, values] of changes ?? []) {
@@ -437,6 +438,8 @@ export function collectionWriter(db) {
                     pk = spec.pk
                 const cols = ['ordinal', ...spec.fields.map((f) => f.column), 'extra']
                 sql = {
+                    patch: (diff, id, name, key) =>
+                        update(spec.table, cols, diff, `account_id=? AND kind=? AND ${pk}=?`, id, name, key),
                     remove: db.prepare(`DELETE FROM ${spec.table} WHERE account_id=? AND kind=? AND ${pk}=?`),
                     save: db.prepare(`INSERT INTO ${spec.table}(account_id,kind,${pk},${cols}) VALUES(?,?,?,${cols.map(() => '?')})
                     ON CONFLICT(account_id,kind,${pk}) DO UPDATE SET ${cols.map((c) => c + '=excluded.' + c)}`),
@@ -444,9 +447,18 @@ export function collectionWriter(db) {
                 queries.set(name, sql)
             }
             if (ordinal === -1) sql.remove.run(id, name, key)
+            else if (ordinal === -2) sql.patch(values, id, name, key)
             else sql.save.run(id, name, key, ordinal, ...values)
         }
     }
+}
+function change(changes, name, spec, key, old, ordinal, encoded) {
+    if (!old) {
+        changes.push([name, key, ordinal, encoded])
+        return
+    }
+    const delta = coreDelta([old.ordinal, ...encode(spec, old.value)], [ordinal, ...encoded])
+    if (delta.length) changes.push([name, key, -2, delta])
 }
 function empty(spec) {
     return { value: spec.array ? [] : {}, rows: new Map(), chars: 0 }
@@ -536,7 +548,7 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
         const row = record(spec, key, ordinal, encoded, freeze)
         patch.set(key, row)
         chars += row.chars - (before?.chars ?? 0)
-        changes.push([name, key, ordinal, encoded])
+        change(changes, name, spec, key, before, ordinal, encoded)
     }
     return { value: input, rows: old.rows, patch, chars, count }
 }
@@ -569,8 +581,8 @@ export function packCollections(state, previous, freeze) {
                 let row = old?.rows.get(key)
                 if (!row || row.ordinal < ordinal || !isDeepStrictEqual(value, row.value)) {
                     const encoded = encode(spec, value)
+                    change(changes, name, spec, key, row, ordinal, encoded)
                     row = record(spec, key, ordinal, encoded, freeze)
-                    changes.push([name, key, ordinal, encoded])
                 }
                 ordinal = row.ordinal + 1
                 append(group, key, row)

@@ -10,7 +10,7 @@ import {
     packCore,
     restoreCore,
     coreDelta,
-    writeCore,
+    columnWriter,
 } from './player-core-layout.js'
 import {
     createCollections,
@@ -248,8 +248,8 @@ function storedPayload(kind, text) {
     return data.length < text.length ? data : text
 }
 export function changeWriter(db) {
-    const saveCollections = collectionWriter(db)
-    const position = db.prepare(`UPDATE players SET ${coords.map((k) => k + '=?').join(',')} WHERE account_id=?`)
+    const update = columnWriter(db)
+    const saveCollections = collectionWriter(db, update)
     // A fixed set of masks: clear old columns even if the new wire value is absent.
     const statements = new Map()
     const removals = domains.map((table, i) =>
@@ -281,11 +281,21 @@ export function changeWriter(db) {
     }
     return (id, changes) => {
         saveCollections(id, changes.collections)
-        writeCore(db, id, changes.core)
-        if (changes.position) position.run(...changes.position, id)
+        update('players', coreColumns, changes.core, 'account_id=?', id)
+        update('players', coords, changes.position, 'account_id=?', id)
         for (const [kind, key, ordinal, payload, scalars] of changes.rows) {
             const i = tableFor(kind)
             if (ordinal === -1) removals[i].run(id, kind, key)
+            else if (ordinal === -2)
+                update(
+                    'combat_states',
+                    ['ordinal', 'payload', ...Object.values(fields(kind, key))],
+                    payload,
+                    'account_id=? AND kind=? AND entity_key=?',
+                    id,
+                    kind,
+                    key,
+                )
             else {
                 const { sql, values } = statement(i, kind, key)
                 sql.run(id, kind, key, ordinal, storedPayload(kind, payload), ...values.map((k) => scalars[k] ?? null))
@@ -555,7 +565,15 @@ export class CombatLayout {
                 const [rest, columns] = split(kind, key, value)
                 const payload = JSON.stringify(rest)
                 if (payload === undefined) return
-                changes.push([kind, key, ordinal, payload, columns])
+                if (old && (kind === 'vital' || kind === 'entities' || kind === 'breakValues')) {
+                    const [prior, prev] = split(kind, key, old.value)
+                    const names = Object.values(fields(kind, key))
+                    const diff = coreDelta(
+                        [old.ordinal, JSON.stringify(prior), ...names.map((c) => prev[c] ?? null)],
+                        [ordinal, payload, ...names.map((c) => columns[c] ?? null)],
+                    )
+                    if (diff.length) changes.push([kind, key, -2, diff])
+                } else changes.push([kind, key, ordinal, payload, columns])
                 const data = assemble(kind, key, { payload, ...columns })
                 row = entry(kind, key, data, ordinal, payload.length + key.length + 128)
             }
@@ -581,7 +599,7 @@ export class CombatLayout {
                 rows: changes,
                 core: coreDelta(previous.core, core),
                 collections: collections.changes,
-                position: same(position, previous.position) ? null : position,
+                position: coreDelta(previous.position, position),
             },
         }
     }

@@ -137,13 +137,25 @@ export function coreDelta(before, next) {
     for (let i = 0; i < next.length; i++) if (next[i] !== before[i]) changes.push(i, next[i])
     return changes
 }
-export function writeCore(db, id, updates) {
-    if (!updates?.length) return
-    const set = [],
-        values = []
-    for (let i = 0; i < updates.length; i += 2) {
-        set.push(coreColumns[updates[i]] + '=?')
-        values.push(updates[i + 1])
+// Column indices come from the schema registry. Null clears a column;
+// an absent index leaves it untouched. Bound masks across all domains.
+export function columnWriter(db) {
+    const statements = new Map()
+    return (table, columns, updates, where, ...keys) => {
+        if (!updates?.length) return
+        const set = [],
+            values = []
+        for (let i = 0; i < updates.length; i += 2) {
+            set.push(columns[updates[i]] + '=?')
+            values.push(updates[i + 1])
+        }
+        const sql = 'UPDATE ' + table + ' SET ' + set + ' WHERE ' + where
+        let statement = statements.get(sql)
+        if (!statement) {
+            statement = db.prepare(sql)
+            if (statements.size >= 64) statements.delete(statements.keys().next().value)
+            statements.set(sql, statement)
+        }
+        if (statement.run(...values, ...keys).changes !== 1) throw Error('Missing stored row in ' + table)
     }
-    db.prepare('UPDATE players SET ' + set + ' WHERE account_id=?').run(...values, id)
 }

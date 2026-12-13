@@ -49,11 +49,18 @@ test('v5 updates one pet, preserves borrowed snapshots and rolls back sibling ro
     initial.petHandbook = { 3: { pet_id: 3, colors: [] } }
     try {
         db.login('entity', () => initial)
+        db.db.exec(`
+            CREATE TRIGGER stable_genes BEFORE UPDATE OF gene_infos ON pets BEGIN SELECT RAISE(ABORT,'rewrote genes'); END;
+            CREATE TRIGGER stable_y BEFORE UPDATE OF pos_y ON players BEGIN SELECT RAISE(ABORT,'rewrote y'); END;
+            CREATE TRIGGER stable_sp BEFORE UPDATE OF sp ON combat_states BEGIN SELECT RAISE(ABORT,'rewrote sp'); END;`)
         db.db.exec(
             "CREATE TRIGGER untouched BEFORE UPDATE ON pets WHEN OLD.guid='9007199254740997' BEGIN SELECT RAISE(ABORT,'rewrote first pet'); END",
         )
         db.transact(1, 0, (s) => {
             s.pets[1].lv++
+            delete s.pets[1].is_lock
+            s.world.pos.x = 0
+            s.combat.entities[guid].hp--
         })
         assert.equal(db.db.prepare('SELECT lv FROM pets WHERE guid=?').get(guid).lv, 3)
         db.db.exec(
@@ -68,6 +75,9 @@ test('v5 updates one pet, preserves borrowed snapshots and rolls back sibling ro
             /world failed/,
         )
         initial.pets[1].lv = 3
+        delete initial.pets[1].is_lock
+        initial.world.pos.x = 0
+        initial.combat.entities[guid].hp--
         assert.deepEqual(db.load(1).state, initial)
     } finally {
         db.close()
