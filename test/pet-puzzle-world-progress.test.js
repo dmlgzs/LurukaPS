@@ -4,6 +4,23 @@ import { puzzleFixture, puzzlePolicy, puzzleProtocol, puzzleTables } from './pet
 import { petPuzzleProgressFacts, petPuzzleContextActor } from '../src/pet-puzzle-progress.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { petModelEligibility } from '../src/pet-model-eligibility.js'
+import { modelCommand } from './pet-model-fixture.js'
+
+function firstPuzzle(f) {
+    const entries = f.worldEntries()
+    const pet = puzzleTables
+        .get('pet')
+        .find(
+            (row) =>
+                row.IsCatch === 1 &&
+                String(row.element).split('|').includes(String(entries[0].attribute)) &&
+                petModelEligibility(puzzleTables, row.id).eligible,
+        )
+    assert.ok(pet)
+    f.call('GMCommand', modelCommand('give', [5, pet.id, 1]))
+    return entries
+}
 
 test('9133 records only a fresh marked root with owned element context; no release/history/step backfill', () => {
     const f = puzzleFixture('puzzle-world-first')
@@ -37,7 +54,7 @@ test('9133 mixed invalid batch, ACK encoding and actual SQLite save failures rol
     const f = puzzleFixture('puzzle-world-rollback')
     const encode = puzzleProtocol.encode
     try {
-        const entry = f.worldEntries()[0]
+        const [entry] = firstPuzzle(f)
         f.near(entry)
         const request = f.request(entry)
         let before = f.state()

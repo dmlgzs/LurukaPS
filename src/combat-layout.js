@@ -91,6 +91,9 @@ const nested = new Map([
     ['pamiMail', ['letters']],
     ['captureTalentProgress', ['captures']],
     ['playableCompletionProgress', ['entries']],
+    ['battleMessageProgress', ['values', 'sources']],
+    ['petPuzzleProgress', ['facts']],
+    ['petHandbookBonuses', ['own', 'elements']],
 ])
 const namespace = (name, key) => (name === 'petGuidMigration' ? 'ext.petMigration.' : 'ext.' + name + '.') + key
 const nestedDomain = new Map([
@@ -357,7 +360,7 @@ function fields(kind, key) {
     if (kind === 'taskFinishReceipts' || kind === 'taskAfterReceipts') return rewardFields
     if (kind.startsWith(cooldown)) return cooldownColumns
     if (kind.startsWith(presentation)) return displayColumns
-    if (kind === 'ext.items') return { value: 'counter_value' }
+    if (kind === 'ext.items' || kind === 'ext.battleMessageProgress.values') return { value: 'counter_value' }
     if (kind === 'actorRoot' && key === 'combatReportHighWaterMs') return { value: 'high_water_ms' }
     if (actorFields.has(kind)) return actorFields.get(kind)
     if (kind === 'petSp') return { value: 'sp' }

@@ -1602,6 +1602,16 @@ test('v5 splits capture, tracking, completion and Pami facts by their original o
     initial.pamiMail = { version: 1, letters: { 1: { reply: [] }, 2: { reply: [{ text_id: 1 }] } } }
     initial.playableCompletionProgress = { entries: { a: { score: 1 }, b: { score: 2 } } }
     initial.petTrackingDeaths = { 100: { [guid]: { time: 2 } }, 101: { [guid]: { time: 3 } }, 102: {}, unknown: null }
+    initial.battleMessageProgress = {
+        version: 1,
+        values: { 3002: 1, 3003: 0 },
+        sources: { 3002: { generation: 2 }, 3003: { generation: 1 } },
+    }
+    initial.petPuzzleProgress = {
+        version: 1,
+        facts: { 'world:102:300003': { petGuid: guid, time: 1 }, other: { time: 2 } },
+    }
+    initial.petHandbookBonuses = { own: { 500001: { 2001: 16 }, 500002: { 2001: 16 } }, elements: {}, unknown: null }
     try {
         source.login('facts', () => initial)
     } finally {
@@ -1615,6 +1625,10 @@ test('v5 splits capture, tracking, completion and Pami facts by their original o
         s.playableCompletionProgress.entries.a.score++
         s.captureTalentProgress.captures[2].talent_id = 2
         s.petTrackingDeaths[101][guid].time++
+        s.battleMessageProgress.values[3003] = 1
+        s.battleMessageProgress.sources[3003].generation++
+        s.petPuzzleProgress.facts['world:102:300003'].time++
+        s.petHandbookBonuses.own[500002][2001]++
     }
     try {
         const old = db.read(1, (s) => s)
@@ -1629,12 +1643,28 @@ test('v5 splits capture, tracking, completion and Pami facts by their original o
         db.transact(1, 0, edit, { defer: true })
         await db.flushDeferred()
         assert.deepEqual(get(), [
+            ['ext.battleMessageProgress.sources', '3003'],
+            ['ext.battleMessageProgress.values', '3003'],
             ['ext.captureTalentProgress.captures', '2'],
             ['ext.catchCards', '1'],
             ['ext.pamiMail.letters', '1'],
+            ['ext.petHandbookBonuses.own', '500002'],
+            ['ext.petPuzzleProgress.facts', 'world:102:300003'],
             ['ext.petTrackingDeaths:101', guid],
             ['ext.playableCompletionProgress.entries', 'a'],
         ])
+        assert.deepEqual(
+            db.db
+                .prepare(
+                    "SELECT source_key,counter_value FROM player_extensions WHERE namespace='ext.battleMessageProgress.values' ORDER BY source_key",
+                )
+                .raw()
+                .all(),
+            [
+                ['3002', 1],
+                ['3003', 1],
+            ],
+        )
         assert.deepEqual(old, initial)
         edit(initial)
         assert.deepEqual(db.load(1).state, initial)
