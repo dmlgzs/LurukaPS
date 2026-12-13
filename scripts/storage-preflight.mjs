@@ -1,0 +1,186 @@
+// Structural inspection only. Do not run login, repairs, clocks or rewards.
+import Database from 'better-sqlite3'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createHash } from 'node:crypto'
+import { CombatLayout } from '../src/combat-layout.js'
+import { PlayerSections } from '../src/player-sections.js'
+
+const tablesRoot =
+    process.env.LURUKAPS_TABLES ||
+    process.env.AZUR_TABLES ||
+    fileURLToPath(new URL('../../Tables/Tables/', import.meta.url))
+export function checkDatabase(db) {
+    if (db.pragma('integrity_check', { simple: true }) !== 'ok' || db.pragma('foreign_key_check').length)
+        throw Error('Database integrity check failed')
+}
+export function hash(state) {
+    return createHash('sha256')
+        .update(
+            JSON.stringify(state, (_, v) =>
+                v && typeof v === 'object' && !Array.isArray(v)
+                    ? Object.fromEntries(
+                          Object.keys(v)
+                              .sort()
+                              .map((k) => [k, v[k]]),
+                      )
+                    : v,
+            ),
+        )
+        .digest('hex')
+}
+function exact(text) {
+    return JSON.parse(text, (_, value) => {
+        if (
+            typeof value === 'number' &&
+            (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
+        )
+            throw Error('Unsafe numeric value in legacy save')
+        return value
+    })
+}
+function identities(id, rows) {
+    const seen = new Set()
+    for (const row of rows ?? []) {
+        const guid = String(row.guid)
+        if (
+            !/^(0|[1-9]\d*)$/.test(guid) ||
+            BigInt(guid) > 0xffffffffffffffffn ||
+            seen.has(guid) ||
+            (typeof row.guid === 'number' && !Number.isSafeInteger(row.guid))
+        )
+            throw Error('Invalid or duplicate GUID: ' + id)
+        seen.add(guid)
+    }
+    return seen
+}
+function audit(id, state, known) {
+    if (state.player?.basic_info?.id !== undefined && String(state.player.basic_info.id) !== String(id))
+        throw Error('Owner mismatch: ' + id)
+    const heroes = state.player?.heros_info?.heros,
+        pets = state.pets
+    const owned = { hero_id: identities(id, heroes), pet_id: identities(id, pets) }
+    for (const rows of [
+        state.player?.sbag_infos?.items,
+        state.player?.soulessence_infos?.soulessences,
+        state.ornaments,
+        state.petEggs,
+    ])
+        identities(id, rows)
+    const temporary = { hero_id: new Set(), pet_id: new Set() }
+    for (const source of [state.trialGroup, state.cultTrial, state.abyssRun]) {
+        for (const row of source?.heroes ?? []) temporary.hero_id.add(String(row.guid))
+        for (const row of source?.pets ?? []) temporary.pet_id.add(String(row.guid))
+    }
+    if (state.npcArenaTrialTrainer?.hero) temporary.hero_id.add(String(state.npcArenaTrialTrainer.hero.guid))
+    let temporarySlots = 0
+    for (const mgr of state.player?.group_mgrs ?? [])
+        for (const group of mgr.groups ?? []) {
+            for (const field of ['hero_id', 'pet_id']) {
+                const seen = new Set()
+                for (const slot of group.heros ?? []) {
+                    const guid = String(slot[field] ?? 0)
+                    if (guid === '0') continue
+                    if (seen.has(guid)) throw Error('Duplicate formation slot: ' + id + ' ' + field)
+                    seen.add(guid)
+                    if (owned[field].has(guid)) continue
+                    if (temporary[field].has(guid)) {
+                        temporarySlots++
+                        continue
+                    }
+                    throw Error('Orphan formation reference: ' + id + ' ' + field + ' ' + guid)
+                }
+            }
+        }
+    const unknown = {}
+    for (const [table, rows, key] of [
+        ['hero', heroes, 'conf_id'],
+        ['pet', pets, 'config_id'],
+        ['soulessence', state.player?.soulessence_infos?.soulessences, 'id'],
+        ['accessory', state.ornaments, 'id'],
+        ['task', state.tasks, 'task_id'],
+        ['home_building', state.home?.builds, 'build_id'],
+    ]) {
+        if (!rows?.length) continue
+        if (!known.has(table)) {
+            const file = path.join(tablesRoot, table + '.json')
+            known.set(
+                table,
+                fs.existsSync(file) ? new Set(JSON.parse(fs.readFileSync(file, 'utf8')).map((r) => r.id)) : null,
+            )
+        }
+        const catalogue = known.get(table)
+        if (!catalogue) continue
+        const missing = new Set()
+        for (const row of rows) if (row[key] !== undefined && !catalogue.has(row[key])) missing.add(row[key])
+        if (missing.size) unknown[table] = [...missing]
+    }
+    return {
+        temporarySlots,
+        unknown,
+        fields: Object.keys(state),
+        empty: Object.keys(state).filter(
+            (k) => state[k] && typeof state[k] === 'object' && !Object.keys(state[k]).length,
+        ),
+        markers: Object.keys(state)
+            .filter((k) => /Version$|^schema$/.test(k))
+            .map((k) => [k, state[k]]),
+    }
+}
+export function inspectStorage(db) {
+    const version = db.pragma('user_version', { simple: true })
+    if (![3, 4, 5].includes(version)) throw Error('Unexpected source schema ' + version)
+    checkDatabase(db)
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").pluck().all()
+    const reader = version === 5 ? new CombatLayout(db) : version === 4 ? new PlayerSections(db) : null
+    const accounts = db.prepare('SELECT id,open_id FROM accounts ORDER BY id').all()
+    const players = [],
+        known = new Map()
+    const read = db.prepare('SELECT revision,state FROM players WHERE account_id=?')
+    if (db.prepare('SELECT count(*) FROM players').pluck().get() !== accounts.length)
+        throw Error('Orphan player or account')
+    if (
+        version === 3 &&
+        tables.includes('player_sections') &&
+        db.prepare('SELECT 1 FROM player_sections LIMIT 1').get()
+    )
+        throw Error('Unexpected v3 partitions')
+    for (const { id } of accounts) {
+        const row = read.get(id)
+        if (!row || !Number.isSafeInteger(row.revision) || row.revision < 0)
+            throw Error('Missing player or invalid revision: ' + id)
+        const state = exact(row.state)
+        if (version === 4) {
+            const parts = reader.read.all(id)
+            if (parts.length && !state.__playerSections) throw Error('Orphan sections: ' + id)
+            row.sections = Object.fromEntries(
+                parts.map(({ name, payload }) => {
+                    exact(payload)
+                    return [name, payload]
+                }),
+            )
+        } else if (state.__playerSections !== undefined) throw Error('Unexpected legacy manifest: ' + id)
+        reader?.restore(id, row, state, false)
+        players.push({ id, revision: row.revision, digest: hash(state), ...audit(id, state, known) })
+    }
+    return {
+        version,
+        tables,
+        players,
+        sourceId: hash([version, accounts, players.map((p) => [p.id, p.revision, p.digest])]),
+        unavailableTables: [...known].filter(([, v]) => !v).map(([name]) => name),
+    }
+}
+export function preflight(source) {
+    const db = new Database(source, { readonly: true, fileMustExist: true })
+    try {
+        db.pragma('query_only = ON')
+        return db.transaction(() => inspectStorage(db))()
+    } finally {
+        db.close()
+    }
+}
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+    console.log(JSON.stringify(preflight(process.argv[2]), null, 2))
+}

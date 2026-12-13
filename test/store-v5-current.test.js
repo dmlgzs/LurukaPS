@@ -9,6 +9,7 @@ import { findActor, linkedPets } from '../src/roster-index.js'
 import { forkCombatJournal, writeDamageRecord, damageRecord, ownDamageRecord } from '../src/damage-journal.js'
 import { observeRows, changedRows, writableRows } from '../src/dirty-rows.js'
 import { migrateStorage } from '../scripts/migrate-storage.mjs'
+import { preflight } from '../scripts/storage-preflight.mjs'
 
 function fixture(t) {
     fs.mkdirSync(path.join(base, 'data'), { recursive: true })
@@ -440,6 +441,39 @@ test('v5 persists settlement and progress once, with no partial rows after faile
     } finally {
         again.close()
     }
+})
+test('migration preflight distinguishes temporary slots, aborts on orphans and never publishes partial saves', async (t) => {
+    const file = fixture(t),
+        store = new Store(file)
+    const state = seed()
+    state.player.group_mgrs = [{ type: 1, groups: [{ id: 0, heros: [{ hero_id: guid }] }] }]
+    state.trialGroup = { heroes: [{ guid }] }
+    store.login('first', () => state)
+    store.login('second', (id) => ({ player: { basic_info: { id } } }))
+    store.close()
+    const check = preflight(file)
+    assert.equal(check.players[0].temporarySlots, 1)
+    const current = new Store(file)
+    current.transact(1, 0, (s) => {
+        delete s.trialGroup
+    })
+    current.close()
+    await assert.rejects(migrateStorage(file, file + '.bad'), /Orphan formation/)
+    assert(!fs.existsSync(file + '.bad'))
+    const fixed = new Store(file)
+    fixed.transact(1, 0, (s) => {
+        s.trialGroup = state.trialGroup
+    })
+    fixed.db.exec(
+        "CREATE TRIGGER reject_second BEFORE UPDATE ON players WHEN OLD.account_id=2 BEGIN SELECT RAISE(ABORT,'second failed'); END",
+    )
+    fixed.close()
+    const bytes = fs.readFileSync(file)
+    await assert.rejects(migrateStorage(file, file + '.bad'), /second failed/)
+    assert.deepEqual(fs.readFileSync(file), bytes)
+    assert(!fs.existsSync(file + '.bad'))
+    const partial = fs.readdirSync(path.dirname(file)).find((x) => x.includes('.partial-'))
+    assert.throws(() => new Store(path.join(path.dirname(file), partial)), /newer than this server/)
 })
 test('v4 copy migrates without gameplay, restart round-trips and export preserves old data', async (t) => {
     const file = fixture(t),
