@@ -27,8 +27,39 @@ define('root', 'integer', 'chatWorldRoom:chat_room schema:state_schema')
 define('root', 'json', 'staminaRecovery:stamina_recovery')
 define('attributes', 'json', 'other_attrs presence')
 define('attributes', 'text', 'stamina')
+define('attributes', 'integer', 'stamina_at_s')
+define('source', 'text', 'clientVersion:schema_source')
+define('meta', 'json', 'allocators world_context basic_extra')
+const allocatorKeys =
+    'petGuidAllocation nextItemGuid nextSummonSequence nextEssenceGuid nextCombatRuntimeEpoch nextCatchKey nextSimpleProductGuid nextOrnamentGuid nextNpcDuelGeneration nextPetSequence nextVehicleGuid nextCultTrialInstanceId nextStoryCampaignInstanceId nextEggGuid nextServerElementTempId nextAbyssInstanceId nextLocalStoryVoteId'.split(
+        ' ',
+    )
+const contextKeys =
+    'client_loaded eventEpoch fall_recovery last_mount_action last_point_ack loaded_at map_load_finished mountSyncVersion pause unlockAllMaps mountActionLifecycle bulletSourceEpoch'.split(
+        ' ',
+    )
+function take(root, keys) {
+    let result
+    for (const k of keys)
+        if (Object.hasOwn(root, k)) {
+            result ??= {}
+            result[k] = root[k]
+            delete root[k]
+        }
+    return result
+}
+function merge(root, chunk) {
+    if (!chunk) return
+    for (const [k, v] of Object.entries(chunk)) {
+        if (!root || Object.hasOwn(root, k)) throw Error('Duplicate player field ' + k)
+        Object.defineProperty(root, k, { value: v, writable: true, configurable: true, enumerable: true })
+    }
+}
+
 export const coreColumns = fields.map((f) => f.column)
-export const profileColumns = fields.filter((f) => f.owner === 'basic').map((f) => f.column)
+export const profileColumns = fields
+    .filter((f) => f.owner === 'basic' || f.column === 'basic_extra')
+    .map((f) => f.column)
 export const coreSize = (values) => values.reduce((n, value) => n + (typeof value === 'string' ? value.length : 8), 0)
 
 export function createCore(db) {
@@ -57,10 +88,22 @@ const wallet = ['', 'diamond', 'gold', 'stamina']
 function partition(attrs, basic) {
     const presence = [],
         other_attrs = []
-    let stamina
+    let stamina, stamina_at_s
     for (const [at, row] of attrs.entries()) {
         const id = row.attr_id,
             key = wallet[id]
+        if (
+            id === 200030 &&
+            typeof row.attr_val === 'string' &&
+            Number.isSafeInteger(Number(row.attr_val)) &&
+            String(Number(row.attr_val)) === row.attr_val
+        ) {
+            if (stamina_at_s !== undefined) throw Error('Duplicate stamina clock')
+            const { attr_val, ...shape } = row
+            presence.push({ at, atId: id, shape })
+            stamina_at_s = Number(attr_val)
+            continue
+        }
         if (!Number.isInteger(id) || !key) {
             other_attrs.push(row)
             continue
@@ -72,10 +115,18 @@ function partition(attrs, basic) {
         else if (String(basic?.[key]) !== attr_val) throw Error('Currency mirror mismatch ' + key)
         presence.push({ at, atId: id, shape })
     }
-    return { other_attrs, presence, stamina }
+    return { other_attrs, presence, stamina, stamina_at_s }
 }
 function owners(root) {
-    return { root, player: root.player, basic: root.player?.basic_info, world: root.world, attributes: {} }
+    return {
+        root,
+        player: root.player,
+        basic: root.player?.basic_info,
+        world: root.world,
+        source: root.starterProfile,
+        meta: {},
+        attributes: {},
+    }
 }
 export function packCore(root) {
     // root is already detached by packCollections. Never modify borrowed children.
@@ -84,7 +135,15 @@ export function packCore(root) {
         if (root.player.basic_info) root.player.basic_info = { ...root.player.basic_info }
     }
     if (root.world) root.world = { ...root.world }
+    if (root.starterProfile && typeof root.starterProfile === 'object' && !Array.isArray(root.starterProfile))
+        root.starterProfile = { ...root.starterProfile }
     const targets = owners(root)
+    targets.meta.allocators = take(root, allocatorKeys)
+    if (root.world) targets.meta.world_context = take(root.world, contextKeys)
+    if (targets.basic) {
+        targets.meta.basic_extra = targets.basic
+        root.player.basic_info = {}
+    }
     const info = root.player?.attr_infos
     if (Array.isArray(info?.attrs)) {
         targets.attributes = partition(info.attrs, targets.basic)
@@ -116,10 +175,13 @@ function hydrate(target, { field, type }, v) {
 export function restoreCore(state, values) {
     const targets = owners(state)
     for (const [i, f] of fields.entries()) hydrate(targets[f.owner], f, values[i])
-    const { other_attrs, presence, stamina } = targets.attributes
+    merge(targets.basic, targets.meta.basic_extra)
+    merge(state, targets.meta.allocators)
+    merge(state.world, targets.meta.world_context)
+    const { other_attrs, presence, stamina, stamina_at_s } = targets.attributes
     if (other_attrs) {
         for (const { at, atId, shape } of presence) {
-            const amount = atId === 3 ? stamina : targets.basic[wallet[atId]]
+            const amount = atId === 200030 ? stamina_at_s : atId === 3 ? stamina : targets.basic[wallet[atId]]
             if (amount == null || at > other_attrs.length || atId !== shape.attr_id)
                 throw Error('Invalid wallet projection')
             other_attrs.splice(at, 0, { ...shape, attr_val: String(amount) })
@@ -130,6 +192,7 @@ export function restoreCore(state, values) {
 export function coreProfile(row) {
     const basic = JSON.parse(row.state).player.basic_info
     for (const f of fields) if (f.owner === 'basic') hydrate(basic, f, row[f.column])
+    merge(basic, row.basic_extra ? JSON.parse(row.basic_extra) : null)
     return publicProfile(basic)
 }
 export function coreDelta(before, next) {

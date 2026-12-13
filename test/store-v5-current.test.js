@@ -400,6 +400,11 @@ test('v5 wallet has one balance, preserves missing mirrors and projects committe
         ],
     }
     state.chatWorldRoom = 7
+    state.nextItemGuid = 29
+    state.nextCombatRuntimeEpoch = 717
+    state.starterProfile = { clientVersion: 'source-release', mode: 'normal' }
+    state.world.last_point_ack = { point: 23 }
+    state.player.attr_infos.attrs.push({ attr_id: 200030, attr_val: '1797088431' })
     try {
         store.login('wallet', () => state)
         assert.deepEqual(store.load(1).state, state)
@@ -412,7 +417,21 @@ test('v5 wallet has one balance, preserves missing mirrors and projects committe
                 }),
             /mirror mismatch/,
         )
-        const row = store.db.prepare('SELECT state,diamond,gold,stamina,other_attrs FROM players').get()
+        const row = store.db
+            .prepare(
+                'SELECT state,diamond,gold,stamina,other_attrs,stamina_at_s,schema_source,basic_extra,world_context,allocators FROM players',
+            )
+            .get()
+        assert.equal(row.schema_source, 'source-release')
+        assert.equal(row.stamina_at_s, 1797088431)
+        assert.deepEqual(JSON.parse(row.allocators), { nextItemGuid: 29, nextCombatRuntimeEpoch: 717 })
+        assert.deepEqual(JSON.parse(row.world_context), { last_point_ack: { point: 23 } })
+        assert.equal(JSON.parse(row.basic_extra).id, 1)
+        assert(
+            !store.db
+                .prepare("SELECT 1 FROM player_extensions WHERE source_key IN ('nextItemGuid','last_point_ack')")
+                .get(),
+        )
         assert.equal(row.gold, 0)
         assert.equal(row.diamond, 40)
         assert.equal(row.stamina, '0')
