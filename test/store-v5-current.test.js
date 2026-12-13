@@ -127,6 +127,67 @@ test('v5 connection receipts follow commit, rollback and owner changes without l
         reopened.close()
     }
 })
+test('v5 combat telemetry stays private to its owner and never enters a durable worker batch', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const trace = (s) => {
+        s.bossBattleTrace = [{ time: 1 }]
+        s.combat.energyTrace = [{ time: 2 }]
+        s.combat.nearDeathReports = [{ time: 3, shield_cur: [{ id: 4, val: 8 }] }]
+        s.combat.kiboDuelTreeReport = { guids: [guid], received_at: 4 }
+    }
+    try {
+        db.login('traces', seed)
+        const post = Worker.prototype.postMessage
+        let batches = 0
+        t.mock.method(Worker.prototype, 'postMessage', function (message, ...args) {
+            if (message.rows) {
+                batches++
+                assert.doesNotMatch(
+                    JSON.stringify(message.rows),
+                    /energyTrace|nearDeathReports|bossBattleTrace|kiboDuelTreeReport/,
+                )
+            }
+            return post.call(this, message, ...args)
+        })
+        db.setOnline(1, true, 'owner')
+        db.transact(1, 10705, trace, { defer: true })
+        const old = db.pending.get(1).state
+        const saving = db.flushDeferred()
+        old.combat.nearDeathReports[0].shield_cur[0].val = 999
+        await saving
+        assert.equal(batches, 1)
+        const state = db.load(1).state
+        assert.equal(state.combat.nearDeathReports[0].shield_cur[0].val, 8)
+        assert.equal(state.combat.energyTrace[0].time, 2)
+        assert.equal(state.bossBattleTrace[0].time, 1)
+        assert.equal(state.combat.kiboDuelTreeReport.received_at, 4)
+        assert.equal(
+            db.db
+                .prepare(
+                    "SELECT count(*) FROM combat_states WHERE entity_key IN ('nearDeathReports','energyTrace','kiboDuelTreeReport')",
+                )
+                .pluck()
+                .get(),
+            0,
+        )
+        assert.equal(
+            db.db.prepare("SELECT count(*) FROM player_extensions WHERE source_key='bossBattleTrace'").pluck().get(),
+            0,
+        )
+        db.transact(1, 10705, trace, { defer: true })
+        db.setOnline(1, false)
+        db.flushPending()
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(again.load(1).state, seed())
+    } finally {
+        again.close()
+    }
+})
 test('v5 updates one pet, preserves borrowed snapshots and rolls back sibling rows', (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5 })

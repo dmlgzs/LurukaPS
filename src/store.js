@@ -49,6 +49,24 @@ function copyJournal(rows, previous, retain = false) {
     }
     return Object.setPrototypeOf(copy, Object.prototype)
 }
+// Only session telemetry and counters keyed by this exact connection.
+// Unknown legacy shapes and all cross-connection receipts remain durable.
+function connectionField(key, value, scope) {
+    switch (key) {
+        case 'hurt_receipts':
+        case 'hitSpRecovery':
+            return value?.scope === scope
+        case 'energyTrace':
+            return Array.isArray(value) && value.length <= 24
+        case 'nearDeathReports':
+            return Array.isArray(value) && value.length <= 48
+        case 'kiboDuelTreeReport':
+            return Array.isArray(value?.guids) && value.guids.length <= 256 && Number.isSafeInteger(value.received_at)
+        default:
+            return false
+    }
+}
+const bossTrace = (value) => Array.isArray(value) && value.length <= 32
 // Damage-element attribution lives for this Store. Real connection-scoped
 // receipts can only match that connection. Cross-session Break stays durable.
 export class Store {
@@ -58,21 +76,27 @@ export class Store {
     #snapshot(id, state, revision, baseline) {
         const battle = state.combat
         const connection = this.#connections.get(id)
-        if (!battle || (!connection && !Object.hasOwn(battle, 'breakDamageElements')))
+        if (!connection && (!battle || !Object.hasOwn(battle, 'breakDamageElements')))
             return this.#sections.pack(id, state, revision, baseline)
-        const combat = {},
+        const saved = { ...state },
             session = {}
-        for (const key of Object.keys(battle)) {
-            if (key === 'breakDamageElements') continue
-            const value = battle[key]
-            if (connection && (key === 'hurt_receipts' || key === 'hitSpRecovery') && value?.scope === connection.scope)
-                session[key] = value
-            else combat[key] = value
+        if (connection && bossTrace(state.bossBattleTrace)) {
+            session.bossBattleTrace = state.bossBattleTrace
+            delete saved.bossBattleTrace
         }
-        const snap = this.#sections.pack(id, { ...state, combat }, revision, baseline)
-        const sealed = this.layoutVersion === 5 && sealDamageJournal(battle)
+        if (battle && typeof battle === 'object' && !Array.isArray(battle)) {
+            const combat = (saved.combat = Object.create(null))
+            for (const key of Object.keys(battle)) {
+                if (key === 'breakDamageElements') continue
+                const value = battle[key]
+                if (connection && connectionField(key, value, connection.scope)) (session.combat ??= {})[key] = value
+                else combat[key] = value
+            }
+        }
+        const snap = this.#sections.pack(id, saved, revision, baseline)
+        const sealed = battle && this.layoutVersion === 5 && sealDamageJournal(battle)
         if (sealed) snap.journal = sealed
-        else if (battle.breakDamageElements)
+        else if (battle?.breakDamageElements)
             snap.journal = copyJournal(
                 battle.breakDamageElements,
                 this.#journals.get(id)?.journal,
@@ -108,10 +132,13 @@ export class Store {
         const state = JSON.parse(row.state)
         const baseline = this.#sections.restore(id, row, state, borrow)
         if (transaction) transaction.baseline = baseline
+        const connection = this.#connections.get(id)
+        if (connection?.revision === row.revision && connection.values) {
+            const session = structuredClone(connection.values)
+            if (session.combat) Object.assign(state.combat, session.combat)
+            if (session.bossBattleTrace) state.bossBattleTrace = session.bossBattleTrace
+        }
         if (state.combat) {
-            const connection = this.#connections.get(id)
-            if (connection?.revision === row.revision && connection.values)
-                Object.assign(state.combat, structuredClone(connection.values))
             const live = this.#journals.get(id)
             if (live?.revision !== row.revision) delete state.combat.breakDamageElements
             else if (!restoreDamageJournal(state.combat, live.journal, borrow, copyJournal))
@@ -277,11 +304,15 @@ export class Store {
             const scope = online && token ? createHash('sha256').update(token).digest('hex') : undefined
             if (current?.scope !== scope) {
                 const pending = this.pending.get(id)
-                if (current && pending?.state.combat) {
-                    const combat = forkCombatJournal(pending.state.combat, true)
-                    for (const field of ['hurt_receipts', 'hitSpRecovery'])
-                        if (combat[field]?.scope === current.scope) delete combat[field]
-                    pending.state = { ...pending.state, combat }
+                if (current && pending) {
+                    const state = (pending.state = { ...pending.state })
+                    if (bossTrace(state.bossBattleTrace)) delete state.bossBattleTrace
+                    if (state.combat && typeof state.combat === 'object' && !Array.isArray(state.combat)) {
+                        const combat = (state.combat = forkCombatJournal(state.combat, true))
+                        for (const key of Object.keys(combat))
+                            if (key !== 'breakDamageElements' && connectionField(key, combat[key], current.scope))
+                                delete combat[key]
+                    }
                 }
                 this.savedReadTokens.delete(id)
                 if (scope) this.#connections.set(id, { scope })
