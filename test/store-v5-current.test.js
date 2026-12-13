@@ -1,4 +1,9 @@
 import { achievementFixture } from './achievement-fixture.js'
+import {
+    qualifyCurrentCombatWorld,
+    currentFixedGroup,
+    fundCurrentCombatActors,
+} from './combat-normal-current-fixture.js'
 import { refreshTaskProgress } from '../src/tasks.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -671,7 +676,7 @@ test('v5 cache protects live and dirty baselines, evicts the least recently read
 test('v5 online accounts keep independent 10705 baselines across overlapping saves and reconnect', async (t) => {
     const file = fixture(t)
     new Store(file, { layoutVersion: 5 }).close()
-    const { game, protocol, store, session } = achievementFixture('parallel-1', file)
+    const { game, protocol, store, session, tables } = achievementFixture('parallel-1', file)
     try {
         const sessions = [session]
         let seq = 100
@@ -686,10 +691,20 @@ test('v5 online accounts keep independent 10705 baselines across overlapping sav
             sessions.push(s)
         }
         const pulse = (s) => send(s, 'BattleInfoReduce', { base_time: '1800000000000', battle_info: [] })
+        const actors = new Map()
+        let target, maxHp
         for (const s of sessions) {
             store.setOnline(s.id, true)
             store.transact(s.id, 0, (state) => {
                 state.probe = s.id
+                qualifyCurrentCombatWorld(tables, state)
+                fundCurrentCombatActors(tables, state, { heroes: [199001] })
+                actors.set(s.id, state.player.heros_info.heros.find((h) => h.conf_id === 199001).guid)
+                const group = currentFixedGroup(tables, state, { minHp: 50 })
+                target ??= group.ids[0]
+                maxHp ??= group.definitions[0].max_hp
+                assert.equal(group.ids[0], target)
+                assert.equal(group.definitions[0].max_hp, maxHp)
             })
             pulse(s)
         }
@@ -710,9 +725,46 @@ test('v5 online accounts keep independent 10705 baselines across overlapping sav
         await first
         assert(store.pending.has(12))
         await store.flushDeferred()
+        // Same monster, effect and damage IDs in all accounts. Only the loss differs.
         for (const s of sessions) {
-            pulse(s)
+            send(s, 'BattleInfoReduce', {
+                base_time: '1800000000000',
+                uint64_dic: [actors.get(s.id), target, '1001', '199001011', '19900101'],
+                battle_info: [
+                    {
+                        element_info: {
+                            op: 1,
+                            tar_id: '2',
+                            uniqueId: '3',
+                            buff: {
+                                cfg_id: 4,
+                                attacker_id: '1',
+                                executor_id: '2',
+                                source_id: '1',
+                                creator_id: '1',
+                                source_behavior_id: '9837213637',
+                                from_type: 1,
+                                from_params: 19900101,
+                                begin_time: '0',
+                                layer: 1,
+                            },
+                            verify_info: { source_type: 1, source_id: '1', op_time: '0', battle_index: '3001' },
+                        },
+                    },
+                    {
+                        hurt_info: {
+                            from_id: '1',
+                            tar_id: '2',
+                            element_uniqueId: '3',
+                            skill_id: 5,
+                            hp_change: -s.id,
+                            dmg_inc_id: 1,
+                        },
+                    },
+                ],
+            })
             assert.equal(store.pending.get(s.id).state.probe, s.id)
+            assert.equal(store.pending.get(s.id).state.combat.entities[target].hp, maxHp - s.id)
         }
         assert.deepEqual([headers, collections], [0, 0])
         await store.flushDeferred()
@@ -760,7 +812,11 @@ test('v5 online accounts keep independent 10705 baselines across overlapping sav
         assert.equal(store.pending.get(12).state.probe, 12)
         assert.deepEqual([headers, collections], [1, 1])
         store.flushPending()
-        for (const s of sessions) assert.equal(store.load(s.id).state.probe, s.id)
+        for (const s of sessions) {
+            const saved = store.load(s.id).state
+            assert.equal(saved.probe, s.id)
+            assert.equal(saved.combat.entities[target].hp, maxHp - s.id)
+        }
     } finally {
         store.close()
     }
