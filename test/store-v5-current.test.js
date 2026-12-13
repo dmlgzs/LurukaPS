@@ -3854,6 +3854,64 @@ test('v5 writes only changed rows, preserves pending G2 and rolls back on failed
     }
 })
 
+test('v5 solo control keeps unfinished rows pending and commits a terminal achievement exactly once', (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const f = achievementFixture('notice-progress', file)
+    const { store, session, game, protocol, call } = f
+    try {
+        const m = f.state().player.group_mgrs.find((row) => row.type === 1)
+        const uuid = m.groups.find((g) => g.id === m.cur_group).heros[0].hero_id
+        const control = () => call('SwitchGroupControlEnd', { uuid })
+        control()
+        control()
+        call('BattleInfoReduce', { base_time: '1800000000000', battle_info: [] })
+        store.flushPending()
+        call('BattleInfoReduce', { base_time: '1800000000000', battle_info: [] })
+        const op = protocol.byName.get('CSProtoSwitchGroupControlEnd').id
+        const original = game.handlers.get(op)
+        // Isolate the durability boundary without awarding an in-game achievement.
+        const id = 4294967001
+        let finishTime = 0
+        game.handlers.set(op, (c, r) => {
+            const result = original(c, r)
+            observeRows(c.state, 'achievements', 'entries', () => {
+                writableRows(c.state.achievements, 'entries')[id] = {
+                    value: finishTime ? 2 : 1,
+                    finishTime,
+                    claimed: false,
+                }
+                return [id]
+            })
+            return result
+        })
+        const saved = store.db
+            .prepare("SELECT finish_time_s FROM achievements WHERE kind='achievements.entries' AND achievement_id=?")
+            .pluck()
+        control()
+        const pending = store.pending.get(session.id)
+        assert.equal(pending.state.achievements.entries[id].value, 1)
+        assert.equal(saved.get(id), undefined)
+        finishTime = 1800000000
+        store.db.exec(
+            "CREATE TEMP TRIGGER stop_terminal BEFORE INSERT ON achievements WHEN NEW.achievement_id=4294967001 BEGIN SELECT RAISE(ABORT,'failed terminal');END",
+        )
+        try {
+            assert.throws(control, /failed terminal/)
+        } finally {
+            store.db.exec('DROP TRIGGER stop_terminal')
+        }
+        assert.equal(store.pending.get(session.id), pending)
+        assert.equal(pending.state.achievements.entries[id].finishTime, 0)
+        assert.equal(saved.get(id), undefined)
+        control()
+        assert.equal(store.pending.has(session.id), false)
+        assert.equal(saved.get(id), finishTime)
+        assert.equal(pending.state.achievements.entries[id].finishTime, 0)
+    } finally {
+        store.close()
+    }
+})
 test('v5 10705 leaves validated assets untouched and rolls back a failed asset edit', (t) => {
     const file = fixture(t)
     new Store(file, { layoutVersion: 5 }).close()
@@ -3884,7 +3942,12 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
         assert(Object.isFrozen(bag))
         const controlId = f.protocol.byName.get('CSProtoSwitchGroupControlEnd').id
         const original = game.handlers.get(controlId)
+        const entries = base.achievements.entries
+        assert(Object.isFrozen(entries))
         game.handlers.set(controlId, (c) => {
+            assert.notEqual(c.state.achievements, base.achievements)
+            assert.equal(c.state.achievements.entries, entries)
+            writableRows(c.state.achievements, 'entries').temporary = { value: 1 }
             assert(sharesDamageJournal(base.combat, c.state.combat))
             assert(writeDamageRecord(c.state.combat, key(2048), { i: 2048 }))
             assert(!sharesDamageJournal(base.combat, c.state.combat))
@@ -3893,11 +3956,13 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
         })
         assert.throws(control, /cancel control/)
         assert.equal(store.pending.get(session.id).state, base)
+        assert.equal(entries.temporary, undefined)
         assert(!bag.items.some((item) => item.guid === '900'))
         game.handlers.set(controlId, original)
         control()
         const battle = store.pending.get(session.id).state.combat
         assert(sharesDamageJournal(base.combat, battle))
+        assert.equal(store.pending.get(session.id).state.achievements.entries, entries)
         assert.equal(damageRecord(battle, key(0)).i, 0)
         assert.equal(damageRecord(battle, key(2048)), undefined)
         assert.equal(store.pending.get(session.id).state.player.sbag_infos, bag)

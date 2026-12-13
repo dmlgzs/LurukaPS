@@ -1,5 +1,5 @@
 import { ErrorCode } from './error-codes.js'
-import { observeRows, writableRows } from './dirty-rows.js'
+import { observeRows, writableRows, trackedRows } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { compileCurrentFinishCondition, currentFinishEvaluator } from './finish-condition-service.js'
 
@@ -342,7 +342,11 @@ export function achievementSnapshot(tables, state, now, selection) {
 }
 
 export function notifyAchievements(c, selection = []) {
-    const changed = new Set([...selection, ...observeAchievements(c.tables, c.state, c.now)])
+    const observe = () => observeAchievements(c.tables, c.state, c.now)
+    const ids = trackedRows(c.state.achievements?.entries)
+        ? observeRows(c.state, 'achievements', 'entries', observe)
+        : observe()
+    const changed = new Set([...selection, ...ids])
     if (changed.size) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, [...changed]))
 }
 

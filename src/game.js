@@ -33,6 +33,7 @@ import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
 import { forkCombatJournal, combatHeader, carryDamageJournal, sharesDamageJournal } from './damage-journal.js'
 import { reuseVerifiedCollections } from './entity-layout.js'
+import { changedRows, trackedRows } from './dirty-rows.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
@@ -527,6 +528,10 @@ function lazyCopy(target, key, value) {
 }
 function forkWithoutPets(base, lazy = false) {
     const { pets, ...other } = base
+    // Solo notices observe achievements through the row editor. Keep the
+    // published entries and their dirty ancestry, but never share the ledger.
+    const entries = lazy && trackedRows(base.achievements?.entries) ? base.achievements.entries : null
+    if (entries) other.achievements = { ...base.achievements, entries: undefined }
     if (lazy) {
         for (const key of noticeCollections) if (Object.hasOwn(other, key)) other[key] = undefined
         other.player = { ...base.player }
@@ -544,6 +549,7 @@ function forkWithoutPets(base, lazy = false) {
             for (const key of combatJournals) if (Object.hasOwn(combat, key)) other.combat[key] = undefined
     }
     const draft = deserialize(serialize(other))
+    if (entries) draft.achievements.entries = entries
     if (shareSpecs) draft.combat.energySpecs = combat.energySpecs
     if (shareJournals) {
         if (Object.hasOwn(combat, 'breakDamageElements')) carryDamageJournal(combat, draft.combat)
@@ -586,15 +592,18 @@ function persistCombatNotice(draft, base, summon = false, lazy = false) {
     }
     const before = base.achievements?.entries,
         after = draft.achievements?.entries
-    if (before && after) {
-        for (const [id, entry] of Object.entries(after)) {
+    if (before && after && before !== after) {
+        const changed = changedRows(before, after)
+        for (const id of changed ?? Object.keys(after)) {
+            if (!Object.hasOwn(after, id)) return true
+            const entry = after[id]
             if (
                 (entry.finishTime || entry.claimed || before[id]?.finishTime || before[id]?.claimed) &&
                 !isDeepStrictEqual(entry, before[id])
             )
                 return true
         }
-        for (const id of Object.keys(before)) if (!Object.hasOwn(after, id)) return true
+        if (!changed) for (const id of Object.keys(before)) if (!Object.hasOwn(after, id)) return true
     }
     const expected = { ...base }
     let actual = draft
