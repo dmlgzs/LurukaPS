@@ -13,10 +13,10 @@ import { ErrorCode } from '../src/error-codes.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
-function fixture(file = ':memory:', initial = 1800000000) {
+function fixture(file = ':memory:', initial = 1800000000, options) {
     let now = initial,
         seq = 1
-    const store = new Store(file),
+    const store = new Store(file, options),
         session = {},
         game = new Game(protocol, store, tables, { clock: () => now, offlinePayments: true })
     const call = (name, data = {}, who = session) => {
@@ -211,6 +211,36 @@ test('18041 real reward/sync codec failures roll back inventory, entitlement dat
         }
         claim(f, 1)
         assert.deepEqual(bonus(f).already_fetched, [1])
+    } finally {
+        f.close()
+    }
+})
+test('v5 novice pack claims touch only the entitlement row and roll back with the award', () => {
+    const f = fixture(':memory:', 1800000000, { layoutVersion: 5 })
+    const db = f.store.db
+    try {
+        buy(f)
+        const before = f.state()
+        const pack = before.mall.novicePack
+        const row = db.prepare("SELECT order_id,login_days,claimed_ids FROM mall WHERE kind='mall.novicePack'")
+        assert.deepEqual(row.get(), {
+            order_id: pack.orderId,
+            login_days: JSON.stringify(pack.loginDays),
+            claimed_ids: '[]',
+        })
+        assert.equal(
+            db.prepare("SELECT json_type(extra,'$.novicePack') FROM mall WHERE kind='mall'").pluck().get(),
+            null,
+        )
+        db.exec(`CREATE TEMP TRIGGER no_order_rewrite BEFORE UPDATE ON mall WHEN OLD.kind IN ('mall','mall.localOrders') BEGIN SELECT RAISE(ABORT,'unrelated mall rewrite'); END;
+            CREATE TEMP TRIGGER fail_pack AFTER UPDATE OF claimed_ids ON mall BEGIN SELECT RAISE(ABORT,'pack failure'); END`)
+        assert.throws(() => claim(f, 1), /pack failure/)
+        assert.deepEqual(f.state(), before)
+        assert.equal(row.get().claimed_ids, '[]')
+        db.exec('DROP TRIGGER fail_pack')
+        claim(f, 1)
+        assert.equal(JSON.parse(row.get().claimed_ids).length, 1)
+        assert.deepEqual(claim(f, 1).find((p) => p.id === 18041).data.rewards, [])
     } finally {
         f.close()
     }

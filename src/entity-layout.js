@@ -479,6 +479,12 @@ for (const name of [
                 : 'run:stage_state roster objectives proofs',
     })
 header('gacha', 'gacha', { text: 'nextRecordId:next_record_id' })
+const novicePack = 'mall.novicePack'
+header(novicePack, 'mall', {
+    integer: 'id:pack_id groupId:group_id goodsId:goods_id status:pack_status',
+    text: 'orderId:order_id',
+    json: 'loginDays:login_days claimedIds:claimed_ids',
+})
 header('mall', 'mall', { json: 'reddots' })
 header('monthlyCard', 'mall')
 
@@ -507,6 +513,7 @@ export function writableLayouts(db, typedRank) {
     const plan = new Map(has.get('world_progress', 'scene_epoch') ? layouts : originalLayouts)
     if (!typedRank) plan.delete(rankKind)
     if (!has.get('activities', 'tour_signature')) plan.delete(tourSignature)
+    if (!has.get('mall', 'pack_status')) plan.delete(novicePack)
     return plan
 }
 
