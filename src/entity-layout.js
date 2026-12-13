@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { splitPity, joinPity } from './gacha-storage.js'
 import { indexRoster } from './roster-index.js'
+import { compactBindings, restoreBindings, bindingFlags, accessorySlot, heroList } from './binding-layout.js'
 import { changedRows, publishRows } from './dirty-rows.js'
 import { coreDelta } from './player-core-layout.js'
 
@@ -184,7 +185,7 @@ for (const path of ['player.soulessence_infos.soulessences', 'ornaments'])
         key: 'guid',
         numeric: true,
         array: true,
-        integer: 'id:config_id lv rank advance exp group:group_id score ele_group grade quality slot_no',
+        integer: 'id:config_id lv rank advance exp group:group_id score ele_group grade quality',
         flag: 'lock:locked',
         text: 'wear_hero',
         json: 'infos affixes',
@@ -383,6 +384,8 @@ header('gacha', 'gacha', { text: 'nextRecordId:next_record_id' })
 header('mall', 'mall', { json: 'reddots' })
 header('monthlyCard', 'mall')
 
+layouts.get(heroList).fields.push({ field: bindingFlags, column: 'binding_flags', type: 'integer' })
+layouts.get('ornaments').fields.push({ field: accessorySlot, column: 'slot_no', type: 'integer' })
 for (const [name, spec] of layouts) register(name, spec)
 const keyOf = (spec, value, key) => {
     if (spec.id) return spec.id(value)
@@ -626,6 +629,7 @@ export function restoreCollections(state, index, borrow) {
             field = spec.path.at(-1)
         if (Object.hasOwn(parent, field) || (group?.count ?? group?.rows.size ?? 0) !== sizes[name])
             throw Error('Invalid collection ' + name)
+        if (group && index.collections.has(heroList) && (name === heroList || name === 'ornaments')) continue
         if (borrow && group?.pending) {
             Object.defineProperty(parent, field, {
                 enumerable: true,
@@ -642,6 +646,7 @@ export function restoreCollections(state, index, borrow) {
         parent[field] = borrow && !spec.single ? restored : structuredClone(restored)
         if (borrow && ['sbag_infos', 'soulessence_infos'].includes(spec.path[1])) Object.freeze(parent)
     }
+    restoreBindings(state, index.collections, borrow)
     for (const name of index.collections.keys())
         if (!Object.hasOwn(sizes, name)) throw Error('Orphan collection ' + name)
 }
@@ -673,7 +678,6 @@ export function reuseVerifiedCollections(draft, base) {
 // the batch. A successful publish transfers its ownership to the new revision.
 export function publishCollections(groups) {
     if (!groups.get('pets')?.pending) indexRoster(groups.get('pets'))
-    indexRoster(groups.get('player.heros_info.heros'))
     for (const name of tracked) {
         const group = groups.get(name)
         if (!group) continue
@@ -707,6 +711,7 @@ export function packCollections(state, previous, freeze, collect) {
         groups = new Map(),
         sizes = {}
     const rest = { ...state }
+    const bindings = compactBindings(state, previous)
     if (rest.gacha?.draw_receipts) {
         if (Array.isArray(rest.gacha.draw_receipts) || typeof rest.gacha.draw_receipts !== 'object')
             throw Error('Invalid gacha receipt map')
@@ -716,7 +721,12 @@ export function packCollections(state, previous, freeze, collect) {
     let chars = 0
     for (const [name, spec] of layouts) {
         const old = previous.get(name),
-            input = spec.path.reduce((x, k) => x?.[k], rest)
+            input =
+                bindings && name === heroList
+                    ? bindings.heroes
+                    : bindings && name === 'ornaments'
+                      ? bindings.ornaments
+                      : spec.path.reduce((x, k) => x?.[k], rest)
         if (input == null) {
             if (old) for (const key of old.rows.keys()) changes.push([name, key, -1])
             continue

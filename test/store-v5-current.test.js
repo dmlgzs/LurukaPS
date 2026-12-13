@@ -699,6 +699,53 @@ test('map, season and dungeon coordinates project distinct keys without changing
         again.close()
     }
 })
+test('v5 stores reciprocal bindings once, keeps one-sided references, and swaps slots atomically', (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const state = seed()
+    const pet = state.pets[0]
+    pet.hero_id = guid
+    state.player.heros_info.heros = [
+        { guid, pet_id: pet.guid, wguid: 9, oguid: [3, 0, 5, 7, 0] },
+        { guid: '42', pet_id: '999', wguid: 123, oguid: [] },
+    ]
+    state.player.soulessence_infos = { soulessences: [{ guid: 9, wear_hero: guid }] }
+    state.ornaments = [
+        { guid: 3, wear_hero: guid },
+        { guid: 5, wear_hero: guid },
+    ]
+    try {
+        db.login('links', () => state)
+        assert.deepEqual(db.load(1).state, state)
+        const raw = db.db.prepare('SELECT pet_id,wguid,oguid FROM heroes WHERE guid=?').get(guid)
+        assert.equal(raw.pet_id, null)
+        assert.equal(raw.wguid, null)
+        assert.deepEqual(JSON.parse(raw.oguid), [0, 0, 0, 7, 0])
+        assert.deepEqual(
+            db.db.prepare("SELECT slot_no FROM equipments WHERE kind='ornaments' ORDER BY guid").pluck().all(),
+            [1, 3],
+        )
+        const swap = (s) => {
+            s.player.heros_info.heros[0].oguid = [5, 0, 3, 7, 0]
+            s.pets[0].hero_id = '0'
+        }
+        db.db.exec("CREATE TRIGGER fail_slot BEFORE UPDATE ON equipments BEGIN SELECT RAISE(ABORT,'slot failed'); END")
+        assert.throws(() => db.transact(1, 0, swap), /slot failed/)
+        assert.deepEqual(db.load(1).state, state)
+        db.db.exec('DROP TRIGGER fail_slot')
+        db.transact(1, 0, swap)
+        swap(state)
+        assert.equal(db.db.prepare('SELECT pet_id FROM heroes WHERE guid=?').get(guid).pet_id, pet.guid)
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(again.load(1).state, state)
+    } finally {
+        again.close()
+    }
+})
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
     const store = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()
