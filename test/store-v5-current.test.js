@@ -1396,6 +1396,39 @@ test('v5 identity login validates once per revision and shares no mutable player
         db.close()
     }
 })
+test('v5 private copies isolate nested SQL data, reserved keys and the published player between edits', (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5 })
+    try {
+        const initial = seed()
+        initial.pets[0].gene_infos = [{ level: 1, parts: [0, false, null] }]
+        initial.petCatchPreviews = JSON.parse(
+            '{"__proto__":{"nested":[2]},"constructor":{"nested":[3]},"8":{"nested":[4]}}',
+        )
+        initial.worldObjects = { '100:1': { pos: { x: 3, y: 0 }, claims: [{ step: 1 }] } }
+        db.login('copies', () => initial, { identityOnly: true })
+        const a = db.load(1).state,
+            b = db.load(1).state
+        assert.deepEqual(a, initial)
+        assert.equal(Object.getPrototypeOf(a.petCatchPreviews), Object.prototype)
+        assert(Object.hasOwn(a.petCatchPreviews, '__proto__'))
+        a.petCatchPreviews.__proto__.nested.push(10)
+        a.pets[0].gene_infos[0].parts[0] = 2
+        a.worldObjects['100:1'].claims[0].step = 2
+        assert.deepEqual(b, initial)
+        assert.throws(
+            () =>
+                db.transact(1, 0, (s) => {
+                    s.pets[0].gene_infos[0].parts.splice(0)
+                    s.petCatchPreviews['8'].nested[0] = 10
+                    throw Error('reject copies')
+                }),
+            /reject copies/,
+        )
+        assert.deepEqual(db.load(1).state, initial)
+    } finally {
+        db.close()
+    }
+})
 test('v5 identity-only login rejects conflicting legacy fields inside a deferred pet row', (t) => {
     const db = new Store(fixture(t), { layoutVersion: 5 })
     try {

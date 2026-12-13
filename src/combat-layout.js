@@ -21,6 +21,7 @@ import {
     publishCollections,
     readCollections,
     collectionReaders,
+    copyDecoded,
     inOrder,
     restoreCollections,
 } from './entity-layout.js'
@@ -1034,7 +1035,7 @@ export class CombatLayout {
             if (!target || Object.keys(target).length) throw Error('Invalid stored collection ' + name)
             if (Array.isArray(target)) {
                 const items = g.value
-                for (const key of Object.keys(items)) assign(target, key, structuredClone(items[key]))
+                for (const key of Object.keys(items)) assign(target, key, copyDecoded(items[key]))
             } else if (borrow && g.pending && pair?.[0] !== 'mailboxV1') {
                 Object.defineProperty(parent, name, {
                     enumerable: true,
@@ -1049,7 +1050,13 @@ export class CombatLayout {
                         })
                     },
                 })
-            } else parent[name] = borrow && pair?.[0] !== 'mailboxV1' ? g.value : structuredClone(g.value)
+            } else
+                parent[name] =
+                    borrow && pair?.[0] !== 'mailboxV1'
+                        ? g.value
+                        : kind === 'energySpec'
+                          ? structuredClone(g.value)
+                          : copyDecoded(g.value)
         }
         restoreCore(state, index.core)
         if (borrow && !index.groups.has('ext.preview') && state.petCatchPreviews) Object.freeze(state.petCatchPreviews)

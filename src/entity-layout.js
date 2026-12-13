@@ -721,6 +721,19 @@ function detach(root, path, owned) {
     }
     return copy
 }
+// Only for independently decoded SQL rows. These trees cannot contain
+// cycles or shared children. Keep structuredClone for live drafts and
+// joined projections where aliases may be significant.
+export function copyDecoded(value) {
+    if (value === null || typeof value !== 'object') return value
+    if (Array.isArray(value)) return value.map(copyDecoded)
+    const copy = {}
+    for (const key of Object.keys(value)) {
+        if (key === '__proto__') return structuredClone(value)
+        copy[key] = copyDecoded(value[key])
+    }
+    return copy
+}
 export function restoreCollections(state, index, borrow) {
     const owned = new Set()
     const sizes = state.__collections ?? {}
@@ -747,7 +760,12 @@ export function restoreCollections(state, index, borrow) {
         }
         const value = group?.value ?? Object.freeze(spec.array ? [] : {})
         const restored = spec.join ? spec.join(value) : value
-        parent[field] = borrow && !spec.single ? restored : structuredClone(restored)
+        parent[field] =
+            borrow && !spec.single
+                ? restored
+                : spec.join || tracked.includes(name)
+                  ? structuredClone(restored)
+                  : copyDecoded(restored)
         if (borrow && ['sbag_infos', 'soulessence_infos'].includes(spec.path[1])) Object.freeze(parent)
     }
     restoreBindings(state, index.collections, borrow)
