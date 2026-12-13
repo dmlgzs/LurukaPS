@@ -1,5 +1,6 @@
 import { CombatLayout, createLayout } from './combat-layout.js'
 import { queryDraft } from './query-draft.js'
+import { createHistoryIndex, historyReader } from './entity-layout.js'
 import { homeDeadlines } from './home-deadlines.js'
 import { sealDamageJournal, restoreDamageJournal, reusableDamageRecord } from './damage-journal.js'
 import { playerWriter, batchCommitted } from './player-writer.js'
@@ -157,6 +158,7 @@ export class Store {
             )
                 throw Error('Experimental v5 layout detected. Export with its original version before import.')
             if (this.layoutVersion === 5 && version === 0) createLayout(this.db)
+            if (version === 5) createHistoryIndex(this.db)
             if (version !== this.layoutVersion) this.db.pragma('user_version = ' + this.layoutVersion)
         })()
         this.#sections =
@@ -216,6 +218,12 @@ export class Store {
         const key = pending ?? id
         if (!tokens.has(key)) tokens.set(key, Symbol('player-read-version'))
         return tokens.get(key)
+    }
+    #history
+    historySource(id) {
+        if (this.layoutVersion !== 5 || this.pending.has(id) || this.db.inTransaction) return
+        this.#history ??= historyReader(this.db)
+        return this.#history.bind(null, id, this.#sections.historyToken(id) ?? this.readCacheToken(id))
     }
     hasPlayer(id) {
         return !!this.playerExistence.get(id)

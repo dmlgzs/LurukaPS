@@ -31,32 +31,31 @@ function mailboxDraft(base) {
 export function tryReadQuery(game, session, entry, request, { now, reply, pushSeq }) {
     const mailbox = mailboxQueryNames.has(entry.name)
     if (!mailbox && !readOnlyQueryNames.has(entry.name)) return null
-    return game.store.read(
-        session.id,
-        (base) => {
-            const state = mailbox ? mailboxDraft(base) : base
-            if (!state) return null
-            const before = [],
-                after = [],
-                response = invokeResourceHandler(
-                    game.handlers.get(entry.id),
-                    {
-                        id: session.id,
-                        state,
-                        tables: game.tables,
-                        now,
-                        sharedTeamRuns: game.teamV2.runs,
-                        pushBefore: (name, value) => before.push(game.packet(name, value)),
-                        push: (name, value) => after.push(game.packet(name, value, { pushSeq })),
-                    },
-                    request,
-                )
-            // Do not publish speculative changes or consume their notifications.
-            // Expiry/visibility/receipt changes rerun inside the original durable
-            // transaction, including achievement observation and codec rollback.
-            if (mailbox && !isDeepStrictEqual(state.mailboxV1, base.mailboxV1)) return null
-            return [...before, ...(entry.rsp ? [reply(response || {})] : []), ...after]
-        },
-        { cacheKey: session },
-    )
+    const historySource = entry.name === 'CSProtoGachaHistory' && game.store.historySource?.(session.id)
+    const invoke = (base) => {
+        const state = mailbox ? mailboxDraft(base) : base
+        if (!state && !historySource) return null
+        const before = [],
+            after = [],
+            response = invokeResourceHandler(
+                game.handlers.get(entry.id),
+                {
+                    id: session.id,
+                    state,
+                    historySource,
+                    tables: game.tables,
+                    now,
+                    sharedTeamRuns: game.teamV2.runs,
+                    pushBefore: (name, value) => before.push(game.packet(name, value)),
+                    push: (name, value) => after.push(game.packet(name, value, { pushSeq })),
+                },
+                request,
+            )
+        // Do not publish speculative changes or consume their notifications.
+        // Expiry/visibility/receipt changes rerun inside the original durable
+        // transaction, including achievement observation and codec rollback.
+        if (mailbox && !isDeepStrictEqual(state.mailboxV1, base.mailboxV1)) return null
+        return [...before, ...(entry.rsp ? [reply(response || {})] : []), ...after]
+    }
+    return historySource ? invoke() : game.store.read(session.id, invoke, { cacheKey: session })
 }

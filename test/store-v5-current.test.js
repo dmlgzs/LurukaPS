@@ -494,6 +494,88 @@ test('v5 keeps per-actor charge counts, empty actors, and ordered client history
         again.close()
     }
 })
+test('v5 9705 pages committed history without opening unrelated collections and keeps pending and legacy rows visible', (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const { store, call, session, protocol, tables } = achievementFixture('history-v5', file)
+    try {
+        store.setOnline(session.id, true)
+        const prepare = store.db.prepare.bind(store.db)
+        let scans = 0
+        store.db.prepare = (sql) => {
+            const stmt = prepare(sql)
+            if (sql.includes('FROM gacha_history WHERE') && !sql.includes('LIMIT')) {
+                const iter = stmt.iterate.bind(stmt)
+                stmt.iterate = (...args) => {
+                    scans++
+                    return iter(...args)
+                }
+            }
+            return stmt
+        }
+        const [a] = tables.get('gacha').filter((r) => r.gachaType > 0)
+        const type = a.gachaType
+        const other = tables.get('gacha').find((r) => r.gachaType > 0 && r.gachaType !== type)
+        assert(other)
+        const page = (cursor = '0') => {
+            const packets = call('GachaHistory', { gacha_type: type, cursor, select_num: 2 })
+            assert.deepEqual(
+                packets.map((p) => p.id),
+                [9706, 9705],
+            )
+            return protocol.decode(protocol.byId.get(9706).rsp, packets[0].payload)
+        }
+        const ids = ['9', '10', '9007199254740993', '18446744073709551615']
+        const row = (record_id) => ({
+            record_id,
+            gacha_type: type,
+            pool_id: a.gachaId,
+            gacha_time: '1800000000',
+            item: [{ item_id: 1, item_type: 1, item_num: 1 }],
+        })
+        const update = (fn) =>
+            store.transact(session.id, 0, (s) => {
+                s.gacha ??= {}
+                fn(s.gacha)
+            })
+        update((g) => {
+            g.history = [...ids.map(row), { ...row('11'), gacha_type: other.gachaType, pool_id: other.gachaId }]
+        })
+        const read = store.read.bind(store)
+        store.read = () => {
+            throw Error('unrelated account load')
+        }
+        const first = page(),
+            second = page(first.next_cursor)
+        assert.equal(first.total_count, '4')
+        assert.equal(first.has_more, true)
+        assert.equal(second.has_more, false)
+        assert.deepEqual(
+            [...first.items, ...second.items].map((x) => x.record_id),
+            ids.slice().reverse(),
+        )
+        store.read = read
+        call('BattleInfoReduce', { base_time: '1800000000000', battle_info: [] })
+        store.flushPending()
+        assert.deepEqual(page(), first)
+        assert.equal(scans, 1)
+        store.transact(session.id, 0, (s) => s.gacha.history.push(row('12')), { defer: true })
+        assert.equal(page().total_count, '5')
+        store.flushPending()
+        assert.equal(page().total_count, '5')
+        assert.equal(scans, 2)
+        update((g) => {
+            delete g.history[0].gacha_type
+        })
+        assert.equal(page().total_count, '5')
+        update((g) => {
+            g.history[4].item = []
+        })
+        assert.throws(() => page(), /Invalid saved gacha history rewards/)
+    } finally {
+        store.close()
+    }
+})
 test('v5 shares only equal inheritable pity and preserves distinct retired pool counts on reopen', (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 })

@@ -430,6 +430,52 @@ export function createCollections(db) {
         PRIMARY KEY(account_id,kind,${pk})) WITHOUT ROWID`)
     }
     createHomeIndexes(db)
+    createHistoryIndex(db)
+}
+// Left pad canonical decimal IDs to 20 characters so SQLite can seek
+// directly to the cursor, including values above signed INT64_MAX.
+const historyOrder = "printf('%20s',record_id)"
+export function createHistoryIndex(db) {
+    db.exec(`CREATE INDEX IF NOT EXISTS gacha_page ON gacha_history(account_id,gacha_type,${historyOrder})`)
+}
+export function historyReader(db) {
+    const spec = layouts.get('gacha.history')
+    const sql = 'SELECT record_id,pool_id,gacha_type,gacha_time,items,extra FROM gacha_history WHERE account_id=?'
+    const scan = db.prepare(sql).raw()
+    const page = db.prepare(sql + ` AND gacha_type=? AND ${historyOrder}<? ORDER BY ${historyOrder} DESC LIMIT ?`).raw()
+    const header = db.prepare(
+        `SELECT json_extract(state,'$.__collections."gacha.history"') AS n FROM players WHERE account_id=?`,
+    )
+    const restore = ([key, ...data]) => decode(spec, key, data)
+    const checked = new WeakMap()
+    return (id, token, catalog, type, cursor, limit, validate) => {
+        let meta = checked.get(token)
+        if (!meta || meta.catalog !== catalog) {
+            const expected = header.get(id)
+            if (!expected) throw Error('Player not found')
+            const counts = new Map()
+            let count = 0,
+                legacy = false
+            for (const raw of scan.iterate(id)) {
+                const row = restore(raw)
+                validate(catalog, row)
+                keyOf(spec, row)
+                if (raw[2] === null) legacy = true
+                counts.set(raw[2], (counts.get(raw[2]) ?? 0) + 1)
+                count++
+            }
+            if (count !== (expected.n ?? 0)) throw Error('Invalid collection gacha.history')
+            meta = { catalog, counts, legacy }
+            checked.set(token, meta)
+        }
+        // Old rows may derive their category from a pool definition.
+        if (meta.legacy) return { rows: scan.all(id).map(restore) }
+        const key = String(cursor || 1n << 64n).padStart(20)
+        return {
+            total: meta.counts.get(type) ?? 0,
+            rows: page.all(id, type, key, limit + 1).map(restore),
+        }
+    }
 }
 export function removeCollections(db) {
     for (const table of tables.keys()) db.exec('DROP TABLE ' + table)

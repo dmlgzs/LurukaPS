@@ -687,6 +687,11 @@ export class CombatLayout {
     onlineRow(id) {
         return this.#online.get(id)?.header
     }
+    historyToken(id) {
+        // A frozen collection survives unrelated combat commits. Changed
+        // histories acquire a new group only after the writer has committed.
+        return this.#online.get(id)?.collections.get('gacha.history')
+    }
     publish(id, revision, index) {
         const live = this.#online.has(id)
         const cache = live ? this.#online : this.#cache
