@@ -10,6 +10,7 @@ import { completedEnemyGroup } from '../src/enemy-group-completion.js'
 import { playerIsInBattle } from '../src/player-battle-state.js'
 import { qualifyCurrentCombatWorld, currentFixedGroup } from './combat-normal-current-fixture.js'
 import { createNormalStarterFixture } from './normal-starter-current-fixture.js'
+import { committedPlayer } from './helpers/committed-player.js'
 import { TaskGraphs, asList } from '../src/tasks.js'
 import { taskEnemyPacks } from '../src/task-enemy-slots.js'
 import { combatEntityStates } from '../src/combat-enemy-lifecycle.js'
@@ -304,6 +305,9 @@ test('genuine normal106001 first-wave current Trial1 reports kill actual admitte
             )
         f.call('MultiTaskClientCondAfter', { task_params: [{ ...q, indexes: [0] }] })
         f.call('MultiTaskClientAfter', { task_params: [q] })
+        const saved = committedPlayer(f.store, f.session().id).persisted
+        assert(saved.tasks.find((task) => task.task_id === q.task_id)?.finish_nodes.includes(q.node_id))
+        for (const id of ids) assert.equal(saved.combat.entities[id].hp, 0)
         assert(
             f
                 .state()

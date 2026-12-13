@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { petModelFixture } from './pet-model-fixture.js'
-import { CombatLayout } from '../src/combat-layout.js'
+import { committedPlayer } from './helpers/committed-player.js'
 import { grantRewards } from '../src/rewards.js'
 import { gridAnchor } from '../src/home-grid.js'
 import { ensureHomeFarmHouses } from '../src/home.js'
@@ -70,14 +70,7 @@ test('DNA fruit current protocol reserves footprints, matures once in stable ord
             state()
                 .player.sbag_infos.items.filter((i) => i.itemid === id)
                 .reduce((n, r) => n + r.itemnum, 0),
-        sql = () => {
-            const id = f.session.id
-            const row = f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(id)
-            const persisted = JSON.parse(row.state)
-            // Check the committed rows, never the pending gameplay draft.
-            if (f.store.layoutVersion === 5) new CombatLayout(f.store.db).restore(id, row, persisted, false)
-            return { ...row, persisted }
-        }
+        sql = () => committedPlayer(f.store, f.session.id)
     try {
         edit((s) => {
             s.player.basic_info.lv = 40
