@@ -334,6 +334,12 @@ export class Store {
         if (this.commitHook && (defer || skipUnchanged || this.commitHook.id !== id))
             throw Error('Administrative operation requires its target durable transaction')
         if (defer) {
+            // Do not run the next callback if saving its acknowledged prefix
+            // fails. Retrying the callback could repeat RNG or external effects.
+            const prior = this.pending.get(id)
+            if (prior && (prior.retryRequired || (logDeferred && prior.logs?.length >= 256))) {
+                this.#drain(id)
+            }
             const pending = this.pending.get(id),
                 row = pending ? null : this.#savedRow(id)
             if (!pending && !row) throw Error('Player not found')
@@ -364,9 +370,7 @@ export class Store {
                 }
             } else {
                 const previousLogs = pending?.logs ?? []
-                const logs = logDeferred
-                    ? [...previousLogs, { messageId, createdAt: Date.now() }].slice(-256)
-                    : previousLogs
+                const logs = logDeferred ? [...previousLogs, { messageId, createdAt: Date.now() }] : previousLogs
                 this.pending.set(id, { state, revision, ...(logs.length ? { logs } : {}) })
                 if (!pending) this.#flushed.delete(id)
             }
@@ -559,6 +563,10 @@ export class Store {
         this.#flight = undefined
         this.#writer?.unref()
         if (Atomics.load(job.status, 0) !== 1) {
+            for (const { id } of job.rows) {
+                const pending = this.pending.get(id)
+                if (pending) pending.retryRequired = true
+            }
             job.reject(Error(error || 'Deferred player write failed'))
             return
         }
@@ -580,16 +588,22 @@ export class Store {
         job.resolve()
     }
     flushPending() {
+        return this.#drain()
+    }
+    #drain(account) {
+        if (this.db.inTransaction && this.pending.size) throw Error('Cannot flush pending players inside a transaction')
         if (this.#flight) {
             this.#finishFlush()
             if (!this.pending.size) return
         }
         if (!this.pending.size) return this.#flushed.clear()
+        if (account !== undefined && !this.pending.has(account)) return
+        const queued = account === undefined ? this.pending : [[account, this.pending.get(account)]]
         const flushed = new Map(),
             published = new Map()
         this.db
             .transaction(() => {
-                for (const [id, { state, logs, revision }] of this.pending) {
+                for (const [id, { state, logs, revision }] of queued) {
                     const snap = this.#snapshot(id, state, revision)
                     this.#save(id, snap, revision)
                     retainSnapshot(flushed, id, snap.json, revision + 1, snap.sections)
@@ -598,13 +612,12 @@ export class Store {
                 }
             })
             .immediate()
-        // Never publish a nested savepoint as a committed snapshot.
-        if (!this.db.inTransaction) {
-            this.#flushed = flushed
-            for (const [id, detail] of published) this.#publish(id, ...detail)
-        } else this.#flushed.clear()
-        for (const id of this.pending.keys()) this.savedReadTokens.delete(id)
-        this.pending.clear()
+        this.#flushed = flushed
+        for (const [id, detail] of published) {
+            this.#publish(id, ...detail)
+            this.savedReadTokens.delete(id)
+            this.pending.delete(id)
+        }
     }
     close() {
         clearInterval(this.flushTimer)

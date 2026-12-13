@@ -210,6 +210,58 @@ test('v5 worker observes synchronous commits, schema changes and releases its ha
         again.close()
     }
 })
+test('v5 log pressure keeps every acknowledged entry and stops before invoking a blocked edit', async (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5, flushIntervalMs: 60000 })
+    try {
+        db.login('log', () => ({ count: 0 }))
+        let calls = 0
+        const add = (n) =>
+            db.transact(
+                1,
+                n,
+                (s) => {
+                    calls++
+                    s.count++
+                },
+                { defer: true, logDeferred: true },
+            )
+        for (let i = 1; i <= 256; i++) add(i)
+        db.db.exec("CREATE TRIGGER fail_log BEFORE INSERT ON request_log BEGIN SELECT RAISE(ABORT,'log blocked'); END")
+        assert.throws(() => add(257), /log blocked/)
+        assert.equal(calls, 256)
+        assert.equal(db.pending.get(1).logs.length, 256)
+        await assert.rejects(db.flushDeferred(), /log blocked/)
+        assert.throws(
+            () =>
+                db.transact(
+                    1,
+                    10,
+                    () => {
+                        calls++
+                    },
+                    { defer: true },
+                ),
+            /log blocked/,
+        )
+        assert.equal(calls, 256)
+        assert.equal(db.db.prepare('SELECT count(*) AS n FROM request_log').get().n, 0)
+        db.db.exec('DROP TRIGGER fail_log')
+        const peer = db.login('unrelated', () => ({ count: 0 })).id
+        db.transact(peer, 1, (s) => s.count++, { defer: true })
+        const saved = db.pending.get(peer)
+        assert.throws(() => db.db.transaction(() => db.flushPending())(), /inside a transaction/)
+        add(257)
+        assert.equal(db.pending.get(peer), saved)
+        await db.flushDeferred()
+        assert.equal(db.load(1).state.count, 257)
+        assert.deepEqual(
+            db.db.prepare('SELECT message_id FROM request_log ORDER BY id').pluck().all(),
+            Array.from({ length: 257 }, (_, i) => i + 1),
+        )
+    } finally {
+        db.close()
+    }
+})
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
     const store = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()
