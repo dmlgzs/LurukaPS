@@ -1,4 +1,5 @@
 import { abyssTables, abyssRoute } from './abyss-catalog.js'
+import { clearMapObjects, editWorld, putWorld, worldView } from './world-object-draft.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { combatState } from './combat-state.js'
@@ -63,10 +64,10 @@ export function ensureAbyssScene(external, state, now) {
     if (!run || run.map_id !== state.world.map_id) return false
     const tables = abyssTables(external),
         { route } = abyssRoute(tables, run.dungeon_id),
-        rows = tables.get('worldmap_' + run.map_id),
-        records = (state.worldObjects ??= {})
+        rows = tables.get('worldmap_' + run.map_id)
+    if (worldView(state) == null) state.worldObjects = {}
     if (run.initialized_map !== run.map_id) {
-        for (const key of Object.keys(records)) if (key.startsWith(run.map_id + ':')) delete records[key]
+        clearMapObjects(state, run.map_id)
         delete state.combat
         run.initialized_map = run.map_id
     }
@@ -84,15 +85,17 @@ export function ensureAbyssScene(external, state, now) {
             'Invalid abyss object position',
             ErrorCode.GameConfig,
         )
-        const record = (records[key] ??= {
-            obj_id: row.id,
-            active: row.initStatus !== 1,
-            complete: false,
-            pos: { x: position[0], y: position[1], z: position[2] },
-            state_data: { step: 0, complete: false },
-            time: run.start_time,
-            next_time: 0,
-        })
+        const record =
+            editWorld(state, key) ??
+            putWorld(state, key, {
+                obj_id: row.id,
+                active: row.initStatus !== 1,
+                complete: false,
+                pos: { x: position[0], y: position[1], z: position[2] },
+                state_data: { step: 0, complete: false },
+                time: run.start_time,
+                next_time: 0,
+            })
         if (row.spawnerId === 6021401) {
             record.active = run.phase === 'ready'
             record.complete = run.phase !== 'ready'
@@ -149,7 +152,7 @@ export function ensureAbyssScene(external, state, now) {
         }
     }
     run.scene_objects = rows.map((x) => {
-        const { claims, ...wire } = records[run.map_id + ':' + x.id]
+        const { claims, ...wire } = worldView(state)[run.map_id + ':' + x.id]
         return wire
     })
     return true

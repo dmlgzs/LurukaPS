@@ -1,4 +1,5 @@
 import { clearTaskRangeSignals } from './task-range-signal-state.js'
+import { clearMapObjects, editWorld, putWorld, worldView } from './world-object-draft.js'
 import { currentTaskChainFinished } from './task-chain-completion.js'
 import { storyCampaignStorySatisfied } from './story-campaign-story-receipts.js'
 import { localPlayableCampaignRoute, localCampaignSatisfied } from './campaign-playable-route.js'
@@ -315,15 +316,15 @@ export function storyCampaignSnapshot(state) {
 export function ensureStoryCampaignScene(tables, state, now) {
     const run = state.storyCampaign
     if (!run || state.world.map_id !== run.map_id) return false
+    if (worldView(state) == null) state.worldObjects = {}
     const rows = tables.get(`worldmap_${run.map_id}`),
-        records = (state.worldObjects ??= {}),
         sceneTime =
             Number.isSafeInteger(run.start_time) && run.start_time > 0 && run.start_time <= 0xffffffff
                 ? run.start_time
                 : null
     let changed = false
     if (run.initialized_scene !== run.map_id) {
-        for (const key of Object.keys(records)) if (key.startsWith(`${run.map_id}:`)) delete records[key]
+        clearMapObjects(state, run.map_id)
         delete state.combat
         run.initialized_scene = run.map_id
         changed = true
@@ -338,7 +339,7 @@ export function ensureStoryCampaignScene(tables, state, now) {
         .sort((a, b) => a.id - b.id)
     for (const row of rows) {
         const key = `${run.map_id}:${row.id}`
-        let record = records[key]
+        let record = editWorld(state, key)
         if (!record) {
             const pos = String(row.position)
                 .split('|')
@@ -348,13 +349,13 @@ export function ensureStoryCampaignScene(tables, state, now) {
                 'Campaign object position missing',
                 ErrorCode.GameConfig,
             )
-            record = records[key] = {
+            record = putWorld(state, key, {
                 obj_id: row.id,
                 active: run.task_ids?.length || run.stage_conditions ? row.initStatus !== 1 : true,
                 complete: false,
                 pos: { x: pos[0], y: pos[1], z: pos[2] },
                 state_data: { step: 0, complete: false },
-            }
+            })
             changed = true
         }
         const spawner = tables.find('world_spawner', row.spawnerId)
@@ -430,6 +431,7 @@ export function ensureStoryCampaignScene(tables, state, now) {
             },
         }
     }
+    const records = worldView(state)
     if (run.stage_conditions) {
         const plan = storyCampaignStagePlan(tables, run),
             all = new Set(plan.flat().map((row) => row.id)),

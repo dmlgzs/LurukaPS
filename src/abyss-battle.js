@@ -1,4 +1,5 @@
 import { abyssTables } from './abyss-catalog.js'
+import { hasWorldDraft, worldView } from './world-object-draft.js'
 import { activeAbyssRotation } from './abyss-rotation.js'
 import { abyssBattlePlan } from './abyss-battle-config.js'
 import { ensureAbyssScene } from './abyss-scene.js'
@@ -110,7 +111,7 @@ export function syncAbyssBattleScene(c) {
     const run = c.state.abyssRun
     const activating =
         ['running', 'intro'].includes(run.phase) &&
-        (run.wave_objects ?? []).some((id) => c.state.worldObjects?.[run.map_id + ':' + id]?.active !== true)
+        (run.wave_objects ?? []).some((id) => worldView(c.state)?.[run.map_id + ':' + id]?.active !== true)
     ensureAbyssScene(c.tables, c.state, c.now)
     if (['running', 'intro'].includes(run.phase)) run.task_tags = abyssTaskTags(c.tables, run, c.now)
     publishAbyssClock(c)
@@ -229,6 +230,7 @@ function settleAbyssRoom(c, win) {
     if (improved) notifyConditionAchievements({ ...c, pushBefore: c.push }, 'abyss-level-stars')
 }
 function forkAbyssScene(c) {
+    if (hasWorldDraft(c.state)) return
     const run = c.state.abyssRun
     c.state.worldObjects = { ...c.state.worldObjects }
     for (const row of run.scene_objects ?? []) {

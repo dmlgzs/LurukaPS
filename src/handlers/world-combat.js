@@ -1,4 +1,5 @@
 import { recordRandomHabitatRelation } from '../world-random-habitats.js'
+import { worldView } from '../world-object-draft.js'
 import { settleCombatEnergy } from '../combat-energy.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
 import { recordPetCombatSpecies } from '../pet-combat-species-progress.js'
@@ -237,7 +238,7 @@ export function publishCombatEnemyActivations(c) {
         const definition = enemyDefinition(c.tables, c.state, id)
         if (!definition || definition.npc_duel) continue
         if (currentCaptureResult(c.state, id)) continue
-        const object = c.state.worldObjects?.[`${battle.map_id}:${definition.object_id}`]
+        const object = worldView(c.state)?.[`${battle.map_id}:${definition.object_id}`]
         if (object?.complete || object?.state_data?.complete || object?.active === false) continue
         const cached = states[id]
         // A real death in this new generation supersedes an unflushed alive
