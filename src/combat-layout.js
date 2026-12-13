@@ -217,14 +217,56 @@ const columns = [
     ['domain', 'source_key'],
     ['namespace', 'source_key', 'exact_value'],
 ]
+const actorFields = new Map([
+    ['entities', combatColumns],
+    ['vital', combatColumns],
+    ['breakValues', breakFields],
+])
+const columnLists = new Map(
+    [...actorFields].map(([kind, cols]) => [kind, ['ordinal', 'payload', ...Object.values(cols)]]),
+)
+function actorRow(kind, key, ordinal, payload, values) {
+    const cols = columnLists.get(kind),
+        vector = [ordinal, payload]
+    let chars = payload.length + key.length + 128
+    for (let i = 2; i < cols.length; i++) {
+        const v = values[cols[i]] ?? null
+        vector.push(v)
+        chars += typeof v === 'string' ? v.length : 8
+    }
+    return { kind, key, ordinal, vector, chars }
+}
+function readActor(row) {
+    const value = JSON.parse(row.vector[1])
+    let i = 2
+    for (const field in actorFields.get(row.kind)) {
+        const v = row.vector[i++]
+        if (v !== null) value[field] = v
+    }
+    return value
+}
+// Mutable JSON-only combat data stays encoded until a real read. These
+// rows have no typed scalar side columns or borrowed immutable instances.
+const encodedKinds = new Set([
+    'bullets',
+    'skills',
+    'summons',
+    'summonRequests',
+    'hitSpRecovery',
+    'serverBreaks',
+    'serverBreakLocks',
+    'hurt_receipts',
+    'breakBlock',
+    'recentBlock',
+    'effectBlock',
+])
 function fields(kind, key) {
     if (kind.startsWith(cooldown)) return cooldownColumns
     if (kind.startsWith(presentation)) return displayColumns
     if (kind === 'ext.items') return { value: 'counter_value' }
     if (kind === 'actorRoot' && key === 'combatReportHighWaterMs') return { value: 'high_water_ms' }
-    if (kind === 'entities' || kind === 'vital') return combatColumns
+    if (actorFields.has(kind)) return actorFields.get(kind)
     if (kind === 'petSp') return { value: 'sp' }
-    if (kind === 'breakValues') return breakFields
     if (kind === 'checkpoint' && Object.hasOwn(timers, key)) return { value: timers[key] }
     if (kind === 'energyRemainders') return { value: 'energy_remainder' }
     if (kind === 'energyNaturalRemainders') return { value: 'natural_remainder' }
@@ -239,8 +281,9 @@ function split(kind, key, value) {
     }
     const rest = cols.value ? { value } : { ...value },
         scalars = {}
-    for (const [name, col] of Object.entries(cols)) {
-        const v = rest[name]
+    for (const name in cols) {
+        const col = cols[name],
+            v = rest[name]
         if (
             textCols.has(col)
                 ? typeof v === 'string'
@@ -322,7 +365,7 @@ export function changeWriter(db) {
             else if (ordinal === -2)
                 update(
                     'combat_states',
-                    ['ordinal', 'payload', ...Object.values(fields(kind, key))],
+                    columnLists.get(kind),
                     payload,
                     'account_id=? AND kind=? AND entity_key=?',
                     id,
@@ -633,11 +676,13 @@ export class CombatLayout {
                     index.chars += chars
                     continue
                 }
-                const v = isBlock(kind)
-                    ? { kind, key, ordinal: r.ordinal, chars, encoded: r.payload }
-                    : entry(kind, key, assemble(kind, key, r), r.ordinal, chars)
+                const v = actorFields.has(kind)
+                    ? actorRow(kind, key, r.ordinal, r.payload, r)
+                    : encodedKinds.has(kind)
+                      ? { kind, key, ordinal: r.ordinal, chars, encoded: r.payload }
+                      : entry(kind, key, assemble(kind, key, r), r.ordinal, chars)
                 index.rows.set(rowKey(kind, key), v)
-                index.chars += chars
+                index.chars += v.chars
             }
         }
         for (const g of index.groups.values()) Object.freeze(g.value)
@@ -654,11 +699,13 @@ export class CombatLayout {
             if (v !== null) assign(['x', 'y', 'z'].includes(key) ? state.world.pos : state.world, key, v)
         }
         for (const r of index.rows.values()) {
-            const value = r.encoded
-                ? JSON.parse(r.encoded)
-                : (borrow && r.shared) || r.value === null || typeof r.value !== 'object'
-                  ? r.value
-                  : structuredClone(r.value)
+            const value = r.vector
+                ? readActor(r)
+                : r.encoded
+                  ? JSON.parse(r.encoded)
+                  : (borrow && r.shared) || r.value === null || typeof r.value !== 'object'
+                    ? r.value
+                    : structuredClone(r.value)
             restoreRow(state, r.kind, r.key, value)
         }
         restoreCollections(state, index, borrow)
@@ -704,8 +751,18 @@ export class CombatLayout {
                 order.set(kind, ordinal + 1)
             }
             let row = old
-            if (isBlock(kind)) {
+            if (actorFields.has(kind)) {
+                const [rest, data] = split(kind, key, value)
+                const payload = JSON.stringify(rest)
+                row = actorRow(kind, key, ordinal, payload, data)
+                if (old) {
+                    const diff = coreDelta(old.vector, row.vector)
+                    if (diff.length) changes.push([kind, key, -2, diff])
+                    else row = old
+                } else changes.push([kind, key, ordinal, payload, data])
+            } else if (encodedKinds.has(kind)) {
                 const encoded = JSON.stringify(value)
+                if (encoded === undefined) return
                 if (old?.ordinal !== ordinal || old.encoded !== encoded) {
                     changes.push([kind, key, ordinal, encoded, {}])
                     row = { kind, key, ordinal, encoded, chars: encoded.length + key.length + 128 }
@@ -714,17 +771,11 @@ export class CombatLayout {
                 const [rest, columns] = split(kind, key, value)
                 const payload = JSON.stringify(rest)
                 if (payload === undefined) return
-                if (old && (kind === 'vital' || kind === 'entities' || kind === 'breakValues')) {
-                    const [prior, prev] = split(kind, key, old.value)
-                    const names = Object.values(fields(kind, key))
-                    const diff = coreDelta(
-                        [old.ordinal, JSON.stringify(prior), ...names.map((c) => prev[c] ?? null)],
-                        [ordinal, payload, ...names.map((c) => columns[c] ?? null)],
-                    )
-                    if (diff.length) changes.push([kind, key, -2, diff])
-                } else changes.push([kind, key, ordinal, payload, columns])
+                changes.push([kind, key, ordinal, payload, columns])
                 const data =
-                    kind === 'checkpoint' && key === 'energySpecs' && isEnergySnapshot(value)
+                    (payload === '{}' &&
+                        (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string')) ||
+                    (kind === 'checkpoint' && key === 'energySpecs' && isEnergySnapshot(value))
                         ? value
                         : assemble(kind, key, { payload, ...columns })
                 row = entry(kind, key, data, ordinal, payload.length + key.length + 128)
