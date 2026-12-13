@@ -493,64 +493,75 @@ const deferredRoots = new Set([
     'activities',
     'petEggs',
 ])
-function deferredGroup(name, spec, freeze) {
-    const rows = new Map()
-    const group = {
-        rows,
-        chars: 0,
+// SQL groups by the clustered key. Sort only the narrow row references
+// whose insertion order differs, and only when a collection is opened.
+export function inOrder(rows, ordinal) {
+    for (let i = 1; i < rows.length; i++)
+        if (rows[i][ordinal] < rows[i - 1][ordinal]) {
+            rows.sort((a, b) => a[ordinal] - b[ordinal])
+            break
+        }
+    return rows
+}
+function storedGroup(name, spec, raw, cols, pk, freeze) {
+    const positions = spec.fields.map((f) => cols.indexOf(f.column))
+    positions.push(cols.indexOf('extra'))
+    const identity = cols.indexOf(pk),
+        order = cols.indexOf('ordinal')
+    function decodeRows() {
+        const group = empty(spec)
+        for (const row of inOrder(raw, order)) {
+            const key = row[identity],
+                values = positions.map((i) => row[i])
+            append(group, key, record(spec, key, row[order], values, freeze))
+        }
+        Object.freeze(group.value)
+        return group
+    }
+    if (!deferredRoots.has(name)) return decodeRows()
+    let chars = 0
+    for (const row of raw) {
+        chars += 160 + row.length * 8
+        for (const v of row) if (typeof v === 'string') chars += v.length
+    }
+    const result = {
+        count: raw.length,
+        chars,
         pending: true,
         get value() {
-            const decoded = empty(spec)
-            for (const [key, row] of rows) {
-                append(decoded, key, {
-                    ordinal: row.ordinal,
-                    chars: row.chars,
-                    value: freeze(decode(spec, key, row.values)),
-                })
-            }
-            Object.freeze(decoded.value)
-            Object.defineProperty(this, 'value', { value: decoded.value })
-            this.rows = decoded.rows
-            this.pending = false
-            if (name === 'pets') indexRoster(this)
-            return decoded.value
+            return unpack().value
+        },
+        get rows() {
+            return unpack().rows
         },
     }
-    return group
+    function unpack() {
+        const group = decodeRows()
+        Object.defineProperties(result, { value: { value: group.value }, rows: { value: group.rows } })
+        result.pending = false
+        if (name === 'pets') indexRoster(result)
+        return result
+    }
+    return result
 }
 export function readCollections(db, id, index, freeze) {
     for (const [table, { pk }] of tables) {
-        const stmt = db.prepare(`SELECT * FROM ${table} WHERE account_id=? ORDER BY kind,ordinal`).raw()
-        const cols = stmt.columns().map((c) => c.name)
-        const kind = cols.indexOf('kind'),
-            identity = cols.indexOf(pk),
-            order = cols.indexOf('ordinal'),
-            tail = cols.indexOf('extra')
-        let last, spec, group, positions
-        for (const row of stmt.all(id)) {
-            const name = row[kind]
-            if (name !== last) {
-                last = name
+        const stmt = db.prepare(`SELECT * FROM ${table} WHERE account_id=? ORDER BY kind`).raw()
+        const cols = stmt.columns().map((c) => c.name),
+            kind = cols.indexOf('kind')
+        const rows = stmt.all(id)
+        for (let start = 0; start < rows.length;) {
+            const name = rows[start][kind],
                 spec = layouts.get(name)
-                if (spec?.table !== table) throw Error('Invalid collection kind ' + name)
-                group = deferredRoots.has(name) ? deferredGroup(name, spec, freeze) : empty(spec)
-                index.collections.set(name, group)
-                positions = spec.fields.map((f) => cols.indexOf(f.column))
-                positions.push(tail)
-            }
-            const key = row[identity],
-                ordinal = row[order],
-                values = positions.map((i) => row[i])
-            if (group.pending) {
-                const chars = rowSize(key, values)
-                group.rows.set(key, { ordinal, values, chars })
-                group.chars += chars
-            } else append(group, key, record(spec, key, ordinal, values, freeze))
+            if (spec?.table !== table) throw Error('Invalid collection kind ' + name)
+            let end = start + 1
+            while (end < rows.length && rows[end][kind] === name) end++
+            const raw = start === 0 && end === rows.length ? rows : rows.slice(start, end)
+            const group = storedGroup(name, spec, raw, cols, pk, freeze)
+            index.collections.set(name, group)
+            index.chars += group.chars
+            start = end
         }
-    }
-    for (const group of index.collections.values()) {
-        if (!group.pending) Object.freeze(group.value)
-        index.chars += group.chars
     }
 }
 // Only detach ancestor containers. Empty parents and missing fields have
@@ -578,7 +589,7 @@ export function restoreCollections(state, index, borrow) {
         if (!spec) throw Error('Unknown collection ' + name)
         const parent = detach(state, spec.path, owned),
             field = spec.path.at(-1)
-        if (Object.hasOwn(parent, field) || (group?.rows.size ?? 0) !== sizes[name])
+        if (Object.hasOwn(parent, field) || (group?.count ?? group?.rows.size ?? 0) !== sizes[name])
             throw Error('Invalid collection ' + name)
         if (borrow && group?.pending) {
             Object.defineProperty(parent, field, {

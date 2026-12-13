@@ -20,6 +20,7 @@ import {
     packCollections,
     publishCollections,
     readCollections,
+    inOrder,
     restoreCollections,
 } from './entity-layout.js'
 const location = {
@@ -637,7 +638,7 @@ export class CombatLayout {
         this.select = db.prepare(`SELECT revision,${coords},${coreColumns} FROM players WHERE account_id=?`)
         const filter = ['', " AND domain<>'@commit'", " AND namespace<>'@migration'"]
         this.readers = domains.map((t, i) => {
-            const stmt = db.prepare(`SELECT * FROM ${t} WHERE account_id=?${filter[i]} ORDER BY 1,2,ordinal`).raw()
+            const stmt = db.prepare(`SELECT * FROM ${t} WHERE account_id=?${filter[i]} ORDER BY 1,2`).raw()
             const positions = Object.fromEntries(stmt.columns().map(({ name }, p) => [name, p]))
             return { stmt, positions }
         })
@@ -681,43 +682,51 @@ export class CombatLayout {
         readCollections(this.db, id, index, freeze)
         index.chars += coreSize(index.core)
         for (const [i, { stmt, positions }] of this.readers.entries()) {
-            for (const row of stmt.all(id)) {
-                const kind = row[positions[columns[i][0]]],
-                    key = row[positions[columns[i][1]]]
-                const r = { ordinal: row[positions.ordinal], payload: row[positions.payload] }
-                const projected = fields(kind, key)
-                if (projected)
-                    for (const field in projected) {
-                        const col = projected[field]
-                        r[col] = row[positions[col]]
+            const raw = stmt.all(id),
+                domain = positions[columns[i][0]]
+            for (let start = 0; start < raw.length;) {
+                let end = start + 1
+                while (end < raw.length && raw[end][domain] === raw[start][domain]) end++
+                const items = raw.slice(start, end)
+                start = end
+                for (const row of inOrder(items, positions.ordinal)) {
+                    const kind = row[positions[columns[i][0]]],
+                        key = row[positions[columns[i][1]]]
+                    const r = { ordinal: row[positions.ordinal], payload: row[positions.payload] }
+                    const projected = fields(kind, key)
+                    if (projected)
+                        for (const field in projected) {
+                            const col = projected[field]
+                            r[col] = row[positions[col]]
+                        }
+                    if (tableFor(kind) !== i) throw Error('Invalid player domain ' + kind)
+                    if (Buffer.isBuffer(r.payload))
+                        r.payload = inflateSync(r.payload, { maxOutputLength: 512 * 1024 }).toString('utf8')
+                    const chars = r.payload.length + key.length + 128
+                    if (groupedDomain(kind)) {
+                        if (kind.startsWith(cooldown) && kind.slice(cooldown.length) !== row[positions.hero_guid])
+                            throw Error('Cooldown owner mismatch')
+                        let g = index.groups.get(kind)
+                        if (!g) index.groups.set(kind, (g = readGroup(kind)))
+                        if (
+                            kind.startsWith(presentation) &&
+                            row[positions.map_id] !== Number(kind.slice(presentation.length))
+                        )
+                            throw Error('Presentation map mismatch')
+                        r.chars = chars
+                        g.rows.set(key, r)
+                        g.chars += chars
+                        index.chars += chars
+                        continue
                     }
-                if (tableFor(kind) !== i) throw Error('Invalid player domain ' + kind)
-                if (Buffer.isBuffer(r.payload))
-                    r.payload = inflateSync(r.payload, { maxOutputLength: 512 * 1024 }).toString('utf8')
-                const chars = r.payload.length + key.length + 128
-                if (groupedDomain(kind)) {
-                    if (kind.startsWith(cooldown) && kind.slice(cooldown.length) !== row[positions.hero_guid])
-                        throw Error('Cooldown owner mismatch')
-                    let g = index.groups.get(kind)
-                    if (!g) index.groups.set(kind, (g = readGroup(kind)))
-                    if (
-                        kind.startsWith(presentation) &&
-                        row[positions.map_id] !== Number(kind.slice(presentation.length))
-                    )
-                        throw Error('Presentation map mismatch')
-                    r.chars = chars
-                    g.rows.set(key, r)
-                    g.chars += chars
-                    index.chars += chars
-                    continue
+                    const v = actorFields.has(kind)
+                        ? actorRow(kind, key, r.ordinal, r.payload, r)
+                        : encodedKinds.has(kind)
+                          ? { kind, key, ordinal: r.ordinal, chars, encoded: r.payload }
+                          : entry(kind, key, assemble(kind, key, r), r.ordinal, chars)
+                    index.rows.set(rowKey(kind, key), v)
+                    index.chars += v.chars
                 }
-                const v = actorFields.has(kind)
-                    ? actorRow(kind, key, r.ordinal, r.payload, r)
-                    : encodedKinds.has(kind)
-                      ? { kind, key, ordinal: r.ordinal, chars, encoded: r.payload }
-                      : entry(kind, key, assemble(kind, key, r), r.ordinal, chars)
-                index.rows.set(rowKey(kind, key), v)
-                index.chars += v.chars
             }
         }
         if (!this.db.inTransaction) this.publish(id, revision, index)
