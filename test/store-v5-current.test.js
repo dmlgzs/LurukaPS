@@ -746,6 +746,42 @@ test('v5 stores reciprocal bindings once, keeps one-sided references, and swaps 
         again.close()
     }
 })
+test('v5 separates empty reward receipts across task epochs without reinterpreting legacy keys', (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const state = seed()
+    state.taskFinishReceipts = { '104001:0': [], '104001:2': [{ itemid: 1, itemnum: 3 }], old: [] }
+    state.taskAfterReceipts = { '104001:2:6:after': [] }
+    state.taskEvents = { '104001:2:6:0': 1 }
+    try {
+        db.login('epoch', () => state)
+        assert.deepEqual(
+            db.db
+                .prepare(
+                    "SELECT epoch FROM receipts WHERE domain='taskFinishReceipts' AND scope_key='104001' ORDER BY epoch",
+                )
+                .pluck()
+                .all(),
+            [0, 2],
+        )
+        assert.equal(
+            db.db
+                .prepare("SELECT reward_lines FROM receipts WHERE domain='taskAfterReceipts' AND epoch=2")
+                .pluck()
+                .get(),
+            '[]',
+        )
+        assert.equal(db.db.prepare("SELECT epoch FROM receipts WHERE source_key='old'").pluck().get(), null)
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(again.load(1).state, state)
+    } finally {
+        again.close()
+    }
+})
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
     const store = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()

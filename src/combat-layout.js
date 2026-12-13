@@ -125,6 +125,29 @@ const receipts = new Set([
     'hurt_receipts',
     'recent',
 ])
+// These domains use different business keys. Keep unknown historical keys
+// intact rather than projecting them into the player's current task epoch.
+const taskKeys = new Map([
+    ['taskFinishReceipts', 2],
+    ['taskSceneReceipts', 3],
+    ['taskEvents', 4],
+    ['taskAfterReceipts', 4],
+    ['taskDeliveries', 4],
+    ['taskItemActionReceipts', 5],
+    ['playableChoiceReceipts', 3],
+])
+function taskScope(kind, key) {
+    const parts = key.split(':')
+    if (
+        parts.length !== taskKeys.get(kind) ||
+        !/^[1-9]\d*$/.test(parts[0]) ||
+        !/^(0|[1-9]\d*)$/.test(parts[1]) ||
+        !Number.isSafeInteger(Number(parts[1]))
+    )
+        return {}
+    return { scope_key: parts[0], epoch: Number(parts[1]) }
+}
+const rewardFields = { value: 'reward_lines' }
 const cold = new Set([
     'pets',
     'worldObjects',
@@ -205,6 +228,7 @@ export function createLayout(db) {
  account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
  domain TEXT NOT NULL,source_key TEXT NOT NULL,ordinal INTEGER NOT NULL,payload BLOB NOT NULL CHECK(CASE WHEN typeof(payload)='blob' THEN domain IN ('breakBlock','recentBlock') ELSE json_valid(payload) END),
  from_revision INTEGER,to_revision INTEGER,batch_id TEXT,
+ scope_key TEXT,epoch INTEGER,reward_lines TEXT CHECK(reward_lines IS NULL OR (json_valid(reward_lines) AND json_type(reward_lines)='array')),
  PRIMARY KEY(account_id,domain,source_key)) WITHOUT ROWID;
  CREATE TABLE player_extensions(
  account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
@@ -262,6 +286,7 @@ const encodedKinds = new Set([
     'effectBlock',
 ])
 function fields(kind, key) {
+    if (kind === 'taskFinishReceipts' || kind === 'taskAfterReceipts') return rewardFields
     if (kind.startsWith(cooldown)) return cooldownColumns
     if (kind.startsWith(presentation)) return displayColumns
     if (kind === 'ext.items') return { value: 'counter_value' }
@@ -275,6 +300,8 @@ function fields(kind, key) {
 }
 function split(kind, key, value) {
     const cols = fields(kind, key)
+    if (cols === rewardFields)
+        return Array.isArray(value) ? [{}, { reward_lines: JSON.stringify(value) }] : [{ value }, {}]
     if (!cols) return [value, {}]
     if (!cols.value && !object(value)) {
         if (kind === 'breakValues') return [value, {}]
@@ -301,6 +328,7 @@ function split(kind, key, value) {
     return [rest, scalars]
 }
 function assemble(kind, key, row) {
+    if (row.reward_lines != null) return JSON.parse(row.reward_lines)
     const value = JSON.parse(row.payload)
     const cols = fields(kind, key)
     if (cols)
@@ -329,16 +357,18 @@ export function changeWriter(db) {
     )
     function statement(i, kind, key) {
         const shape = fields(kind, key)
-        const mask =
-            shape === displayColumns
-                ? presentation
-                : shape === cooldownColumns
-                  ? cooldown
-                  : (shape?.value ?? (shape ? kind : i))
+        const mask = taskKeys.has(kind)
+            ? kind
+            : shape === displayColumns
+              ? presentation
+              : shape === cooldownColumns
+                ? cooldown
+                : (shape?.value ?? (shape ? kind : i))
         if (statements.has(mask)) return statements.get(mask)
         const values = Object.values(shape ?? {})
         if (shape === displayColumns) values.push('map_id')
         if (shape === cooldownColumns) values.push('hero_guid')
+        if (taskKeys.has(kind)) values.push('scope_key', 'epoch')
         const names = ['account_id', ...columns[i].slice(0, 2), 'ordinal', 'payload', ...values]
         const sql = db.prepare(
             'INSERT INTO ' +
@@ -375,7 +405,8 @@ export function changeWriter(db) {
                 )
             else {
                 const { sql, values } = statement(i, kind, key)
-                sql.run(id, kind, key, ordinal, storedPayload(kind, payload), ...values.map((k) => scalars[k] ?? null))
+                const data = taskKeys.has(kind) ? { ...scalars, ...taskScope(kind, key) } : scalars
+                sql.run(id, kind, key, ordinal, storedPayload(kind, payload), ...values.map((k) => data[k] ?? null))
             }
         }
     }
