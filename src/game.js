@@ -629,8 +629,12 @@ function forkCombatNotice(base, lazy = false) {
     draft.pets = structuredClone(base.pets)
     return draft
 }
-function forkMovement(base) {
-    return { ...base, world: { ...base.world, pos: { ...base.world.pos } } }
+function forkMovement(base, request) {
+    const draft = { ...base, world: { ...base.world, pos: { ...base.world.pos } } }
+    // Attribute readiness may consume a charge notice before movement is validated.
+    if (request.attribute_list?.infos?.length && base.combat?.heroCooldowns?.pending_charges)
+        draft.combat = forkCombatJournal(base.combat, true)
+    return draft
 }
 // Only cache validation of immutable v5 modules. A changed GUID allocator
 // or a mutable replacement always runs the original repairs.
@@ -2091,7 +2095,7 @@ export class Game {
                                   : undefined,
                     fork: (base) =>
                         ['CSProtoStateUpdate', 'CSProtoWorldMapPlayerPlayerAction'].includes(e.name)
-                            ? forkMovement(base)
+                            ? forkMovement(base, r)
                             : forkFastCombat(base, e.name, r),
                 }),
             )
