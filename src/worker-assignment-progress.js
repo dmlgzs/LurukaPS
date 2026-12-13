@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { homeHubStationPets } from './home-hub.js'
@@ -70,7 +71,7 @@ export function workerAssignmentProgressRule(tables, tokens) {
 }
 function counts(tables, state) {
     const jobs = catalogue(tables),
-        pets = state.pets ?? [],
+        pets = petView(state) ?? [],
         members = homeHubStationPets(state),
         temporary = new Set(),
         owned = new Map(),

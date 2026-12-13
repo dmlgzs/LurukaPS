@@ -2,7 +2,7 @@
 // dictionaries originating in the published index qualify for sparse writes.
 const versions = new WeakMap()
 export const trackedRows = (value) => versions.has(value)
-const rootFields = ['storyIds', 'storyWatches', 'worldObjects']
+const rootFields = ['storyIds', 'storyWatches', 'worldObjects', 'pets']
 export const managedFields = [...rootFields, 'gacha.history', 'player.sbag_infos.items']
 export function copyWithTrackedRows(base) {
     const shared = rootFields.filter((key) => versions.has(base[key]))

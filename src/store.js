@@ -1,6 +1,7 @@
 import { CombatLayout, createLayout, ensureLayoutColumns } from './combat-layout.js'
 import { queryDraft } from './query-draft.js'
 import { manageWorld } from './world-object-draft.js'
+import { managePets } from './roster-draft.js'
 import { copyWithTrackedRows } from './dirty-rows.js'
 import { createHistoryIndex, historyReader, copyDecoded } from './entity-layout.js'
 import { homeDeadlines } from './home-deadlines.js'
@@ -403,7 +404,14 @@ export class Store {
         if (query) Object.assign(transaction, queryDraft(source))
         else {
             transaction.state = pending ? copyWithTrackedRows(source) : source
-            if (managedRows) transaction.projection = manageWorld(transaction.state, copyDecoded)
+            if (managedRows) {
+                const world = manageWorld(transaction.state, copyDecoded),
+                    pets = managePets(transaction.state, copyDecoded)
+                transaction.projection = () => {
+                    pets?.()
+                    return world ? world() : transaction.state
+                }
+            }
         }
         return transaction
     }

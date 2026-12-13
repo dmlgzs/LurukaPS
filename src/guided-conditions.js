@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { npcDuelConditionValue } from './npc-duel-condition-progress.js'
 import { readTable } from './table-source.js'
 import { acquiredResourceCount } from './item-acquisition.js'
@@ -143,7 +144,7 @@ export function guidedConditionValue(id, state, context, providedRow) {
             ]) {
                 if (parts[4] && capacity !== parts[4]) continue
                 const id = build.auto_info?.[field]
-                const pet = (state.pets ?? []).find(
+                const pet = (petView(state) ?? []).find(
                     (pet) =>
                         pet.guid === id &&
                         pet.work_status === 5 &&
@@ -302,7 +303,7 @@ export function guidedConditionValue(id, state, context, providedRow) {
         Number.isInteger(parts[3]) &&
         parts[3] > 0
     )
-        return (state.pets ?? []).filter(
+        return (petView(state) ?? []).filter(
             (p) => petGroups.get(p.config_id) === parts[1] && (!parts[2] || p.config_id === parts[2]),
         ).length
     return 0

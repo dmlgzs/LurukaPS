@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { petFruitUseFacts, petFruitUseRule, petFruitUseValue } from './pet-fruit-use-progress.js'
 import { observeRows, writableRows } from './dirty-rows.js'
 import { mutationChoiceRule, mutationChoiceValue, mutationChoiceRevision } from './mutation-choice-progress.js'
@@ -314,7 +315,7 @@ export function journeyLedger(state) {
 }
 function permanentPets(state) {
     const trial = new Set((state.trialGroup?.pets ?? []).map((p) => String(p.guid)))
-    return (state.pets ?? []).filter((p) => !p.trail && !trial.has(String(p.guid)))
+    return (petView(state) ?? []).filter((p) => !p.trail && !trial.has(String(p.guid)))
 }
 function petTeamSelection(state) {
     const manager = effectiveFormationManager(state),

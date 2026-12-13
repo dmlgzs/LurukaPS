@@ -18,6 +18,7 @@ import {
     forkCombatEnergyState,
 } from './combat-energy.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
+import { petView } from './roster-draft.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
 import { crisisRevision, crisisDungeonSnapshot } from './crisis-dungeons.js'
@@ -2233,7 +2234,7 @@ export class Game {
                         }
                     }
                 }
-                const petIdsBefore = state.pets.map((p) => p.guid)
+                const petIdsBefore = petView(state).map((p) => p.guid)
                 const eggIdsBefore = (state.petEggs || []).map((e) => e.guid)
                 const ornamentIdsBefore = (state.ornaments || []).map((entry) => entry.guid)
                 const petRevision = state.petRevision || 0
@@ -2511,7 +2512,7 @@ export class Game {
                     !battleReport &&
                     (JSON.stringify(state.mountSaddles) !== saddlesBefore ||
                         ((state.petRevision ?? 0) !== petRevision &&
-                            state.pets.some((pet) => !petIdsBefore.includes(pet.guid))))
+                            petView(state).some((pet) => !petIdsBefore.includes(pet.guid))))
                 if (mountAcquisition) initializeFlightMount(this.tables, state)
                 const petExploration =
                     (state.petRevision ?? 0) !== petRevision ? observePetExploration(this.tables, state, now) : null
@@ -2541,17 +2542,18 @@ export class Game {
                 // other pet revision, insertion, deletion or presentation change
                 // retains the original complete-bag and deletion contract.
                 const sourcePetSync = context.mutationSourcePetSync
+                const roster = petView(state)
                 const sourceOnlyPets =
                     sourcePetSync?.version === 1 &&
                     !sourcePetSync.disabled &&
                     sourcePetSync.beforeRevision === petRevision &&
                     sourcePetSync.expectedRevision === (state.petRevision || 0) &&
-                    petIdsBefore.length === state.pets.length &&
-                    petIdsBefore.every((id, index) => id === state.pets[index].guid) &&
+                    petIdsBefore.length === roster.length &&
+                    petIdsBefore.every((id, index) => id === roster[index].guid) &&
                     petViewBefore === hiddenTaskPetGuids(this.tables, state).join(',')
                 const notifiedPets = sourceOnlyPets
-                    ? state.pets.filter((pet) => sourcePetSync.guids.includes(pet.guid))
-                    : state.pets
+                    ? roster.filter((pet) => sourcePetSync.guids.includes(pet.guid))
+                    : roster
                 const petSync =
                     (state.petRevision || 0) !== petRevision ||
                     (!battleReport && petViewBefore !== hiddenTaskPetGuids(this.tables, state).join(','))
@@ -2563,7 +2565,7 @@ export class Game {
                                       record_pets: state.recordPets ?? [],
                                       pet_infos: {
                                           pets: notifiedPets,
-                                          guid: petIdsBefore.filter((id) => !state.pets.some((p) => p.guid === id)),
+                                          guid: petIdsBefore.filter((id) => !roster.some((p) => p.guid === id)),
                                       },
                                   }),
                               ),

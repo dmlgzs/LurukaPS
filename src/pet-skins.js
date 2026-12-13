@@ -1,4 +1,5 @@
 import { ensure } from './handlers/common.js'
+import { editPet } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 
 export function petSkinIds(tables, state) {
@@ -36,7 +37,7 @@ export function grantPetSkin(tables, state, id) {
 }
 
 export function wearPetSkin(c, r) {
-    const pet = c.state.pets.find((p) => p.guid === String(r.pet_guid))
+    const pet = editPet(c.state, String(r.pet_guid))
     ensure(pet, 'Pet not owned', ErrorCode.PetNotExist)
     const requested = r.skin_id ?? 0
     ensure(

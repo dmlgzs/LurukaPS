@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { randomInt } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -110,7 +111,7 @@ export function collectionPlan(tables, state, build) {
     const data = catalog(tables),
         station = collectionStation(tables, build)
     ensure(station, 'Missing home collection station', ErrorCode.CollectBuildNotExist)
-    const pet = state.pets?.find((p) => p.guid === String(build.station_pet_guid))
+    const pet = petView(state)?.find((p) => p.guid === String(build.station_pet_guid))
     const selected = resolveCollectionPlan(compileCollectionPlans(tables), build).selected
     const rows = buffRows(tables, state, station, pet),
         ids = new Set(selected.leaves.map((leaf) => leaf.product.id))

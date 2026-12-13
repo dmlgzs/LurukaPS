@@ -22,6 +22,7 @@ import { batchCommitted } from '../src/player-writer.js'
 import { Worker } from 'node:worker_threads'
 import { serialize } from 'node:v8'
 import { findActor, linkedPets } from '../src/roster-index.js'
+import { editPet, petView, petDelta } from '../src/roster-draft.js'
 import {
     forkCombatJournal,
     writeDamageRecord,
@@ -521,6 +522,101 @@ test('v5 rechecking an unchanged bridge keeps the entire map borrowed and still 
             assert.deepEqual([...worldDelta(before, worldView(s))], [child])
             assert.equal(worldView(s)[child].time, 100)
         })
+    } finally {
+        store.close()
+    }
+})
+test('v5 pet edits preserve old GUID lookups, copied descendants and legacy list mutations', (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const initial = seed()
+    initial.pets.push({ guid, hero_id: '0', gene_infos: [{ gene_id: 1 }] })
+    const read = () => db.read(1, (s) => s.pets)
+    const run = (fn) => db.transact(1, 0, fn, { managedRows: true })
+    try {
+        db.login('roster-a', () => initial)
+        db.login('roster-b', () => ({ ...initial, player: { basic_info: { id: 2 } } }))
+        const old = read()
+        let retained
+        run((s) => {
+            assert.equal(petView(s), old)
+            retained = editPet(s, guid)
+            assert.equal(retained, editPet(s, guid))
+            assert.equal(petView(s)[0], old[0])
+            retained.gene_infos[0].gene_id = 2
+            retained.hero_id = '88'
+        })
+        retained.gene_infos[0].gene_id = 3
+        const after = read()
+        assert.equal(findActor(old, guid).gene_infos[0].gene_id, 1)
+        assert.equal(findActor(after, guid).gene_infos[0].gene_id, 2)
+        assert.equal(after[0], old[0])
+        assert.deepEqual(linkedPets(old), [])
+        assert.deepEqual(linkedPets(after), [after[1]])
+        assert.equal(db.read(2, (s) => findActor(s.pets, guid)).gene_infos[0].gene_id, 1)
+        assert.throws(
+            () =>
+                run((s) => {
+                    editPet(s, guid).guid = '4'
+                }),
+            /identity/,
+        )
+        run((s) => {
+            editPet(s, guid).gene_infos[0].gene_id = 4
+            s.pets[0].name = 'legacy'
+            s.pets.reverse()
+        })
+        assert.equal(findActor(after, guid).gene_infos[0].gene_id, 2)
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        const pets = again.load(1).state.pets
+        assert.equal(pets[0].guid, guid)
+        assert.equal(pets[0].gene_infos[0].gene_id, 4)
+        assert.equal(pets[1].name, 'legacy')
+    } finally {
+        again.close()
+    }
+})
+test('v5 pet name, lock and skin requests edit only the selected row and roll back rejected SQL', (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const { store, session, tables, call, state } = achievementFixture('roster-protocol', file)
+    const give = (args) => call('GMCommand', { command: Buffer.from('give ' + args).toString('base64') })
+    try {
+        const skin = tables.get('pet_skin').find((row) => row.isNormal === 0)
+        give('5 ' + skin.kiboId + ' 2')
+        give('37 ' + skin.id + ' 1')
+        const old = store.read(session.id, (s) => s.pets)
+        assert.equal(old.length, 2)
+        const id = old[1].guid,
+            name = Buffer.from('Pear').toString('base64')
+        const pack = CombatLayout.prototype.pack,
+            seen = []
+        t.mock.method(CombatLayout.prototype, 'pack', function (account, s, revision, base) {
+            const rows = base.collections.get('pets').value
+            assert.equal(s.pets[0], rows[0])
+            seen.push([...petDelta(rows, s.pets)])
+            return pack.call(this, account, s, revision, base)
+        })
+        call('PetChangeName', { guid: id, pet_name: name })
+        call('PetLock', { guid: id, lock_operate: true })
+        const wear = () => call('WearPetSkin', { pet_guid: id, skin_id: skin.id })
+        store.db.exec(
+            "CREATE TRIGGER reject_skin BEFORE UPDATE OF wear_skin_id ON pets BEGIN SELECT RAISE(ABORT,'blocked skin');END",
+        )
+        assert.throws(wear, /blocked skin/)
+        assert.notEqual(state().pets[1].wear_skin_id, skin.id)
+        store.db.exec('DROP TRIGGER reject_skin')
+        const packets = wear()
+        assert(packets.findIndex((p) => p.id === 6517) < packets.findIndex((p) => p.id === 6548))
+        const pet = state().pets[1]
+        assert.equal(pet.pet_name, name)
+        assert.equal(pet.is_lock, true)
+        assert.equal(pet.wear_skin_id, skin.id)
+        assert.deepEqual(seen, [[1], [1], [1], [1]])
     } finally {
         store.close()
     }

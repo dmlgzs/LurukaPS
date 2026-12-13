@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { petSoulRow } from './pet-star-soul.js'
@@ -48,7 +49,7 @@ export function petStarSoulProgressRule(tables, tokens) {
     )
 }
 function ownedPositions(tables, state) {
-    const pets = state.pets ?? []
+    const pets = petView(state) ?? []
     ensure(Array.isArray(pets), 'Malformed permanent pet roster', ErrorCode.GameConfig)
     const transient = new Set()
     for (const list of [

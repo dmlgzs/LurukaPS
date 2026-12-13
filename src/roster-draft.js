@@ -1,0 +1,51 @@
+// Borrow an immutable roster until the first targeted edit. Unmigrated
+// handlers may mutate nested fields or splice the array, so ordinary access
+// must detach every remaining row and discard the sparse write hint.
+const drafts = new WeakMap(),
+    edits = new WeakMap()
+function current(state) {
+    const draft = drafts.get(state)
+    if (draft && Object.getOwnPropertyDescriptor(state, 'pets')?.get === draft.open) return draft
+}
+export function petView(state) {
+    return current(state)?.rows ?? state.pets
+}
+export function editPet(state, guid) {
+    const draft = current(state)
+    if (!draft) return state.pets.find((p) => p.guid === guid)
+    const i = draft.rows.findIndex((p) => p.guid === guid)
+    if (i < 0) return
+    if (draft.rows === draft.base) draft.rows = draft.base.slice()
+    if (!draft.keys.has(i)) {
+        draft.rows[i] = draft.copy(draft.rows[i])
+        draft.keys.add(i)
+    }
+    return draft.rows[i]
+}
+export function petDelta(base, rows) {
+    const change = edits.get(rows)
+    if (change?.base === base) return change.keys
+}
+export function managePets(state, copy) {
+    const base = state.pets
+    if (!Array.isArray(base) || !Object.isFrozen(base)) return
+    function replace(value) {
+        drafts.delete(state)
+        Object.defineProperty(state, 'pets', { value, writable: true, configurable: true, enumerable: true })
+        return value
+    }
+    function open() {
+        const { rows, keys } = draft
+        if (rows === base) return replace(copy(base))
+        for (let i = 0; i < rows.length; i++) if (!keys.has(i)) rows[i] = copy(rows[i])
+        return replace(rows)
+    }
+    const draft = { base, rows: base, keys: new Set(), copy, open }
+    drafts.set(state, draft)
+    Object.defineProperty(state, 'pets', { get: open, set: replace, enumerable: true, configurable: true })
+    return () => {
+        if (current(state) !== draft) return
+        if (draft.rows !== base) edits.set(draft.rows, { base, keys: draft.keys })
+        replace(draft.rows)
+    }
+}

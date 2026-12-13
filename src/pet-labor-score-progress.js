@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { petGuidOwner, parsePetGuid } from './pet-guid.js'
@@ -77,13 +78,13 @@ function laborFacts(tables, state) {
                 }
             }
     }
-    if (!Array.isArray(state.pets ?? [])) {
+    if (!Array.isArray(petView(state) ?? [])) {
         warn(state, 'invalid-owned-roster')
         return null
     }
     const seen = new Set(),
         result = new Map()
-    for (const pet of state.pets ?? []) {
+    for (const pet of petView(state) ?? []) {
         if (!pet || typeof pet !== 'object' || Array.isArray(pet)) {
             warn(state, 'invalid-owned-record')
             continue

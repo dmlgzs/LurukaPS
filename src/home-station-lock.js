@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { parsePetGuid } from './pet-guid.js'
 
 const indices = new WeakMap(),
@@ -12,7 +13,7 @@ function diagnose(reason) {
 }
 function index(tables, state) {
     const home = state.home,
-        keys = [tables, state.petRevision, state.homeRevision, state.pets, home?.builds, home?.ranches],
+        keys = [tables, state.petRevision, state.homeRevision, petView(state), home?.builds, home?.ranches],
         previous = indices.get(state)
     if (previous && keys.every((key, i) => key === previous.keys[i])) return previous
     const owned = new Map(),
@@ -32,7 +33,7 @@ function index(tables, state) {
                 ...ranches.map((ranch) => String(ranch?.harvest_pet ?? '0')),
             ])
         candidates.delete('0')
-        for (const pet of state.pets ?? []) {
+        for (const pet of petView(state) ?? []) {
             if (
                 !pet ||
                 !candidates.has(pet.guid) ||

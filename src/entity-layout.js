@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { worldDelta, reinsertedWorldKeys } from './world-object-draft.js'
 import { splitPity, joinPity } from './gacha-storage.js'
 import { indexRoster } from './roster-index.js'
+import { petDelta } from './roster-draft.js'
 import { createHomeIndexes, workDeadline, queueDeadline, collectionDeadline, ranchDeadline } from './home-deadlines.js'
 import { compactBindings, restoreBindings, bindingFlags, accessorySlot, heroList } from './binding-layout.js'
 import { changedRows, publishRows, managedFields } from './dirty-rows.js'
@@ -861,6 +862,22 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
         chars += row.chars - (before?.chars ?? 0)
         change(changes, name, spec, key, before, ordinal, encoded)
     }
+    if (name === 'pets') {
+        if (!patch.size) return old
+        // Retained roster arrays have their own GUID index. Never patch
+        // the previous map or publish mutable rows from the handler.
+        const value = old.value.slice(),
+            rows = new Map(old.rows)
+        for (const i of keys) {
+            const key = input[i].guid,
+                row = patch.get(key)
+            if (row) {
+                value[i] = row.value
+                rows.set(key, row)
+            }
+        }
+        return { value: sealCollection(value), rows, chars, count, nextOrdinal }
+    }
     if (world) {
         if (!patch.size) return old
         const value = Object.assign(Object.create(null), old.value)
@@ -906,7 +923,11 @@ export function packCollections(state, previous, freeze, collect) {
             old &&
             old.value !== input &&
             tracked.includes(name) &&
-            (name === 'worldObjects' ? worldDelta(old.value, input) : changedRows(old.value, input))
+            (name === 'worldObjects'
+                ? worldDelta(old.value, input)
+                : name === 'pets'
+                  ? petDelta(old.value, input)
+                  : changedRows(old.value, input))
         if (dirty && (name === 'worldObjects' || Array.from(dirty).every((k) => Object.hasOwn(input, k)))) {
             group = sparseGroup(name, spec, old, input, dirty, changes, freeze)
         } else if (old?.value !== input) {
