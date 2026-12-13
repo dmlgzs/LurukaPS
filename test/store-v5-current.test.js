@@ -656,6 +656,49 @@ test('a cold v5 query publishes its index only after the transaction succeeds', 
         db.close()
     }
 })
+test('map, season and dungeon coordinates project distinct keys without changing the wire state', (t) => {
+    const file = fixture(t)
+    const state = seed()
+    state.worldObjects = { '100:7': { obj_id: 7, complete: false }, '200:7': { obj_id: 7, complete: true } }
+    state.achievements = { entries: { 310001: { value: 1 } } }
+    state.activities = { 107: { opened: 99, claims: [3] } }
+    state.battlePass = { seasons: { '1:50': { level: 3 }, '1:75': { level: 4 } } }
+    state.entrust = {
+        run: { instance_id: 2, dungeon_id: 120, star: 1, map_id: 333, start_time: 4, return_world: { map_id: 100 } },
+        records: {},
+    }
+    const db = new Store(file, { layoutVersion: 5 })
+    try {
+        db.login('scope', () => state)
+        assert.deepEqual(
+            db.db.prepare('SELECT map_id FROM world_objects WHERE obj_id=7 ORDER BY map_id').pluck().all(),
+            [100, 200],
+        )
+        assert.deepEqual(
+            db.db
+                .prepare('SELECT cycle_start_s FROM activities WHERE season_id=1 ORDER BY cycle_start_s')
+                .pluck()
+                .all(),
+            [50, 75],
+        )
+        assert.equal(db.db.prepare("SELECT activity_id FROM activities WHERE kind='activities'").pluck().get(), 107)
+        assert.equal(
+            db.db.prepare("SELECT achievement_id FROM achievements WHERE kind='achievements.entries'").pluck().get(),
+            310001,
+        )
+        db.transact(1, 0, (s) => s.entrust.run.instance_id++)
+        state.entrust.run.instance_id++
+        assert.equal(db.db.prepare("SELECT instance_id FROM dungeons WHERE kind='entrust'").pluck().get(), 3)
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(again.load(1).state, state)
+    } finally {
+        again.close()
+    }
+})
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
     const store = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()

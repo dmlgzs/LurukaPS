@@ -42,6 +42,7 @@ const layouts = new Map([
     [
         'worldObjects',
         collection('world_objects', {
+            dimensions: { map_id: (key) => (key.includes(':') ? numericPart(key.slice(0, key.indexOf(':'))) : null) },
             integer: 'obj_id last_reward_step time:time_s next_time:next_time_s',
             flag: 'complete active discovered',
             json: 'state_data pos claims expand_data',
@@ -57,6 +58,12 @@ const layouts = new Map([
 ])
 
 const tables = new Map()
+// Materialize only proven components of existing business keys. The raw
+// key still distinguishes legacy values and is never rebuilt from a label.
+function numericPart(key) {
+    const value = Number(key)
+    return Number.isSafeInteger(value) && value >= 0 && String(value) === key ? value : null
+}
 function register(name, spec) {
     const t = spec.table
     if (!tables.has(t)) tables.set(t, { pk: spec.pk ?? spec.key ?? 'source_key', columns: new Map(), names: [] })
@@ -64,6 +71,7 @@ function register(name, spec) {
     table.names.push(name)
     spec.pk = table.pk
     spec.path = name.split('.')
+    for (const column of Object.keys(spec.dimensions ?? {})) table.columns.set(column, 'integer')
     for (const { column, type } of spec.fields) {
         const previous = table.columns.get(column)
         if (previous && previous !== type) throw Error('Conflicting storage column ' + column)
@@ -256,6 +264,7 @@ for (const name of [
 ])
     add(name, 'tasks', { wrap: 'task_params', json: 'task_params' })
 add('achievements.entries', 'achievements', {
+    dimensions: { achievement_id: numericPart },
     integer: 'value finishTime:finish_time_s',
     flag: 'claimed',
     json: 'leafCounts:leaf_counts',
@@ -296,6 +305,7 @@ header('home', 'home', {
 header('homeExchange', 'home')
 header('homeWishlistIdentity', 'home')
 add('activities', 'activities', {
+    dimensions: { activity_id: numericPart },
     integer: 'opened:opened_at_s level exp progress score next_at_s',
     flag: 'claimed',
     json: 'claims:reward_flags',
@@ -309,6 +319,14 @@ for (const name of [
     'noviceTasks.claimedGroups',
 ]) {
     add(name, 'activities', {
+        ...(name === 'battlePass.seasons'
+            ? {
+                  dimensions: {
+                      cycle_start_s: (key) => numericPart(key.split(':')[1]),
+                      season_id: (key) => numericPart(key.split(':')[0]),
+                  },
+              }
+            : {}),
         integer: 'level exp value:progress score',
         flag: 'complete claimed',
         json: 'condition_values',
@@ -351,8 +369,15 @@ for (const name of [
     'cultPresentationLoginRecovery',
 ])
     header(name, 'dungeons', {
-        integer: 'map_id dungeon_id group_id difficulty_id phase wave star start_time:start_at_s end_time:end_at_s',
-        json: 'run:stage_state roster objectives proofs',
+        ...(name === 'entrust' ? { nested: 'run' } : {}),
+        integer:
+            name === 'entrust'
+                ? 'run.map_id:map_id run.dungeon_id:dungeon_id run.instance_id:instance_id run.difficulty_id:difficulty_id run.star:star run.start_time:start_at_s run.end_time:end_at_s run.status:status'
+                : 'map_id dungeon_id instance_id group_id difficulty_id phase wave star start_time:start_at_s end_time:end_at_s',
+        json:
+            name === 'entrust'
+                ? 'run.return_world:return_world run.roster:roster run.objectives:objectives run.proofs:proofs'
+                : 'run:stage_state roster objectives proofs',
     })
 header('gacha', 'gacha', { text: 'nextRecordId:next_record_id' })
 header('mall', 'mall', { json: 'reddots' })
@@ -439,8 +464,15 @@ export function collectionWriter(db, update) {
             if (!sql) {
                 const spec = layouts.get(name),
                     pk = spec.pk
-                const cols = ['ordinal', ...spec.fields.map((f) => f.column), 'extra']
+                const dimensions = Object.entries(spec.dimensions ?? {})
+                const cols = [
+                    'ordinal',
+                    ...spec.fields.map((f) => f.column),
+                    'extra',
+                    ...dimensions.map(([name]) => name),
+                ]
                 sql = {
+                    dimensions,
                     patch: (diff, id, name, key) =>
                         update(spec.table, cols, diff, `account_id=? AND kind=? AND ${pk}=?`, id, name, key),
                     remove: db.prepare(`DELETE FROM ${spec.table} WHERE account_id=? AND kind=? AND ${pk}=?`),
@@ -451,7 +483,7 @@ export function collectionWriter(db, update) {
             }
             if (ordinal === -1) sql.remove.run(id, name, key)
             else if (ordinal === -2) sql.patch(values, id, name, key)
-            else sql.save.run(id, name, key, ordinal, ...values)
+            else sql.save.run(id, name, key, ordinal, ...values, ...sql.dimensions.map(([, get]) => get(key)))
         }
     }
 }
@@ -510,7 +542,10 @@ function storedGroup(name, spec, raw, cols, pk, freeze) {
         order = cols.indexOf('ordinal')
     function decodeRows() {
         const group = empty(spec)
+        const projected = Object.entries(spec.dimensions ?? {}).map(([col, get]) => [cols.indexOf(col), get])
         for (const row of inOrder(raw, order)) {
+            for (const [i, get] of projected)
+                if (i < 0 || row[i] !== get(row[identity])) throw Error('Inconsistent stored key for ' + name)
             const key = row[identity],
                 values = positions.map((i) => row[i])
             append(group, key, record(spec, key, row[order], values, freeze))
