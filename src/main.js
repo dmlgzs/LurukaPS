@@ -26,5 +26,10 @@ for (const signal of ['SIGINT', 'SIGTERM'])
     process.on(signal, async () => {
         if (closing) return
         closing = true
-        await server.close()
+        try {
+            await server.close()
+        } catch (error) {
+            process.exitCode = 1
+            console.error('Shutdown did not complete, pending state may not have been saved.', error)
+        }
     })

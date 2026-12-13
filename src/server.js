@@ -116,7 +116,10 @@ export async function startServer(config, logger = console) {
     const sockets = new Set(),
         owners = new Map(),
         sessions = new Map()
-    let closing = false
+    let closing = false,
+        stopped,
+        shutdown
+    const finalSessions = new Map()
     game.legacyMatchTeams.isOnline = (id) => {
         const socket = owners.get(id)
         return !!(socket && !socket.destroyed && sessions.get(socket)?.session.entered)
@@ -208,6 +211,7 @@ export async function startServer(config, logger = console) {
                 ? config.entryWorldChatNoticeDelayMs
                 : ENTRY_WORLD_CHAT_DELAY_MS
         session.entryChatNoticeTimer = setTimeout(() => {
+            if (closing) return
             logger.info(`Entry world chat: sending to ${session.id}`)
             session.entryChatNoticeTimer = undefined
             if (!session.entered || !session.id || owners.get(session.id) !== socket || socket.destroyed) {
@@ -231,7 +235,7 @@ export async function startServer(config, logger = console) {
         session.entryChatNoticeTimer.unref()
     }
     const tcp = net.createServer((socket) => {
-        if (sockets.size >= config.maxConnections) {
+        if (closing || sockets.size >= config.maxConnections) {
             socket.destroy()
             return
         }
@@ -253,6 +257,13 @@ export async function startServer(config, logger = console) {
             sessions.delete(socket)
             if (session.entryChatNoticeTimer) clearTimeout(session.entryChatNoticeTimer)
             const owner = owners.get(session.id) === socket
+            if (owner && closing) {
+                // The listener may close before this callback. Keep the owner
+                // and its connection snapshot until its final checkpoint commits.
+                owners.delete(session.id)
+                finalSessions.set(session, game.clock())
+                return
+            }
             if (owner) {
                 try {
                     game.closeFoodSession(session)
@@ -484,6 +495,11 @@ export async function startServer(config, logger = console) {
         })
     })
     const web = http.createServer(async (req, res) => {
+        if (closing) {
+            res.writeHead(503, { Connection: 'close' })
+            res.end()
+            return
+        }
         const url = new URL(req.url, 'http://localhost')
         if (gachaArtwork.respond(req, res, url.pathname)) return
         const timestamp = Math.floor(Date.now() / 1000)
@@ -813,6 +829,34 @@ export async function startServer(config, logger = console) {
         }
     }, ARENA_TIMER_MS)
     arenaTimer.unref()
+    async function stopProducers() {
+        closing = true
+        clearInterval(productionTimer)
+        clearInterval(teamChangeTimer)
+        clearInterval(arenaTimer)
+        clearInterval(store.flushTimer)
+        const listeners = [
+            admin?.close(),
+            new Promise((resolve) => tcp.close(resolve)),
+            new Promise((resolve) => web.close(resolve)),
+        ]
+        if (store.activeFlush) await store.activeFlush.catch(() => {})
+        for (const socket of sockets) {
+            listeners.push(new Promise((resolve) => socket.once('close', resolve)))
+            socket.destroy()
+        }
+        await Promise.all(listeners)
+    }
+    async function drain() {
+        await (stopped ??= stopProducers())
+        for (const [session, disconnectedAt] of finalSessions) {
+            game.closeFoodSession(session, disconnectedAt)
+            store.releaseReadSnapshot(session)
+            store.setOnline(session.id, false)
+            finalSessions.delete(session)
+        }
+        await store.closeAsync()
+    }
     return {
         tcp,
         web,
@@ -821,20 +865,11 @@ export async function startServer(config, logger = console) {
         store,
         runtime,
         admin,
-        async close() {
-            closing = true
-            clearInterval(productionTimer)
-            clearInterval(teamChangeTimer)
-            clearInterval(arenaTimer)
-            clearInterval(store.flushTimer)
-            if (store.activeFlush) await store.activeFlush.catch(() => {})
-            for (const s of sockets) s.destroy()
-            await Promise.all([
-                admin?.close(),
-                new Promise((resolve) => tcp.close(resolve)),
-                new Promise((resolve) => web.close(resolve)),
-            ])
-            await store.closeAsync()
+        close() {
+            return (shutdown ??= drain().catch((error) => {
+                shutdown = undefined
+                throw error
+            }))
         },
     }
 }

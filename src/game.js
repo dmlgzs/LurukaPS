@@ -3026,7 +3026,7 @@ export class Game {
             ),
         )
     }
-    closeFoodSession(session) {
+    closeFoodSession(session, disconnectedAt) {
         if (!session?.entered || !session.id) return
         const due = this.store.read(
             session.id,
@@ -3041,7 +3041,7 @@ export class Game {
             const c = {
                 state,
                 tables: this.tables,
-                now: this.clock(),
+                now: disconnectedAt ?? this.clock(),
                 combatSessionId: session.token,
                 pushBefore: () => {},
             }

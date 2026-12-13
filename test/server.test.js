@@ -8,7 +8,139 @@ import net from 'node:net'
 import { once } from 'node:events'
 import { configuration } from '../src/config.js'
 import { startServer } from '../src/server.js'
+import { Store } from '../src/store.js'
+import { createHash } from 'node:crypto'
 import { FrameReader, encodeFrame } from '../src/wire.js'
+test(
+    'v5 shutdown waits for the connected owner checkpoint and retries failed SQL without losing queued work',
+    { timeout: 30000 },
+    async (t) => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-close-'))
+        t.after(() => {
+            for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name))
+            fs.rmdirSync(dir)
+        })
+        const file = path.join(dir, 'close.sqlite')
+        new Store(file, { layoutVersion: 5 }).close()
+        const server = await startServer(
+            {
+                ...configuration(),
+                host: '127.0.0.1',
+                adminEnabled: false,
+                gamePort: 0,
+                httpPort: 0,
+                database: file,
+                diagnosticsFile: path.join(dir, 'diag.jsonl'),
+            },
+            { warn: () => {}, info: () => {} },
+        )
+        const { store, game, protocol } = server
+        const socket = net.connect(server.tcp.address().port, '127.0.0.1')
+        const reader = new FrameReader()
+        const entered = Promise.withResolvers()
+        socket.on('data', (chunk) => {
+            for (const frame of reader.feed(chunk)) if (frame.id === 5001) entered.resolve(frame)
+        })
+        socket.on('error', entered.reject)
+        let id
+        try {
+            await once(socket, 'connect')
+            const entry = protocol.byName.get('CSProtoEnterGame')
+            socket.write(
+                encodeFrame({ id: entry.id, seq: 1 }, protocol.encode(entry.req, { open_id: 'shutdown-test' })),
+            )
+            const response = await entered.promise
+            assert.equal(response.error, 0)
+            id = Number(protocol.decode(entry.rsp, response.payload).player_id)
+            const token = game.legacyMatchTeams.connectionKey(id)
+            assert.ok(token)
+            const start = game.clock()
+            let now = start
+            game.clock = () => now
+            store.transact(id, 0, (s) => {
+                s.heroFood = {
+                    version: 1,
+                    issued: {
+                        1: {
+                            guid: 1,
+                            itemId: 1,
+                            buffId: 1,
+                            element: 1,
+                            group: 1,
+                            acceptedAt: start,
+                            remaining: 60,
+                            duration: 60,
+                            status: 'active',
+                        },
+                    },
+                    active: { 1: 1 },
+                    clock: {
+                        at: game.clock(),
+                        online: true,
+                        paused: false,
+                        session: createHash('sha256').update(token).digest('hex'),
+                    },
+                }
+            })
+            store.transact(
+                id,
+                10705,
+                (s) => {
+                    s.testCounter = 1
+                },
+                { defer: true, logDeferred: true },
+            )
+            const first = store.flushDeferred()
+            store.transact(
+                id,
+                11073,
+                (s) => {
+                    s.testCounter++
+                },
+                { defer: true, logDeferred: true },
+            )
+            store.db.exec(
+                "CREATE TEMP TRIGGER fail_owner BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'final checkpoint failed'); END",
+            )
+            now += 3
+            const closing = server.close()
+            assert.equal(server.close(), closing)
+            await assert.rejects(closing, /final checkpoint failed/)
+            await first
+            assert.equal(store.db.open, true)
+            assert.equal(store.load(id).state.heroFood.clock.online, true)
+            assert.equal(store.load(id).state.testCounter, 2)
+            assert.throws(() => new Store(file, { exclusive: true }), /already in use/)
+            store.db.exec('DROP TRIGGER fail_owner')
+            now += 600
+            await server.close()
+            assert.equal(store.db.open, false)
+            const reopened = new Store(file, { exclusive: true })
+            try {
+                const state = reopened.load(id).state
+                assert.equal(state.heroFood.clock.online, false)
+                assert.equal(state.heroFood.clock.at, start + 3)
+                assert.equal(state.heroFood.issued[1].remaining, 57)
+                assert.equal(state.testCounter, 2)
+                assert.equal(
+                    reopened.db
+                        .prepare('SELECT count(*) FROM request_log WHERE account_id=? AND message_id IN (10705,11073)')
+                        .pluck()
+                        .get(id),
+                    2,
+                )
+            } finally {
+                reopened.close()
+            }
+        } finally {
+            socket.destroy()
+            if (store.db.open) {
+                store.db.exec('DROP TRIGGER IF EXISTS fail_owner')
+                await server.close()
+            }
+        }
+    },
+)
 test('real TCP login, fragmented requests, heartbeat, HTTP discovery, error isolation', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'azur-tcp-diag-')),
         diagnosticsFile = path.join(directory, 'errors.jsonl')
