@@ -105,14 +105,21 @@ function view(mail, now) {
 function unread(mail) {
     return !mail.read || (!mail.claimed && mail.reward.rewards.length > 0)
 }
-function summary(ledger) {
-    const mails = Object.values(ledger.views)
+function summary(ledger, mails = Object.values(ledger.views)) {
+    let unreadCount = 0,
+        favorites = 0,
+        unclaimed = 0
+    for (const mail of mails) {
+        if (unread(mail)) unreadCount++
+        if (mail.favorite) favorites++
+        if (!mail.claimed && mail.reward.rewards.length) unclaimed++
+    }
     return {
         total_visible_count: mails.length,
-        unread_count: mails.filter(unread).length,
-        favorite_count: mails.filter((mail) => mail.favorite).length,
+        unread_count: unreadCount,
+        favorite_count: favorites,
         mailbox_version: ledger.version,
-        unclaimed_reward_mail_count: mails.filter((mail) => !mail.claimed && mail.reward.rewards.length > 0).length,
+        unclaimed_reward_mail_count: unclaimed,
     }
 }
 function ledger(state) {
@@ -154,8 +161,8 @@ export function observeMailbox(tables, state, now, projected = false) {
     const stable = projected && root.initialized && Object.isFrozen(state.mail) && Object.isFrozen(root.views)
     const verified = stable && verifiedViews.get(state.mail)
     if (verified && verified.views === root.views && now >= verified.from && now < verified.until) {
-        for (const mail of Object.values(root.views)) observeBirthdayMail(tables, state, mail, now)
-        return { root, summary: summary(root), delta: null }
+        for (const mail of verified.mails) observeBirthdayMail(tables, state, mail, now)
+        return { root, summary: { ...verified.summary, mailbox_version: root.version }, delta: null }
     }
     let until = Infinity
     const next = {},
@@ -190,7 +197,12 @@ export function observeMailbox(tables, state, now, projected = false) {
         delta = { base_version, mailbox_version: root.version, summary: summary(root), changes }
         if (Object.isFrozen(root.history)) root.history = root.history.slice()
         root.history.push(copy(delta))
-    } else if (stable) verifiedViews.set(state.mail, { views: root.views, from: now, until })
+    } else if (stable) {
+        const mails = Object.values(root.views)
+        const stats = summary(root, mails)
+        verifiedViews.set(state.mail, { views: root.views, from: now, until, mails, summary: stats, lists: [] })
+        return { root, summary: { ...stats }, delta }
+    }
     return { root, summary: summary(root), delta }
 }
 // A narrow bridge for legacy delivery producers (gift code etc.) that already
@@ -223,7 +235,7 @@ function find(c, value) {
     return root.views[selected] ? c.state.mail.find((mail) => String(mail.guid) === selected) : null
 }
 function page(c, request) {
-    const { root } = observeMailbox(c.tables, c.state, c.now, c.projectedMailbox),
+    const { root, summary: stats } = observeMailbox(c.tables, c.state, c.now, c.projectedMailbox),
         listType = request.list_type
     if (![ListType.All, ListType.Unread, ListType.Favorite].includes(listType))
         return { code: MailOperationCode.UnknownEnum }
@@ -232,7 +244,7 @@ function page(c, request) {
     let offset = 0
     const known = mailGuid(request.known_mailbox_version, true, ErrorCode.InvalidArgument)
     if (known !== '0' && known !== root.version)
-        return { code: MailOperationCode.Conflict, summary: summary(root), mailbox_version: root.version }
+        return { code: MailOperationCode.Conflict, summary: stats, mailbox_version: root.version }
     if (request.cursor) {
         let cursor
         try {
@@ -242,21 +254,28 @@ function page(c, request) {
             return { code: MailOperationCode.InvalidCursor }
         }
         if (cursor.version !== root.version)
-            return { code: MailOperationCode.Conflict, summary: summary(root), mailbox_version: root.version }
+            return { code: MailOperationCode.Conflict, summary: stats, mailbox_version: root.version }
         if (cursor.type !== listType || !Number.isSafeInteger(cursor.offset) || cursor.offset < 0)
             return { code: MailOperationCode.InvalidCursor }
         offset = cursor.offset
     }
-    const ordered = Object.values(root.views).filter(
-        (mail) => listType === ListType.All || (listType === ListType.Unread ? unread(mail) : mail.favorite),
-    )
-    ordered.sort(
-        (a, b) =>
-            Number(unread(b)) - Number(unread(a)) ||
-            Number(b.favorite) - Number(a.favorite) ||
-            b.create_time - a.create_time ||
-            (BigInt(a.mail_id) > BigInt(b.mail_id) ? -1 : 1),
-    )
+    // Cache only row references, and only on the verified frozen projection.
+    const cached = c.projectedMailbox && verifiedViews.get(c.state.mail)
+    const index = cached && cached.views === root.views ? cached : undefined
+    let ordered = index?.lists[listType]
+    if (!ordered) {
+        ordered = (index?.mails ?? Object.values(root.views)).filter(
+            (mail) => listType === ListType.All || (listType === ListType.Unread ? unread(mail) : mail.favorite),
+        )
+        ordered.sort(
+            (a, b) =>
+                Number(unread(b)) - Number(unread(a)) ||
+                Number(b.favorite) - Number(a.favorite) ||
+                b.create_time - a.create_time ||
+                (BigInt(a.mail_id) > BigInt(b.mail_id) ? -1 : 1),
+        )
+        if (index) index.lists[listType] = ordered
+    }
     if (offset > ordered.length) return { code: MailOperationCode.InvalidCursor }
     const mails = ordered.slice(offset, offset + limit),
         has_more = offset + mails.length < ordered.length
@@ -269,7 +288,7 @@ function page(c, request) {
             : '',
         has_more,
         mailbox_version: root.version,
-        summary: summary(root),
+        summary: stats,
         code: MailOperationCode.Ok,
     }
 }

@@ -1952,8 +1952,19 @@ test('v5 mailbox projection preserves page bytes and sync history without openin
         assert.equal(summary().total_visible_count, 2)
         const page = read('ListMails', { list_type: 1, limit: 1 })
         assert(page.has_more)
+        const more = read('ListMails', { list_type: 1, limit: 1, cursor: page.cursor })
+        assert.equal(more.mails[0].mail_id, '3')
+        assert.equal(more.has_more, false)
+        assert.deepEqual(more.summary, page.summary)
+        assert.deepEqual(
+            read('ListMails', { list_type: 2, limit: 2 }).mails.map((m) => m.mail_id),
+            [guid, '3'],
+        )
+        assert.equal(read('ListMails', { list_type: 3, limit: 2 }).mails.length, 0)
+        assert.deepEqual(read('ListMails', { list_type: 1, limit: 1 }), page)
         now += 3
         assert.equal(summary().total_visible_count, 1)
+        assert.equal(read('ListMails', { list_type: 1, limit: 1, cursor: page.cursor }).mails.length, 0)
         assert.equal(read('ListMails', { list_type: 1, limit: 1 }).mails[0].mail_id, '3')
         assert.equal(state().mailboxV1.history.length, 3)
         const history = store.mailboxSource(session.id, true).mailboxV1.history
