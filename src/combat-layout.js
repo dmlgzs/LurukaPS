@@ -8,6 +8,7 @@ import {
     createCore,
     removeCore,
     coreColumns,
+    movementCore,
     coreSize,
     packCore,
     restoreCore,
@@ -1125,6 +1126,36 @@ export class CombatLayout {
         if (borrow && !index.groups.has('ext.preview') && state.petCatchPreviews) Object.freeze(state.petCatchPreviews)
         if (borrow && state.combatEnemyPresentations) Object.freeze(state.combatEnemyPresentations)
         return index
+    }
+    packMovement(id, revision, world) {
+        const old = this.#online.get(id)
+        if (
+            old?.revision !== revision ||
+            old.header?.revision !== revision ||
+            old.rows.has(rowKey('ext.world', 'angle')) ||
+            old.rows.has(rowKey('ext.world', 'area_id'))
+        )
+            return
+        const json = old.header.state,
+            position = old.position.slice()
+        for (const name of ['x', 'y', 'z', 'angle', 'area_id']) {
+            const value = name === 'angle' || name === 'area_id' ? world[name] : world.pos[name]
+            if (!Number.isSafeInteger(value) && value !== undefined) return
+            position[coords.indexOf(location[name])] = value ?? null
+        }
+        const core = movementCore(old.core, world)
+        const chars = old.chars + (core === old.core ? 0 : coreSize(core) - coreSize(old.core))
+        return {
+            json,
+            sections: {},
+            index: { ...old, header: { state: json, revision: revision + 1 }, core, position, chars },
+            changes: {
+                rows: [],
+                collections: [],
+                core: core === old.core ? [] : coreDelta(old.core, core),
+                position: coreDelta(old.position, position),
+            },
+        }
     }
     pack(id, state, revision, baseline) {
         if (baseline && (baseline.accountId !== id || baseline.revision !== revision))

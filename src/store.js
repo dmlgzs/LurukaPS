@@ -122,6 +122,22 @@ export class Store {
             throw error
         }
     }
+    #pendingSnapshot(id, draft, connection = this.#connections.get(id)) {
+        const { state, revision } = draft
+        // A first online save must also retire legacy connection-scoped
+        // telemetry. Never borrow another session's committed projection.
+        if (draft.movementOnly && connection?.revision === revision && this.#connections.get(id) === connection) {
+            this.#assertWritable(id)
+            const snap = this.#sections.packMovement(id, revision, state.world)
+            if (snap) {
+                const live = this.#journals.get(id)
+                if (live?.revision === revision) snap.journal = live.journal
+                if (connection.values) snap.index.session = connection
+                return snap
+            }
+        }
+        return this.#snapshot(id, state, revision, undefined, connection)
+    }
     #pack(id, state, revision, baseline, connection) {
         const battle = state.combat
         if (!connection && (!battle || !Object.hasOwn(battle, 'breakDamageElements')))
@@ -545,7 +561,16 @@ export class Store {
         id,
         messageId,
         fn,
-        { defer = false, fork, persistWhen, logDeferred = false, skipUnchanged = false, commitOwner, managedRows } = {},
+        {
+            defer = false,
+            fork,
+            persistWhen,
+            logDeferred = false,
+            skipUnchanged = false,
+            commitOwner,
+            managedRows,
+            movementOnly,
+        } = {},
     ) {
         if (this.commitHook && (defer || skipUnchanged || this.commitHook.id !== id))
             throw Error('Administrative operation requires its target durable transaction')
@@ -612,7 +637,17 @@ export class Store {
             } else {
                 const previousLogs = pending?.logs ?? []
                 const logs = logDeferred ? [...previousLogs, { messageId, createdAt: Date.now() }] : previousLogs
-                this.pending.set(id, { state, revision, ...(logs.length ? { logs } : {}) })
+                const draft = { state, revision, ...(logs.length ? { logs } : {}) }
+                // A mixed generation can never become position-only just
+                // because the final packet happened to be movement.
+                if (
+                    this.layoutVersion === 5 &&
+                    movementOnly &&
+                    (!pending || pending.movementOnly) &&
+                    movementOnly(state, base)
+                )
+                    draft.movementOnly = true
+                this.pending.set(id, draft)
                 // Leave room for new owners while the writer is busy. One
                 // turn can enqueue many actors; seal them together after it.
                 if (!pending && this.pending.size * 2 >= this.#pendingLimit && !this.#flight && !this.#scheduled) {
@@ -837,6 +872,7 @@ export class Store {
             queue.push({
                 id,
                 state: draft.state,
+                movementOnly: draft.movementOnly,
                 revision: draft.revision,
                 logs: draft.logs ?? [],
                 token: this.readCacheToken(id),
@@ -858,14 +894,15 @@ export class Store {
                     job.resume = setImmediate(() => this.#prepare(job, false))
                     return
                 }
-                const { id, state, revision, logs, token, connection } = queue.pop()
+                const draft = queue.pop()
+                const { id, revision, logs, token, connection } = draft
                 try {
                     rows.push({
                         id,
                         revision,
                         logs,
                         token,
-                        ...this.#snapshot(id, state, revision, undefined, connection),
+                        ...this.#pendingSnapshot(id, draft, connection),
                     })
                 } catch (error) {
                     const current = this.pending.get(id)
@@ -1000,8 +1037,9 @@ export class Store {
             .transaction(() => {
                 const ordered =
                     account === undefined && this.pending.size > 1 ? [...queued].sort(([a], [b]) => a - b) : queued
-                for (const [id, { state, revision }] of ordered) {
-                    const snap = this.#snapshot(id, state, revision)
+                for (const [id, draft] of ordered) {
+                    const revision = draft.revision
+                    const snap = this.#pendingSnapshot(id, draft)
                     this.#sql.save(id, revision, snap)
                     retainSnapshot(flushed, id, revision + 1, snap)
                     published.set(id, [revision + 1, snap.journal, snap.index])

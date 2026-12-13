@@ -13,6 +13,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
+import { CombatLayout } from '../src/combat-layout.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { worldView, editWorld, putWorld, removeWorld, worldDelta, hasWorldDraft } from '../src/world-object-draft.js'
 import { combatHurtIsDuplicate, combatSessionScope } from '../src/combat-hurt-receipts.js'
@@ -678,6 +679,117 @@ test('v5 progress sends dirty IDs across overlapping generations, rejected edits
             [2, 3, 5, 308].map((i) => result[i].value),
             [6, 1, 11, 9],
         )
+    } finally {
+        again.close()
+    }
+})
+test('v5 11073 writes only position and ground recovery unless another domain changed', async (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const { store, session, call, state } = achievementFixture('movement-only', file)
+    const id = session.id
+    try {
+        store.transact(id, 0, (s) => {
+            s.world.pos = { x: 1, y: 2, z: 3 }
+            delete s.world.scene_transition
+            delete s.taskRangeSignals
+            s.combat = {
+                ...s.combat,
+                map_id: s.world.map_id,
+                energyTrace: [1],
+                breakDamageElements: { 1: { count: 2 } },
+            }
+        })
+        store.setOnline(id, true, session.token)
+        const before = state(),
+            control = before.player.group_mgrs.find((m) => m.type === 1).groups.find((g) => g.control)?.control
+        assert(control)
+        const move = (x) =>
+            call('StateUpdate', {
+                move_msg: {
+                    map_id: before.world.map_id,
+                    move: [
+                        {
+                            uuid: control,
+                            info: {
+                                pos: { x },
+                                angle: x,
+                                area_id: 9,
+                                is_ground: 1,
+                                timestamp: String(1800000000000 + x),
+                            },
+                        },
+                    ],
+                },
+            })
+        const full = t.mock.method(CombatLayout.prototype, 'pack')
+        move(10)
+        await store.flushDeferred()
+        assert.equal(full.mock.callCount(), 1)
+        assert.equal(
+            store.db.prepare("SELECT count(*) FROM combat_states WHERE entity_key='energyTrace'").pluck().get(),
+            0,
+        )
+        full.mock.resetCalls()
+        move(11)
+        const first = store.flushDeferred()
+        move(12)
+        await first
+        assert.equal(store.db.prepare('SELECT pos_x FROM players').pluck().get(), 11)
+        await store.flushDeferred()
+        assert.equal(full.mock.callCount(), 0)
+        const moved = state()
+        assert.deepEqual(moved.world.pos, { x: 12, y: 0, z: 0 })
+        assert.equal(moved.world.fall_recovery.ground.pos.x, 12)
+        assert.equal(moved.world.angle, 12)
+        assert.equal(moved.world.area_id, 9)
+        assert.deepEqual(moved.combat, before.combat)
+        store.transact(
+            id,
+            0,
+            (s) => {
+                s.world.scene_transition = { command: 1 }
+                s.mixedProgress = { count: 42 }
+            },
+            { defer: true },
+        )
+        move(13)
+        await store.flushDeferred()
+        assert.equal(full.mock.callCount(), 1)
+        assert.equal(state().world.scene_transition, undefined)
+        assert.equal(state().mixedProgress.count, 42)
+        store.transact(id, 0, (s) => {
+            s.taskRangeSignals = { version: 1 }
+        })
+        move(14)
+        await store.flushDeferred()
+        assert.equal(state().taskRangeSignals, undefined)
+        assert.equal(full.mock.callCount(), 3)
+        move(15)
+        store.db.exec(
+            "CREATE TRIGGER block_position BEFORE UPDATE OF pos_x ON players BEGIN SELECT RAISE(ABORT,'blocked position'); END",
+        )
+        await assert.rejects(store.flushDeferred(), /blocked position/)
+        assert.equal(store.db.prepare('SELECT pos_x FROM players').pluck().get(), 14)
+        assert.equal(state().world.pos.x, 15)
+        store.db.exec('DROP TRIGGER block_position')
+        store.flushPending()
+        assert.equal(full.mock.callCount(), 3)
+        move(16)
+        store.setOnline(id, false)
+        await store.flushDeferred()
+        assert.equal(full.mock.callCount(), 4)
+    } finally {
+        store.close()
+    }
+    const again = new Store(file)
+    try {
+        const s = again.load(id).state
+        assert.equal(s.world.pos.x, 16)
+        assert.equal(s.world.fall_recovery.ground.pos.x, 16)
+        assert.equal(s.mixedProgress.count, 42)
+        assert.equal(s.combat.energyTrace, undefined)
+        assert.equal(s.combat.breakDamageElements, undefined)
     } finally {
         again.close()
     }

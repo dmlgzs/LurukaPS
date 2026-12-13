@@ -57,6 +57,14 @@ function merge(root, chunk) {
 }
 
 export const coreColumns = fields.map((f) => f.column)
+const contextColumn = coreColumns.indexOf('world_context')
+export function movementCore(previous, world) {
+    const context = JSON.stringify(take({ ...world }, contextKeys)) ?? null
+    if (context === previous[contextColumn]) return previous
+    const next = previous.slice()
+    next[contextColumn] = context
+    return next
+}
 export const profileColumns = fields
     .filter((f) => f.owner === 'basic' || f.column === 'basic_extra')
     .map((f) => f.column)

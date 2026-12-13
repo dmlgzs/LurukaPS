@@ -636,6 +636,27 @@ function forkMovement(base, request) {
         draft.combat = forkCombatJournal(base.combat, true)
     return draft
 }
+// StateUpdate replaces these roots when it also publishes a cooldown,
+// consumes a task signal, advances arena state or expires a medicine.
+function movementOnly(state, base) {
+    const w = state.world,
+        old = base.world
+    return (
+        state.combat === base.combat &&
+        state.medicine === base.medicine &&
+        state.tasks === base.tasks &&
+        state.taskEvents === base.taskEvents &&
+        state.taskRangeSignals === base.taskRangeSignals &&
+        w.scene_transition === old.scene_transition &&
+        w.eventRuntime === old.eventRuntime &&
+        w.map_id === old.map_id &&
+        old.pos &&
+        Object.keys(old.pos).length === 3 &&
+        Number.isSafeInteger(old.pos.x) &&
+        Number.isSafeInteger(old.pos.y) &&
+        Number.isSafeInteger(old.pos.z)
+    )
+}
 // Only cache validation of immutable v5 modules. A changed GUID allocator
 // or a mutable replacement always runs the original repairs.
 const validatedBags = new WeakMap(),
@@ -2070,6 +2091,7 @@ export class Game {
                 mountActionPersistence({
                     commitOwner,
                     defer: !atomicSharedTelemetry,
+                    movementOnly: e.name === 'CSProtoStateUpdate' ? movementOnly : undefined,
                     skipUnchanged: atomicSharedTelemetry,
                     persistWhen:
                         e.name === 'CSProtoSkillStart'
