@@ -567,14 +567,20 @@ function change(changes, name, spec, key, old, ordinal, encoded) {
     if (delta.length) changes.push([name, key, -2, delta])
 }
 function empty(spec) {
-    return { value: spec.array ? [] : {}, rows: new Map(), chars: 0 }
+    return { value: spec.array ? [] : Object.create(null), rows: new Map(), chars: 0 }
+}
+// Build keyed collections without inherited setters or one hidden class per
+// incoming GUID. Restore the ordinary object prototype before publication.
+export function sealCollection(value) {
+    if (!Array.isArray(value)) Object.setPrototypeOf(value, Object.prototype)
+    return Object.freeze(value)
 }
 function append(group, key, row) {
     if (group.rows.has(key)) throw Error('Duplicate v5 collection key ' + key)
     group.rows.set(key, row)
     group.chars += row.chars
     if (Array.isArray(group.value)) group.value.push(row.value)
-    else Object.defineProperty(group.value, key, { value: row.value, enumerable: true })
+    else group.value[key] = row.value
 }
 function rowSize(key, values) {
     return key.length + values.reduce((size, v) => size + (typeof v === 'string' ? v.length : 8), 160)
@@ -623,7 +629,7 @@ function storedGroup(name, spec, raw, cols, pk, freeze) {
                 values = positions.map((i) => row[i])
             append(group, key, record(spec, key, row[order], values, freeze))
         }
-        Object.freeze(group.value)
+        sealCollection(group.value)
         return group
     }
     if (!deferredRoots.has(name)) return decodeRows()
@@ -876,7 +882,7 @@ export function packCollections(state, previous, freeze, collect) {
                 append(group, key, row)
             }
             if (old) for (const key of old.rows.keys()) if (!group.rows.has(key)) changes.push([name, key, -1])
-            Object.freeze(group.value)
+            sealCollection(group.value)
         }
         sizes[name] = group.count ?? group.rows.size
         groups.set(name, group)

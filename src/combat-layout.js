@@ -22,6 +22,7 @@ import {
     readCollections,
     collectionReaders,
     copyDecoded,
+    sealCollection,
     inOrder,
     restoreCollections,
 } from './entity-layout.js'
@@ -731,9 +732,10 @@ function entry(kind, key, value, ordinal, chars) {
 // Immutable per-domain rows retain their SQL ordinal. A mutable draft
 // can never be retained by identity, even after a successful flush.
 function groupRow(group, key, ordinal, value, chars) {
+    if (group.rows.has(key)) throw Error('Invalid v5 player field ' + key)
     group.rows.set(key, { ordinal, value, chars })
     group.chars += chars
-    assign(group.value, key, value)
+    group.value[key] = value
 }
 const groupedDomain = (kind) =>
     byDomain.has(kind) ||
@@ -742,7 +744,7 @@ const groupedDomain = (kind) =>
     kind.startsWith(cooldown) ||
     nestedDomain.has(kind)
 function emptyGroup() {
-    return { rows: new Map(), value: {}, chars: 0 }
+    return { rows: new Map(), value: Object.create(null), chars: 0 }
 }
 function readGroup(kind) {
     const rows = new Map()
@@ -754,7 +756,7 @@ function readGroup(kind) {
             const result = emptyGroup()
             for (const [key, row] of rows)
                 groupRow(result, key, row.ordinal, freeze(assemble(kind, key, row)), row.chars)
-            Object.freeze(result.value)
+            sealCollection(result.value)
             this.rows = result.rows
             this.pending = false
             Object.defineProperty(this, 'value', { value: result.value })
@@ -779,7 +781,7 @@ function packGroup(kind, input, old, changes) {
         if (prior && prior.ordinal >= ordinal && same(value, prior.value)) {
             group.rows.set(key, prior)
             group.chars += prior.chars
-            assign(group.value, key, prior.value)
+            group.value[key] = prior.value
             ordinal = prior.ordinal + 1
         } else {
             const [rest, scalars] = split(kind, key, value)
@@ -799,7 +801,7 @@ function packGroup(kind, input, old, changes) {
     }
     if (old) for (const key of old.rows.keys()) if (!group.rows.has(key)) changes.push([kind, key, -1])
     if (sealed) group.value = input
-    else Object.freeze(group.value)
+    else sealCollection(group.value)
     return group
 }
 const rowKey = (kind, key) => kind + '\0' + key
