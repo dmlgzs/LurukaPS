@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { worldSnapshot } from './world-object-draft.js'
+import { petView, editPet, hasPetDraft } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
 import { productionSeconds } from './production-time.js'
@@ -103,9 +104,14 @@ function recipeOf(tables, job) {
     const row = tables.find(kind(job) === 'accessory' ? 'accessory_product' : 'products', job.productId)
     return row && (kind(job) === 'accessory' ? { ...row, time: row.time * 60 } : row)
 }
-function copyScope(state) {
+function copyScope(state, pets, managedRoster) {
+    // prepare() may assign a new worker; project() also reconciles former
+    // workers still in the ledger. Only these rows can receive work fields.
+    const workers = managedRoster ? new Set(Object.keys(state.home.productionWork?.pets ?? {})) : null
+    if (workers)
+        for (const build of state.home.builds) if (build.station_pet_guid) workers.add(String(build.station_pet_guid))
     return {
-        ...worldSnapshot(state),
+        ...worldSnapshot(state, pets),
         home: {
             ...state.home,
             builds: state.home.builds.map((build) => ({ ...build })),
@@ -117,7 +123,7 @@ function copyScope(state) {
             ),
             productionWork: state.home.productionWork ? structuredClone(state.home.productionWork) : undefined,
         },
-        pets: (state.pets ?? []).map((pet) => ({ ...pet })),
+        pets: pets.map((pet) => (!workers || workers.has(String(pet.guid)) ? { ...pet } : pet)),
     }
 }
 function newLedger(now, policy) {
@@ -721,16 +727,15 @@ function wireHome(state) {
             .map((build) => [build.guid, build.pet_canteen]),
     })
 }
-function wirePets(state) {
-    return JSON.stringify(
-        (state.pets ?? []).map((pet) => [
-            pet.guid,
-            pet.satiety_val,
-            pet.work_pause,
-            pet.work_start_time,
-            pet.canteen_id,
-        ]),
-    )
+const workFields = ['satiety_val', 'work_pause', 'work_start_time', 'canteen_id']
+function changedWorkers(before, after) {
+    const changed = []
+    for (let i = 0; i < after.length; i++) {
+        const pet = after[i],
+            old = before[i]
+        if (pet !== old && workFields.some((field) => (pet[field] ?? null) !== (old[field] ?? null))) changed.push(pet)
+    }
+    return changed
 }
 function run(tables, state, now, policy, reconcile) {
     if (
@@ -745,8 +750,9 @@ function run(tables, state, now, policy, reconcile) {
     time(now)
     tables = productionTables(tables)
     const homeBefore = wireHome(state),
-        petsBefore = wirePets(state),
-        draft = copyScope(state)
+        petsBefore = petView(state) ?? [],
+        managedRoster = hasPetDraft(state),
+        draft = copyScope(state, petsBefore, managedRoster)
     const { ledger, first } = adopt(tables, draft, F(now), policy)
     let cursor = F(ledger.settledAt)
     if (cmp(now, cursor) < 0) return { changed: false, homeChanged: false, petChanged: false, nextAt: ledger.nextAt }
@@ -778,7 +784,8 @@ function run(tables, state, now, policy, reconcile) {
     project(draft, ledger, cursor)
     ledger.nextAt = nextEvent(tables, draft, ledger, cursor)
     const homeChanged = wireHome(draft) !== homeBefore,
-        petChanged = wirePets(draft) !== petsBefore
+        workers = changedWorkers(petsBefore, draft.pets),
+        petChanged = workers.length > 0
     const changed =
         homeChanged ||
         petChanged ||
@@ -786,7 +793,12 @@ function run(tables, state, now, policy, reconcile) {
         draft.homeEmptyWorkProgress !== state.homeEmptyWorkProgress
     if (changed) {
         state.home = draft.home
-        state.pets = draft.pets
+        if (!managedRoster) state.pets = draft.pets
+        else
+            for (const pet of workers) {
+                const target = editPet(state, pet.guid)
+                for (const field of workFields) if (Object.hasOwn(pet, field)) target[field] = pet[field]
+            }
         if (draft.homeEmptyWorkProgress !== state.homeEmptyWorkProgress)
             state.homeEmptyWorkProgress = draft.homeEmptyWorkProgress
         if (draft.petSatietyBalances !== state.petSatietyBalances) state.petSatietyBalances = draft.petSatietyBalances

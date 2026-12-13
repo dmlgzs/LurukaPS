@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { petView } from './roster-draft.js'
 import { productionTables } from './production-tables.js'
 import { ensure } from './handlers/common.js'
 import { hatchSeconds } from './hatching-time.js'
@@ -72,7 +73,7 @@ export function productionSeconds(tables, state, build, recipe) {
     const station = tables.find('home_building_production', build.build_id)
     ensure(station, 'Missing production station configuration', ErrorCode.BuildProductConfNotFound)
     const data = catalog(tables)
-    const pet = state.pets?.find((entry) => entry.guid === String(build.station_pet_guid))
+    const pet = petView(state)?.find((entry) => entry.guid === String(build.station_pet_guid))
     const rows = (pet?.talent_id ?? []).map((id) => data.talents.get(id)).filter(Boolean)
     // Client GetAllCurTechnologyList uses the current level of each technology,
     // rather than adding every earlier level's effects again.

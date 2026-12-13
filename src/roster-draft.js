@@ -10,6 +10,9 @@ function current(state) {
 export function petView(state) {
     return current(state)?.rows ?? state.pets
 }
+export function hasPetDraft(state) {
+    return !!current(state)
+}
 export function editPet(state, guid) {
     const draft = current(state)
     if (!draft) return state.pets.find((p) => p.guid === guid)

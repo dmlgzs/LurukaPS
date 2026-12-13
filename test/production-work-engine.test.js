@@ -9,6 +9,7 @@ import { settleProductionWork, reconcileProductionWork, productionWorkDue } from
 import { workCompare, workSerialize, workFraction, workSub } from '../src/production-work-fractions.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { productionWorkGameFixture } from './production-work-game-fixture.js'
+import { petView, managePets, petDelta } from '../src/roster-draft.js'
 
 const tables = new Tables(configuration().tables),
     recipes = productionTables(tables)
@@ -124,6 +125,23 @@ test('legacy half-unit adoption has no backcharge, requires a full future-segmen
     eq(state.home.productionWork.stats.spent, futureFee)
 })
 
+test('managed production only detaches the worker and leaves untouched pets shared across settlement', () => {
+    const state = fixture({ count: 1 }),
+        seconds = job(state).seconds
+    state.pets.push({ ...state.pets[0], guid: '102', work_status: 0, work_build: 0 })
+    const before = (state.pets = Object.freeze(state.pets.map((p) => Object.freeze(p))))
+    const expected = structuredClone(state)
+    const finish = managePets(state, structuredClone)
+    settleProductionWork(tables, state, T, policy)
+    settleProductionWork(tables, state, T + seconds / 2, policy)
+    assert.equal(petView(state)[1], before[1])
+    assert.equal(before[0].satiety_val, 60)
+    finish()
+    assert.deepEqual([...petDelta(before, state.pets)], [0])
+    settleProductionWork(tables, expected, T, policy)
+    settleProductionWork(tables, expected, T + seconds / 2, policy)
+    assert.deepEqual(state, expected)
+})
 test('half-unit worker changes split actual cost, while an unmanned remainder charges no former worker', () => {
     const state = fixture({ count: 1 }),
         seconds = job(state).seconds

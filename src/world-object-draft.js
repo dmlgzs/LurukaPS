@@ -27,11 +27,12 @@ export function worldView(state) {
 export function hasWorldDraft(state) {
     return !!draftOf(state)
 }
-export function worldSnapshot(state) {
+export function worldSnapshot(state, pets) {
     const draft = draftOf(state)
-    if (!draft) return state
+    if (!draft && !pets) return state
     const result = Object.create(null)
-    for (const key of Object.keys(state)) result[key] = key === 'worldObjects' ? draft.rows : state[key]
+    for (const key of Object.keys(state))
+        result[key] = key === 'worldObjects' && draft ? draft.rows : key === 'pets' && pets ? pets : state[key]
     return result
 }
 export function manageWorld(state, copy) {
