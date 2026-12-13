@@ -1165,7 +1165,7 @@ export class Game {
     clearSoloCampaignMembers(c) {
         // A solo scene's9567 also fills the client's global IsInMultiTeam map.
         // Never blank the roster of a real persisted lobby/party.
-        if (this.legacyMatchTeams.roomFor(c.id) || this.teamV2.roomFor(c.id)) return false
+        if (this.legacyMatchTeams.membership(c.id) || this.teamV2.roomFor(c.id)) return false
         c.pushBefore('CSProtoMultiCampaignBaseInfoSync', {
             dungeon_id: 0,
             dungeon_scene_id: 0,
