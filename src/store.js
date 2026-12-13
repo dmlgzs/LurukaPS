@@ -113,18 +113,17 @@ export class Store {
         const error = this.#conflicts.get(id)
         if (error) throw error
     }
-    #snapshot(id, state, revision, baseline) {
+    #snapshot(id, state, revision, baseline, connection = this.#connections.get(id)) {
         this.#assertWritable(id)
         try {
-            return this.#pack(id, state, revision, baseline)
+            return this.#pack(id, state, revision, baseline, connection)
         } catch (error) {
             this.#checkRevisions([{ id, revision }])
             throw error
         }
     }
-    #pack(id, state, revision, baseline) {
+    #pack(id, state, revision, baseline, connection) {
         const battle = state.combat
-        const connection = this.#connections.get(id)
         if (!connection && (!battle || !Object.hasOwn(battle, 'breakDamageElements')))
             return this.#sections.pack(id, state, revision, baseline)
         const saved = { ...state },
@@ -815,6 +814,7 @@ export class Store {
             frozenAccounts: [...this.#conflicts.keys()],
             committedJournals: { histories, offlineEntries },
             inFlight: {
+                preparing: this.#flight?.queue?.length ?? 0,
                 accounts: rows.length,
                 changedRows,
                 auditRows,
@@ -829,26 +829,67 @@ export class Store {
             return Promise.resolve()
         }
         if (this.db.inTransaction) throw Error('Cannot schedule a nested player flush')
-        const rows = []
-        let failure
+        // Pin this generation before yielding. A later edit or reconnect
+        // must not change its payload, audit prefix or connection scope.
+        const queue = []
         for (const [id, draft] of this.pending) {
             if (this.#conflicts.has(id)) continue
-            const { state, revision, logs = [] } = draft
-            try {
-                rows.push({ id, revision, logs, ...this.#snapshot(id, state, revision) })
-            } catch (error) {
-                if (this.layoutVersion !== 5) throw error
-                // No batch has been sent. Abort once, then exclude only drafts
-                // that still cannot be sealed. Never split a submitted batch.
-                draft.retryRequired = true
-                if (!draft.prepareFailed) {
-                    draft.prepareFailed = true
-                    return Promise.reject(error)
-                }
-                failure ??= error
-            }
+            queue.push({
+                id,
+                state: draft.state,
+                revision: draft.revision,
+                logs: draft.logs ?? [],
+                token: this.readCacheToken(id),
+                connection: this.#connections.get(id) ?? null,
+            })
         }
-        if (!rows.length) return Promise.reject(failure ?? this.#conflicts.get(this.pending.keys().next().value))
+        if (!queue.length) return Promise.reject(this.#conflicts.get(this.pending.keys().next().value))
+        const job = { queue: queue.reverse(), rows: [], ...Promise.withResolvers() }
+        this.#flight = job
+        this.#prepare(job, this.layoutVersion !== 5 || queue.length === 1)
+        return job.promise
+    }
+    #prepare(job, synchronous) {
+        const { queue, rows } = job
+        const deadline = synchronous ? Infinity : performance.now() + 3
+        try {
+            for (let i = 0; queue.length; i++) {
+                if (!synchronous && i && (i >= 4 || performance.now() >= deadline)) {
+                    job.resume = setImmediate(() => this.#prepare(job, false))
+                    return
+                }
+                const { id, state, revision, logs, token, connection } = queue.pop()
+                try {
+                    rows.push({
+                        id,
+                        revision,
+                        logs,
+                        token,
+                        ...this.#snapshot(id, state, revision, undefined, connection),
+                    })
+                } catch (error) {
+                    const current = this.pending.get(id)
+                    if (this.layoutVersion !== 5 || !current) throw error
+                    current.retryRequired = true
+                    if (!current.prepareFailed) {
+                        current.prepareFailed = true
+                        throw error
+                    }
+                    job.failure ??= error
+                }
+            }
+            if (!rows.length) throw job.failure
+            delete job.queue
+            this.#sendFlush(job)
+        } catch (error) {
+            if (this.layoutVersion !== 5) {
+                this.#flight = undefined
+                throw error
+            }
+            this.#completeFlush(job, error)
+        }
+    }
+    #sendFlush(job) {
         if (!this.#writer) {
             const writer = new Worker(new URL('./store-writer.js', import.meta.url), {
                 workerData: path.resolve(this.db.name),
@@ -863,7 +904,7 @@ export class Store {
                 if (this.#writer !== writer) return
                 this.#writer = undefined
                 const job = this.#flight
-                if (!job) return
+                if (!job?.status) return
                 // A lost acknowledgement must match this exact batch, not just a revision.
                 if (!Atomics.load(job.status, 0)) {
                     let committed = false
@@ -881,11 +922,9 @@ export class Store {
         const writer = this.#writer
         const seq = ++this.#sequence,
             batchId = randomUUID()
-        writer.postMessage({ batchId, rows: writerRows(rows), status, seq })
-        for (const row of rows) row.token = this.readCacheToken(row.id)
+        writer.postMessage({ batchId, rows: writerRows(job.rows), status, seq })
         writer.ref()
-        this.#flight = { batchId, rows, status, seq, ...Promise.withResolvers() }
-        return this.#flight.promise
+        Object.assign(job, { batchId, status, seq })
     }
     // Synchronous commits and shutdown must see the previous batch outcome
     // before they read revisions or append logs. No SQLite lock may be held here.
@@ -893,13 +932,22 @@ export class Store {
         const job = this.#flight
         if (!job) return
         if (job.commits && this.db.inTransaction) throw Error('Cannot finish queued commits inside a transaction')
+        if (job.queue) {
+            if (this.db.inTransaction) throw Error('Cannot wait for a player flush inside a transaction')
+            clearImmediate(job.resume)
+            this.#prepare(job, true)
+            if (this.#flight !== job) return
+        }
         if (!Atomics.load(job.status, 0)) {
             if (this.db.inTransaction) throw Error('Cannot wait for a player flush inside a transaction')
             if (Atomics.wait(job.status, 0, 0, 10000) === 'timed-out') throw Error('Player flush did not finish')
         }
-        this.#flight = undefined
         this.#writer?.unref()
-        const failure = this.#acknowledge(job, error)
+        this.#completeFlush(job, error)
+    }
+    #completeFlush(job, error) {
+        this.#flight = undefined
+        const failure = job.status ? this.#acknowledge(job, error) : error
         if (job.commits) for (const commit of job.commits.values()) commit()
         if (failure) job.reject(failure)
         else job.resolve()

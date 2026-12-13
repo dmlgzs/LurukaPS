@@ -1002,6 +1002,61 @@ test('v5 worker observes synchronous commits, schema changes and releases its ha
         again.close()
     }
 })
+test('v5 sliced preparation pins the submitted generation across later edits and a connection change', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5, flushIntervalMs: 60000 })
+    const write = (id, n) =>
+        db.transact(
+            id,
+            10705,
+            (s) => {
+                s.world.pos.x = n
+                s.combat.energyTrace = [n]
+            },
+            { defer: true, logDeferred: true },
+        )
+    const readX = () => db.db.prepare('SELECT pos_x FROM players ORDER BY account_id').pluck().all()
+    try {
+        for (let id = 1; id <= 6; id++) {
+            db.login('slice-' + id, () => ({ world: { map_id: 100, pos: { x: 0 } }, combat: { map_id: 100 } }))
+            db.setOnline(id, true, 'session-' + id)
+            write(id, 1)
+        }
+        const first = db.flushDeferred()
+        assert.equal(db.flushDeferred(), first)
+        assert(db.storageStats().inFlight.preparing >= 2)
+        assert.deepEqual(readX(), [0, 0, 0, 0, 0, 0])
+        write(6, 2)
+        db.setOnline(6, true, 'new-session')
+        await first
+        assert.deepEqual(readX(), [1, 1, 1, 1, 1, 1])
+        assert.equal(
+            db.db.prepare("SELECT count(*) FROM combat_states WHERE entity_key='energyTrace'").pluck().get(),
+            0,
+        )
+        assert.equal(db.pending.size, 1)
+        assert.equal(db.load(6).state.world.pos.x, 2)
+        assert.equal(db.load(6).state.combat.energyTrace, undefined)
+        for (let id = 1; id <= 5; id++) write(id, 2)
+        db.db.exec(
+            "CREATE TRIGGER stop_slice BEFORE UPDATE ON players WHEN NEW.account_id=5 BEGIN SELECT RAISE(ABORT,'abort slice'); END",
+        )
+        await assert.rejects(db.flushDeferred(), /abort slice/)
+        assert.deepEqual(readX(), [1, 1, 1, 1, 1, 1])
+        assert.equal(db.pending.size, 6)
+        db.db.exec('DROP TRIGGER stop_slice')
+        const retry = db.flushDeferred()
+        assert(db.storageStats().inFlight.preparing > 0)
+        db.flushPending()
+        await retry
+        await new Promise((resolve) => setImmediate(resolve))
+        assert.deepEqual(readX(), [2, 2, 2, 2, 2, 2])
+        assert.equal(db.db.prepare('SELECT count(*) FROM request_log WHERE message_id=10705').pluck().get(), 12)
+        assert.equal(db.pending.size, 0)
+    } finally {
+        db.close()
+    }
+})
 test('v5 dirty owner limit seals early, keeps G2 isolated and refuses excess work before the callback', async (t) => {
     const file = fixture(t)
     assert.throws(() => new Store(file, { layoutVersion: 5, maxPendingAccounts: 0 }), /Invalid pending/)
