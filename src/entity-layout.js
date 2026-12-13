@@ -322,6 +322,76 @@ header('home', 'home', {
 })
 header('homeExchange', 'home')
 header('homeWishlistIdentity', 'home')
+// Scores are signed Int64 wire strings. Never send them through a JS
+// Number or SQLite numeric affinity. Keep the original period key and order.
+const rankKind = 'cultRankProgress'
+function splitRank(ledger) {
+    const periods = ledger?.periods
+    if (!periods || typeof periods !== 'object' || Array.isArray(periods)) return { head: { ledger } }
+    const { periods: _, ...meta } = ledger
+    const entries = Object.entries(periods)
+    return {
+        head: { ledger: meta, periodCount: entries.length },
+        ...Object.fromEntries(entries.map(([key, row]) => ['p:' + key, row])),
+    }
+}
+function joinRank(rows) {
+    const head = rows.head,
+        keys = Object.keys(rows)
+    if (!head || !Object.hasOwn(head, 'ledger') || keys.length !== 1 + (head.periodCount ?? 0))
+        throw Error('Incomplete cultivation rank records')
+    if (head.periodCount === undefined) return head.ledger
+    const periods = {}
+    for (const key of keys) {
+        if (key === 'head') continue
+        if (!key.startsWith('p:')) throw Error('Invalid cultivation rank key')
+        Object.defineProperty(periods, key.slice(2), {
+            value: rows[key],
+            enumerable: true,
+            configurable: true,
+            writable: true,
+        })
+    }
+    return { ...head.ledger, periods }
+}
+add(rankKind, 'activities', {
+    split: splitRank,
+    join: joinRank,
+    integer: 'activity_id start_time:cycle_start_s end_time:cycle_end_s last_instance last_time:last_time_s',
+    text: 'best_score last_score period_key',
+})
+// Early v5 candidates have a narrower CHECK(kind) and still own the
+// inline ledger. Select once by schema, never based on missing scores.
+export function rankReader(db) {
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('activities') WHERE name='best_score'").get()) return
+    const spec = layouts.get(rankKind)
+    const cols = [...spec.fields.map((f) => f.column), 'extra']
+    const query = db
+        .prepare(
+            `SELECT p.account_id,a.source_key,${cols.map((k) => 'a.' + k)}
+        FROM players p LEFT JOIN activities a ON a.account_id=p.account_id AND a.kind='cultRankProgress'
+        ORDER BY p.account_id,a.ordinal`,
+        )
+        .raw()
+    return function* () {
+        const rows = query.all()
+        for (let i = 0; i < rows.length;) {
+            const start = i,
+                id = rows[i][0]
+            while (i < rows.length && rows[i][0] === id) i++
+            const end = i
+            yield {
+                account_id: id,
+                read: () => {
+                    if (rows[start][1] === null) return undefined
+                    const data = Object.create(null)
+                    for (let j = start; j < end; j++) data[rows[j][1]] = decode(spec, rows[j][1], rows[j].slice(2))
+                    return joinRank(data)
+                },
+            }
+        }
+    }
+}
 add('activities', 'activities', {
     dimensions: { activity_id: numericPart },
     integer: 'opened:opened_at_s level exp progress score next_at_s',
@@ -892,7 +962,7 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
     }
     return { value: input, rows: old.rows, patch, chars, count, nextOrdinal }
 }
-export function packCollections(state, previous, freeze, collect) {
+export function packCollections(state, previous, freeze, collect, typedRank) {
     const owned = new Set()
     const changes = [],
         groups = new Map(),
@@ -907,6 +977,7 @@ export function packCollections(state, previous, freeze, collect) {
     }
     let chars = 0
     for (const [name, spec] of layouts) {
+        if (name === rankKind && !typedRank) continue
         const old = previous.get(name),
             input =
                 bindings && name === heroList
@@ -914,11 +985,11 @@ export function packCollections(state, previous, freeze, collect) {
                     : bindings && name === 'ornaments'
                       ? bindings.ornaments
                       : spec.path.reduce((x, k) => x?.[k], rest)
-        if (input == null) {
+        if (input === undefined || (input === null && name !== rankKind)) {
             if (old) for (const key of old.rows.keys()) changes.push([name, key, -1])
             continue
         }
-        if (!input || typeof input !== 'object' || Array.isArray(input) !== Boolean(spec.array))
+        if (name !== rankKind && (!input || typeof input !== 'object' || Array.isArray(input) !== Boolean(spec.array)))
             throw Error('Invalid ' + name)
         delete detach(rest, spec.path, owned)[spec.path.at(-1)]
         let group = old

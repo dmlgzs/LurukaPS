@@ -23,6 +23,7 @@ import {
     publishCollections,
     readCollections,
     collectionReaders,
+    rankReader,
     copyDecoded,
     sealCollection,
     inOrder,
@@ -863,6 +864,7 @@ export class CombatLayout {
         this.#pinned = pinned
         this.db = db
         this.write = changeWriter(db)
+        this.rankReader = rankReader(db)
         this.select = db.prepare(`SELECT revision,${coords},${coreColumns} FROM players WHERE account_id=?`)
         const filter = ['', " AND domain<>'@commit'", " AND namespace<>'@migration'"]
         this.readers = domains.map((t, i) => {
@@ -1220,7 +1222,7 @@ export class CombatLayout {
             groups.set(kind, g)
             chars += g.chars
         }
-        const collections = packCollections(state, previous.collections, freeze, collect)
+        const collections = packCollections(state, previous.collections, freeze, collect, !!this.rankReader)
         const core = packCore(collections.rest)
         const tails = {}
         const { head, position } = project(collections.rest, emit, collect, previous.tails, tails)

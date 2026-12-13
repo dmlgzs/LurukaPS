@@ -2784,6 +2784,91 @@ test('migration preflight distinguishes temporary slots, aborts on orphans and n
     const partial = fs.readdirSync(path.dirname(file)).find((x) => x.includes('.partial-'))
     assert.throws(() => new Store(path.join(path.dirname(file), partial)), /newer than this server/)
 })
+test('v5 ranking reads period rows with exact scores and overlays current and pending owners before and after migration', async (t) => {
+    const file = fixture(t),
+        target = file + '.rank',
+        back = file + '.back'
+    const score = '9223372036854775807'
+    const ledger = (best = score) => ({
+        version: 1,
+        periods: {
+            sample: {
+                period_key: 'sample',
+                activity_id: 60001,
+                start_time: 10,
+                end_time: 20,
+                best_score: best,
+                last_score: '12',
+                last_time: 18,
+                last_instance: 5,
+            },
+            retired: { period_key: 'retired', best_score: '1234' },
+        },
+    })
+    const old = new Store(file)
+    try {
+        old.login('a', () => ({ ...seed(), cultRankProgress: ledger() }))
+        old.login('b', () => ({ cultRankProgress: ledger('90') }))
+        old.login('c', () => ({}))
+    } finally {
+        old.close()
+    }
+    await migrateStorage(file, target)
+    const db = new Store(target, { flushIntervalMs: 60000 })
+    const read = () =>
+        db.cultRankSnapshot((x) => x?.periods?.sample?.best_score, { id: 2, state: { cultRankProgress: ledger('91') } })
+    try {
+        assert.equal(
+            db.db
+                .prepare("SELECT count(*) FROM players WHERE json_type(state,'$.cultRankProgress') IS NOT NULL")
+                .pluck()
+                .get(),
+            0,
+        )
+        assert.deepEqual(
+            db.db
+                .prepare(
+                    "SELECT best_score,typeof(best_score),last_score FROM activities WHERE account_id=1 AND kind='cultRankProgress' AND source_key='p:sample'",
+                )
+                .raw()
+                .get(),
+            [score, 'text', '12'],
+        )
+        assert.deepEqual(
+            read(),
+            new Map([
+                [1, score],
+                [2, '91'],
+            ]),
+        )
+        db.db.exec(
+            "CREATE TRIGGER untouched_rank BEFORE UPDATE ON activities WHEN OLD.source_key='p:retired' BEGIN SELECT RAISE(ABORT,'retired rank changed'); END",
+        )
+        db.transact(1, 0, (s) => (s.cultRankProgress.periods.sample.best_score = '77'), { defer: true })
+        assert.equal(read().get(1), '77')
+        assert.equal(db.playerById.get(1).revision, 0)
+        await db.flushDeferred()
+        assert.equal(read().get(1), '77')
+        db.db.exec(
+            "CREATE TRIGGER block_rank BEFORE UPDATE ON activities WHEN OLD.source_key='p:sample' BEGIN SELECT RAISE(ABORT,'rank rollback'); END",
+        )
+        assert.throws(() => db.transact(1, 0, (s) => (s.cultRankProgress = ledger('99'))), /rank rollback/)
+        assert.equal(read().get(1), '77')
+        db.db.exec('DROP TRIGGER untouched_rank; DROP TRIGGER block_rank')
+        db.transact(3, 0, (s) => (s.cultRankProgress = { version: 1, periods: {} }))
+        assert.deepEqual(db.load(3).state.cultRankProgress, { version: 1, periods: {} })
+    } finally {
+        await db.closeAsync()
+    }
+    await migrateStorage(target, back, { reverse: true })
+    const restored = new Store(back)
+    try {
+        assert.deepEqual(restored.load(1).state.cultRankProgress, ledger('77'))
+        assert.deepEqual(restored.load(2).state.cultRankProgress, ledger('90'))
+    } finally {
+        restored.close()
+    }
+})
 test('v5 migration detects reordered world and combat keys even when their content hash agrees', () => {
     const original = { b: 1, a: 2 },
         reversed = { a: 2, b: 1 }

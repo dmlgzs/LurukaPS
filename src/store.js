@@ -496,31 +496,34 @@ export class Store {
                 current.state,
             'Invalid cultivation rank projection',
         )
-        const rows = this.db
-            .prepare(
-                "SELECT account_id,json_type(state,'$.cultRankProgress') AS fact_type,json_quote(json_extract(state,'$.cultRankProgress')) AS facts FROM players ORDER BY account_id",
-            )
-            .all()
+        const rows = this.#sections.rankReader
+            ? this.#sections.rankReader()
+            : this.db
+                  .prepare(
+                      "SELECT account_id,json_type(state,'$.cultRankProgress') AS fact_type,json_quote(json_extract(state,'$.cultRankProgress')) AS facts FROM players ORDER BY account_id",
+                  )
+                  .all()
         const result = new Map()
+        let found = false
         for (const row of rows) {
             const id = row.account_id
+            if (id === current.id) found = true
             reject(Number.isSafeInteger(id) && id > 0, 'Invalid cultivation rank account')
             const value =
                 id === current.id
                     ? current.state.cultRankProgress
                     : this.pending.has(id)
                       ? this.pending.get(id).state.cultRankProgress
-                      : row.fact_type === null
-                        ? undefined
-                        : JSON.parse(row.facts)
+                      : row.read
+                        ? row.read()
+                        : row.fact_type === null
+                          ? undefined
+                          : JSON.parse(row.facts)
             const projected = project(value, id)
             reject(!projected?.then, 'Asynchronous cultivation rank projection is forbidden')
             if (projected !== null && projected !== undefined) result.set(id, projected)
         }
-        reject(
-            rows.some((r) => r.account_id === current.id),
-            'Cultivation rank player unavailable',
-        )
+        reject(found, 'Cultivation rank player unavailable')
         return result
     }
     recordFailure(id, messageId, status, at) {
