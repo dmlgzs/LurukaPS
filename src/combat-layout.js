@@ -957,10 +957,10 @@ export class CombatLayout {
     }
     validateLogin(id, row) {
         const state = JSON.parse(row.state)
-        const index = this.restore(id, row, state, true, { eager: true })
+        const index = this.restore(id, row, state, true, { eager: 'identity' })
         // Exercise the lazy decoders and reciprocal binding checks even if
         // the Login response consumes only the ID. No mutable clone escapes.
-        for (const group of index.collections.values()) if (group.pending) void group.value
+        for (const group of index.collections.values()) if (group.pending && !group.load) void group.value
         for (const group of index.groups.values()) if (group.pending) void group.value
         void state.player?.heros_info?.heros
         return index
@@ -1043,6 +1043,9 @@ export class CombatLayout {
     #index(id, revision, eager = false) {
         const cached = this.#online.get(id) ?? this.#cache.get(id)
         if (cached?.revision === revision) {
+            // Complete the group before any business view or writable baseline
+            // escapes. A stale read must not substitute another revision's rows.
+            if (eager !== 'identity') cached.collections.get('gacha.history')?.load?.(revision)
             if (this.#cache.size > 1 && !this.#online.has(id)) {
                 this.#cache.delete(id)
                 this.#cache.set(id, cached)

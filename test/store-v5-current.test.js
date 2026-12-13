@@ -2689,6 +2689,68 @@ test('v5 story writer propagates only the appended ID and replaced watch across 
         store.close()
     }
 })
+test('v5 identity login validates history without fetching reward bodies until a full view is needed', (t) => {
+    const file = fixture(t),
+        seedDb = new Store(file, { layoutVersion: 5 })
+    const initial = seed()
+    initial.gacha = {
+        history: Array.from({ length: 120 }, (_, i) => ({
+            record_id: String(i + 1),
+            pool_id: 2,
+            gacha_type: 1,
+            gacha_time: '1830000000',
+            item: [{ item_type: 1, item_id: 2, item_num: 1 }],
+        })),
+    }
+    try {
+        seedDb.login('history-id', () => initial)
+    } finally {
+        seedDb.close()
+    }
+    const store = new Store(file)
+    try {
+        const proto = Object.getPrototypeOf(store.db.prepare('SELECT 1')),
+            all = proto.all
+        let fetched = 0,
+            changeRevision = true
+        t.mock.method(proto, 'all', function (...args) {
+            if (
+                changeRevision &&
+                this.database === store.db &&
+                this.source.includes('FROM gacha_history WHERE') &&
+                this.source.includes('SELECT revision FROM players')
+            ) {
+                changeRevision = false
+                store.db.exec('UPDATE players SET revision=revision+1 WHERE account_id=1')
+            }
+            const rows = all.apply(this, args)
+            if (this.database === store.db && this.source.includes('FROM gacha_history WHERE')) fetched += rows.length
+            return rows
+        })
+        const login = () => store.login('history-id', seed, { identityOnly: true })
+        assert.deepEqual(login(), { id: 1 })
+        store.setOnline(1, true, 'history')
+        assert.deepEqual(login(), { id: 1 })
+        assert.equal(fetched, 0)
+        assert.throws(() => store.load(1), /Invalid collection gacha.history/)
+        assert.deepEqual(login(), { id: 1 })
+        assert.deepEqual(store.load(1).state.gacha, initial.gacha)
+        assert.equal(fetched, 120)
+        store.transact(1, 0, (s) => {
+            s.world.angle = 54
+        })
+        assert.deepEqual(store.load(1).state.gacha, initial.gacha)
+        assert.equal(fetched, 120)
+        store.db.exec(
+            "UPDATE players SET revision=revision+1;UPDATE gacha_history SET extra='{\"pool_id\":3}' WHERE record_id='120'",
+        )
+        assert.throws(login, /Duplicate stored field pool_id/)
+        store.db.exec("DELETE FROM gacha_history WHERE record_id='120'")
+        assert.throws(login, /Invalid collection gacha.history/)
+    } finally {
+        store.close()
+    }
+})
 test('v5 identity-only login rejects conflicting legacy fields inside a deferred pet row', (t) => {
     const db = new Store(fixture(t), { layoutVersion: 5 })
     try {

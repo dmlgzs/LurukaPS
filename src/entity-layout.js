@@ -550,8 +550,17 @@ export function createCollections(db) {
 // Left pad canonical decimal IDs to 20 characters so SQLite can seek
 // directly to the cursor, including values above signed INT64_MAX.
 const historyOrder = "printf('%20s',record_id)"
+// No extra index entry for standard draws. Bound the reserved cache space
+// without fetching item bodies; unusual or old rows take the complete reader.
+const historyLimit = 128
+const historyException = `NOT (kind='gacha.history' AND extra IS NULL AND typeof(record_id)='text'
+    AND typeof(gacha_time)='text' AND typeof(items)='text'
+    AND typeof(pool_id)='integer' AND typeof(gacha_type)='integer'
+    AND length(CAST(record_id AS BLOB))+length(CAST(gacha_time AS BLOB))+length(CAST(items AS BLOB))<=${historyLimit}
+    AND json_valid(items))`
 export function createHistoryIndex(db) {
     db.exec(`CREATE INDEX IF NOT EXISTS gacha_page ON gacha_history(account_id,gacha_type,${historyOrder})`)
+    db.exec(`CREATE INDEX IF NOT EXISTS gacha_legacy_128 ON gacha_history(account_id) WHERE ${historyException}`)
 }
 export function historyReader(db) {
     const spec = layouts.get('gacha.history')
@@ -798,7 +807,24 @@ export function collectionReaders(db) {
     function add(table, pk, sql, list) {
         const stmt = db.prepare(sql).raw()
         const cols = stmt.columns().map((c) => c.name)
-        readers.push({ table, pk, stmt, cols, kind: cols.indexOf('kind'), list })
+        const reader = { table, pk, stmt, cols, kind: cols.indexOf('kind'), list }
+        if (
+            table === 'gacha_history' &&
+            db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='gacha_legacy_128'").get()
+        ) {
+            // Identity login doesn't consume draw rewards. Validate the compact
+            // shape in SQL. Extra fields still require the normal collision checks.
+            reader.summary = db.prepare(`SELECT count(*) AS count, count(*)*${184 + historyLimit} AS chars
+              FROM gacha_history WHERE account_id=? HAVING NOT EXISTS (
+                SELECT 1 FROM gacha_history INDEXED BY gacha_legacy_128 WHERE account_id=? AND ${historyException})`)
+            reader.complete = db
+                .prepare(
+                    `SELECT ordinal,record_id,pool_id,gacha_type,gacha_time,items
+                     FROM gacha_history WHERE account_id=? AND (SELECT revision FROM players WHERE account_id=?)=?`,
+                )
+                .raw()
+        }
+        readers.push(reader)
     }
     for (const [table, { pk, names }] of tables) {
         const all = `SELECT * FROM ${table} WHERE account_id=?`
@@ -822,8 +848,43 @@ export function collectionReaders(db) {
     }
     return readers
 }
+function historySummary(summary, complete, id, freeze) {
+    const result = summary.get(id, id)
+    if (!result?.count) return result
+    result.pending = true
+    result.load = (revision) => {
+        const rows = complete.all(id, id, revision)
+        if (rows.length !== result.count) throw Error('Invalid collection gacha.history')
+        const opened = empty(layouts.get('gacha.history'))
+        inOrder(rows, 0)
+        for (let i = 0; i < rows.length; i++) {
+            const r = rows[i]
+            const value = Object.freeze({
+                record_id: r[1],
+                pool_id: r[2],
+                gacha_type: r[3],
+                gacha_time: r[4],
+                item: freeze(JSON.parse(r[5])),
+            })
+            append(opened, r[1], { ordinal: r[0], value, chars: 184 + r[1].length + r[4].length + r[5].length })
+        }
+        publishRows(Object.freeze(opened.value))
+        Object.assign(result, opened, { pending: false, load: undefined })
+    }
+    return result
+}
 export function readCollections(readers, id, index, freeze, eager) {
-    for (const { table, pk, stmt, cols, kind, list } of readers) {
+    for (const { table, pk, stmt, cols, kind, list, summary, complete } of readers) {
+        if (summary && eager === 'identity') {
+            const group = historySummary(summary, complete, id, freeze)
+            if (group) {
+                if (group.count) {
+                    index.collections.set('gacha.history', group)
+                    index.chars += group.chars
+                }
+                continue
+            }
+        }
         if (list) {
             const raw = JSON.parse(list.ids.get(id))
             if (raw.length) {
