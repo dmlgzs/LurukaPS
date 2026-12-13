@@ -498,13 +498,16 @@ header('ecology', 'world_progress', { integer: 'refreshed_at:time_s', json: 'vis
 for (const path of ['sceneFirstVisits', 'exploration', 'regionalPuzzleExploration', 'regionalPlayableExploration'])
     header(path, 'world_progress', { integer: 'revision' })
 
+// The notifier compares the exact serialized text, including key order.
+const tourSignature = 'kiboTourPresentationSignature'
+header(tourSignature, 'activities', { wrap: 'tour_signature', text: 'tour_signature' })
+
 export function writableLayouts(db, typedRank) {
-    const world = db.prepare("SELECT 1 FROM pragma_table_info('world_progress') WHERE name='scene_epoch'").get()
-    const plan = world ? layouts : originalLayouts
-    if (typedRank) return plan
-    const legacy = new Map(plan)
-    legacy.delete(rankKind)
-    return legacy
+    const has = db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name=?')
+    const plan = new Map(has.get('world_progress', 'scene_epoch') ? layouts : originalLayouts)
+    if (!typedRank) plan.delete(rankKind)
+    if (!has.get('activities', 'tour_signature')) plan.delete(tourSignature)
+    return plan
 }
 
 layouts.get(heroList).fields.push({ field: bindingFlags, column: 'binding_flags', type: 'integer' })

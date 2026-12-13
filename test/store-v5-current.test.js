@@ -3291,6 +3291,49 @@ test('migration preflight distinguishes temporary slots, aborts on orphans and n
     const partial = fs.readdirSync(path.dirname(file)).find((x) => x.includes('.partial-'))
     assert.throws(() => new Store(path.join(path.dirname(file), partial)), /newer than this server/)
 })
+test('v5 tour signature preserves exact notification text, absence and empty lists', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 }),
+        signature = '[{"start_time":0,"activity_id":8001,"end_time":1924963199}]'
+    try {
+        db.login('tour-signature', seed)
+        const stored = db.db
+            .prepare("SELECT tour_signature FROM activities WHERE kind='kiboTourPresentationSignature'")
+            .pluck()
+        assert.equal(stored.get(), undefined)
+        db.transact(1, 0, (s) => {
+            s.kiboTourPresentationSignature = '[]'
+        })
+        assert.equal(stored.get(), '[]')
+        db.transact(
+            1,
+            0,
+            (s) => {
+                s.kiboTourPresentationSignature = signature
+            },
+            { defer: true },
+        )
+        assert.equal(stored.get(), '[]')
+        await db.flushDeferred()
+        assert.equal(stored.get(), signature)
+        assert.equal(
+            db.db.prepare("SELECT 1 FROM player_extensions WHERE source_key='kiboTourPresentationSignature'").get(),
+            undefined,
+        )
+    } finally {
+        await db.closeAsync()
+    }
+    const reopened = new Store(file)
+    try {
+        assert.equal(reopened.load(1).state.kiboTourPresentationSignature, signature)
+        reopened.transact(1, 0, (s) => {
+            delete s.kiboTourPresentationSignature
+        })
+        assert(!Object.hasOwn(reopened.load(1).state, 'kiboTourPresentationSignature'))
+    } finally {
+        reopened.close()
+    }
+})
 test('v5 ranking reads period rows with exact scores and overlays current and pending owners before and after migration', async (t) => {
     const file = fixture(t),
         target = file + '.rank',
