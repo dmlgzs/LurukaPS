@@ -52,9 +52,10 @@ export class Store {
         this.savedReadTokens = new Map()
         this.pendingReadTokens = new WeakMap()
         this.readSnapshots = new WeakMap()
-        this.flushTimer = setInterval(() => {
+        this.flushTimer = setInterval(async () => {
+            if (this.#flight) return
             try {
-                this.flushPending()
+                await this.flushDeferred()
             } catch (error) {
                 console.warn(`Deferred player flush: ${error.message}`)
             }
@@ -179,6 +180,10 @@ export class Store {
             'Cultivation rank player unavailable',
         )
         return result
+    }
+    recordFailure(id, messageId, status, at) {
+        this.#finishFlush()
+        this.log.run(id, messageId, status, at)
     }
     hasFailedRequestAfter(id, messageId, sinceMs) {
         return !!this.failedRequest.get(id, messageId, sinceMs)

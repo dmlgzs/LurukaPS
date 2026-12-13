@@ -341,7 +341,7 @@ export async function startServer(config, logger = console) {
                     } catch (err) {
                         diagnostics.record({ protocol, frame, accountId: session.id, error: err })
                         try {
-                            store.log.run(
+                            store.recordFailure(
                                 session.id ?? null,
                                 frame.id,
                                 `error:${Number.isInteger(err.code) ? err.code : ErrorCode.Game}`,

@@ -6,11 +6,11 @@ import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
 
 const deferred = { defer: true, logDeferred: true }
-function fixture(t) {
+function fixture(t, flushIntervalMs = 60000) {
     fs.mkdirSync(path.join(base, 'data'), { recursive: true })
     const dir = fs.mkdtempSync(path.join(base, 'data/flush-worker-'))
     const file = path.join(dir, 'test.sqlite')
-    const store = new Store(file, { flushIntervalMs: 60000 })
+    const store = new Store(file, { flushIntervalMs })
     t.after(() => {
         if (store.db.open) store.close()
         for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name))
@@ -118,4 +118,27 @@ test('shutdown drains an outstanding snapshot followed by the newest draft', asy
     } finally {
         reopened.close()
     }
+})
+
+test('file timer runs off-thread and orders request failures after earlier successful logs', async (t) => {
+    const { store, a, put, disk, log } = fixture(t, 1000)
+    const timer = store.flushTimer
+    const start = store.flushDeferred.bind(store)
+    const fired = Promise.withResolvers()
+    store.flushDeferred = () => {
+        const result = start()
+        fired.resolve(result)
+        return result
+    }
+    put(a, 50)
+
+    timer.refresh()
+    timer.ref()
+    await fired.promise
+    assert.equal(disk(a), 1)
+    put(a, 51)
+    const written = start()
+    store.recordFailure(a, 52, 'error:test', Date.now())
+    await written
+    assert.deepEqual(log(), [50, 51, 52])
 })
