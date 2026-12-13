@@ -1,7 +1,112 @@
 import { ErrorCode } from './error-codes.js'
 import { observeRows, writableRows } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
-import { compileCurrentFinishCondition, evaluateCurrentFinishCondition } from './finish-condition-service.js'
+import { compileCurrentFinishCondition, currentFinishEvaluator } from './finish-condition-service.js'
+
+// Compile static policy once per Tables instance. Only condition values and
+// receipt validity depend on the player or clock.
+const verifiedSources = new Set([
+    'birthday-mail',
+    'weekly-clears',
+    'duel-victories',
+    'capture-specific',
+    'capture-probability',
+    'hero-skill-use',
+    'character-skill',
+    'character-summon-damage',
+    'lumi-damage',
+    'xiangzi-summon-damage',
+    'character-heal',
+    'terara-heal',
+    'xiaoyu-buff',
+    'nono-break',
+    'pengpeng-hit',
+    'mitty-spawn',
+    'metsa-pickup',
+    'faridah-pursuit',
+    'lily-guard',
+    'maple-second-stage',
+    'hero-skill-kill',
+    'boss-break-kill',
+    'boss-low-hp',
+    'pet-combat-species',
+    'npc-end-alive',
+    'npc-single-kibo-kill',
+    'overlimit-damage',
+    'home-precise-station',
+    'npc-first-element',
+    'player-damage-total',
+    'pet-signature-window',
+    'player-combo',
+    'player-damage-peak',
+    'parry-success',
+    'pet-signature-use',
+    'pet-defeat',
+    'pet-puzzle-elements',
+    'world-material-collection',
+    'dorm',
+    'ui-event',
+    'crisis',
+    'potential-training',
+    'capture-card-event',
+    'npc-roster',
+    'npc-weather',
+    'starter-formation',
+])
+const verifiedKinds = new Set([
+    15090, 12275, 13008, 13086, 13089, 15033, 15034, 16018, 15044, 15026, 15040, 15013, 16042, 16014, 15092, 16021,
+])
+function terminalReceiptMessage(rule) {
+    if (!rule.supported) return null
+    const loginRule = [15048, 20003].includes(rule.tokens?.[0])
+    const materialRule = rule.tokens?.[0] === 15010
+    const heroCountRule = rule.tokens?.[0] === 12036
+    const reclamationRule = rule.sourceKey === 'reclaimed-fields'
+    const puzzleRule = rule.tokens?.[0] === 12048
+    const homeCurrencyRule = rule.tokens?.[0] === 12029
+    const pointRule = [15029, 16038].includes(rule.tokens?.[0])
+    const playableStar = rule.tokens?.[0] === 15030
+    const scenePlayables = rule.tokens?.[0] === 15031
+    const maximumPriceSale = rule.sourceKey === 'max-price-sale'
+    const homeShopPrice = rule.sourceKey === 'home-shop-unit-price'
+    const collectionRestore = rule.sourceKey === 'world-collection-restore'
+    const toolCollection = rule.sourceKey === 'tool-collection'
+
+    if (homeCurrencyRule) return 'Home currency achievement has no valid terminal receipt'
+    if (pointRule || playableStar || scenePlayables)
+        return 'World point or playable achievement has no complete terminal receipt'
+    if (maximumPriceSale) return 'Maximum-price sale achievement has no complete terminal receipt'
+    if (homeShopPrice) return 'Home shop price achievement has no complete terminal receipt'
+    if (collectionRestore) return 'Collection restore achievement has no complete terminal receipt'
+    if (toolCollection) return 'Tool collection achievement has no complete terminal receipt'
+    if (puzzleRule) return 'Pet puzzle achievement has no valid terminal receipt'
+    if (reclamationRule) return 'Reclamation achievement has no valid terminal receipt'
+    if (heroCountRule) return 'Owned hero achievement has no valid terminal receipt'
+    if (materialRule) return 'Material achievement has no complete terminal receipt'
+    if (loginRule) return 'Login achievement has no valid terminal receipt'
+    if (
+        verifiedSources.has(rule.sourceKey) ||
+        verifiedKinds.has(rule.tokens?.[0]) ||
+        rule.shopPurchaseAlternative ||
+        rule.shopClearAlternative ||
+        rule.cultivation ||
+        rule.readingScalar ||
+        rule.conditionProgram.ast.type !== 'leaf' ||
+        rule.bossScalar ||
+        rule.bossCompound ||
+        rule.playableCompound
+    )
+        return 'Verified achievement has no complete terminal receipt'
+    return null
+}
+function projectFromSource(rule) {
+    return (
+        Boolean(rule.terminalMessage) ||
+        (rule.supported &&
+            (['capture-talent', 'mount-no-food', 'ruby-consume', 'cathbelle-release'].includes(rule.sourceKey) ||
+                [13036, 15039, 15081, 13093, 16020, 15043, 13005, 15041].includes(rule.tokens?.[0])))
+    )
+}
 
 const catalogues = new WeakMap()
 export function achievementCatalogue(tables) {
@@ -77,6 +182,8 @@ export function achievementCatalogue(tables) {
     }
     const bySource = new Map()
     for (const [id, rule] of rules) {
+        rule.terminalMessage = terminalReceiptMessage(rule)
+        rule.authoritative = projectFromSource(rule)
         if (!rule.supported) continue
         for (const leaf of rule.conditionProgram.leaves) {
             for (const key of [leaf.sourceKey, ...(leaf.notificationSources ?? [])]) {
@@ -105,12 +212,6 @@ export function achievementLedger(state) {
     return ledger
 }
 
-function observedValue(tables, model, row, state, facts, now) {
-    const rule = model.rules.get(row.id)
-    if (!rule.supported) return { complete: null, value: null, counts: null }
-    return evaluateCurrentFinishCondition(rule.conditionProgram, { tables, state, now, facts })
-}
-
 function observationRows(model, selection) {
     if (!(selection instanceof Set) || selection.size >= model.rows.length) return model.rows
     // Do not cache a mutable caller Set. Retain catalogue order, including
@@ -126,7 +227,7 @@ export function observeAchievements(tables, state, now, selection) {
     const model = achievementCatalogue(tables),
         ledger = achievementLedger(state),
         changed = []
-    const facts = new Map()
+    const evaluate = currentFinishEvaluator({ tables, state, now }, 'achievement')
     for (const row of observationRows(model, selection)) {
         if (selection && !selection.has(row.id)) continue
         const saved = ledger.entries[row.id]
@@ -142,227 +243,10 @@ export function observeAchievements(tables, state, now, selection) {
                 ErrorCode.GameConfig,
             )
         const rule = model.rules.get(row.id)
-        const loginRule = [15048, 20003].includes(rule.tokens?.[0]) && rule.supported
-        const materialRule = rule.tokens?.[0] === 15010 && rule.supported
-        const heroCountRule = rule.tokens?.[0] === 12036 && rule.supported
-        const reclamationRule = rule.sourceKey === 'reclaimed-fields' && rule.supported
-        const puzzleRule = rule.tokens?.[0] === 12048 && rule.supported
-        const homeCurrencyRule = rule.tokens?.[0] === 12029 && rule.supported
-        const pointRule = [15029, 16038].includes(rule.tokens?.[0]) && rule.supported
-        const playableStar = rule.tokens?.[0] === 15030 && rule.supported
-        const scenePlayables = rule.tokens?.[0] === 15031 && rule.supported
-        const maximumPriceSale = rule.sourceKey === 'max-price-sale' && rule.supported
-        const homeShopPrice = rule.sourceKey === 'home-shop-unit-price' && rule.supported
-        const collectionRestore = rule.sourceKey === 'world-collection-restore' && rule.supported
-        const toolCollection = rule.sourceKey === 'tool-collection' && rule.supported
-        const authoritative =
-            rule.sourceKey === 'birthday-mail' ||
-            rule.sourceKey === 'weekly-clears' ||
-            rule.sourceKey === 'duel-victories' ||
-            rule.sourceKey === 'capture-specific' ||
-            rule.sourceKey === 'capture-probability' ||
-            rule.sourceKey === 'capture-talent' ||
-            rule.sourceKey === 'mount-no-food' ||
-            rule.sourceKey === 'cathbelle-release' ||
-            rule.sourceKey === 'ruby-consume' ||
-            rule.sourceKey === 'hero-skill-use' ||
-            rule.sourceKey === 'character-skill' ||
-            rule.sourceKey === 'character-summon-damage' ||
-            rule.sourceKey === 'lumi-damage' ||
-            rule.sourceKey === 'xiangzi-summon-damage' ||
-            rule.sourceKey === 'character-heal' ||
-            rule.sourceKey === 'terara-heal' ||
-            rule.sourceKey === 'xiaoyu-buff' ||
-            rule.sourceKey === 'nono-break' ||
-            rule.sourceKey === 'pengpeng-hit' ||
-            rule.sourceKey === 'mitty-spawn' ||
-            rule.sourceKey === 'metsa-pickup' ||
-            rule.sourceKey === 'faridah-pursuit' ||
-            rule.sourceKey === 'lily-guard' ||
-            rule.sourceKey === 'maple-second-stage' ||
-            rule.sourceKey === 'hero-skill-kill' ||
-            rule.sourceKey === 'boss-break-kill' ||
-            rule.sourceKey === 'boss-low-hp' ||
-            rule.sourceKey === 'pet-combat-species' ||
-            rule.sourceKey === 'npc-end-alive' ||
-            rule.sourceKey === 'npc-single-kibo-kill' ||
-            rule.sourceKey === 'overlimit-damage' ||
-            rule.sourceKey === 'home-precise-station' ||
-            rule.sourceKey === 'npc-first-element' ||
-            rule.sourceKey === 'player-damage-total' ||
-            rule.sourceKey === 'pet-signature-window' ||
-            rule.sourceKey === 'player-combo' ||
-            rule.sourceKey === 'player-damage-peak' ||
-            rule.sourceKey === 'parry-success' ||
-            rule.sourceKey === 'pet-signature-use' ||
-            rule.sourceKey === 'pet-defeat' ||
-            rule.sourceKey === 'pet-puzzle-elements' ||
-            rule.sourceKey === 'world-material-collection' ||
-            (rule.supported &&
-                [
-                    13008, 13086, 13089, 15040, 15013, 16042, 16014, 15092, 15081, 15039, 15041, 13093, 15043, 16020,
-                    16021,
-                ].includes(rule.tokens?.[0])) ||
-            (rule.supported && rule.sourceKey === 'dorm') ||
-            (rule.supported && rule.sourceKey === 'ui-event') ||
-            (rule.supported && rule.sourceKey === 'crisis') ||
-            (rule.supported && rule.sourceKey === 'potential-training') ||
-            (rule.supported && rule.sourceKey === 'capture-card-event') ||
-            (rule.supported && rule.tokens?.[0] === 15090) ||
-            (rule.supported && rule.sourceKey === 'npc-roster') ||
-            (rule.supported && rule.sourceKey === 'npc-weather') ||
-            (rule.supported && rule.sourceKey === 'starter-formation') ||
-            !!rule.shopPurchaseAlternative ||
-            !!rule.shopClearAlternative ||
-            !!rule.cultivation ||
-            (rule.supported && rule.conditionProgram.ast.type !== 'leaf') ||
-            rule.readingScalar ||
-            rule.bossScalar ||
-            pointRule ||
-            playableStar ||
-            scenePlayables ||
-            maximumPriceSale ||
-            homeShopPrice ||
-            collectionRestore ||
-            toolCollection ||
-            loginRule ||
-            materialRule ||
-            heroCountRule ||
-            reclamationRule ||
-            puzzleRule ||
-            homeCurrencyRule ||
-            ([12275, 13005, 13036, 15033, 15034, 16018, 15044, 15026].includes(rule.tokens?.[0]) && rule.supported)
-        if (homeCurrencyRule)
+        if (saved && rule.terminalMessage)
             ensure(
-                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'Home currency achievement has no valid terminal receipt',
-                ErrorCode.GameConfig,
-            )
-        if (pointRule || playableStar || scenePlayables)
-            ensure(
-                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'World point or playable achievement has no complete terminal receipt',
-                ErrorCode.GameConfig,
-            )
-        if (maximumPriceSale)
-            ensure(
-                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'Maximum-price sale achievement has no complete terminal receipt',
-                ErrorCode.GameConfig,
-            )
-        if (homeShopPrice)
-            ensure(
-                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'Home shop price achievement has no complete terminal receipt',
-                ErrorCode.GameConfig,
-            )
-        if (collectionRestore)
-            ensure(
-                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'Collection restore achievement has no complete terminal receipt',
-                ErrorCode.GameConfig,
-            )
-        if (toolCollection)
-            ensure(
-                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'Tool collection achievement has no complete terminal receipt',
-                ErrorCode.GameConfig,
-            )
-        if (puzzleRule)
-            ensure(
-                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'Pet puzzle achievement has no valid terminal receipt',
-                ErrorCode.GameConfig,
-            )
-        if (reclamationRule)
-            ensure(
-                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'Reclamation achievement has no valid terminal receipt',
-                ErrorCode.GameConfig,
-            )
-        if (heroCountRule)
-            ensure(
-                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'Owned hero achievement has no valid terminal receipt',
-                ErrorCode.GameConfig,
-            )
-        if (materialRule)
-            ensure(
-                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'Material achievement has no complete terminal receipt',
-                ErrorCode.GameConfig,
-            )
-        if (loginRule)
-            ensure(
-                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'Login achievement has no valid terminal receipt',
-                ErrorCode.GameConfig,
-            )
-        if (
-            rule.sourceKey === 'birthday-mail' ||
-            rule.sourceKey === 'weekly-clears' ||
-            rule.sourceKey === 'duel-victories' ||
-            rule.sourceKey === 'capture-specific' ||
-            rule.sourceKey === 'capture-probability' ||
-            rule.sourceKey === 'hero-skill-use' ||
-            rule.sourceKey === 'character-skill' ||
-            rule.sourceKey === 'character-summon-damage' ||
-            rule.sourceKey === 'lumi-damage' ||
-            rule.sourceKey === 'xiangzi-summon-damage' ||
-            rule.sourceKey === 'character-heal' ||
-            rule.sourceKey === 'terara-heal' ||
-            rule.sourceKey === 'xiaoyu-buff' ||
-            rule.sourceKey === 'nono-break' ||
-            rule.sourceKey === 'pengpeng-hit' ||
-            rule.sourceKey === 'mitty-spawn' ||
-            rule.sourceKey === 'metsa-pickup' ||
-            rule.sourceKey === 'faridah-pursuit' ||
-            rule.sourceKey === 'lily-guard' ||
-            rule.sourceKey === 'maple-second-stage' ||
-            rule.sourceKey === 'hero-skill-kill' ||
-            rule.sourceKey === 'boss-break-kill' ||
-            rule.sourceKey === 'boss-low-hp' ||
-            rule.sourceKey === 'pet-combat-species' ||
-            rule.sourceKey === 'npc-end-alive' ||
-            rule.sourceKey === 'npc-single-kibo-kill' ||
-            rule.sourceKey === 'overlimit-damage' ||
-            rule.sourceKey === 'home-precise-station' ||
-            rule.sourceKey === 'npc-first-element' ||
-            rule.sourceKey === 'player-damage-total' ||
-            rule.sourceKey === 'pet-signature-window' ||
-            rule.sourceKey === 'player-combo' ||
-            rule.sourceKey === 'player-damage-peak' ||
-            rule.sourceKey === 'parry-success' ||
-            rule.sourceKey === 'pet-signature-use' ||
-            rule.sourceKey === 'pet-defeat' ||
-            rule.sourceKey === 'pet-puzzle-elements' ||
-            rule.sourceKey === 'world-material-collection' ||
-            (rule.supported && rule.sourceKey === 'dorm') ||
-            (rule.supported && rule.sourceKey === 'ui-event') ||
-            (rule.supported && rule.sourceKey === 'crisis') ||
-            (rule.supported && rule.sourceKey === 'potential-training') ||
-            (rule.supported && rule.sourceKey === 'capture-card-event') ||
-            (rule.supported && rule.tokens?.[0] === 15090) ||
-            (rule.supported && rule.sourceKey === 'npc-roster') ||
-            (rule.supported && rule.sourceKey === 'npc-weather') ||
-            (rule.supported && rule.sourceKey === 'starter-formation') ||
-            rule.shopPurchaseAlternative ||
-            rule.shopClearAlternative ||
-            rule.cultivation ||
-            rule.readingScalar ||
-            (rule.supported && rule.conditionProgram.ast.type !== 'leaf') ||
-            rule.bossScalar ||
-            rule.bossCompound ||
-            rule.playableCompound ||
-            (rule.supported &&
-                [
-                    12275, 13008, 13086, 13089, 15033, 15034, 16018, 15044, 15026, 15040, 15013, 16042, 16014, 15092,
-                    16021,
-                ].includes(rule.tokens?.[0]))
-        )
-            ensure(
-                (!saved?.claimed || saved.finishTime > 0) && (!saved?.finishTime || saved.value === row.param),
-                'Verified achievement has no complete terminal receipt',
+                (!saved.claimed || saved.finishTime > 0) && (!saved.finishTime || saved.value === row.param),
+                rule.terminalMessage,
                 ErrorCode.GameConfig,
             )
         const conjunction = rule.conditionProgram?.projection === 'all-one-vector' ? rule.conditionProgram : null
@@ -375,7 +259,8 @@ export function observeAchievements(tables, state, now, selection) {
                     'Invalid verified achievement leaf progress shape',
                     ErrorCode.GameConfig,
                 )
-            const evaluated = observedValue(tables, model, row, state, facts, now)
+            if (!rule.supported) continue
+            const evaluated = evaluate(rule.conditionProgram)
             const leafCounts = evaluated.counts
             if (!leafCounts) continue
             const sameCounts = JSON.stringify(saved?.leafCounts) === JSON.stringify(leafCounts)
@@ -402,12 +287,14 @@ export function observeAchievements(tables, state, now, selection) {
             changed.push(row.id)
             continue
         }
-        if (saved?.finishTime) continue
-        const evaluated = observedValue(tables, model, row, state, facts, now)
+        if (saved?.finishTime || !rule.supported) continue
+        const evaluated = evaluate(rule.conditionProgram)
         const raw = evaluated.value
         if (raw === null) continue
         ensure(Number.isSafeInteger(raw) && raw >= 0, 'Invalid achievement progress', ErrorCode.GameConfig)
-        const value = authoritative ? Math.min(row.param, raw) : Math.max(saved?.value ?? 0, Math.min(row.param, raw))
+        const value = rule.authoritative
+            ? Math.min(row.param, raw)
+            : Math.max(saved?.value ?? 0, Math.min(row.param, raw))
         if ((!value && !saved) || (value === saved?.value && evaluated.complete !== true)) continue
         writableRows(ledger, 'entries')[row.id] = {
             value,
