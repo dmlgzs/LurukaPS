@@ -663,7 +663,9 @@ function packGroup(kind, input, old, changes) {
 const rowKey = (kind, key) => kind + '\0' + key
 export class CombatLayout {
     #cache = new Map()
-    constructor(db) {
+    #pinned
+    constructor(db, pinned) {
+        this.#pinned = pinned
         this.db = db
         this.write = changeWriter(db)
         this.select = db.prepare(`SELECT revision,${coords},${coreColumns} FROM players WHERE account_id=?`)
@@ -678,14 +680,22 @@ export class CombatLayout {
         if (this.#cache.get(id) === index) return
         this.#cache.delete(id)
         if (index.chars > maxChars) return
-        publishCollections(index.collections)
         let total = index.chars
         for (const value of this.#cache.values()) total += value.chars
-        while (this.#cache.size >= 8 || total > maxChars) {
-            const oldest = this.#cache.keys().next().value
-            total -= this.#cache.get(oldest).chars
-            this.#cache.delete(oldest)
+        if (this.#cache.size >= 8 || total > maxChars) {
+            // Plan admission first. If active baselines fill the budget, a
+            // one-off lookup must not evict anything or exceed the bound.
+            const victims = []
+            for (const [key, entry] of this.#cache) {
+                if (this.#pinned(key)) continue
+                victims.push(key)
+                total -= entry.chars
+                if (total <= maxChars) break
+            }
+            if (!victims.length || total > maxChars) return
+            for (const key of victims) this.#cache.delete(key)
         }
+        publishCollections(index.collections)
         this.#cache.set(id, { ...index, accountId: id, revision })
     }
     clear() {
@@ -693,7 +703,13 @@ export class CombatLayout {
     }
     #index(id, revision) {
         const cached = this.#cache.get(id)
-        if (cached?.revision === revision) return cached
+        if (cached?.revision === revision) {
+            if (this.#cache.size > 1) {
+                this.#cache.delete(id)
+                this.#cache.set(id, cached)
+            }
+            return cached
+        }
         const player = this.select.get(id)
         const index = {
             accountId: id,

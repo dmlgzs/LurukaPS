@@ -99,7 +99,7 @@ export class Store {
     // Keep the committed JSON, never a mutable reference to a former draft.
     #flushed = new Map()
 
-    constructor(filename, { flushIntervalMs = 5000, exclusive = false, layoutVersion } = {}) {
+    constructor(filename, { flushIntervalMs = 5000, exclusive = false, layoutVersion, online } = {}) {
         if (!Number.isInteger(flushIntervalMs) || flushIntervalMs < 1000 || flushIntervalMs > 60000)
             throw Error('Invalid deferred flush interval')
         if (filename !== ':memory:') fs.mkdirSync(path.dirname(filename), { recursive: true })
@@ -114,14 +114,14 @@ export class Store {
             }
         }
         try {
-            this.#open(filename, flushIntervalMs, layoutVersion)
+            this.#open(filename, flushIntervalMs, layoutVersion, online)
         } catch (error) {
             this.db?.close()
             this.#lock?.close()
             throw error
         }
     }
-    #open(filename, flushIntervalMs, layoutVersion) {
+    #open(filename, flushIntervalMs, layoutVersion, online) {
         this.db = new Database(filename)
         this.db.pragma('foreign_keys = ON')
         this.db.pragma('busy_timeout = 5000')
@@ -159,7 +159,10 @@ export class Store {
             if (this.layoutVersion === 5 && version === 0) createLayout(this.db)
             if (version !== this.layoutVersion) this.db.pragma('user_version = ' + this.layoutVersion)
         })()
-        this.#sections = this.layoutVersion === 5 ? new CombatLayout(this.db) : new PlayerSections(this.db)
+        this.#sections =
+            this.layoutVersion === 5
+                ? new CombatLayout(this.db, (id) => this.pending.has(id) || online?.has(id))
+                : new PlayerSections(this.db)
         this.accountByOpen = this.db.prepare('SELECT * FROM accounts WHERE open_id=?')
         this.playerById = this.db.prepare('SELECT state,revision FROM players WHERE account_id=?')
         this.playerExistence = this.db.prepare('SELECT 1 AS found FROM players WHERE account_id=?')

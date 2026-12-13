@@ -606,6 +606,61 @@ test('v5 opt-in queries skip unrelated domains, preserve pending logs and isolat
         db.close()
     }
 })
+test('v5 cache protects live and dirty baselines, evicts the least recently read offline account and caps admission', (t) => {
+    const online = new Set([1])
+    const db = new Store(fixture(t), { layoutVersion: 5, online })
+    try {
+        for (let id = 1; id <= 10; id++)
+            db.login('cache-' + id, () => {
+                const s = seed()
+                s.player.basic_info.id = id
+                return s
+            })
+        const prepare = db.db.prepare.bind(db.db)
+        let visits = 0
+        db.db.prepare = (sql) => {
+            if (sql.includes('SELECT * FROM pets WHERE')) visits++
+            return prepare(sql)
+        }
+        const read = (id) => db.read(id, (s) => s.pets[0].name)
+        read(1)
+        read(2)
+        db.transact(
+            2,
+            0,
+            (s) => {
+                s.pets[0].name = 'pending'
+            },
+            { defer: true },
+        )
+        for (let id = 3; id <= 8; id++) read(id)
+        assert.equal(visits, 8)
+        read(3)
+        read(9)
+        read(10)
+        assert.equal(visits, 10)
+        read(1)
+        read(3)
+        assert.equal(read(2), 'pending')
+        db.flushPending()
+        assert.equal(read(2), 'pending')
+        assert.equal(visits, 10)
+        read(4)
+        assert.equal(visits, 11)
+        for (let id = 1; id <= 10; id++) online.add(id)
+        read(5)
+        read(5)
+        assert.equal(visits, 13)
+        online.delete(1)
+        read(5)
+        read(5)
+        assert.equal(visits, 14)
+        read(1)
+        assert.equal(visits, 15)
+    } finally {
+        db.close()
+    }
+})
 test('a cold v5 query publishes its index only after the transaction succeeds', (t) => {
     const file = fixture(t)
     const first = new Store(file, { layoutVersion: 5 })

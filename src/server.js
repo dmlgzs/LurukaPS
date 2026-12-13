@@ -94,8 +94,13 @@ export async function startServer(config, logger = console) {
         offlinePayments: config.offlinePayments ?? true,
     }
     new DelayedCrc(config.crcDelay ?? 0) // Validate before opening the database/listeners.
+    const owners = new Map()
     const protocol = new Protocol(config.base),
-        store = new Store(config.database, { exclusive: true, flushIntervalMs: config.stateFlushMs ?? 5000 }),
+        store = new Store(config.database, {
+            exclusive: true,
+            flushIntervalMs: config.stateFlushMs ?? 5000,
+            online: owners,
+        }),
         tables = new Tables(config.tables),
         game = new Game(protocol, store, tables, {
             crcDelay: config.crcDelay ?? 0,
@@ -110,7 +115,6 @@ export async function startServer(config, logger = console) {
         logger,
     )
     const sockets = new Set(),
-        owners = new Map(),
         sessions = new Map()
     let closing = false
     game.legacyMatchTeams.isOnline = (id) => {
