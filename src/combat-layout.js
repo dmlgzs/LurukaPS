@@ -193,11 +193,10 @@ function receiptBlocks(emit, kind, values) {
 
 // Copy only the shape of moved containers. JSON represents absent vs empty
 // collections exactly. No config lookup, rewards, or login logic on migration.
-function project(state, emit, sizes) {
+function project(state, emit) {
     const head = {},
         position = coords.map(() => null)
     for (const [k, v] of Object.entries(state)) {
-        if (Object.hasOwn(sizes, k)) continue
         if (['chatWorldRoom', 'cultRankProgress', 'schema'].includes(k)) head[k] = v
         else if (k === 'player' && object(v)) {
             head.player = {}
@@ -251,6 +250,9 @@ function project(state, emit, sizes) {
                     receiptBlocks(emit, 'recentBlock', recent)
                 } else emit('checkpoint', name, x)
             }
+        } else if (k === 'petCatchPreviews' && object(v)) {
+            head.petCatchPreviews = {}
+            for (const key of Object.keys(v)) emit('ext.preview', key, v[key])
         } else emit('ext.root', k, v)
     }
     return { head, position }
@@ -261,6 +263,8 @@ function assign(target, key, value) {
 }
 function restoreRow(state, kind, key, value) {
     switch (kind) {
+        case 'ext.preview':
+            return assign(state.petCatchPreviews, key, value)
         case 'ext.root':
             return assign(state, key, value)
         case 'ext.player':
@@ -296,6 +300,7 @@ const maxChars = 8 * 1024 * 1024
 const same = (a, b) => a === b || isDeepStrictEqual(a, b)
 function entry(kind, key, value, ordinal, chars) {
     const shared =
+        kind === 'ext.preview' ||
         (kind === 'ext.root' && cold.has(key)) ||
         (kind === 'ext.player' && ['sbag_infos', 'soulessence_infos'].includes(key))
     return { kind, key, ordinal, chars, value: shared ? freeze(value) : value, shared }
@@ -358,7 +363,6 @@ export class CombatLayout {
         const index = this.#index(id, row.revision)
         if (state.__v5Rows !== index.rows.size) throw Error('Incomplete v5 player rows for ' + id)
         delete state.__v5Rows
-        restoreCollections(state, index, borrow)
         for (const [i, key] of Object.keys(location).entries()) {
             const v = index.position[i]
             if (v !== null) assign(['x', 'y', 'z'].includes(key) ? state.world.pos : state.world, key, v)
@@ -370,6 +374,8 @@ export class CombatLayout {
                     : structuredClone(r.value)
             restoreRow(state, r.kind, r.key, value)
         }
+        restoreCollections(state, index, borrow)
+        if (borrow && state.petCatchPreviews) Object.freeze(state.petCatchPreviews)
     }
     pack(id, state, revision) {
         const previous = this.#index(id, revision)
@@ -399,7 +405,7 @@ export class CombatLayout {
             chars += row.chars
         }
         const collections = packCollections(state, previous.collections, freeze)
-        const { head, position } = project(state, emit, collections.sizes)
+        const { head, position } = project(collections.rest, emit)
         const json = JSON.stringify({ ...head, __collections: collections.sizes, __v5Rows: rows.size })
         for (const [k, r] of previous.rows) if (!rows.has(k)) changes.push([r.kind, r.key, -1])
         return {

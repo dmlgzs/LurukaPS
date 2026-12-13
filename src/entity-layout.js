@@ -50,34 +50,117 @@ const layouts = new Map([
         }),
     ],
 ])
-const keyColumn = (spec) => spec.key ?? 'source_key'
+
+const tables = new Map()
+function register(name, spec) {
+    const t = spec.table
+    if (!tables.has(t)) tables.set(t, { pk: spec.pk ?? spec.key ?? 'source_key', columns: new Map(), names: [] })
+    const table = tables.get(t)
+    table.names.push(name)
+    spec.pk = table.pk
+    spec.path = name.split('.')
+    for (const { column, type } of spec.fields) {
+        const previous = table.columns.get(column)
+        if (previous && previous !== type) throw Error('Conflicting storage column ' + column)
+        table.columns.set(column, type)
+    }
+}
+function add(name, table, options = {}) {
+    if (layouts.has(name)) throw Error('Duplicate layout ' + name)
+    layouts.set(name, collection(table, options))
+}
+// Auxiliary facts can outlive the pet or egg. Their distinct kinds preserve
+// these GUIDs and their own ordering without inventing permanent instances.
+add('petProvenance.entries', 'pets', { wrap: 'provenance', json: 'provenance' })
+add('petSatietyBalances.pets', 'pets', { wrap: 'satiety_detail', json: 'satiety_detail' })
+add('petSkillRolls', 'pets', { wrap: 'skill_rolls', json: 'skill_rolls' })
+add('petSkins', 'pets', { array: true, wrap: 'skin_id', integer: 'skin_id' })
+add('recordPets', 'pet_handbook', { array: true, wrap: 'pet_id', integer: 'pet_id' })
+add('petEggs', 'pet_eggs', {
+    array: true,
+    key: 'guid',
+    numeric: true,
+    integer: 'configid:config_id hatch_state catch_card_id',
+    flag: 'lock_state',
+    text: 'hatch_build_guid',
+    json: 'egg_affix',
+})
+add('eggGenerationSeeds', 'pet_eggs', { wrap: 'seed_text', text: 'seed_text' })
+add('eggGenerationVersions', 'pet_eggs', { wrap: 'seed_version', integer: 'seed_version' })
+add('eggOutcomes', 'pet_eggs', { wrap: 'outcome', json: 'outcome' })
+add('storyIds', 'stories', { array: true, wrap: 'story_id', integer: 'story_id' })
+add('worldDiscoveredObjects', 'world_objects', {
+    array: true,
+    integer: 'map_id obj_id',
+    identity: ['map_id', 'obj_id'],
+})
+add('world.points', 'world_progress', { array: true, wrap: 'point_id', integer: 'point_id' })
+add('worldHistory', 'world_progress', { array: true, integer: 'map_id point_id area_id', json: 'pos' })
+add('worldMarks', 'world_progress', { array: true, identity: ['guid'], integer: 'map_id area_id mark_id' })
+add('exploration.map_info', 'world_progress', {
+    array: true,
+    identity: ['map_id'],
+    integer: 'map_id lv exp time:time_s',
+    json: 'rewards',
+})
+add('exploration.mission_info', 'world_progress', {
+    array: true,
+    identity: ['exploration_id'],
+    integer: 'exploration_id num:progress',
+    flag: 'complete',
+})
+for (const name of [
+    'worldEvents',
+    'worldDifficulties',
+    'worldEventAdmissions',
+    'worldObjectAoi.agents',
+    'regionalPuzzleExploration.entries',
+    'regionalPlayableExploration.entries',
+    'worldEnemyRespawns.entries',
+    'ecology.events',
+    'sceneFirstVisits',
+]) {
+    add(name, 'world_progress', {
+        integer: 'map_id area_id difficulty next_trigger_time:next_at_s',
+        flag: 'claimed activated unlocked',
+        json: 'redpoints',
+    })
+}
+for (const [name, spec] of layouts) register(name, spec)
 const keyOf = (spec, value, key) => {
+    if (spec.identity) return spec.identity.map((f) => value[f]).join(':')
     if (!spec.key) return key
     const id = value[spec.key]
-    if (typeof id !== 'string' || !/^(0|[1-9]\d*)$/.test(id) || BigInt(id) > 0xffffffffffffffffn)
+    if (
+        (spec.numeric ? !Number.isSafeInteger(id) : typeof id !== 'string') ||
+        !/^(0|[1-9]\d*)$/.test(id) ||
+        BigInt(id) > 0xffffffffffffffffn
+    )
         throw Error('Invalid ' + spec.table + ' identity')
-    return id
+    return String(id)
 }
 export function createCollections(db) {
-    for (const spec of layouts.values()) {
-        const key = keyColumn(spec)
-        const fields = spec.fields.map(({ column, type }) => {
+    for (const [table, { pk, columns, names }] of tables) {
+        const fields = Array.from(columns, ([column, type]) => {
             if (type === 'json') return column + ' TEXT CHECK(' + column + ' IS NULL OR json_valid(' + column + '))'
             if (type === 'flag') return column + ' INTEGER CHECK(' + column + ' IN (0,1))'
             return column + (type === 'text' ? ' TEXT' : ' INTEGER')
         })
-        db.exec(`CREATE TABLE ${spec.table}(
+        db.exec(`CREATE TABLE ${table}(
         account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
-        ${key} TEXT NOT NULL,ordinal INTEGER NOT NULL,${fields.join(',')},
+        kind TEXT NOT NULL CHECK(kind IN (${names.map((n) => "'" + n + "'")})),
+        ${pk} TEXT NOT NULL,ordinal INTEGER NOT NULL,${fields.join(',')},
         extra TEXT CHECK(extra IS NULL OR json_valid(extra)),
-        PRIMARY KEY(account_id,${key})) WITHOUT ROWID`)
+        PRIMARY KEY(account_id,kind,${pk})) WITHOUT ROWID`)
     }
 }
 export function removeCollections(db) {
-    for (const spec of layouts.values()) db.exec('DROP TABLE ' + spec.table)
+    for (const table of tables.keys()) db.exec('DROP TABLE ' + table)
 }
 function encode(spec, value) {
-    const extra = { ...value }
+    if (!spec.wrap && (!value || typeof value !== 'object' || Array.isArray(value)))
+        return [...spec.fields.map(() => null), JSON.stringify(value)]
+    const extra = spec.wrap ? { [spec.wrap]: value } : { ...value }
     if (spec.key) delete extra[spec.key]
     const data = spec.fields.map(({ field, type }) => {
         const v = extra[field]
@@ -102,14 +185,15 @@ function encode(spec, value) {
 }
 function decode(spec, key, values) {
     const row = JSON.parse(values.at(-1) ?? '{}')
-    if (spec.key) row[spec.key] = key
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return row
+    if (spec.key) row[spec.key] = spec.numeric ? Number(key) : key
     for (const [i, { field, type }] of spec.fields.entries()) {
         const value = values[i]
         if (value === null) continue
         if (Object.hasOwn(row, field)) throw Error('Duplicate stored field ' + field)
         row[field] = type === 'json' ? JSON.parse(value) : type === 'flag' ? Boolean(value) : value
     }
-    return row
+    return spec.wrap ? row[spec.wrap] : row
 }
 export function collectionWriter(db) {
     const queries = new Map()
@@ -118,17 +202,17 @@ export function collectionWriter(db) {
             let sql = queries.get(name)
             if (!sql) {
                 const spec = layouts.get(name),
-                    pk = keyColumn(spec)
+                    pk = spec.pk
                 const cols = ['ordinal', ...spec.fields.map((f) => f.column), 'extra']
                 sql = {
-                    remove: db.prepare(`DELETE FROM ${spec.table} WHERE account_id=? AND ${pk}=?`),
-                    save: db.prepare(`INSERT INTO ${spec.table}(account_id,${pk},${cols}) VALUES(?,?,${cols.map(() => '?')})
-                    ON CONFLICT(account_id,${pk}) DO UPDATE SET ${cols.map((c) => c + '=excluded.' + c)}`),
+                    remove: db.prepare(`DELETE FROM ${spec.table} WHERE account_id=? AND kind=? AND ${pk}=?`),
+                    save: db.prepare(`INSERT INTO ${spec.table}(account_id,kind,${pk},${cols}) VALUES(?,?,?,${cols.map(() => '?')})
+                    ON CONFLICT(account_id,kind,${pk}) DO UPDATE SET ${cols.map((c) => c + '=excluded.' + c)}`),
                 }
                 queries.set(name, sql)
             }
-            if (ordinal === -1) sql.remove.run(id, key)
-            else sql.save.run(id, key, ordinal, ...values)
+            if (ordinal === -1) sql.remove.run(id, name, key)
+            else sql.save.run(id, name, key, ordinal, ...values)
         }
     }
 }
@@ -147,20 +231,32 @@ function record(spec, key, ordinal, values, freeze) {
     return { ordinal, chars, value: freeze(decode(spec, key, values)) }
 }
 export function readCollections(db, id, index, freeze) {
-    for (const [name, spec] of layouts) {
-        const pk = keyColumn(spec)
-        const group = empty(spec)
-        for (const row of db.prepare(`SELECT * FROM ${spec.table} WHERE account_id=? ORDER BY ordinal`).iterate(id)) {
+    for (const [table, { pk }] of tables) {
+        for (const row of db.prepare(`SELECT * FROM ${table} WHERE account_id=? ORDER BY kind,ordinal`).iterate(id)) {
+            const spec = layouts.get(row.kind)
+            if (spec?.table !== table) throw Error('Invalid collection kind ' + row.kind)
+            let group = index.collections.get(row.kind)
+            if (!group) index.collections.set(row.kind, (group = empty(spec)))
             const values = spec.fields.map((f) => row[f.column])
             values.push(row.extra)
             append(group, row[pk], record(spec, row[pk], row.ordinal, values, freeze))
         }
-        if (group.rows.size) {
-            Object.freeze(group.value)
-            index.collections.set(name, group)
-            index.chars += group.chars
-        }
     }
+    for (const group of index.collections.values()) {
+        Object.freeze(group.value)
+        index.chars += group.chars
+    }
+}
+// Only detach ancestor containers. Empty parents and missing fields have
+// distinct meanings on the wire, so the parent shell stays in the header.
+function detach(root, path) {
+    let copy = root
+    for (let i = 0; i < path.length - 1; i++) {
+        const k = path[i]
+        if (!copy[k] || typeof copy[k] !== 'object' || Array.isArray(copy[k])) throw Error('Missing parent ' + k)
+        copy = copy[k] = { ...copy[k] }
+    }
+    return copy
 }
 export function restoreCollections(state, index, borrow) {
     const sizes = state.__collections ?? {}
@@ -168,10 +264,13 @@ export function restoreCollections(state, index, borrow) {
     for (const name of Object.keys(sizes)) {
         const spec = layouts.get(name),
             group = index.collections.get(name)
-        if (!spec || Object.hasOwn(state, name) || (group?.rows.size ?? 0) !== sizes[name])
+        if (!spec) throw Error('Unknown collection ' + name)
+        const parent = detach(state, spec.path),
+            field = spec.path.at(-1)
+        if (Object.hasOwn(parent, field) || (group?.rows.size ?? 0) !== sizes[name])
             throw Error('Invalid collection ' + name)
         const value = group?.value ?? Object.freeze(spec.array ? [] : {})
-        state[name] = borrow ? value : structuredClone(value)
+        parent[field] = borrow ? value : structuredClone(value)
     }
     for (const name of index.collections.keys())
         if (!Object.hasOwn(sizes, name)) throw Error('Orphan collection ' + name)
@@ -180,16 +279,18 @@ export function packCollections(state, previous, freeze) {
     const changes = [],
         groups = new Map(),
         sizes = {}
+    const rest = { ...state }
     let chars = 0
     for (const [name, spec] of layouts) {
         const old = previous.get(name),
-            input = state[name]
+            input = spec.path.reduce((x, k) => x?.[k], state)
         if (input === undefined) {
             if (old) for (const key of old.rows.keys()) changes.push([name, key, -1])
             continue
         }
         if (!input || typeof input !== 'object' || Array.isArray(input) !== Boolean(spec.array))
             throw Error('Invalid ' + name)
+        delete detach(rest, spec.path)[spec.path.at(-1)]
         let group = old
         if (old?.value !== input) {
             group = empty(spec)
@@ -213,5 +314,5 @@ export function packCollections(state, previous, freeze) {
         groups.set(name, group)
         chars += group.chars
     }
-    return { groups, changes, sizes, chars }
+    return { groups, changes, sizes, chars, rest }
 }
