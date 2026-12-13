@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { Worker } from 'node:worker_threads'
+import { Store } from '../src/store.js'
 
 const artifacts = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-admin-'))
 process.env.LURUKAPS_REWARD_SOURCE_LOG = path.join(artifacts, 'reward-source.jsonl')
@@ -79,6 +81,64 @@ async function browser(server) {
     }
 }
 
+test(
+    'v5 HTTP admin waits for the active batch without blocking and rechecks logout before writing',
+    { timeout: 30000 },
+    async (t) => {
+        const database = path.join(artifacts, 'admin-wait.sqlite')
+        new Store(database, { layoutVersion: 5 }).close()
+        const server = await startServer(config({ database }), logger)
+        const { store } = server
+        const send = Worker.prototype.postMessage
+        let release
+        try {
+            const id = account(server)
+            const first = await browser(server),
+                other = await browser(server)
+            const start = store.load(id).state.player.basic_info.gold
+            t.mock.method(Worker.prototype, 'postMessage', function (msg, ...args) {
+                if (msg?.batchId && !release) {
+                    release = () => send.call(this, msg, ...args)
+                    return
+                }
+                return send.call(this, msg, ...args)
+            })
+            const reached = Promise.withResolvers(),
+                wait = store.afterFlush.bind(store)
+            t.mock.method(store, 'afterFlush', (operation) => {
+                reached.resolve()
+                return wait(operation)
+            })
+            store.transact(
+                id,
+                11073,
+                (s) => {
+                    s.testMarker = 123
+                },
+                { defer: true },
+            )
+            const flight = store.flushDeferred()
+            assert(release)
+            const pending = first.execute(id, 'gold', [5])
+            await reached.promise
+            assert.equal((await first.request('/api/admin/logout', {})).status, 200)
+            const next = other.execute(id, 'gold', [7])
+            assert.equal(store.load(id).state.player.basic_info.gold, start)
+            release()
+            release = null
+            await flight
+            assert.equal((await pending).status, 401)
+            assert.equal((await next).status, 200)
+            const after = store.load(id).state
+            assert.equal(after.player.basic_info.gold, start + 7)
+            assert.equal(after.testMarker, 123)
+            assert.equal((await other.request('/api/admin/operations')).data.total, 1)
+        } finally {
+            release?.()
+            await server.close()
+        }
+    },
+)
 test('admin is opt-in; invalid enabled credentials fail before listeners; config exposes defaults', async () => {
     validateAdminConfig(config({ adminEnabled: false, adminKey: '' }))
     assert.throws(() => validateAdminConfig(config({ adminKey: 'short' })), /32/)

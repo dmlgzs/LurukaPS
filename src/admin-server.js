@@ -138,6 +138,11 @@ export async function startAdminServer(config, dependencies, logger = console) {
             if (req.method === 'POST' && req.headers['x-csrf-token'] !== session.csrf)
                 throw new AdminError(403, '会话校验失败')
             session.used = now
+            const write = (operation) =>
+                dependencies.store.afterFlush(() => {
+                    if (sessions.get(token) !== session) throw new AdminError(401, '请先登录管理面板')
+                    return operation()
+                })
             const accountRoute =
                 /^\/api\/admin\/players\/([1-9]\d*)\/(profile|backup|tasks|task-preview|assets|asset-preview|edit-preview|restore-preview|account-commit)$/.exec(
                     url.pathname,
@@ -208,7 +213,7 @@ export async function startAdminServer(config, dependencies, logger = console) {
                     json(
                         200,
                         action === 'account-commit'
-                            ? accounts.commit(id, body, token)
+                            ? await write(() => accounts.commit(id, body, token))
                             : accounts.preview(
                                   id,
                                   action === 'edit-preview'
@@ -279,7 +284,8 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 return
             }
             if (req.method === 'POST' && url.pathname === '/api/admin/execute') {
-                const result = gm.execute(await jsonBody(req))
+                const body = await jsonBody(req)
+                const result = await write(() => gm.execute(body))
                 json(result.status, result.body)
                 return
             }

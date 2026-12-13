@@ -873,6 +873,12 @@ export class Store {
     get activeFlush() {
         return this.#flight?.promise
     }
+    // Resume and re-check ownership in the same turn as the synchronous edit.
+    // Failed batches retain their drafts; the normal revision checks still apply.
+    async afterFlush(operation) {
+        if (this.layoutVersion === 5) while (this.#flight) await this.#flight.promise.catch(() => {})
+        return operation()
+    }
     // Local diagnostic only. Never serialize the active batch a second time
     // in normal operation or traverse a live draft to estimate its size.
     storageStats() {
