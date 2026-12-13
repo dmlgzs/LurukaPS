@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
 import { batchCommitted } from '../src/player-writer.js'
+import { Worker } from 'node:worker_threads'
 import { findActor, linkedPets } from '../src/roster-index.js'
 import { forkCombatJournal, writeDamageRecord, damageRecord, ownDamageRecord } from '../src/damage-journal.js'
 import { observeRows, changedRows, writableRows } from '../src/dirty-rows.js'
@@ -364,13 +365,30 @@ test('v5 missing worker ACK verifies every ordered member and related transactio
             { id: 1, revision: 0 },
         ]
         for (const { id } of rows) store.transact(id, 10705, (s) => s.value++, { defer: true, logDeferred: true })
-        await store.flushDeferred()
+        const post = Worker.prototype.postMessage
+        let sent
+        try {
+            Worker.prototype.postMessage = function (message, ...rest) {
+                if (message.rows) sent = structuredClone(message.rows)
+                return post.call(this, message, ...rest)
+            }
+            await store.flushDeferred()
+        } finally {
+            Worker.prototype.postMessage = post
+        }
         const { batch_id } = store.db.prepare("SELECT batch_id FROM receipts WHERE domain='@commit'").get()
-        assert(batchCommitted(store.db, rows, batch_id, true))
-        assert(!batchCommitted(store.db, [rows[1]], batch_id, true))
-        assert(!batchCommitted(store.db, rows, 'other', true))
+        assert(batchCommitted(store.db, sent, batch_id, true))
+        assert(!batchCommitted(store.db, [sent[1]], batch_id, true))
+        assert(!batchCommitted(store.db, sent, 'other', true))
+        assert(!batchCommitted(store.db, sent.slice().reverse(), batch_id, true))
+        const altered = structuredClone(sent)
+        altered[0].logs[0].messageId++
+        assert(!batchCommitted(store.db, altered, batch_id, true))
+        altered[0].logs[0].messageId--
+        altered[0].changes.rows[0][3] = '1234'
+        assert(!batchCommitted(store.db, altered, batch_id, true))
         store.db.prepare("DELETE FROM receipts WHERE domain='@commit' AND account_id=2").run()
-        assert(!batchCommitted(store.db, rows, batch_id, true))
+        assert(!batchCommitted(store.db, sent, batch_id, true))
         store.transact(2, 100, (s, tx) => {
             s.value++
             tx.editPlayer(1).value++

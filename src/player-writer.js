@@ -1,5 +1,6 @@
 // Caller owns the transaction and publishes only after COMMIT.
 // The same revision guard and audit order apply on either SQLite connection.
+import { createHash } from 'node:crypto'
 export function playerWriter(db, writeSections) {
     const savePlayer = db.prepare(
         'UPDATE players SET state=?,revision=revision+1,updated_at=? WHERE account_id=? AND revision=?',
@@ -18,7 +19,16 @@ export function playerWriter(db, writeSections) {
     return { savePlayer, log, save, audit }
 }
 
-const members = (rows) => JSON.stringify(rows.map(({ id, revision }) => [id, revision + 1]))
+function members(ordered, rows) {
+    const ids = ordered.map(({ id, revision }) => [id, revision + 1])
+    if (rows.length === 1) return JSON.stringify(ids)
+    // The order of audit rows is significant. Only hash the data sent to the
+    // worker, never cache indexes, journal references or main-thread tokens.
+    const digest = createHash('sha256')
+    for (const { id, revision, json, changes, logs } of rows)
+        digest.update(JSON.stringify([id, revision, json, changes, logs]))
+    return JSON.stringify({ ids, sha256: digest.digest('hex') })
+}
 export function batchWriter(db, writeSections, current) {
     const { save, audit } = playerWriter(db, writeSections)
     const receipt = db.prepare(
@@ -28,16 +38,19 @@ export function batchWriter(db, writeSections, current) {
  DO UPDATE SET payload=excluded.payload,from_revision=excluded.from_revision,to_revision=excluded.to_revision,batch_id=excluded.batch_id`
             : 'INSERT INTO store_batch_head(account_id,revision,batch_id) VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET revision=excluded.revision,batch_id=excluded.batch_id',
     )
-    return db.transaction((rows, batchId) => {
-        const ordered = rows.length > 1 ? rows.slice().sort((a, b) => a.id - b.id) : rows
+    const commit = db.transaction((rows, ordered, batchId, manifest) => {
         for (const row of ordered) save(row.id, row.revision, row)
         for (const { id, logs } of rows) audit(id, logs)
         for (const row of ordered) {
             const { id, revision } = row
-            if (current) receipt.run(id, row === ordered[0] ? members(ordered) : '{}', revision, revision + 1, batchId)
+            if (current) receipt.run(id, row === ordered[0] ? manifest : '{}', revision, revision + 1, batchId)
             else receipt.run(id, revision + 1, batchId)
         }
     }).immediate
+    return (rows, batchId) => {
+        const ordered = rows.length > 1 ? rows.slice().sort((a, b) => a.id - b.id) : rows
+        commit(rows, ordered, batchId, current ? members(ordered, rows) : null)
+    }
 }
 export function batchCommitted(db, rows, batchId, current) {
     const ordered = rows.slice().sort((a, b) => a.id - b.id)
@@ -50,6 +63,6 @@ export function batchCommitted(db, rows, batchId, current) {
     return ordered.every(({ id, revision }, i) => {
         if (!current) return !!statement.get(id, batchId, revision + 1)
         const row = statement.get(id, batchId, revision, revision + 1)
-        return row && (i !== 0 || row.payload === members(ordered))
+        return row && row.payload === (i === 0 ? members(ordered, rows) : '{}')
     })
 }
