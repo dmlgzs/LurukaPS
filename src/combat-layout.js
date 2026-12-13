@@ -715,7 +715,7 @@ export class CombatLayout {
             // one-off lookup must not evict anything or exceed the bound.
             const victims = []
             for (const [key, entry] of this.#cache) {
-                if (this.#pinned(key)) continue
+                if (this.#pinned?.(key)) continue
                 victims.push(key)
                 total -= entry.chars
                 if (total <= maxChars) break
