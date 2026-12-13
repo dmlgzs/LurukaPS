@@ -665,17 +665,43 @@ export class Store {
             this.pending.delete(id)
         }
     }
+    // Called after the server has stopped all request and timer producers.
+    // The active batch may cover only a prefix of the pending generations.
+    async closeAsync() {
+        clearInterval(this.flushTimer)
+        while (this.#flight || this.pending.size) await this.flushDeferred()
+        const writer = this.#writer
+        if (writer && writer.threadId !== -1) {
+            writer.ref()
+            try {
+                const status = this.#shutdownWriter()
+                await Atomics.waitAsync(status, 0, 0, 5000).value
+                if (Atomics.load(status, 0) !== 1) throw Error('Player writer did not close')
+                await writer.terminate()
+            } finally {
+                writer.unref()
+            }
+        }
+        this.#release()
+    }
+    #shutdownWriter() {
+        const status = new Int32Array(new SharedArrayBuffer(4))
+        this.#writer.postMessage({ shutdown: true, status })
+        return status
+    }
     close() {
         clearInterval(this.flushTimer)
         this.flushPending()
         // Windows must release the worker's SQLite handle before the caller
         // can replace a closed file or release the server ownership lock.
         if (this.#writer && this.#writer.threadId !== -1) {
-            const status = new Int32Array(new SharedArrayBuffer(4))
-            this.#writer.postMessage({ shutdown: true, status })
+            const status = this.#shutdownWriter()
             Atomics.wait(status, 0, 0, 5000)
             if (Atomics.load(status, 0) !== 1) throw Error('Player writer did not close')
         }
+        this.#release()
+    }
+    #release() {
         this.#flushed.clear()
         this.readSnapshots = new WeakMap()
         this.#journals.clear()

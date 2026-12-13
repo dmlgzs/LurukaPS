@@ -777,7 +777,7 @@ export async function startServer(config, logger = console) {
                 new Promise((resolve) => tcp.close(resolve)),
                 new Promise((resolve) => web.close(resolve)),
             ])
-            store.close()
+            await store.closeAsync()
         },
     }
 }

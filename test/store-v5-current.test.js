@@ -208,6 +208,53 @@ test('v5 progress sends dirty IDs across overlapping generations, rejected edits
         again.close()
     }
 })
+test('v5 async shutdown drains overlapping generations and retains ownership after a failed final save', async (t) => {
+    const file = fixture(t)
+    const db = new Store(file, { layoutVersion: 5, exclusive: true })
+    const add = (id) =>
+        db.transact(
+            1,
+            id,
+            (s) => {
+                s.combat.entities[guid].hp++
+            },
+            { defer: true, logDeferred: true },
+        )
+    const wait = Atomics.wait
+    try {
+        db.login('closing', seed)
+        db.db.exec(
+            "CREATE TRIGGER last_write BEFORE UPDATE ON players WHEN NEW.revision=2 BEGIN SELECT RAISE(ABORT,'last write'); END",
+        )
+        Atomics.wait = () => {
+            throw Error('blocking wait on main thread')
+        }
+        add(10705)
+        const first = db.flushDeferred()
+        add(11073)
+        await assert.rejects(db.closeAsync(), /last write/)
+        await first
+        assert.equal(db.playerById.get(1).revision, 1)
+        assert.equal(db.pending.get(1).state.combat.entities[guid].hp, 102)
+        assert.throws(() => new Store(file, { exclusive: true }), /already in use/)
+        db.db.exec('DROP TRIGGER last_write')
+        await db.closeAsync()
+    } finally {
+        Atomics.wait = wait
+        if (db.db.open) db.close()
+    }
+    const reopened = new Store(file, { exclusive: true })
+    try {
+        assert.equal(reopened.load(1).state.combat.entities[guid].hp, 102)
+        assert.equal(reopened.load(1).revision, 2)
+        assert.deepEqual(
+            reopened.db.prepare('SELECT message_id FROM request_log ORDER BY id').pluck().all(),
+            [10705, 11073],
+        )
+    } finally {
+        reopened.close()
+    }
+})
 test('v5 worker observes synchronous commits, schema changes and releases its handle on shutdown', async (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5, exclusive: true })
