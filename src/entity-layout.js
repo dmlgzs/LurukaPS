@@ -748,7 +748,7 @@ export function copyDecoded(value) {
     }
     return copy
 }
-export function restoreCollections(state, index, borrow, managedRows) {
+export function restoreCollections(state, index, borrow, managedRows, freeze) {
     const owned = new Set()
     const sizes = state.__collections ?? {}
     delete state.__collections
@@ -773,7 +773,10 @@ export function restoreCollections(state, index, borrow, managedRows) {
             continue
         }
         const value = group?.value ?? Object.freeze(spec.array ? [] : {})
-        const restored = spec.join ? spec.join(value) : value
+        // A joined formation or pity view belongs to this exact row group.
+        // Only a deeply immutable projection can skip splitting it on save.
+        if (borrow && group && spec.join && !spec.single) group.view ??= freeze(spec.join(value))
+        const restored = group?.view ?? (spec.join ? spec.join(value) : value)
         parent[field] =
             (borrow && !spec.single) || (managedRows && managedFields.includes(name))
                 ? restored
@@ -792,7 +795,7 @@ const tracked = [...progressFields, ...managedFields]
 // independently updated achievement entries. Preserve identity across its
 // detached draft, without sharing mutable shells or reordering string keys.
 const reusablePaths = Array.from(layouts, ([name, spec]) =>
-    name !== 'achievements.entries' && !spec.single && !spec.split ? spec.path : null,
+    name !== 'achievements.entries' && !spec.single ? spec.path : null,
 ).filter(Boolean)
 export function reuseVerifiedCollections(draft, base) {
     for (const path of reusablePaths) {
@@ -930,7 +933,7 @@ export function packCollections(state, previous, freeze, collect) {
                   : changedRows(old.value, input))
         if (dirty && (name === 'worldObjects' || Array.from(dirty).every((k) => Object.hasOwn(input, k)))) {
             group = sparseGroup(name, spec, old, input, dirty, changes, freeze)
-        } else if (old?.value !== input) {
+        } else if (old?.value !== input && old?.view !== input) {
             group = empty(spec)
             let ordinal = 0
             for (const [k, value] of Object.entries(spec.split ? spec.split(input) : input)) {

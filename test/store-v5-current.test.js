@@ -1849,6 +1849,58 @@ test('v5 preserves typed receipt identities, timestamps, rewards and legacy shap
         again.close()
     }
 })
+test('v5 joined formations and pity stay isolated across deferred flush, edits and rollback', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const initial = seed()
+    initial.player.group_mgrs = [
+        { type: 1, cur_group: 1, groups: [{ id: 1, control: guid, heros: [{ hero_id: guid }] }] },
+    ]
+    const pool = (id) => ({
+        gacha_type: 1,
+        guarantee_groups: [{ pity_id: id, inherit: 1, group: 2, type: 1 }],
+        pity: [{ pity_id: id, pity_count: 9, is_completed: false }],
+    })
+    initial.gacha = { pools: { 1: pool(1), 2: pool(2) } }
+    const read = (id = 1) => db.read(id, (s) => [s.player.group_mgrs, s.gacha.pools])
+    try {
+        db.login('joined-a', () => initial)
+        db.login('joined-b', () => ({ ...initial, player: { ...initial.player, basic_info: { id: 2 } } }))
+        const [groups, pools] = read()
+        assert.throws(() => (groups[0].groups[0].heros[0].hero_id = '2'), TypeError)
+        assert.throws(() => pools[1].pity[0].pity_count++, TypeError)
+        assert.notEqual(read(2)[0], groups)
+        assert.notEqual(read(2)[1], pools)
+        db.transact(1, 10705, (s) => s.world.pos.x++, {
+            defer: true,
+            fork: (b) => ({ ...b, world: structuredClone(b.world) }),
+        })
+        await db.flushDeferred()
+        assert.equal(read()[0], groups)
+        assert.equal(read()[1], pools)
+        const edit = (s) => {
+            s.player.group_mgrs[0].groups[0].control = '9'
+            s.gacha.pools[1].pity[0].pity_count++
+        }
+        db.db.exec(
+            "CREATE TRIGGER refuse_formation BEFORE UPDATE ON formations BEGIN SELECT RAISE(ABORT,'refuse formation'); END",
+        )
+        assert.throws(() => db.transact(1, 1, edit), /refuse formation/)
+        assert.equal(read()[0], groups)
+        assert.equal(read()[1], pools)
+        db.db.exec('DROP TRIGGER refuse_formation')
+        db.transact(1, 1, edit)
+        const [next, changed] = read()
+        assert.equal(next[0].groups[0].control, '9')
+        assert.equal(changed[1].pity[0].pity_count, 10)
+        assert.equal(changed[2].pity[0].pity_count, 9)
+        assert.equal(groups[0].groups[0].control, guid)
+        assert.equal(pools[1].pity[0].pity_count, 9)
+        assert.deepEqual(read(2), [groups, pools])
+    } finally {
+        db.close()
+    }
+})
 test('v5 shares only equal inheritable pity and preserves distinct retired pool counts on reopen', (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 })

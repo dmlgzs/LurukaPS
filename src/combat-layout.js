@@ -1078,7 +1078,7 @@ export class CombatLayout {
                         : structuredClone(r.value))
             restoreRow(state, r.kind, r.key, value)
         }
-        restoreCollections(state, index, borrow, managedRows)
+        restoreCollections(state, index, borrow, managedRows, freeze)
         for (const [kind, g] of index.groups) {
             const pair = nestedDomain.get(kind),
                 display = kind.startsWith(presentation),
