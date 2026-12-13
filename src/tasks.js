@@ -23,10 +23,23 @@ import { taskAcceptStoryCompleted, taskAcceptOwnedPetGroup } from './task-accept
 import { taskPackageEligible, taskPackageRestoreRequired, packageIsolatedTaskIds } from './task-package-scope.js'
 export const asList = (value) => (value == null ? [] : Array.isArray(value) ? value : [value])
 const graphTables = new WeakMap()
+// Share validated text only. Nodes, maps and arrays belong to each reader.
+const taskSources = new WeakMap()
+const maxTaskChars = 4 * 1024 * 1024
+function rememberSource(cache, filename, stamp, text) {
+    if (text.length > maxTaskChars) return
+    while (cache.files.size >= 128 || cache.chars + text.length > maxTaskChars) {
+        const oldest = cache.files.keys().next().value
+        cache.chars -= cache.files.get(oldest).text.length
+        cache.files.delete(oldest)
+    }
+    cache.files.set(filename, { stamp, text })
+    cache.chars += text.length
+}
 export class TaskGraphs {
     constructor(tables, directory = path.resolve(tables.dir, '../Config/Task')) {
         this.tables = tables
-        this.directory = directory
+        this.directory = path.resolve(directory)
         this.cache = new Map()
     }
     get(id) {
@@ -44,7 +57,16 @@ export class TaskGraphs {
             stat = fs.statSync(filename, { throwIfNoEntry: false, bigint: true })
         }
         ensure(stat, 'Task graph unavailable', ErrorCode.TaskConfFail)
-        const raw = JSON.parse(fs.readFileSync(filename, 'utf8'))
+        let cache = taskSources.get(this.tables)
+        if (!cache) taskSources.set(this.tables, (cache = { files: new Map(), chars: 0 }))
+        const stamp = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':')
+        const saved = cache.files.get(filename)
+        if (saved) {
+            cache.files.delete(filename)
+            cache.chars -= saved.text.length
+        }
+        const text = saved?.stamp === stamp ? saved.text : fs.readFileSync(filename, 'utf8')
+        const raw = JSON.parse(text)
         ensure(raw.taskId === id, 'Mismatched task graph', ErrorCode.GameConfig)
         const nodes = new Map()
         for (const entry of asList(raw.nodes)) {
@@ -59,7 +81,7 @@ export class TaskGraphs {
         const start = [...nodes.values()].filter((n) => n.nodeType === 10)
         ensure(start.length === 1 && nodes.has(raw.endNodeId), 'Task graph missing start/end', ErrorCode.GameConfig)
         const graph = {
-            config,
+            config: structuredClone(config),
             dungeonId: this.tables
                 .get('dungeon_task')
                 .find((row) => String(row.taskIds).split('|').map(Number).includes(id))?.dungeonId,
@@ -71,6 +93,7 @@ export class TaskGraphs {
             npcs: asList(raw.createNpcData),
             transports: asList(raw.otherData),
         }
+        rememberSource(cache, filename, stamp, text)
         graphTables.set(graph, this.tables)
         this.cache.set(id, graph)
         return graph
