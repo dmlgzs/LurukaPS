@@ -84,6 +84,10 @@ function active(battle) {
         ? journal
         : null
 }
+// Count without opening the lazy 2048-entry getter.
+export function journalCount(saved) {
+    return active(saved)?.size ?? Object.keys(saved).length
+}
 
 // Preserve property order without opening the 2048-entry history getter.
 export function combatHeader(base) {

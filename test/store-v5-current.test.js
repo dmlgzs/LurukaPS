@@ -14,6 +14,7 @@ import { Store } from '../src/store.js'
 import { combatHurtIsDuplicate, combatSessionScope } from '../src/combat-hurt-receipts.js'
 import { batchCommitted } from '../src/player-writer.js'
 import { Worker } from 'node:worker_threads'
+import { serialize } from 'node:v8'
 import { findActor, linkedPets } from '../src/roster-index.js'
 import {
     forkCombatJournal,
@@ -410,6 +411,7 @@ test('v5 revision conflict freezes only the stale owner and retries unrelated ac
         assert.equal(db.playerById.get(a).revision, 0)
         assert.equal(db.db.prepare('SELECT count(*) FROM request_log').pluck().get(), 0)
         const stale = db.pending.get(b)
+        assert.deepEqual(db.storageStats().frozenAccounts, [b])
         let calls = 0
         for (const defer of [false, true])
             assert.throws(() => db.transact(b, 2, () => calls++, { defer }), /writes frozen/)
@@ -1929,6 +1931,13 @@ test('v5 seals only private blocks during flush and detaches nested skill snapsh
     const fork = (base) => ({ ...base, combat: forkCombatJournal(base.combat) })
     try {
         db.login('journal', () => seed())
+        db.setOnline(1, true, 'journal-owner')
+        let bytes = 0
+        const post = Worker.prototype.postMessage
+        t.mock.method(Worker.prototype, 'postMessage', function (msg, ...args) {
+            if (msg.rows) bytes = serialize(msg.rows).length
+            return post.call(this, msg, ...args)
+        })
         db.transact(1, 0, (s) => {
             s.combat.breakDamageElements = rows
         })
@@ -1943,8 +1952,20 @@ test('v5 seals only private blocks during flush and detaches nested skill snapsh
             { defer: true, fork },
         )
         const first = db.flushDeferred()
+        const metrics = db.storageStats()
+        assert(bytes > 0)
+        assert.equal(metrics.inFlight.serializedBytes, bytes)
+        assert.equal(metrics.inFlight.accounts, 1)
+        assert.equal(metrics.inFlight.changedRows, 2)
+        assert.equal(metrics.cache.active.accounts, 1)
+        assert.equal(metrics.pendingAccounts, 1)
+        assert.equal(metrics.committedJournals.offlineEntries, 0)
         imported.snapshot.actor.v = 50
         await first
+        assert.equal(db.storageStats().inFlight.serializedBytes, 0)
+        assert.deepEqual(db.storageStats().committedJournals.histories, [
+            { id: 1, epoch: 4, revision: 2, entries: 2048, online: true },
+        ])
         const initial = db.load(1).state.combat.breakDamageElements
         assert.equal(initial[key(2048)].snapshot.actor.v, 1)
         assert.equal(initial[key(0)], undefined)
@@ -1961,6 +1982,9 @@ test('v5 seals only private blocks during flush and detaches nested skill snapsh
         const after = db.load(1).state.combat.breakDamageElements
         assert.equal(Object.keys(after).length, 2048)
         assert.deepEqual(Object.keys(after).slice(-2), [key(2050), key(2051)])
+        db.setOnline(1, false)
+        assert.equal(db.storageStats().committedJournals.offlineEntries, 2048)
+        assert.equal(db.storageStats().cache.active.accounts, 0)
     } finally {
         db.close()
     }

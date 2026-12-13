@@ -741,6 +741,22 @@ export class CombatLayout {
     onlineRow(id) {
         return this.#online.get(id)?.header
     }
+    isOnline(id) {
+        return this.#online.has(id)
+    }
+    cacheStats() {
+        function usage(cache) {
+            let accounts = 0,
+                chars = 0
+            for (const entry of cache.values())
+                if (entry) {
+                    accounts++
+                    chars += entry.chars + (entry.header?.state.length ?? 0)
+                }
+            return { accounts, chars }
+        }
+        return { online: this.#online.size, active: usage(this.#online), offline: usage(this.#cache) }
+    }
     historyToken(id) {
         // A frozen collection survives unrelated combat commits. Changed
         // histories acquire a new group only after the writer has committed.

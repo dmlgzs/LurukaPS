@@ -2,7 +2,14 @@ import { CombatLayout, createLayout } from './combat-layout.js'
 import { queryDraft } from './query-draft.js'
 import { createHistoryIndex, historyReader } from './entity-layout.js'
 import { homeDeadlines } from './home-deadlines.js'
-import { sealDamageJournal, restoreDamageJournal, reusableDamageRecord, forkCombatJournal } from './damage-journal.js'
+import {
+    sealDamageJournal,
+    restoreDamageJournal,
+    reusableDamageRecord,
+    forkCombatJournal,
+    journalCount,
+} from './damage-journal.js'
+import { serialize } from 'node:v8'
 import { playerWriter, batchCommitted } from './player-writer.js'
 import { randomUUID, createHash } from 'node:crypto'
 import { PlayerSections, createLegacySections } from './player-sections.js'
@@ -49,6 +56,9 @@ function copyJournal(rows, previous, retain = false) {
     }
     return Object.setPrototypeOf(copy, Object.prototype)
 }
+// Never send live indexes, connection data, journals or read tokens.
+const writerRows = (rows) =>
+    rows.map(({ id, revision, logs, json, changes }) => ({ id, revision, logs, json, changes }))
 // Only session telemetry and counters keyed by this exact connection.
 // Unknown legacy shapes and all cross-connection receipts remain durable.
 function connectionField(key, value, scope, ownsSummons) {
@@ -141,6 +151,8 @@ export class Store {
                 this.#journals.get(id)?.journal,
                 this.layoutVersion === 5,
             )
+        if (snap.journal && snap.index && Number.isSafeInteger(battle.runtimeEpoch))
+            snap.index.journalEpoch = battle.runtimeEpoch
         // The private index never crosses the worker boundary. Publication
         // below is shared by synchronous, deferred and related-player saves.
         if (Object.keys(session).length)
@@ -164,7 +176,7 @@ export class Store {
         }
         if (index?.session) delete index.session
         if (index) this.#sections.publish(id, revision, index)
-        if (journal) this.#journals.set(id, { revision, journal })
+        if (journal) this.#journals.set(id, { revision, journal, epoch: index?.journalEpoch })
         else this.#journals.delete(id)
     }
     #decode(id, row, borrow = false, transaction) {
@@ -687,6 +699,42 @@ export class Store {
     get activeFlush() {
         return this.#flight?.promise
     }
+    // Local diagnostic only. Never serialize the active batch a second time
+    // in normal operation or traverse a live draft to estimate its size.
+    storageStats() {
+        const rows = this.#flight?.rows ?? []
+        let changedRows = 0,
+            auditRows = 0
+        for (const { changes, logs } of rows) {
+            // One logical player row and one commit receipt per account.
+            changedRows +=
+                2 +
+                (this.layoutVersion === 5
+                    ? changes.rows.length + changes.collections.length
+                    : Object.keys(changes).length)
+            auditRows += logs.length
+        }
+        const histories = []
+        let offlineEntries = 0
+        for (const [id, { journal, epoch, revision }] of this.#journals) {
+            const entries = journalCount(journal),
+                online = this.#sections.isOnline?.(id) ?? false
+            if (!online) offlineEntries += entries
+            histories.push({ id, epoch, revision, entries, online })
+        }
+        return {
+            cache: this.#sections.cacheStats?.(),
+            pendingAccounts: this.pending.size,
+            frozenAccounts: [...this.#conflicts.keys()],
+            committedJournals: { histories, offlineEntries },
+            inFlight: {
+                accounts: rows.length,
+                changedRows,
+                auditRows,
+                serializedBytes: rows.length ? serialize(writerRows(rows)).byteLength : 0,
+            },
+        }
+    }
     flushDeferred() {
         if (this.#flight) return this.#flight.promise
         if (this.db.memory || !this.pending.size) {
@@ -732,7 +780,7 @@ export class Store {
         const writer = this.#writer
         const seq = ++this.#sequence,
             batchId = randomUUID()
-        writer.postMessage({ batchId, rows: rows.map(({ journal, sections, index, ...row }) => row), status, seq })
+        writer.postMessage({ batchId, rows: writerRows(rows), status, seq })
         for (const row of rows) row.token = this.readCacheToken(row.id)
         writer.ref()
         this.#flight = { batchId, rows, status, seq, ...Promise.withResolvers() }
