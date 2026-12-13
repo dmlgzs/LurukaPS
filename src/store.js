@@ -221,22 +221,26 @@ export class Store {
             if (result?.then) throw Error('Asynchronous player transaction is forbidden')
             const previousLogs = pending?.logs ?? []
             if (persistWhen?.(state, base)) {
-                this.db
+                const committed = this.db
                     .transaction(() => {
-                        this.savePlayer.run(JSON.stringify(state), Date.now(), id)
+                        const json = JSON.stringify(state)
+                        const saved = this.savePlayer.run(json, Date.now(), id)
                         for (const entry of previousLogs) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                         this.log.run(id, messageId, 'ok', Date.now())
+                        return saved.changes === 1 ? json : null
                     })
                     .immediate()
                 this.pending.delete(id)
                 this.savedReadTokens.delete(id)
+                this.#flushed.delete(id)
+                if (committed && !this.db.inTransaction) retainSnapshot(this.#flushed, id, committed, revision + 1)
             } else {
                 const logs = logDeferred
                     ? [...previousLogs, { messageId, createdAt: Date.now() }].slice(-256)
                     : previousLogs
                 this.pending.set(id, { state, revision, ...(logs.length ? { logs } : {}) })
+                if (!pending) this.#flushed.delete(id)
             }
-            if (!pending) this.#flushed.delete(id)
             return result
         }
         const related = new Map()

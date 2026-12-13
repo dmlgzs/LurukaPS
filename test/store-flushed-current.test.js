@@ -242,3 +242,53 @@ test('direct commits retain only the committed JSON and revision until the next 
         store.close()
     }
 })
+
+test('forced deferred save publishes only a committed, bounded snapshot', () => {
+    const store = new Store(':memory:')
+    try {
+        const id = store.login('forced-cache', () => ({ n: 0 })).id
+        const force = { defer: true, persistWhen: () => true }
+        const put = (options) =>
+            store.transact(
+                id,
+                1,
+                (s) => {
+                    s.n++
+                    return s
+                },
+                options,
+            )
+        put(deferred)
+        const pending = store.pending.get(id)
+        store.db.exec(
+            "CREATE TEMP TRIGGER fail_log BEFORE INSERT ON request_log BEGIN SELECT RAISE(ABORT,'forced-failure'); END",
+        )
+        assert.throws(() => put(force), /forced-failure/)
+        assert.equal(store.pending.get(id), pending)
+        assert.equal(pending.state.n, 1)
+        assert.equal(store.playerById.get(id).revision, 0)
+        store.db.exec('DROP TRIGGER fail_log')
+        const draft = put(force)
+        draft.n = 99
+        const reads = countReads(store)
+        assert.equal(put(force).n, 3)
+        assert.equal(put(deferred).n, 4)
+        assert.equal(store.pending.get(id).revision, 2)
+        assert.equal(reads(), 0)
+        store.transact(
+            id,
+            2,
+            (s) => {
+                s.large = 'x'.repeat(8 * 1024 * 1024)
+            },
+            force,
+        )
+        assert.equal(
+            store.read(id, (s) => s.n),
+            4,
+        )
+        assert.equal(reads(), 1)
+    } finally {
+        store.close()
+    }
+})
