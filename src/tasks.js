@@ -37,9 +37,13 @@ export class TaskGraphs {
         // 1.0 exports retain the actual ast_ asset prefix. Compatibility is
         // limited to the explicitly configured graph directory, never an old
         // global data tree; an invalid current graph must not fall back.
-        const current = path.join(this.directory, `ast_task_client_${id}.json`)
-        const filename = fs.existsSync(current) ? current : path.join(this.directory, `task_client_${id}.json`)
-        ensure(fs.existsSync(filename), 'Task graph unavailable', ErrorCode.TaskConfFail)
+        let filename = path.join(this.directory, `ast_task_client_${id}.json`)
+        let stat = fs.statSync(filename, { throwIfNoEntry: false, bigint: true })
+        if (!stat) {
+            filename = path.join(this.directory, `task_client_${id}.json`)
+            stat = fs.statSync(filename, { throwIfNoEntry: false, bigint: true })
+        }
+        ensure(stat, 'Task graph unavailable', ErrorCode.TaskConfFail)
         const raw = JSON.parse(fs.readFileSync(filename, 'utf8'))
         ensure(raw.taskId === id, 'Mismatched task graph', ErrorCode.GameConfig)
         const nodes = new Map()
