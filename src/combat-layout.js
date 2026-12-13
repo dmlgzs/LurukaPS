@@ -1,5 +1,6 @@
 // v5 P1: one current combat context per player, distinguished by runtimeEpoch.
 // The v3/v4 source remains usable until an explicit offline cutover.
+import { deflateSync, inflateSync } from 'node:zlib'
 import { isDeepStrictEqual } from 'node:util'
 import {
     createCore,
@@ -146,9 +147,14 @@ const textCols = new Set([
     'high_water_ms',
 ])
 const flags = new Set(['energy_local_running', 'energy_recover_active'])
-const realCols = new Set(['energy_remainder', 'natural_remainder'])
+const decimalColumns = new Set(['energy_remainder', 'natural_remainder'])
 const attrs = [
-    ...new Set([...Object.values(combatColumns), ...Object.values(timers), ...Object.values(breakFields), ...realCols]),
+    ...new Set([
+        ...Object.values(combatColumns),
+        ...Object.values(timers),
+        ...Object.values(breakFields),
+        ...decimalColumns,
+    ]),
 ]
 
 const coords = Object.values(location)
@@ -168,12 +174,12 @@ export function createLayout(db) {
     db.exec(`CREATE TABLE combat_states(
  account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
  kind TEXT NOT NULL,entity_key TEXT NOT NULL,ordinal INTEGER NOT NULL,
- ${attrs.map((k) => k + (textCols.has(k) ? ' TEXT' : realCols.has(k) ? ' REAL' : flags.has(k) ? ' INTEGER CHECK(' + k + ' IN (0,1))' : ' INTEGER')).join(',')}, payload TEXT NOT NULL CHECK(json_valid(payload)),
+ ${attrs.map((k) => k + (textCols.has(k) ? ' TEXT' : decimalColumns.has(k) ? ' TEXT' : flags.has(k) ? ' INTEGER CHECK(' + k + ' IN (0,1))' : ' INTEGER')).join(',')}, payload BLOB NOT NULL CHECK(CASE WHEN typeof(payload)='blob' THEN kind='effectBlock' ELSE json_valid(payload) END),
  PRIMARY KEY(account_id,kind,entity_key)) WITHOUT ROWID;
  CREATE INDEX combat_lookup ON combat_states(kind,entity_key,account_id) WHERE kind='bullets';
  CREATE TABLE receipts(
  account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
- domain TEXT NOT NULL,source_key TEXT NOT NULL,ordinal INTEGER NOT NULL,payload TEXT NOT NULL CHECK(json_valid(payload)),
+ domain TEXT NOT NULL,source_key TEXT NOT NULL,ordinal INTEGER NOT NULL,payload BLOB NOT NULL CHECK(CASE WHEN typeof(payload)='blob' THEN domain IN ('breakBlock','recentBlock') ELSE json_valid(payload) END),
  from_revision INTEGER,to_revision INTEGER,batch_id TEXT,
  PRIMARY KEY(account_id,domain,source_key)) WITHOUT ROWID;
  CREATE TABLE player_extensions(
@@ -213,11 +219,11 @@ function split(kind, key, value) {
                 ? typeof v === 'string'
                 : flags.has(col)
                   ? typeof v === 'boolean'
-                  : realCols.has(col)
+                  : decimalColumns.has(col)
                     ? Number.isFinite(v)
                     : Number.isSafeInteger(v)
         ) {
-            scalars[col] = flags.has(col) ? Number(v) : v
+            scalars[col] = flags.has(col) ? Number(v) : decimalColumns.has(col) ? String(v) : v
             delete rest[name]
         }
     }
@@ -228,8 +234,17 @@ function assemble(kind, key, row) {
     const cols = fields(kind, key)
     if (cols)
         for (const [name, col] of Object.entries(cols))
-            if (row[col] != null) value[name] = flags.has(col) ? Boolean(row[col]) : row[col]
+            if (row[col] != null)
+                value[name] = flags.has(col) ? Boolean(row[col]) : decimalColumns.has(col) ? Number(row[col]) : row[col]
     return cols?.value ? value.value : value
+}
+// The worker compresses only bounded blocks. Text remains readable without
+// negotiation; the zlib wrapper checks the checksum when reopening a save.
+const isBlock = (k) => k === 'breakBlock' || k === 'recentBlock' || k === 'effectBlock'
+function storedPayload(kind, text) {
+    if (!isBlock(kind) || text.length < 768 || text.length > 128 * 1024) return text
+    const data = deflateSync(text, { level: 1 })
+    return data.length < text.length ? data : text
 }
 export function changeWriter(db) {
     const saveCollections = collectionWriter(db)
@@ -272,7 +287,7 @@ export function changeWriter(db) {
             if (ordinal === -1) removals[i].run(id, kind, key)
             else {
                 const { sql, values } = statement(i, kind, key)
-                sql.run(id, kind, key, ordinal, payload, ...values.map((k) => scalars[k] ?? null))
+                sql.run(id, kind, key, ordinal, storedPayload(kind, payload), ...values.map((k) => scalars[k] ?? null))
             }
         }
     }
@@ -288,11 +303,16 @@ function freeze(value) {
 // Preserve insertion order for bounded receipt eviction. A block is the
 // persistence unit, never the deduplication window or a replacement for ranges.
 function receiptBlocks(emit, kind, values) {
+    const effects = kind === 'effectBlock'
     let block = [],
         index = 0
     for (const key of Object.keys(values)) {
+        if (effects && block.length && block[0][1]?.tar_id !== values[key]?.tar_id) {
+            emit(kind, String(index++), block)
+            block = []
+        }
         block.push([key, values[key]])
-        if (block.length === 64) {
+        if (block.length === (effects ? 24 : 64)) {
             emit(kind, String(index++), block)
             block = []
         }
@@ -351,7 +371,8 @@ function project(state, emit) {
                 if (name === 'breakDamageElements') continue
                 if (dictionaries.has(name) && object(x)) {
                     combat[name] = {}
-                    if (name === 'serverBreakHurtReceipts') receiptBlocks(emit, 'breakBlock', x)
+                    if (name === 'elements') receiptBlocks(emit, 'effectBlock', x)
+                    else if (name === 'serverBreakHurtReceipts') receiptBlocks(emit, 'breakBlock', x)
                     else for (const key of Object.keys(x)) emit(name, key, x[key])
                 } else if (name === 'hurt_receipts' && object(x?.receipt?.recent)) {
                     const { recent, ...other } = x.receipt
@@ -392,10 +413,15 @@ function restoreRow(state, kind, key, value) {
             return assign(state.combat, key, value)
         case 'hurt_receipts':
             return assign(state.combat, kind, value)
+        case 'effectBlock':
         case 'breakBlock':
         case 'recentBlock': {
             const target =
-                kind === 'breakBlock' ? state.combat.serverBreakHurtReceipts : state.combat.hurt_receipts.receipt.recent
+                kind === 'effectBlock'
+                    ? state.combat.elements
+                    : kind === 'breakBlock'
+                      ? state.combat.serverBreakHurtReceipts
+                      : state.combat.hurt_receipts.receipt.recent
             if (!Array.isArray(value) || value.length > 64) throw Error('Invalid receipt block')
             for (const [id, record] of value) assign(target, id, record)
             return
@@ -468,8 +494,12 @@ export class CombatLayout {
                 const kind = r[columns[i][0]],
                     key = r[columns[i][1]]
                 if (tableFor(kind) !== i) throw Error('Invalid player domain ' + kind)
+                if (Buffer.isBuffer(r.payload))
+                    r.payload = inflateSync(r.payload, { maxOutputLength: 512 * 1024 }).toString('utf8')
                 const chars = r.payload.length + key.length + 128
-                const v = entry(kind, key, assemble(kind, key, r), r.ordinal, chars)
+                const v = isBlock(kind)
+                    ? { kind, key, ordinal: r.ordinal, chars, encoded: r.payload }
+                    : entry(kind, key, assemble(kind, key, r), r.ordinal, chars)
                 index.rows.set(rowKey(kind, key), v)
                 index.chars += chars
             }
@@ -486,10 +516,11 @@ export class CombatLayout {
             if (v !== null) assign(['x', 'y', 'z'].includes(key) ? state.world.pos : state.world, key, v)
         }
         for (const r of index.rows.values()) {
-            const value =
-                (borrow && r.shared) || r.value === null || typeof r.value !== 'object'
-                    ? r.value
-                    : structuredClone(r.value)
+            const value = r.encoded
+                ? JSON.parse(r.encoded)
+                : (borrow && r.shared) || r.value === null || typeof r.value !== 'object'
+                  ? r.value
+                  : structuredClone(r.value)
             restoreRow(state, r.kind, r.key, value)
         }
         restoreCore(state, index.core)
@@ -512,7 +543,13 @@ export class CombatLayout {
                 order.set(kind, ordinal + 1)
             }
             let row = old
-            if (!old || old.ordinal !== ordinal || !same(old.value, value)) {
+            if (isBlock(kind)) {
+                const encoded = JSON.stringify(value)
+                if (old?.ordinal !== ordinal || old.encoded !== encoded) {
+                    changes.push([kind, key, ordinal, encoded, {}])
+                    row = { kind, key, ordinal, encoded, chars: encoded.length + key.length + 128 }
+                }
+            } else if (!old || old.ordinal !== ordinal || !same(old.value, value)) {
                 const [rest, columns] = split(kind, key, value)
                 const payload = JSON.stringify(rest)
                 if (payload === undefined) return

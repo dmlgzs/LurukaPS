@@ -351,6 +351,46 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
     }
 })
 
+test('v5 bounded effects preserve order, owner changes, removal and exact SP after asynchronous flush', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 }),
+        initial = seed()
+    initial.combat.elements = Object.fromEntries(
+        Array.from({ length: 55 }, (_, i) => [
+            'e' + i,
+            { tar_id: String(Math.floor(i / 30)), buff: { layer: 2, trace: 'x'.repeat(600) } },
+        ]),
+    )
+    initial.combat.energyRemainders = { a: 0.10000000149011612 }
+    const edit = (s) => {
+        delete s.combat.elements.e2
+        s.combat.elements.e34.buff.layer++
+        s.combat.elements.e29.tar_id = '3'
+    }
+    try {
+        db.login('effects', () => initial)
+        db.transact(1, 10705, edit, { defer: true })
+        await db.flushDeferred()
+        edit(initial)
+        assert(db.db.prepare("SELECT 1 FROM combat_states WHERE kind='effectBlock' AND typeof(payload)='blob'").get())
+        assert.equal(
+            db.db.prepare("SELECT energy_remainder FROM combat_states WHERE kind='energyRemainders'").get()
+                .energy_remainder,
+            String(initial.combat.energyRemainders.a),
+        )
+        assert.deepEqual(db.load(1).state, initial)
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        const after = again.load(1).state
+        assert.deepEqual(after, initial)
+        assert.deepEqual(Object.keys(after.combat.elements), Object.keys(initial.combat.elements))
+    } finally {
+        again.close()
+    }
+})
 test('receipt blocks preserve 2048 entries and exact order through eviction, reopen and rollback', (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5 })
