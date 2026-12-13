@@ -59,7 +59,10 @@ function journalField(field) {
         const journal = journals.get(this)
         if (journal.flat) return journal.flat
         const map = Object.create(null)
-        for (const block of journal.blocks) for (const [id, row] of block) map[id] = row
+        const put = (row, id) => {
+            map[id] = row
+        }
+        for (const block of journal.blocks) block.forEach(put)
         journal.flat = Object.setPrototypeOf(map, Object.prototype)
         journal.blocks = null
         journal.owned.clear()
@@ -186,6 +189,22 @@ export function recordBreakReceipt(battle, key) {
     if (!journal) return null
     if (locate(journal.blocks, key) >= 0) return false
     return writeRecord(journal, key, true, -1)
+}
+// Only native, true-valued receipts can use this transient SQL projection.
+// Do not expose mutable blocks to a writer or expand the live journal.
+export class BreakReceiptSnapshot {
+    static from(battle) {
+        const journal = receipts.active(battle)
+        return journal ? new BreakReceiptSnapshot(journal) : battle.serverBreakHurtReceipts
+    }
+    constructor(journal) {
+        this.keys = new Array(journal.size)
+        let i = 0
+        const append = (_, key) => {
+            this.keys[i++] = key
+        }
+        for (const block of journal.blocks) block.forEach(append)
+    }
 }
 function writeRecord(journal, id, row, existing) {
     const { blocks, owned } = journal

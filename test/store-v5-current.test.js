@@ -4034,7 +4034,10 @@ test('v5 native Break receipts share untouched blocks and survive draft failure 
             Object.keys(first.serverBreakHurtReceipts),
             Array.from({ length: 2048 }, (_, i) => key(i + 1)),
         )
+        const staged = db.pending.get(1).state.combat
         await db.flushDeferred()
+        // The immutable write projection must not force the public dictionary open.
+        assert.equal(recordBreakReceipt(forkCombatJournal(staged, true), key(2114)), false)
         db.setOnline(1, false, 'first')
     } finally {
         await db.closeAsync()

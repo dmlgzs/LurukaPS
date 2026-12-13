@@ -7,6 +7,7 @@ import { createHistoryIndex, historyReader, copyDecoded } from './entity-layout.
 import { homeDeadlines } from './home-deadlines.js'
 import {
     sealDamageJournal,
+    BreakReceiptSnapshot,
     restoreDamageJournal,
     reusableDamageRecord,
     forkCombatJournal,
@@ -170,7 +171,10 @@ export class Store {
             for (const key of Object.keys(battle)) {
                 if (key === 'breakDamageElements') continue
                 if (energy && (key === 'energySpecs' || key === 'energyActorKey')) continue
-                const value = battle[key]
+                const value =
+                    key === 'serverBreakHurtReceipts' && this.layoutVersion === 5
+                        ? BreakReceiptSnapshot.from(battle)
+                        : battle[key]
                 if (connection && connectionField(key, value, connection.scope, ownsSummons))
                     (session.combat ??= {})[key] = value
                 else combat[key] = value

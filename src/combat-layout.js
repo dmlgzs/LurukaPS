@@ -3,6 +3,7 @@
 import { deflateSync, inflateSync } from 'node:zlib'
 import { isDeepStrictEqual } from 'node:util'
 import { isEnergySnapshot } from './roster-index.js'
+import { BreakReceiptSnapshot } from './damage-journal.js'
 import { changedRows, publishRows } from './dirty-rows.js'
 import {
     createCore,
@@ -568,7 +569,8 @@ function freeze(value) {
 // persistence unit, never the deduplication window or a replacement for ranges.
 function receiptBlocks(emit, kind, values, previous, tails) {
     const effects = kind === 'effectBlock'
-    const keys = Object.keys(values)
+    const native = kind === 'breakBlock' && values instanceof BreakReceiptSnapshot
+    const keys = native ? values.keys : Object.keys(values)
     if (!keys.length) return
     let block = [],
         index = 0,
@@ -593,7 +595,7 @@ function receiptBlocks(emit, kind, values, previous, tails) {
             block = []
             if (!effects) capacity = 64
         }
-        block.push([key, values[key]])
+        block.push([key, native ? true : values[key]])
     }
     emit(kind, String(index), block, index)
     if (!effects) tails[kind] = { ordinal: index, last: keys.at(-1), size: block.length }
