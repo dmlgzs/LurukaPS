@@ -58,6 +58,12 @@ const seed = () => ({
 test('v5 updates one pet, preserves borrowed snapshots and rolls back sibling rows', (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5 })
+    assert.equal(db.db.prepare("SELECT wr FROM pragma_table_list WHERE name='pets'").pluck().get(), 0)
+    assert.deepEqual(db.db.prepare("SELECT name FROM pragma_table_info('pets') WHERE pk>0 ORDER BY pk").pluck().all(), [
+        'account_id',
+        'kind',
+        'guid',
+    ])
     const initial = seed()
     initial.pets.push({ guid, lv: 2, is_lock: false, gene_infos: [] })
     initial.worldObjects = { '100:1': { obj_id: 1, last_reward_step: null, active: true } }

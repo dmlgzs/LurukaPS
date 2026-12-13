@@ -422,12 +422,16 @@ export function createCollections(db) {
             if (type === 'flag') return column + ' INTEGER CHECK(' + column + ' IN (0,1))'
             return column + (type === 'text' ? ' TEXT' : ' INTEGER')
         })
+        // Pet skill and aptitude columns commonly exceed a 4 KiB index
+        // page's local payload. Keep the same composite key as a secondary
+        // index, leaving the full record on the wider table leaf.
+        const layout = table === 'pets' ? '' : ' WITHOUT ROWID'
         db.exec(`CREATE TABLE ${table}(
         account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
         kind TEXT NOT NULL CHECK(kind IN (${names.map((n) => "'" + n + "'")})),
         ${pk} TEXT NOT NULL,ordinal INTEGER NOT NULL,${fields.join(',')},
         extra TEXT CHECK(extra IS NULL OR json_valid(extra)),
-        PRIMARY KEY(account_id,kind,${pk})) WITHOUT ROWID`)
+        PRIMARY KEY(account_id,kind,${pk}))${layout}`)
     }
     createHomeIndexes(db)
     createHistoryIndex(db)
