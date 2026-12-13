@@ -494,23 +494,28 @@ export function readCollections(db, id, index, freeze) {
 }
 // Only detach ancestor containers. Empty parents and missing fields have
 // distinct meanings on the wire, so the parent shell stays in the header.
-function detach(root, path) {
+function detach(root, path, owned) {
     let copy = root
     for (let i = 0; i < path.length - 1; i++) {
         const k = path[i]
         if (!copy[k] || typeof copy[k] !== 'object' || Array.isArray(copy[k])) throw Error('Missing parent ' + k)
-        copy = copy[k] = { ...copy[k] }
+        if (!owned.has(copy[k])) {
+            copy[k] = { ...copy[k] }
+            owned.add(copy[k])
+        }
+        copy = copy[k]
     }
     return copy
 }
 export function restoreCollections(state, index, borrow) {
+    const owned = new Set()
     const sizes = state.__collections ?? {}
     delete state.__collections
     for (const name of Object.keys(sizes).reverse()) {
         const spec = layouts.get(name),
             group = index.collections.get(name)
         if (!spec) throw Error('Unknown collection ' + name)
-        const parent = detach(state, spec.path),
+        const parent = detach(state, spec.path, owned),
             field = spec.path.at(-1)
         if (Object.hasOwn(parent, field) || (group?.rows.size ?? 0) !== sizes[name])
             throw Error('Invalid collection ' + name)
@@ -523,6 +528,29 @@ export function restoreCollections(state, index, borrow) {
         if (!Object.hasOwn(sizes, name)) throw Error('Orphan collection ' + name)
 }
 const tracked = ['journey.targets', 'achievements.entries']
+// The combat notice validator has compared every collection except the
+// independently updated achievement entries. Preserve identity across its
+// detached draft, without sharing mutable shells or reordering string keys.
+const reusablePaths = Array.from(layouts, ([name, spec]) =>
+    name !== 'achievements.entries' && !spec.single && !spec.split ? spec.path : null,
+).filter(Boolean)
+export function reuseVerifiedCollections(draft, base) {
+    for (const path of reusablePaths) {
+        let from = base,
+            to = draft
+        for (let i = 0; i < path.length - 1; i++) {
+            from = from?.[path[i]]
+            to = to?.[path[i]]
+        }
+        if (!from || from === to || !to || Object.isFrozen(to)) continue
+        const key = path.at(-1),
+            before = from[key],
+            after = to[key]
+        if (!before || before === after || !Object.isFrozen(before)) continue
+        if (!Array.isArray(before) && !isDeepStrictEqual(Object.keys(before), Object.keys(after))) continue
+        to[key] = before
+    }
+}
 // The old row index stays untouched during prepare and while the worker owns
 // the batch. A successful publish transfers its ownership to the new revision.
 export function publishCollections(groups) {
@@ -556,6 +584,7 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
     return { value: input, rows: old.rows, patch, chars, count }
 }
 export function packCollections(state, previous, freeze) {
+    const owned = new Set()
     const changes = [],
         groups = new Map(),
         sizes = {}
@@ -570,7 +599,7 @@ export function packCollections(state, previous, freeze) {
         }
         if (!input || typeof input !== 'object' || Array.isArray(input) !== Boolean(spec.array))
             throw Error('Invalid ' + name)
-        delete detach(rest, spec.path)[spec.path.at(-1)]
+        delete detach(rest, spec.path, owned)[spec.path.at(-1)]
         let group = old
         const dirty = old && old.value !== input && tracked.includes(name) && changedRows(old.value, input)
         if (dirty && Array.from(dirty).every((k) => Object.hasOwn(input, k))) {

@@ -1,6 +1,22 @@
 // A published array and its row map point to the same immutable instances.
 // Replacing the array invalidates both lookups without an account-wide cache.
 const indexes = new WeakMap()
+const energySnapshots = new WeakSet()
+
+// Only newly built specifications with already sealed numeric bases can
+// cross the commit boundary without a JSON round trip.
+export function energySnapshot(specs) {
+    const snapshot = Object.fromEntries(specs)
+    for (const row of specs.values()) {
+        if (!Object.isFrozen(row.bases) || typeof row.owner !== 'string' || !Number.isFinite(row.maxSp)) return snapshot
+    }
+    for (const row of specs.values()) Object.freeze(row)
+    energySnapshots.add(Object.freeze(snapshot))
+    return snapshot
+}
+export function isEnergySnapshot(value) {
+    return energySnapshots.has(value)
+}
 
 export function indexRoster(group) {
     if (!group || indexes.has(group.value)) return

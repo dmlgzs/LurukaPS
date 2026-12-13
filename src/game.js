@@ -31,6 +31,7 @@ import { recoverOrphanCultPresentation } from './cult-presentation-recovery.js'
 import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
 import { forkCombatJournal } from './damage-journal.js'
+import { reuseVerifiedCollections } from './entity-layout.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
@@ -603,8 +604,7 @@ function persistCombatNotice(draft, base, summon = false, lazy = false) {
         // The comparison above covers all these roots. Reuse only the
         // immutable originals, never a mutable previous transaction draft.
         for (const key of noticeCollections) if (base[key] && Object.isFrozen(base[key])) draft[key] = base[key]
-        if (Array.isArray(base.pets) && Object.isFrozen(base.pets)) draft.pets = base.pets
-        if (base.journey?.targets && Object.isFrozen(base.journey.targets)) draft.journey.targets = base.journey.targets
+        reuseVerifiedCollections(draft, base)
         for (const key of noticeAssets)
             if (base.player[key] && Object.isFrozen(base.player[key])) draft.player[key] = base.player[key]
     }

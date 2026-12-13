@@ -1,6 +1,6 @@
 import { heroModules, petModules, heroBattleLimits, battleAttributeTotals } from './battle.js'
 import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
-import { linkedPets } from './roster-index.js'
+import { linkedPets, energySnapshot } from './roster-index.js'
 import { friendlyPetSp, friendlyPetBattleInfo } from './friendly-pet-state.js'
 import { playerIsInBattle } from './player-battle-state.js'
 import { sceneModePayload } from './scene-mode.js'
@@ -45,7 +45,7 @@ function energyActors(c, battle) {
     battle.petSp ??= {}
     battle.energyRemainders ??= {}
     battle.energyActorKey = key
-    battle.energySpecs = Object.fromEntries(specs)
+    battle.energySpecs = energySnapshot(specs)
     battle.energyModel = 3
     return specs
 }

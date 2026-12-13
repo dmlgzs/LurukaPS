@@ -2,6 +2,7 @@
 // The v3/v4 source remains usable until an explicit offline cutover.
 import { deflateSync, inflateSync } from 'node:zlib'
 import { isDeepStrictEqual } from 'node:util'
+import { isEnergySnapshot } from './roster-index.js'
 import {
     createCore,
     removeCore,
@@ -304,7 +305,7 @@ export function changeWriter(db) {
     }
 }
 function freeze(value) {
-    if (value && typeof value === 'object') {
+    if (value && typeof value === 'object' && !Object.isFrozen(value)) {
         for (const item of Object.values(value)) freeze(item)
         Object.freeze(value)
     }
@@ -629,7 +630,10 @@ export class CombatLayout {
                     )
                     if (diff.length) changes.push([kind, key, -2, diff])
                 } else changes.push([kind, key, ordinal, payload, columns])
-                const data = assemble(kind, key, { payload, ...columns })
+                const data =
+                    kind === 'checkpoint' && key === 'energySpecs' && isEnergySnapshot(value)
+                        ? value
+                        : assemble(kind, key, { payload, ...columns })
                 row = entry(kind, key, data, ordinal, payload.length + key.length + 128)
             }
             rows.set(k, row)
