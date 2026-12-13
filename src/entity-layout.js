@@ -119,7 +119,7 @@ for (const name of [
     'regionalPlayableExploration.entries',
     'worldEnemyRespawns.entries',
     'ecology.events',
-    'sceneFirstVisits',
+    'sceneFirstVisits.maps',
 ]) {
     add(name, 'world_progress', {
         integer: 'map_id area_id difficulty next_trigger_time:next_at_s',
@@ -221,6 +221,137 @@ add('mall.popupQueue', 'mall', {
     json: 'monthly_card_data:popup_data',
 })
 for (const path of ['mall.purchases', 'shopPurchases']) add(path, 'mall', { integer: 'period count' })
+
+// Register children before their parent. The parent row contains only the
+// remaining metadata, never a second copy of child collections.
+function header(path, table, options = {}) {
+    add(path, table, { ...options, single: true, split: (value) => ({ head: value }), join: (rows) => rows.head })
+}
+add('tasks', 'tasks', {
+    array: true,
+    identity: ['task_id'],
+    integer: 'task_id status start_time:start_time_s final_time:final_time_s',
+    flag: 'client_trace',
+    json: 'nodes finish_nodes reward_nodes extern_params objs',
+})
+add('taskRecords', 'tasks', {
+    array: true,
+    identity: ['task_id'],
+    integer: 'task_id count:completed_count time:completed_at_s',
+})
+add('taskItems', 'tasks', { array: true, identity: ['item_id'], integer: 'item_id item_num' })
+add('taskEpochs', 'tasks', { wrap: 'epoch', integer: 'epoch' })
+for (const name of [
+    'taskTraceChoices',
+    'taskEventRecoveries',
+    'taskTimeReports',
+    'taskGoalOverrides',
+    'taskPetChoices',
+    'taskBranchChoices',
+])
+    add(name, 'tasks', { wrap: 'task_params', json: 'task_params' })
+add('achievements.entries', 'achievements', {
+    integer: 'value finishTime:finish_time_s',
+    flag: 'claimed',
+    json: 'leafCounts:leaf_counts',
+})
+header('achievements', 'achievements', { integer: 'lastAwardPoint:last_award_point' })
+add('home.inventory', 'home', {
+    array: true,
+    identity: ['build_id'],
+    integer: 'build_id total_num used_num',
+    flag: 'unlock:unlocked',
+})
+add('home.technology.levels', 'home', {
+    integer: 'level:technology_level lastTime:last_time_s',
+    flag: 'isOpened:unlocked',
+})
+add('home.wishlist', 'home', { array: true, json: 'items' })
+add('homeExchange.history', 'home', { array: true, integer: 'history_time profit settle_num extra_num' })
+for (const name of ['home.craftCounts', 'home.cookCounts', 'home.workStates.managed', 'home.dormTopics.heroes'])
+    add(name, 'home', { wrap: 'details', json: 'details' })
+add('home.stationPets', 'home', { array: true, wrap: 'station_pet_guid', text: 'station_pet_guid' })
+for (const path of ['home.builds', 'home.storedBuilds'])
+    add(path, 'home_buildings', {
+        array: true,
+        key: 'guid',
+        numeric: true,
+        integer: 'build_id build_level build_type status work_epoch next_at_s',
+        flag: 'stored',
+        text: 'station_pet_guid',
+        json: 'locate product production_queue workers crop_info ranch collect_build_data pet_canteen auto_info dorm hatch specials',
+    })
+for (const name of ['home.ranches', 'home.worldCollections', 'home.productionJobs', 'home.cropOutcomes'])
+    add(name, 'home_buildings', { integer: 'build_id start_time end_time', json: 'product_infos drops product_pets' })
+header('home', 'home', {
+    integer: 'level exp stage levelRewardedThrough:level_rewarded_through',
+    text: 'name experienceTotal:experience_total',
+    json: 'tree shortcuts settings productionWork:work_policy',
+})
+header('homeExchange', 'home')
+header('homeWishlistIdentity', 'home')
+add('activities', 'activities', {
+    integer: 'opened:opened_at_s level exp progress score next_at_s',
+    flag: 'claimed',
+    json: 'claims:reward_flags',
+})
+for (const name of [
+    'journey.targets',
+    'journey.tasks',
+    'battlePass.seasons',
+    'noviceTasks.completedTasks',
+    'noviceTasks.claimedTasks',
+    'noviceTasks.claimedGroups',
+]) {
+    add(name, 'activities', {
+        integer: 'level exp value:progress score',
+        flag: 'complete claimed',
+        json: 'condition_values',
+    })
+}
+for (const name of ['journey', 'noviceTasks', 'battlePass', 'repeatEvent', 'dailyActive']) header(name, 'activities')
+for (const name of [
+    'playableEnemies',
+    'playableFinishes',
+    'playableSaves',
+    'playableRuns',
+    'kiboDuelGroups',
+    'kiboDuelRecords',
+    'storyCampaignClears',
+    'weeklyDungeonRecords',
+    'materialDungeonRecords',
+    'entrust.records',
+    'entrust.starRewards',
+    'abyss.modes',
+    'rebornDoors',
+    'acceptedCultTrials',
+    'kiboDuelAreas',
+]) {
+    add(name, 'dungeons', {
+        integer:
+            'map_id dungeon_id group_id difficulty_id phase wave star success_count start_time:start_at_s end_time:end_at_s',
+        flag: 'first_reward_claimed',
+        text: 'success_time clearance_time source_sha256 config_fingerprint',
+        json: 'roster stage_state objectives proofs spawn_info task_proof',
+    })
+}
+for (const name of [
+    'entrust',
+    'abyss',
+    'abyssRun',
+    'cultTrial',
+    'storyCampaign',
+    'weeklyDungeonQuota',
+    'crisisDungeons',
+    'cultPresentationLoginRecovery',
+])
+    header(name, 'dungeons', {
+        integer: 'map_id dungeon_id group_id difficulty_id phase wave star start_time:start_at_s end_time:end_at_s',
+        json: 'run:stage_state roster objectives proofs',
+    })
+header('gacha', 'gacha', { text: 'nextRecordId:next_record_id' })
+header('mall', 'mall', { json: 'reddots' })
+header('monthlyCard', 'mall')
 
 for (const [name, spec] of layouts) register(name, spec)
 const keyOf = (spec, value, key) => {
@@ -361,7 +492,7 @@ function detach(root, path) {
 export function restoreCollections(state, index, borrow) {
     const sizes = state.__collections ?? {}
     delete state.__collections
-    for (const name of Object.keys(sizes)) {
+    for (const name of Object.keys(sizes).reverse()) {
         const spec = layouts.get(name),
             group = index.collections.get(name)
         if (!spec) throw Error('Unknown collection ' + name)
@@ -371,7 +502,7 @@ export function restoreCollections(state, index, borrow) {
             throw Error('Invalid collection ' + name)
         const value = group?.value ?? Object.freeze(spec.array ? [] : {})
         const restored = spec.join ? spec.join(value) : value
-        parent[field] = borrow ? restored : structuredClone(restored)
+        parent[field] = borrow && !spec.single ? restored : structuredClone(restored)
         if (borrow && ['sbag_infos', 'soulessence_infos'].includes(spec.path[1])) Object.freeze(parent)
     }
     for (const name of index.collections.keys())
@@ -385,8 +516,8 @@ export function packCollections(state, previous, freeze) {
     let chars = 0
     for (const [name, spec] of layouts) {
         const old = previous.get(name),
-            input = spec.path.reduce((x, k) => x?.[k], state)
-        if (input === undefined) {
+            input = spec.path.reduce((x, k) => x?.[k], rest)
+        if (input == null) {
             if (old) for (const key of old.rows.keys()) changes.push([name, key, -1])
             continue
         }

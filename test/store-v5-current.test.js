@@ -160,6 +160,54 @@ test('v5 wallet has one balance, preserves missing mirrors and projects committe
         store.close()
     }
 })
+test('v5 persists settlement and progress once, with no partial rows after failed delivery', (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const state = seed()
+    state.tasks = [{ task_id: 1, nodes: [{ node_id: 3 }] }]
+    state.taskFinishReceipts = {}
+    state.home = { builds: [{ guid: 5, build_id: 9, product: [{ id: 7 }] }], storedBuilds: [], level: 1 }
+    state.achievements = { entries: { 13: { value: 0, claimed: false } } }
+    state.weeklyDungeonRecords = {}
+    state.journey = { targets: { 4: { value: 0 } } }
+    state.activities = { 6: { opened: 300, claims: [] } }
+    state.player.sbag_infos = { items: [{ guid: '9', itemid: 9000, itemnum: 0 }] }
+    const settle = (s) => {
+        if (s.taskFinishReceipts['1:2']) return
+        s.tasks = []
+        s.weeklyDungeonRecords['10'] = { success_count: 1 }
+        s.achievements.entries['13'].value++
+        s.home.builds[0].product = []
+        s.journey.targets['4'].value++
+        s.activities['6'].claims.push(1)
+        s.player.sbag_infos.items[0].itemnum++
+        s.taskFinishReceipts['1:2'] = [{ itemid: 9000, itemnum: 1 }]
+    }
+    try {
+        db.login('settlement', () => state)
+        db.db.exec(
+            "CREATE TRIGGER reject_claim BEFORE INSERT ON receipts WHEN NEW.domain='taskFinishReceipts' BEGIN SELECT RAISE(ABORT,'claim failed'); END",
+        )
+        assert.throws(() => db.transact(1, 0, settle), /claim failed/)
+        assert.deepEqual(db.load(1).state, state)
+        db.db.exec('DROP TRIGGER reject_claim')
+        db.transact(1, 0, settle)
+        settle(state)
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        again.transact(1, 0, settle)
+        assert.deepEqual(again.load(1).state, state)
+        assert.equal(
+            again.db.prepare("SELECT count(*) AS n FROM receipts WHERE domain='taskFinishReceipts'").get().n,
+            1,
+        )
+    } finally {
+        again.close()
+    }
+})
 test('v4 copy migrates without gameplay, restart round-trips and export preserves old data', async (t) => {
     const file = fixture(t),
         out = file + '.new',

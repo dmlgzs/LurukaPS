@@ -63,7 +63,28 @@ const dictionaries = new Set([
     'summonRequests',
     'hitSpRecovery',
 ])
+const businessReceipts = new Set([
+    'taskAfterReceipts',
+    'taskEvents',
+    'taskFinishReceipts',
+    'petCaptureResults',
+    'taskSceneReceipts',
+    'petHandbookCastReceipts',
+    'storyKillReceipts',
+    'taskItemActionReceipts',
+    'taskDeliveries',
+    'hatchReceipts',
+    'playableChoiceReceipts',
+    'playableScoreClaims',
+    'bossFirstChests',
+    'playableStageClaims',
+    'hatchCardReceipts',
+    'kiboDuelChallengeClaims',
+    'claims',
+    'firstShareReward',
+])
 const receipts = new Set([
+    ...businessReceipts,
     'breakBlock',
     'recentBlock',
     'serverBreakHurtReceipts',
@@ -263,6 +284,9 @@ function project(state, emit) {
                     receiptBlocks(emit, 'recentBlock', recent)
                 } else emit('checkpoint', name, x)
             }
+        } else if (businessReceipts.has(k) && (object(v) || Array.isArray(v))) {
+            head[k] = Array.isArray(v) ? [] : {}
+            for (const key of Object.keys(v)) emit(k, key, v[key])
         } else if (k === 'petCatchPreviews' && object(v)) {
             head.petCatchPreviews = {}
             for (const key of Object.keys(v)) emit('ext.preview', key, v[key])
@@ -275,6 +299,7 @@ function assign(target, key, value) {
     Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
 }
 function restoreRow(state, kind, key, value) {
+    if (businessReceipts.has(kind)) return assign(state[kind], key, value)
     switch (kind) {
         case 'ext.preview':
             return assign(state.petCatchPreviews, key, value)
