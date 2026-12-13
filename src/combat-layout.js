@@ -432,7 +432,7 @@ function receiptBlocks(emit, kind, values, previous, tails) {
     // old last block so a single eviction doesn't rewrite every full block.
     const prior = previous[kind]
     if (prior) {
-        const tail = prior.encoded ? JSON.parse(prior.encoded) : null
+        const tail = prior.pairs ?? (prior.encoded ? JSON.parse(prior.encoded) : null)
         const end = keys.lastIndexOf(tail ? tail.at(-1)?.[0] : prior.last) + 1
         const before = Math.max(0, end - (tail ? tail.length : prior.size))
         const first = prior.ordinal - Math.ceil(before / 64)
@@ -553,6 +553,28 @@ function assign(target, key, value) {
     if (!target || Object.hasOwn(target, key)) throw Error('Invalid v5 player field ' + key)
     Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
 }
+// The pair arrays are internal to the storage index. Only primitive values
+// can be copied out of them without retaining a mutable transaction object.
+function encodedRow(kind, key, ordinal, encoded, block) {
+    const chars = encoded.length + key.length + 128
+    if (kind === 'breakBlock' || kind === 'recentBlock') {
+        const pairs = block ?? JSON.parse(encoded)
+        if (
+            Array.isArray(pairs) &&
+            pairs.length <= 64 &&
+            pairs.every(
+                (p) => Array.isArray(p) && typeof p[0] === 'string' && (p[1] === true || typeof p[1] === 'string'),
+            )
+        )
+            return { kind, key, ordinal, pairs, chars: chars + pairs.length * 48 }
+    }
+    return { kind, key, ordinal, encoded, chars }
+}
+function samePairs(a, b) {
+    if (a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (a[i][0] !== b[i][0] || a[i][1] !== b[i][1]) return false
+    return true
+}
 function restoreRow(state, kind, key, value) {
     switch (kind) {
         case 'actorRoot':
@@ -582,7 +604,10 @@ function restoreRow(state, kind, key, value) {
                       ? state.combat.serverBreakHurtReceipts
                       : state.combat.hurt_receipts.receipt.recent
             if (!Array.isArray(value) || value.length > 64) throw Error('Invalid receipt block')
-            for (const [id, record] of value) assign(target, id, record)
+            for (const [id, record] of value) {
+                if (typeof id === 'string' && id !== '__proto__' && !Object.hasOwn(target, id)) target[id] = record
+                else assign(target, id, record)
+            }
             return
         }
         case 'recent':
@@ -814,7 +839,7 @@ export class CombatLayout {
                     const v = actorFields.has(kind)
                         ? actorRow(kind, key, r.ordinal, r.payload, r)
                         : encodedKinds.has(kind)
-                          ? { kind, key, ordinal: r.ordinal, chars, encoded: r.payload }
+                          ? encodedRow(kind, key, r.ordinal, r.payload)
                           : entry(kind, key, assemble(kind, key, r), r.ordinal, chars)
                     index.rows.set(rowKey(kind, key), v)
                     if (kind === 'breakBlock' || kind === 'recentBlock') index.tails[kind] = v
@@ -835,13 +860,15 @@ export class CombatLayout {
             if (v !== null) assign(['x', 'y', 'z'].includes(key) ? state.world.pos : state.world, key, v)
         }
         for (const r of index.rows.values()) {
-            const value = r.vector
-                ? readActor(r)
-                : r.encoded
-                  ? JSON.parse(r.encoded)
-                  : (borrow && r.shared) || r.value === null || typeof r.value !== 'object'
-                    ? r.value
-                    : structuredClone(r.value)
+            const value =
+                r.pairs ??
+                (r.vector
+                    ? readActor(r)
+                    : r.encoded
+                      ? JSON.parse(r.encoded)
+                      : (borrow && r.shared) || r.value === null || typeof r.value !== 'object'
+                        ? r.value
+                        : structuredClone(r.value))
             restoreRow(state, r.kind, r.key, value)
         }
         restoreCollections(state, index, borrow)
@@ -915,11 +942,13 @@ export class CombatLayout {
                     else row = old
                 } else changes.push([kind, key, ordinal, payload, data])
             } else if (encodedKinds.has(kind)) {
-                const encoded = JSON.stringify(value)
-                if (encoded === undefined) return
-                if (old?.ordinal !== ordinal || old.encoded !== encoded) {
-                    changes.push([kind, key, ordinal, encoded, {}])
-                    row = { kind, key, ordinal, encoded, chars: encoded.length + key.length + 128 }
+                if (!old?.pairs || old.ordinal !== ordinal || !samePairs(old.pairs, value)) {
+                    const encoded = JSON.stringify(value)
+                    if (encoded === undefined) return
+                    if (old?.ordinal !== ordinal || old.encoded !== encoded) {
+                        changes.push([kind, key, ordinal, encoded, {}])
+                        row = encodedRow(kind, key, ordinal, encoded, value)
+                    }
                 }
             } else if (!old || old.ordinal !== ordinal || !same(old.value, value)) {
                 const [rest, columns] = split(kind, key, value)

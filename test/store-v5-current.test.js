@@ -1661,6 +1661,17 @@ test('receipt blocks preserve 2048 entries and exact order through eviction, reo
         const after = again.load(1).state.combat
         assert.deepEqual(Object.keys(after.serverBreakHurtReceipts), [...Object.keys(saved).slice(1), '4:2048'])
         assert.deepEqual(after.hurt_receipts, data.combat.hurt_receipts)
+        const recent = after.hurt_receipts.receipt.recent
+        recent[1] = 'dirty'
+        assert.equal(again.load(1).state.combat.hurt_receipts.receipt.recent[1], 'one')
+        again.transact(1, 10705, (s) => {
+            s.combat.hurt_receipts.receipt.recent = JSON.parse('{"__proto__":"safe","1":{"legacy":[1]}}')
+        })
+        const legacy = again.load(1).state.combat.hurt_receipts.receipt.recent
+        assert.equal(Object.getPrototypeOf(legacy), Object.prototype)
+        assert.equal(legacy.__proto__, 'safe')
+        legacy[1].legacy.push(2)
+        assert.deepEqual(again.load(1).state.combat.hurt_receipts.receipt.recent[1].legacy, [1])
         const expected = Object.keys(after.serverBreakHurtReceipts)
         for (const n of [63, 1, 70]) {
             again.transact(1, 10705, (s) => {
