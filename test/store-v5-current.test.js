@@ -315,12 +315,29 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
     try {
         const { store, session, game, call } = f
         const pulse = () => call('BattleInfoReduce', { base_time: '1800000000000', battle_info: [] })
+        const manager = f.state().player.group_mgrs.find((m) => m.type === 1)
+        const uuid = manager.groups.find((g) => g.id === manager.cur_group).heros[0].hero_id
+        const control = () => call('SwitchGroupControlEnd', { uuid })
+        control()
+        control()
         pulse()
         store.flushPending()
         pulse()
         const base = store.pending.get(session.id).state
         const bag = base.player.sbag_infos
         assert(Object.isFrozen(bag))
+        const controlId = f.protocol.byName.get('CSProtoSwitchGroupControlEnd').id
+        const original = game.handlers.get(controlId)
+        game.handlers.set(controlId, (c) => {
+            c.state.player.sbag_infos.items.push({ guid: '900' })
+            throw Error('cancel control')
+        })
+        assert.throws(control, /cancel control/)
+        assert.equal(store.pending.get(session.id).state, base)
+        assert(!bag.items.some((item) => item.guid === '900'))
+        game.handlers.set(controlId, original)
+        control()
+        assert.equal(store.pending.get(session.id).state.player.sbag_infos, bag)
         const handler = game.handlers.get(10705)
         let deferred = false
         game.handlers.set(10705, (c, r) => {

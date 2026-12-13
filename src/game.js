@@ -497,8 +497,34 @@ const fastCombatTelemetry = new Set([
     'CSProtoPerfectDefense',
 ])
 const combatJournals = ['breakDamageElements', 'serverBreakHurtReceipts']
-function forkWithoutPets(base) {
+const noticeCollections = [
+    'petCatchPreviews',
+    'storyWatches',
+    'petHandbook',
+    'worldObjects',
+    'playableEnemies',
+    'combatEnemyPresentations',
+]
+const noticeAssets = ['sbag_infos', 'soulessence_infos']
+function lazyCopy(target, key, value) {
+    function install(next) {
+        Object.defineProperty(target, key, { value: next, enumerable: true, writable: true, configurable: true })
+        return next
+    }
+    Object.defineProperty(target, key, {
+        get: () => install(structuredClone(value)),
+        set: install,
+        configurable: true,
+        enumerable: true,
+    })
+}
+function forkWithoutPets(base, lazy = false) {
     const { pets, ...other } = base
+    if (lazy) {
+        for (const key of noticeCollections) if (Object.hasOwn(other, key)) other[key] = undefined
+        other.player = { ...base.player }
+        for (const key of noticeAssets) if (Object.hasOwn(other.player, key)) other.player[key] = undefined
+    }
     // Like pets, these journals detach on first write (combat-break.js).
     // Leave placeholders only for existing fields to preserve key order.
     const combat = other.combat,
@@ -534,7 +560,15 @@ const summonRuntimeKeys = [
     'energySpecs',
     'petSp',
 ]
-function persistCombatNotice(draft, base, summon = false) {
+function persistCombatNotice(draft, base, summon = false, lazy = false) {
+    if (lazy) {
+        // Install untouched fields before the existing durable-change check.
+        // A read has already detached its own draft. A deletion stays deleted.
+        for (const key of noticeCollections)
+            if (Object.getOwnPropertyDescriptor(draft, key)?.get) draft[key] = base[key]
+        for (const key of noticeAssets)
+            if (Object.getOwnPropertyDescriptor(draft.player, key)?.get) draft.player[key] = base.player[key]
+    }
     const before = base.achievements?.entries,
         after = draft.achievements?.entries
     if (before && after) {
@@ -555,10 +589,24 @@ function persistCombatNotice(draft, base, summon = false) {
             if (Object.hasOwn(draft.combat, key)) expected.combat[key] = draft.combat[key]
     }
     if (before && after) expected.achievements = { ...base.achievements, entries: after }
-    return !isDeepStrictEqual(draft, expected)
+    if (!isDeepStrictEqual(draft, expected)) return true
+    if (lazy) {
+        // The comparison above covers all these roots. Reuse only the
+        // immutable originals, never a mutable previous transaction draft.
+        for (const key of noticeCollections) if (base[key] && Object.isFrozen(base[key])) draft[key] = base[key]
+        if (Array.isArray(base.pets) && Object.isFrozen(base.pets)) draft.pets = base.pets
+        for (const key of noticeAssets)
+            if (base.player[key] && Object.isFrozen(base.player[key])) draft.player[key] = base.player[key]
+    }
+    return false
 }
-function forkCombatNotice(base) {
-    const draft = forkWithoutPets(base)
+function forkCombatNotice(base, lazy = false) {
+    const draft = forkWithoutPets(base, lazy)
+    if (lazy) {
+        for (const key of noticeCollections) if (Object.hasOwn(base, key)) lazyCopy(draft, key, base[key])
+        for (const key of noticeAssets)
+            if (Object.hasOwn(base.player, key)) lazyCopy(draft.player, key, base.player[key])
+    }
     draft.pets = structuredClone(base.pets)
     return draft
 }
@@ -575,19 +623,7 @@ function forkV5Report(base) {
     const player = state.player
     const original = base.player
     assetsBefore.set(state, original)
-    for (const key of ['sbag_infos', 'soulessence_infos']) {
-        const value = original[key]
-        function install(next) {
-            Object.defineProperty(player, key, { value: next, enumerable: true, writable: true, configurable: true })
-            return next
-        }
-        Object.defineProperty(player, key, {
-            get: () => install(structuredClone(value)),
-            set: install,
-            configurable: true,
-            enumerable: true,
-        })
-    }
+    for (const key of noticeAssets) lazyCopy(player, key, original[key])
     return state
 }
 function prepareBattleAssets(state, original) {
@@ -2888,8 +2924,9 @@ export class Game {
                         ...(combatNotice && {
                             defer: true,
                             logDeferred: true,
-                            persistWhen: (draft, base) => persistCombatNotice(draft, base, summonNotice),
-                            fork: forkCombatNotice,
+                            persistWhen: (draft, base) =>
+                                persistCombatNotice(draft, base, summonNotice, this.store.layoutVersion === 5),
+                            fork: (base) => forkCombatNotice(base, this.store.layoutVersion === 5),
                         }),
                     }),
                 ),
