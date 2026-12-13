@@ -1,9 +1,33 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { forkCombatJournal, damageRecord } from '../src/damage-journal.js'
+import {
+    forkCombatJournal,
+    damageRecord,
+    writeDamageRecord,
+    sealDamageJournal,
+    ownDamageRecord,
+} from '../src/damage-journal.js'
 import { observeServerBreakElement } from '../src/combat-break.js'
 import { boundedSet } from '../src/combat-state.js'
 
+test('sealed record replacement invalidates only its writable block and isolates both forks', () => {
+    const key = String(5000000000)
+    const rows = Object.fromEntries(
+        Array.from({ length: 128 }, (_, i) => [String(5000000000 + i), ownDamageRecord({ snapshot: {}, n: i })]),
+    )
+    const parent = forkCombatJournal({ breakDamageElements: rows })
+    const before = sealDamageJournal(parent)
+    const next = { snapshot: { actor: { hp: 4 } }, n: 10 }
+    writeDamageRecord(parent, key, next)
+    const child = forkCombatJournal(parent)
+    writeDamageRecord(parent, key, ownDamageRecord({ snapshot: {}, n: 11 }))
+    const saved = sealDamageJournal(child)
+    next.snapshot.actor.hp = 0
+    assert.equal(damageRecord(before, key).n, 0)
+    assert.equal(damageRecord(parent, key).n, 11)
+    assert.equal(damageRecord(saved, key).snapshot.actor.hp, 4)
+    assert.equal(damageRecord(before, String(5000000100)), damageRecord(saved, String(5000000100)))
+})
 test('fast combat retains blocks without materializing or publishing failed hits', () => {
     const flat = {
         breakDamageElements: Object.fromEntries(

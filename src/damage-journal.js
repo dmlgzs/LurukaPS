@@ -30,17 +30,7 @@ export function reusableDamageRecord(row) {
 export function sealDamageJournal(battle) {
     const source = active(battle)
     if (!source) return
-    const blocks = source.blocks.map((block) => {
-        if (!sealedBlocks.has(block)) {
-            for (const row of block.values())
-                if (!immutable.has(row)) {
-                    block = structuredClone(block)
-                    break
-                }
-            sealedBlocks.add(block)
-        }
-        return block
-    })
+    const blocks = source.blocks.map((block) => (sealedBlocks.has(block) ? block : structuredClone(block)))
     source.owned.clear()
     const saved = {}
     return attach(saved, blocks, source.size)
@@ -103,6 +93,7 @@ export function forkCombatJournal(base, retainOnly = false) {
     let blocks, size, copy
     if (previous) {
         blocks = previous.blocks.slice()
+        previous.owned.clear()
         size = previous.size
         copy = Object.create(null)
         for (const key of Object.keys(base)) copy[key] = key === 'breakDamageElements' ? undefined : base[key]
@@ -117,9 +108,16 @@ export function forkCombatJournal(base, retainOnly = false) {
         // Legacy/mixed integer keys require the original Object.keys eviction order.
         if (size < blockSize || size > limit || !keys.every(nativeKey)) return copy
         blocks = []
-        for (let i = 0; i < size; i++) {
-            if (i % blockSize === 0) blocks.push(new Map())
-            blocks.at(-1).set(keys[i], map[keys[i]])
+        for (let start = 0; start < size; start += blockSize) {
+            const block = new Map()
+            let safe = true
+            for (let i = start; i < Math.min(start + blockSize, size); i++) {
+                const row = map[keys[i]]
+                block.set(keys[i], row)
+                safe = safe && immutable.has(row)
+            }
+            if (safe) sealedBlocks.add(block)
+            blocks.push(block)
         }
     }
     return attach(copy, blocks, size)
@@ -143,14 +141,15 @@ export function writeDamageRecord(battle, id, row) {
     const { blocks, owned } = journal
     function writable(i) {
         if (!owned.has(blocks[i])) {
-            blocks[i] = new Map(blocks[i])
+            const prior = blocks[i]
+            blocks[i] = new Map(prior)
+            if (sealedBlocks.has(prior)) sealedBlocks.add(blocks[i])
             owned.add(blocks[i])
         }
         return blocks[i]
     }
     const existing = locate(blocks, id)
-    if (existing >= 0) writable(existing).set(id, row)
-    else {
+    if (existing < 0) {
         if (journal.size === limit) {
             const first = writable(0)
             first.delete(first.keys().next().value)
@@ -158,10 +157,13 @@ export function writeDamageRecord(battle, id, row) {
         } else journal.size++
         if (blocks.at(-1).size === blockSize) {
             const tail = new Map()
+            sealedBlocks.add(tail)
             blocks.push(tail)
             owned.add(tail)
         }
-        writable(blocks.length - 1).set(id, row)
     }
+    const block = writable(existing >= 0 ? existing : blocks.length - 1)
+    if (!immutable.has(row)) sealedBlocks.delete(block)
+    block.set(id, row)
     return true
 }
