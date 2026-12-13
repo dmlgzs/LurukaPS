@@ -5,6 +5,7 @@ import {
     fundCurrentCombatActors,
 } from './combat-normal-current-fixture.js'
 import { refreshTaskProgress } from '../src/tasks.js'
+import { addItems, spend, upgradeInventory } from '../src/inventory.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -233,6 +234,114 @@ test('v5 summon retries follow the actual connection while saved actors are avai
         assert.equal(spawn(), '0')
     } finally {
         await store.closeAsync()
+    }
+})
+test('v5 inventory reports exact stack positions and preserves expiry, zero count and insertion order across rollback', (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 }),
+        initial = seed()
+    initial.player.basic_info.gold = 0
+    initial.player.sbag_infos = {
+        items: [
+            { guid: '1', itemid: 42, itemnum: 9, itemtype: 3, deadtime: 99 },
+            { guid: '2', itemid: 42, itemnum: 2, itemtype: 3, deadtime: 101 },
+            { guid: '3', itemid: 42, itemnum: 10, itemtype: 3 },
+        ],
+    }
+    initial.inventoryVersion = 1
+    initial.nextItemGuid = '9007199254740993'
+    try {
+        db.login('dirty-inventory', () => initial, { identityOnly: true })
+        db.db.exec(
+            "CREATE TRIGGER untouched_item BEFORE UPDATE ON items WHEN OLD.guid='1' BEGIN SELECT RAISE(ABORT,'changed expired stack');END",
+        )
+        const run = () =>
+            db.transact(
+                1,
+                0,
+                (s) => {
+                    const base = s.player.sbag_infos.items
+                    assert(Object.isFrozen(base))
+                    upgradeInventory(s)
+                    assert.equal(s.player.sbag_infos.items, base)
+                    const delta = spend(s, new Map([[42, 3]]), 0, 100)
+                    assert.deepEqual(
+                        delta.map((r) => [r.guid, r.itemnum]),
+                        [
+                            ['2', 0],
+                            ['3', 9],
+                        ],
+                    )
+                    addItems(s, [
+                        { itemid: 42, itemnum: 3 },
+                        { itemid: 51, itemnum: 4 },
+                    ])
+                    addItems(s, [{ itemid: 52, itemnum: 5 }])
+                    const items = s.player.sbag_infos.items
+                    assert.equal(items[0], base[0])
+                    assert.deepEqual([...changedRows(base, items)], ['1', '2', '3', '4'])
+                    assert.deepEqual(base, initial.player.sbag_infos.items)
+                },
+                { managedRows: true },
+            )
+        db.db.exec(
+            "CREATE TRIGGER failed_item BEFORE INSERT ON items WHEN NEW.item_id=52 BEGIN SELECT RAISE(ABORT,'failed append');END",
+        )
+        assert.throws(run, /failed append/)
+        assert.deepEqual(db.load(1).state, initial)
+        db.db.exec('DROP TRIGGER failed_item')
+        run()
+    } finally {
+        db.close()
+    }
+    const read = new Store(file)
+    try {
+        const after = read.load(1).state
+        assert.deepEqual(
+            after.player.sbag_infos.items.map((r) => [r.guid, r.itemnum]),
+            [
+                ['1', 9],
+                ['2', 0],
+                ['3', 12],
+                ['9007199254740993', 4],
+                ['9007199254740994', 5],
+            ],
+        )
+        assert.equal(after.nextItemGuid, '9007199254740995')
+    } finally {
+        read.close()
+    }
+})
+test('v5 exchange escrow and snack returns update only the reserved stack and preserve its GUID', (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const { store, session, call, state, game } = achievementFixture('stack-refunds', file)
+    try {
+        store.transact(session.id, 0, (s) => {
+            s.home.level = 6
+            s.player.basic_info.lv = 36
+            addItems(s, [
+                { itemid: 400101, itemnum: 7 },
+                { itemid: 9000101, itemnum: 10 },
+                { itemid: 9000102, itemnum: 8 },
+            ])
+        })
+        assert(game.tick(session.id, session).some((p) => p.id === 6219))
+        const original = state().player.sbag_infos.items
+        store.db.exec(
+            "CREATE TRIGGER unrelated_stack BEFORE UPDATE ON items WHEN OLD.item_id=9000102 BEGIN SELECT RAISE(ABORT,'unrelated stack');END",
+        )
+        call('CSAddExchangeObj', { id: 10360011, num: 7, type: 3 })
+        assert.equal(state().player.sbag_infos.items[0].itemnum, 0)
+        call('CSCancelExangeObj', { id: 10360011 })
+        assert.deepEqual(state().player.sbag_infos.items, original)
+        const slot = { source_bag: 1, source_slot: 0 }
+        call('OperateSnackBag', { ...slot, operate_type: 1, item_id: 9000101, item_num: 3 })
+        assert.equal(state().player.sbag_infos.items[1].itemnum, 7)
+        call('OperateSnackBag', { ...slot, operate_type: 0 })
+        assert.deepEqual(state().player.sbag_infos.items, original)
+    } finally {
+        store.close()
     }
 })
 test('v5 updates one pet, preserves borrowed snapshots and rolls back sibling rows', (t) => {

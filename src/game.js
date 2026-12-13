@@ -1603,7 +1603,7 @@ export class Game {
                 resumeArena = !!state.multiCampaign?.arena_status
                 return entryPackets
             }
-            const packets = this.store.transact(session.id, e.id, enter, { managedHistory: true })
+            const packets = this.store.transact(session.id, e.id, enter, { managedRows: true })
             session.entered = true
             // Only arena or room restoration needs another detached save.
             const activeState = resumeArena ? this.store.load(session.id).state : undefined,
@@ -2865,7 +2865,7 @@ export class Game {
                 systemUnlockPersistence(
                     dnaTreePersistence({
                         commitOwner,
-                        managedHistory: true,
+                        managedRows: true,
                         defer:
                             deferredMessages.has(e.name) &&
                             !(e.name === 'CSProtoBattleInfoReduce' && battleTeamRead?.route?.run_id),

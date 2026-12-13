@@ -1006,7 +1006,7 @@ export class CombatLayout {
         }
         return index
     }
-    restore(id, row, state, borrow, { eager = !borrow, managedHistory = false } = {}) {
+    restore(id, row, state, borrow, { eager = !borrow, managedRows = false } = {}) {
         const index = this.#index(id, row.revision, eager)
         if (state.__v5Rows !== index.rows.size + groupSize(index.groups))
             throw Error('Incomplete v5 player rows for ' + id)
@@ -1027,7 +1027,7 @@ export class CombatLayout {
                         : structuredClone(r.value))
             restoreRow(state, r.kind, r.key, value)
         }
-        restoreCollections(state, index, borrow, managedHistory)
+        restoreCollections(state, index, borrow, managedRows)
         for (const [kind, g] of index.groups) {
             const pair = nestedDomain.get(kind),
                 display = kind.startsWith(presentation),

@@ -6,7 +6,7 @@ import { splitPity, joinPity } from './gacha-storage.js'
 import { indexRoster } from './roster-index.js'
 import { createHomeIndexes, workDeadline, queueDeadline, collectionDeadline, ranchDeadline } from './home-deadlines.js'
 import { compactBindings, restoreBindings, bindingFlags, accessorySlot, heroList } from './binding-layout.js'
-import { changedRows, publishRows, historyFields } from './dirty-rows.js'
+import { changedRows, publishRows, managedFields } from './dirty-rows.js'
 import { coreDelta } from './player-core-layout.js'
 
 function collection(table, options) {
@@ -658,7 +658,7 @@ function storedGroup(name, spec, raw, cols, pk, freeze, eager) {
         Object.defineProperties(result, { value: { value: group.value }, rows: { value: group.rows } })
         result.pending = false
         result.nextOrdinal = group.nextOrdinal
-        if (historyFields.includes(name)) publishRows(group.value)
+        if (managedFields.includes(name)) publishRows(group.value)
         if (name === 'pets') indexRoster(result)
         return result
     }
@@ -746,7 +746,7 @@ export function copyDecoded(value) {
     }
     return copy
 }
-export function restoreCollections(state, index, borrow, managedHistory) {
+export function restoreCollections(state, index, borrow, managedRows) {
     const owned = new Set()
     const sizes = state.__collections ?? {}
     delete state.__collections
@@ -773,7 +773,7 @@ export function restoreCollections(state, index, borrow, managedHistory) {
         const value = group?.value ?? Object.freeze(spec.array ? [] : {})
         const restored = spec.join ? spec.join(value) : value
         parent[field] =
-            (borrow && !spec.single) || (managedHistory && historyFields.includes(name))
+            (borrow && !spec.single) || (managedRows && managedFields.includes(name))
                 ? restored
                 : spec.join || progressFields.includes(name)
                   ? structuredClone(restored)
@@ -785,7 +785,7 @@ export function restoreCollections(state, index, borrow, managedHistory) {
         if (!Object.hasOwn(sizes, name)) throw Error('Orphan collection ' + name)
 }
 const progressFields = ['journey.targets', 'achievements.entries']
-const tracked = [...progressFields, ...historyFields]
+const tracked = [...progressFields, ...managedFields]
 // The combat notice validator has compared every collection except the
 // independently updated achievement entries. Preserve identity across its
 // detached draft, without sharing mutable shells or reordering string keys.
@@ -832,6 +832,8 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
         const value = input[position],
             key = keyOf(spec, value, position),
             before = old.rows.get(key)
+        if (spec.array && spec.key && (position >= old.value.length ? before : old.value[position]?.[spec.key] !== key))
+            throw Error('Invalid appended or replaced ' + name + ' identity')
         if (patch.has(key)) throw Error('Duplicate v5 collection key ' + key)
         if (before && isDeepStrictEqual(before.value, value)) continue
         if (!before) count++

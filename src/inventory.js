@@ -1,4 +1,5 @@
 import { recordNoviceCounter } from './novice-counters.js'
+import { editStacks } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { syncCurrencyMirrors } from './currency.js'
@@ -26,8 +27,14 @@ export function upgradeInventory(state) {
         if (!/^\d+$/.test(id) || BigInt(id) === 0n || BigInt(id) > 0xffffffffffffffffn || seen.has(String(BigInt(id))))
             id = allocate()
         else id = String(BigInt(id))
-        item.guid = id
-        item.itemtype ??= 3
+        if (item.guid !== id || item.itemtype == null) {
+            if (Object.isFrozen(items)) {
+                state.player.sbag_infos.items = structuredClone(items)
+                return upgradeInventory(state)
+            }
+            item.guid = id
+            item.itemtype ??= 3
+        }
         seen.add(id)
     }
     for (const id of used) if (BigInt(id) >= next) next = BigInt(id) + 1n
@@ -66,7 +73,13 @@ export function spend(state, costs, gold = 0, now = Math.floor(Date.now() / 1000
             if (!left) break
         }
     }
-    for (const [stack, n] of plan) stack.itemnum -= n
+    if (plan.length)
+        editStacks(state, (_, write) => {
+            for (const entry of plan) {
+                const stack = (entry[0] = write(entry[0]))
+                stack.itemnum -= entry[1]
+            }
+        })
     state.player.basic_info.gold -= gold
     if (plan.length) pruneAutoCropShortcuts(state)
     if (gold) syncCurrencyMirrors(state.player)
@@ -96,21 +109,22 @@ export function spendCurrency(state, id, amount) {
 }
 export function addItems(state, items) {
     if (state.inventoryVersion !== 1) upgradeInventory(state)
-    const bag = state.player.sbag_infos.items
-    for (const item of items) {
-        ensure(
-            Number.isInteger(item.itemid) && item.itemid > 0 && Number.isInteger(item.itemnum) && item.itemnum > 0,
-            'Invalid reward',
-        )
-        let current = bag.find((x) => x.itemid === item.itemid && !x.deadtime)
-        if (!current) {
-            const guid = BigInt(state.nextItemGuid)
-            ensure(guid <= 0xffffffffffffffffn, 'Item identity space exhausted')
-            state.nextItemGuid = String(guid + 1n)
-            current = { itemid: item.itemid, itemnum: 0, itemtype: 3, guid: String(guid) }
-            bag.push(current)
+    editStacks(state, (bag, write) => {
+        for (const item of items) {
+            ensure(
+                Number.isInteger(item.itemid) && item.itemid > 0 && Number.isInteger(item.itemnum) && item.itemnum > 0,
+                'Invalid reward',
+            )
+            let current = bag.find((x) => x.itemid === item.itemid && !x.deadtime)
+            if (!current) {
+                const guid = BigInt(state.nextItemGuid)
+                ensure(guid <= 0xffffffffffffffffn, 'Item identity space exhausted')
+                state.nextItemGuid = String(guid + 1n)
+                current = { itemid: item.itemid, itemnum: 0, itemtype: 3, guid: String(guid) }
+                bag.push(current)
+            }
+            ensure(current.itemnum + item.itemnum <= 0xffffffff, 'Item count overflow')
+            write(current).itemnum += item.itemnum
         }
-        ensure(current.itemnum + item.itemnum <= 0xffffffff, 'Item count overflow')
-        current.itemnum += item.itemnum
-    }
+    })
 }

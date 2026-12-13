@@ -150,7 +150,7 @@ test('v5 paid ten-draw propagates only new history positions, rolls back and rep
             (s) => {
                 s.gacha.nextRecordId = s.gacha.history.at(-1).record_id
             },
-            { managedHistory: true },
+            { managedRows: true },
         )
         const duplicate = f.saved()
         assert.throws(() => f.call('GachaDraw', { pool_id: 1001, draw_count: 1 }), /duplicate or not monotonic/)

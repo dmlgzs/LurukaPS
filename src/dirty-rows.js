@@ -2,15 +2,19 @@
 // dictionaries originating in the published index qualify for sparse writes.
 const versions = new WeakMap()
 const storyFields = ['storyIds', 'storyWatches']
-export const historyFields = [...storyFields, 'gacha.history']
-export function copyWithHistory(base) {
+export const managedFields = [...storyFields, 'gacha.history', 'player.sbag_infos.items']
+export function copyWithTrackedRows(base) {
     const shared = storyFields.filter((key) => versions.has(base[key]))
     const draws = versions.has(base.gacha?.history)
-    if (!shared.length && !draws) return structuredClone(base)
+    const bag = base.player?.sbag_infos
+    const items = versions.has(bag?.items)
+    if (!shared.length && !draws && !items) return structuredClone(base)
     const draft = { ...base }
+    if (items) draft.player = { ...base.player, sbag_infos: { ...bag, items: undefined } }
     if (draws) draft.gacha = { ...base.gacha, history: undefined }
     for (const key of shared) draft[key] = undefined
     const copy = structuredClone(draft)
+    if (items) copy.player.sbag_infos.items = bag.items
     for (const key of shared) copy[key] = base[key]
     if (draws) copy.gacha.history = base.gacha.history
     return copy
@@ -60,6 +64,40 @@ export function setHistoryRow(state, field, key, value) {
     if (parent) link(parent, next, [String(key)])
     state[field] = next
 }
+// Inventory operations append or adjust quantities without removing stacks.
+// Identity repair and wholesale replacement stay on the general diff path.
+export function editStacks(state, apply) {
+    const bag = state.player.sbag_infos,
+        base = bag.items
+    if (!Object.isFrozen(base)) return apply(base, (row) => row)
+    const next = base.slice(),
+        keys = new Set()
+    const result = apply(next, (row) => {
+        if (!Object.isFrozen(row)) return row
+        const i = base.indexOf(row)
+        if (i < 0) throw Error('Item stack does not belong to this inventory')
+        if (next[i] === row) {
+            next[i] = { ...row }
+            keys.add(String(i))
+        }
+        return next[i]
+    })
+    for (let i = base.length; i < next.length; i++) keys.add(String(i))
+    if (!keys.size) return result
+    const parent = versions.get(base)
+    for (const key of keys) {
+        const row = next[key]
+        if (Object.values(row).some((v) => v !== null && typeof v === 'object' && !Object.isFrozen(v))) {
+            bag.items = structuredClone(next)
+            return result
+        }
+        Object.freeze(row)
+    }
+    if (parent) link(parent, next, [...keys])
+    else Object.freeze(next)
+    bag.items = next
+    return result
+}
 // The two progress observers replace complete rows and return exactly the
 // changed IDs. Existing rows are frozen so an in-place edit cannot leak.
 export function observeRows(state, root, field, observe) {
@@ -98,11 +136,13 @@ export function changedRows(base, current) {
     const stop = versions.get(base)
     let token = versions.get(current)
     if (!stop || !token) return
-    const keys = new Set()
+    const chain = []
     while (token !== stop) {
         if (!token.parent) return
-        for (const key of token.keys) keys.add(key)
+        chain.push(token.keys)
         token = token.parent
     }
+    const keys = new Set()
+    for (let i = chain.length - 1; i >= 0; i--) for (const key of chain[i]) keys.add(key)
     return keys
 }
