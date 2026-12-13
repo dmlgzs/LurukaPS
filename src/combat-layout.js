@@ -1301,7 +1301,7 @@ export class CombatLayout {
         const core = movementCore(old.core, world)
         const chars = old.chars + (core === old.core ? 0 : coreSize(core) - coreSize(old.core))
         return {
-            json,
+            json: null,
             sections: {},
             index: { ...old, header: { state: json, revision: revision + 1 }, core, position, chars },
             changes: {
@@ -1388,12 +1388,15 @@ export class CombatLayout {
             __v5Rows: rows.size + groupSize(groups),
         })
         for (const [k, r] of previous.rows) if (!rows.has(k)) changes.push([r.kind, r.key, -1])
+        const header = this.#online.has(id) ? { state: json, revision: revision + 1 } : undefined
         return {
-            json,
+            // Null omits a write only when the exact committed revision owns
+            // the same bytes. Keep the complete header in the private index.
+            json: header && previous.header?.revision === revision && previous.header.state === json ? null : json,
             sections: {},
             index: {
                 tails,
-                header: this.#online.has(id) ? { state: json, revision: revision + 1 } : undefined,
+                header,
                 rows,
                 groups,
                 core,

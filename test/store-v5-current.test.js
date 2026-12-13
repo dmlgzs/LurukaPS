@@ -940,6 +940,16 @@ test('v5 11073 writes only position and ground recovery unless another domain ch
             0,
         )
         full.mock.resetCalls()
+        const posted = []
+        const post = Worker.prototype.postMessage
+        t.mock.method(Worker.prototype, 'postMessage', function (message, ...args) {
+            if (message.rows) posted.push(message.rows[0].json)
+            return post.call(this, message, ...args)
+        })
+        const last = store.playerById.get(id)
+        store.db.exec(
+            "CREATE TRIGGER no_header BEFORE UPDATE OF state ON players BEGIN SELECT RAISE(ABORT,'rewrote stable header'); END",
+        )
         move(11)
         const first = store.flushDeferred()
         move(12)
@@ -947,6 +957,9 @@ test('v5 11073 writes only position and ground recovery unless another domain ch
         assert.equal(store.db.prepare('SELECT pos_x FROM players').pluck().get(), 11)
         await store.flushDeferred()
         assert.equal(full.mock.callCount(), 0)
+        assert.deepEqual(posted, [null, null])
+        assert.deepEqual(store.playerById.get(id), { state: last.state, revision: last.revision + 2 })
+        store.db.exec('DROP TRIGGER no_header')
         const moved = state()
         assert.deepEqual(moved.world.pos, { x: 12, y: 0, z: 0 })
         assert.equal(moved.world.fall_recovery.ground.pos.x, 12)
@@ -964,6 +977,7 @@ test('v5 11073 writes only position and ground recovery unless another domain ch
         )
         move(13)
         await store.flushDeferred()
+        assert.equal(typeof posted.at(-1), 'string')
         assert.equal(full.mock.callCount(), 1)
         assert.equal(state().world.scene_transition, undefined)
         assert.equal(state().mixedProgress.count, 42)

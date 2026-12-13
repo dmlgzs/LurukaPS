@@ -250,8 +250,12 @@ export function columnWriter(db) {
             throw Error('Missing stored row in ' + table)
     }
     function saveHeader(id, revision, { json, changes }, coords) {
-        const set = ['state=?', 'revision=revision+1', 'updated_at=?'],
-            values = [json, Date.now()]
+        const set = ['revision=revision+1', 'updated_at=?'],
+            values = [Date.now()]
+        if (json !== null) {
+            set.push('state=?')
+            values.push(json)
+        }
         append(set, values, coreColumns, changes.core)
         append(set, values, coords, changes.position)
         return statementFor('players', set, 'account_id=? AND revision=?').run(...values, id, revision).changes === 1
