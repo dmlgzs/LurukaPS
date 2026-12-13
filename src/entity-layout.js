@@ -2,7 +2,7 @@
 // Nullable columns represent an absent property. Explicit nulls and legacy
 // values of a different wire type retain their exact shape in extra.
 import { isDeepStrictEqual } from 'node:util'
-import { worldDelta } from './world-object-draft.js'
+import { worldDelta, reinsertedWorldKeys } from './world-object-draft.js'
 import { splitPity, joinPity } from './gacha-storage.js'
 import { indexRoster } from './roster-index.js'
 import { createHomeIndexes, workDeadline, queueDeadline, collectionDeadline, ranchDeadline } from './home-deadlines.js'
@@ -830,6 +830,7 @@ export function publishCollections(groups) {
 function sparseGroup(name, spec, old, input, keys, changes, freeze) {
     const patch = new Map()
     const world = name === 'worldObjects'
+    const moved = world ? reinsertedWorldKeys(input) : undefined
     let chars = old.chars,
         count = old.rows.size,
         nextOrdinal = old.nextOrdinal ?? count
@@ -850,9 +851,10 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
         if (spec.array && spec.key && (position >= old.value.length ? before : old.value[position]?.[spec.key] !== key))
             throw Error('Invalid appended or replaced ' + name + ' identity')
         if (patch.has(key)) throw Error('Duplicate v5 collection key ' + key)
-        if (before && isDeepStrictEqual(before.value, value)) continue
+        const appendAgain = moved?.has(key)
+        if (!appendAgain && before && isDeepStrictEqual(before.value, value)) continue
         if (!before) count++
-        const ordinal = before?.ordinal ?? nextOrdinal++,
+        const ordinal = before && !appendAgain ? before.ordinal : nextOrdinal++,
             encoded = encode(spec, value)
         const row = record(spec, key, ordinal, encoded, freeze)
         patch.set(key, row)
@@ -863,8 +865,8 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
         if (!patch.size) return old
         const value = Object.assign(Object.create(null), old.value)
         for (const [key, row] of patch) {
+            if (!row || moved?.has(key)) delete value[key]
             if (row) value[key] = row.value
-            else delete value[key]
         }
         input = sealCollection(value)
     }

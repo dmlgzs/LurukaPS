@@ -1,4 +1,5 @@
 import { managedRandomHabitat } from './world-random-habitats.js'
+import { worldView } from './world-object-draft.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { selectedWorldDifficulty } from './world-difficulty-catalogue.js'
 import { TaskGraphs, asList, nodeConditions } from './tasks.js'
@@ -67,7 +68,7 @@ export function enemyDefinition(tables, state, uuid, report = null) {
         previous.battle === state.combat &&
         previous.epoch === state.combat?.runtimeEpoch &&
         previous.map === map &&
-        !state.worldObjects?.[previous.objectKey]?.expand_data &&
+        !worldView(state)?.[previous.objectKey]?.expand_data &&
         previous.activations === state.combat?.enemyActivations &&
         previous.level === state.combat?.entities?.[uuid]?.level &&
         (previous.difficulty === undefined || previous.difficulty === selectedWorldDifficulty(tables, state))
@@ -79,7 +80,7 @@ export function enemyDefinition(tables, state, uuid, report = null) {
     const slot = Number((id >> 32n) & 0xffffffn),
         object = Number(id & 0xffffffffn)
     const objectKey = eligible && kind === 3 ? map + ':' + object : null
-    const reusable = objectKey !== null && !state.worldObjects?.[objectKey]?.expand_data
+    const reusable = objectKey !== null && !worldView(state)?.[objectKey]?.expand_data
     let cached = catalogs.get(tables)
     if (!cached) {
         cached = { world: new WorldObjectCatalog(tables, tables.abyss_directory), graphs: new TaskGraphs(tables) }
@@ -150,7 +151,7 @@ export function enemyDefinition(tables, state, uuid, report = null) {
                 }
             if (row) {
                 worldRow = row
-                const record = state.worldObjects?.[state.world.map_id + ':' + object]
+                const record = worldView(state)?.[state.world.map_id + ':' + object]
                 const dynamic = record?.expand_data?.dynamic_obj
                 const spawner = cached.world.find('world_spawner', dynamic?.spawner_id || row.spawnerId)
                 if (spawner?.objectType === 50) {

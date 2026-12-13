@@ -1,4 +1,5 @@
 import { achievementFixture } from './achievement-fixture.js'
+import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import {
     qualifyCurrentCombatWorld,
     currentFixedGroup,
@@ -681,6 +682,56 @@ test('v5 progress sends dirty IDs across overlapping generations, rejected edits
         )
     } finally {
         again.close()
+    }
+})
+test('v5 commission entry only registers the current map and rolls back failed scene inserts', (t) => {
+    const f = materialServerFixture('v5-commission-map', { layoutVersion: 5 })
+    try {
+        const id = f.state().player.basic_info.id,
+            map = f.catalog.get(9).scene.id
+        f.store.transact(id, 0, (s) => {
+            s.tasks = []
+            s.entrust ??= { records: {}, starRewards: {}, nextInstanceId: 1 }
+            s.entrust.records[8] = {
+                entrust_id: 8,
+                entrust_star: 3,
+                success_time: '1790000000',
+                group_id: 1,
+                difficulty_id: 0,
+                entrust_start_bit: 7,
+                first_reward_claimed: true,
+            }
+            s.worldObjects[map + '0:1'] = { obj_id: 1, claims: { prior: true } }
+            s.worldObjects[map + ':1'] = { obj_id: 1, active: false }
+            s.worldObjects[map + ':987654321'] = { obj_id: 987654321, active: true }
+        })
+        const prior = f.store.read(id, (s) => s.worldObjects)
+        const pack = CombatLayout.prototype.pack
+        let keys
+        t.mock.method(CombatLayout.prototype, 'pack', function (account, s, rev, base) {
+            keys = worldDelta(base.collections.get('worldObjects').value, s.worldObjects)
+            return pack.call(this, account, s, rev, base)
+        })
+        const enter = () => f.call('EnterEntrust', { entrust_id: 9 })
+        f.store.db.exec(
+            "CREATE TRIGGER fail_scene AFTER INSERT ON world_objects BEGIN SELECT RAISE(ABORT,'abort scene'); END",
+        )
+        assert.throws(enter, /abort scene/)
+        assert.deepEqual(f.state().worldObjects, prior)
+        f.store.db.exec('DROP TRIGGER fail_scene')
+        enter()
+        const state = f.state()
+        assert.equal(state.world.map_id, map)
+        assert.equal(state.worldObjects[map + ':987654321'], undefined)
+        assert(state.worldObjects[map + ':1'].pos)
+        assert.deepEqual(state.worldObjects[map + '0:1'], prior[map + '0:1'])
+        const scene = Object.keys(state.worldObjects).filter((k) => k.startsWith(map + ':'))
+        assert(scene.length > 0)
+        assert.deepEqual(keys, new Set([...scene, map + ':987654321']))
+        assert.deepEqual(Object.keys(state.worldObjects).slice(-scene.length), scene)
+        assert.equal(prior[map + ':1'].active, false)
+    } finally {
+        f.close()
     }
 })
 test('v5 11073 writes only position and ground recovery unless another domain changed', async (t) => {

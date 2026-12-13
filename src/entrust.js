@@ -1,5 +1,6 @@
 import { repeatDungeon, repeatEventTables, recordRepeatVictory } from './repeat-event.js'
 import { combatEntityStates } from './combat-enemy-lifecycle.js'
+import { clearMapObjects, worldView, editWorld, putWorld } from './world-object-draft.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
 import { currentMapMember } from './current-map-member.js'
 import { currentMapMemberAttribute } from './current-map-attributes.js'
@@ -546,11 +547,11 @@ export function ensureEntrustSceneObjects(
         if (run.battle_complete && !run.chest_claimed && !entrustChestGivenUp(tables, run))
             run.chest_ready_time = now ?? run.chest_ready_time
     }
-    const records = (state.worldObjects ??= {})
+    if (!worldView(state)) state.worldObjects = {}
     let changed = false
     const stages = getEntrustCatalog(tables).stages(run.entrust_id, run.kind)
     if (run.sceneObjectVersion !== 4) {
-        for (const key of Object.keys(records)) if (key.startsWith(`${run.map_id}:`)) delete records[key]
+        clearMapObjects(state, run.map_id)
         if (state.combat?.map_id === run.map_id) delete state.combat
         const alreadyWon =
             run.status === 3 &&
@@ -580,14 +581,14 @@ export function ensureEntrustSceneObjects(
     const crisisActive = crisisVisibility && new Set(crisisVisibility.active_ids)
     for (const row of tables.get(`worldmap_${run.map_id}`)) {
         const key = `${run.map_id}:${row.id}`
-        if (records[key]) continue
+        if (worldView(state)[key]) continue
         const coordinates = String(row.position).split('|').map(Number)
         ensure(
             coordinates.length === 3 && coordinates.every(Number.isFinite),
             'Invalid entrust object position',
             ErrorCode.GameConfig,
         )
-        records[key] = {
+        putWorld(state, key, {
             obj_id: row.id,
             active: true,
             complete: !!row.initialCompleteState,
@@ -597,7 +598,7 @@ export function ensureEntrustSceneObjects(
                 z: Math.round(coordinates[2] * 100),
             },
             state_data: { step: 0, complete: !!row.initialCompleteState },
-        }
+        })
         changed = true
     }
     if (state.combat?.map_id === run.map_id)
@@ -605,7 +606,7 @@ export function ensureEntrustSceneObjects(
     const battle = combatState(state, run.start_time)
     const stagesById = new Map(stages.map((stage) => [stage.row.id, stage]))
     for (const row of tables.get(`worldmap_${run.map_id}`)) {
-        const record = records[`${run.map_id}:${row.id}`]
+        const record = editWorld(state, `${run.map_id}:${row.id}`)
         const stage = stagesById.get(row.id)
         if (stage) {
             const finished = stage.index < run.stage_index
@@ -701,7 +702,7 @@ export function ensureEntrustSceneObjects(
             battle_group: { monsters, world_indexes },
         }
     }
-    run.scene_objects = Object.entries(records)
+    run.scene_objects = Object.entries(worldView(state))
         .filter(([key]) => key.startsWith(`${run.map_id}:`))
         .map(([, value]) => {
             const { claims, ...object } = value
@@ -724,7 +725,7 @@ export function refreshSharedEntrustChest(tables, state) {
     if (!state.sharedTeamRun || !run?.battle_complete || state.world.map_id !== run.map_id) return false
     const last = getEntrustCatalog(tables).stages(run.entrust_id, run.kind).at(-1)
     ensure(last?.type === 30, 'Shared personal chest stage is unavailable', ErrorCode.GameConfig)
-    const record = state.worldObjects?.[`${run.map_id}:${last.row.id}`],
+    const record = editWorld(state, `${run.map_id}:${last.row.id}`),
         givenUp = entrustChestGivenUp(tables, run),
         finished = !!run.chest_claimed || givenUp
     ensure(record, 'Shared personal chest object is unavailable', ErrorCode.GameConfig)
@@ -733,7 +734,7 @@ export function refreshSharedEntrustChest(tables, state) {
     record.complete = finished
     record.state_data = { ...record.state_data, step: finished ? 1 : 0, complete: finished }
     run.stage_index = last.index + (finished ? 1 : 0)
-    run.scene_objects = Object.entries(state.worldObjects)
+    run.scene_objects = Object.entries(worldView(state))
         .filter(([key]) => key.startsWith(`${run.map_id}:`))
         .map(([, value]) => {
             const { claims, ...object } = value

@@ -18,6 +18,9 @@ export function worldDelta(base, rows) {
     const change = changes.get(rows)
     if (change?.base === base) return change.keys
 }
+export function reinsertedWorldKeys(rows) {
+    return changes.get(rows)?.moved
+}
 export function worldView(state) {
     return draftOf(state)?.rows ?? state.worldObjects
 }
@@ -65,8 +68,12 @@ export function putWorld(state, key, value) {
     const draft = draftOf(state)
     if (!draft) return ((state.worldObjects ??= {})[key] = value)
     const rows = writable(draft)
-    // Reinsertions move a string key to the end. Preserve the full order.
-    if (!Object.hasOwn(rows, key) && draft.keys.has(key)) changes.delete(rows)
+    // Reinsertions append in the order of the new writes, not the deletions.
+    if (!Object.hasOwn(rows, key) && draft.keys.delete(key) && Object.hasOwn(draft.base, key)) {
+        const change = changes.get(rows)
+        change.moved ??= new Set()
+        change.moved.add(key)
+    }
     draft.keys.add(key)
     // A replacement can contain frozen descendants spread from the prior
     // row. Own them too, in case a later legacy handler edits that subtree.
@@ -82,4 +89,8 @@ export function removeWorld(state, key) {
     if (!Object.hasOwn(draft.rows, key)) return true
     draft.keys.add(key)
     return delete writable(draft)[key]
+}
+export function clearMapObjects(state, mapId) {
+    const prefix = mapId + ':'
+    for (const key of Object.keys(worldView(state) ?? {})) if (key.startsWith(prefix)) removeWorld(state, key)
 }

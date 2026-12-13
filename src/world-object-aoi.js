@@ -1,4 +1,5 @@
 import { randomHabitatActorScope, inactiveRandomHabitatGroup } from './world-random-habitats.js'
+import { worldView } from './world-object-draft.js'
 import { inactiveWorldEnemyRespawnGroup } from './world-enemy-respawn-state.js'
 import { enemyWireHp, enemyPhaseInfo, pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { currentCaptureResult, clearSupersededCaptureTombstone } from './pet-capture-scope.js'
@@ -860,9 +861,10 @@ const worldFields = [
 ]
 export function dynamicWorldObjectSnapshot(tables, state, mapId) {
     ensure(positive(mapId) && tables.find('world_city', mapId), 'Unknown dynamic-object map', ErrorCode.InvalidTarget)
-    valid(state.worldObjects === undefined || object(state.worldObjects), 'Dynamic world-object storage is malformed')
+    const records = worldView(state)
+    valid(records === undefined || object(records), 'Dynamic world-object storage is malformed')
     const objs = []
-    for (const [key, record] of Object.entries(state.worldObjects ?? {})) {
+    for (const [key, record] of Object.entries(records ?? {})) {
         if (!key.startsWith(mapId + ':') || !record?.expand_data?.dynamic_obj) continue
         const id = Number(key.slice(String(mapId).length + 1)),
             dynamic = record.expand_data.dynamic_obj

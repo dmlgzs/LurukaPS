@@ -11,11 +11,11 @@ import { getEntrustCatalog } from '../src/entrust.js'
 import { materialDungeonUnlocked } from '../src/material-dungeons.js'
 import { restoreMissingStamina } from '../src/currency.js'
 
-export function materialServerFixture(name, { previousClears = [], tables: suppliedTables } = {}) {
+export function materialServerFixture(name, { previousClears = [], tables: suppliedTables, layoutVersion } = {}) {
     const config = configuration(),
         tables = suppliedTables ?? new Tables(config.tables),
         protocol = new Protocol(config.base),
-        store = new Store(':memory:'),
+        store = new Store(':memory:', { layoutVersion }),
         graphs = new TaskGraphs(tables),
         trace = []
     let nowMs = 1800000000000,

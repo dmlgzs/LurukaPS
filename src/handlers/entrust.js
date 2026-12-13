@@ -1,4 +1,5 @@
 import { publishMaterialCampaignClock } from '../material-campaign-clock.js'
+import { clearMapObjects, worldView, hasWorldDraft } from '../world-object-draft.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { publishCombatSceneSnapshot } from '../combat-scene-snapshots.js'
 import { captureRepeatFormation } from '../repeat-formation.js'
@@ -226,7 +227,7 @@ export function syncEntrustEnemyBattle(c, previousEnemyObjectId, publishObjects 
     if (!run || run.map_id !== c.state.world.map_id || c.state.combat?.map_id !== run.map_id) return
     ensure(!c.state.sharedTeamRun, 'Shared NPC control requires its canonical adapter', ErrorCode.FunctionClosed)
     const enemies = Object.values(c.state.combat.entities ?? {}).filter(
-        (enemy) => c.state.worldObjects?.[`${run.map_id}:${enemy.object_id}`]?.active,
+        (enemy) => worldView(c.state)?.[`${run.map_id}:${enemy.object_id}`]?.active,
     )
     const infos = enemies.map((enemy) => ({
         uuid: enemy.uuid,
@@ -436,11 +437,13 @@ export function advanceEntrustCombat(c, deadGroups = new Set()) {
     }
     // Battle reports share untouched world records. Fork these ten-ish scene
     // objects only when a wave ends, not on each high-frequency hit.
-    c.state.worldObjects = { ...c.state.worldObjects }
-    for (const object of run.scene_objects ?? []) {
-        const key = `${run.map_id}:${object.obj_id}`
-        const value = c.state.worldObjects[key]
-        if (value) c.state.worldObjects[key] = { ...value, state_data: { ...value.state_data } }
+    if (!hasWorldDraft(c.state)) {
+        c.state.worldObjects = { ...c.state.worldObjects }
+        for (const object of run.scene_objects ?? []) {
+            const key = `${run.map_id}:${object.obj_id}`
+            const value = c.state.worldObjects[key]
+            if (value) c.state.worldObjects[key] = { ...value, state_data: { ...value.state_data } }
+        }
     }
     run.stage_index = stages[position + 1].index
     if ([30, 33].includes(stages[position + 1].type)) run.end_time = c.now
@@ -658,8 +661,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         entrust.run = run
         Object.assign(w, tables.position(config.point))
         delete c.state.combat
-        for (const key of Object.keys(c.state.worldObjects ?? {}))
-            if (key.startsWith(`${run.map_id}:`)) delete c.state.worldObjects[key]
+        clearMapObjects(c.state, run.map_id)
     }
     ensureEntrustSceneObjects(tables, c.state, c.now)
     const publishDungeon = () => {

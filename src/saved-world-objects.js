@@ -139,7 +139,7 @@ export function savedWorldObjectSnapshot(tables, state, map) {
     // Explicit dynamic envelopes have their own current receiver path and
     // spawner validation. Missing static IDs must not erase those actors.
     if (current) dynamicWorldObjectSnapshot(tables, state, map)
-    return Object.entries(state.worldObjects ?? {})
+    return Object.entries(worldView(state) ?? {})
         .filter(([key, record]) => {
             if (!key.startsWith(map + ':') || !isCurrentSavedWorldObject(tables, state, key)) return false
             if (!current || record?.expand_data?.dynamic_obj) return true
