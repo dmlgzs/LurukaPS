@@ -1356,6 +1356,38 @@ test('v5 async shutdown drains overlapping generations and retains ownership aft
         reopened.close()
     }
 })
+test('v5 prewarms a single writer after online admission and never publishes or saves on warmup', async (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5, flushIntervalMs: 60000 })
+    const workers = []
+    const watch = (worker) => workers.push(worker)
+    process.on('worker', watch)
+    const turn = () => new Promise((resolve) => setImmediate(resolve))
+    try {
+        db.login('warm-a', seed)
+        db.login('warm-b', () => ({ n: 0 }))
+        db.setOnline(1, true, 'transient')
+        db.setOnline(1, false)
+        await turn()
+        assert.equal(workers.length, 0)
+        db.setOnline(1, true, 'owner')
+        db.setOnline(2, true, 'another')
+        assert.equal(workers.length, 0)
+        await turn()
+        await turn()
+        assert.equal(workers.length, 1)
+        assert.equal(db.activeFlush, undefined)
+        assert.equal(db.playerById.get(1).revision, 0)
+        assert.equal(db.db.prepare("SELECT count(*) FROM receipts WHERE domain='@commit'").pluck().get(), 0)
+        db.transact(1, 10705, (s) => s.combat.entities[guid].hp--, { defer: true })
+        await db.flushDeferred()
+        assert.equal(db.playerById.get(1).revision, 1)
+        assert.equal(db.load(1).state.combat.entities[guid].hp, 99)
+        assert.equal(workers.length, 1)
+    } finally {
+        process.off('worker', watch)
+        await db.closeAsync()
+    }
+})
 test('v5 worker observes synchronous commits, schema changes and releases its handle on shutdown', async (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5, exclusive: true })

@@ -484,6 +484,18 @@ export class Store {
                 this.savedReadTokens.delete(id)
                 if (scope) this.#connections.set(id, { scope, token })
                 else this.#connections.delete(id)
+                // Warm one idle worker outside the login callback. Its SQLite
+                // connection remains unopened until the first real batch.
+                if (scope && !current && this.#connections.size === 1 && !this.#writer && !this.db.memory) {
+                    setImmediate(() => {
+                        if (!this.db.open || !this.#connections.size || this.#writer) return
+                        try {
+                            this.#writerThread()
+                        } catch (error) {
+                            console.warn('Player writer warmup: ' + error.message)
+                        }
+                    }).unref()
+                }
             }
         }
         this.#sections.setOnline?.(id, online)
@@ -1001,7 +1013,7 @@ export class Store {
             this.#completeFlush(job, error)
         }
     }
-    #sendFlush(job) {
+    #writerThread() {
         if (!this.#writer) {
             const writer = new Worker(new URL('./store-writer.js', import.meta.url), {
                 workerData: path.resolve(this.db.name),
@@ -1029,9 +1041,13 @@ export class Store {
                 }
                 this.#finishFlush('Player writer exited')
             })
+            writer.unref()
         }
+        return this.#writer
+    }
+    #sendFlush(job) {
         const status = new Int32Array(new SharedArrayBuffer(8))
-        const writer = this.#writer
+        const writer = this.#writerThread()
         const seq = ++this.#sequence,
             batchId = randomUUID()
         writer.postMessage({ batchId, rows: writerRows(job.rows), status, seq })
