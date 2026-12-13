@@ -505,10 +505,19 @@ export class Store {
         const prior = this.pending.get(id)
         return !!(prior && (prior.retryRequired || (logDeferred && prior.logs?.length >= 256)))
     }
-    transact(id, messageId, fn, { defer = false, fork, persistWhen, logDeferred = false, skipUnchanged = false } = {}) {
+    waitingForCommit(id) {
+        return this.#flight?.commits?.has(id) ?? false
+    }
+    transact(
+        id,
+        messageId,
+        fn,
+        { defer = false, fork, persistWhen, logDeferred = false, skipUnchanged = false, commitOwner } = {},
+    ) {
         if (this.commitHook && (defer || skipUnchanged || this.commitHook.id !== id))
             throw Error('Administrative operation requires its target durable transaction')
         if (defer) {
+            if (this.waitingForCommit(id)) this.#finishFlush()
             this.#assertWritable(id)
             // Do not run the next callback if saving its acknowledged prefix
             // fails. Retrying the callback could repeat RNG or external effects.
@@ -524,24 +533,47 @@ export class Store {
                 result = fn(state)
             if (result?.then) throw Error('Asynchronous player transaction is forbidden')
             if (persistWhen?.(state, base)) {
-                this.#finishFlush()
-                const previousLogs = this.pending.get(id)?.logs ?? []
-                const committed = this.db
-                    .transaction(() => {
-                        const snap = this.#snapshot(id, state, pending?.revision ?? revision)
-                        this.#sql.save(id, pending?.revision ?? revision, snap)
-                        this.#sql.audit(id, previousLogs, messageId)
-                        return snap
-                    })
-                    .immediate()
-                this.pending.delete(id)
-                this.savedReadTokens.delete(id)
-                this.#flushed.delete(id)
-                if (committed && !this.db.inTransaction) {
-                    const next = (pending?.revision ?? revision) + 1
-                    this.#publish(id, next, committed.journal, committed.index)
-                    retainSnapshot(this.#flushed, id, next, committed)
+                // A durable edge was discovered after the synchronous handler.
+                // Keep its private draft off the published generation. Finish
+                // it before waking queued readers; never rerun the handler.
+                const commit = () => {
+                    const previousLogs = this.pending.get(id)?.logs ?? []
+                    const committed = this.db
+                        .transaction(() => {
+                            const snap = this.#snapshot(id, state, pending?.revision ?? revision)
+                            this.#sql.save(id, pending?.revision ?? revision, snap)
+                            this.#sql.audit(id, previousLogs, messageId)
+                            return snap
+                        })
+                        .immediate()
+                    this.pending.delete(id)
+                    this.savedReadTokens.delete(id)
+                    this.#flushed.delete(id)
+                    if (committed && !this.db.inTransaction) {
+                        const next = (pending?.revision ?? revision) + 1
+                        this.#publish(id, next, committed.journal, committed.index)
+                        retainSnapshot(this.#flushed, id, next, committed)
+                    }
                 }
+                if (commitOwner && this.#flight && this.layoutVersion === 5) {
+                    const ticket = Promise.withResolvers()
+                    const commits = (this.#flight.commits ??= new Map())
+                    commits.set(id, () => {
+                        try {
+                            if (!commitOwner())
+                                throw Object.assign(Error('Player connection replaced before commit'), {
+                                    code: ErrorCode.PlayerNotOnline,
+                                })
+                            commit()
+                            ticket.resolve(result)
+                        } catch (error) {
+                            ticket.reject(error)
+                        }
+                    })
+                    return ticket.promise
+                }
+                this.#finishFlush()
+                commit()
             } else {
                 const previousLogs = pending?.logs ?? []
                 const logs = logDeferred ? [...previousLogs, { messageId, createdAt: Date.now() }] : previousLogs
@@ -797,12 +829,19 @@ export class Store {
     #finishFlush(error) {
         const job = this.#flight
         if (!job) return
+        if (job.commits && this.db.inTransaction) throw Error('Cannot finish queued commits inside a transaction')
         if (!Atomics.load(job.status, 0)) {
             if (this.db.inTransaction) throw Error('Cannot wait for a player flush inside a transaction')
             if (Atomics.wait(job.status, 0, 0, 10000) === 'timed-out') throw Error('Player flush did not finish')
         }
         this.#flight = undefined
         this.#writer?.unref()
+        const failure = this.#acknowledge(job, error)
+        if (job.commits) for (const commit of job.commits.values()) commit()
+        if (failure) job.reject(failure)
+        else job.resolve()
+    }
+    #acknowledge(job, error) {
         if (Atomics.load(job.status, 0) !== 1) {
             for (const { id } of job.rows) {
                 const pending = this.pending.get(id)
@@ -813,8 +852,7 @@ export class Store {
             } catch (e) {
                 console.warn('Player revision check failed: ' + e.message)
             }
-            job.reject(Error(error || 'Deferred player write failed'))
-            return
+            return Error(error || 'Deferred player write failed')
         }
         this.#flushed.clear()
         for (const row of job.rows) {
@@ -832,7 +870,6 @@ export class Store {
                 pending.logs = pending.logs.filter((entry) => !saved.has(entry))
             }
         }
-        job.resolve()
     }
     flushPending() {
         return this.#drain()

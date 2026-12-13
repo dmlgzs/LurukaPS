@@ -1275,13 +1275,19 @@ export class Game {
         if (this.store.requiresDrain(session.id)) return false
         return deferredMessages.has(name) || fastCombatTelemetry.has(name) || fastCombatReplies.has(name)
     }
-    dispatch(session, frame) {
+    dispatch(session, frame, commitOwner) {
         return withCultRankSource(this.activities.cultRankReader, () =>
-            withPetAcquisitionRequest(() => withCurrencySpendingRequest(() => this.dispatchRequest(session, frame))),
+            withPetAcquisitionRequest(() =>
+                withCurrencySpendingRequest(() => this.dispatchRequest(session, frame, commitOwner)),
+            ),
         )
     }
-    dispatchRequest(session, frame) {
-        const packets = withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame))
+    dispatchRequest(session, frame, commitOwner) {
+        const packets = withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame, commitOwner))
+        if (packets?.then) return packets.then((result) => this.finishDispatch(session, frame, result))
+        return this.finishDispatch(session, frame, packets)
+    }
+    finishDispatch(session, frame, packets) {
         session.combatEnergyWakeMs = 0
         const entry = this.protocol.byId.get(frame.id)
         if (session.entered && ['CSProtoEnterGame', 'CSProtoRenterGame'].includes(entry?.name))
@@ -1294,7 +1300,7 @@ export class Game {
             : undefined
         return optimizeSyncPackets(this.protocol, session, packets, entry?.name, taskId)
     }
-    dispatchRaw(session, frame) {
+    dispatchRaw(session, frame, commitOwner) {
         const e = this.protocol.byId.get(frame.id)
         const now = this.clock(),
             arenaNowMs = this.arenaTime(now)
@@ -2049,6 +2055,7 @@ export class Game {
                     ]
                 },
                 mountActionPersistence({
+                    commitOwner,
                     defer: !atomicSharedTelemetry,
                     skipUnchanged: atomicSharedTelemetry,
                     persistWhen:
@@ -2848,6 +2855,7 @@ export class Game {
             mountActionPersistence(
                 systemUnlockPersistence(
                     dnaTreePersistence({
+                        commitOwner,
                         defer:
                             deferredMessages.has(e.name) &&
                             !(e.name === 'CSProtoBattleInfoReduce' && battleTeamRead?.route?.run_id),

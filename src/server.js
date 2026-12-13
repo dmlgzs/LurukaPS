@@ -238,6 +238,7 @@ export async function startServer(config, logger = console) {
             replay = new ReplayWindow(),
             crc = new DelayedCrc()
         sessions.set(socket, { session, replay })
+        const commitOwner = () => !socket.destroyed && owners.get(session.id) === socket
         socket.on('error', (err) => logger.warn(`Socket: ${err.code || err.message}`))
         socket.on('close', () => {
             releaseGmBattleSession(tables, session)
@@ -314,7 +315,19 @@ export async function startServer(config, logger = console) {
                             }
                         }
                         const entering = !session.entered
-                        packets = game.dispatch(session, frame)
+                        packets = game.dispatch(
+                            session,
+                            frame,
+                            store.layoutVersion === 5 && store.activeFlush ? commitOwner : undefined,
+                        )
+                        if (packets?.then) {
+                            if (!paused) {
+                                socket.pause()
+                                paused = true
+                            }
+                            packets = await packets
+                            if (closing || !commitOwner()) return
+                        }
                         game.trackArenaTick(session, frame.id, packets)
                         if (entering && session.entered) crc.setDelay(config.crcDelay ?? 0)
                         if (entering && session.entered && pendingGate) {
@@ -725,7 +738,7 @@ export async function startServer(config, logger = console) {
     }
     const productionTimer = setInterval(() => {
         for (const [socket, { session, replay }] of sessions) {
-            if (!session.entered || owners.get(session.id) !== socket) continue
+            if (!session.entered || owners.get(session.id) !== socket || store.waitingForCommit(session.id)) continue
             try {
                 sendUpdates(socket, session, replay, game.tick(session.id, session))
             } catch (err) {
@@ -761,7 +774,7 @@ export async function startServer(config, logger = console) {
     teamChangeTimer.unref()
     const arenaTimer = setInterval(() => {
         for (const [socket, { session, replay }] of sessions) {
-            if (!session.entered || owners.get(session.id) !== socket) continue
+            if (!session.entered || owners.get(session.id) !== socket || store.waitingForCommit(session.id)) continue
             try {
                 if (session.npcArenaTick) sendUpdates(socket, session, replay, game.tickArena(session.id, session))
                 else sendUpdates(socket, session, replay, game.tickCombatEnergy(session.id, session))

@@ -5,6 +5,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
 import { once } from 'node:events'
+import { Worker } from 'node:worker_threads'
 import { configuration } from '../src/config.js'
 import { Store } from '../src/store.js'
 import { startServer } from '../src/server.js'
@@ -136,6 +137,58 @@ test(
             }
             assert.equal(await reply, protocol.byName.get('CSProtoPing').id)
             assert.equal(audits, 1)
+            // Hold the real worker message so the socket cannot acknowledge a
+            // newly discovered durable edge until the earlier write finishes.
+            delete store.activeFlush
+            const id = store.accountByOpen.get('resume-test').id
+            const post = Worker.prototype.postMessage
+            let release
+            const hold = t.mock.method(Worker.prototype, 'postMessage', function (message, ...rest) {
+                if (!message.rows) return post.call(this, message, ...rest)
+                release = () => post.call(this, message, ...rest)
+            })
+            const forced = Promise.withResolvers()
+            let calls = 0
+            game.dispatch = (session, frame, commitOwner) => {
+                if (session.id !== id || frame.seq !== 4) return dispatch(session, frame)
+                forced.resolve()
+                assert.equal(typeof commitOwner, 'function')
+                return store.transact(
+                    id,
+                    frame.id,
+                    (state) => {
+                        calls++
+                        state.probe = 2
+                        return dispatch(session, frame)
+                    },
+                    { defer: true, persistWhen: () => true, commitOwner },
+                )
+            }
+            store.transact(
+                id,
+                1,
+                (state) => {
+                    state.probe = 1
+                },
+                { defer: true },
+            )
+            const saved = store.flushDeferred()
+            hold.mock.restore()
+            const count = received.length
+            const final = exchange(c, packet(4, 'Ping'))
+            try {
+                await forced.promise
+                assert(store.waitingForCommit(id))
+                assert.equal(await exchange(b, packet(4, 'Ping')), protocol.byName.get('CSProtoPing').id)
+                assert.equal(received.length, count)
+                assert.equal(store.load(id).state.probe, 1)
+            } finally {
+                release()
+            }
+            await saved
+            assert.equal(await final, protocol.byName.get('CSProtoPing').id)
+            assert.equal(store.load(id).state.probe, 2)
+            assert.equal(calls, 1)
         } finally {
             pending = null
             barrier.resolve()

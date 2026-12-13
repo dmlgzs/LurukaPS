@@ -465,6 +465,96 @@ test('v5 synchronous revision conflict stops retries before the callback without
         store.close()
     }
 })
+test('v5 forced commit waits off the main thread, publishes once, checks ownership and keeps failed drafts private', async (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5, flushIntervalMs: 60000 })
+    let calls = 0
+    const wait = Atomics.wait
+    const update = (id, n, owner) =>
+        db.transact(
+            id,
+            10705,
+            (s) => {
+                calls++
+                s.n += n
+                return s.n
+            },
+            { defer: true, logDeferred: true, commitOwner: owner, persistWhen: () => !!owner },
+        )
+    try {
+        const a = db.login('a', () => ({ n: 0 })).id,
+            b = db.login('b', () => ({ n: 100 })).id
+        update(a, 1)
+        Atomics.wait = () => {
+            throw Error('blocked thread')
+        }
+        const first = db.flushDeferred()
+        update(a, 2)
+        const forced = update(a, 4, () => true)
+        assert(db.waitingForCommit(a))
+        assert.equal(db.load(a).state.n, 3)
+        assert.equal(update(b, 1), 101)
+        assert.equal(calls, 4)
+        await first
+        assert.equal(await forced, 7)
+        assert.equal(db.load(a).revision, 2)
+        assert.equal(db.load(a).state.n, 7)
+        assert.equal(db.pending.has(a), false)
+        assert.equal(db.db.prepare('SELECT count(*) FROM request_log WHERE account_id=?').pluck().get(a), 3)
+        let live = true
+        const second = db.flushDeferred()
+        const stale = update(a, 8, () => live)
+        live = false
+        await Promise.all([second, assert.rejects(stale, /connection replaced/)])
+        assert.equal(db.load(a).state.n, 7)
+        db.db.exec(
+            "CREATE TRIGGER reject_critical BEFORE UPDATE ON players WHEN NEW.account_id=1 AND NEW.revision=4 BEGIN SELECT RAISE(ABORT,'cancel critical');END",
+        )
+        update(a, 1)
+        const third = db.flushDeferred()
+        const bad = update(a, 10, () => true)
+        await Promise.all([third, assert.rejects(bad, /cancel critical/)])
+        assert.equal(db.load(a).state.n, 8)
+        assert.equal(db.load(a).revision, 3)
+        assert.equal(calls, 7)
+    } finally {
+        Atomics.wait = wait
+        await db.closeAsync()
+    }
+})
+test('v5 forced 10705 only updates the session after the older worker batch and durable edge succeed', async (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const { game, store, session, protocol } = achievementFixture('forced-await', file)
+    try {
+        const pulse = {
+            id: 10705,
+            seq: 500,
+            payload: protocol.encode(protocol.byId.get(10705).req, { base_time: '1800000000000', battle_info: [] }),
+        }
+        game.dispatch(session, pulse)
+        const old = store.flushDeferred()
+        const handler = game.handlers.get(10705)
+        let calls = 0
+        game.handlers.set(10705, (c, r) => {
+            calls++
+            const result = handler(c, r)
+            c.state.combat.worldRewardRevision = (c.state.combat.worldRewardRevision ?? 0) + 1
+            return result
+        })
+        session.combatEnergyWakeMs = 987
+        const packets = game.dispatch(session, { ...pulse, seq: 501 }, () => true)
+        assert(store.waitingForCommit(session.id))
+        assert.equal(session.combatEnergyWakeMs, 987)
+        await old
+        assert(Array.isArray(await packets))
+        assert.equal(session.combatEnergyWakeMs, 0)
+        assert.equal(calls, 1)
+        assert.equal(store.load(session.id).state.combat.worldRewardRevision, 1)
+        assert.equal(store.pending.size, 0)
+    } finally {
+        await store.closeAsync()
+    }
+})
 test('v5 async shutdown drains overlapping generations and retains ownership after a failed final save', async (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5, exclusive: true })
