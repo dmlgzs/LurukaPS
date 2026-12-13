@@ -583,6 +583,8 @@ function record(spec, key, ordinal, values, freeze) {
 // Batch SQL reads pin a single revision, even if the caller retains an
 // unread field past a later commit. Only decode cold collections on demand.
 const deferredRoots = new Set([
+    'world.points',
+    'storyIds',
     'pets',
     'petHandbook',
     'worldObjects',
@@ -647,16 +649,45 @@ function storedGroup(name, spec, raw, cols, pk, freeze) {
     return result
 }
 export function collectionReaders(db) {
-    return Array.from(tables, ([table, { pk }]) => {
-        const stmt = db.prepare(`SELECT * FROM ${table} WHERE account_id=? ORDER BY kind`).raw()
-        const cols = stmt.columns().map((c) => c.name),
-            kind = cols.indexOf('kind')
-        return { table, pk, stmt, cols, kind }
-    })
+    const readers = []
+    function add(table, pk, sql, list) {
+        const stmt = db.prepare(sql).raw()
+        const cols = stmt.columns().map((c) => c.name)
+        readers.push({ table, pk, stmt, cols, kind: cols.indexOf('kind'), list })
+    }
+    for (const [table, { pk, names }] of tables) {
+        const all = `SELECT * FROM ${table} WHERE account_id=?`
+        // Avoid materializing a wide, mostly NULL row for each point or
+        // watched story. Two primary-key ranges cover the remaining kinds.
+        const list = names.find((name) => name === 'world.points' || name === 'storyIds')
+        if (!list) add(table, pk, all + ' ORDER BY kind')
+        else {
+            const column = layouts.get(list).fields[0].column
+            const ids = db
+                .prepare(
+                    `SELECT json_group_array(json_array(${pk},ordinal,${column},extra)) FROM ${table} WHERE account_id=? AND kind='${list}'`,
+                )
+                .pluck()
+            add(table, pk, `${all} AND kind<'${list}' UNION ALL ${all} AND kind>'${list}' ORDER BY kind`, {
+                ids,
+                name: list,
+                cols: [pk, 'ordinal', column, 'extra'],
+            })
+        }
+    }
+    return readers
 }
 export function readCollections(readers, id, index, freeze) {
-    for (const { table, pk, stmt, cols, kind } of readers) {
-        const rows = stmt.all(id)
+    for (const { table, pk, stmt, cols, kind, list } of readers) {
+        if (list) {
+            const raw = JSON.parse(list.ids.get(id))
+            if (raw.length) {
+                const group = storedGroup(list.name, layouts.get(list.name), raw, list.cols, pk, freeze)
+                index.collections.set(list.name, group)
+                index.chars += group.chars
+            }
+        }
+        const rows = list ? stmt.all(id, id) : stmt.all(id)
         for (let start = 0; start < rows.length;) {
             const name = rows[start][kind],
                 spec = layouts.get(name)

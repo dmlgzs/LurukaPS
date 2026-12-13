@@ -714,10 +714,12 @@ function packGroup(kind, input, old, changes) {
 const rowKey = (kind, key) => kind + '\0' + key
 export class CombatLayout {
     #collections
+    #readIndex
     #cache = new Map()
     #online = new Map()
     #pinned
     constructor(db, pinned) {
+        this.#readIndex = db.transaction((id, revision) => this.#loadIndex(id, revision))
         this.#pinned = pinned
         this.db = db
         this.write = changeWriter(db)
@@ -791,6 +793,12 @@ export class CombatLayout {
             }
             return cached
         }
+        if (this.db.inTransaction) return this.#loadIndex(id, revision)
+        const index = this.#readIndex(id, revision)
+        this.publish(id, revision, index)
+        return index
+    }
+    #loadIndex(id, revision) {
         const player = this.select.get(id)
         const index = {
             tails: {},
@@ -860,7 +868,6 @@ export class CombatLayout {
                 }
             }
         }
-        if (!this.db.inTransaction) this.publish(id, revision, index)
         return index
     }
     restore(id, row, state, borrow) {

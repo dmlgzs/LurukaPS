@@ -1005,6 +1005,34 @@ test('a cold v5 query publishes its index only after the transaction succeeds', 
         db.close()
     }
 })
+test('v5 narrow ID collections preserve ordinals, deferred views and old mixed types on both sides of the range', (t) => {
+    const file = fixture(t),
+        s = seed()
+    s.world.points = [11, 3, 11, '4', null, 0, 7, 8, 3, 2, 1, 16, 17]
+    s.storyIds = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 21, '19']
+    s.storyWatches = { a: { time: 90 } }
+    s.worldHistory = [{ map_id: 100, point_id: 3 }]
+    s.exploration = { mission_info: [{ exploration_id: 45, num: 2 }] }
+    const first = new Store(file, { layoutVersion: 5 })
+    first.login('ordered', () => s)
+    first.close()
+    const db = new Store(file)
+    try {
+        const borrowed = db.read(1, (x) => x)
+        assert.equal(typeof Object.getOwnPropertyDescriptor(borrowed.world, 'points').get, 'function')
+        db.transact(1, 0, (x) => {
+            x.world.points.splice(1, 2)
+            x.storyIds.push(41)
+        })
+        assert.deepEqual(borrowed.world.points, s.world.points)
+        assert.deepEqual(borrowed.storyIds, s.storyIds)
+        s.world.points.splice(1, 2)
+        s.storyIds.push(41)
+        assert.deepEqual(db.load(1).state, s)
+    } finally {
+        db.close()
+    }
+})
 test('map, season and dungeon coordinates project distinct keys without changing the wire state', (t) => {
     const file = fixture(t)
     const state = seed()
