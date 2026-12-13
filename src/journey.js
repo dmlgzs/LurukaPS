@@ -818,5 +818,9 @@ export function publishJourney(c) {
 export function notifyJourneySystemUnlock(c, ids) {
     if (!ids.length) return
     const model = journeyModel(c.tables)
-    if (ids.some((id) => model.sourceSystemIds.includes(id))) notifyJourney(c, 'SystemUnlock')
+    if (!ids.some((id) => model.sourceSystemIds.includes(id))) return
+    // Combat and tick drafts may still borrow the published journey. Both
+    // observation and packet construction update its ledger before SQL commits.
+    if (c.state.journey) c.state.journey = structuredClone(c.state.journey)
+    notifyJourney(c, 'SystemUnlock')
 }
