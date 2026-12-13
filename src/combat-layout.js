@@ -890,8 +890,16 @@ export class CombatLayout {
         this.write = changeWriter(db)
         this.rankReader = rankReader(db)
         this.select = db.prepare(`SELECT revision,${coords},${coreColumns} FROM players WHERE account_id=?`)
-        const filter = ['', " AND domain<>'@commit'", " AND namespace<>'@migration'"]
-        this.readers = domains.map((t, i) => {
+        // Historical presentation rows only use two actor fields. Avoid
+        // copying all HP, charge, clock and energy columns for every map.
+        const displayFilter = `kind GLOB '${presentation}*'`
+        const filter = [' AND NOT ' + displayFilter, " AND domain<>'@commit'", " AND namespace<>'@migration'"]
+        function reader(i, select, where) {
+            const stmt = db.prepare(`SELECT ${select} FROM ${domains[i]} WHERE account_id=?${where} ORDER BY 1`).raw()
+            const positions = Object.fromEntries(stmt.columns().map(({ name }, p) => [name, p]))
+            return { i, stmt, positions }
+        }
+        this.readers = domains.map((_, i) => {
             // Older read-only sources may predate the typed receipt fields.
             const select = [...columns[i], 'ordinal', 'payload']
             if (i === 1) {
@@ -900,10 +908,15 @@ export class CombatLayout {
                 for (const name of optional) if (present.has(name)) select.push(name)
             }
             if (i === 2) select.push('owner', 'counter_value')
-            const stmt = db.prepare(`SELECT ${select} FROM ${t} WHERE account_id=?${filter[i]} ORDER BY 1`).raw()
-            const positions = Object.fromEntries(stmt.columns().map(({ name }, p) => [name, p]))
-            return { stmt, positions }
+            return reader(i, select, filter[i])
         })
+        this.readers.push(
+            reader(
+                0,
+                ['kind', 'entity_key', 'ordinal', 'payload', 'map_id', ...Object.values(displayColumns)],
+                ' AND ' + displayFilter,
+            ),
+        )
     }
     setOnline(id, online) {
         if (!online) this.#online.delete(id)
@@ -1039,7 +1052,7 @@ export class CombatLayout {
         this.#collections ??= collectionReaders(this.db)
         readCollections(this.#collections, id, index, freeze, eager)
         index.chars += coreSize(index.core)
-        for (const [i, { stmt, positions }] of this.readers.entries()) {
+        for (const { i, stmt, positions } of this.readers) {
             const raw = stmt.all(id),
                 domain = positions[columns[i][0]]
             for (let start = 0; start < raw.length;) {

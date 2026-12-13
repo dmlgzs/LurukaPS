@@ -1631,6 +1631,10 @@ test('v5 separates enemy presentations per map, exact high water and acquisition
     const again = new Store(file)
     try {
         assert.deepEqual(again.load(1).state, state)
+        const sql = again.db
+        sql.prepare("UPDATE combat_states SET map_id=102 WHERE kind='enemyPresentation:101' AND entity_key=?").run(guid)
+        const reader = new CombatLayout(sql)
+        assert.throws(() => reader.validateLogin(1, again.playerById.get(1)), /Presentation map mismatch/)
     } finally {
         again.close()
     }
