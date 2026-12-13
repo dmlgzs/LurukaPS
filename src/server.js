@@ -346,7 +346,7 @@ export async function startServer(config, logger = console) {
                                 old && old !== socket && sessions.get(old)?.session.entered
                             if (old && old !== socket) old.destroy()
                             owners.set(session.id, socket)
-                            if (!old) store.setOnline(session.id, true)
+                            if (old !== socket) store.setOnline(session.id, true, session.token)
                             // A real Login1001 can replace an entered owner
                             // before the new connection has sent EnterGame.
                             // Its old close callback must not erase the new

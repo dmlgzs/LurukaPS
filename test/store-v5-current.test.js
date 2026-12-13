@@ -11,6 +11,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
+import { combatHurtIsDuplicate, combatSessionScope } from '../src/combat-hurt-receipts.js'
 import { batchCommitted } from '../src/player-writer.js'
 import { Worker } from 'node:worker_threads'
 import { findActor, linkedPets } from '../src/roster-index.js'
@@ -54,6 +55,77 @@ const seed = () => ({
     playerDamageProgress: { total: guid },
     tasks: [],
     unknown: { feature: [null, false, 0] },
+})
+test('v5 connection receipts follow commit, rollback and owner changes without losing durable damage or Break', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const hit = (token, index, amount = 1) =>
+        db.transact(
+            1,
+            10705,
+            (state) => {
+                const c = { state, combatSessionId: token }
+                if (combatHurtIsDuplicate(c, { dmg_inc_id: index, from_id: '7', tar_id: guid, hp_change: -amount }))
+                    return false
+                state.combat.entities[guid].hp -= amount
+                state.combat.hitSpRecovery = {
+                    version: 1,
+                    scope: combatSessionScope(c),
+                    epoch: 4,
+                    actors: { 7: { time: index } },
+                    starts: {},
+                }
+                state.combat.serverBreakHurtReceipts = { ...state.combat.serverBreakHurtReceipts, [index]: true }
+                return true
+            },
+            { defer: true },
+        )
+    try {
+        db.login('session', seed)
+        db.setOnline(1, true, 'a')
+        assert(hit('a', 1))
+        const saving = db.flushDeferred()
+        assert(hit('a', 2))
+        await saving
+        db.db.exec("CREATE TRIGGER cancel BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'cancel commit'); END")
+        await assert.rejects(db.flushDeferred(), /cancel commit/)
+        assert.equal(db.load(1).state.combat.hitSpRecovery.actors[7].time, 2)
+        db.db.exec('DROP TRIGGER cancel')
+        await db.flushDeferred()
+        assert.equal(hit('a', 1), false)
+        assert.throws(() => hit('a', 2, 9), /Conflicting combat damage index/)
+        db.flushPending()
+        const live = db.load(1).state.combat
+        live.hitSpRecovery.actors[7].time = 99
+        assert.equal(db.load(1).state.combat.hitSpRecovery.actors[7].time, 2)
+        assert.equal(
+            db.db
+                .prepare(
+                    "SELECT count(*) FROM receipts WHERE domain IN ('hurt_receipts','recentBlock','hitSpRecovery')",
+                )
+                .pluck()
+                .get(),
+            0,
+        )
+        assert(hit('a', 3))
+        db.setOnline(1, true, 'b')
+        assert.equal(db.load(1).state.combat.hurt_receipts, undefined)
+        assert(hit('b', 1))
+        db.flushPending()
+        assert.equal(hit('b', 1), false)
+    } finally {
+        await db.closeAsync()
+    }
+    const reopened = new Store(file)
+    try {
+        const b = reopened.load(1).state.combat
+        assert.equal(b.entities[guid].hp, 96)
+        assert.deepEqual(b.serverBreakHurtReceipts, { 1: true, 2: true, 3: true })
+        assert.equal(b.hurt_receipts, undefined)
+        assert.equal(b.hitSpRecovery, undefined)
+    } finally {
+        reopened.close()
+    }
 })
 test('v5 updates one pet, preserves borrowed snapshots and rolls back sibling rows', (t) => {
     const file = fixture(t)
@@ -834,7 +906,7 @@ test('v5 online accounts keep independent 10705 baselines across overlapping sav
         const actors = new Map()
         let target, maxHp
         for (const s of sessions) {
-            store.setOnline(s.id, true)
+            store.setOnline(s.id, true, s.token)
             store.transact(s.id, 0, (state) => {
                 state.probe = s.id
                 qualifyCurrentCombatWorld(tables, state)
@@ -904,6 +976,19 @@ test('v5 online accounts keep independent 10705 baselines across overlapping sav
         }
         assert.deepEqual([headers, collections], [0, 0])
         await store.flushDeferred()
+        assert.equal(
+            store.db
+                .prepare(
+                    "SELECT count(*) FROM receipts WHERE domain IN ('hurt_receipts','recentBlock','hitSpRecovery')",
+                )
+                .pluck()
+                .get(),
+            0,
+        )
+        assert.equal(
+            store.read(1, (s) => s.combat.hurt_receipts.receipt.order.length),
+            1,
+        )
         assert.throws(
             () =>
                 store.withCommitHook(
@@ -933,7 +1018,11 @@ test('v5 online accounts keep independent 10705 baselines across overlapping sav
         const saving = store.flushDeferred()
         store.setOnline(11, false)
         await saving
-        store.setOnline(11, true)
+        store.setOnline(11, true, 'replacement-11')
+        assert.equal(
+            store.read(11, (s) => s.combat.hurt_receipts),
+            undefined,
+        )
         assert.equal(
             store.read(11, (s) => s.probe),
             111,

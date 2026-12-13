@@ -2,9 +2,9 @@ import { CombatLayout, createLayout } from './combat-layout.js'
 import { queryDraft } from './query-draft.js'
 import { createHistoryIndex, historyReader } from './entity-layout.js'
 import { homeDeadlines } from './home-deadlines.js'
-import { sealDamageJournal, restoreDamageJournal, reusableDamageRecord } from './damage-journal.js'
+import { sealDamageJournal, restoreDamageJournal, reusableDamageRecord, forkCombatJournal } from './damage-journal.js'
 import { playerWriter, batchCommitted } from './player-writer.js'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, createHash } from 'node:crypto'
 import { PlayerSections, createLegacySections } from './player-sections.js'
 import { Worker } from 'node:worker_threads'
 import { ErrorCode } from './error-codes.js'
@@ -49,25 +49,40 @@ function copyJournal(rows, previous, retain = false) {
     }
     return Object.setPrototypeOf(copy, Object.prototype)
 }
-// LOCAL: damage-element attribution lives for this Store only. The numeric
-// damage and Break receipts, HP and generation fences remain durable.
+// Damage-element attribution lives for this Store. Real connection-scoped
+// receipts can only match that connection. Cross-session Break stays durable.
 export class Store {
     #sections
     #lock
+    #connections = new Map()
     #snapshot(id, state, revision, baseline) {
         const battle = state.combat
-        const sealed = battle && this.layoutVersion === 5 && sealDamageJournal(battle)
-        if (sealed) {
-            const combat = {}
-            for (const k of Object.keys(battle)) if (k !== 'breakDamageElements') combat[k] = battle[k]
-            return { ...this.#sections.pack(id, { ...state, combat }, revision, baseline), journal: sealed }
+        const connection = this.#connections.get(id)
+        if (!battle || (!connection && !Object.hasOwn(battle, 'breakDamageElements')))
+            return this.#sections.pack(id, state, revision, baseline)
+        const combat = {},
+            session = {}
+        for (const key of Object.keys(battle)) {
+            if (key === 'breakDamageElements') continue
+            const value = battle[key]
+            if (connection && (key === 'hurt_receipts' || key === 'hitSpRecovery') && value?.scope === connection.scope)
+                session[key] = value
+            else combat[key] = value
         }
-        if (!battle?.breakDamageElements) return this.#sections.pack(id, state, revision, baseline)
-        const { breakDamageElements, ...combat } = battle
-        return {
-            ...this.#sections.pack(id, { ...state, combat }, revision, baseline),
-            journal: copyJournal(breakDamageElements, this.#journals.get(id)?.journal, this.layoutVersion === 5),
-        }
+        const snap = this.#sections.pack(id, { ...state, combat }, revision, baseline)
+        const sealed = this.layoutVersion === 5 && sealDamageJournal(battle)
+        if (sealed) snap.journal = sealed
+        else if (battle.breakDamageElements)
+            snap.journal = copyJournal(
+                battle.breakDamageElements,
+                this.#journals.get(id)?.journal,
+                this.layoutVersion === 5,
+            )
+        // The private index never crosses the worker boundary. Publication
+        // below is shared by synchronous, deferred and related-player saves.
+        if (Object.keys(session).length)
+            snap.index.session = { scope: connection.scope, values: structuredClone(session) }
+        return snap
     }
     #sql
     #deadlines
@@ -79,6 +94,12 @@ export class Store {
     }
     #journals = new Map()
     #publish(id, revision, journal, index) {
+        const connection = this.#connections.get(id)
+        if (connection) {
+            connection.revision = revision
+            connection.values = index?.session?.scope === connection.scope ? index.session.values : undefined
+        }
+        if (index?.session) delete index.session
         if (index) this.#sections.publish(id, revision, index)
         if (journal) this.#journals.set(id, { revision, journal })
         else this.#journals.delete(id)
@@ -88,6 +109,9 @@ export class Store {
         const baseline = this.#sections.restore(id, row, state, borrow)
         if (transaction) transaction.baseline = baseline
         if (state.combat) {
+            const connection = this.#connections.get(id)
+            if (connection?.revision === row.revision && connection.values)
+                Object.assign(state.combat, structuredClone(connection.values))
             const live = this.#journals.get(id)
             if (live?.revision !== row.revision) delete state.combat.breakDamageElements
             else if (!restoreDamageJournal(state.combat, live.journal, borrow, copyJournal))
@@ -247,7 +271,23 @@ export class Store {
         else transaction.state = source
         return transaction
     }
-    setOnline(id, online) {
+    setOnline(id, online, token) {
+        if (this.layoutVersion === 5) {
+            const current = this.#connections.get(id)
+            const scope = online && token ? createHash('sha256').update(token).digest('hex') : undefined
+            if (current?.scope !== scope) {
+                const pending = this.pending.get(id)
+                if (current && pending?.state.combat) {
+                    const combat = forkCombatJournal(pending.state.combat, true)
+                    for (const field of ['hurt_receipts', 'hitSpRecovery'])
+                        if (combat[field]?.scope === current.scope) delete combat[field]
+                    pending.state = { ...pending.state, combat }
+                }
+                this.savedReadTokens.delete(id)
+                if (scope) this.#connections.set(id, { scope })
+                else this.#connections.delete(id)
+            }
+        }
         this.#sections.setOnline?.(id, online)
         if (!online) this.#flushed.delete(id)
     }
@@ -723,6 +763,7 @@ export class Store {
         this.#flushed.clear()
         this.readSnapshots = new WeakMap()
         this.#journals.clear()
+        this.#connections.clear()
         this.#sections.clear?.()
         this.#writer?.terminate()
         this.#writer = undefined
