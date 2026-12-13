@@ -819,7 +819,15 @@ export class CombatLayout {
         this.select = db.prepare(`SELECT revision,${coords},${coreColumns} FROM players WHERE account_id=?`)
         const filter = ['', " AND domain<>'@commit'", " AND namespace<>'@migration'"]
         this.readers = domains.map((t, i) => {
-            const stmt = db.prepare(`SELECT * FROM ${t} WHERE account_id=?${filter[i]} ORDER BY 1,2`).raw()
+            // Older read-only sources may predate the typed receipt fields.
+            const select = [...columns[i], 'ordinal', 'payload']
+            if (i === 1) {
+                const present = new Set(db.prepare("SELECT name FROM pragma_table_info('receipts')").pluck().all())
+                const optional = new Set([rewardFields, ...receiptFields.values()].flatMap(Object.values))
+                for (const name of optional) if (present.has(name)) select.push(name)
+            }
+            if (i === 2) select.push('owner', 'counter_value')
+            const stmt = db.prepare(`SELECT ${select} FROM ${t} WHERE account_id=?${filter[i]} ORDER BY 1`).raw()
             const positions = Object.fromEntries(stmt.columns().map(({ name }, p) => [name, p]))
             return { stmt, positions }
         })
@@ -946,39 +954,42 @@ export class CombatLayout {
             const raw = stmt.all(id),
                 domain = positions[columns[i][0]]
             for (let start = 0; start < raw.length;) {
+                const kind = raw[start][domain]
+                if (tableFor(kind) !== i) throw Error('Invalid player domain ' + kind)
+                const group = groupedDomain(kind) ? readGroup(kind) : null
+                if (group) index.groups.set(kind, group)
+                const sharedFields = group && fields(kind)
+                const owner = group && i === 2 ? extensionOwner(kind) : null
+                const hero = kind.startsWith(cooldown) ? kind.slice(cooldown.length) : null
+                const map = kind.startsWith(presentation) ? Number(kind.slice(presentation.length)) : null
                 let end = start + 1
-                while (end < raw.length && raw[end][domain] === raw[start][domain]) end++
+                while (end < raw.length && raw[end][domain] === kind) end++
                 const items = raw.slice(start, end)
                 start = end
                 for (const row of inOrder(items, positions.ordinal)) {
-                    const kind = row[positions[columns[i][0]]],
-                        key = row[positions[columns[i][1]]]
+                    const key = row[positions[columns[i][1]]]
                     const r = { ordinal: row[positions.ordinal], payload: row[positions.payload] }
-                    const projected = fields(kind, key)
+                    const projected = group ? sharedFields : fields(kind, key)
                     if (projected)
                         for (const field in projected) {
                             const col = projected[field]
                             r[col] = row[positions[col]]
                         }
-                    if (tableFor(kind) !== i) throw Error('Invalid player domain ' + kind)
-                    if (i === 2 && row[positions.owner] != null && row[positions.owner] !== extensionOwner(kind, key))
+                    if (
+                        i === 2 &&
+                        row[positions.owner] != null &&
+                        row[positions.owner] !== (owner ?? extensionOwner(kind, key))
+                    )
                         throw Error('Invalid extension owner ' + kind)
                     if (Buffer.isBuffer(r.payload))
                         r.payload = inflateSync(r.payload, { maxOutputLength: 512 * 1024 }).toString('utf8')
                     const chars = r.payload.length + key.length + 128 + (i === 1 ? receiptChars(r) : 0)
-                    if (groupedDomain(kind)) {
-                        if (kind.startsWith(cooldown) && kind.slice(cooldown.length) !== row[positions.hero_guid])
-                            throw Error('Cooldown owner mismatch')
-                        let g = index.groups.get(kind)
-                        if (!g) index.groups.set(kind, (g = readGroup(kind)))
-                        if (
-                            kind.startsWith(presentation) &&
-                            row[positions.map_id] !== Number(kind.slice(presentation.length))
-                        )
-                            throw Error('Presentation map mismatch')
+                    if (group) {
+                        if (hero !== null && hero !== row[positions.hero_guid]) throw Error('Cooldown owner mismatch')
+                        if (map !== null && row[positions.map_id] !== map) throw Error('Presentation map mismatch')
                         r.chars = chars
-                        g.rows.set(key, r)
-                        g.chars += chars
+                        group.rows.set(key, r)
+                        group.chars += chars
                         index.chars += chars
                         continue
                     }
