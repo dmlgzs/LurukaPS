@@ -260,12 +260,33 @@ export async function startServer(config, logger = console) {
                 }
             }
         })
-        socket.on('data', (chunk) => {
+        socket.on('data', async (chunk) => {
             let activeFrame
+            let paused = false
             session.recentFrames ??= []
             try {
                 for (const frame of reader.feed(chunk)) {
                     activeFrame = frame
+                    // Backpressure only this stream. Do not advance replay or
+                    // process a queued frame if reconnect changed ownership.
+                    if (store.layoutVersion === 5 && store.activeFlush && !game.canOverlapFlush(session, frame.id)) {
+                        if (!paused) {
+                            socket.pause()
+                            paused = true
+                        }
+                        while (store.activeFlush) {
+                            // Failure retains the pending generation. The normal
+                            // transaction path retries with the revision guard.
+                            await store.activeFlush.catch(() => {})
+                            if (closing || socket.destroyed) return
+                        }
+                    }
+                    if (
+                        closing ||
+                        socket.destroyed ||
+                        (session.id && owners.has(session.id) && owners.get(session.id) !== socket)
+                    )
+                        return
                     session.recentFrames.push({
                         message_id: frame.id,
                         sequence: frame.seq,
@@ -419,6 +440,8 @@ export async function startServer(config, logger = console) {
                 })
                 logger.warn(`Framing: ${err.message}`)
                 socket.destroy()
+            } finally {
+                if (paused && !socket.destroyed && !closing && !session.close) socket.resume()
             }
         })
     })
@@ -744,6 +767,8 @@ export async function startServer(config, logger = console) {
             clearInterval(productionTimer)
             clearInterval(teamChangeTimer)
             clearInterval(arenaTimer)
+            clearInterval(store.flushTimer)
+            if (store.activeFlush) await store.activeFlush.catch(() => {})
             for (const s of sockets) s.destroy()
             await Promise.all([
                 admin?.close(),

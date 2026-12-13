@@ -491,6 +491,9 @@ export class Store {
     #writer
     #flight
     #sequence = 0
+    get activeFlush() {
+        return this.#flight?.promise
+    }
     flushDeferred() {
         if (this.#flight) return this.#flight.promise
         if (this.db.memory || !this.pending.size) {

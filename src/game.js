@@ -1259,6 +1259,12 @@ export class Game {
             session.npcArenaWakeMs = 0
         }
     }
+    canOverlapFlush(session, id) {
+        const name = this.protocol.byId.get(id)?.name
+        if (name === 'CSProtoPing' || name === 'CSProtoHeartbeat') return true
+        if (!session.entered || this.teamV2.runs.routingVersion.get(session.id)?.run_id) return false
+        return deferredMessages.has(name) || fastCombatTelemetry.has(name) || fastCombatReplies.has(name)
+    }
     dispatch(session, frame) {
         return withCultRankSource(this.activities.cultRankReader, () =>
             withPetAcquisitionRequest(() => withCurrencySpendingRequest(() => this.dispatchRequest(session, frame))),
