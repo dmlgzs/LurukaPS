@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { worldView } from './world-object-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { declaredWorldAreas } from './world-area-membership.js'
@@ -151,7 +152,7 @@ export function observeRegionalPuzzleExploration(tables, state, now) {
         book = readLedger(state),
         counts = new Map()
     let changed = false
-    for (const [key, record] of Object.entries(state.worldObjects ?? {})) {
+    for (const [key, record] of Object.entries(worldView(state) ?? {})) {
         const source = data.sources.get(key)
         if (!source || book.entries[key] || !record.complete || !record.claims?.complete) continue
         const stamped = record.claims[marker]

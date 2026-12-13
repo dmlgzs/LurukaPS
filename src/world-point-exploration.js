@@ -1,4 +1,5 @@
 import { ensure } from './handlers/common.js'
+import { worldView } from './world-object-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { completeExplorationMissions } from './exploration-progress.js'
 
@@ -41,7 +42,7 @@ function catalog(tables) {
 export function observeWorldPointExploration(tables, state, now) {
     const completed = catalog(tables)
         .missions.filter((goal) => {
-            const receipt = state.worldObjects?.[`${goal.mapId}:${goal.objectId}`]
+            const receipt = worldView(state)?.[`${goal.mapId}:${goal.objectId}`]
             return (
                 receipt?.complete === true &&
                 receipt.claims?.complete === true &&

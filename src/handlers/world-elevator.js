@@ -1,4 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
+import { worldView, editWorld } from '../world-object-draft.js'
 import fs from 'node:fs'
 import { ensure } from './common.js'
 import { WorldObjectCatalog } from '../world-objects.js'
@@ -57,13 +58,13 @@ export function registerWorldElevator(on, tables) {
 
 export function repairSavedElevatorVisibility(tables, state) {
     const catalog = objectCatalog(tables)
-    for (const [key, record] of Object.entries(state.worldObjects ?? {})) {
+    for (const [key, record] of Object.entries(worldView(state) ?? {})) {
         if (record.active !== undefined || record.complete || record.claims?.complete) continue
         const [map, id] = key.split(':').map(Number)
         try {
             const { row, spawner } = catalog.object(map, id)
             const blueprint = tables.find('world_blueprint', row.blueprint || spawner.blueprint)
-            if (blueprints.get(blueprint?.path)?.includes(record.state_data?.step)) record.active = true
+            if (blueprints.get(blueprint?.path)?.includes(record.state_data?.step)) editWorld(state, key).active = true
         } catch {
             // Other dynamic/task object records are outside this repair scope.
         }

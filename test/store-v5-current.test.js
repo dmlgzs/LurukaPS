@@ -12,6 +12,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
+import { worldView, editWorld, putWorld, removeWorld, worldDelta, hasWorldDraft } from '../src/world-object-draft.js'
 import { combatHurtIsDuplicate, combatSessionScope } from '../src/combat-hurt-receipts.js'
 import { batchCommitted } from '../src/player-writer.js'
 import { Worker } from 'node:worker_threads'
@@ -380,6 +381,74 @@ test('v5 exchange escrow and snack returns update only the reserved stack and pr
         assert.deepEqual(state().player.sbag_infos.items, original)
     } finally {
         store.close()
+    }
+})
+test('v5 world edit tracks nested edits, deletions and insertions, detaches retained drafts and supports legacy mutations', (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const initial = seed()
+    const row = (id) => ({ obj_id: id, active: true, state_data: { step: 0 }, claims: { stages: [1] } })
+    initial.worldObjects = { '100:1': row(1), '100:2': row(2), '101:3': row(3) }
+    let retained
+    const run = (fn) => db.transact(1, 0, fn, { managedRows: true })
+    try {
+        db.login('world', () => initial, { identityOnly: true })
+        const before = db.read(1, (s) => s.worldObjects)
+        run((s) => {
+            assert(hasWorldDraft(s))
+            assert.equal(worldView(s), before)
+        })
+        assert.equal(
+            db.read(1, (s) => s.worldObjects),
+            before,
+        )
+        db.db.exec(
+            "CREATE TRIGGER untouched BEFORE UPDATE ON world_objects WHEN OLD.source_key='101:3' BEGIN SELECT RAISE(ABORT,'updated sibling');END",
+        )
+        const edit = (s) => {
+            const value = editWorld(s, '100:1')
+            value.claims.stages.push(2)
+            removeWorld(s, '100:2')
+            putWorld(s, '100:4', row(4))
+            assert.deepEqual([...worldDelta(before, worldView(s))], ['100:1', '100:2', '100:4'])
+            retained = s
+        }
+        db.db.exec(
+            "CREATE TRIGGER cancel BEFORE INSERT ON world_objects WHEN NEW.obj_id=4 BEGIN SELECT RAISE(ABORT,'cancel world');END",
+        )
+        assert.throws(() => run(edit), /cancel world/)
+        assert.deepEqual(db.load(1).state, initial)
+        db.db.exec('DROP TRIGGER cancel')
+        run(edit)
+        retained.worldObjects['100:1'].claims.stages.push(3)
+        const current = db.read(1, (s) => s.worldObjects)
+        assert.deepEqual(current['100:1'].claims.stages, [1, 2])
+        assert.equal(current['101:3'], before['101:3'])
+        assert.deepEqual(before, initial.worldObjects)
+        run((s) => {
+            editWorld(s, '100:1').active = false
+            const prior = worldView(s)['100:4']
+            putWorld(s, '100:4', { ...prior, active: false })
+            s.worldObjects['100:4'].state_data.step++
+            assert(!hasWorldDraft(s))
+        })
+        db.db.exec('DROP TRIGGER untouched')
+        run((s) => {
+            removeWorld(s, '101:3')
+            putWorld(s, '101:3', row(3))
+        })
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        const rows = again.load(1).state.worldObjects
+        assert.deepEqual(Object.keys(rows), ['100:1', '100:4', '101:3'])
+        assert.equal(rows['100:1'].active, false)
+        assert.equal(rows['100:4'].state_data.step, 1)
+        assert.equal(rows['100:4'].active, false)
+    } finally {
+        again.close()
     }
 })
 test('v5 updates one pet, preserves borrowed snapshots and rolls back sibling rows', (t) => {

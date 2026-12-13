@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { worldSnapshot } from './world-object-draft.js'
 import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
 import { productionSeconds } from './production-time.js'
@@ -104,7 +105,7 @@ function recipeOf(tables, job) {
 }
 function copyScope(state) {
     return {
-        ...state,
+        ...worldSnapshot(state),
         home: {
             ...state.home,
             builds: state.home.builds.map((build) => ({ ...build })),

@@ -1,7 +1,8 @@
 import { CombatLayout, createLayout, ensureLayoutColumns } from './combat-layout.js'
 import { queryDraft } from './query-draft.js'
+import { manageWorld } from './world-object-draft.js'
 import { copyWithTrackedRows } from './dirty-rows.js'
-import { createHistoryIndex, historyReader } from './entity-layout.js'
+import { createHistoryIndex, historyReader, copyDecoded } from './entity-layout.js'
 import { homeDeadlines } from './home-deadlines.js'
 import {
     sealDamageJournal,
@@ -371,16 +372,16 @@ export class Store {
         this.#assertWritable(id)
         if (this.layoutVersion !== 5) return this.load(id)
         const pending = this.pending.get(id)
-        if (pending && !query)
-            return managedRows
-                ? { revision: pending.revision, state: copyWithTrackedRows(pending.state) }
-                : this.load(id)
+        if (pending && !query && !managedRows) return this.load(id)
         const row = pending ?? this.playerById.get(id)
         if (!row) throw Error('Player not found')
         const transaction = { revision: row.revision, managedRows }
         const source = pending ? pending.state : this.#decode(id, row, query, transaction)
         if (query) Object.assign(transaction, queryDraft(source))
-        else transaction.state = source
+        else {
+            transaction.state = pending ? copyWithTrackedRows(source) : source
+            if (managedRows) transaction.projection = manageWorld(transaction.state, copyDecoded)
+        }
         return transaction
     }
     setOnline(id, online, token) {

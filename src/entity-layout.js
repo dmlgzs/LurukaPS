@@ -2,6 +2,7 @@
 // Nullable columns represent an absent property. Explicit nulls and legacy
 // values of a different wire type retain their exact shape in extra.
 import { isDeepStrictEqual } from 'node:util'
+import { worldDelta } from './world-object-draft.js'
 import { splitPity, joinPity } from './gacha-storage.js'
 import { indexRoster } from './roster-index.js'
 import { createHomeIndexes, workDeadline, queueDeadline, collectionDeadline, ranchDeadline } from './home-deadlines.js'
@@ -817,7 +818,10 @@ export function publishCollections(groups) {
         const group = groups.get(name)
         if (!group || group.pending) continue
         if (group.patch) {
-            for (const [key, row] of group.patch) group.rows.set(key, row)
+            for (const [key, row] of group.patch) {
+                if (row) group.rows.set(key, row)
+                else group.rows.delete(key)
+            }
             delete group.patch
         }
         publishRows(group.value)
@@ -825,10 +829,21 @@ export function publishCollections(groups) {
 }
 function sparseGroup(name, spec, old, input, keys, changes, freeze) {
     const patch = new Map()
+    const world = name === 'worldObjects'
     let chars = old.chars,
         count = old.rows.size,
         nextOrdinal = old.nextOrdinal ?? count
     for (const position of keys) {
+        if (world && !Object.hasOwn(input, position)) {
+            const prior = old.rows.get(position)
+            if (prior) {
+                patch.set(position, null)
+                chars -= prior.chars
+                count--
+                changes.push([name, position, -1])
+            }
+            continue
+        }
         const value = input[position],
             key = keyOf(spec, value, position),
             before = old.rows.get(key)
@@ -843,6 +858,15 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
         patch.set(key, row)
         chars += row.chars - (before?.chars ?? 0)
         change(changes, name, spec, key, before, ordinal, encoded)
+    }
+    if (world) {
+        if (!patch.size) return old
+        const value = Object.assign(Object.create(null), old.value)
+        for (const [key, row] of patch) {
+            if (row) value[key] = row.value
+            else delete value[key]
+        }
+        input = sealCollection(value)
     }
     return { value: input, rows: old.rows, patch, chars, count, nextOrdinal }
 }
@@ -876,8 +900,12 @@ export function packCollections(state, previous, freeze, collect) {
             throw Error('Invalid ' + name)
         delete detach(rest, spec.path, owned)[spec.path.at(-1)]
         let group = old
-        const dirty = old && old.value !== input && tracked.includes(name) && changedRows(old.value, input)
-        if (dirty && Array.from(dirty).every((k) => Object.hasOwn(input, k))) {
+        const dirty =
+            old &&
+            old.value !== input &&
+            tracked.includes(name) &&
+            (name === 'worldObjects' ? worldDelta(old.value, input) : changedRows(old.value, input))
+        if (dirty && (name === 'worldObjects' || Array.from(dirty).every((k) => Object.hasOwn(input, k)))) {
             group = sparseGroup(name, spec, old, input, dirty, changes, freeze)
         } else if (old?.value !== input) {
             group = empty(spec)

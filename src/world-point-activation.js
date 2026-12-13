@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { worldView, editWorld } from './world-object-draft.js'
 import { ensure } from './handlers/common.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { taskPackageEligible } from './task-package-scope.js'
@@ -169,7 +170,7 @@ export function activateWorldPoint(tables, state, object, spawner, input) {
 export function repairSavedWorldPointVisibility(tables, state) {
     for (const mark of tables.get('world_filter_mark')) {
         const key = `${mark.worldId}:${mark.worldmapId}`,
-            saved = state.worldObjects?.[key]
+            saved = worldView(state)?.[key]
         if (saved?.complete !== true || saved.claims?.complete !== true) continue
         if (!state.world.points?.includes(mark.posId)) continue
         const object = tables.find(`worldmap_${mark.worldId}`, mark.worldmapId)
@@ -177,9 +178,10 @@ export function repairSavedWorldPointVisibility(tables, state) {
         if (
             isWorldPointObject(spawner) &&
             object.expandId === mark.posId &&
+            saved.active !== true &&
             object.filterMark === mark.id &&
             kinds.get(spawner.objectType).marker === mark.markType
         )
-            saved.active = true
+            editWorld(state, key).active = true
     }
 }

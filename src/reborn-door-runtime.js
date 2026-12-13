@@ -1,4 +1,5 @@
 import { createRebornDoorState } from './reborn-door-state.js'
+import { worldView, putWorld, hasWorldDraft } from './world-object-draft.js'
 import { combatState } from './combat-state.js'
 import { activateCombatGroup } from './combat-enemy-lifecycle.js'
 import { enemyDefinition } from './enemy-state.js'
@@ -104,14 +105,14 @@ export function createRebornDoorRuntime(tables, policy, options) {
         if (abandoned && abandoned.portal.entry.cityId !== c.state.world.map_id) retire(c, abandoned)
         const state = c.state,
             ledger = state.rebornDoors,
-            records = (state.worldObjects = { ...state.worldObjects }),
             active = engine.active(state)
+        if (!hasWorldDraft(state)) state.worldObjects = { ...state.worldObjects }
         for (const portal of engine.model().portals.values()) {
             const cycle = active?.identity.portalKey === portal.key ? active.identity.cycle : ledger.current,
                 door = ledger.cycles[cycle]?.doors[portal.key],
                 open = !!door && !['defeated', 'captured'].includes(door.status),
                 key = portal.key,
-                old = records[key] ?? {},
+                old = worldView(state)[key] ?? {},
                 record = {
                     ...old,
                     obj_id: portal.row.id,
@@ -128,12 +129,12 @@ export function createRebornDoorRuntime(tables, policy, options) {
                         rebornDoor: { role: 'portal', ownerId: ledger.ownerId, cycle, portalKey: key },
                     },
                 }
-            if (JSON.stringify(old) !== JSON.stringify(record)) records[key] = record
+            if (JSON.stringify(old) !== JSON.stringify(record)) putWorld(state, key, record)
         }
         if (!active || active.portal.entry.cityId !== state.world.map_id) return true
         const { identity, door, portal } = active,
             key = `${state.world.map_id}:${identity.objectId}`,
-            old = records[key] ?? {},
+            old = worldView(state)[key] ?? {},
             pos = position(portal.target.position),
             record = {
                 ...old,
@@ -164,7 +165,7 @@ export function createRebornDoorRuntime(tables, policy, options) {
                     },
                 },
             }
-        records[key] = record
+        putWorld(state, key, record)
         const battle = combatState(state, c.now),
             root = ((3n << 56n) | BigInt(identity.objectId)).toString()
         activateCombatGroup(state, {

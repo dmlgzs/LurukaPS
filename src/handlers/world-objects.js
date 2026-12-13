@@ -1,4 +1,5 @@
 import { recordPetPuzzleWorldCompletion } from '../pet-puzzle-progress.js'
+import { worldView, editWorld } from '../world-object-draft.js'
 import { ErrorCode } from '../error-codes.js'
 import { activateWorldPoint, isWorldPointObject } from '../world-point-activation.js'
 import { observeWorldPointExploration } from '../world-point-exploration.js'
@@ -132,7 +133,7 @@ function collectionReward(catalog, spawner, collecting) {
 export function reconcileWorldCollectionFinalDrops(tables, state) {
     const catalog = new WorldObjectCatalog(tables)
     let changed = false
-    for (const [key, record] of Object.entries(state.worldObjects ?? {})) {
+    for (const [key, record] of Object.entries(worldView(state) ?? {})) {
         if (!record.complete) continue
         const [map, id] = key.split(':').map(Number)
         if (!Number.isInteger(map) || !Number.isInteger(id)) continue
@@ -146,7 +147,7 @@ export function reconcileWorldCollectionFinalDrops(tables, state) {
         const spawner = row && catalog.find('world_spawner', row.spawnerId)
         if (!spawner) continue
         if (spawner.objectType === 12 && row.keepOnComplete === 0 && record.active !== false) {
-            record.active = false
+            editWorld(state, key).active = false
             changed = true
         }
         if (!record.claims?.complete || row.statusReward) continue
@@ -155,7 +156,7 @@ export function reconcileWorldCollectionFinalDrops(tables, state) {
         if (!dropId) continue
         if (!record.claims.finalDrop_v2) {
             grantRewards(tables, state, catalog.drops(dropId, randomInt))
-            record.claims.finalDrop_v2 = true
+            editWorld(state, key).claims.finalDrop_v2 = true
             changed = true
         }
         const lastStage = Math.min(4, Math.max(0, record.state_data?.step ?? 0))
@@ -163,7 +164,7 @@ export function reconcileWorldCollectionFinalDrops(tables, state) {
             const stageKey = `step:${step}`
             if (record.claims[stageKey]) continue
             grantRewards(tables, state, catalog.drops(dropId, randomInt))
-            record.claims[stageKey] = true
+            editWorld(state, key).claims[stageKey] = true
             changed = true
         }
     }
