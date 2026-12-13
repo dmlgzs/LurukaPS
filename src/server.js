@@ -95,7 +95,11 @@ export async function startServer(config, logger = console) {
     }
     new DelayedCrc(config.crcDelay ?? 0) // Validate before opening the database/listeners.
     const protocol = new Protocol(config.base),
-        store = new Store(config.database, { exclusive: true, flushIntervalMs: config.stateFlushMs ?? 5000 }),
+        store = new Store(config.database, {
+            exclusive: true,
+            flushIntervalMs: config.stateFlushMs ?? 5000,
+            maxPendingAccounts: config.maxPendingAccounts,
+        }),
         tables = new Tables(config.tables),
         game = new Game(protocol, store, tables, {
             crcDelay: config.crcDelay ?? 0,
@@ -774,7 +778,13 @@ export async function startServer(config, logger = console) {
     teamChangeTimer.unref()
     const arenaTimer = setInterval(() => {
         for (const [socket, { session, replay }] of sessions) {
-            if (!session.entered || owners.get(session.id) !== socket || store.waitingForCommit(session.id)) continue
+            if (
+                !session.entered ||
+                owners.get(session.id) !== socket ||
+                store.waitingForCommit(session.id) ||
+                store.deferredFull(session.id)
+            )
+                continue
             try {
                 if (session.npcArenaTick) sendUpdates(socket, session, replay, game.tickArena(session.id, session))
                 else sendUpdates(socket, session, replay, game.tickCombatEnergy(session.id, session))

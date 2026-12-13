@@ -204,7 +204,9 @@ export class Store {
     // Keep the committed JSON, never a mutable reference to a former draft.
     #flushed = new Map()
 
-    constructor(filename, { flushIntervalMs = 5000, exclusive = false, layoutVersion } = {}) {
+    #pendingLimit = Infinity
+    #scheduled = false
+    constructor(filename, { flushIntervalMs = 5000, exclusive = false, layoutVersion, maxPendingAccounts = 64 } = {}) {
         if (!Number.isInteger(flushIntervalMs) || flushIntervalMs < 1000 || flushIntervalMs > 60000)
             throw Error('Invalid deferred flush interval')
         if (filename !== ':memory:') fs.mkdirSync(path.dirname(filename), { recursive: true })
@@ -219,14 +221,14 @@ export class Store {
             }
         }
         try {
-            this.#open(filename, flushIntervalMs, layoutVersion)
+            this.#open(filename, flushIntervalMs, layoutVersion, maxPendingAccounts)
         } catch (error) {
             this.db?.close()
             this.#lock?.close()
             throw error
         }
     }
-    #open(filename, flushIntervalMs, layoutVersion) {
+    #open(filename, flushIntervalMs, layoutVersion, maxPendingAccounts) {
         this.db = new Database(filename)
         this.db.pragma('foreign_keys = ON')
         this.db.pragma('busy_timeout = 5000')
@@ -238,6 +240,11 @@ export class Store {
         if (layoutVersion && version && layoutVersion !== version)
             throw Error('Use offline migration to change storage layout')
         this.layoutVersion = version === 5 || layoutVersion === 5 ? 5 : 4
+        if (this.layoutVersion === 5) {
+            if (!Number.isSafeInteger(maxPendingAccounts) || maxPendingAccounts < 1)
+                throw Error('Invalid pending account limit')
+            this.#pendingLimit = maxPendingAccounts
+        }
         if (
             version === 0 &&
             layoutVersion === 5 &&
@@ -287,21 +294,22 @@ export class Store {
         this.savedReadTokens = new Map()
         this.pendingReadTokens = new WeakMap()
         this.readSnapshots = new WeakMap()
-        this.flushTimer = setInterval(async () => {
-            if (this.#flight) return
-            if (
-                this.#conflicts.size &&
-                this.pending.size &&
-                Array.from(this.pending.keys()).every((id) => this.#conflicts.has(id))
-            )
-                return
-            try {
-                await this.flushDeferred()
-            } catch (error) {
-                console.warn(`Deferred player flush: ${error.message}`)
-            }
-        }, flushIntervalMs)
+        this.flushTimer = setInterval(() => this.#flushTick(), flushIntervalMs)
         this.flushTimer.unref()
+    }
+    async #flushTick() {
+        if (this.#flight) return
+        if (
+            this.#conflicts.size &&
+            this.pending.size &&
+            Array.from(this.pending.keys()).every((id) => this.#conflicts.has(id))
+        )
+            return
+        try {
+            await this.flushDeferred()
+        } catch (error) {
+            console.warn(`Deferred player flush: ${error.message}`)
+        }
     }
     login(openId, factory, { identityOnly = false } = {}) {
         if (typeof openId !== 'string' || !openId.trim() || Buffer.byteLength(openId) > 128)
@@ -524,6 +532,9 @@ export class Store {
             this.commitHook = undefined
         }
     }
+    deferredFull(id) {
+        return this.pending.size >= this.#pendingLimit && !this.pending.has(id)
+    }
     requiresDrain(id, logDeferred = true) {
         const prior = this.pending.get(id)
         return !!(prior && (prior.retryRequired || (logDeferred && prior.logs?.length >= 256)))
@@ -547,6 +558,8 @@ export class Store {
             if (this.requiresDrain(id, logDeferred)) {
                 this.#drain(id)
             }
+            if (this.deferredFull(id))
+                throw Object.assign(Error('Deferred player queue full'), { code: ErrorCode.SysBusy })
             const pending = this.pending.get(id),
                 row = pending ? null : this.#savedRow(id)
             if (!pending && !row) throw Error('Player not found')
@@ -601,6 +614,15 @@ export class Store {
                 const previousLogs = pending?.logs ?? []
                 const logs = logDeferred ? [...previousLogs, { messageId, createdAt: Date.now() }] : previousLogs
                 this.pending.set(id, { state, revision, ...(logs.length ? { logs } : {}) })
+                // Leave room for new owners while the writer is busy. One
+                // turn can enqueue many actors; seal them together after it.
+                if (!pending && this.pending.size * 2 >= this.#pendingLimit && !this.#flight && !this.#scheduled) {
+                    this.#scheduled = true
+                    queueMicrotask(() => {
+                        this.#scheduled = false
+                        if (this.db.open && this.pending.size * 2 >= this.#pendingLimit) this.#flushTick()
+                    })
+                }
                 if (!pending) this.#flushed.delete(id)
             }
             return result
@@ -786,6 +808,7 @@ export class Store {
         return {
             cache: this.#sections.cacheStats?.(),
             pendingAccounts: this.pending.size,
+            pendingLimit: this.layoutVersion === 5 ? this.#pendingLimit : null,
             preparationFailures: Array.from(this.pending)
                 .filter(([, p]) => p.prepareFailed)
                 .map(([id]) => id),

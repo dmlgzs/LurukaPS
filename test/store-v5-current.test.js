@@ -13,6 +13,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
+import { ErrorCode } from '../src/error-codes.js'
 import { worldView, editWorld, putWorld, removeWorld, worldDelta, hasWorldDraft } from '../src/world-object-draft.js'
 import { combatHurtIsDuplicate, combatSessionScope } from '../src/combat-hurt-receipts.js'
 import { batchCommitted } from '../src/player-writer.js'
@@ -997,6 +998,59 @@ test('v5 worker observes synchronous commits, schema changes and releases its ha
     const again = new Store(file + '.reopen')
     try {
         assert.equal(again.load(1).state.combat.entities[guid].hp, 104)
+    } finally {
+        again.close()
+    }
+})
+test('v5 dirty owner limit seals early, keeps G2 isolated and refuses excess work before the callback', async (t) => {
+    const file = fixture(t)
+    assert.throws(() => new Store(file, { layoutVersion: 5, maxPendingAccounts: 0 }), /Invalid pending/)
+    const db = new Store(file, { layoutVersion: 5, flushIntervalMs: 60000, maxPendingAccounts: 4 })
+    let calls = 0
+    const add = (id) =>
+        db.transact(
+            id,
+            10705,
+            (s) => {
+                calls++
+                s.n++
+            },
+            { defer: true, logDeferred: true },
+        )
+    try {
+        for (let i = 1; i <= 5; i++) db.login('owner-' + i, () => ({ n: i }))
+        add(1)
+        await Promise.resolve()
+        assert.equal(db.activeFlush, undefined)
+        add(2)
+        await Promise.resolve()
+        const first = db.activeFlush
+        assert(first)
+        add(3)
+        add(4)
+        assert(db.deferredFull(5))
+        assert.throws(() => add(5), { code: ErrorCode.SysBusy })
+        assert.equal(calls, 4)
+        assert.equal(db.storageStats().pendingLimit, 4)
+        add(1)
+        await first
+        assert.equal(db.pending.size, 3)
+        assert.equal(db.load(1).state.n, 3)
+        assert.equal(db.playerById.get(1).revision, 1)
+        assert.equal(db.playerById.get(3).revision, 0)
+        assert(!db.deferredFull(5))
+        add(5)
+        await db.closeAsync()
+    } finally {
+        if (db.db.open) db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(
+            [1, 2, 3, 4, 5].map((id) => again.load(id).state.n),
+            [3, 3, 4, 5, 6],
+        )
+        assert.equal(again.db.prepare('SELECT count(*) FROM request_log WHERE message_id=10705').pluck().get(), 6)
     } finally {
         again.close()
     }
