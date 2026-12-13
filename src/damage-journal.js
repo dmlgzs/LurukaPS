@@ -85,6 +85,32 @@ function active(battle) {
         : null
 }
 
+// Preserve property order without opening the 2048-entry history getter.
+export function combatHeader(base) {
+    const copy = Object.create(null)
+    for (const key of Object.keys(base)) copy[key] = key === 'breakDamageElements' ? undefined : base[key]
+    return Object.setPrototypeOf(copy, Object.prototype)
+}
+export function carryDamageJournal(base, draft) {
+    const source = active(base)
+    if (!source) {
+        draft.breakDamageElements = base.breakDamageElements
+        return
+    }
+    source.owned.clear()
+    attach(draft, source.blocks.slice(), source.size)
+}
+export function sharesDamageJournal(base, draft) {
+    const a = active(base)
+    if (!a) return false
+    const b = active(draft)
+    return (
+        !!b &&
+        a.size === b.size &&
+        a.blocks.length === b.blocks.length &&
+        a.blocks.every((block, i) => block === b.blocks[i])
+    )
+}
 export function forkCombatJournal(base, retainOnly = false) {
     const previous = active(base)
     // A skill or bullet fork must not expand a 2048-entry history just to
@@ -95,9 +121,7 @@ export function forkCombatJournal(base, retainOnly = false) {
         blocks = previous.blocks.slice()
         previous.owned.clear()
         size = previous.size
-        copy = Object.create(null)
-        for (const key of Object.keys(base)) copy[key] = key === 'breakDamageElements' ? undefined : base[key]
-        Object.setPrototypeOf(copy, Object.prototype)
+        copy = combatHeader(base)
     } else {
         copy = { ...base }
         const map = copy.breakDamageElements

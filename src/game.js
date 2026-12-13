@@ -30,7 +30,7 @@ import { currentCaptureResult } from './pet-capture-scope.js'
 import { recoverOrphanCultPresentation } from './cult-presentation-recovery.js'
 import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
-import { forkCombatJournal } from './damage-journal.js'
+import { forkCombatJournal, combatHeader, carryDamageJournal, sharesDamageJournal } from './damage-journal.js'
 import { reuseVerifiedCollections } from './entity-layout.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
@@ -534,17 +534,21 @@ function forkWithoutPets(base, lazy = false) {
     // Like pets, these journals detach on first write (combat-break.js).
     // Leave placeholders only for existing fields to preserve key order.
     const combat = other.combat,
-        shareJournals = combat?.breakDamageElements || combat?.serverBreakHurtReceipts
+        shareJournals = combat && (Object.hasOwn(combat, 'breakDamageElements') || combat.serverBreakHurtReceipts)
     const shareSpecs = lazy && combat?.energySpecs && Object.isFrozen(combat.energySpecs)
     if (shareJournals || shareSpecs) {
-        other.combat = { ...combat }
+        other.combat = combatHeader(combat)
         if (shareSpecs) other.combat.energySpecs = undefined
         if (shareJournals)
             for (const key of combatJournals) if (Object.hasOwn(combat, key)) other.combat[key] = undefined
     }
     const draft = deserialize(serialize(other))
     if (shareSpecs) draft.combat.energySpecs = combat.energySpecs
-    if (shareJournals) for (const key of combatJournals) if (Object.hasOwn(combat, key)) draft.combat[key] = combat[key]
+    if (shareJournals) {
+        if (Object.hasOwn(combat, 'breakDamageElements')) carryDamageJournal(combat, draft.combat)
+        if (Object.hasOwn(combat, 'serverBreakHurtReceipts'))
+            draft.combat.serverBreakHurtReceipts = combat.serverBreakHurtReceipts
+    }
     return { ...draft, pets }
 }
 // Keep the ordinary observers. Only in-flight solo telemetry and unfinished
@@ -592,14 +596,19 @@ function persistCombatNotice(draft, base, summon = false, lazy = false) {
         for (const id of Object.keys(before)) if (!Object.hasOwn(after, id)) return true
     }
     const expected = { ...base }
+    let actual = draft
+    if (lazy && base.combat && draft.combat && sharesDamageJournal(base.combat, draft.combat)) {
+        expected.combat = combatHeader(base.combat)
+        actual = { ...draft, combat: combatHeader(draft.combat) }
+    }
     if (!summon) expected.world = { ...base.world, control_ready: draft.world.control_ready }
     if (summon && draft.combat && base.combat) {
-        expected.combat = { ...base.combat }
+        if (expected.combat === base.combat) expected.combat = { ...base.combat }
         for (const key of summonRuntimeKeys)
             if (Object.hasOwn(draft.combat, key)) expected.combat[key] = draft.combat[key]
     }
     if (before && after) expected.achievements = { ...base.achievements, entries: after }
-    if (!isDeepStrictEqual(draft, expected)) return true
+    if (!isDeepStrictEqual(actual, expected)) return true
     if (lazy) {
         // The comparison above covers all these roots. Reuse only the
         // immutable originals, never a mutable previous transaction draft.

@@ -9,7 +9,13 @@ import { Store } from '../src/store.js'
 import { batchCommitted } from '../src/player-writer.js'
 import { Worker } from 'node:worker_threads'
 import { findActor, linkedPets } from '../src/roster-index.js'
-import { forkCombatJournal, writeDamageRecord, damageRecord, ownDamageRecord } from '../src/damage-journal.js'
+import {
+    forkCombatJournal,
+    writeDamageRecord,
+    damageRecord,
+    ownDamageRecord,
+    sharesDamageJournal,
+} from '../src/damage-journal.js'
 import { observeRows, changedRows, writableRows } from '../src/dirty-rows.js'
 import { migrateStorage } from '../scripts/migrate-storage.mjs'
 import { preflight } from '../scripts/storage-preflight.mjs'
@@ -1146,11 +1152,21 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
         pulse()
         const base = store.pending.get(session.id).state
         assert.equal(base.tasks, borrowed)
+        const key = (i) => String(4294967296 + i)
+        base.combat = forkCombatJournal({
+            ...base.combat,
+            breakDamageElements: Object.fromEntries(
+                Array.from({ length: 2048 }, (_, i) => [key(i), ownDamageRecord({ snapshot: {}, i })]),
+            ),
+        })
         const bag = base.player.sbag_infos
         assert(Object.isFrozen(bag))
         const controlId = f.protocol.byName.get('CSProtoSwitchGroupControlEnd').id
         const original = game.handlers.get(controlId)
         game.handlers.set(controlId, (c) => {
+            assert(sharesDamageJournal(base.combat, c.state.combat))
+            assert(writeDamageRecord(c.state.combat, key(2048), { i: 2048 }))
+            assert(!sharesDamageJournal(base.combat, c.state.combat))
             c.state.player.sbag_infos.items.push({ guid: '900' })
             throw Error('cancel control')
         })
@@ -1159,6 +1175,10 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
         assert(!bag.items.some((item) => item.guid === '900'))
         game.handlers.set(controlId, original)
         control()
+        const battle = store.pending.get(session.id).state.combat
+        assert(sharesDamageJournal(base.combat, battle))
+        assert.equal(damageRecord(battle, key(0)).i, 0)
+        assert.equal(damageRecord(battle, key(2048)), undefined)
         assert.equal(store.pending.get(session.id).state.player.sbag_infos, bag)
         const handler = game.handlers.get(10705)
         let deferred = false
