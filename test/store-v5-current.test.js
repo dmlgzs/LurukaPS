@@ -3150,6 +3150,42 @@ test('v5 ranking reads period rows with exact scores and overlays current and pe
         restored.close()
     }
 })
+test('v5 migration checks shared ledgers and rejects a changed audit row before publication', async (t) => {
+    const file = fixture(t),
+        target = file + '.new',
+        back = file + '.back'
+    const db = new Store(file)
+    try {
+        db.login('preserve-audit', seed)
+        db.transact(1, 10705, (s) => {
+            s.n = 4
+        })
+        db.db.exec(`INSERT INTO chat_messages(sender_id,chat_type,target_id,payload) VALUES(1,2,'100','{}');
+        INSERT INTO sequences(name,value) VALUES('large',9223372036854775807);
+        INSERT INTO store_batch_head(account_id,revision,batch_id) VALUES(1,1,'prior');
+        CREATE TABLE team_v2_room_receipts(team_id INTEGER PRIMARY KEY,captain INTEGER,payload TEXT);
+        INSERT INTO team_v2_room_receipts VALUES(3,1,'{}');
+        CREATE TRIGGER mutate_audit AFTER UPDATE OF state ON players BEGIN UPDATE request_log SET status='tampered'; END`)
+    } finally {
+        db.close()
+    }
+    const before = preflight(file).shared
+    assert.equal(before.request_log.count, 1)
+    assert.equal(before.chat_messages.count, 1)
+    await assert.rejects(migrateStorage(file, target), /Shared storage mismatch: request_log/)
+    assert(!fs.existsSync(target))
+    assert.deepEqual(preflight(file).shared, before)
+    const source = new Store(file)
+    try {
+        source.db.exec('DROP TRIGGER mutate_audit')
+    } finally {
+        source.close()
+    }
+    await migrateStorage(file, target)
+    assert.deepEqual(preflight(target).shared, before)
+    await migrateStorage(target, back, { reverse: true })
+    assert.deepEqual(preflight(back).shared, before)
+})
 test('v5 migration detects reordered world and combat keys even when their content hash agrees', () => {
     const original = { b: 1, a: 2 },
         reversed = { a: 2, b: 1 }

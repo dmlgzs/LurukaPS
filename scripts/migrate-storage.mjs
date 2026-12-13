@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { Store } from '../src/store.js'
+import { checkSharedProof } from './shared-storage.mjs'
 import { CombatLayout, createLayout, removeLayout } from '../src/combat-layout.js'
 import { PlayerSections, createLegacySections } from '../src/player-sections.js'
 
@@ -127,6 +128,7 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
     const reopened = new Store(stage)
     try {
         checkDatabase(reopened.db)
+        checkSharedProof(reopened.db, report.shared)
         for (const [id, { digest, order }] of digests) {
             const state = reopened.load(id).state
             if (hash(state) !== digest || orderHash(state) !== order) throw Error('Reopen mismatch: ' + id)

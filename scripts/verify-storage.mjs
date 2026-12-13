@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { CombatLayout } from '../src/combat-layout.js'
 import { PlayerSections } from '../src/player-sections.js'
 import { orderHash } from './storage-preflight.mjs'
+import { sharedProof, checkSharedProof } from './shared-storage.mjs'
 function open(name) {
     const db = new Database(name, { readonly: true, fileMustExist: true })
     db.pragma('query_only = ON')
@@ -40,9 +41,7 @@ try {
         assert.deepEqual(first, second, 'Save mismatch for account ' + id)
         assert.equal(orderHash(first.state), orderHash(second.state), 'Save order mismatch for account ' + id)
     }
-    const sequences = 'SELECT * FROM sequences ORDER BY name'
-    if (a.db.prepare("SELECT 1 FROM sqlite_master WHERE name='sequences'").get())
-        assert.deepEqual(a.db.prepare(sequences).all(), b.db.prepare(sequences).all())
+    checkSharedProof(b.db, sharedProof(a.db))
     console.log({ from: a.version, to: b.version, verified: a.ids.length })
 } finally {
     a.db.close()

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createHash } from 'node:crypto'
+import { sharedProof } from './shared-storage.mjs'
 import { CombatLayout } from '../src/combat-layout.js'
 import { PlayerSections } from '../src/player-sections.js'
 
@@ -203,6 +204,7 @@ export function inspectStorage(db) {
     return {
         version,
         tables,
+        shared: sharedProof(db),
         players,
         sourceId: hash([version, accounts, players.map((p) => [p.id, p.revision, p.digest])]),
         unavailableTables: [...known].filter(([, v]) => !v).map(([name]) => name),
