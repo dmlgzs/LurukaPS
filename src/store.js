@@ -1,5 +1,6 @@
 import { CombatLayout, createLayout } from './combat-layout.js'
 import { sealDamageJournal, restoreDamageJournal, reusableDamageRecord } from './damage-journal.js'
+import { playerWriter, batchCommitted } from './player-writer.js'
 import { randomUUID } from 'node:crypto'
 import { PlayerSections, createLegacySections } from './player-sections.js'
 import { Worker } from 'node:worker_threads'
@@ -65,11 +66,7 @@ export class Store {
             journal: copyJournal(breakDamageElements, this.#journals.get(id)?.journal, this.layoutVersion === 5),
         }
     }
-    #save(id, snap, revision) {
-        if (this.savePlayer.run(snap.json, Date.now(), id, revision).changes !== 1)
-            throw Error('Player revision mismatch: ' + id)
-        this.#sections.write(id, snap.changes)
-    }
+    #sql
     #journals = new Map()
     #publish(id, revision, journal, index) {
         if (index) this.#sections.publish(id, revision, index)
@@ -156,10 +153,9 @@ export class Store {
         this.accountByOpen = this.db.prepare('SELECT * FROM accounts WHERE open_id=?')
         this.playerById = this.db.prepare('SELECT state,revision FROM players WHERE account_id=?')
         this.playerExistence = this.db.prepare('SELECT 1 AS found FROM players WHERE account_id=?')
-        this.savePlayer = this.db.prepare(
-            'UPDATE players SET state=?,revision=revision+1,updated_at=? WHERE account_id=? AND revision=?',
-        )
-        this.log = this.db.prepare('INSERT INTO request_log(account_id,message_id,status,created_at) VALUES(?,?,?,?)')
+        this.#sql = playerWriter(this.db, this.#sections.write)
+        this.savePlayer = this.#sql.savePlayer
+        this.log = this.#sql.log
         this.failedRequest = this.db.prepare(
             `SELECT 1 FROM request_log WHERE account_id=? AND message_id=? AND status='error:${ErrorCode.InvalidArgument}' AND created_at>=? ORDER BY id DESC LIMIT 1`,
         )
@@ -354,9 +350,8 @@ export class Store {
                 const committed = this.db
                     .transaction(() => {
                         const snap = this.#snapshot(id, state, pending?.revision ?? revision)
-                        this.#save(id, snap, pending?.revision ?? revision)
-                        for (const entry of previousLogs) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
-                        this.log.run(id, messageId, 'ok', Date.now())
+                        this.#sql.save(id, pending?.revision ?? revision, snap)
+                        this.#sql.audit(id, previousLogs, messageId)
                         return snap
                     })
                     .immediate()
@@ -405,21 +400,15 @@ export class Store {
                     unchanged = true
                     return result
                 }
-                const snap = this.#snapshot(id, state, revision)
-                this.#save(id, snap, revision)
-                published.set(id, [revision + 1, snap.journal, snap.index])
-                if (!related.size && !this.commitHook) committed = snap
-                for (const entry of this.pending.get(id)?.logs ?? [])
-                    this.log.run(id, entry.messageId, 'ok', entry.createdAt)
-                this.log.run(id, messageId, 'ok', Date.now())
-                for (const [peer, draft] of related) {
-                    const data = this.#snapshot(peer, draft.state, draft.revision)
-                    this.#save(peer, data, draft.revision)
-                    published.set(peer, [draft.revision + 1, data.journal, data.index])
-                    for (const entry of this.pending.get(peer)?.logs ?? [])
-                        this.log.run(peer, entry.messageId, 'ok', entry.createdAt)
-                    this.log.run(peer, messageId, 'ok', Date.now())
+                const ids = [id, ...related.keys()]
+                for (const peer of related.size ? ids.slice().sort((a, b) => a - b) : ids) {
+                    const draft = peer === id ? { state, revision } : related.get(peer)
+                    const snap = this.#snapshot(peer, draft.state, draft.revision)
+                    this.#sql.save(peer, draft.revision, snap)
+                    published.set(peer, [draft.revision + 1, snap.journal, snap.index])
+                    if (!related.size && !this.commitHook) committed = snap
                 }
+                for (const peer of ids) this.#sql.audit(peer, this.pending.get(peer)?.logs, messageId)
                 if (this.commitHook) {
                     if (++this.commitHook.calls !== 1) throw Error('Multiple administrative commits are forbidden')
                     this.commitHook.hook(result)
@@ -530,12 +519,12 @@ export class Store {
                 if (!job) return
                 // A lost acknowledgement must match this exact batch, not just a revision.
                 if (!Atomics.load(job.status, 0)) {
-                    const receipt = this.db.prepare(
-                        this.layoutVersion === 5
-                            ? "SELECT 1 FROM receipts h JOIN players p USING(account_id) WHERE h.account_id=? AND h.domain='@commit' AND h.source_key='' AND h.batch_id=? AND h.to_revision=? AND p.revision=h.to_revision"
-                            : 'SELECT 1 FROM store_batch_head h JOIN players p USING(account_id) WHERE h.account_id=? AND h.batch_id=? AND h.revision=? AND p.revision=h.revision',
-                    )
-                    const committed = job.rows.every((r) => receipt.get(r.id, job.batchId, r.revision + 1))
+                    let committed = false
+                    try {
+                        committed = batchCommitted(this.db, job.rows, job.batchId, this.layoutVersion === 5)
+                    } catch (error) {
+                        console.warn('Player batch verification: ' + error.message)
+                    }
                     Atomics.store(job.status, 0, committed ? 1 : -1)
                 }
                 this.#finishFlush('Player writer exited')
@@ -603,13 +592,15 @@ export class Store {
             published = new Map()
         this.db
             .transaction(() => {
-                for (const [id, { state, logs, revision }] of queued) {
+                const ordered =
+                    account === undefined && this.pending.size > 1 ? [...queued].sort(([a], [b]) => a - b) : queued
+                for (const [id, { state, revision }] of ordered) {
                     const snap = this.#snapshot(id, state, revision)
-                    this.#save(id, snap, revision)
+                    this.#sql.save(id, revision, snap)
                     retainSnapshot(flushed, id, snap.json, revision + 1, snap.sections)
                     published.set(id, [revision + 1, snap.journal, snap.index])
-                    for (const entry of logs ?? []) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                 }
+                for (const [id, { logs }] of queued) this.#sql.audit(id, logs)
             })
             .immediate()
         this.#flushed = flushed

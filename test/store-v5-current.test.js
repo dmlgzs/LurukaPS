@@ -5,6 +5,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
+import { batchCommitted } from '../src/player-writer.js'
 import { findActor, linkedPets } from '../src/roster-index.js'
 import { forkCombatJournal, writeDamageRecord, damageRecord, ownDamageRecord } from '../src/damage-journal.js'
 import { observeRows, changedRows, writableRows } from '../src/dirty-rows.js'
@@ -350,6 +351,34 @@ test('v5 roster index belongs to an immutable published array, not an account or
         assert.equal(findActor(before, guid).hero_id, '0')
     } finally {
         db.close()
+    }
+})
+test('v5 missing worker ACK verifies every ordered member and related transactions keep audit order', async (t) => {
+    const store = new Store(fixture(t), { layoutVersion: 5 })
+    try {
+        for (const name of ['one', 'two']) store.login(name, () => ({ value: 0 }))
+        store.db.exec(`CREATE TABLE writes(id INTEGER PRIMARY KEY,owner INTEGER);
+        CREATE TRIGGER record_order AFTER UPDATE OF revision ON players BEGIN INSERT INTO writes(owner) VALUES(NEW.account_id); END`)
+        const rows = [
+            { id: 2, revision: 0 },
+            { id: 1, revision: 0 },
+        ]
+        for (const { id } of rows) store.transact(id, 10705, (s) => s.value++, { defer: true, logDeferred: true })
+        await store.flushDeferred()
+        const { batch_id } = store.db.prepare("SELECT batch_id FROM receipts WHERE domain='@commit'").get()
+        assert(batchCommitted(store.db, rows, batch_id, true))
+        assert(!batchCommitted(store.db, [rows[1]], batch_id, true))
+        assert(!batchCommitted(store.db, rows, 'other', true))
+        store.db.prepare("DELETE FROM receipts WHERE domain='@commit' AND account_id=2").run()
+        assert(!batchCommitted(store.db, rows, batch_id, true))
+        store.transact(2, 100, (s, tx) => {
+            s.value++
+            tx.editPlayer(1).value++
+        })
+        assert.deepEqual(store.db.prepare('SELECT owner FROM writes ORDER BY id').pluck().all(), [1, 2, 1, 2])
+        assert.deepEqual(store.db.prepare('SELECT account_id FROM request_log ORDER BY id').pluck().all(), [2, 1, 2, 1])
+    } finally {
+        store.close()
     }
 })
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
