@@ -1,3 +1,4 @@
+import { Worker } from 'node:worker_threads'
 import { ErrorCode } from './error-codes.js'
 import { publicProfile } from './public-profile.js'
 import Database from 'better-sqlite3'
@@ -219,8 +220,9 @@ export class Store {
             const state = fork ? fork(base) : structuredClone(base),
                 result = fn(state)
             if (result?.then) throw Error('Asynchronous player transaction is forbidden')
-            const previousLogs = pending?.logs ?? []
             if (persistWhen?.(state, base)) {
+                this.#finishFlush()
+                const previousLogs = this.pending.get(id)?.logs ?? []
                 const committed = this.db
                     .transaction(() => {
                         const json = JSON.stringify(state)
@@ -233,8 +235,10 @@ export class Store {
                 this.pending.delete(id)
                 this.savedReadTokens.delete(id)
                 this.#flushed.delete(id)
-                if (committed && !this.db.inTransaction) retainSnapshot(this.#flushed, id, committed, revision + 1)
+                if (committed && !this.db.inTransaction)
+                    retainSnapshot(this.#flushed, id, committed, (pending?.revision ?? revision) + 1)
             } else {
+                const previousLogs = pending?.logs ?? []
                 const logs = logDeferred
                     ? [...previousLogs, { messageId, createdAt: Date.now() }].slice(-256)
                     : previousLogs
@@ -243,6 +247,7 @@ export class Store {
             }
             return result
         }
+        this.#finishFlush()
         const related = new Map()
         let unchanged = false,
             committed
@@ -356,7 +361,92 @@ export class Store {
             )
             .get(peer, String(account), readOrder).n
     }
+    // Only one batch may be outstanding. Keep the live drafts readable;
+    // subsequent deferred requests fork them without waiting for SQLite.
+    #writer
+    #flight
+    #sequence = 0
+    flushDeferred() {
+        if (this.#flight) return this.#flight.promise
+        if (this.db.memory || !this.pending.size) {
+            this.flushPending()
+            return Promise.resolve()
+        }
+        if (this.db.inTransaction) throw Error('Cannot schedule a nested player flush')
+        const rows = []
+        for (const [id, { state, revision, logs = [] }] of this.pending) {
+            rows.push({ id, revision, logs, json: JSON.stringify(state) })
+        }
+        if (!this.#writer) {
+            const writer = new Worker(new URL('./store-writer.js', import.meta.url), {
+                workerData: path.resolve(this.db.name),
+                execArgv: [],
+            })
+            this.#writer = writer
+            writer.on('message', ({ seq, error }) => {
+                if (this.#flight?.seq === seq) this.#finishFlush(error)
+            })
+            writer.on('error', (error) => console.warn('Player writer: ' + error.message))
+            writer.on('exit', () => {
+                if (this.#writer !== writer) return
+                this.#writer = undefined
+                const job = this.#flight
+                if (!job) return
+                // If the worker died after COMMIT but before signalling, the
+                // atomic batch and the single-writer barrier let us check one row.
+                if (!Atomics.load(job.status, 0)) {
+                    const first = job.rows[0]
+                    const saved = this.db.prepare('SELECT revision FROM players WHERE account_id=?').get(first.id)
+                    Atomics.store(job.status, 0, saved?.revision === first.revision + 1 ? 1 : -1)
+                }
+                this.#finishFlush('Player writer exited')
+            })
+        }
+        const status = new Int32Array(new SharedArrayBuffer(4))
+        const writer = this.#writer
+        const seq = ++this.#sequence
+        writer.postMessage({ rows, status, seq })
+        for (const row of rows) row.token = this.readCacheToken(row.id)
+        writer.ref()
+        this.#flight = { rows, status, seq, ...Promise.withResolvers() }
+        return this.#flight.promise
+    }
+    // Synchronous commits and shutdown must see the previous batch outcome
+    // before they read revisions or append logs. No SQLite lock may be held here.
+    #finishFlush(error) {
+        const job = this.#flight
+        if (!job) return
+        if (!Atomics.load(job.status, 0)) {
+            if (this.db.inTransaction) throw Error('Cannot wait for a player flush inside a transaction')
+            if (Atomics.wait(job.status, 0, 0, 10000) === 'timed-out') throw Error('Player flush did not finish')
+        }
+        this.#flight = undefined
+        this.#writer?.unref()
+        if (Atomics.load(job.status, 0) !== 1) {
+            job.reject(Error(error || 'Deferred player write failed'))
+            return
+        }
+        this.#flushed.clear()
+        for (const { id, json, revision, logs, token } of job.rows) {
+            const pending = this.pending.get(id)
+            this.savedReadTokens.delete(id)
+            if (!pending) continue
+            pending.revision = revision + 1
+            if (this.readCacheToken(id) === token) {
+                this.pending.delete(id)
+                retainSnapshot(this.#flushed, id, json, revision + 1)
+            } else if (logs.length && pending.logs) {
+                const saved = new Set(logs)
+                pending.logs = pending.logs.filter((entry) => !saved.has(entry))
+            }
+        }
+        job.resolve()
+    }
     flushPending() {
+        if (this.#flight) {
+            this.#finishFlush()
+            if (!this.pending.size) return
+        }
         if (!this.pending.size) return this.#flushed.clear()
         const flushed = new Map()
         this.db
@@ -380,6 +470,8 @@ export class Store {
         this.flushPending()
         this.#flushed.clear()
         this.readSnapshots = new WeakMap()
+        this.#writer?.terminate()
+        this.#writer = undefined
         this.db.close()
     }
 }
