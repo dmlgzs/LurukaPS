@@ -65,6 +65,17 @@ export function setHistoryRow(state, field, key, value) {
     if (parent) link(parent, next, [String(key)])
     state[field] = next
 }
+// Only a recast preserves both membership and SQL ordinals. Insertion can
+// evict a skill or change numeric key order, so it uses the bounded writer.
+export function replaceCooldown(base, id, row) {
+    const next = { ...base, [id]: row }
+    const parent = versions.get(base)
+    if (parent && Object.hasOwn(base, id)) {
+        Object.freeze(row)
+        link(parent, next, [String(id)])
+    }
+    return next
+}
 // Inventory operations append or adjust quantities without removing stacks.
 // Identity repair and wholesale replacement stay on the general diff path.
 export function editStacks(state, apply) {

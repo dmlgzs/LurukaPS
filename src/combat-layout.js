@@ -3,6 +3,7 @@
 import { deflateSync, inflateSync } from 'node:zlib'
 import { isDeepStrictEqual } from 'node:util'
 import { isEnergySnapshot } from './roster-index.js'
+import { changedRows, publishRows } from './dirty-rows.js'
 import {
     createCore,
     removeCore,
@@ -757,6 +758,7 @@ function readGroup(kind) {
             for (const [key, row] of rows)
                 groupRow(result, key, row.ordinal, freeze(assemble(kind, key, row)), row.chars)
             sealCollection(result.value)
+            if (kind.startsWith(cooldown)) publishRows(result.value)
             this.rows = result.rows
             this.pending = false
             Object.defineProperty(this, 'value', { value: result.value })
@@ -772,13 +774,17 @@ function groupSize(groups) {
 function packGroup(kind, input, old, changes) {
     if (old?.value === input) return old
     const sealed = kind === 'energySpec' && isEnergySnapshot(input)
-    const group = emptyGroup()
+    const skill = kind.startsWith(cooldown)
+    const dirty = skill && old && changedRows(old.value, input)
+    const group = dirty ? { rows: new Map(old.rows), value: input, chars: old.chars } : emptyGroup()
     let ordinal = 0
-    for (const key of Object.keys(input)) {
+    for (const key of dirty || Object.keys(input)) {
         const value = input[key]
         if (value === undefined) continue
         const prior = old?.rows.get(key)
+        if (dirty) ordinal = prior.ordinal
         if (prior && prior.ordinal >= ordinal && same(value, prior.value)) {
+            if (dirty) continue
             group.rows.set(key, prior)
             group.chars += prior.chars
             group.value[key] = prior.value
@@ -788,20 +794,28 @@ function packGroup(kind, input, old, changes) {
             const payload = JSON.stringify(rest)
             if (payload === undefined) continue
             if (kind.startsWith(presentation)) scalars.map_id = Number(kind.slice(presentation.length))
-            if (kind.startsWith(cooldown)) scalars.hero_guid = kind.slice(cooldown.length)
+            if (skill) scalars.hero_guid = kind.slice(cooldown.length)
             changes.push([kind, key, ordinal, payload, scalars])
+            const chars = payload.length + key.length + 128 + receiptChars(scalars)
+            if (dirty) {
+                group.rows.set(key, { ordinal, value, chars })
+                group.chars += chars - prior.chars
+                continue
+            }
             groupRow(
                 group,
                 key,
                 ordinal++,
                 sealed ? value : freeze(assemble(kind, key, { payload, ...scalars })),
-                payload.length + key.length + 128 + receiptChars(scalars),
+                chars,
             )
         }
     }
+    if (dirty) return group
     if (old) for (const key of old.rows.keys()) if (!group.rows.has(key)) changes.push([kind, key, -1])
     if (sealed) group.value = input
     else sealCollection(group.value)
+    if (skill) publishRows(group.value)
     return group
 }
 const rowKey = (kind, key) => kind + '\0' + key

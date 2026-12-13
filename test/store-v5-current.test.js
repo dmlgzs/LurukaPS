@@ -26,7 +26,7 @@ import {
     ownDamageRecord,
     sharesDamageJournal,
 } from '../src/damage-journal.js'
-import { observeRows, changedRows, writableRows } from '../src/dirty-rows.js'
+import { observeRows, changedRows, writableRows, replaceCooldown } from '../src/dirty-rows.js'
 import { migrateStorage } from '../scripts/migrate-storage.mjs'
 import { preflight } from '../scripts/storage-preflight.mjs'
 
@@ -1134,6 +1134,47 @@ test('v5 separates enemy presentations per map, exact high water and acquisition
     const again = new Store(file)
     try {
         assert.deepEqual(again.load(1).state, state)
+    } finally {
+        again.close()
+    }
+})
+test('v5 recasts track just the changed skill, isolate failures and preserve older cooldown snapshots', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 }),
+        state = seed()
+    const skills = { 7: { skill_id: 7, charge_count: 2 }, 8: { skill_id: 8, charge_count: 3 } }
+    state.combat.heroCooldowns = { version: 1, actors: { [guid]: skills } }
+    const read = (s) => s.combat.heroCooldowns.actors[guid]
+    const update = (count, fail = false) =>
+        db.transact(
+            1,
+            0,
+            (s) => {
+                const base = read(s)
+                const next = replaceCooldown(base, 7, { ...base[7], charge_count: count })
+                assert.deepEqual([...changedRows(base, next)], ['7'])
+                assert.equal(next[8], base[8])
+                s.combat.heroCooldowns = { version: 1, actors: { [guid]: next } }
+                if (fail) throw Error('rollback recast')
+            },
+            { defer: true, fork: (b) => ({ ...b, combat: { ...b.combat } }) },
+        )
+    try {
+        db.login('recast', () => state)
+        const before = db.read(1, read)
+        update(1)
+        assert.throws(() => update(0, true), /rollback recast/)
+        assert.equal(db.load(1).state.combat.heroCooldowns.actors[guid][7].charge_count, 1)
+        update(0)
+        await db.flushDeferred()
+        assert.equal(before[7].charge_count, 2)
+        assert.equal(db.read(1, read)[7].charge_count, 0)
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(read(again.load(1).state), { 7: { skill_id: 7, charge_count: 0 }, 8: skills[8] })
     } finally {
         again.close()
     }
