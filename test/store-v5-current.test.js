@@ -1958,6 +1958,9 @@ test('v5 9705 pages committed history without opening unrelated collections and 
         store.db.prepare = (sql) => {
             const stmt = prepare(sql)
             if (sql.includes('FROM gacha_history WHERE') && !sql.includes('LIMIT')) {
+                stmt.all = () => {
+                    throw Error('unbounded history reload')
+                }
                 const iter = stmt.iterate.bind(stmt)
                 stmt.iterate = (...args) => {
                     scans++
@@ -2019,8 +2022,19 @@ test('v5 9705 pages committed history without opening unrelated collections and 
         assert.equal(scans, 2)
         update((g) => {
             delete g.history[0].gacha_type
+            delete g.history[2].gacha_type
+            delete g.history[4].gacha_type
         })
         assert.equal(page().total_count, '5')
+        const mixed = page(),
+            middle = page(mixed.next_cursor),
+            last = page(middle.next_cursor)
+        assert.deepEqual(
+            [...mixed.items, ...middle.items, ...last.items].map((x) => x.record_id),
+            [ids[3], ids[2], '12', '10', '9'],
+        )
+        assert.equal(last.has_more, false)
+        assert.equal(scans, 3)
         update((g) => {
             g.history[4].item = []
         })

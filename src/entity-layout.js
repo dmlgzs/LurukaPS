@@ -527,9 +527,21 @@ export function createHistoryIndex(db) {
 }
 export function historyReader(db) {
     const spec = layouts.get('gacha.history')
-    const sql = 'SELECT record_id,pool_id,gacha_type,gacha_time,items,extra FROM gacha_history WHERE account_id=?'
+    const columns = 'record_id,pool_id,gacha_type,gacha_time,items,extra'
+    const sql = 'SELECT ' + columns + ' FROM gacha_history WHERE account_id=?'
     const scan = db.prepare(sql).raw()
     const page = db.prepare(sql + ` AND gacha_type=? AND ${historyOrder}<? ORDER BY ${historyOrder} DESC LIMIT ?`).raw()
+    // Both arms seek the same index. Merge by uint64 order before applying
+    // the limit, including when current and legacy draws interleave.
+    const seek = `SELECT ${columns},${historyOrder} AS sort_id FROM gacha_history WHERE account_id=? AND ${historyOrder}<?`
+    const mixed = db
+        .prepare(
+            `${seek} AND gacha_type=?
+        UNION ALL ${seek} AND gacha_type IS NULL AND
+        COALESCE(json_extract(extra,'$.gacha_type')=?, COALESCE(pool_id,json_extract(extra,'$.pool_id')) IN (SELECT value FROM json_each(?)))
+        ORDER BY sort_id DESC LIMIT ?`,
+        )
+        .raw()
     const header = db.prepare(
         `SELECT json_extract(state,'$.__collections."gacha.history"') AS n FROM players WHERE account_id=?`,
     )
@@ -541,26 +553,32 @@ export function historyReader(db) {
             const expected = header.get(id)
             if (!expected) throw Error('Player not found')
             const counts = new Map()
-            let count = 0,
-                legacy = false
+            const legacy = new Map()
+            let count = 0
             for (const raw of scan.iterate(id)) {
                 const row = restore(raw)
-                validate(catalog, row)
+                const { type: category } = validate(catalog, row)
                 keyOf(spec, row)
-                if (raw[2] === null) legacy = true
-                counts.set(raw[2], (counts.get(raw[2]) ?? 0) + 1)
+                if (raw[2] === null) {
+                    if (!legacy.has(category)) legacy.set(category, new Set())
+                    if (row.gacha_type == null) legacy.get(category).add(row.pool_id)
+                }
+                counts.set(category, (counts.get(category) ?? 0) + 1)
                 count++
             }
             if (count !== (expected.n ?? 0)) throw Error('Invalid collection gacha.history')
+            for (const [category, pools] of legacy) legacy.set(category, JSON.stringify([...pools]))
             meta = { catalog, counts, legacy }
             checked.set(token, meta)
         }
-        // Old rows may derive their category from a pool definition.
-        if (meta.legacy) return { rows: scan.all(id).map(restore) }
         const key = String(cursor || 1n << 64n).padStart(20)
+        const pools = meta.legacy.get(type)
         return {
             total: meta.counts.get(type) ?? 0,
-            rows: page.all(id, type, key, limit + 1).map(restore),
+            rows: (pools
+                ? mixed.all(id, key, type, id, key, type, pools, limit + 1)
+                : page.all(id, type, key, limit + 1)
+            ).map(restore),
         }
     }
 }
