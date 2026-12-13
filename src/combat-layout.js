@@ -572,6 +572,24 @@ const groupedDomain = (kind) =>
 function emptyGroup() {
     return { rows: new Map(), value: {}, chars: 0 }
 }
+function readGroup(kind) {
+    const rows = new Map()
+    return {
+        rows,
+        chars: 0,
+        pending: true,
+        get value() {
+            const result = emptyGroup()
+            for (const [key, row] of rows)
+                groupRow(result, key, row.ordinal, freeze(assemble(kind, key, row)), row.chars)
+            Object.freeze(result.value)
+            this.rows = result.rows
+            this.pending = false
+            Object.defineProperty(this, 'value', { value: result.value })
+            return result.value
+        },
+    }
+}
 function groupSize(groups) {
     let count = 0
     for (const g of groups.values()) count += g.rows.size
@@ -618,9 +636,11 @@ export class CombatLayout {
         this.write = changeWriter(db)
         this.select = db.prepare(`SELECT revision,${coords},${coreColumns} FROM players WHERE account_id=?`)
         const filter = ['', " AND domain<>'@commit'", " AND namespace<>'@migration'"]
-        this.readers = domains.map((t, i) =>
-            db.prepare(`SELECT * FROM ${t} WHERE account_id=?${filter[i]} ORDER BY 1,2,ordinal`),
-        )
+        this.readers = domains.map((t, i) => {
+            const stmt = db.prepare(`SELECT * FROM ${t} WHERE account_id=?${filter[i]} ORDER BY 1,2,ordinal`).raw()
+            const positions = Object.fromEntries(stmt.columns().map(({ name }, p) => [name, p]))
+            return { stmt, positions }
+        })
     }
     publish(id, revision, index) {
         if (this.#cache.get(id) === index) return
@@ -660,22 +680,34 @@ export class CombatLayout {
         if (player.revision !== revision) throw Error('Player revision mismatch: ' + id)
         readCollections(this.db, id, index, freeze)
         index.chars += coreSize(index.core)
-        for (const [i, stmt] of this.readers.entries()) {
-            for (const r of stmt.all(id)) {
-                const kind = r[columns[i][0]],
-                    key = r[columns[i][1]]
+        for (const [i, { stmt, positions }] of this.readers.entries()) {
+            for (const row of stmt.all(id)) {
+                const kind = row[positions[columns[i][0]]],
+                    key = row[positions[columns[i][1]]]
+                const r = { ordinal: row[positions.ordinal], payload: row[positions.payload] }
+                const projected = fields(kind, key)
+                if (projected)
+                    for (const field in projected) {
+                        const col = projected[field]
+                        r[col] = row[positions[col]]
+                    }
                 if (tableFor(kind) !== i) throw Error('Invalid player domain ' + kind)
                 if (Buffer.isBuffer(r.payload))
                     r.payload = inflateSync(r.payload, { maxOutputLength: 512 * 1024 }).toString('utf8')
                 const chars = r.payload.length + key.length + 128
                 if (groupedDomain(kind)) {
-                    if (kind.startsWith(cooldown) && kind.slice(cooldown.length) !== r.hero_guid)
+                    if (kind.startsWith(cooldown) && kind.slice(cooldown.length) !== row[positions.hero_guid])
                         throw Error('Cooldown owner mismatch')
                     let g = index.groups.get(kind)
-                    if (!g) index.groups.set(kind, (g = emptyGroup()))
-                    if (kind.startsWith(presentation) && r.map_id !== Number(kind.slice(presentation.length)))
+                    if (!g) index.groups.set(kind, (g = readGroup(kind)))
+                    if (
+                        kind.startsWith(presentation) &&
+                        row[positions.map_id] !== Number(kind.slice(presentation.length))
+                    )
                         throw Error('Presentation map mismatch')
-                    groupRow(g, key, r.ordinal, freeze(assemble(kind, key, r)), chars)
+                    r.chars = chars
+                    g.rows.set(key, r)
+                    g.chars += chars
                     index.chars += chars
                     continue
                 }
@@ -688,7 +720,6 @@ export class CombatLayout {
                 index.chars += v.chars
             }
         }
-        for (const g of index.groups.values()) Object.freeze(g.value)
         if (!this.db.inTransaction) this.publish(id, revision, index)
         return index
     }
@@ -731,11 +762,26 @@ export class CombatLayout {
             const target = parent?.[name]
             if (!target || Object.keys(target).length) throw Error('Invalid stored collection ' + name)
             if (Array.isArray(target)) {
-                for (const [key, row] of g.rows) assign(target, key, structuredClone(row.value))
+                const items = g.value
+                for (const key of Object.keys(items)) assign(target, key, structuredClone(items[key]))
+            } else if (borrow && g.pending && pair?.[0] !== 'mailboxV1') {
+                Object.defineProperty(parent, name, {
+                    enumerable: true,
+                    configurable: true,
+                    get: () => g.value,
+                    set(value) {
+                        Object.defineProperty(this, name, {
+                            value,
+                            writable: true,
+                            enumerable: true,
+                            configurable: true,
+                        })
+                    },
+                })
             } else parent[name] = borrow && pair?.[0] !== 'mailboxV1' ? g.value : structuredClone(g.value)
         }
         restoreCore(state, index.core)
-        if (borrow && state.petCatchPreviews) Object.freeze(state.petCatchPreviews)
+        if (borrow && !index.groups.has('ext.preview') && state.petCatchPreviews) Object.freeze(state.petCatchPreviews)
         if (borrow && state.combatEnemyPresentations) Object.freeze(state.combatEnemyPresentations)
         return index
     }
