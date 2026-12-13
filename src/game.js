@@ -498,6 +498,11 @@ const fastCombatTelemetry = new Set([
 ])
 const combatJournals = ['breakDamageElements', 'serverBreakHurtReceipts']
 const noticeCollections = [
+    'taskAfterReceipts',
+    'taskFinishReceipts',
+    'taskEvents',
+    'taskSceneReceipts',
+    'taskDeliveries',
     'petCatchPreviews',
     'storyWatches',
     'petHandbook',
@@ -529,11 +534,15 @@ function forkWithoutPets(base, lazy = false) {
     // Leave placeholders only for existing fields to preserve key order.
     const combat = other.combat,
         shareJournals = combat?.breakDamageElements || combat?.serverBreakHurtReceipts
-    if (shareJournals) {
+    const shareSpecs = lazy && combat?.energySpecs && Object.isFrozen(combat.energySpecs)
+    if (shareJournals || shareSpecs) {
         other.combat = { ...combat }
-        for (const key of combatJournals) if (Object.hasOwn(combat, key)) other.combat[key] = undefined
+        if (shareSpecs) other.combat.energySpecs = undefined
+        if (shareJournals)
+            for (const key of combatJournals) if (Object.hasOwn(combat, key)) other.combat[key] = undefined
     }
     const draft = deserialize(serialize(other))
+    if (shareSpecs) draft.combat.energySpecs = combat.energySpecs
     if (shareJournals) for (const key of combatJournals) if (Object.hasOwn(combat, key)) draft.combat[key] = combat[key]
     return { ...draft, pets }
 }
@@ -623,7 +632,8 @@ function forkV5Report(base) {
     const state = forkBattleReport(base, true)
     const player = state.player
     const original = base.player
-    assetsBefore.set(state, original)
+    assetsBefore.set(state, { player: original, events: base.taskEvents })
+    lazyCopy(state, 'taskEvents', base.taskEvents)
     for (const key of noticeAssets) lazyCopy(player, key, original[key])
     return state
 }
@@ -673,7 +683,7 @@ function forkBattleReport(base, lazy = false) {
             heros_info: { ...player.heros_info, battle_infos: structuredClone(player.heros_info.battle_infos) },
         },
         tasks: structuredClone(base.tasks),
-        taskEvents: structuredClone(base.taskEvents),
+        taskEvents: lazy ? base.taskEvents : structuredClone(base.taskEvents),
         ...(base.entrust?.run
             ? {
                   entrust: { ...base.entrust, records: { ...base.entrust.records }, run: { ...base.entrust.run } },
@@ -2078,7 +2088,8 @@ export class Game {
                 // a constant-time envelope check. Combat/movement stay outside.
                 if (!battleReport)
                     requireProductionWorkModel(state, this.productionWorkPolicy, !this.productionWorkPolicy)
-                const original = assetsBefore.get(state)
+                const snapshot = assetsBefore.get(state)
+                const original = snapshot?.player
                 const saddlesBefore = battleReport ? null : JSON.stringify(state.mountSaddles)
                 const ownedSaddlesBefore = battleReport ? null : [...ownedMountSaddles(this.tables, state)]
                 const booksBefore = JSON.stringify(state.readingBooks ?? {})
@@ -2558,7 +2569,10 @@ export class Game {
                 if (!battleReport && pruneItemShortcuts(state, now))
                     context.pushBefore('CSProtoShortcutDataSync', shortcutSnapshot(state, now))
                 const playerDelta = {}
-                if (original) assetsBefore.delete(state)
+                if (original) {
+                    if (Object.getOwnPropertyDescriptor(state, 'taskEvents')?.get) state.taskEvents = snapshot.events
+                    assetsBefore.delete(state)
+                }
                 if (
                     original
                         ? assetChanged(state.player, 'sbag_infos', original)

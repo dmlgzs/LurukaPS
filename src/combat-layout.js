@@ -333,7 +333,7 @@ function receiptBlocks(emit, kind, values) {
 
 // Copy only the shape of moved containers. JSON represents absent vs empty
 // collections exactly. No config lookup, rewards, or login logic on migration.
-function project(state, emit) {
+function project(state, emit, collect) {
     const head = {},
         position = coords.map(() => null)
     for (const [k, v] of Object.entries(state)) {
@@ -393,10 +393,10 @@ function project(state, emit) {
             }
         } else if (businessReceipts.has(k) && (object(v) || Array.isArray(v))) {
             head[k] = Array.isArray(v) ? [] : {}
-            for (const key of Object.keys(v)) emit(k, key, v[key])
+            collect(k, v)
         } else if (k === 'petCatchPreviews' && object(v)) {
             head.petCatchPreviews = {}
-            for (const key of Object.keys(v)) emit('ext.preview', key, v[key])
+            collect('ext.preview', v)
         } else emit('ext.root', k, v)
     }
     return { head, position }
@@ -406,10 +406,7 @@ function assign(target, key, value) {
     Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
 }
 function restoreRow(state, kind, key, value) {
-    if (businessReceipts.has(kind)) return assign(state[kind], key, value)
     switch (kind) {
-        case 'ext.preview':
-            return assign(state.petCatchPreviews, key, value)
         case 'ext.root':
             return assign(state, key, value)
         case 'ext.player':
@@ -450,10 +447,50 @@ const maxChars = 8 * 1024 * 1024
 const same = (a, b) => a === b || isDeepStrictEqual(a, b)
 function entry(kind, key, value, ordinal, chars) {
     const shared =
-        kind === 'ext.preview' ||
+        (kind === 'checkpoint' && key === 'energySpecs') ||
         (kind === 'ext.root' && cold.has(key)) ||
         (kind === 'ext.player' && ['sbag_infos', 'soulessence_infos'].includes(key))
     return { kind, key, ordinal, chars, value: shared ? freeze(value) : value, shared }
+}
+// Immutable per-domain rows retain their SQL ordinal. A mutable draft
+// can never be retained by identity, even after a successful flush.
+function groupRow(group, key, ordinal, value, chars) {
+    group.rows.set(key, { ordinal, value, chars })
+    group.chars += chars
+    assign(group.value, key, value)
+}
+const groupedDomain = (kind) => kind === 'ext.preview' || businessReceipts.has(kind)
+function emptyGroup() {
+    return { rows: new Map(), value: {}, chars: 0 }
+}
+function groupSize(groups) {
+    let count = 0
+    for (const g of groups.values()) count += g.rows.size
+    return count
+}
+function packGroup(kind, input, old, changes) {
+    if (old?.value === input) return old
+    const group = emptyGroup()
+    let ordinal = 0
+    for (const key of Object.keys(input)) {
+        const value = input[key]
+        if (value === undefined) continue
+        const prior = old?.rows.get(key)
+        if (prior && prior.ordinal >= ordinal && same(value, prior.value)) {
+            group.rows.set(key, prior)
+            group.chars += prior.chars
+            assign(group.value, key, prior.value)
+            ordinal = prior.ordinal + 1
+        } else {
+            const payload = JSON.stringify(value)
+            if (payload === undefined) continue
+            changes.push([kind, key, ordinal, payload, {}])
+            groupRow(group, key, ordinal++, freeze(JSON.parse(payload)), payload.length + key.length + 128)
+        }
+    }
+    if (old) for (const key of old.rows.keys()) if (!group.rows.has(key)) changes.push([kind, key, -1])
+    Object.freeze(group.value)
+    return group
 }
 const rowKey = (kind, key) => kind + '\0' + key
 export class CombatLayout {
@@ -489,6 +526,7 @@ export class CombatLayout {
         const player = this.select.get(id)
         const index = {
             rows: new Map(),
+            groups: new Map(),
             collections: new Map(),
             core: coreColumns.map((k) => player?.[k] ?? null),
             chars: 0,
@@ -509,6 +547,13 @@ export class CombatLayout {
                 if (Buffer.isBuffer(r.payload))
                     r.payload = inflateSync(r.payload, { maxOutputLength: 512 * 1024 }).toString('utf8')
                 const chars = r.payload.length + key.length + 128
+                if (groupedDomain(kind)) {
+                    let g = index.groups.get(kind)
+                    if (!g) index.groups.set(kind, (g = emptyGroup()))
+                    groupRow(g, key, r.ordinal, freeze(JSON.parse(r.payload)), chars)
+                    index.chars += chars
+                    continue
+                }
                 const v = isBlock(kind)
                     ? { kind, key, ordinal: r.ordinal, chars, encoded: r.payload }
                     : entry(kind, key, assemble(kind, key, r), r.ordinal, chars)
@@ -516,12 +561,14 @@ export class CombatLayout {
                 index.chars += chars
             }
         }
+        for (const g of index.groups.values()) Object.freeze(g.value)
         if (!this.db.inTransaction) this.publish(id, revision, index)
         return index
     }
     restore(id, row, state, borrow) {
         const index = this.#index(id, row.revision)
-        if (state.__v5Rows !== index.rows.size) throw Error('Incomplete v5 player rows for ' + id)
+        if (state.__v5Rows !== index.rows.size + groupSize(index.groups))
+            throw Error('Incomplete v5 player rows for ' + id)
         delete state.__v5Rows
         for (const [i, key] of Object.keys(location).entries()) {
             const v = index.position[i]
@@ -534,6 +581,14 @@ export class CombatLayout {
                   ? r.value
                   : structuredClone(r.value)
             restoreRow(state, r.kind, r.key, value)
+        }
+        for (const [kind, g] of index.groups) {
+            const name = kind === 'ext.preview' ? 'petCatchPreviews' : kind
+            const target = state[name]
+            if (!target || Object.keys(target).length) throw Error('Invalid stored collection ' + name)
+            if (Array.isArray(target)) {
+                for (const [key, row] of g.rows) assign(target, key, structuredClone(row.value))
+            } else state[name] = borrow ? g.value : structuredClone(g.value)
         }
         restoreCore(state, index.core)
         restoreCollections(state, index, borrow)
@@ -582,14 +637,27 @@ export class CombatLayout {
         }
         const collections = packCollections(state, previous.collections, freeze)
         const core = packCore(collections.rest)
-        const { head, position } = project(collections.rest, emit)
-        const json = JSON.stringify({ ...head, __collections: collections.sizes, __v5Rows: rows.size })
+        const groups = new Map()
+        function collect(kind, input) {
+            const g = packGroup(kind, input, previous.groups.get(kind), changes)
+            groups.set(kind, g)
+            chars += g.chars
+        }
+        const { head, position } = project(collections.rest, emit, collect)
+        for (const [kind, g] of previous.groups)
+            if (!groups.has(kind)) for (const key of g.rows.keys()) changes.push([kind, key, -1])
+        const json = JSON.stringify({
+            ...head,
+            __collections: collections.sizes,
+            __v5Rows: rows.size + groupSize(groups),
+        })
         for (const [k, r] of previous.rows) if (!rows.has(k)) changes.push([r.kind, r.key, -1])
         return {
             json,
             sections: {},
             index: {
                 rows,
+                groups,
                 core,
                 collections: collections.groups,
                 chars: chars + collections.chars + coreSize(core),

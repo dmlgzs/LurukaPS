@@ -272,6 +272,56 @@ test('v5 log pressure keeps every acknowledged entry and stops before invoking a
         db.close()
     }
 })
+test('v5 reuses committed task and preview dictionaries but never shares mutable edits', async (t) => {
+    const file = fixture(t),
+        store = new Store(file, { layoutVersion: 5 })
+    const data = seed()
+    data.taskAfterReceipts = { b: [{ itemnum: 1 }], a: [] }
+    data.taskEvents = { a: 1, b: 2 }
+    data.petCatchPreviews = { id: { level: 1 } }
+    data.petHandbookCastReceipts = ['x', 'y']
+    try {
+        store.login('cache', () => data)
+        const first = store.read(1, (s) => s.taskAfterReceipts)
+        const move = () =>
+            store.transact(
+                1,
+                11073,
+                (s) => {
+                    s.world.pos.x++
+                },
+                { defer: true, fork: (b) => ({ ...b, world: structuredClone(b.world) }) },
+            )
+        move()
+        await store.flushDeferred()
+        assert.equal(
+            store.read(1, (s) => s.taskAfterReceipts),
+            first,
+        )
+        const detached = store.load(1).state
+        detached.taskAfterReceipts.b[0].itemnum = 99
+        assert.equal(first.b[0].itemnum, 1)
+        store.transact(1, 0, (s) => {
+            delete s.taskEvents
+            s.petCatchPreviews = {}
+            s.taskAfterReceipts = { a: [], b: [{ itemnum: 3 }] }
+            s.petHandbookCastReceipts.shift()
+        })
+    } finally {
+        store.close()
+    }
+    const again = new Store(file)
+    try {
+        const state = again.load(1).state
+        assert.deepEqual(Object.keys(state.taskAfterReceipts), ['a', 'b'])
+        assert.equal(state.taskAfterReceipts.b[0].itemnum, 3)
+        assert.deepEqual(state.petCatchPreviews, {})
+        assert.deepEqual(state.petHandbookCastReceipts, ['y'])
+        assert(!Object.hasOwn(state, 'taskEvents'))
+    } finally {
+        again.close()
+    }
+})
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
     const store = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()
