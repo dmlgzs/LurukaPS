@@ -182,6 +182,34 @@ test('v5 progress sends dirty IDs across overlapping generations, rejected edits
         again.close()
     }
 })
+test('v5 worker observes synchronous commits, schema changes and releases its handle on shutdown', async (t) => {
+    const file = fixture(t)
+    const db = new Store(file, { layoutVersion: 5, exclusive: true })
+    const plus = () => db.transact(1, 10705, (s) => s.combat.entities[guid].hp++, { defer: true })
+    try {
+        db.login('reuse', seed)
+        plus()
+        await db.flushDeferred()
+        db.transact(1, 0, (s) => s.combat.entities[guid].hp++)
+        plus()
+        await db.flushDeferred()
+        db.db.exec("CREATE TRIGGER failed BEFORE UPDATE ON combat_states BEGIN SELECT RAISE(ABORT,'stale writer'); END")
+        plus()
+        await assert.rejects(db.flushDeferred(), /stale writer/)
+        db.db.exec('DROP TRIGGER failed')
+        await db.flushDeferred()
+        assert.equal(db.db.prepare("SELECT to_revision FROM receipts WHERE domain='@commit'").get().to_revision, 4)
+    } finally {
+        db.close()
+    }
+    fs.renameSync(file, file + '.reopen')
+    const again = new Store(file + '.reopen')
+    try {
+        assert.equal(again.load(1).state.combat.entities[guid].hp, 104)
+    } finally {
+        again.close()
+    }
+})
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
     const store = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()

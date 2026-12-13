@@ -609,6 +609,14 @@ export class Store {
     close() {
         clearInterval(this.flushTimer)
         this.flushPending()
+        // Windows must release the worker's SQLite handle before the caller
+        // can replace a closed file or release the server ownership lock.
+        if (this.#writer && this.#writer.threadId !== -1) {
+            const status = new Int32Array(new SharedArrayBuffer(4))
+            this.#writer.postMessage({ shutdown: true, status })
+            Atomics.wait(status, 0, 0, 5000)
+            if (Atomics.load(status, 0) !== 1) throw Error('Player writer did not close')
+        }
         this.#flushed.clear()
         this.readSnapshots = new WeakMap()
         this.#journals.clear()
