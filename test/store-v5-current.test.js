@@ -5,6 +5,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
+import { forkCombatJournal, writeDamageRecord, damageRecord, ownDamageRecord } from '../src/damage-journal.js'
 import { observeRows, changedRows, writableRows } from '../src/dirty-rows.js'
 import { migrateStorage } from '../scripts/migrate-storage.mjs'
 
@@ -467,6 +468,59 @@ test('v5 bounded effects preserve order, owner changes, removal and exact SP aft
         const after = again.load(1).state
         assert.deepEqual(after, initial)
         assert.deepEqual(Object.keys(after.combat.elements), Object.keys(initial.combat.elements))
+    } finally {
+        again.close()
+    }
+})
+test('v5 seals only private blocks during flush and detaches nested skill snapshots', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 }),
+        data = seed()
+    const key = (i) => String(5000000000 + i)
+    const rows = (data.combat.breakDamageElements = Object.fromEntries(
+        Array.from({ length: 2048 }, (_, i) => [key(i), { n: i }]),
+    ))
+    const fork = (base) => ({ ...base, combat: forkCombatJournal(base.combat) })
+    try {
+        db.login('journal', () => seed())
+        db.transact(1, 0, (s) => {
+            s.combat.breakDamageElements = rows
+        })
+        const imported = { snapshot: { actor: { v: 1 } } }
+        db.transact(
+            1,
+            0,
+            (s) => {
+                assert(writeDamageRecord(s.combat, key(2048), imported))
+                assert(writeDamageRecord(s.combat, key(2049), ownDamageRecord({ snapshot: {}, n: 10 })))
+            },
+            { defer: true, fork },
+        )
+        const first = db.flushDeferred()
+        imported.snapshot.actor.v = 50
+        await first
+        const initial = db.load(1).state.combat.breakDamageElements
+        assert.equal(initial[key(2048)].snapshot.actor.v, 1)
+        assert.equal(initial[key(0)], undefined)
+        initial[key(2049)].n = 60
+        assert.equal(
+            db.read(1, (s) => damageRecord(s.combat, key(2049)).n),
+            10,
+        )
+        db.transact(1, 0, (s) => writeDamageRecord(s.combat, key(2050), { n: 3 }), { defer: true, fork })
+        const next = db.flushDeferred()
+        db.transact(1, 0, (s) => writeDamageRecord(s.combat, key(2051), { n: 4 }), { defer: true, fork })
+        await next
+        db.flushPending()
+        const after = db.load(1).state.combat.breakDamageElements
+        assert.equal(Object.keys(after).length, 2048)
+        assert.deepEqual(Object.keys(after).slice(-2), [key(2050), key(2051)])
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.equal(again.load(1).state.combat.breakDamageElements, undefined)
     } finally {
         again.close()
     }

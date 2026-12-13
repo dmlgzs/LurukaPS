@@ -1,6 +1,72 @@
 // Only ordinary battle forks use blocks. Reading the public field (including
 // JSON.stringify and structuredClone) materializes the original ordered object.
 const journals = new WeakMap()
+const immutable = new WeakSet()
+const sealedBlocks = new WeakSet()
+
+// Plain server-generated records have no nested state beyond their empty
+// snapshot. Imported records and captured actor data stay on the copy path.
+export function ownDamageRecord(row) {
+    if (
+        !Object.keys(row.snapshot).length &&
+        Object.values(row).every((v) => v === row.snapshot || v === null || typeof v !== 'object')
+    ) {
+        Object.freeze(row.snapshot)
+        immutable.add(Object.freeze(row))
+    }
+    return row
+}
+export function endDamageRecord(prior, time) {
+    const row = { ...prior, ended_at: time }
+    if (immutable.has(prior)) immutable.add(Object.freeze(row))
+    return row
+}
+export function reusableDamageRecord(row) {
+    return immutable.has(row)
+}
+
+// No reference to a request draft crosses the flush boundary. Unsealed
+// blocks containing imported or mutable records are detached individually.
+export function sealDamageJournal(battle) {
+    const source = active(battle)
+    if (!source) return
+    const blocks = source.blocks.map((block) => {
+        if (!sealedBlocks.has(block)) {
+            for (const row of block.values())
+                if (!immutable.has(row)) {
+                    block = structuredClone(block)
+                    break
+                }
+            sealedBlocks.add(block)
+        }
+        return block
+    })
+    source.owned.clear()
+    const saved = {}
+    return attach(saved, blocks, source.size)
+}
+
+function attach(copy, blocks, size) {
+    journals.set(copy, { blocks, size, owned: new Set() })
+    return Object.defineProperty(copy, 'breakDamageElements', {
+        get: materialize,
+        set: replace,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
+export function restoreDamageJournal(battle, saved, borrow, copy) {
+    const source = active(saved)
+    if (!source) return false
+    if (borrow) attach(battle, source.blocks.slice(), source.size)
+    else {
+        const map = Object.create(null)
+        for (const block of source.blocks) for (const [id, row] of block) map[id] = row
+        battle.breakDamageElements = copy(map)
+    }
+    return true
+}
 const blockSize = 64
 const limit = 2048
 const nativeKey = (id) => /^[1-9]\d{9,19}$/.test(id) && (id.length > 10 || id >= '4294967295')
@@ -56,8 +122,7 @@ export function forkCombatJournal(base, retainOnly = false) {
             blocks.at(-1).set(keys[i], map[keys[i]])
         }
     }
-    journals.set(copy, { blocks, size, owned: new Set() })
-    return Object.defineProperty(copy, 'breakDamageElements', { get: materialize, set: replace })
+    return attach(copy, blocks, size)
 }
 
 function locate(blocks, id) {

@@ -18,7 +18,7 @@ import { boundedSet } from './combat-state.js'
 import { observeArtifactSources } from './source-diagnostics.js'
 import { ensure } from './handlers/common.js'
 import { combatSessionScope } from './combat-hurt-receipts.js'
-import { damageRecord, writeDamageRecord } from './damage-journal.js'
+import { damageRecord, writeDamageRecord, ownDamageRecord, endDamageRecord } from './damage-journal.js'
 import { ErrorCode } from './error-codes.js'
 const acceptedHurtBreakEdges = new WeakSet()
 const recordMapDrafts = new WeakMap()
@@ -582,7 +582,7 @@ export function observeServerBreakElement(c, e, previous) {
         }
     }
     if (e.op === 2 && prior) {
-        const ended = { ...prior, ended_at: c.now }
+        const ended = endDamageRecord(prior, c.now)
         if (!writeDamageRecord(battle, id, ended)) writableRecordMap(c, 'breakDamageElements').map[id] = ended
         return
     }
@@ -602,21 +602,26 @@ export function observeServerBreakElement(c, e, previous) {
                         changes: structuredClone(battle.entities[uuid]?.break_properties ?? {}),
                     }
             }
-        saveJournalEntry(c, 'breakDamageElements', id, {
-            config_id: cfg,
-            target: e.tar_id,
-            attacker: buff.attacker_id,
-            source: buff.source_id,
-            skill: buff.from_params ?? 0,
-            source_param: buff.source_behavior_id,
-            ...(c.combatSessionId ? { source_scope: combatSessionScope(c) } : {}),
-            begin_time: buff.begin_time,
-            ...(e.verify_info?.op_time && BigInt(e.verify_info.op_time) > 0n
-                ? { report_time: e.verify_info.op_time }
-                : {}),
-            snapshot,
-            generation: battle.enemyActivations?.[combatEnemyRoot(e.tar_id)]?.generation,
-        })
+        saveJournalEntry(
+            c,
+            'breakDamageElements',
+            id,
+            ownDamageRecord({
+                config_id: cfg,
+                target: e.tar_id,
+                attacker: buff.attacker_id,
+                source: buff.source_id,
+                skill: buff.from_params ?? 0,
+                source_param: buff.source_behavior_id,
+                ...(c.combatSessionId ? { source_scope: combatSessionScope(c) } : {}),
+                begin_time: buff.begin_time,
+                ...(e.verify_info?.op_time && BigInt(e.verify_info.op_time) > 0n
+                    ? { report_time: e.verify_info.op_time }
+                    : {}),
+                snapshot,
+                generation: battle.enemyActivations?.[combatEnemyRoot(e.tar_id)]?.generation,
+            }),
+        )
         return
     }
     if (e.op !== 1) return

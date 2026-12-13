@@ -1,4 +1,5 @@
 import { CombatLayout, createLayout } from './combat-layout.js'
+import { sealDamageJournal, restoreDamageJournal, reusableDamageRecord } from './damage-journal.js'
 import { randomUUID } from 'node:crypto'
 import { PlayerSections, createLegacySections } from './player-sections.js'
 import { Worker } from 'node:worker_threads'
@@ -18,11 +19,11 @@ function retainSnapshot(cache, id, state, revision, sections) {
 }
 // Committed records are replaced, not mutated, by the combat journal. Keep
 // unchanged rows, but detach new rows and any nested ability snapshots.
-function copyJournal(rows, previous) {
+function copyJournal(rows, previous, retain = false) {
     const copy = Object.create(null)
     for (const id of Object.keys(rows)) {
         const row = rows[id]
-        if (row === previous?.[id]) {
+        if ((retain && reusableDamageRecord(row)) || row === previous?.[id]) {
             copy[id] = row
             continue
         }
@@ -51,11 +52,17 @@ export class Store {
     #lock
     #snapshot(id, state, revision) {
         const battle = state.combat
+        const sealed = battle && this.layoutVersion === 5 && sealDamageJournal(battle)
+        if (sealed) {
+            const combat = {}
+            for (const k of Object.keys(battle)) if (k !== 'breakDamageElements') combat[k] = battle[k]
+            return { ...this.#sections.pack(id, { ...state, combat }, revision), journal: sealed }
+        }
         if (!battle?.breakDamageElements) return this.#sections.pack(id, state, revision)
         const { breakDamageElements, ...combat } = battle
         return {
             ...this.#sections.pack(id, { ...state, combat }, revision),
-            journal: copyJournal(breakDamageElements, this.#journals.get(id)?.journal),
+            journal: copyJournal(breakDamageElements, this.#journals.get(id)?.journal, this.layoutVersion === 5),
         }
     }
     #save(id, snap, revision) {
@@ -74,9 +81,9 @@ export class Store {
         this.#sections.restore(id, row, state, borrow)
         if (state.combat) {
             const live = this.#journals.get(id)
-            if (live?.revision === row.revision)
+            if (live?.revision !== row.revision) delete state.combat.breakDamageElements
+            else if (!restoreDamageJournal(state.combat, live.journal, borrow, copyJournal))
                 state.combat.breakDamageElements = borrow ? live.journal : copyJournal(live.journal)
-            else delete state.combat.breakDamageElements
         }
         return state
     }
