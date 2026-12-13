@@ -20,6 +20,7 @@ import {
     removeCollections,
     collectionWriter,
     packCollections,
+    writableLayouts,
     publishCollections,
     readCollections,
     collectionReaders,
@@ -894,6 +895,7 @@ function packGroup(kind, input, old, changes) {
 const rowKey = (kind, key) => kind + '\0' + key
 export class CombatLayout {
     #collections
+    #layouts
     #readIndex
     #cache = new Map()
     #online = new Map()
@@ -904,6 +906,7 @@ export class CombatLayout {
         this.db = db
         this.write = changeWriter(db)
         this.rankReader = rankReader(db)
+        this.#layouts = writableLayouts(db, !!this.rankReader)
         this.select = db.prepare(`SELECT revision,${coords},${coreColumns} FROM players WHERE account_id=?`)
         // Historical presentation rows only use two actor fields. Avoid
         // copying all HP, charge, clock and energy columns for every map.
@@ -1283,7 +1286,7 @@ export class CombatLayout {
             groups.set(kind, g)
             chars += g.chars
         }
-        const collections = packCollections(state, previous.collections, freeze, collect, !!this.rankReader)
+        const collections = packCollections(state, previous.collections, freeze, collect, this.#layouts)
         const core = packCore(collections.rest)
         const tails = {}
         const { head, position } = project(collections.rest, emit, collect, previous.tails, tails)

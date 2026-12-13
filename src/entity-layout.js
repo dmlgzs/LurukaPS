@@ -482,6 +482,31 @@ header('gacha', 'gacha', { text: 'nextRecordId:next_record_id' })
 header('mall', 'mall', { json: 'reddots' })
 header('monthlyCard', 'mall')
 
+// Older v5 files constrain kind to their original names. Keep writing
+// their metadata through extensions until an offline export and import.
+const originalLayouts = new Map(layouts)
+add('worldEnemyRespawns.by_map', 'world_progress', { wrap: 'enemy_ids', json: 'enemy_ids' })
+header('worldEnemyRespawns', 'world_progress', {
+    integer: 'revision next_check:next_at_s observed_map:map_id',
+    json: 'pending_maps blocked_maps',
+})
+header('worldDailyCollectionClock', 'world_progress', { integer: 'next_time:next_at_s' })
+header('worldHabitatRuntime', 'world_progress', { integer: 'map_id scene_epoch' })
+header('worldEventAdmissionOrder', 'world_progress', { wrap: 'admission_order', integer: 'admission_order' })
+header('worldObjectAoi', 'world_progress', { text: 'connection_hash', json: 'scene' })
+header('ecology', 'world_progress', { integer: 'refreshed_at:time_s', json: 'visible' })
+for (const path of ['sceneFirstVisits', 'exploration', 'regionalPuzzleExploration', 'regionalPlayableExploration'])
+    header(path, 'world_progress', { integer: 'revision' })
+
+export function writableLayouts(db, typedRank) {
+    const world = db.prepare("SELECT 1 FROM pragma_table_info('world_progress') WHERE name='scene_epoch'").get()
+    const plan = world ? layouts : originalLayouts
+    if (typedRank) return plan
+    const legacy = new Map(plan)
+    legacy.delete(rankKind)
+    return legacy
+}
+
 layouts.get(heroList).fields.push({ field: bindingFlags, column: 'binding_flags', type: 'integer' })
 layouts.get('ornaments').fields.push({ field: accessorySlot, column: 'slot_no', type: 'integer' })
 for (const [name, spec] of layouts) register(name, spec)
@@ -991,7 +1016,7 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
     }
     return { value: input, rows: old.rows, patch, chars, count, nextOrdinal }
 }
-export function packCollections(state, previous, freeze, collect, typedRank) {
+export function packCollections(state, previous, freeze, collect, plan) {
     const owned = new Set()
     const changes = [],
         groups = new Map(),
@@ -1005,8 +1030,7 @@ export function packCollections(state, previous, freeze, collect, typedRank) {
         rest.gacha = { ...rest.gacha, draw_receipts: {} }
     }
     let chars = 0
-    for (const [name, spec] of layouts) {
-        if (name === rankKind && !typedRank) continue
+    for (const [name, spec] of plan) {
         const old = previous.get(name),
             input =
                 bindings && name === heroList
@@ -1018,7 +1042,11 @@ export function packCollections(state, previous, freeze, collect, typedRank) {
             if (old) for (const key of old.rows.keys()) changes.push([name, key, -1])
             continue
         }
-        if (name !== rankKind && (!input || typeof input !== 'object' || Array.isArray(input) !== Boolean(spec.array)))
+        if (
+            name !== rankKind &&
+            !(spec.single && spec.wrap) &&
+            (!input || typeof input !== 'object' || Array.isArray(input) !== Boolean(spec.array))
+        )
             throw Error('Invalid ' + name)
         delete detach(rest, spec.path, owned)[spec.path.at(-1)]
         let group = old

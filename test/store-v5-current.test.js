@@ -1591,6 +1591,71 @@ test('v5 missing worker ACK verifies every ordered member and related transactio
         store.close()
     }
 })
+test('v5 keeps world metadata and each map respawn index in world_progress across rollback and reopen', async (t) => {
+    const file = fixture(t)
+    const initial = {
+        ...seed(),
+        worldEventAdmissionOrder: 0,
+        worldHabitatRuntime: { version: 1, map_id: 100, scene_epoch: 2 },
+        worldDailyCollectionClock: { version: 1, next_time: 123 },
+        worldEnemyRespawns: {
+            version: 1,
+            revision: 2,
+            entries: {},
+            by_map: { 100: [guid], 101: [] },
+            pending_maps: [100],
+            blocked_maps: [],
+            unknown: null,
+        },
+        worldObjectAoi: { agents: {}, scene: { map_id: 100 }, connection_hash: 'test' },
+        ecology: { visible: [5, 3], events: {}, refreshed_at: 10 },
+        exploration: { map_info: [], mission_info: [] },
+        sceneFirstVisits: { maps: { 100: { time: 1 } } },
+        regionalPuzzleExploration: { entries: {} },
+    }
+    const db = new Store(file, { layoutVersion: 5 })
+    const edit = (s) => {
+        s.worldEnemyRespawns.by_map[101].push(guid)
+        s.worldEventAdmissionOrder++
+    }
+    try {
+        db.login('world-metadata', () => initial)
+        assert.equal(
+            db.db.prepare("SELECT scene_epoch FROM world_progress WHERE kind='worldHabitatRuntime'").pluck().get(),
+            2,
+        )
+        assert.equal(
+            db.db
+                .prepare(
+                    "SELECT count(*) FROM player_extensions WHERE source_key IN ('worldEnemyRespawns','worldDailyCollectionClock','ecology')",
+                )
+                .pluck()
+                .get(),
+            0,
+        )
+        db.db.exec(`CREATE TABLE writes(kind,k);
+        CREATE TRIGGER world_updates AFTER UPDATE ON world_progress BEGIN INSERT INTO writes VALUES(NEW.kind,NEW.source_key);END;
+        CREATE TRIGGER fail_order AFTER UPDATE ON world_progress WHEN NEW.kind='worldEventAdmissionOrder' BEGIN SELECT RAISE(ABORT,'order failed'); END`)
+        assert.throws(() => db.transact(1, 0, edit), /order failed/)
+        assert.deepEqual(db.load(1).state, initial)
+        db.db.exec('DROP TRIGGER fail_order')
+        db.transact(1, 0, edit, { defer: true })
+        await db.flushDeferred()
+        assert.deepEqual(db.db.prepare('SELECT * FROM writes ORDER BY kind').raw().all(), [
+            ['worldEnemyRespawns.by_map', '101'],
+            ['worldEventAdmissionOrder', 'head'],
+        ])
+    } finally {
+        await db.closeAsync()
+    }
+    const reopened = new Store(file)
+    try {
+        edit(initial)
+        assert.deepEqual(reopened.load(1).state, initial)
+    } finally {
+        reopened.close()
+    }
+})
 test('v5 splits capture, tracking, completion and Pami facts by their original owner keys', async (t) => {
     const file = fixture(t),
         source = new Store(file),
