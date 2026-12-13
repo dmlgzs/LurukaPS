@@ -134,6 +134,9 @@ test('normal current saves keep their recorded world state and missing declared 
             qualifyCurrentCombatWorld(f.tables, s)
             s.starterProfile.clientVersion = '9.8.7'
             s.worldObjects = {
+                // Keep the current login's generated portal records. Removing
+                // them here would exercise portal reconstruction on re-entry.
+                ...s.worldObjects,
                 ['100:' + id]: {
                     obj_id: id,
                     active: false,
