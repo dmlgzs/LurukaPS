@@ -47,9 +47,23 @@ export function createHomeIndexes(db) {
     }
 }
 export function homeDeadlines(db) {
+    // Older v5 tables cannot accept the new row kinds. Only these files
+    // need to inspect the embedded clocks, never the full player state.
+    const split = db.prepare("SELECT 1 FROM pragma_table_info('home') WHERE name='clock_version'").get()
+    const prior = split
+        ? ''
+        : `
+        UNION ALL SELECT account_id,json_extract(extra,'$.perennialWaterSchedule.next_at') FROM home WHERE kind='home'
+        UNION ALL SELECT account_id,json_extract(extra,'$.dnaTreeSchedule.next_at') FROM home WHERE kind='home'
+        UNION ALL SELECT account_id,json_extract(j.value,'$.shippingAt') FROM home,json_each(home.extra,'$.box') j
+            WHERE kind='homeExchange' AND j.type='object'
+        UNION ALL SELECT account_id,json_extract(j.value,'$.settleAt') FROM home,json_each(home.extra,'$.shipments') j
+            WHERE kind='homeExchange' AND j.type='object'`
     return db.prepare(`SELECT account_id,min(next_at_s) AS deadline FROM (
-        SELECT account_id,next_at_s FROM home WHERE next_at_s>0 AND next_at_s<=?
+        SELECT account_id,next_at_s FROM home WHERE next_at_s>0 AND next_at_s<=@now
         UNION ALL
-        SELECT account_id,next_at_s FROM home_buildings WHERE next_at_s>0 AND next_at_s<=?
-    ) GROUP BY account_id ORDER BY deadline,account_id`)
+        SELECT account_id,next_at_s FROM home_buildings WHERE next_at_s>0 AND next_at_s<=@now
+        ${prior}
+    ) ${split ? '' : "WHERE typeof(next_at_s)='integer' AND next_at_s>0 AND next_at_s<=@now"}
+    GROUP BY account_id ORDER BY deadline,account_id`)
 }

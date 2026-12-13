@@ -3216,6 +3216,69 @@ test('v5 separates empty reward receipts across task epochs without reinterpreti
         again.close()
     }
 })
+test('v5 home deadline index follows recorded crop and shipping clocks without offline settlement', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const state = seed()
+    state.home = {
+        builds: [],
+        perennialWaterSchedule: { version: 1, next_at: 80, entries: [{ at: 80 }] },
+        dnaTreeSchedule: { version: 1, next_at: 60, entries: [{ at: 60, guid: 42 }] },
+        dnaTrees: {
+            version: 1,
+            owner_id: 1,
+            revision: 1,
+            roots: { 42: { seed_id: 9, cycle: 1, ready: 65, water_at: 60, entropy: 0 } },
+            counters: { 9: { gold: 0 } },
+        },
+    }
+    state.homeExchange = {
+        box: [{ id: 4, num: 1, unitPrice: 5, shippingAt: 40, settleAt: 100, day: 1, items: [{ guid }] }],
+        shipments: [{ day: 0, settleAt: 50, items: [] }],
+    }
+    try {
+        db.login('clock-index', () => state)
+        assert.equal(
+            db.db.prepare("SELECT guid FROM home_buildings WHERE kind='home.dnaTrees.roots'").pluck().get(),
+            '42',
+        )
+        const due = (now) => db.dueHomes(now)[0]?.deadline
+        assert.equal(due(39), undefined)
+        assert.equal(due(40), 40)
+        assert.equal(due(100), 40)
+        assert.deepEqual(db.load(1).state, state)
+        db.transact(
+            1,
+            0,
+            (s) => {
+                s.homeExchange.box = []
+            },
+            { defer: true },
+        )
+        assert.equal(due(100), undefined)
+        await db.flushDeferred()
+        assert.equal(due(100), 50)
+        db.transact(1, 0, (s) => {
+            s.homeExchange.shipments = []
+        })
+        assert.equal(due(100), 60)
+        db.transact(1, 0, (s) => {
+            s.home.dnaTreeSchedule = { version: 1, next_at: 0, entries: [] }
+        })
+        assert.equal(due(100), 80)
+    } finally {
+        await db.closeAsync()
+    }
+    const again = new Store(file)
+    try {
+        const current = again.load(1).state
+        assert.deepEqual(current.home.dnaTrees, state.home.dnaTrees)
+        assert.deepEqual(current.home.dnaTreeSchedule, { version: 1, next_at: 0, entries: [] })
+        assert.deepEqual(again.dueHomes(100), [{ account_id: 1, deadline: 80 }])
+    } finally {
+        again.close()
+    }
+})
 test('v5 home deadlines use only committed clocks, respect blocked jobs and survive retry', async (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 })

@@ -288,6 +288,18 @@ add('home.technology.levels', 'home', {
 })
 add('home.wishlist', 'home', { array: true, json: 'items' })
 add('homeExchange.history', 'home', { array: true, integer: 'history_time profit settle_num extra_num' })
+// Project only recorded clocks. The producer owns eligibility, RNG and
+// settlement; no offline scan is allowed to advance a crop or shipment.
+const schedules = ['home.perennialWaterSchedule', 'home.dnaTreeSchedule']
+for (const name of schedules)
+    header(name, 'home', { integer: 'version:clock_version next_at:next_at_s', json: 'entries:details' })
+add('homeExchange.box', 'home', {
+    array: true,
+    integer: 'day shippingAt:next_at_s settleAt:settle_at_s id:goods_id num unitPrice:unit_price',
+    json: 'items',
+})
+add('homeExchange.shipments', 'home', { array: true, integer: 'day settleAt:next_at_s', json: 'items' })
+add('home.dnaTrees.counters', 'home', { wrap: 'details', json: 'details' })
 for (const name of ['home.craftCounts', 'home.cookCounts', 'home.workStates.managed', 'home.dormTopics.heroes'])
     add(name, 'home', { wrap: 'details', json: 'details' })
 add('home.stationPets', 'home', { array: true, wrap: 'station_pet_guid', text: 'station_pet_guid' })
@@ -301,6 +313,10 @@ for (const path of ['home.builds', 'home.storedBuilds'])
         text: 'station_pet_guid',
         json: 'locate product production_queue workers crop_info ranch collect_build_data pet_canteen auto_info dorm hatch specials',
     })
+add('home.dnaTrees.roots', 'home_buildings', {
+    integer: 'seed_id cycle ready:ready_at_s water_at:water_at_s entropy',
+    json: 'generated',
+})
 for (const name of ['home.worldCollections', 'home.cropOutcomes'])
     add(name, 'home_buildings', { integer: 'build_id start_time end_time', json: 'product_infos drops product_pets' })
 add('home.productionJobs', 'home_buildings', {
@@ -514,6 +530,15 @@ export function writableLayouts(db, typedRank) {
     if (!typedRank) plan.delete(rankKind)
     if (!has.get('activities', 'tour_signature')) plan.delete(tourSignature)
     if (!has.get('mall', 'pack_status')) plan.delete(novicePack)
+    if (!has.get('home', 'clock_version'))
+        for (const name of [
+            ...schedules,
+            'homeExchange.box',
+            'homeExchange.shipments',
+            'home.dnaTrees.counters',
+            'home.dnaTrees.roots',
+        ])
+            plan.delete(name)
     return plan
 }
 

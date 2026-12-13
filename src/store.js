@@ -217,7 +217,7 @@ export class Store {
         if (this.layoutVersion !== 5) return []
         if (!Number.isSafeInteger(now) || now < 0) throw Error('Invalid home deadline clock')
         this.#deadlines ??= homeDeadlines(this.db)
-        return this.#deadlines.all(now, now).filter((row) => !this.pending.has(row.account_id))
+        return this.#deadlines.all({ now }).filter((row) => !this.pending.has(row.account_id))
     }
     #journals = new Map()
     #publish(id, revision, journal, index) {
