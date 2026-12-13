@@ -12,7 +12,7 @@ export function playerWriter(db, writeSections, checkRevision) {
             checkRevision?.(id, revision)
             throw Error('Player revision mismatch: ' + id)
         }
-        writeSections(id, snap.changes)
+        writeSections(id, snap.changes, revision + 1)
     }
     function audit(id, logs, messageId) {
         for (const entry of logs ?? []) log.run(id, entry.messageId, 'ok', entry.createdAt)

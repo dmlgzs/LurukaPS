@@ -13,6 +13,25 @@ import { checkDatabase, inspectStorage, hash } from './storage-preflight.mjs'
 // Only the private candidate can have an intermediate schema. Reserve a
 // non-runnable version while converting one account per transaction.
 const inProgress = 50005
+// Presence is migration evidence only. The live header remains authoritative.
+function sourcePresence(state) {
+    return JSON.stringify(
+        Object.fromEntries(
+            Object.entries(state).map(([key, value]) => [
+                key,
+                value === null
+                    ? 'null'
+                    : Array.isArray(value)
+                      ? value.length
+                          ? 'array'
+                          : 'empty-array'
+                      : typeof value === 'object' && !Object.keys(value).length
+                        ? 'empty-object'
+                        : typeof value,
+            ]),
+        ),
+    )
+}
 export async function migrateStorage(source, target, { reverse = false } = {}) {
     if (fs.existsSync(target)) throw Object.assign(Error('EEXIST: destination already exists'), { code: 'EEXIST' })
     const stage = target + '.partial-' + randomUUID()
@@ -51,8 +70,8 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
         const manifest = reverse
             ? null
             : dest.prepare(`INSERT INTO player_extensions
-        (account_id,namespace,source_key,ordinal,owner,source_revision,source_hash,codec_version,updated_at_ms,payload)
-        VALUES(?,'@migration','source',0,'legacy',?,?,5,?,?)`)
+        (account_id,namespace,source_key,ordinal,owner,source_revision,source_hash,codec_version,updated_at_ms,payload,status,presence)
+        VALUES(?,'@migration','source',0,'legacy',?,?,5,?,?,'verified',?)`)
         const apply = dest.transaction(({ id, revision, digest }) => {
             const row = read.get(id),
                 state = JSON.parse(row.state)
@@ -65,7 +84,11 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
             }
             const next = writer.pack(id, state, revision)
             if (save.run(next.json, id, revision).changes !== 1) throw Error('Migration revision mismatch')
-            writer.write(id, next.changes)
+            writer.write(id, next.changes, revision)
+            const restored = JSON.parse(next.json)
+            writer.clear?.()
+            writer.restore(id, { revision }, restored, false)
+            if (!isDeepStrictEqual(restored, state)) throw Error('Round-trip mismatch for player ' + id)
             manifest?.run(
                 id,
                 revision,
@@ -76,11 +99,8 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
                     sourceVersion: version,
                     omitted: omit ? ['combat.breakDamageElements'] : [],
                 }),
+                sourcePresence(state),
             )
-            const restored = JSON.parse(next.json)
-            writer.clear?.()
-            writer.restore(id, { revision }, restored, false)
-            if (!isDeepStrictEqual(restored, state)) throw Error('Round-trip mismatch for player ' + id)
             digests.set(id, hash(restored))
         })
         for (const account of report.players) apply.immediate(account)

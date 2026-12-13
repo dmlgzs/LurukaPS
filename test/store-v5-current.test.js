@@ -1682,6 +1682,9 @@ test('v4 copy migrates without gameplay, restart round-trips and export preserve
         back = file + '.back'
     const store = new Store(file)
     const original = seed()
+    original['legacy/~flag'] = null
+    original.emptyList = []
+    original.emptyObject = {}
     store.login('sample', () => original)
     store.close()
     const bytes = fs.readFileSync(file)
@@ -1692,6 +1695,19 @@ test('v4 copy migrates without gameplay, restart round-trips and export preserve
     try {
         assert.equal(db.layoutVersion, 5)
         assert.deepEqual(db.load(1).state, original)
+        const evidence = db.db
+            .prepare("SELECT status,presence FROM player_extensions WHERE namespace='@migration'")
+            .get()
+        const presence = JSON.parse(evidence.presence)
+        assert.equal(evidence.status, 'verified')
+        assert.equal(presence['legacy/~flag'], 'null')
+        assert.equal(presence.emptyList, 'empty-array')
+        assert.equal(presence.emptyObject, 'empty-object')
+        assert(!Object.hasOwn(presence, 'missing'))
+        const meta = db.db.prepare(
+            "SELECT owner,generation,codec_version FROM player_extensions WHERE namespace='ext.root' AND source_key=?",
+        )
+        assert.deepEqual(meta.get('legacy/~flag'), { owner: '/legacy~1~0flag', generation: 0, codec_version: 5 })
         assert.equal(
             db.db.prepare("SELECT hp FROM combat_states WHERE kind='vital' AND entity_key=?").get(guid).hp,
             120,
@@ -1702,11 +1718,18 @@ test('v4 copy migrates without gameplay, restart round-trips and export preserve
             guid,
         )
         db.transact(1, 1, (s) => (s.world.pos.y = 99))
+        assert.equal(meta.get('legacy/~flag').generation, 0)
+        db.transact(1, 2, (s) => {
+            s.unknown.feature.push(9)
+        })
+        assert.equal(meta.get('unknown').generation, 2)
+        assert.equal(meta.get('legacy/~flag').generation, 0)
     } finally {
         db.close()
     }
     await migrateStorage(out, back, { reverse: true })
     original.world.pos.y = 99
+    original.unknown.feature.push(9)
     const restored = new Store(back)
     try {
         assert.deepEqual(restored.load(1).state, original)

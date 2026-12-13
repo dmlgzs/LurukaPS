@@ -1,4 +1,4 @@
-import { CombatLayout, createLayout, ensureReceiptColumns } from './combat-layout.js'
+import { CombatLayout, createLayout, ensureLayoutColumns } from './combat-layout.js'
 import { queryDraft } from './query-draft.js'
 import { createHistoryIndex, historyReader } from './entity-layout.js'
 import { homeDeadlines } from './home-deadlines.js'
@@ -262,7 +262,7 @@ export class Store {
             if (this.layoutVersion === 5 && version === 0) createLayout(this.db)
             if (version === 5) {
                 createHistoryIndex(this.db)
-                ensureReceiptColumns(this.db)
+                ensureLayoutColumns(this.db)
             }
             if (version !== this.layoutVersion) this.db.pragma('user_version = ' + this.layoutVersion)
         })()

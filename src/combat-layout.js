@@ -159,17 +159,25 @@ const receiptFields = new Map([
     ['petCaptureResults', { time: 'created_at_ms' }],
     ['storyKillReceipts', { time: 'created_at_ms' }],
 ])
-export function ensureReceiptColumns(db) {
-    const present = new Set(db.prepare("SELECT name FROM pragma_table_info('receipts')").pluck().all())
-    for (const [name, type] of Object.entries({
+export function ensureLayoutColumns(db) {
+    function add(table, columns) {
+        const present = new Set(db.prepare('SELECT name FROM pragma_table_info(?)').pluck().all(table))
+        for (const [name, type] of Object.entries(columns))
+            if (!present.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
+    }
+    add('receipts', {
         generation: 'INTEGER',
         created_at_ms: 'INTEGER CHECK(created_at_ms IS NULL OR created_at_ms%1000=0)',
         outcome: 'TEXT',
         fingerprint:
             'TEXT CHECK(fingerprint IS NULL OR (json_valid(fingerprint) AND json_array_length(fingerprint)=2))',
         result: 'TEXT CHECK(result IS NULL OR json_valid(result))',
-    }))
-        if (!present.has(name)) db.exec(`ALTER TABLE receipts ADD COLUMN ${name} ${type}`)
+    })
+    add('player_extensions', {
+        generation: 'INTEGER',
+        status: 'TEXT',
+        presence: 'TEXT CHECK(presence IS NULL OR json_valid(presence))',
+    })
 }
 const cold = new Set([
     'pets',
@@ -260,7 +268,7 @@ export function createLayout(db) {
  owner TEXT,source_revision INTEGER,source_hash TEXT,codec_version INTEGER,updated_at_ms INTEGER,
  payload TEXT NOT NULL CHECK(json_valid(payload)),
  PRIMARY KEY(account_id,namespace,source_key)) WITHOUT ROWID;`)
-    ensureReceiptColumns(db)
+    ensureLayoutColumns(db)
 }
 const columns = [
     ['kind', 'entity_key', ...attrs],
@@ -407,6 +415,20 @@ function storedPayload(kind, text) {
     const data = deflateSync(text, { level: 1 })
     return data.length < text.length ? data : text
 }
+const prefixes = new Map([
+    ['ext.root', ''],
+    ['ext.player', '/player'],
+    ['ext.heroes', '/player/heros_info'],
+    ['ext.world', '/world'],
+])
+// A JSON pointer identifies the owning field. Collection entries keep
+// their independent source_key rather than duplicating each GUID here.
+function extensionOwner(kind, key) {
+    if (prefixes.has(kind)) return prefixes.get(kind) + '/' + key.replaceAll('~', '~0').replaceAll('/', '~1')
+    const path = byDomain.get(kind) ?? nestedDomain.get(kind)?.join('/')
+    if (!path) throw Error('Unknown extension owner ' + kind)
+    return '/' + path
+}
 export function changeWriter(db) {
     const update = columnWriter(db)
     const saveCollections = collectionWriter(db, update)
@@ -431,6 +453,7 @@ export function changeWriter(db) {
         if (shape === displayColumns) values.push('map_id')
         if (shape === cooldownColumns) values.push('hero_guid')
         if (taskKeys.has(kind)) values.push('scope_key', 'epoch')
+        if (i === 2) values.push('owner', 'generation', 'codec_version', 'updated_at_ms')
         const names = ['account_id', ...columns[i].slice(0, 2), 'ordinal', 'payload', ...values]
         const sql = db.prepare(
             'INSERT INTO ' +
@@ -448,7 +471,7 @@ export function changeWriter(db) {
         statements.set(mask, stmt)
         return stmt
     }
-    return (id, changes) => {
+    return (id, changes, generation = 0) => {
         saveCollections(id, changes.collections)
         update('players', coreColumns, changes.core, 'account_id=?', id)
         update('players', coords, changes.position, 'account_id=?', id)
@@ -467,7 +490,18 @@ export function changeWriter(db) {
                 )
             else {
                 const { sql, values } = statement(i, kind, key)
-                const data = taskKeys.has(kind) ? { ...scalars, ...taskScope(kind, key) } : scalars
+                const data =
+                    i === 2
+                        ? {
+                              ...scalars,
+                              owner: extensionOwner(kind, key),
+                              generation,
+                              codec_version: 5,
+                              updated_at_ms: Date.now(),
+                          }
+                        : taskKeys.has(kind)
+                          ? { ...scalars, ...taskScope(kind, key) }
+                          : scalars
                 sql.run(id, kind, key, ordinal, storedPayload(kind, payload), ...values.map((k) => data[k] ?? null))
             }
         }
@@ -910,6 +944,8 @@ export class CombatLayout {
                             r[col] = row[positions[col]]
                         }
                     if (tableFor(kind) !== i) throw Error('Invalid player domain ' + kind)
+                    if (i === 2 && row[positions.owner] != null && row[positions.owner] !== extensionOwner(kind, key))
+                        throw Error('Invalid extension owner ' + kind)
                     if (Buffer.isBuffer(r.payload))
                         r.payload = inflateSync(r.payload, { maxOutputLength: 512 * 1024 }).toString('utf8')
                     const chars = r.payload.length + key.length + 128 + (i === 1 ? receiptChars(r) : 0)
