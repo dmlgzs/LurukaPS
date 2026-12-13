@@ -377,7 +377,7 @@ test('schema2 upgrades chat storage and outgoing encode failure rolls back inser
         store.db.exec('DROP TABLE chat_messages; PRAGMA user_version=2')
         store.close()
         store = new Store(path.join(dir, 'state.sqlite'))
-        assert.equal(store.db.pragma('user_version', { simple: true }), 3)
+        assert.equal(store.db.pragma('user_version', { simple: true }), 4)
         assert.deepEqual(store.load(a.id), before)
         game = new Game(protocol, store, tables)
         store.transact(a.id, 0, (s) => {

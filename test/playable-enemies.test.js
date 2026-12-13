@@ -100,7 +100,7 @@ test('schema1 player data survives sequence-table migration', () => {
         store.db.exec('DROP TABLE sequences; PRAGMA user_version=1')
         store.close()
         store = new Store(file)
-        assert.equal(store.db.pragma('user_version', { simple: true }), 3)
+        assert.equal(store.db.pragma('user_version', { simple: true }), 4)
         assert.deepEqual(store.load(session.id), before)
         assert.equal(
             store.transact(session.id, 0, () => store.nextSequence('test')),

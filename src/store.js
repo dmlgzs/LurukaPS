@@ -1,3 +1,4 @@
+import { PlayerSections } from './player-sections.js'
 import { Worker } from 'node:worker_threads'
 import { ErrorCode } from './error-codes.js'
 import { publicProfile } from './public-profile.js'
@@ -5,21 +6,58 @@ import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
 // At most eight entries. Recompute the budget on insertion so all eviction paths stay independent.
-function retainSnapshot(cache, id, state, revision) {
+function retainSnapshot(cache, id, state, revision, sections) {
     if (cache.size >= 8) return
     let remaining = 8 * 1024 * 1024
-    for (const row of cache.values()) remaining -= row.state.length
-    if (state.length <= remaining) cache.set(id, { state, revision })
+    for (const row of cache.values()) remaining -= row.chars
+    const chars = Object.values(sections).reduce((n, text) => n + text.length, state.length)
+    if (chars <= remaining) cache.set(id, { state, revision, sections, chars })
+}
+// Committed records are replaced, not mutated, by the combat journal. Keep
+// unchanged rows, but detach new rows and any nested ability snapshots.
+function copyJournal(rows, previous) {
+    const copy = Object.create(null)
+    for (const id of Object.keys(rows)) {
+        const row = rows[id]
+        if (row === previous?.[id]) {
+            copy[id] = row
+            continue
+        }
+        if (!row || typeof row !== 'object' || Array.isArray(row)) {
+            copy[id] = structuredClone(row)
+            continue
+        }
+        const saved = (copy[id] = { ...row })
+        for (const key in saved) {
+            const value = saved[key]
+            if (value && typeof value === 'object')
+                saved[key] =
+                    key === 'snapshot' &&
+                    Object.getPrototypeOf(value) === Object.prototype &&
+                    !Object.keys(value).length
+                        ? {}
+                        : structuredClone(value)
+        }
+    }
+    return Object.setPrototypeOf(copy, Object.prototype)
 }
 // LOCAL: damage-element attribution lives for this Store only. The numeric
 // damage and Break receipts, HP and generation fences remain durable.
-function snapshot(state) {
-    const battle = state.combat
-    if (!battle?.breakDamageElements) return { json: JSON.stringify(state) }
-    const { breakDamageElements, ...combat } = battle
-    return { json: JSON.stringify({ ...state, combat }), journal: structuredClone(breakDamageElements) }
-}
 export class Store {
+    #sections
+    #snapshot(id, state, revision) {
+        const battle = state.combat
+        if (!battle?.breakDamageElements) return this.#sections.pack(id, state, revision)
+        const { breakDamageElements, ...combat } = battle
+        return {
+            ...this.#sections.pack(id, { ...state, combat }, revision),
+            journal: copyJournal(breakDamageElements, this.#journals.get(id)?.journal),
+        }
+    }
+    #save(id, snap) {
+        if (this.savePlayer.run(snap.json, Date.now(), id).changes !== 1) throw Error('Player not found')
+        this.#sections.write(id, snap.changes)
+    }
     #journals = new Map()
     #publish(id, revision, journal) {
         if (journal) this.#journals.set(id, { revision, journal })
@@ -27,10 +65,11 @@ export class Store {
     }
     #decode(id, row, borrow = false) {
         const state = JSON.parse(row.state)
+        this.#sections.restore(id, row, state, borrow)
         if (state.combat) {
             const live = this.#journals.get(id)
             if (live?.revision === row.revision)
-                state.combat.breakDamageElements = borrow ? live.journal : structuredClone(live.journal)
+                state.combat.breakDamageElements = borrow ? live.journal : copyJournal(live.journal)
             else delete state.combat.breakDamageElements
         }
         return state
@@ -50,7 +89,7 @@ export class Store {
         // DELETE journal also works on VMware shared folders; use a local disk for production.
         this.db.pragma('journal_mode = DELETE')
         const version = this.db.pragma('user_version', { simple: true })
-        if (version > 3) throw Error(`Database schema ${version} is newer than this server`)
+        if (version > 4) throw Error(`Database schema ${version} is newer than this server`)
         this.db.transaction(() => {
             this.db
                 .exec(`CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY AUTOINCREMENT, open_id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
@@ -60,8 +99,10 @@ export class Store {
       CREATE TABLE IF NOT EXISTS chat_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,sender_id INTEGER NOT NULL REFERENCES accounts(id),chat_type INTEGER NOT NULL,target_id TEXT NOT NULL,scope_map INTEGER NOT NULL DEFAULT 0,payload TEXT NOT NULL CHECK(json_valid(payload)));
       CREATE INDEX IF NOT EXISTS chat_sender ON chat_messages(chat_type,sender_id,id);
       CREATE INDEX IF NOT EXISTS chat_target ON chat_messages(chat_type,target_id,id);
-      PRAGMA user_version = 3;`)
+      CREATE TABLE IF NOT EXISTS player_sections(account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE, name TEXT NOT NULL,payload TEXT NOT NULL CHECK(json_valid(payload)),PRIMARY KEY(account_id,name)) WITHOUT ROWID;
+      PRAGMA user_version = 4;`)
         })()
+        this.#sections = new PlayerSections(this.db)
         this.accountByOpen = this.db.prepare('SELECT * FROM accounts WHERE open_id=?')
         this.playerById = this.db.prepare('SELECT state,revision FROM players WHERE account_id=?')
         this.playerExistence = this.db.prepare('SELECT 1 AS found FROM players WHERE account_id=?')
@@ -98,9 +139,11 @@ export class Store {
                             .lastInsertRowid,
                     )
                     account = { id, open_id: openId }
+                    const initial = this.#snapshot(id, factory(id, openId), 0)
                     this.db
                         .prepare('INSERT INTO players(account_id,state,updated_at) VALUES(?,?,?)')
-                        .run(id, snapshot(factory(id, openId)).json, Date.now())
+                        .run(id, initial.json, Date.now())
+                    this.#sections.write(id, initial.changes)
                 }
                 return { id: account.id, ...this.load(account.id) }
             })
@@ -254,11 +297,11 @@ export class Store {
                 const previousLogs = this.pending.get(id)?.logs ?? []
                 const committed = this.db
                     .transaction(() => {
-                        const snap = snapshot(state)
-                        const saved = this.savePlayer.run(snap.json, Date.now(), id)
+                        const snap = this.#snapshot(id, state, revision)
+                        this.#save(id, snap)
                         for (const entry of previousLogs) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                         this.log.run(id, messageId, 'ok', Date.now())
-                        return saved.changes === 1 ? snap : null
+                        return snap
                     })
                     .immediate()
                 this.pending.delete(id)
@@ -267,7 +310,7 @@ export class Store {
                 if (committed && !this.db.inTransaction) {
                     const next = (pending?.revision ?? revision) + 1
                     this.#publish(id, next, committed.journal)
-                    retainSnapshot(this.#flushed, id, committed.json, next)
+                    retainSnapshot(this.#flushed, id, committed.json, next, committed.sections)
                 }
             } else {
                 const previousLogs = pending?.logs ?? []
@@ -287,7 +330,7 @@ export class Store {
         const result = this.db
             .transaction(() => {
                 const { state, revision } = this.load(id)
-                const previous = skipUnchanged ? snapshot(state).json : null
+                const previous = skipUnchanged ? JSON.stringify(state) : null
                 // Rare social operations may update another account. Borrow no
                 // live pending state, and publish neither account before the
                 // caller finishes encoding every response/notification.
@@ -300,27 +343,25 @@ export class Store {
                 }
                 const result = fn(state, { editPlayer })
                 if (result?.then) throw Error('Asynchronous player transaction is forbidden')
-                const snap = snapshot(state),
-                    serialized = snap.json
                 // Opt-in queries still run every observer and encode all wire
                 // output. Only a truly unchanged private draft can avoid the
                 // player write and success log. Related-account edits remain
                 // conservatively durable even when the main draft is equal.
-                if (skipUnchanged && related.size === 0 && serialized === previous) {
+                if (skipUnchanged && related.size === 0 && JSON.stringify(state) === previous) {
                     unchanged = true
                     return result
                 }
-                const saved = this.savePlayer.run(serialized, Date.now(), id)
-                if (saved.changes === 1) published.set(id, [revision + 1, snap.journal])
-                if (saved.changes === 1 && !related.size && !this.commitHook)
-                    committed = { serialized, revision: revision + 1 }
+                const snap = this.#snapshot(id, state, revision)
+                this.#save(id, snap)
+                published.set(id, [revision + 1, snap.journal])
+                if (!related.size && !this.commitHook) committed = snap
                 for (const entry of this.pending.get(id)?.logs ?? [])
                     this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                 this.log.run(id, messageId, 'ok', Date.now())
                 for (const [peer, draft] of related) {
-                    const data = snapshot(draft.state)
-                    if (this.savePlayer.run(data.json, Date.now(), peer).changes === 1)
-                        published.set(peer, [draft.revision + 1, data.journal])
+                    const data = this.#snapshot(peer, draft.state, draft.revision)
+                    this.#save(peer, data)
+                    published.set(peer, [draft.revision + 1, data.journal])
                     for (const entry of this.pending.get(peer)?.logs ?? [])
                         this.log.run(peer, entry.messageId, 'ok', entry.createdAt)
                     this.log.run(peer, messageId, 'ok', Date.now())
@@ -340,7 +381,7 @@ export class Store {
                 this.#flushed.delete(peer)
             }
         if (committed && !this.db.inTransaction)
-            retainSnapshot(this.#flushed, id, committed.serialized, committed.revision)
+            retainSnapshot(this.#flushed, id, committed.json, published.get(id)[0], committed.sections)
         return result
     }
     nextSequence(name, max = 0xffffffff) {
@@ -413,7 +454,7 @@ export class Store {
         if (this.db.inTransaction) throw Error('Cannot schedule a nested player flush')
         const rows = []
         for (const [id, { state, revision, logs = [] }] of this.pending) {
-            rows.push({ id, revision, logs, ...snapshot(state) })
+            rows.push({ id, revision, logs, ...this.#snapshot(id, state, revision) })
         }
         if (!this.#writer) {
             const writer = new Worker(new URL('./store-writer.js', import.meta.url), {
@@ -443,7 +484,7 @@ export class Store {
         const status = new Int32Array(new SharedArrayBuffer(4))
         const writer = this.#writer
         const seq = ++this.#sequence
-        writer.postMessage({ rows: rows.map(({ journal, ...row }) => row), status, seq })
+        writer.postMessage({ rows: rows.map(({ journal, sections, ...row }) => row), status, seq })
         for (const row of rows) row.token = this.readCacheToken(row.id)
         writer.ref()
         this.#flight = { rows, status, seq, ...Promise.withResolvers() }
@@ -465,7 +506,7 @@ export class Store {
             return
         }
         this.#flushed.clear()
-        for (const { id, json, revision, logs, token, journal } of job.rows) {
+        for (const { id, json, revision, logs, token, journal, sections } of job.rows) {
             this.#publish(id, revision + 1, journal)
             const pending = this.pending.get(id)
             this.savedReadTokens.delete(id)
@@ -473,7 +514,7 @@ export class Store {
             pending.revision = revision + 1
             if (this.readCacheToken(id) === token) {
                 this.pending.delete(id)
-                retainSnapshot(this.#flushed, id, json, revision + 1)
+                retainSnapshot(this.#flushed, id, json, revision + 1, sections)
             } else if (logs.length && pending.logs) {
                 const saved = new Set(logs)
                 pending.logs = pending.logs.filter((entry) => !saved.has(entry))
@@ -492,12 +533,10 @@ export class Store {
         this.db
             .transaction(() => {
                 for (const [id, { state, logs, revision }] of this.pending) {
-                    const { json, journal } = snapshot(state)
-                    const saved = this.savePlayer.run(json, Date.now(), id)
-                    if (saved.changes === 1) {
-                        retainSnapshot(flushed, id, json, revision + 1)
-                        published.set(id, [revision + 1, journal])
-                    }
+                    const snap = this.#snapshot(id, state, revision)
+                    this.#save(id, snap)
+                    retainSnapshot(flushed, id, snap.json, revision + 1, snap.sections)
+                    published.set(id, [revision + 1, snap.journal])
                     for (const entry of logs ?? []) this.log.run(id, entry.messageId, 'ok', entry.createdAt)
                 }
             })
