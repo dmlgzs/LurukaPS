@@ -296,12 +296,17 @@ function totemModule(tables, state, actor, kind) {
 }
 // HeroUtility.PackAttrInfoValue divides SpecialAttList values by 10000.
 // Attribute modules retain fixed-point values; battle HP uses whole points.
-export function heroBattleLimits(info) {
+export function battleAttributeTotals(info, strict = false) {
     const attrs = new Map()
     for (const module of info.modules)
         for (const sub of module.sub_modules)
-            for (const attr of sub.attrs.attrs)
-                attrs.set(attr.attr_id, (attrs.get(attr.attr_id) || 0) + Number(attr.attr_val))
+            for (const attr of sub.attrs.attrs) {
+                const current = attrs.get(attr.attr_id)
+                attrs.set(attr.attr_id, (strict ? (current ?? 0) : current || 0) + Number(attr.attr_val))
+            }
+    return attrs
+}
+export function heroBattleLimits(info, attrs = battleAttributeTotals(info)) {
     const hp = Math.floor(
             ((attrs.get(5) || 0) / 10000) * (1 + (attrs.get(1005) || 0) / 10000) + (attrs.get(2005) || 0),
         ),
@@ -480,6 +485,23 @@ export function syncDungeonReturnBattle(c, publishWorld) {
     publishWorld()
 }
 
+const inheritanceCatalogs = new WeakMap()
+function inheritanceCatalog(tables) {
+    const rows = tables.get('battle_info')
+    const previous = inheritanceCatalogs.get(rows)
+    if (previous) return previous
+    const info = new Map(rows.map((r) => [r.attrVal, r]))
+    const groups = new Map()
+    for (const row of info.values())
+        if (row.attrGroup) {
+            const [id, index] = row.attrGroup.split('|').map(Number)
+            if (!groups.has(id)) groups.set(id, [])
+            groups.get(id)[index - 1] = row.attrVal
+        }
+    const catalog = { info, groups }
+    inheritanceCatalogs.set(rows, catalog)
+    return catalog
+}
 export function petModules(tables, state, pet, heroes) {
     if (pet.abyss) {
         const data = state.abyssRun?.petAttrs?.[pet.guid]
@@ -491,14 +513,7 @@ export function petModules(tables, state, pet, heroes) {
     const factors = parsePairs(growth.baseAttribute, false)
     const attrs = multiplyTemplates(parsePairs(baseRow.baseAttribute, false), factors)
     const hobby = pairs(requireRow(tables, 'pet_hobby', pet.feature || 1).baseAttribute)
-    const info = new Map(tables.get('battle_info').map((r) => [r.attrVal, r]))
-    const groups = new Map()
-    for (const row of info.values())
-        if (row.attrGroup) {
-            const [id, index] = row.attrGroup.split('|').map(Number)
-            if (!groups.has(id)) groups.set(id, [])
-            groups.get(id)[index - 1] = row.attrVal
-        }
+    const { info, groups } = inheritanceCatalog(tables)
     for (const row of tables.get('pet_learningenum')) {
         const id = row.attributeEnum,
             n = attrs.get(id) || 0

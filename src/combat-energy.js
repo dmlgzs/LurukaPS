@@ -1,9 +1,10 @@
-import { heroModules, petModules, heroBattleLimits } from './battle.js'
+import { heroModules, petModules, heroBattleLimits, battleAttributeTotals } from './battle.js'
 import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { friendlyPetSp, friendlyPetBattleInfo } from './friendly-pet-state.js'
 import { playerIsInBattle } from './player-battle-state.js'
 import { sceneModePayload } from './scene-mode.js'
-import { arenaBaseProperties, combatFloatPropertyValue } from './npc-kibo-properties.js'
+import { combatBases } from './combat-base-properties.js'
+import { combatFloatPropertyValue } from './npc-kibo-properties.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/combat-energy-policy.json' with { type: 'json' }
@@ -33,13 +34,9 @@ function energyActors(c, battle) {
         modules = heroes.map((hero) => heroModules(c.tables, c.state, hero)),
         specs = new Map()
     const add = (id, info, kind, owner = id) => {
-        const attrs = info.modules.flatMap((module) => module.sub_modules).flatMap((sub) => sub.attrs?.attrs ?? [])
-        const sums = new Map()
-        for (const attr of attrs) sums.set(attr.attr_id, (sums.get(attr.attr_id) ?? 0) + Number(attr.attr_val))
-        const bases = arenaBaseProperties(c.tables, {
-            attrs: [...sums].map(([attr_id, value]) => ({ attr_id, attr_val: String(value) })),
-        })
-        const maxSp = heroBattleLimits(info).sp
+        const totals = battleAttributeTotals(info, true)
+        const bases = combatBases(c.tables, totals)
+        const maxSp = heroBattleLimits(info, totals).sp
         if (maxSp > 0) specs.set(id, { kind, maxSp, bases, owner })
     }
     for (const info of modules) add(info.hero_guid, info, 'hero')
