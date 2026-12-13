@@ -473,24 +473,83 @@ function append(group, key, row) {
     if (Array.isArray(group.value)) group.value.push(row.value)
     else Object.defineProperty(group.value, key, { value: row.value, enumerable: true })
 }
+function rowSize(key, values) {
+    return key.length + values.reduce((size, v) => size + (typeof v === 'string' ? v.length : 8), 160)
+}
 function record(spec, key, ordinal, values, freeze) {
-    const chars = key.length + values.reduce((size, v) => size + (typeof v === 'string' ? v.length : 8), 160)
+    const chars = rowSize(key, values)
     return { ordinal, chars, value: freeze(decode(spec, key, values)) }
+}
+
+// Batch SQL reads pin a single revision, even if the caller retains an
+// unread field past a later commit. Only decode cold collections on demand.
+const deferredRoots = new Set([
+    'pets',
+    'petHandbook',
+    'worldObjects',
+    'storyWatches',
+    'ornaments',
+    'taskRecords',
+    'activities',
+    'petEggs',
+])
+function deferredGroup(name, spec, freeze) {
+    const rows = new Map()
+    const group = {
+        rows,
+        chars: 0,
+        pending: true,
+        get value() {
+            const decoded = empty(spec)
+            for (const [key, row] of rows) {
+                append(decoded, key, {
+                    ordinal: row.ordinal,
+                    chars: row.chars,
+                    value: freeze(decode(spec, key, row.values)),
+                })
+            }
+            Object.freeze(decoded.value)
+            Object.defineProperty(this, 'value', { value: decoded.value })
+            this.rows = decoded.rows
+            this.pending = false
+            if (name === 'pets') indexRoster(this)
+            return decoded.value
+        },
+    }
+    return group
 }
 export function readCollections(db, id, index, freeze) {
     for (const [table, { pk }] of tables) {
-        for (const row of db.prepare(`SELECT * FROM ${table} WHERE account_id=? ORDER BY kind,ordinal`).iterate(id)) {
-            const spec = layouts.get(row.kind)
-            if (spec?.table !== table) throw Error('Invalid collection kind ' + row.kind)
-            let group = index.collections.get(row.kind)
-            if (!group) index.collections.set(row.kind, (group = empty(spec)))
-            const values = spec.fields.map((f) => row[f.column])
-            values.push(row.extra)
-            append(group, row[pk], record(spec, row[pk], row.ordinal, values, freeze))
+        const stmt = db.prepare(`SELECT * FROM ${table} WHERE account_id=? ORDER BY kind,ordinal`).raw()
+        const cols = stmt.columns().map((c) => c.name)
+        const kind = cols.indexOf('kind'),
+            identity = cols.indexOf(pk),
+            order = cols.indexOf('ordinal'),
+            tail = cols.indexOf('extra')
+        let last, spec, group, positions
+        for (const row of stmt.all(id)) {
+            const name = row[kind]
+            if (name !== last) {
+                last = name
+                spec = layouts.get(name)
+                if (spec?.table !== table) throw Error('Invalid collection kind ' + name)
+                group = deferredRoots.has(name) ? deferredGroup(name, spec, freeze) : empty(spec)
+                index.collections.set(name, group)
+                positions = spec.fields.map((f) => cols.indexOf(f.column))
+                positions.push(tail)
+            }
+            const key = row[identity],
+                ordinal = row[order],
+                values = positions.map((i) => row[i])
+            if (group.pending) {
+                const chars = rowSize(key, values)
+                group.rows.set(key, { ordinal, values, chars })
+                group.chars += chars
+            } else append(group, key, record(spec, key, ordinal, values, freeze))
         }
     }
     for (const group of index.collections.values()) {
-        Object.freeze(group.value)
+        if (!group.pending) Object.freeze(group.value)
         index.chars += group.chars
     }
 }
@@ -521,6 +580,17 @@ export function restoreCollections(state, index, borrow) {
             field = spec.path.at(-1)
         if (Object.hasOwn(parent, field) || (group?.rows.size ?? 0) !== sizes[name])
             throw Error('Invalid collection ' + name)
+        if (borrow && group?.pending) {
+            Object.defineProperty(parent, field, {
+                enumerable: true,
+                configurable: true,
+                get: () => group.value,
+                set(value) {
+                    Object.defineProperty(this, field, { value, writable: true, enumerable: true, configurable: true })
+                },
+            })
+            continue
+        }
         const value = group?.value ?? Object.freeze(spec.array ? [] : {})
         const restored = spec.join ? spec.join(value) : value
         parent[field] = borrow && !spec.single ? restored : structuredClone(restored)
@@ -556,7 +626,7 @@ export function reuseVerifiedCollections(draft, base) {
 // The old row index stays untouched during prepare and while the worker owns
 // the batch. A successful publish transfers its ownership to the new revision.
 export function publishCollections(groups) {
-    indexRoster(groups.get('pets'))
+    if (!groups.get('pets')?.pending) indexRoster(groups.get('pets'))
     indexRoster(groups.get('player.heros_info.heros'))
     for (const name of tracked) {
         const group = groups.get(name)

@@ -634,9 +634,24 @@ test('a cold v5 query publishes its index only after the transaction succeeds', 
         assert.equal(visits, 1)
         assert.equal(noop(), 100)
         assert.equal(visits, 2)
+        let retained
+        db.transact(
+            1,
+            5900,
+            (s) => {
+                retained = s
+            },
+            { skipUnchanged: true },
+        )
+        db.read(1, (s) => assert.equal(typeof Object.getOwnPropertyDescriptor(s, 'pets').get, 'function'))
         assert.equal(noop(), 100)
         assert.equal(visits, 2)
         assert.equal(db.playerById.get(1).revision, 0)
+        db.transact(1, 1, (s) => {
+            s.pets[0].name = 'updated'
+        })
+        assert.equal(retained.pets[0].name, 'test')
+        assert.equal(db.load(1).state.pets[0].name, 'updated')
     } finally {
         db.close()
     }

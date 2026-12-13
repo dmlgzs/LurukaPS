@@ -5,12 +5,12 @@ export function queryDraft(base) {
     const state = {},
         unread = new Map()
     for (const key of Object.keys(base)) {
-        const value = base[key]
-        if (value === null || typeof value !== 'object') {
+        const { value, get: read } = Object.getOwnPropertyDescriptor(base, key)
+        if (!read && (value === null || typeof value !== 'object')) {
             own(key, value)
             continue
         }
-        const get = () => own(key, structuredClone(value))
+        const get = () => own(key, structuredClone(read ? base[key] : value))
         unread.set(key, get)
         Object.defineProperty(state, key, { get, set: (next) => own(key, next), configurable: true, enumerable: true })
     }
@@ -23,7 +23,7 @@ export function queryDraft(base) {
         return unread.has(key) && Object.getOwnPropertyDescriptor(state, key)?.get === unread.get(key)
     }
     function unchanged() {
-        const keys = Object.keys(base).filter((key) => base[key] !== undefined)
+        const keys = Object.keys(base).filter((key) => unread.has(key) || base[key] !== undefined)
         let i = 0
         for (const key of Object.keys(state)) {
             const untouched = borrowed(key)
