@@ -427,6 +427,43 @@ test('v5 separates enemy presentations per map, exact high water and acquisition
         again.close()
     }
 })
+test('v5 keeps per-actor charge counts, empty actors, and ordered client history after reopen', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 }),
+        state = seed()
+    state.combat.heroCooldowns = {
+        version: 1,
+        actors: { [guid]: { 7: { skill_id: 7, charge_count: 1, cd: 100, begin_time: '7', cd_time_p: '8' } }, 2: {} },
+    }
+    state.anniversaryClientReports = { received: 2, recent: [{ event_id: 2 }, { event_id: 1 }], receipts: ['b', 'a'] }
+    state.mailboxV1 = { views: { 1: { guid: '1' } }, requests: {}, history: [], claims: {}, all: {} }
+    try {
+        db.login('cooldown', () => state)
+        db.transact(
+            1,
+            0,
+            (s) => {
+                s.combat.heroCooldowns.actors[guid][7].charge_count = 0
+            },
+            { defer: true },
+        )
+        await db.flushDeferred()
+        state.combat.heroCooldowns.actors[guid][7].charge_count = 0
+        assert.equal(
+            db.db.prepare('SELECT charge_count FROM combat_states WHERE hero_guid=? AND config_id=7').get(guid)
+                .charge_count,
+            0,
+        )
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        assert.deepEqual(again.load(1).state, state)
+    } finally {
+        again.close()
+    }
+})
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {
     const store = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()

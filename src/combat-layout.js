@@ -74,6 +74,16 @@ const dictionaries = new Set([
     'hitSpRecovery',
 ])
 const presentation = 'enemyPresentation:'
+const cooldown = 'cooldown:'
+const cooldownColumns = { charge_count: 'charge_count', skill_id: 'config_id' }
+const nested = new Map([
+    ['petGuidMigration', ['aliases', 'sources']],
+    ['anniversaryClientReports', ['recent', 'receipts']],
+    ['mailboxV1', ['views', 'history', 'requests', 'claims', 'all']],
+])
+const namespace = (name, key) => (name === 'petGuidMigration' ? 'ext.petMigration.' : 'ext.' + name + '.') + key
+const nestedDomain = new Map()
+for (const [name, fields] of nested) for (const field of fields) nestedDomain.set(namespace(name, field), [name, field])
 const displayColumns = { runtimeEpoch: 'runtime_epoch', pack_id: 'pack_id' }
 const actorRoots = new Set(['combatReportHighWaterMs', 'trialGroup', 'retiredNpcArenaSummonTrainer'])
 const byRoot = new Map([
@@ -207,6 +217,7 @@ const columns = [
     ['namespace', 'source_key', 'exact_value'],
 ]
 function fields(kind, key) {
+    if (kind.startsWith(cooldown)) return cooldownColumns
     if (kind.startsWith(presentation)) return displayColumns
     if (kind === 'ext.items') return { value: 'counter_value' }
     if (kind === 'actorRoot' && key === 'combatReportHighWaterMs') return { value: 'high_water_ms' }
@@ -273,10 +284,16 @@ export function changeWriter(db) {
     )
     function statement(i, kind, key) {
         const shape = fields(kind, key)
-        const mask = shape === displayColumns ? presentation : (shape?.value ?? (shape ? kind : i))
+        const mask =
+            shape === displayColumns
+                ? presentation
+                : shape === cooldownColumns
+                  ? cooldown
+                  : (shape?.value ?? (shape ? kind : i))
         if (statements.has(mask)) return statements.get(mask)
         const values = Object.values(shape ?? {})
         if (shape === displayColumns) values.push('map_id')
+        if (shape === cooldownColumns) values.push('hero_guid')
         const names = ['account_id', ...columns[i].slice(0, 2), 'ordinal', 'payload', ...values]
         const sql = db.prepare(
             'INSERT INTO ' +
@@ -397,7 +414,15 @@ function project(state, emit, collect) {
                 if (name === 'breakDamageElements') continue
                 if (dictionaries.has(name) && object(x)) {
                     combat[name] = {}
-                    if (name === 'elements') receiptBlocks(emit, 'effectBlock', x)
+                    if (name === 'heroCooldowns' && object(x.actors)) {
+                        const actors = {}
+                        for (const [guid, skills] of Object.entries(x.actors)) {
+                            if (!object(skills)) throw Error('Malformed stored cooldowns')
+                            assign(actors, guid, {})
+                            collect(cooldown + guid, skills)
+                        }
+                        for (const key of Object.keys(x)) emit(name, key, key === 'actors' ? actors : x[key])
+                    } else if (name === 'elements') receiptBlocks(emit, 'effectBlock', x)
                     else if (name === 'serverBreakHurtReceipts') receiptBlocks(emit, 'breakBlock', x)
                     else for (const key of Object.keys(x)) emit(name, key, x[key])
                 } else if (name === 'hurt_receipts' && object(x?.receipt?.recent)) {
@@ -421,12 +446,12 @@ function project(state, emit, collect) {
             head[k] = Array.isArray(v) ? [] : {}
             collect(byRoot.get(k), v)
         } else if (actorRoots.has(k)) emit('actorRoot', k, v)
-        else if (k === 'petGuidMigration' && object(v)) {
+        else if (nested.has(k) && object(v)) {
             const shell = { ...v }
-            for (const field of ['aliases', 'sources'])
+            for (const field of nested.get(k))
                 if (object(v[field]) || Array.isArray(v[field])) {
                     shell[field] = Array.isArray(v[field]) ? [] : {}
-                    collect('ext.petMigration.' + field, v[field])
+                    collect(namespace(k, field), v[field])
                 }
             emit('ext.root', k, shell)
         } else emit('ext.root', k, v)
@@ -498,8 +523,8 @@ const groupedDomain = (kind) =>
     byDomain.has(kind) ||
     businessReceipts.has(kind) ||
     kind.startsWith(presentation) ||
-    kind === 'ext.petMigration.aliases' ||
-    kind === 'ext.petMigration.sources'
+    kind.startsWith(cooldown) ||
+    nestedDomain.has(kind)
 function emptyGroup() {
     return { rows: new Map(), value: {}, chars: 0 }
 }
@@ -526,6 +551,7 @@ function packGroup(kind, input, old, changes) {
             const payload = JSON.stringify(rest)
             if (payload === undefined) continue
             if (kind.startsWith(presentation)) scalars.map_id = Number(kind.slice(presentation.length))
+            if (kind.startsWith(cooldown)) scalars.hero_guid = kind.slice(cooldown.length)
             changes.push([kind, key, ordinal, payload, scalars])
             groupRow(
                 group,
@@ -596,6 +622,8 @@ export class CombatLayout {
                     r.payload = inflateSync(r.payload, { maxOutputLength: 512 * 1024 }).toString('utf8')
                 const chars = r.payload.length + key.length + 128
                 if (groupedDomain(kind)) {
+                    if (kind.startsWith(cooldown) && kind.slice(cooldown.length) !== r.hero_guid)
+                        throw Error('Cooldown owner mismatch')
                     let g = index.groups.get(kind)
                     if (!g) index.groups.set(kind, (g = emptyGroup()))
                     if (kind.startsWith(presentation) && r.map_id !== Number(kind.slice(presentation.length)))
@@ -633,19 +661,26 @@ export class CombatLayout {
             restoreRow(state, r.kind, r.key, value)
         }
         for (const [kind, g] of index.groups) {
-            const display = kind.startsWith(presentation),
-                migration = kind.startsWith('ext.petMigration.')
-            const parent = display ? state.combatEnemyPresentations : migration ? state.petGuidMigration : state
+            const pair = nestedDomain.get(kind),
+                display = kind.startsWith(presentation),
+                skill = kind.startsWith(cooldown)
+            const parent = display
+                ? state.combatEnemyPresentations
+                : skill
+                  ? state.combat?.heroCooldowns?.actors
+                  : pair
+                    ? state[pair[0]]
+                    : state
             const name = display
                 ? kind.slice(presentation.length)
-                : migration
-                  ? kind.slice('ext.petMigration.'.length)
-                  : (byDomain.get(kind) ?? kind)
+                : skill
+                  ? kind.slice(cooldown.length)
+                  : (pair?.[1] ?? byDomain.get(kind) ?? kind)
             const target = parent?.[name]
             if (!target || Object.keys(target).length) throw Error('Invalid stored collection ' + name)
             if (Array.isArray(target)) {
                 for (const [key, row] of g.rows) assign(target, key, structuredClone(row.value))
-            } else parent[name] = borrow ? g.value : structuredClone(g.value)
+            } else parent[name] = borrow && pair?.[0] !== 'mailboxV1' ? g.value : structuredClone(g.value)
         }
         restoreCore(state, index.core)
         restoreCollections(state, index, borrow)
