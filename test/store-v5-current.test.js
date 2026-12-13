@@ -393,6 +393,76 @@ test('v5 progress sends dirty IDs across overlapping generations, rejected edits
         again.close()
     }
 })
+test('v5 revision conflict freezes only the stale owner and retries unrelated acknowledged work once', async (t) => {
+    const file = fixture(t)
+    const db = new Store(file, { layoutVersion: 5, exclusive: true, flushIntervalMs: 60000 })
+    const add = (id) => db.transact(id, 10705, (s) => s.n++, { defer: true, logDeferred: true })
+    try {
+        const a = db.login('a', () => ({ n: 0 })).id,
+            b = db.login('b', () => ({ n: 10 })).id
+        add(a)
+        add(b)
+        db.db.prepare('UPDATE players SET revision=revision+1 WHERE account_id=?').run(b)
+        const first = db.flushDeferred()
+        add(a)
+        add(b)
+        await assert.rejects(first, /revision mismatch/)
+        assert.equal(db.playerById.get(a).revision, 0)
+        assert.equal(db.db.prepare('SELECT count(*) FROM request_log').pluck().get(), 0)
+        const stale = db.pending.get(b)
+        let calls = 0
+        for (const defer of [false, true])
+            assert.throws(() => db.transact(b, 2, () => calls++, { defer }), /writes frozen/)
+        assert.equal(calls, 0)
+        assert.throws(
+            () =>
+                db.transact(a, 3, (s, tx) => {
+                    s.n = 999
+                    tx.editPlayer(b)
+                }),
+            /writes frozen/,
+        )
+        await db.flushDeferred()
+        assert.equal(db.load(a).state.n, 2)
+        assert.equal(db.playerById.get(a).revision, 1)
+        assert.equal(db.db.prepare('SELECT count(*) FROM request_log WHERE account_id=?').pluck().get(a), 2)
+        assert.equal(db.pending.get(b), stale)
+        assert.equal(stale.state.n, 12)
+        assert.equal(db.playerById.get(b).revision, 1)
+        await assert.rejects(db.closeAsync(), /writes frozen/)
+        assert.throws(() => new Store(file, { exclusive: true }), /already in use/)
+    } finally {
+        // Only the disposable fixture may explicitly abandon the quarantined draft.
+        db.pending.clear()
+        db.close()
+    }
+})
+test('v5 synchronous revision conflict stops retries before the callback without freezing a rolled back sibling', (t) => {
+    const store = new Store(fixture(t), { layoutVersion: 5 })
+    try {
+        const a = store.login('sync-a', () => ({ n: 0 })).id,
+            b = store.login('sync-b', () => ({ n: 1 })).id
+        for (const id of [a, b]) store.transact(id, 1, (s) => s.n++, { defer: true })
+        store.db.prepare('UPDATE players SET revision=revision+1 WHERE account_id=?').run(b)
+        assert.throws(() => store.flushPending(), /revision mismatch/)
+        assert.equal(store.playerById.get(a).revision, 0)
+        let invoked = false
+        assert.throws(
+            () =>
+                store.transact(b, 2, () => {
+                    invoked = true
+                }),
+            /writes frozen/,
+        )
+        assert.equal(invoked, false)
+        store.transact(a, 3, (s) => s.n++)
+        assert.equal(store.load(a).state.n, 2)
+        assert.equal(store.pending.get(b).state.n, 2)
+    } finally {
+        store.pending.clear()
+        store.close()
+    }
+})
 test('v5 async shutdown drains overlapping generations and retains ownership after a failed final save', async (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5, exclusive: true })

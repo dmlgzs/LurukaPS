@@ -78,7 +78,39 @@ export class Store {
     #sections
     #lock
     #connections = new Map()
+    #conflicts = new Map()
+    #failedRevisions
+    #checkRevisions(rows) {
+        if (this.layoutVersion !== 5) return
+        // Only on failure, after rollback or before this player's first
+        // UPDATE. A failed child-row write must never quarantine a good ID.
+        this.#failedRevisions ??= this.db.prepare(
+            'SELECT x.key AS idx,p.revision AS actual FROM json_each(?) x LEFT JOIN players p ON p.account_id=x.value',
+        )
+        for (const { idx, actual } of this.#failedRevisions.all(JSON.stringify(rows.map((r) => r.id)))) {
+            const { id, revision: expected } = rows[idx]
+            if (actual === expected || this.#conflicts.has(id) || (actual === null && !this.pending.has(id))) continue
+            const error = Error(
+                `Player revision mismatch: ${id} (expected ${expected}, found ${actual ?? 'missing'}); writes frozen`,
+            )
+            this.#conflicts.set(id, error)
+            console.warn(error.message)
+        }
+    }
+    #assertWritable(id) {
+        const error = this.#conflicts.get(id)
+        if (error) throw error
+    }
     #snapshot(id, state, revision, baseline) {
+        this.#assertWritable(id)
+        try {
+            return this.#pack(id, state, revision, baseline)
+        } catch (error) {
+            this.#checkRevisions([{ id, revision }])
+            throw error
+        }
+    }
+    #pack(id, state, revision, baseline) {
         const battle = state.combat
         const connection = this.#connections.get(id)
         if (!connection && (!battle || !Object.hasOwn(battle, 'breakDamageElements')))
@@ -226,7 +258,9 @@ export class Store {
         this.accountByOpen = this.db.prepare('SELECT * FROM accounts WHERE open_id=?')
         this.playerById = this.db.prepare('SELECT state,revision FROM players WHERE account_id=?')
         this.playerExistence = this.db.prepare('SELECT 1 AS found FROM players WHERE account_id=?')
-        this.#sql = playerWriter(this.db, this.#sections.write)
+        this.#sql = playerWriter(this.db, this.#sections.write, (id, revision) =>
+            this.#checkRevisions([{ id, revision }]),
+        )
         this.savePlayer = this.#sql.savePlayer
         this.log = this.#sql.log
         this.failedRequest = this.db.prepare(
@@ -238,6 +272,12 @@ export class Store {
         this.readSnapshots = new WeakMap()
         this.flushTimer = setInterval(async () => {
             if (this.#flight) return
+            if (
+                this.#conflicts.size &&
+                this.pending.size &&
+                Array.from(this.pending.keys()).every((id) => this.#conflicts.has(id))
+            )
+                return
             try {
                 await this.flushDeferred()
             } catch (error) {
@@ -294,6 +334,7 @@ export class Store {
         return { state: this.#decode(id, row), revision: row.revision }
     }
     #edit(id, query = false) {
+        this.#assertWritable(id)
         if (this.layoutVersion !== 5) return this.load(id)
         const pending = this.pending.get(id)
         if (pending && !query) return this.load(id)
@@ -449,6 +490,7 @@ export class Store {
         if (this.commitHook && (defer || skipUnchanged || this.commitHook.id !== id))
             throw Error('Administrative operation requires its target durable transaction')
         if (defer) {
+            this.#assertWritable(id)
             // Do not run the next callback if saving its acknowledged prefix
             // fails. Retrying the callback could repeat RNG or external effects.
             const prior = this.pending.get(id)
@@ -654,8 +696,10 @@ export class Store {
         if (this.db.inTransaction) throw Error('Cannot schedule a nested player flush')
         const rows = []
         for (const [id, { state, revision, logs = [] }] of this.pending) {
+            if (this.#conflicts.has(id)) continue
             rows.push({ id, revision, logs, ...this.#snapshot(id, state, revision) })
         }
+        if (!rows.length) return Promise.reject(this.#conflicts.get(this.pending.keys().next().value))
         if (!this.#writer) {
             const writer = new Worker(new URL('./store-writer.js', import.meta.url), {
                 workerData: path.resolve(this.db.name),
@@ -709,6 +753,11 @@ export class Store {
             for (const { id } of job.rows) {
                 const pending = this.pending.get(id)
                 if (pending) pending.retryRequired = true
+            }
+            try {
+                this.#checkRevisions(job.rows)
+            } catch (e) {
+                console.warn('Player revision check failed: ' + e.message)
             }
             job.reject(Error(error || 'Deferred player write failed'))
             return

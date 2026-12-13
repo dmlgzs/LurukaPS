@@ -1,15 +1,17 @@
 // Caller owns the transaction and publishes only after COMMIT.
 // The same revision guard and audit order apply on either SQLite connection.
 import { createHash } from 'node:crypto'
-export function playerWriter(db, writeSections) {
+export function playerWriter(db, writeSections, checkRevision) {
     const savePlayer = db.prepare(
         'UPDATE players SET state=?,revision=revision+1,updated_at=? WHERE account_id=? AND revision=?',
     )
     const log = db.prepare('INSERT INTO request_log(account_id,message_id,status,created_at) VALUES(?,?,?,?)')
     function save(id, revision, snap) {
         if (!db.inTransaction) throw Error('Player save outside transaction')
-        if (savePlayer.run(snap.json, Date.now(), id, revision).changes !== 1)
+        if (savePlayer.run(snap.json, Date.now(), id, revision).changes !== 1) {
+            checkRevision?.(id, revision)
             throw Error('Player revision mismatch: ' + id)
+        }
         writeSections(id, snap.changes)
     }
     function audit(id, logs, messageId) {
