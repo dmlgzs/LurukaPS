@@ -2422,10 +2422,17 @@ export class Game {
                 reconcileMedicine(context)
                 syncMedicineExpiry(context)
                 if (!battleReport) notifyEscBackground(context)
-                if (!battleReport) notifySocialWheel(context)
-                if (!battleReport) notifyPamiMail(context, e.name)
+                // Between Login and EnterGame the previous directory is still
+                // authoritative. Rebuild dependent views at the entry snapshot.
+                const pendingDirectory =
+                    session.entered === false &&
+                    state.systemUnlockProgress !== undefined &&
+                    state.systemUnlockProgress?.sourceHash !== this.systemUnlocks.model.hash
+                const notifySystems = !battleReport && !pendingDirectory
+                if (notifySystems) notifySocialWheel(context)
+                if (notifySystems) notifyPamiMail(context, e.name)
                 if (!battleReport) notifyNovicePack(context, e.name)
-                if (!battleReport) notifyJourney(context, e.name)
+                if (notifySystems) notifyJourney(context, e.name)
                 if (!battleReport) {
                     observeActiveCounters(context, activeCountersBefore)
                     observeRepeatStamina(context, activeCountersBefore)
@@ -2463,7 +2470,7 @@ export class Game {
                 )
                 if (visibleUpdates.length) context.push('CSProtoTaskSync', { tasks: visibleUpdates })
                 const levelChanged = state.player.basic_info.lv !== playerLevelBefore
-                const activityGuides = battleReport ? [] : this.activities.ensureGuideTasks(state, now)
+                const activityGuides = notifySystems ? this.activities.ensureGuideTasks(state, now) : []
                 const newTasks =
                     battleReport && !levelChanged
                         ? []
@@ -2518,12 +2525,12 @@ export class Game {
                     (state.petRevision ?? 0) !== petRevision ? observePetExploration(this.tables, state, now) : null
                 const reportRewardsChanged = !battleReport && settlePetHandbookReports(this.tables, state)
                 if (!battleReport) preparePetHandbook(this.tables, state)
-                if (!battleReport) notifyBattlePassTasks(context)
+                if (notifySystems) notifyBattlePassTasks(context)
                 // Survey reads the same settled acquisition fact as11020.
                 // Publish after settlement, including hatch/evolution/reward
                 // producers that are not named CatchPet or GMCommand.
                 if (
-                    !battleReport &&
+                    notifySystems &&
                     (reportRewardsChanged ||
                         /^(CSProtoTask|CSProtoGMCommand|CSProtoAddChat|CSProtoLvUp|CSProtoEnterEntrust|CSProtoQuitEntrust|CSProtoCatchPet|CSProtoProductFinish)/.test(
                             e.name,
