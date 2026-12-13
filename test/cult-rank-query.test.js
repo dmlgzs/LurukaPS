@@ -106,11 +106,13 @@ test('11861 uses actual two-account battles, competition ties and current popula
         assert.equal(best.rank, '1')
         assert.equal(best.permyriad, '3334')
         assert.deepEqual(f.state().cultRankProgress, own)
-        assert.equal(
-            f.game.activities.condition('80008|60001|2000', f.state(), 60001),
-            0,
-            'query stage does not enable reward consumer',
-        )
+        // The shared condition engine distinguishes absent evidence from
+        // a completed ranking read with no eligible participant.
+        const condition = (facts) => f.game.activities.condition('80008|60001|2000', f.state(), 60001, facts)
+        assert.equal(condition(), null, 'a query must not publish a claim fact')
+        assert.equal(condition(new Map([[60001, null]])), 0, 'query stage does not enable reward consumer')
+        const fact = cultRankSnapshot(f.store, f.tables, f.state(), f.session.id, 60001, 1800000000)
+        assert.equal(condition(new Map([[60001, fact]])), 2000)
         f.store.transact(
             f.session.id,
             0,
