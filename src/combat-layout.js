@@ -40,6 +40,13 @@ const combatColumns = {
     level: 'level',
     config_id: 'config_id',
     pack_id: 'pack_id',
+    slot: 'slot',
+    hp_phase: 'hp_phase',
+    uuid: 'uuid',
+    hero_id: 'hero_guid',
+    owner_guid: 'owner_guid',
+    updated_at_ms: 'updated_at_ms',
+    charge_count: 'charge_count',
 }
 const dictionaries = new Set([
     'entities',
@@ -107,7 +114,43 @@ const cold = new Set([
 const domains = ['combat_states', 'receipts', 'player_extensions']
 const object = (x) => x !== null && typeof x === 'object' && !Array.isArray(x)
 const tableFor = (kind) => (receipts.has(kind) ? 1 : kind.startsWith('ext.') ? 2 : 0)
-const attrs = [...Object.values(combatColumns), 'remainder']
+
+const timers = {
+    map_id: 'map_id',
+    runtimeEpoch: 'runtime_epoch',
+    runtimeActivatedAtMs: 'activated_at_ms',
+    report_count: 'report_count',
+    energyUpdatedAt: 'energy_updated_at_s',
+    energyUpdatedAtMs: 'energy_updated_at_ms',
+    energyModel: 'energy_model',
+    energyLocalTimeMs: 'energy_local_time_ms',
+    energyLocalRunning: 'energy_local_running',
+    energyRecoverActive: 'energy_recover_active',
+    nextEnemyGeneration: 'next_enemy_generation',
+    last_base_time: 'last_base_time_ms',
+}
+const breakFields = {
+    val: 'break_value',
+    weak_state: 'weak_state',
+    chg_time_p: 'high_water_ms',
+    generation: 'generation',
+    pack_id: 'pack_id',
+}
+const textCols = new Set([
+    'exact_value',
+    'uuid',
+    'hero_guid',
+    'owner_guid',
+    'activated_at_ms',
+    'last_base_time_ms',
+    'high_water_ms',
+])
+const flags = new Set(['energy_local_running', 'energy_recover_active'])
+const realCols = new Set(['energy_remainder', 'natural_remainder'])
+const attrs = [
+    ...new Set([...Object.values(combatColumns), ...Object.values(timers), ...Object.values(breakFields), ...realCols]),
+]
+
 const coords = Object.values(location)
 export function removeLayout(db) {
     db.exec('ALTER TABLE players DROP COLUMN layout_version')
@@ -125,7 +168,7 @@ export function createLayout(db) {
     db.exec(`CREATE TABLE combat_states(
  account_id INTEGER NOT NULL REFERENCES players(account_id) ON DELETE CASCADE,
  kind TEXT NOT NULL,entity_key TEXT NOT NULL,ordinal INTEGER NOT NULL,
- ${attrs.map((k) => k + (k === 'remainder' ? ' REAL' : ' INTEGER')).join(',')}, payload TEXT NOT NULL CHECK(json_valid(payload)),
+ ${attrs.map((k) => k + (textCols.has(k) ? ' TEXT' : realCols.has(k) ? ' REAL' : flags.has(k) ? ' INTEGER CHECK(' + k + ' IN (0,1))' : ' INTEGER')).join(',')}, payload TEXT NOT NULL CHECK(json_valid(payload)),
  PRIMARY KEY(account_id,kind,entity_key)) WITHOUT ROWID;
  CREATE INDEX combat_lookup ON combat_states(kind,entity_key,account_id) WHERE kind='bullets';
  CREATE TABLE receipts(
@@ -148,25 +191,33 @@ const columns = [
 function fields(kind, key) {
     if (kind === 'entities' || kind === 'vital') return combatColumns
     if (kind === 'petSp') return { value: 'sp' }
-    if (kind === 'energyRemainders' || kind === 'energyNaturalRemainders') return { value: 'remainder' }
+    if (kind === 'breakValues') return breakFields
+    if (kind === 'checkpoint' && Object.hasOwn(timers, key)) return { value: timers[key] }
+    if (kind === 'energyRemainders') return { value: 'energy_remainder' }
+    if (kind === 'energyNaturalRemainders') return { value: 'natural_remainder' }
     if (kind === 'ext.root' && key === 'playerDamageProgress') return { total: 'exact_value' }
 }
 function split(kind, key, value) {
     const cols = fields(kind, key)
     if (!cols) return [value, {}]
-    if (!cols.value && !object(value)) throw Error('Invalid v5 row: ' + kind)
+    if (!cols.value && !object(value)) {
+        if (kind === 'breakValues') return [value, {}]
+        throw Error('Invalid v5 row: ' + kind)
+    }
     const rest = cols.value ? { value } : { ...value },
         scalars = {}
     for (const [name, col] of Object.entries(cols)) {
         const v = rest[name]
         if (
-            col === 'exact_value'
+            textCols.has(col)
                 ? typeof v === 'string'
-                : col === 'remainder'
-                  ? Number.isFinite(v)
-                  : Number.isSafeInteger(v)
+                : flags.has(col)
+                  ? typeof v === 'boolean'
+                  : realCols.has(col)
+                    ? Number.isFinite(v)
+                    : Number.isSafeInteger(v)
         ) {
-            scalars[col] = v
+            scalars[col] = flags.has(col) ? Number(v) : v
             delete rest[name]
         }
     }
@@ -175,34 +226,54 @@ function split(kind, key, value) {
 function assemble(kind, key, row) {
     const value = JSON.parse(row.payload)
     const cols = fields(kind, key)
-    if (cols) for (const [name, col] of Object.entries(cols)) if (row[col] != null) value[name] = row[col]
+    if (cols)
+        for (const [name, col] of Object.entries(cols))
+            if (row[col] != null) value[name] = flags.has(col) ? Boolean(row[col]) : row[col]
     return cols?.value ? value.value : value
 }
 export function changeWriter(db) {
     const saveCollections = collectionWriter(db)
     const position = db.prepare(`UPDATE players SET ${coords.map((k) => k + '=?').join(',')} WHERE account_id=?`)
-    const statements = domains.map((table, i) => {
-        const [kind, key, ...values] = columns[i]
-        const names = ['account_id', kind, key, 'ordinal', 'payload', ...values]
-        return {
-            remove: db.prepare(`DELETE FROM ${table} WHERE account_id=? AND ${kind}=? AND ${key}=?`),
-            upsert: db.prepare(
-                `INSERT INTO ${table}(${names}) VALUES(${names.map(() => '?')}) ON CONFLICT(account_id,${kind},${key}) DO UPDATE SET ${names
-                    .slice(3)
-                    .map((n) => n + '=excluded.' + n)
-                    .join(',')}`,
-            ),
-            values,
-        }
-    })
+    // A fixed set of masks: clear old columns even if the new wire value is absent.
+    const statements = new Map()
+    const removals = domains.map((table, i) =>
+        db.prepare(
+            'DELETE FROM ' + table + ' WHERE account_id=? AND ' + columns[i][0] + '=? AND ' + columns[i][1] + '=?',
+        ),
+    )
+    function statement(i, kind, key) {
+        const shape = fields(kind, key)
+        const mask = shape?.value ?? (shape ? kind : i)
+        if (statements.has(mask)) return statements.get(mask)
+        const values = Object.values(shape ?? {})
+        const names = ['account_id', ...columns[i].slice(0, 2), 'ordinal', 'payload', ...values]
+        const sql = db.prepare(
+            'INSERT INTO ' +
+                domains[i] +
+                '(' +
+                names +
+                ') VALUES(' +
+                names.map(() => '?') +
+                ') ON CONFLICT(' +
+                names.slice(0, 3) +
+                ') DO UPDATE SET ' +
+                names.slice(3).map((n) => n + '=excluded.' + n),
+        )
+        const stmt = { sql, values }
+        statements.set(mask, stmt)
+        return stmt
+    }
     return (id, changes) => {
         saveCollections(id, changes.collections)
         writeCore(db, id, changes.core)
         if (changes.position) position.run(...changes.position, id)
         for (const [kind, key, ordinal, payload, scalars] of changes.rows) {
-            const s = statements[tableFor(kind)]
-            if (ordinal === -1) s.remove.run(id, kind, key)
-            else s.upsert.run(id, kind, key, ordinal, payload, ...s.values.map((k) => scalars[k] ?? null))
+            const i = tableFor(kind)
+            if (ordinal === -1) removals[i].run(id, kind, key)
+            else {
+                const { sql, values } = statement(i, kind, key)
+                sql.run(id, kind, key, ordinal, payload, ...values.map((k) => scalars[k] ?? null))
+            }
         }
     }
 }
