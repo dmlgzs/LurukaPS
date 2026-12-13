@@ -5,6 +5,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
+import { observeRows, changedRows, writableRows } from '../src/dirty-rows.js'
 import { migrateStorage } from '../scripts/migrate-storage.mjs'
 
 function fixture(t) {
@@ -116,6 +117,68 @@ test('v5 keeps asset identities, quantities and order receipts atomic', () => {
         assert.deepEqual(db.load(1).state, state)
     } finally {
         db.close()
+    }
+})
+test('v5 progress sends dirty IDs across overlapping generations, rejected edits and worker retries', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const initial = seed()
+    initial.journey = {
+        targets: Object.fromEntries(Array.from({ length: 307 }, (_, i) => [i + 1, { value: 1, claimed: false }])),
+    }
+    const change = (key, value, fail = false) =>
+        db.transact(
+            1,
+            10705,
+            (s) => {
+                observeRows(s, 'journey', 'targets', () => {
+                    writableRows(s.journey, 'targets')[key] = { value, claimed: false }
+                    return [key]
+                })
+                if (fail) throw Error('abort observer')
+            },
+            { defer: true, fork: (base) => ({ ...base }) },
+        )
+    try {
+        db.login('progress', () => initial)
+        const base = db.read(1, (s) => s.journey.targets)
+        db.db.exec(
+            "CREATE TRIGGER unrelated BEFORE UPDATE ON activities WHEN OLD.source_key='300' BEGIN SELECT RAISE(ABORT,'clean row'); END",
+        )
+        change(2, 4)
+        const first = db.pending.get(1).state.journey.targets
+        assert.deepEqual([...changedRows(base, first)], ['2'])
+        assert.throws(() => change(3, 8, true), /abort observer/)
+        const work = db.flushDeferred()
+        change(2, 6)
+        change(308, 9)
+        const second = db.pending.get(1).state.journey.targets
+        await work
+        assert.deepEqual([...changedRows(first, second)].sort(), ['2', '308'])
+        assert.equal(db.db.prepare("SELECT progress FROM activities WHERE source_key='2'").get().progress, 4)
+        db.db.exec(
+            "CREATE TRIGGER failed BEFORE INSERT ON activities WHEN NEW.source_key='308' BEGIN SELECT RAISE(ABORT,'fail'); END",
+        )
+        const failed = db.flushDeferred()
+        change(5, 11)
+        await assert.rejects(failed)
+        db.db.exec('DROP TRIGGER failed')
+        await db.flushDeferred()
+        assert.equal(db.pending.size, 0)
+        assert.equal(base[2].value, 1)
+    } finally {
+        db.close()
+    }
+    const again = new Store(file)
+    try {
+        const result = again.load(1).state.journey.targets
+        assert.equal(Object.keys(result).length, 308)
+        assert.deepEqual(
+            [2, 3, 5, 308].map((i) => result[i].value),
+            [6, 1, 11, 9],
+        )
+    } finally {
+        again.close()
     }
 })
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {

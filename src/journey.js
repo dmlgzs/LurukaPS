@@ -1,4 +1,5 @@
 import { petFruitUseFacts, petFruitUseRule, petFruitUseValue } from './pet-fruit-use-progress.js'
+import { observeRows, writableRows } from './dirty-rows.js'
 import { mutationChoiceRule, mutationChoiceValue, mutationChoiceRevision } from './mutation-choice-progress.js'
 import { heroPhotoRule, heroPhotoValue, heroPhotoRevision } from './hero-photo-progress.js'
 import { crisisClearRule, crisisClearValue } from './crisis-clear-progress.js'
@@ -561,7 +562,7 @@ export function observeJourney(tables, state, kinds, now) {
                 ? Math.min(row.targetParam, raw)
                 : Math.max(saved?.value ?? 0, Math.min(row.targetParam, raw))
         if (!saved || value !== saved.value || (authoritativeResource && value >= row.targetParam && !saved.complete)) {
-            ledger.targets[row.id] = { value, complete: value >= row.targetParam, claimed: false }
+            writableRows(ledger, 'targets')[row.id] = { value, complete: value >= row.targetParam, claimed: false }
             changed.push(row.id)
         }
     }
@@ -794,14 +795,14 @@ export function notifyJourney(c, protocolName) {
 export function notifyWorldBossJourney(c) {
     // Combat drafts borrow unrelated state. Clone only for a real boss death,
     // rather than cloning all journey data for every ordinary damage report.
-    c.state.journey = structuredClone(c.state.journey)
-    if (observeJourney(c.tables, c.state, [15049], c.now).length) publishJourney(c)
+    if (observeRows(c.state, 'journey', 'targets', () => observeJourney(c.tables, c.state, [15049], c.now)).length)
+        publishJourney(c)
 }
 export function notifyCrisisJourney(c) {
     // Only a new committed victory reaches this branch. Combat drafts borrow
     // the old journey tree; copy it before changing target/reward receipts.
-    c.state.journey = structuredClone(c.state.journey)
-    if (observeJourney(c.tables, c.state, [12253], c.now).length) publishJourney(c)
+    if (observeRows(c.state, 'journey', 'targets', () => observeJourney(c.tables, c.state, [12253], c.now)).length)
+        publishJourney(c)
     const ledger = journeyLedger(c.state)
     ledger.observedSources = { ...ledger.observedSources, crisisClears: crisisRevision(c.state) }
 }

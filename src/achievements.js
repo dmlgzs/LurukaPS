@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { observeRows, writableRows } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { compileCurrentFinishCondition, evaluateCurrentFinishCondition } from './finish-condition-service.js'
 
@@ -382,7 +383,7 @@ export function observeAchievements(tables, state, now, selection) {
                 // Preserve an existing terminal/import receipt, but never turn
                 // its scalar value into invented leaves or source records.
                 if (!sameCounts) {
-                    ledger.entries[row.id] = { ...saved, leafCounts }
+                    writableRows(ledger, 'entries')[row.id] = { ...saved, leafCounts }
                     changed.push(row.id)
                 }
                 continue
@@ -392,7 +393,7 @@ export function observeAchievements(tables, state, now, selection) {
             // A legacy unfinished receipt can already have the same full
             // progress. Real owned leaves must still create its terminal time.
             if ((!value && !saved) || (value === saved?.value && sameCounts && !complete)) continue
-            ledger.entries[row.id] = {
+            writableRows(ledger, 'entries')[row.id] = {
                 value,
                 leafCounts,
                 finishTime: complete ? Math.floor(now) : 0,
@@ -408,7 +409,7 @@ export function observeAchievements(tables, state, now, selection) {
         ensure(Number.isSafeInteger(raw) && raw >= 0, 'Invalid achievement progress', ErrorCode.GameConfig)
         const value = authoritative ? Math.min(row.param, raw) : Math.max(saved?.value ?? 0, Math.min(row.param, raw))
         if ((!value && !saved) || (value === saved?.value && evaluated.complete !== true)) continue
-        ledger.entries[row.id] = {
+        writableRows(ledger, 'entries')[row.id] = {
             value,
             finishTime: evaluated.complete === true ? Math.floor(now) : 0,
             claimed: false,
@@ -467,8 +468,9 @@ export function notifyConditionAchievements(c, sourceKey) {
     if (!selection?.size) return
     // A deferred combat draft borrows the ledger. Own it only when this
     // source actually changed, then use the same generic observer and wire.
-    c.state.achievements = structuredClone(c.state.achievements)
-    const changed = observeAchievements(c.tables, c.state, c.now, selection)
+    const changed = observeRows(c.state, 'achievements', 'entries', () =>
+        observeAchievements(c.tables, c.state, c.now, selection),
+    )
     if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
 }
 

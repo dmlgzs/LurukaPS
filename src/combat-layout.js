@@ -17,6 +17,7 @@ import {
     removeCollections,
     collectionWriter,
     packCollections,
+    publishCollections,
     readCollections,
     restoreCollections,
 } from './entity-layout.js'
@@ -459,6 +460,7 @@ export class CombatLayout {
     publish(id, revision, index) {
         this.#cache.delete(id)
         if (index.chars > maxChars) return
+        publishCollections(index.collections)
         let total = index.chars
         for (const value of this.#cache.values()) total += value.chars
         while (this.#cache.size >= 8 || total > maxChars) {

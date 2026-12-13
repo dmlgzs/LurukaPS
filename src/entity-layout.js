@@ -2,6 +2,7 @@
 // Nullable columns represent an absent property. Explicit nulls and legacy
 // values of a different wire type retain their exact shape in extra.
 import { isDeepStrictEqual } from 'node:util'
+import { changedRows, publishRows } from './dirty-rows.js'
 
 function collection(table, options) {
     const fields = []
@@ -508,6 +509,37 @@ export function restoreCollections(state, index, borrow) {
     for (const name of index.collections.keys())
         if (!Object.hasOwn(sizes, name)) throw Error('Orphan collection ' + name)
 }
+const tracked = ['journey.targets', 'achievements.entries']
+// The old row index stays untouched during prepare and while the worker owns
+// the batch. A successful publish transfers its ownership to the new revision.
+export function publishCollections(groups) {
+    for (const name of tracked) {
+        const group = groups.get(name)
+        if (!group) continue
+        if (group.patch) {
+            for (const [key, row] of group.patch) group.rows.set(key, row)
+            delete group.patch
+        }
+        publishRows(group.value)
+    }
+}
+function sparseGroup(name, spec, old, input, keys, changes, freeze) {
+    const patch = new Map()
+    let chars = old.chars,
+        count = old.rows.size
+    for (const key of keys) {
+        const before = old.rows.get(key),
+            value = input[key]
+        if (before && isDeepStrictEqual(before.value, value)) continue
+        const ordinal = before?.ordinal ?? count++,
+            encoded = encode(spec, value)
+        const row = record(spec, key, ordinal, encoded, freeze)
+        patch.set(key, row)
+        chars += row.chars - (before?.chars ?? 0)
+        changes.push([name, key, ordinal, encoded])
+    }
+    return { value: input, rows: old.rows, patch, chars, count }
+}
 export function packCollections(state, previous, freeze) {
     const changes = [],
         groups = new Map(),
@@ -525,7 +557,10 @@ export function packCollections(state, previous, freeze) {
             throw Error('Invalid ' + name)
         delete detach(rest, spec.path)[spec.path.at(-1)]
         let group = old
-        if (old?.value !== input) {
+        const dirty = old && old.value !== input && tracked.includes(name) && changedRows(old.value, input)
+        if (dirty && Array.from(dirty).every((k) => Object.hasOwn(input, k))) {
+            group = sparseGroup(name, spec, old, input, dirty, changes, freeze)
+        } else if (old?.value !== input) {
             group = empty(spec)
             let ordinal = 0
             for (const [k, value] of Object.entries(spec.split ? spec.split(input) : input)) {
@@ -543,7 +578,7 @@ export function packCollections(state, previous, freeze) {
             if (old) for (const key of old.rows.keys()) if (!group.rows.has(key)) changes.push([name, key, -1])
             Object.freeze(group.value)
         }
-        sizes[name] = group.rows.size
+        sizes[name] = group.count ?? group.rows.size
         groups.set(name, group)
         chars += group.chars
     }
