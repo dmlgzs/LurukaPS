@@ -5,6 +5,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
+import { findActor, linkedPets } from '../src/roster-index.js'
 import { forkCombatJournal, writeDamageRecord, damageRecord, ownDamageRecord } from '../src/damage-journal.js'
 import { observeRows, changedRows, writableRows } from '../src/dirty-rows.js'
 import { migrateStorage } from '../scripts/migrate-storage.mjs'
@@ -320,6 +321,34 @@ test('v5 reuses committed task and preview dictionaries but never shares mutable
         assert(!Object.hasOwn(state, 'taskEvents'))
     } finally {
         again.close()
+    }
+})
+test('v5 roster index belongs to an immutable published array, not an account or a reused GUID', () => {
+    const db = new Store(':memory:', { layoutVersion: 5 })
+    try {
+        db.login('roster', () => ({
+            pets: [
+                { guid, hero_id: '0' },
+                { guid: '42', hero_id: '9' },
+            ],
+        }))
+        const before = db.read(1, (s) => s.pets)
+        assert.equal(findActor(before, guid), before[0])
+        assert.deepEqual(linkedPets(before), [before[1]])
+        db.transact(1, 0, (s) => {
+            s.pets[0].hero_id = '10'
+            s.pets.splice(1, 1)
+            assert.equal(findActor(s.pets, '42'), undefined)
+        })
+        db.read(1, (s) => {
+            assert.equal(findActor(s.pets, '42'), undefined)
+            assert.equal(findActor(s.pets, guid), s.pets[0])
+            assert.deepEqual(linkedPets(s.pets), [s.pets[0]])
+        })
+        assert.equal(findActor(before, '42'), before[1])
+        assert.equal(findActor(before, guid).hero_id, '0')
+    } finally {
+        db.close()
     }
 })
 test('v5 wallet has one balance, preserves missing mirrors and projects committed public fields', () => {

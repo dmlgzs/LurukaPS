@@ -2,6 +2,7 @@
 // Nullable columns represent an absent property. Explicit nulls and legacy
 // values of a different wire type retain their exact shape in extra.
 import { isDeepStrictEqual } from 'node:util'
+import { indexRoster } from './roster-index.js'
 import { changedRows, publishRows } from './dirty-rows.js'
 import { coreDelta } from './player-core-layout.js'
 
@@ -525,6 +526,8 @@ const tracked = ['journey.targets', 'achievements.entries']
 // The old row index stays untouched during prepare and while the worker owns
 // the batch. A successful publish transfers its ownership to the new revision.
 export function publishCollections(groups) {
+    indexRoster(groups.get('pets'))
+    indexRoster(groups.get('player.heros_info.heros'))
     for (const name of tracked) {
         const group = groups.get(name)
         if (!group) continue

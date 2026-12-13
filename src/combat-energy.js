@@ -1,5 +1,6 @@
 import { heroModules, petModules, heroBattleLimits, battleAttributeTotals } from './battle.js'
 import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
+import { linkedPets } from './roster-index.js'
 import { friendlyPetSp, friendlyPetBattleInfo } from './friendly-pet-state.js'
 import { playerIsInBattle } from './player-battle-state.js'
 import { sceneModePayload } from './scene-mode.js'
@@ -22,7 +23,7 @@ function energyActors(c, battle) {
     const active = activeFormationManager(c.state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
         heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
-        activePets = [...c.state.pets, ...temporaryPets(c.state)].filter(
+        activePets = [...linkedPets(c.state.pets), ...temporaryPets(c.state)].filter(
             (pet) => heroIds.has(pet.hero_id) && c.tables.find('template_value', pet.config_id),
         ),
         key = [...heroIds, ...activePets.map((pet) => pet.guid)].join(':')
