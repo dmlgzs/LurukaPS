@@ -870,6 +870,8 @@ export class Store {
     #writer
     #flight
     #sequence = 0
+    #failureOrder = 0
+    #retryTurn = false
     get activeFlush() {
         return this.#flight?.promise
     }
@@ -910,6 +912,9 @@ export class Store {
                 .filter(([, p]) => p.prepareFailed)
                 .map(([id]) => id),
             frozenAccounts: [...this.#conflicts.keys()],
+            constraintFailures: Array.from(this.pending)
+                .filter(([, p]) => p.constraintOrder)
+                .map(([id]) => id),
             committedJournals: { histories, offlineEntries },
             inFlight: {
                 preparing: this.#flight?.queue?.length ?? 0,
@@ -929,10 +934,11 @@ export class Store {
         if (this.db.inTransaction) throw Error('Cannot schedule a nested player flush')
         // Pin this generation before yielding. A later edit or reconnect
         // must not change its payload, audit prefix or connection scope.
-        const queue = []
+        let queue = [],
+            isolated
         for (const [id, draft] of this.pending) {
             if (this.#conflicts.has(id)) continue
-            queue.push({
+            const row = {
                 id,
                 state: draft.state,
                 movementOnly: draft.movementOnly,
@@ -940,8 +946,14 @@ export class Store {
                 logs: draft.logs ?? [],
                 token: this.readCacheToken(id),
                 connection: this.#connections.get(id) ?? null,
-            })
+            }
+            if (!draft.constraintOrder) queue.push(row)
+            else if (!isolated || draft.constraintOrder < this.pending.get(isolated.id).constraintOrder) isolated = row
         }
+        // Each retry is a new atomic batch. Alternate healthy work with
+        // the oldest constrained owner so neither can starve the other.
+        if (isolated && (!queue.length || this.#retryTurn)) queue = [isolated]
+        this.#retryTurn = !!isolated && queue[0] !== isolated
         if (!queue.length) return Promise.reject(this.#conflicts.get(this.pending.keys().next().value))
         const job = { queue: queue.reverse(), rows: [], ...Promise.withResolvers() }
         this.#flight = job
@@ -1018,7 +1030,7 @@ export class Store {
                 this.#finishFlush('Player writer exited')
             })
         }
-        const status = new Int32Array(new SharedArrayBuffer(4))
+        const status = new Int32Array(new SharedArrayBuffer(8))
         const writer = this.#writer
         const seq = ++this.#sequence,
             batchId = randomUUID()
@@ -1054,6 +1066,9 @@ export class Store {
     }
     #acknowledge(job, error) {
         if (Atomics.load(job.status, 0) !== 1) {
+            const failed = job.rows[Atomics.load(job.status, 1) - 1]
+            if (failed && this.pending.has(failed.id))
+                this.pending.get(failed.id).constraintOrder = ++this.#failureOrder
             for (const { id } of job.rows) {
                 const pending = this.pending.get(id)
                 if (pending) pending.retryRequired = true

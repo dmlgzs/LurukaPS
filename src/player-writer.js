@@ -43,18 +43,32 @@ export function batchWriter(db, writeSections, current) {
  DO UPDATE SET payload=excluded.payload,from_revision=excluded.from_revision,to_revision=excluded.to_revision,batch_id=excluded.batch_id`
             : 'INSERT INTO store_batch_head(account_id,revision,batch_id) VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET revision=excluded.revision,batch_id=excluded.batch_id',
     )
+    let member
     const commit = db.transaction((rows, ordered, batchId, manifest) => {
-        for (const row of ordered) save(row.id, row.revision, row)
-        for (const { id, logs } of rows) audit(id, logs)
+        for (member of ordered) save(member.id, member.revision, member)
+        for (member of rows) audit(member.id, member.logs)
         for (const row of ordered) {
+            member = row
             const { id, revision } = row
             if (current) receipt.run(id, row === ordered[0] ? manifest : '{}', revision, revision + 1, batchId)
             else receipt.run(id, revision + 1, batchId)
         }
+        // A COMMIT error belongs to the whole batch.
+        member = undefined
     }).immediate
     return (rows, batchId) => {
         const ordered = rows.length > 1 ? rows.slice().sort((a, b) => a.id - b.id) : rows
-        commit(rows, ordered, batchId, current ? members(ordered, rows) : null)
+        try {
+            commit(rows, ordered, batchId, current ? members(ordered, rows) : null)
+        } catch (error) {
+            // Never split a transaction. Only identify a failing statement
+            // after SQLite has rolled back the complete deferred batch.
+            if (current && member && !db.inTransaction && error.code?.startsWith('SQLITE_CONSTRAINT'))
+                error.failedMember = rows.indexOf(member)
+            throw error
+        } finally {
+            member = undefined
+        }
     }
 }
 export function batchCommitted(db, rows, batchId, current) {

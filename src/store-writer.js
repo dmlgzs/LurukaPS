@@ -31,6 +31,7 @@ parentPort.on('message', ({ rows, status, seq, batchId, shutdown }) => {
         success = true
     } catch (e) {
         error = e.message
+        if (e.failedMember >= 0 && status.length > 1) Atomics.store(status, 1, e.failedMember + 1)
         close()
     } finally {
         Atomics.store(status, 0, success ? 1 : -1)

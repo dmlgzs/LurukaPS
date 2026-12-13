@@ -1087,6 +1087,53 @@ test('v5 failed preparation stops new deferred work and lets an unrelated owner 
         db.close()
     }
 })
+test('v5 deferred constraints roll back the batch then retry independent owners without starving either side', async (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5, flushIntervalMs: 60000 })
+    const add = (id) => db.transact(id, 10705, (s) => s.n++, { defer: true, logDeferred: true })
+    try {
+        const [a, b, c] = ['one', 'two', 'three'].map((key) => db.login(key, () => ({ n: 0 })).id)
+        db.db.exec(
+            `CREATE TRIGGER reject_one BEFORE UPDATE ON players WHEN NEW.account_id=${b} BEGIN SELECT RAISE(ABORT,'constraint owner');END`,
+        )
+        // Deliberately use an insertion order different from the SQL save order.
+        add(b)
+        add(c)
+        add(a)
+        const batch = db.flushDeferred()
+        add(c)
+        await assert.rejects(batch, /constraint owner/)
+        assert.deepEqual(db.storageStats().constraintFailures, [b])
+        assert.deepEqual(
+            [a, b, c].map((id) => db.playerById.get(id).revision),
+            [0, 0, 0],
+        )
+        const audits = () =>
+            db.db.prepare('SELECT account_id FROM request_log WHERE message_id=10705 ORDER BY rowid').pluck().all()
+        assert.deepEqual(audits(), [])
+        await db.flushDeferred()
+        assert.deepEqual(
+            [a, b, c].map((id) => db.playerById.get(id).revision),
+            [1, 0, 1],
+        )
+        assert.deepEqual(audits(), [c, c, a])
+        assert.equal(db.load(c).state.n, 2)
+        add(a)
+        await assert.rejects(db.flushDeferred(), /constraint owner/)
+        assert.equal(db.pending.size, 2)
+        await db.flushDeferred()
+        assert.equal(db.pending.size, 1)
+        assert.equal(db.load(a).state.n, 2)
+        db.db.exec('DROP TRIGGER reject_one')
+        await db.flushDeferred()
+        assert.deepEqual(audits(), [c, c, a, a, b])
+        assert.deepEqual(db.storageStats().constraintFailures, [])
+        assert.equal(db.pending.size, 0)
+        assert.equal(db.load(b).state.n, 1)
+    } finally {
+        db.db.exec('DROP TRIGGER IF EXISTS reject_one')
+        await db.closeAsync()
+    }
+})
 test('v5 revision conflict freezes only the stale owner and retries unrelated acknowledged work once', async (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5, exclusive: true, flushIntervalMs: 60000 })
