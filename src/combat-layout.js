@@ -944,7 +944,7 @@ export class CombatLayout {
         ledger.views = index.groups.get(namespace('mailboxV1', 'views'))?.value ?? ledger.views
         if (history) {
             const group = index.groups.get(namespace('mailboxV1', 'history'))
-            if (group) ledger.history = Object.values(group.value)
+            if (group) ledger.history = group.history ??= Object.freeze(Object.values(group.value))
         }
         return { mail: messages.value, mailboxV1: ledger }
     }

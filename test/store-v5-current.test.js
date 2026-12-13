@@ -1717,8 +1717,18 @@ test('v5 mailbox projection preserves page bytes and sync history without openin
         assert.equal(summary().total_visible_count, 1)
         assert.equal(read('ListMails', { list_type: 1, limit: 1 }).mails[0].mail_id, '3')
         assert.equal(state().mailboxV1.history.length, 3)
+        const history = store.mailboxSource(session.id, true).mailboxV1.history
+        assert.equal(store.mailboxSource(session.id, true).mailboxV1.history, history)
+        assert(Object.isFrozen(history))
+        const sync = (since_version) => read('SyncMailbox', { since_version, max_deltas: 1 })
+        assert.equal(sync('1').last_version, '2')
+        assert.equal(sync('1').has_more, true)
+        assert.equal(sync('2').last_version, '3')
+        assert.equal(sync('3').deltas.length, 0)
         assert.equal(summary().total_visible_count, 1)
         now -= 4
+        assert.equal(sync('3').last_version, '4')
+        assert.equal(history.length, 3)
         assert.equal(read('ListMails', { list_type: 1, limit: 1 }).mails[0].mail_id, guid)
         store.transact(session.id, 0, (s) => (s.mail[0].content = Buffer.from('new').toString('base64')), {
             defer: true,
@@ -1728,6 +1738,13 @@ test('v5 mailbox projection preserves page bytes and sync history without openin
             read('ListMails', { list_type: 1, limit: 1 }).mails[0].content,
             Buffer.from('new').toString('base64'),
         )
+        store.transact(session.id, 0, (s) => {
+            const root = s.mailboxV1
+            root.version = guid
+            root.history = [{ ...root.history.at(-1), mailbox_version: guid }]
+        })
+        assert.equal(sync('9007199254740993').last_version, guid)
+        assert.equal(sync(guid).deltas.length, 0)
     } finally {
         store.close()
     }

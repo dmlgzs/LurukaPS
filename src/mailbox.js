@@ -188,6 +188,7 @@ export function observeMailbox(tables, state, now, projected = false) {
         root.initialized = true
         root.views = next
         delta = { base_version, mailbox_version: root.version, summary: summary(root), changes }
+        if (Object.isFrozen(root.history)) root.history = root.history.slice()
         root.history.push(copy(delta))
     } else if (stable) verifiedViews.set(state.mail, { views: root.views, from: now, until })
     return { root, summary: summary(root), delta }
@@ -327,6 +328,24 @@ function claimCode(results) {
           ? MailOperationCode.ClaimPartialFailed
           : (results[0]?.code ?? MailOperationCode.NoClaimableReward)
 }
+// A committed journal is immutable for the lifetime of its row group.
+// Only use direct offsets after proving that versions start at one without
+// gaps. Preserve the old selector for imported or mutable journals.
+const denseJournals = new WeakMap()
+function deltaPage(history, since, max) {
+    if (Object.isFrozen(history)) {
+        let dense = denseJournals.get(history)
+        if (dense === undefined) {
+            dense = history.every((row, i) => row?.mailbox_version === String(i + 1))
+            denseJournals.set(history, dense)
+        }
+        if (dense) {
+            if (BigInt(since) >= BigInt(history.length)) return []
+            return history.slice(Number(since), Number(since) + max)
+        }
+    }
+    return history.filter((row) => BigInt(row.mailbox_version) > BigInt(since)).slice(0, max)
+}
 export function registerMailbox(on) {
     on('GetMailboxSummary', (c) => ({
         summary: observeMailbox(c.tables, c.state, c.now, c.projectedMailbox).summary,
@@ -340,7 +359,7 @@ export function registerMailbox(on) {
         if (!uint(max) || max > limits(c.tables).capacity) return { code: MailOperationCode.InvalidArgument }
         if (BigInt(since) > BigInt(root.version))
             return { code: MailOperationCode.Conflict, mailbox_version: root.version }
-        const deltas = root.history.filter((row) => BigInt(row.mailbox_version) > BigInt(since)).slice(0, max)
+        const deltas = deltaPage(root.history, since, max)
         return {
             deltas: copy(deltas),
             last_version: deltas.at(-1)?.mailbox_version ?? since,

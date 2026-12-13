@@ -25,7 +25,8 @@ function mailboxDraft(base) {
     // Initialization, malformed ledgers and calendar changes retain the full
     // observer/transaction path. These readers only write root fields/history.
     if (!root || root.schema !== 1 || root.initialized !== true || !Array.isArray(root.history)) return null
-    return { mail: base.mail, mailboxV1: { ...root, history: root.history.slice() } }
+    const history = Object.isFrozen(root.history) ? root.history : root.history.slice()
+    return { mail: base.mail, mailboxV1: { ...root, history } }
 }
 
 export function tryReadQuery(game, session, entry, request, { now, reply, pushSeq }) {
