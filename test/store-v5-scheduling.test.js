@@ -108,6 +108,34 @@ test(
             resume.resolve()
             await done.promise
             assert.deepEqual(received, [1001, protocol.byName.get('CSProtoPing').id])
+
+            const failed = Promise.withResolvers(),
+                audit = Promise.withResolvers()
+            let audits = 0
+            const record = store.recordFailure.bind(store)
+            store.recordFailure = (...args) => {
+                audits++
+                return record(...args)
+            }
+            game.dispatch = (session, frame) => {
+                if (frame.seq === 3 && session.openId === 'resume-test') {
+                    failed.resolve()
+                    throw Error('test telemetry failure')
+                }
+                return dispatch(session, frame)
+            }
+            pending = audit.promise
+            const reply = exchange(c, packet(3, 'Ping'))
+            await failed.promise
+            try {
+                assert.equal(await exchange(b, packet(3, 'Ping')), protocol.byName.get('CSProtoPing').id)
+                assert.equal(audits, 0)
+            } finally {
+                pending = null
+                audit.resolve()
+            }
+            assert.equal(await reply, protocol.byName.get('CSProtoPing').id)
+            assert.equal(audits, 1)
         } finally {
             pending = null
             barrier.resolve()

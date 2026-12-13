@@ -498,6 +498,10 @@ export class Store {
             this.commitHook = undefined
         }
     }
+    requiresDrain(id, logDeferred = true) {
+        const prior = this.pending.get(id)
+        return !!(prior && (prior.retryRequired || (logDeferred && prior.logs?.length >= 256)))
+    }
     transact(id, messageId, fn, { defer = false, fork, persistWhen, logDeferred = false, skipUnchanged = false } = {}) {
         if (this.commitHook && (defer || skipUnchanged || this.commitHook.id !== id))
             throw Error('Administrative operation requires its target durable transaction')
@@ -505,8 +509,7 @@ export class Store {
             this.#assertWritable(id)
             // Do not run the next callback if saving its acknowledged prefix
             // fails. Retrying the callback could repeat RNG or external effects.
-            const prior = this.pending.get(id)
-            if (prior && (prior.retryRequired || (logDeferred && prior.logs?.length >= 256))) {
+            if (this.requiresDrain(id, logDeferred)) {
                 this.#drain(id)
             }
             const pending = this.pending.get(id),

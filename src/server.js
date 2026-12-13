@@ -364,6 +364,15 @@ export async function startServer(config, logger = console) {
                     } catch (err) {
                         diagnostics.record({ protocol, frame, accountId: session.id, error: err })
                         try {
+                            // Failed telemetry may have overlapped a save.
+                            // Keep its audit after that batch without blocking other sockets.
+                            if (store.layoutVersion === 5 && store.activeFlush) {
+                                if (!paused) {
+                                    socket.pause()
+                                    paused = true
+                                }
+                                while (store.activeFlush) await store.activeFlush.catch(() => {})
+                            }
                             store.recordFailure(
                                 session.id ?? null,
                                 frame.id,
@@ -374,6 +383,12 @@ export async function startServer(config, logger = console) {
                             logger.warn(`Request error audit: ${logError.message}`)
                         }
                         logger.warn(`${protocol.byId.get(frame.id)?.name || frame.id}: ${err.message}`)
+                        if (
+                            closing ||
+                            socket.destroyed ||
+                            (session.id && owners.has(session.id) && owners.get(session.id) !== socket)
+                        )
+                            return
                         packets = [
                             {
                                 id: frame.id,
