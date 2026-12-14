@@ -3669,6 +3669,7 @@ export class Game {
             },
             systemUnlockPersistence({
                 achievementSources: this.store.layoutVersion === 5,
+                skipUnchanged: achievementReady,
                 defer: !durable,
                 managedRows: durable,
                 fork: durable

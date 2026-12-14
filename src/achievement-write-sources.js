@@ -123,6 +123,8 @@ sources('world', 'pet-state starter-formation')
 sources('captureTalentProgress', 'capture-family capture-specific')
 sources('petSignatureUseProgress', 'pet-signature-use')
 sources('playableCompletionProgress', 'playable-completion playable-star scene-playables')
+sources('mallDebtPack', 'card-stock')
+sources('pets', 'home-precise-station')
 
 export function markAchievementRoot(state, field) {
     for (const source of roots.get(field) ?? []) markAchievementSource(state, source)
