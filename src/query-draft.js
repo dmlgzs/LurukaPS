@@ -2,6 +2,15 @@ import { trackedRows, registerBagView } from './dirty-rows.js'
 import { manageWorld, worldView } from './world-object-draft.js'
 import { managePets, petView } from './roster-draft.js'
 
+const views = new WeakMap()
+// Trusted observers may inspect a branch without requesting an editable copy.
+// Replacements, deletions and already opened branches always read the draft.
+// The returned value must not be mutated or retained beyond this transaction.
+export function readDraftField(state, key) {
+    const read = views.get(state)
+    return read ? read(key) : state[key]
+}
+
 // Synchronous opt-in queries still execute observers and the codec. Defer
 // detaching an object until the callback first touches that domain. Only
 // compare observed/replaced roots, preserving JSON omission and key order.
@@ -82,5 +91,6 @@ export function queryDraft(base, managedRows = false, local = false) {
         }
         return result
     }
+    views.set(state, (key) => (borrowed(key) ? base[key] : view(key)))
     return { state, unchanged, projection, borrowed }
 }

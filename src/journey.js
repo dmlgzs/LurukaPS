@@ -1,4 +1,5 @@
 import { petView } from './roster-draft.js'
+import { readDraftField } from './query-draft.js'
 import { petFruitUseFacts, petFruitUseRule, petFruitUseValue } from './pet-fruit-use-progress.js'
 import { observeRows, writableRows } from './dirty-rows.js'
 import { mutationChoiceRule, mutationChoiceValue, mutationChoiceRevision } from './mutation-choice-progress.js'
@@ -299,6 +300,9 @@ export function journeyLedger(state) {
     const ledger = (state.journey ??= { version: 1, targets: {}, tasks: {}, traceId: 0, pointMask: 0, windowShow: 0 })
     ledger.targetRevision ??= 0
     ledger.claimRevision ??= 0
+    return checkedJourneyLedger(ledger)
+}
+function checkedJourneyLedger(ledger) {
     ensure(
         ledger?.version === 1 &&
             ledger.targets &&
@@ -732,8 +736,12 @@ function sourceRevisions(state, model, now) {
 }
 export function notifyJourney(c, protocolName) {
     const model = journeyModel(c.tables)
-    const fresh = !c.state.journey
-    const ledger = journeyLedger(c.state),
+    const saved = readDraftField(c.state, 'journey'),
+        fresh = !saved
+    const ledger =
+            saved?.targetRevision !== undefined && saved?.claimRevision !== undefined
+                ? checkedJourneyLedger(saved)
+                : journeyLedger(c.state),
         revisions = sourceRevisions(c.state, model, c.now)
     if (fresh) observeJourney(c.tables, c.state, undefined, c.now)
     else {
@@ -787,9 +795,10 @@ export function notifyJourney(c, protocolName) {
         observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds, c.now)
     }
     // Lifetime migration may initialize the chest aggregate during evaluation.
-    ledger.observedSources = sourceRevisions(c.state, model, c.now)
+    const current = journeyLedger(c.state)
+    current.observedSources = sourceRevisions(c.state, model, c.now)
     const facts = sourceFacts(model, c.state)
-    if (ledger.sourceSignature === syncKey(ledger, facts)) return
+    if (current.sourceSignature === syncKey(current, facts)) return
     publishJourney(c)
 }
 

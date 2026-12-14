@@ -1,7 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Store } from '../src/store.js'
-import { queryDraft } from '../src/query-draft.js'
+import { queryDraft, readDraftField } from '../src/query-draft.js'
+
+test('trusted observation does not detach a field and follows edits, replacements and deletion', () => {
+    const base = { journey: { targets: { a: { value: 1 } } } }
+    const { state, borrowed } = queryDraft(base, true, true)
+    assert.equal(readDraftField(state, 'journey'), base.journey)
+    assert(borrowed('journey'))
+    state.journey.targets.a.value = 2
+    assert.equal(readDraftField(state, 'journey').targets.a.value, 2)
+    assert.equal(base.journey.targets.a.value, 1)
+    state.journey = { targets: {} }
+    assert.deepEqual(readDraftField(state, 'journey'), { targets: {} })
+    delete state.journey
+    assert.equal(readDraftField(state, 'journey'), undefined)
+})
 
 test('local projection borrows untouched branches but retained references remain private', () => {
     const base = { player: { basic_info: { lv: 1 }, untouched: [{ x: 1 }] }, home: { builds: [] }, extra: { n: 1 } }
