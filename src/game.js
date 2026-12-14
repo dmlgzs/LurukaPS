@@ -676,8 +676,7 @@ function movementOnly(state, base) {
 }
 // Only cache validation of immutable v5 modules. A changed GUID allocator
 // or a mutable replacement always runs the original repairs.
-const validatedBags = new WeakMap(),
-    validatedSouls = new WeakSet()
+const validatedSouls = new WeakSet()
 const assetsBefore = new WeakMap()
 function forkV5Report(base) {
     const state = forkBattleReport(base, true)
@@ -695,11 +694,7 @@ function prepareBattleAssets(state, original) {
         if (Object.isFrozen(souls) && isDeepStrictEqual(souls, state.player.soulessence_infos))
             validatedSouls.add(souls)
     }
-    if (!validatedBags.has(bag) || validatedBags.get(bag) !== state.nextItemGuid || state.inventoryVersion !== 1) {
-        upgradeInventory(state)
-        if (Object.isFrozen(bag) && isDeepStrictEqual(bag, state.player.sbag_infos))
-            validatedBags.set(bag, state.nextItemGuid)
-    }
+    upgradeInventory(state, Object.getOwnPropertyDescriptor(state.player, 'sbag_infos')?.get ? bag.items : undefined)
 }
 function assetChanged(player, key, original) {
     const before = original[key]

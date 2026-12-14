@@ -21,13 +21,15 @@ export function copyWithTrackedRows(base) {
     return copy
 }
 
-export function publishRows(value) {
+export const stackMaximum = (items) => versions.get(items)?.stackMax
+export function publishRows(value, stackMax) {
     const token = versions.get(value)
     if (token) {
         token.parent = null
         token.keys = null
         token.depth = 0
     } else if (Object.isFrozen(value)) versions.set(value, {})
+    if (stackMax !== undefined) versions.get(value).stackMax = stackMax
 }
 
 function link(parent, next, keys) {

@@ -1,5 +1,5 @@
 import { recordNoviceCounter } from './novice-counters.js'
-import { editStacks, trackedRows, changedRows } from './dirty-rows.js'
+import { editStacks, trackedRows, changedRows, stackMaximum } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { syncCurrencyMirrors } from './currency.js'
@@ -25,16 +25,25 @@ export function inventoryChanged(before, bag) {
     }
     return JSON.stringify({ items: before }) !== JSON.stringify(bag)
 }
-export function upgradeInventory(state) {
-    const items = state.player.sbag_infos.items
+export function upgradeInventory(state, publishedItems) {
+    // A combat draft can defer opening the bag. Its immutable rows keep
+    // their identity across unrelated commits even when the shell changes.
+    const items = trackedRows(publishedItems) ? publishedItems : state.player.sbag_infos.items
     if (
         state.inventoryVersion === 1 &&
         typeof state.nextItemGuid === 'string' &&
         validIdentities.get(items) === state.nextItemGuid
     )
         return
-    const used = new Set()
     let next = BigInt(state.nextItemGuid ?? '1')
+    const max = stackMaximum(items)
+    if (max !== undefined) {
+        state.nextItemGuid = String(max > 0n && max >= next ? max + 1n : next)
+        state.inventoryVersion = 1
+        validIdentities.set(items, state.nextItemGuid)
+        return
+    }
+    const used = new Set()
     const allocate = () => {
         while (used.has(String(next))) next++
         ensure(next <= 0xffffffffffffffffn, 'Item identity space exhausted')
@@ -55,7 +64,8 @@ export function upgradeInventory(state) {
         else id = String(BigInt(id))
         if (item.guid !== id || item.itemtype == null) {
             if (Object.isFrozen(items)) {
-                state.player.sbag_infos.items = structuredClone(items)
+                const bag = state.player.sbag_infos
+                if (bag.items === items) bag.items = structuredClone(items)
                 return upgradeInventory(state)
             }
             item.guid = id

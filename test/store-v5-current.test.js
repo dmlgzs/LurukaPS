@@ -35,7 +35,7 @@ import {
     ownDamageRecord,
     sharesDamageJournal,
 } from '../src/damage-journal.js'
-import { observeRows, changedRows, writableRows, replaceCooldown } from '../src/dirty-rows.js'
+import { observeRows, changedRows, writableRows, replaceCooldown, stackMaximum } from '../src/dirty-rows.js'
 import { migrateStorage } from '../scripts/migrate-storage.mjs'
 import { preflight, hash, orderHash } from '../scripts/storage-preflight.mjs'
 
@@ -387,8 +387,16 @@ test('v5 inventory reports exact stack positions and preserves expiry, zero coun
         )
         assert.throws(run, /failed append/)
         assert.deepEqual(db.load(1).state, initial)
+        assert.equal(
+            db.read(1, (s) => stackMaximum(s.player.sbag_infos.items)),
+            3n,
+        )
         db.db.exec('DROP TRIGGER failed_item')
         run()
+        assert.equal(
+            db.read(1, (s) => stackMaximum(s.player.sbag_infos.items)),
+            9007199254740994n,
+        )
     } finally {
         db.close()
     }
@@ -406,6 +414,10 @@ test('v5 inventory reports exact stack positions and preserves expiry, zero coun
             ],
         )
         assert.equal(after.nextItemGuid, '9007199254740995')
+        assert.equal(
+            read.read(1, (s) => stackMaximum(s.player.sbag_infos.items)),
+            9007199254740994n,
+        )
     } finally {
         read.close()
     }
@@ -444,6 +456,54 @@ test('v5 inventory delta skips unchanged and net-zero edits but invalidates on a
             { managedRows: true },
         )
         assert.equal(db.load(1).state.player.sbag_infos.items[0].itemnum, 6)
+    } finally {
+        db.close()
+    }
+})
+test('v5 combat validates shared stack identities without opening the bag, detaching only for repair', (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5 })
+    const data = seed()
+    data.player.sbag_infos = { items: [{ guid: '33', itemtype: 3, itemid: 42, itemnum: 5 }] }
+    try {
+        db.login('lazy-stack', () => data, { identityOnly: true })
+        const check = (rows) => {
+            let opens = 0,
+                bag
+            const s = {
+                nextItemGuid: '1',
+                inventoryVersion: 1,
+                player: {
+                    get sbag_infos() {
+                        if (!bag) {
+                            opens++
+                            bag = { items: structuredClone(rows) }
+                        }
+                        return bag
+                    },
+                },
+            }
+            upgradeInventory(s, rows)
+            assert.equal(s.nextItemGuid, '34')
+            return { opens, bag }
+        }
+        const items = db.read(1, (s) => s.player.sbag_infos.items)
+        assert.equal(stackMaximum(items), 33n)
+        assert.equal(check(items).opens, 0)
+        db.transact(1, 11073, (s) => s.world.pos.x++, { managedRows: true })
+        assert.equal(
+            db.read(1, (s) => s.player.sbag_infos.items),
+            items,
+        )
+        assert.equal(check(items).opens, 0)
+        db.transact(1, 0, (s) => {
+            delete s.player.sbag_infos.items[0].itemtype
+        })
+        const legacy = db.read(1, (s) => s.player.sbag_infos.items)
+        assert.equal(stackMaximum(legacy), undefined)
+        const restored = check(legacy)
+        assert.equal(restored.opens, 1)
+        assert.equal(restored.bag.items[0].itemtype, 3)
+        assert.equal(legacy[0].itemtype, undefined)
     } finally {
         db.close()
     }

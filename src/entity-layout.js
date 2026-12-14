@@ -758,7 +758,20 @@ function change(changes, name, spec, key, old, ordinal, encoded) {
     if (delta.length) changes.push([name, key, -2, delta])
 }
 function empty(spec) {
-    return { value: spec.array ? [] : Object.create(null), rows: new Map(), chars: 0 }
+    return {
+        value: spec.array ? [] : Object.create(null),
+        rows: new Map(),
+        chars: 0,
+        stackMax: spec.table === 'items' ? 0n : undefined,
+    }
+}
+// The row index checks uniqueness. Only canonical positive IDs with complete
+// types can bypass legacy repair. One unknown row invalidates the proof.
+function stackMaximumAfter(max, item) {
+    const id = item?.guid
+    if (item?.itemtype == null || typeof id !== 'string' || !/^[1-9]\d{0,19}$/.test(id)) return
+    const n = BigInt(id)
+    if (n <= 0xffffffffffffffffn) return n > max ? n : max
 }
 // Build keyed collections without inherited setters or one hidden class per
 // incoming GUID. Restore the ordinary object prototype before publication.
@@ -768,6 +781,7 @@ export function sealCollection(value) {
 }
 function append(group, key, row) {
     if (group.rows.has(key)) throw Error('Duplicate v5 collection key ' + key)
+    if (group.stackMax !== undefined) group.stackMax = stackMaximumAfter(group.stackMax, row.value)
     group.rows.set(key, row)
     group.nextOrdinal = row.ordinal + 1
     group.chars += row.chars
@@ -1067,11 +1081,12 @@ export function publishCollections(groups) {
             }
             delete group.patch
         }
-        publishRows(group.value)
+        publishRows(group.value, group.stackMax)
     }
 }
 function sparseGroup(name, spec, old, input, keys, changes, freeze) {
     const patch = new Map()
+    let stackMax = old.stackMax
     const world = name === 'worldObjects'
     const moved = world ? reinsertedWorldKeys(input) : undefined
     let chars = old.chars,
@@ -1100,6 +1115,7 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
         const ordinal = before && !appendAgain ? before.ordinal : nextOrdinal++,
             encoded = encode(spec, value)
         const row = record(spec, key, ordinal, encoded, freeze)
+        if (stackMax !== undefined) stackMax = stackMaximumAfter(stackMax, row.value)
         patch.set(key, row)
         chars += row.chars - (before?.chars ?? 0)
         change(changes, name, spec, key, before, ordinal, encoded)
@@ -1129,7 +1145,7 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
         }
         input = sealCollection(value)
     }
-    return { value: input, rows: old.rows, patch, chars, count, nextOrdinal }
+    return { value: input, rows: old.rows, patch, chars, count, nextOrdinal, stackMax }
 }
 export function packCollections(state, previous, freeze, collect, plan) {
     const owned = new Set()
