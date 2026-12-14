@@ -15,7 +15,7 @@ import { combatState } from './combat-state.js'
 import {
     activateCombatGroup,
     combatEnemyRoot,
-    combatEntityStates,
+    combatEntityView,
     rememberCombatEnemyPresentation,
 } from './combat-enemy-lifecycle.js'
 import { inactiveCampaignEnemyGroup } from './inactive-campaign-enemies.js'
@@ -337,8 +337,7 @@ export function worldEnemySourceAvailable(c, value, definition, { allowReleased 
     if (![3, 4, 7].includes(id.kind)) return false
     try {
         definition = requireEnemySource(c, id, false, definition)
-        const life =
-            c.state.combat?.map_id === c.state.world.map_id ? combatEntityStates(c.state.combat)[id.guid] : null
+        const life = c.state.combat?.map_id === c.state.world.map_id ? combatEntityView(c.state.combat, id.guid) : null
         if (life?.hp === 0 && life.alive_state === 1 && !life.captured && life.pack_id === definition.pack_id)
             return false
         const record = worldView(c.state)?.[`${c.state.world.map_id}:${id.objectId}`]
@@ -493,7 +492,7 @@ function enemyAdmission(c, descriptor, battle) {
 }
 function prepareEnemy(c, descriptor, battle) {
     if (descriptor.cultPreload) {
-        const entity = combatEntityStates(battle)[descriptor.guid],
+        const entity = combatEntityView(battle, descriptor.guid),
             activation = battle.enemyActivations?.[combatEnemyRoot(descriptor.guid)]
         valid(
             activation?.active === false && entity?.pack_id === descriptor.definition.pack_id && positive(entity.hp),
@@ -521,7 +520,7 @@ function prepareEnemy(c, descriptor, battle) {
             adoptExisting: !current,
             sourceKind,
         })
-    const cached = combatEntityStates(battle)[id]
+    const cached = combatEntityView(battle, id)
     valid(!cached || cached.pack_id === definition.pack_id, 'World enemy cached source identity is unavailable')
     const entity = cached ?? {
         uuid: id,
@@ -660,7 +659,7 @@ export function createWorldObjectAoi(c, request) {
                     ))
             )
                 return true
-            const old = combatEntityStates(battle)[descriptor.guid],
+            const old = combatEntityView(battle, descriptor.guid),
                 admission = enemyAdmission(c, descriptor, battle),
                 lease = worldObjectAoiLeaseState(c.state, descriptor.guid, c.combatSessionId)
             valid(
@@ -715,7 +714,7 @@ export function createWorldObjectAoi(c, request) {
     for (const descriptor of descriptors) {
         const id = descriptor.guid,
             previous = leases.agents[id],
-            priorEnemy = descriptor.definition ? combatEntityStates(battle)[id] : null
+            priorEnemy = descriptor.definition ? combatEntityView(battle, id) : null
         // LOCAL deterministic agent identity: opaque on the wire, admitted
         // from the current source GUID. No official allocation counter claim.
         const data = { unit_id: id }

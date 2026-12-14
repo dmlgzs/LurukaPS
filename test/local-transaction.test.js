@@ -2,6 +2,35 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Store } from '../src/store.js'
 import { queryDraft, readDraftField } from '../src/query-draft.js'
+import { combatEnemyRoot, combatEntityView, rememberCombatEnemyPresentation } from '../src/combat-enemy-lifecycle.js'
+
+test('AOI reads one current life and leaves historical presentation maps unopened', () => {
+    const id = '216172782119884135',
+        root = combatEnemyRoot(id)
+    const base = {
+        combat: {
+            map_id: 100,
+            runtimeEpoch: 4,
+            entities: { [id]: { pack_id: 123, hp: 20 } },
+            enemyTerminals: { [id]: { generation: 3, pack_id: 123, hp: 0 } },
+            enemyActivations: { [root]: { generation: 3, packIds: [123] } },
+        },
+        combatEnemyPresentations: Object.freeze({
+            100: Object.freeze({}),
+            get 101() {
+                throw Error('unrelated map')
+            },
+        }),
+    }
+    const { state } = queryDraft(base, true, true)
+    assert.equal(combatEntityView(state.combat, id).hp, 0)
+    state.combat.enemyActivations[root].generation++
+    assert.equal(combatEntityView(state.combat, id).hp, 20)
+    rememberCombatEnemyPresentation(state, id, 123)
+    assert.equal(state.combatEnemyPresentations[100][id].pack_id, 123)
+    assert.deepEqual(base.combatEnemyPresentations[100], {})
+    assert.equal(base.combat.enemyActivations[root].generation, 3)
+})
 
 test('trusted observation does not detach a field and follows edits, replacements and deletion', () => {
     const base = { journey: { targets: { a: { value: 1 } } } }

@@ -1,3 +1,4 @@
+import { readDraftField } from './query-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -170,10 +171,12 @@ export function rememberCombatEnemyPresentation(state, id, packId) {
         kind = root ? BigInt(root) >> 56n : 0n,
         battle = state.combat
     if (![3n, 4n].includes(kind) || !battle?.runtimeEpoch) return
-    const maps = state.combatEnemyPresentations ?? {},
-        actors = maps[battle.map_id] ?? {},
-        previous = actors[id]
+    const view = readDraftField(state, 'combatEnemyPresentations')
+    const previous = view?.[battle.map_id]?.[id]
     if (previous?.runtimeEpoch === battle.runtimeEpoch && previous.pack_id === packId) return
+    // A pending mutable generation must detach before sharing any descendants.
+    const maps = Object.isFrozen(view) ? (view ?? {}) : state.combatEnemyPresentations
+    const actors = maps[battle.map_id] ?? {}
     // Spreading the map directory would open every historical region.
     const descriptors = Object.getOwnPropertyDescriptors(maps)
     descriptors[battle.map_id] = {
@@ -225,16 +228,34 @@ export function combatEnemyReportIsCurrent(state, id, eventTime) {
     return milliseconds(eventTime) >= milliseconds(activation.activatedAtMs)
 }
 
+function terminalState(battle, id, entity, terminal) {
+    if (!terminal) return entity
+    const activation = readDraftField(battle, 'enemyActivations')?.[combatEnemyRoot(id)]
+    if (
+        activation?.generation === terminal.generation &&
+        activation.packIds[Number((BigInt(id) >> 32n) & 0xffffffn)] === terminal.pack_id &&
+        (!entity || entity.pack_id === terminal.pack_id)
+    )
+        return { ...entity, ...terminal }
+    return entity
+}
+
+// Read only. Resolve the current generation each time, including after an
+// activation or a terminal update earlier in the same request.
+export function combatEntityView(battle, id) {
+    if (!battle) return
+    return terminalState(
+        battle,
+        id,
+        readDraftField(battle, 'entities')?.[id],
+        readDraftField(battle, 'enemyTerminals')?.[id],
+    )
+}
 export function combatEntityStates(battle) {
     const result = { ...battle?.entities }
     for (const [id, terminal] of Object.entries(battle?.enemyTerminals ?? {})) {
-        const activation = battle.enemyActivations?.[combatEnemyRoot(id)]
-        if (
-            activation?.generation === terminal.generation &&
-            activation.packIds[Number((BigInt(id) >> 32n) & 0xffffffn)] === terminal.pack_id &&
-            (!result[id] || result[id].pack_id === terminal.pack_id)
-        )
-            result[id] = { ...result[id], ...terminal }
+        const value = terminalState(battle, id, result[id], terminal)
+        if (value !== result[id]) result[id] = value
     }
     return result
 }

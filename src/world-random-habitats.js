@@ -1,3 +1,4 @@
+import { readDraftField } from './query-draft.js'
 import { randomInt as defaultRandom } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -10,7 +11,7 @@ import { publishCombatEnemyActivations } from './handlers/world-combat.js'
 import {
     activateCombatGroup,
     combatEnemyRoot,
-    combatEntityStates,
+    combatEntityView,
     clearCombatGroupRelations,
 } from './combat-enemy-lifecycle.js'
 
@@ -203,20 +204,44 @@ function sameScope(scope, runtime, source) {
 function rootId(id) {
     return /^[1-9]\d*$/.test(String(id)) && BigInt(id) >> 56n === 3n ? combatEnemyRoot(id) : null
 }
-function locked(state, root, runtime, source) {
+// A refresh may retire a group and replace the lease directory midway.
+// Build each directory index once per identity, only for this pass.
+function groupRows() {
+    let last, groups
+    return (rows, root) => {
+        if (!rows) return []
+        if (last !== rows) {
+            last = rows
+            groups = new Map()
+            for (const id of Object.keys(rows)) {
+                const key = rootId(id)
+                if (!key) continue
+                if (!groups.has(key)) groups.set(key, [])
+                groups.get(key).push(id)
+            }
+        }
+        return groups.get(root) ?? []
+    }
+}
+function locked(state, root, runtime, source, leaseIds, sceneIds) {
     const battle = state.combat
     if (battle?.map_id !== state.world.map_id) return false
-    const leases = Object.entries(state.worldObjectAoi?.agents ?? {}).filter(
-        ([id, row]) => rootId(id) === root && sameScope(row.habitat_scope, runtime, source),
-    )
-    if (leases.length && leases.every(([, row]) => row.active === false)) return false
+    const agents = readDraftField(state, 'worldObjectAoi')?.agents
+    let released = false
+    for (const id of leaseIds(agents, root)) {
+        if (!sameScope(agents[id].habitat_scope, runtime, source)) continue
+        released = agents[id].active === false
+        if (!released) break
+    }
+    if (released) return false
     let worldSequence = 0
-    const states = combatEntityStates(battle)
-    for (const [id, row] of Object.entries(battle.monsterScenes ?? {})) {
-        if (rootId(id) !== root || !sameScope(row.habitat_scope, runtime, source)) continue
+    const scenes = readDraftField(battle, 'monsterScenes')
+    for (const id of sceneIds(scenes, root)) {
+        const row = scenes[id]
+        if (!sameScope(row.habitat_scope, runtime, source)) continue
         if ([0, 2].includes(row.scene)) worldSequence = Math.max(worldSequence, row.habitat_scope.sequence ?? 0)
-        const life = states[id]
-        const lease = state.worldObjectAoi?.agents?.[id]
+        const life = combatEntityView(battle, id)
+        const lease = agents?.[id]
         if (
             [1, 3].includes(row.scene) &&
             life?.hp !== 0 &&
@@ -332,6 +357,8 @@ export function refreshRandomHabitats(
     const period = state.world.weather ?? 0
     valid(uint(period), 'Random habitat synchronized period is malformed')
     const updates = [],
+        leaseIds = groupRows(),
+        sceneIds = groupRows(),
         replacements = new Set(),
         conditions = new Map(),
         catalog = new WorldObjectCatalog(c.tables)
@@ -373,7 +400,13 @@ export function refreshRandomHabitats(
             const tag = conditions.get(model.common) && model.complete.length ? 'complete' : 'normal'
             const current = old ? managedRandomHabitat(c.tables, row.expandId, record) : null
             const root = ((3n << 56n) | BigInt(row.id)).toString()
-            if (current && !sceneReset && !rebuilding && locked(state, root, runtime, current.source)) continue
+            if (
+                current &&
+                !sceneReset &&
+                !rebuilding &&
+                locked(state, root, runtime, current.source, leaseIds, sceneIds)
+            )
+                continue
             const groups =
                 current && old.pool === tag && !rebuilding
                     ? current.group.random_groups
