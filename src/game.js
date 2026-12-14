@@ -2938,6 +2938,11 @@ export class Game {
                     dnaTreePersistence({
                         commitOwner,
                         managedRows: true,
+                        local: [
+                            'CSProtoTryCreateWorldObj',
+                            'CSProtoTryDeleteWorldObj',
+                            'CSProtoWorldEcologyReset',
+                        ].includes(e.name),
                         achievementSources:
                             this.store.layoutVersion === 5 && e.name !== 'CSProtoBattleInfoReduce' && !combatNotice,
                         defer:

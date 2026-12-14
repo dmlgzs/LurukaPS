@@ -1,13 +1,14 @@
-import { trackedRows } from './dirty-rows.js'
+import { trackedRows, registerBagView } from './dirty-rows.js'
 import { manageWorld, worldView } from './world-object-draft.js'
 import { managePets, petView } from './roster-draft.js'
 
 // Synchronous opt-in queries still execute observers and the codec. Defer
 // detaching an object until the callback first touches that domain. Only
 // compare observed/replaced roots, preserving JSON omission and key order.
-export function queryDraft(base, managedRows = false) {
+export function queryDraft(base, managedRows = false, local = false) {
     const state = {},
-        unread = new Map()
+        unread = new Map(),
+        branches = new Map()
     for (const key of Object.keys(base)) {
         const { value, get: read } = Object.getOwnPropertyDescriptor(base, key)
         if (managedRows && (key === 'worldObjects' || key === 'pets') && trackedRows(value)) {
@@ -20,7 +21,22 @@ export function queryDraft(base, managedRows = false) {
             own(key, value)
             continue
         }
-        const get = () => own(key, structuredClone(read ? base[key] : value))
+        const get = () => {
+            const source = read ? base[key] : value
+            if (
+                local &&
+                ['player', 'home', 'combat'].includes(key) &&
+                source &&
+                Object.getPrototypeOf(source) === Object.prototype
+            ) {
+                // A request can update one lease without opening inventory, work queues or hit history.
+                const child = queryDraft(source)
+                if (key === 'player' && child.borrowed('sbag_infos')) registerBagView(child.state, source.sbag_infos)
+                branches.set(key, child)
+                return own(key, child.state)
+            }
+            return own(key, structuredClone(source))
+        }
         unread.set(key, get)
         Object.defineProperty(state, key, { get, set: (next) => own(key, next), configurable: true, enumerable: true })
     }
@@ -46,6 +62,11 @@ export function queryDraft(base, managedRows = false) {
             const value = untouched ? undefined : view(key)
             if (!untouched && value === undefined) continue
             if (keys[i++] !== key) return false
+            const child = branches.get(key)
+            if (child && child.state === value) {
+                if (!child.unchanged()) return false
+                continue
+            }
             if (!untouched && value !== base[key] && JSON.stringify(value) !== JSON.stringify(base[key])) return false
         }
         return i === keys.length
@@ -54,8 +75,12 @@ export function queryDraft(base, managedRows = false) {
     // caller keeps its own accessors, never a mutable view into the store.
     function projection() {
         const result = Object.create(null)
-        for (const key of Object.keys(state)) result[key] = borrowed(key) ? base[key] : view(key)
+        for (const key of Object.keys(state)) {
+            const child = branches.get(key)
+            const value = borrowed(key) ? base[key] : view(key)
+            result[key] = child && child.state === value ? child.projection() : value
+        }
         return result
     }
-    return { state, unchanged, projection }
+    return { state, unchanged, projection, borrowed }
 }

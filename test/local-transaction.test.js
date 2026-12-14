@@ -1,0 +1,65 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Store } from '../src/store.js'
+import { queryDraft } from '../src/query-draft.js'
+
+test('local projection borrows untouched branches but retained references remain private', () => {
+    const base = { player: { basic_info: { lv: 1 }, untouched: [{ x: 1 }] }, home: { builds: [] }, extra: { n: 1 } }
+    const draft = queryDraft(base, true, true)
+    draft.state.player.basic_info.lv++
+    const saved = draft.projection()
+    assert.equal(saved.player.untouched, base.player.untouched)
+    assert.equal(saved.home, base.home)
+    assert.equal(base.player.basic_info.lv, 1)
+    draft.state.player.untouched[0].x++
+    assert.equal(saved.player.untouched[0].x, 1)
+    draft.state.player = { basic_info: { lv: 3 } }
+    assert.deepEqual(draft.projection().player, { basic_info: { lv: 3 } })
+})
+
+test('local AOI edits preserve pending writes, old fields and rollback after a failed commit', () => {
+    const db = new Store(':memory:', { layoutVersion: 5 })
+    try {
+        db.login('local', () => ({
+            player: { basic_info: { id: 1 } },
+            world: { map_id: 100 },
+            legacy: { v: 1 },
+            home: { builds: [] },
+        }))
+        db.transact(
+            1,
+            11073,
+            (s) => {
+                s.world.area_id = 10
+            },
+            { defer: true },
+        )
+        const before = db.load(1)
+        const run = () =>
+            db.transact(
+                1,
+                11237,
+                (s) => {
+                    s.home.builds.push({ guid: 1 })
+                    s.player.basic_info.lv = 2
+                    s.extra = { ok: true }
+                },
+                { managedRows: true, local: true },
+            )
+        db.db.exec("CREATE TRIGGER reject_local BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'reject local'); END")
+        try {
+            assert.throws(run, /reject local/)
+            assert.deepEqual(db.load(1), before)
+        } finally {
+            db.db.exec('DROP TRIGGER reject_local')
+        }
+        run()
+        const { state } = db.load(1)
+        assert.equal(state.world.area_id, 10)
+        assert.equal(state.player.basic_info.lv, 2)
+        assert.deepEqual(state.legacy, { v: 1 })
+        assert.equal(state.home.builds.length, 1)
+    } finally {
+        db.close()
+    }
+})

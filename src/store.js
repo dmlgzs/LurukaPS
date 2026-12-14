@@ -462,7 +462,7 @@ export class Store {
         if (!row) throw Error('Player not found')
         return { state: this.#decode(id, row), revision: row.revision }
     }
-    #edit(id, query = false, managedRows = false) {
+    #edit(id, query = false, managedRows = false, local = false) {
         this.#assertWritable(id)
         if (this.layoutVersion !== 5) return this.load(id)
         const pending = this.pending.get(id)
@@ -470,8 +470,8 @@ export class Store {
         const row = pending ?? this.playerById.get(id)
         if (!row) throw Error('Player not found')
         const transaction = { revision: row.revision, managedRows }
-        const source = pending ? pending.state : this.#decode(id, row, query, transaction)
-        if (query) Object.assign(transaction, queryDraft(source, managedRows))
+        const source = pending ? pending.state : this.#decode(id, row, query || local, transaction)
+        if (query || local) Object.assign(transaction, queryDraft(source, managedRows, local))
         else {
             transaction.state = pending ? copyWithTrackedRows(source) : source
             if (managedRows) {
@@ -673,6 +673,7 @@ export class Store {
             managedRows,
             movementOnly,
             achievementSources = false,
+            local = false,
         } = {},
     ) {
         // Releasing a savepoint cannot acknowledge pending generations.
@@ -783,7 +784,7 @@ export class Store {
             committed
         const result = this.db
             .transaction(() => {
-                const primary = this.#edit(id, skipUnchanged, managedRows)
+                const primary = this.#edit(id, skipUnchanged, managedRows, local)
                 const { state } = primary
                 if (!achievementSources) invalidateAchievementSources(state)
                 const previous = skipUnchanged && !primary.unchanged ? JSON.stringify(state) : null
