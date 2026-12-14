@@ -794,7 +794,13 @@ export class Store {
                     if (!Number.isSafeInteger(peer) || peer < 1 || peer > 0xffffffff)
                         throw Error('Invalid related player')
                     if (peer === id) return state
-                    if (!related.has(peer)) related.set(peer, this.#edit(peer))
+                    if (!related.has(peer)) {
+                        const draft = this.#edit(peer)
+                        // A peer is outside the primary request's write barriers.
+                        // Its next observation must establish a new full baseline.
+                        forkAchievementSources(null, draft.state)
+                        related.set(peer, draft)
+                    }
                     return related.get(peer).state
                 }
                 const finishSources = achievementSources ? watchAchievementWrites(state) : undefined

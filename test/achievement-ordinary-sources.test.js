@@ -10,6 +10,54 @@ import {
 import { notifyAchievements, observeAchievements } from '../src/achievements.js'
 import { recordNoviceCounter } from '../src/novice-counters.js'
 import { petModelFixture } from './pet-model-fixture.js'
+import { Store } from '../src/store.js'
+
+test('related-account writes invalidate only the committed peer lineage and outer rollback retains it', () => {
+    const db = new Store(':memory:', { layoutVersion: 5 }),
+        tables = {}
+    try {
+        for (const id of [1, 2]) {
+            db.login('peer-' + id, () => ({
+                player: { basic_info: { id } },
+                world: { map_id: 100 },
+                achievements: { entries: {} },
+            }))
+            db.setOnline(id, true, 'peer-' + id)
+            db.transact(id, 0, (state) => acceptAchievementSources(state, tables, 100, new Map()), {
+                managedRows: true,
+                achievementSources: true,
+            })
+        }
+        const baseline = () => db.read(2, (state) => pendingAchievementSources(state, tables, 100, new Map()))
+        assert(baseline() instanceof Set)
+        assert.throws(
+            () =>
+                db.transact(
+                    1,
+                    0,
+                    (_, tx) => {
+                        tx.editPlayer(2).sample = 1
+                        throw Error('peer rollback')
+                    },
+                    { achievementSources: true },
+                ),
+            /peer rollback/,
+        )
+        assert(baseline() instanceof Set)
+        db.transact(
+            1,
+            0,
+            (_, tx) => {
+                tx.editPlayer(2).sample = 1
+            },
+            { achievementSources: true },
+        )
+        assert.equal(baseline(), undefined)
+        assert.equal(db.load(2).state.sample, 1)
+    } finally {
+        db.close()
+    }
+})
 
 test('ordinary write intents cover nested mutation, new and deleted roots without contaminating siblings', () => {
     const tables = {}
@@ -135,6 +183,22 @@ test('an ordinary idle tick observes a due achievement source and retains its ch
         )
         f.game.clock = () => 1800000001
         f.game.tick(f.session.id, f.session)
+        // The first tick can legitimately create the daily-collection clock.
+        f.store.transact(
+            f.session.id,
+            0,
+            (state) => {
+                acceptAchievementSources(state, f.tables, 1800000001, new Map([['shop-clear', 1800000001]]))
+            },
+            { managedRows: true, achievementSources: true },
+        )
+        const revision = f.store.playerById.get(f.session.id).revision
+        f.game.tick(f.session.id, f.session)
+        assert.equal(
+            f.store.playerById.get(f.session.id).revision,
+            revision,
+            'an unchanged deadline check does not save',
+        )
         f.store.read(f.session.id, (state) => {
             assert(pendingAchievementSources(state, f.tables, 1800000001, new Map()) instanceof Set)
             assert(!achievementSourcesDue(state, f.tables, 1800000001))
