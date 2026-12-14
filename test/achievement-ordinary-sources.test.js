@@ -79,6 +79,17 @@ test('ordinary write intents cover nested mutation, new and deleted roots withou
         const dirty = pendingAchievementSources(a, tables, 100, new Map())
         for (const key of ['shared-counter', 'special-miss', 'home-state']) assert(dirty.has(key), key)
         assert(!pendingAchievementSources(b, tables, 100, new Map()).has('special-miss'))
+        const retained = a.noviceCounters
+        acceptAchievementSources(a, tables, 100, new Map())
+        retained.staminaSpent++
+        checkAchievementWrites(a)
+        assert(
+            pendingAchievementSources(a, tables, 100, new Map()).has('shared-counter'),
+            'retained aliases can change after an earlier notification',
+        )
+        a.home = { level: 2 }
+        finish()
+        assert.equal(a.home.level, 2, 'cleanup preserves assignments')
     } finally {
         finish()
     }

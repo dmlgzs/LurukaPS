@@ -169,38 +169,54 @@ export function watchAchievementWrites(state) {
             })
             continue
         }
-        let touched = false
+        let touched = false,
+            exposed = false,
+            current = previous
         function touch(writing = false) {
-            if (!writing && observing.has(state)) return
+            if (observing.has(state) && (!writing || field === 'achievements')) return
+            exposed = true
             if (!touched) {
                 touched = true
                 markAchievementRoot(state, field)
             }
         }
         const get = () => {
-            const value = previous.get ? previous.get.call(state) : previous.value
+            const value = current.get ? current.get.call(state) : current.value
+            const next = Object.getOwnPropertyDescriptor(state, field)
+            if (next?.get !== get && next) {
+                current = next
+                install()
+            }
             if (value !== null && typeof value === 'object') touch()
             return value
         }
         const set = (value) => {
-            if (field === 'achievements' && observing.has(state)) touched = true
             touch(true)
-            if (previous.set) previous.set.call(state, value)
-            else
-                Object.defineProperty(state, field, {
+            if (current.set) {
+                current.set.call(state, value)
+                current = Object.getOwnPropertyDescriptor(state, field)
+            } else
+                current = {
                     value,
                     writable: true,
                     configurable: true,
                     enumerable: previous.enumerable,
-                })
+                }
+            install()
         }
-        Object.defineProperty(state, field, { get, set, configurable: true, enumerable: previous.enumerable })
+        function install() {
+            Object.defineProperty(state, field, { get, set, configurable: true, enumerable: previous.enumerable })
+        }
+        install()
         check.push(() => {
+            // A caller can retain a mutable alias across two notifications.
+            // Keep its source dirty for this transaction, even without a second get.
+            if (exposed) markAchievementRoot(state, field)
             if (Object.getOwnPropertyDescriptor(state, field)?.get !== get) touch()
         })
         restore.push(() => {
             const descriptor = Object.getOwnPropertyDescriptor(state, field)
-            if (descriptor?.get === get) Object.defineProperty(state, field, previous)
+            if (descriptor?.get === get) Object.defineProperty(state, field, current)
             else touch()
         })
     }
