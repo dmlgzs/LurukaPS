@@ -127,6 +127,8 @@ sources('mallDebtPack', 'card-stock')
 sources('pets', 'home-precise-station')
 
 export function markAchievementRoot(state, field) {
+    // Legacy combat forks already have explicit producer notifications.
+    if (!checks.has(state)) return
     for (const source of roots.get(field) ?? []) markAchievementSource(state, source)
 }
 
