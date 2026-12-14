@@ -3044,7 +3044,7 @@ export class Game {
                                     ? forkV5Report
                                     : forkBattleReport
                                 : deferredMessages.has(e.name)
-                                  ? forkWithoutPets
+                                  ? (base) => forkAchievementSources(base, forkWithoutPets(base), true)
                                   : undefined,
                         ...(combatNotice && {
                             defer: true,

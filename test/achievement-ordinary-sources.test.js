@@ -229,6 +229,47 @@ test('ordinary transactions match full observation, retain no-op tokens and disc
     }
 })
 
+test('9191 inherits the last ecology refresh baseline and discards a rejected step', (t) => {
+    const prior = process.env.LURUKAPS_TEST_LAYOUT
+    let f
+    try {
+        process.env.LURUKAPS_TEST_LAYOUT = '5'
+        f = petModelFixture('ordinary-ecology-step')
+    } finally {
+        if (prior === undefined) delete process.env.LURUKAPS_TEST_LAYOUT
+        else process.env.LURUKAPS_TEST_LAYOUT = prior
+    }
+    t.after(() => f.store.close())
+    f.store.setOnline(f.session.id, true, 'ordinary-ecology-step')
+    f.store.transact(f.session.id, 0, (s) => {
+        s.world.map_id = 100
+    })
+    f.call('WorldEcologyReset')
+    const baseline = (s) => pendingAchievementSources(s, f.tables, 1800000000, new Map(), true)
+    const dispatch = f.store.transact.bind(f.store)
+    let checked = 0
+    t.mock.method(f.store, 'transact', (id, op, fn, opts) =>
+        dispatch(
+            id,
+            op,
+            (s, tx) => {
+                if (op === 9191) {
+                    assert(baseline(s) instanceof Set)
+                    checked++
+                }
+                return fn(s, tx)
+            },
+            opts,
+        ),
+    )
+    const before = f.state()
+    assert.throws(() => f.call('WorldEcologyStep', { id: 100002, step: 99 }))
+    assert.deepEqual(f.state(), before)
+    f.call('WorldEcologyStep', { id: 100002, step: 1 })
+    assert.equal(checked, 2)
+    assert.equal(f.state().ecology.events[100002].step, 1)
+})
+
 test('an ordinary idle tick observes a due achievement source and retains its checked generation', () => {
     const layout = process.env.LURUKAPS_TEST_LAYOUT
     let f
