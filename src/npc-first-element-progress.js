@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/npc-first-element-policy.json' with { type: 'json' }
 import { arenaElementRestraintType } from './npc-kibo-damage-amounts.js'
 import { arenaMillis } from './npc-kibo-time.js'
@@ -154,6 +155,7 @@ export function recordNpcFirstElement(c, first, enemyFirst) {
         for (const mode of modes) flags[mode] = true
         const revision = Number(flags[1]) + Number(flags[2])
         if (revision === old.revision) return false
+        markAchievementSource(c.state, 'npc-first-element')
         c.state.npcFirstElementProgress = { ...old, flags, revision }
         return true
     } catch {

@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/pet-signature-use-policy.json' with { type: 'json' }
 import { countAcceptedSkillUse, readSkillUseProgress } from './accepted-skill-use.js'
 import { activeFormationManager } from './trial-actors.js'
@@ -55,6 +56,7 @@ export function initializePetSignatureUse(state) {
     if (!enabled() || state[field] !== undefined) return false
     // Login cutover precedes later one-way handbook updates, so reports that
     // cannot establish current provenance cannot leak through a moving floor.
+    markAchievementSource(state, 'pet-signature-use')
     state[field] = legacyFloor(state)
     return true
 }

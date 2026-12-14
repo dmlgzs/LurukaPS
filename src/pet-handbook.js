@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
@@ -381,6 +382,7 @@ export function recordHandbookSkill(c, pet, request) {
         if (c.state.petHandbookCastReceipts?.includes(receipt)) return false
         c.state.petHandbookCastReceipts = [...(c.state.petHandbookCastReceipts ?? []), receipt].slice(-256)
     }
+    markAchievementSource(c.state, 'pet-signature-use')
     c.state.petHandbookCasts = { ...(c.state.petHandbookCasts ?? {}), [pet.config_id]: count + 1 }
     preparePetHandbook(c.tables, c.state, { only: [pet.config_id] })
     return true

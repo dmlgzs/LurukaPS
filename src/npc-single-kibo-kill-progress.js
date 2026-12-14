@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/npc-single-kibo-kill-policy.json' with { type: 'json' }
 import { naturalNpcConditionSettlement } from './npc-duel-condition-progress.js'
 import { arenaOutcomeTime } from './npc-kibo-outcome-time.js'
@@ -117,6 +118,7 @@ export function recordNpcSingleKiboKill(c, duel, outcome) {
             },
         }
         if (peak <= old.peak) return false
+        markAchievementSource(c.state, 'npc-single-kibo-kill')
         c.state.npcSingleKiboKillProgress = { ...old, peak }
         return true
     } catch {

@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/npc-fast-kill-policy.json' with { type: 'json' }
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
@@ -117,6 +118,7 @@ export function recordNpcFastKill(c) {
                 diagnose('progress-revision-exhausted')
                 return false
             }
+            markAchievementSource(c.state, 'npc-fast-kill')
             c.state.npcFastKillProgress = { ...old, revision: old.revision + 1, completed: true }
             c.state.combat.npcDuel = {
                 ...run,

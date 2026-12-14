@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { materialClearCatalogue, materialClearFacts, materialClearRevision } from './material-clear-progress.js'
 import { recordBattlePassMaterialClear } from './battle-pass-tasks.js'
 import { ErrorCode } from './error-codes.js'
@@ -120,6 +121,7 @@ export function recordMaterialVictory(tables, state, run, mask, now, freshMateri
     )
     // A battle request can use a narrow deferred draft. Copy this small record
     // map only on a clear, never mutate a shared map on the per-hit path.
+    markAchievementSource(state, 'material-clears')
     const records = (state.materialDungeonRecords = { ...state.materialDungeonRecords }),
         old = records[material.id]
     const count = (old?.success_count ?? 0) + 1

@@ -351,7 +351,43 @@ export function achievementSnapshot(tables, state, now, selection) {
 
 // Only audited writers participate in the combat fast path. Unknown sources,
 // time windows and mixed conditions keep their ordinary observation.
+// Shared skill and damage writers receive a ledger field, not a condition ID.
+const progressSources = new Map([
+    ['petSignatureUseProgress', 'pet-signature-use'],
+    ['heroSkillUseProgress', 'hero-skill-use'],
+    ['characterSkillUseProgress', 'character-skill'],
+    ['cathbelleReleaseProgress', 'cathbelle-release'],
+    ['faridahPursuitProgress', 'faridah-pursuit'],
+    ['mittySpawnProgress', 'mitty-spawn'],
+    ['characterSummonDamageProgress', 'character-summon-damage'],
+    ['lumiDamageProgress', 'lumi-damage'],
+    ['xiangziSummonDamageProgress', 'xiangzi-summon-damage'],
+    ['characterHealProgress', 'character-heal'],
+    ['teraraHealProgress', 'terara-heal'],
+    ['nonoBreakProgress', 'nono-break'],
+    ['lilyGuardProgress', 'lily-guard'],
+    ['mapleSecondStageProgress', 'maple-second-stage'],
+    ['metsaPickupProgress', 'metsa-pickup'],
+    ['pengpengHitProgress', 'pengpeng-hit'],
+    ['rubyConsumeProgress', 'ruby-consume'],
+    ['xiaoyuBuffProgress', 'xiaoyu-buff'],
+])
 const notifiedSources = new Set([
+    ...progressSources.values(),
+    'pet-signature-use',
+    'mount-no-food',
+    'weekly-clears',
+    'material-clears',
+    'crisis',
+    'entrust-stars',
+    'npc-roster',
+    'npc-first-element',
+    'npc-end-alive',
+    'npc-fast-kill',
+    'npc-single-kibo-kill',
+    'npc-weather',
+    'duel-victories',
+    'special-miss',
     'player-damage-total',
     'player-damage-peak',
     'hero-defeat',
@@ -391,7 +427,8 @@ function noticeSelection(model, dirty) {
     }
     if (!dirty.size) return model.always
     const selected = new Set(model.always)
-    for (const key of dirty) for (const id of model.bySource.get(key) ?? []) selected.add(id)
+    for (const key of dirty)
+        for (const id of model.bySource.get(progressSources.get(key) ?? key) ?? []) selected.add(id)
     return selected
 }
 

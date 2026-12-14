@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { repeatDungeon, repeatEventTables, recordRepeatVictory } from './repeat-event.js'
 import { combatEntityStates } from './combat-enemy-lifecycle.js'
 import { clearMapObjects, worldView, editWorld, putWorld } from './world-object-draft.js'
@@ -296,6 +297,7 @@ export function settleEntrustVictory(
     }
     // Keep the previous pending records map immutable when this new source or
     // its outgoing packet fails inside the deferred combat transaction.
+    markAchievementSource(state, 'entrust-stars')
     state.entrust = { ...state.entrust, records: { ...state.entrust.records, [run.entrust_id]: record } }
     if (recordMainEntrustVictory(tables, state, run, config, now, freshMainVictory))
         recordBattlePassMainEntrustClear(tables, state, now)
