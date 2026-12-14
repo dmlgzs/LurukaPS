@@ -33,6 +33,51 @@ function fixture(draw = 0) {
     }
 }
 const daily = { diamond_shop_id: 203, diamond_goods_id: 20301, buy_count: 1 }
+test('current unlimited goods40303 accepts999 with exact payment and delivery, retaining quantity and balance checks', () => {
+    const f = fixture()
+    try {
+        const request = { diamond_shop_id: 403, diamond_goods_id: 40303, buy_count: 999 },
+            goods = tables.get('mall_goods').find((row) => row.goodsId === request.diamond_goods_id)
+        assert.equal(goods.goodsNum, -1)
+        assert.equal(goods.costId, '10#1#160')
+        assert.equal(goods.item, '3#501000#1')
+        f.store.transact(f.session.id, 0, (state) => {
+            state.player.basic_info.diamond = 160 * request.buy_count
+        })
+        const beforeItems = f
+                .state()
+                .player.sbag_infos.items.filter((item) => item.itemid === 501000)
+                .reduce((sum, item) => sum + item.itemnum, 0),
+            reply = f.call('PlayerMallBuyDiamondGoods', request).at(-1).data,
+            state = f.state()
+        assert.equal(state.player.basic_info.diamond, 0)
+        assert.equal(
+            state.player.sbag_infos.items
+                .filter((item) => item.itemid === 501000)
+                .reduce((sum, item) => sum + item.itemnum, 0),
+            beforeItems + request.buy_count,
+        )
+        assert.equal(reply.diamond_goods.curr_purchase_num, request.buy_count)
+        assert.equal(state.mall.purchases['diamond:40303'].count, request.buy_count)
+        assert.equal(
+            reply.diamond_rewards.rewards
+                .filter((item) => item.itemid === 501000)
+                .reduce((sum, item) => sum + item.itemnum, 0),
+            request.buy_count,
+        )
+        for (const [input, message] of [
+            [{ ...request, buy_count: 0 }, /Invalid purchase count/],
+            [request, /Insufficient currency/],
+        ]) {
+            const before = f.store.load(f.session.id)
+            assert.throws(() => f.call('PlayerMallBuyDiamondGoods', input), message)
+            assert.deepEqual(f.store.load(f.session.id), before)
+        }
+    } finally {
+        f.store.close()
+    }
+})
+
 test('soul exchange40104 spends tickets and synchronizes a distinct owned soul before reply', () => {
     const f = fixture()
     try {

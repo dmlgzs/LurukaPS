@@ -20,7 +20,7 @@ export function registerMall(on, tables) {
             shop && goods && String(shop.goodsList).split('|').map(Number).includes(goods.goodsId),
             'Mall goods do not belong to shop',
         )
-        ensure(Number.isInteger(count) && count > 0 && count <= 100, 'Invalid purchase count')
+        ensure(Number.isInteger(count) && count > 0, 'Invalid purchase count', ErrorCode.InvalidArgument)
         ensure(
             !shop.unlockCondition && !shop.timelimit && !goods.specialPrice,
             'Unsupported mall purchase condition',
