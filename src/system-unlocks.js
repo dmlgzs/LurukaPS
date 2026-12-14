@@ -216,12 +216,12 @@ function readProgress(state) {
     )
     const open = checkedIds(row.unlocked),
         retired = checkedIds(row.retiredUnlocked ?? [])
-    checkedIds(row.opaqueLocked)
+    const opaque = checkedIds(row.opaqueLocked)
     valid(
         !row.opaqueLocked.some((id) => open.has(id) || retired.has(id)) && !row.unlocked.some((id) => retired.has(id)),
         'Saved system unlock identity sets conflict',
     )
-    return { row, open }
+    return { row, open, opaque }
 }
 function priorProjection(state, row) {
     const locks = savedLockList(state),
@@ -353,7 +353,7 @@ export class SystemUnlocks {
         return state.player.basic_info.lock_system
     }
     observe(state) {
-        const { row: pending, open } = readProgress(state)
+        const { row: pending, open, opaque } = readProgress(state)
         if (pending.sourceHash !== this.model.hash) {
             // A new directory is prepared at the real EnterGame boundary.
             // Pre-entry housekeeping must not emit premature10600 or mutate it.
@@ -361,11 +361,12 @@ export class SystemUnlocks {
             return null
         }
         const original = this.#checkDirectory(pending),
-            before = this.locked(original, open)
-        valid(
-            hash([...savedLockList(state)].sort((a, b) => a - b)) === hash(before),
-            'System lock projection differs from its saved progression',
-        )
+            locks = savedLockList(state)
+        // Both sets are unique and directory membership has been validated.
+        // Check the exact complement without sorting or hashing mutable data.
+        const mismatch = 'System lock projection differs from its saved progression'
+        valid(locks.length === this.model.ids.length - open.size + opaque.size, mismatch)
+        for (const id of locks) valid(this.model.byId.has(id) ? !open.has(id) : opaque.has(id), mismatch)
         if (original.unlocked.length === this.model.ids.length) return null
         const current = signature(this.model, state)
         if (current === original.observedSignature) return null
@@ -380,7 +381,7 @@ export class SystemUnlocks {
         row.revision++
         // Keep the OLD public bitmap until every current-request packet has
         // been encoded. Otherwise auto5008 consumes the transition before10600.
-        return { ids, before, after: this.locked(row), revision: row.revision }
+        return { ids, before: this.locked(original, open), after: this.locked(row), revision: row.revision }
     }
     deliver(state, packets, plan, packet) {
         if (!plan) return packets

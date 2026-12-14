@@ -36,6 +36,19 @@ test('unlock observation validates changed identities on every request without s
     assert.throws(() => systems.observe(s), /identity sets conflict/)
     row.retiredUnlocked = []
     assert.equal(systems.observe(s), null)
+    const locks = s.player.basic_info.lock_system
+    locks.reverse()
+    assert.equal(systems.observe(s), null)
+    const first = locks[0]
+    locks[0] = row.unlocked[0]
+    assert.throws(() => systems.observe(s), /projection differs/)
+    locks[0] = 4294967295
+    assert.throws(() => systems.observe(s), /projection differs/)
+    row.opaqueLocked.push(locks[0])
+    locks.push(first)
+    assert.equal(systems.observe(s), null)
+    locks[0] = locks[1]
+    assert.throws(() => systems.observe(s), /lock list is malformed/)
 })
 class Consumer {
     locks = new Set()
