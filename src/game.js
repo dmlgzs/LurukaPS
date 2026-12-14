@@ -2165,8 +2165,7 @@ export class Game {
             session.id,
             e.id,
             (state, transaction) => {
-                const endSourceBaseline =
-                    e.name === 'CSProtoBattleInfoReduce' || combatNotice ? null : pauseAchievementSourceReads(state)
+                const endSourceBaseline = pauseAchievementSourceReads(state)
                 repairEmptyCampaignRuntime(state)
                 const battleReport = e.name === 'CSProtoBattleInfoReduce'
                 // Ordinary observers also touch production. Reuse the loaded
@@ -2371,7 +2370,7 @@ export class Game {
                 bindCurrencySpendingContext(context)
                 context.clearSoloCampaignMembers = () => this.clearSoloCampaignMembers(context)
                 context.resetSoloArenaLobby = () => this.resetSoloArenaLobby(context)
-                endSourceBaseline?.()
+                endSourceBaseline()
                 if (!battleReport) {
                     prepareStamina(this.tables, state, now)
                     preparePetHandbook(this.tables, state)
