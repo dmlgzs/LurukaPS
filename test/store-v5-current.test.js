@@ -1,5 +1,6 @@
 import { achievementFixture } from './achievement-fixture.js'
 import { deltaPage } from '../src/mail-history.js'
+import { rememberCombatEnemyPresentation } from '../src/combat-enemy-lifecycle.js'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import { hitSpFixture } from './combat-hit-sp-fixture.js'
 import { advanceCombatEnergy, resetCombatEnergyClock, nextCombatEnergyAt } from '../src/combat-energy.js'
@@ -1852,6 +1853,73 @@ test('v5 splits capture, tracking, completion and Pami facts by their original o
         assert.deepEqual(restored.load(1).state, initial)
     } finally {
         restored.close()
+    }
+})
+test('v5 cold login reads only local presentation rows and batches cross-map lookup at one revision', (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const state = seed()
+    const id = String((3n << 56n) | 900n)
+    state.combatEnemyPresentations = Object.fromEntries(
+        [100, 101, 102, 103].map((map) => [map, { [id]: { runtimeEpoch: 3, pack_id: map } }]),
+    )
+    try {
+        db.login('map-windows', () => state)
+    } finally {
+        db.close()
+    }
+    const cold = new Store(file)
+    try {
+        const proto = Object.getPrototypeOf(cold.db.prepare('SELECT 1')),
+            all = proto.all,
+            reads = []
+        t.mock.method(proto, 'all', function (...args) {
+            const result = all.apply(this, args)
+            if (
+                this.database === cold.db &&
+                this.source.startsWith(
+                    'SELECT kind,entity_key,ordinal,payload,map_id,runtime_epoch,pack_id FROM combat_states',
+                )
+            )
+                reads.push(result.length)
+            return result
+        })
+        cold.login('map-windows', seed, { identityOnly: true })
+        cold.setOnline(1, true, 'maps')
+        assert.deepEqual(reads, [1])
+        cold.transact(
+            1,
+            0,
+            (s) => {
+                rememberCombatEnemyPresentation(s, id, 900)
+            },
+            { managedRows: true },
+        )
+        assert.deepEqual(reads, [1])
+        const held = cold.read(1, (s) => s.combatEnemyPresentations, { cacheKey: {} })
+        assert.equal(held[100][id].pack_id, 900)
+        assert.deepEqual(reads, [1])
+        cold.db.exec('SAVEPOINT switched; UPDATE players SET revision=revision+1 WHERE account_id=1')
+        try {
+            assert.throws(() => held[101], /Stale enemy presentation history/)
+        } finally {
+            cold.db.exec('ROLLBACK TO switched; RELEASE switched')
+        }
+        assert.equal(held[101][id].pack_id, 101)
+        assert.equal(held[103][id].pack_id, 103)
+        assert.deepEqual(reads, [1, 0, 3])
+        cold.transact(
+            1,
+            0,
+            (s) => {
+                delete s.combatEnemyPresentations[102]
+            },
+            { managedRows: true },
+        )
+        assert.equal(held[102][id].pack_id, 102)
+        assert.equal(cold.load(1).state.combatEnemyPresentations[102], undefined)
+    } finally {
+        cold.close()
     }
 })
 test('v5 historical enemy maps stay isolated across untouched saves, nested changes and deletes', async (t) => {

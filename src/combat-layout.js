@@ -881,8 +881,8 @@ function groupSize(groups) {
     for (const g of groups.values()) count += g.count ?? g.rows.size
     return count
 }
-// Keep one immutable-revision slice per map. Never fetch more rows from SQL
-// when an old view is opened after a different transaction has committed.
+// Only typed map slices can defer expansion. Legacy extensions still go
+// through the full validator before accepting the login.
 function typedDisplay(kind, map, rows, p) {
     let chars = 0
     for (const r of rows) {
@@ -890,8 +890,11 @@ function typedDisplay(kind, map, rows, p) {
         if (r[p.payload] !== '{}' || r[p.runtime_epoch] === null || r[p.pack_id] === null) return
         chars += 130 + r[p.entity_key].length
     }
+    return displaySlice(kind, rows.length, chars, p, () => rows)
+}
+function displaySlice(kind, count, chars, p, read) {
     const group = {
-        count: rows.length,
+        count,
         chars,
         pending: true,
         get rows() {
@@ -903,7 +906,7 @@ function typedDisplay(kind, map, rows, p) {
     }
     function open() {
         const result = emptyGroup(kind)
-        for (const r of inOrder(rows, p.ordinal)) {
+        for (const r of inOrder(read(), p.ordinal)) {
             const key = r[p.entity_key]
             const actor = Object.freeze({ runtimeEpoch: r[p.runtime_epoch], pack_id: r[p.pack_id] })
             groupRow(result, key, r[p.ordinal], actor, key.length + 130)
@@ -915,12 +918,45 @@ function typedDisplay(kind, map, rows, p) {
     }
     return group
 }
+// One query covers a cross-map search. The map names are fixed at login:
+// a newly created map must never join an older borrowed snapshot.
+function remoteDisplays(index, heads, stmt, p) {
+    const { accountId } = index
+    const keys = JSON.stringify(heads.map((h) => h.kind))
+    const slices = new Map()
+    const source = {
+        revision: index.revision,
+        open() {
+            const rows = stmt.all(accountId, keys, accountId, source.revision)
+            const byMap = Map.groupBy(rows, (row) => row[p.kind])
+            for (const { kind, n } of heads)
+                if (byMap.get(kind)?.length !== n) throw Error('Stale enemy presentation history')
+            for (const [kind, rows] of byMap) slices.set(kind, rows)
+            source.open = undefined
+        },
+    }
+    index.remote = source
+    for (const { kind, n, chars } of heads) {
+        index.chars += chars
+        index.groups.set(
+            kind,
+            displaySlice(kind, n, chars, p, () => {
+                source.open?.()
+                const rows = slices.get(kind)
+                slices.delete(kind)
+                return rows
+            }),
+        )
+    }
+}
 function deferDisplay(parent, name, group, borrow) {
     function replace(value) {
-        Object.defineProperty(parent, name, { value, writable: true, enumerable: true, configurable: true })
+        Object.defineProperty(this, name, { value, writable: true, enumerable: true, configurable: true })
         return value
     }
-    const get = () => (borrow ? group.value : replace(copyDecoded(group.value)))
+    function get() {
+        return borrow ? group.value : replace.call(this, copyDecoded(group.value))
+    }
     unopenedMaps.set(get, group)
     Object.defineProperty(parent, name, { get, set: replace, configurable: true, enumerable: true })
 }
@@ -1033,13 +1069,22 @@ export class CombatLayout {
             }
             return reader(i, select, filter[i])
         })
-        this.readers.push(
-            reader(
-                0,
-                ['kind', 'entity_key', 'ordinal', 'payload', 'map_id', ...Object.values(displayColumns)],
-                ' AND ' + displayFilter,
-            ),
-        )
+        const display = ['kind', 'entity_key', 'ordinal', 'payload', 'map_id', ...Object.values(displayColumns)]
+        this.allDisplays = reader(0, display, ' AND ' + displayFilter)
+        this.readers.push(this.allDisplays)
+        if (pinned) {
+            this.displayHeads = db.prepare(`SELECT kind,count(*) AS n,sum(130+length(entity_key)) AS chars,
+                count(map_id) AS located,min(map_id) AS lo,max(map_id) AS hi,
+                min(payload='{}' AND runtime_epoch IS NOT NULL AND pack_id IS NOT NULL) AS typed
+                FROM combat_states WHERE account_id=? AND ${displayFilter} AND kind<>? GROUP BY kind`)
+            this.localDisplays = db.prepare(`SELECT ${display} FROM combat_states WHERE account_id=? AND kind=?`).raw()
+            this.remoteDisplays = db
+                .prepare(
+                    `SELECT ${display} FROM combat_states WHERE account_id=? AND kind IN (SELECT value FROM json_each(?))
+                AND (SELECT revision FROM players WHERE account_id=?)=?`,
+                )
+                .raw()
+        }
     }
     setOnline(id, online) {
         if (!online) this.#online.delete(id)
@@ -1106,6 +1151,7 @@ export class CombatLayout {
     publish(id, revision, index) {
         const source = index.groups.get(mailHistory)?.source
         if (source) source.revision = revision
+        if (index.remote) index.remote.revision = revision
         const live = this.#online.has(id)
         const cache = live ? this.#online : this.#cache
         if (cache.get(id) === index) return
@@ -1192,8 +1238,20 @@ export class CombatLayout {
         }
         for (const reader of this.readers) {
             const { i, stmt, positions } = summary && reader.i === 2 ? this.withoutHistory : reader
-            const raw = stmt.all(id),
-                domain = positions[columns[i][0]]
+            let raw
+            if (reader === this.allDisplays && eager === 'identity' && this.displayHeads) {
+                const local = presentation + player.current_map_id
+                const heads = this.displayHeads.all(id, local)
+                for (const h of heads)
+                    if (h.located !== h.n || h.lo !== h.hi || h.lo !== Number(h.kind.slice(presentation.length)))
+                        throw Error('Presentation map mismatch')
+                if (heads.every((h) => h.typed)) {
+                    if (heads.length) remoteDisplays(index, heads, this.remoteDisplays, positions)
+                    raw = this.localDisplays.all(id, local)
+                }
+            }
+            raw ??= stmt.all(id)
+            const domain = positions[columns[i][0]]
             for (let start = 0; start < raw.length;) {
                 const kind = raw[start][domain]
                 if (tableFor(kind) !== i) throw Error('Invalid player domain ' + kind)
@@ -1262,6 +1320,7 @@ export class CombatLayout {
     }
     restore(id, row, state, borrow, { eager = !borrow, managedRows = false, sessionRead = false } = {}) {
         const index = this.#index(id, row.revision, eager)
+        if (borrow && !sessionRead && eager !== 'identity') index.remote?.open?.()
         if (state.__v5Rows !== index.rows.size + groupSize(index.groups))
             throw Error('Incomplete v5 player rows for ' + id)
         delete state.__v5Rows
@@ -1454,6 +1513,7 @@ export class CombatLayout {
             index: {
                 tails,
                 header,
+                remote: previous.remote?.open ? previous.remote : undefined,
                 rows,
                 groups,
                 core,
