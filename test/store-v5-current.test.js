@@ -1684,6 +1684,45 @@ test('v5 roster index belongs to an immutable published array, not an account or
         db.close()
     }
 })
+test('v5 outer rollback cannot discard pending player progress or publish a nested edit', (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5 })
+    try {
+        const a = db.login('outer', () => ({ count: 0 })).id,
+            b = db.login('peer', () => ({ count: 0 })).id
+        db.transact(a, 10705, (s) => s.count++, { defer: true, logDeferred: true })
+        const pending = db.pending.get(a),
+            token = db.readCacheToken(a)
+        let calls = 0
+        const edit = (s) => {
+            calls++
+            s.count++
+        }
+        assert.throws(
+            db.db.transaction(() => {
+                db.transact(a, 1, edit)
+                throw Error('outer rollback')
+            }),
+            /nested player transaction/,
+        )
+        assert.equal(db.pending.get(a), pending)
+        assert.equal(db.readCacheToken(a), token)
+        assert.equal(db.load(a).state.count, 1)
+        assert.throws(
+            () => db.transact(a, 2, () => db.transact(b, 3, edit, { defer: true })),
+            /nested player transaction/,
+        )
+        assert.equal(calls, 0)
+        assert.equal(db.pending.has(b), false)
+        db.transact(a, 4, (state, tx) => {
+            state.count++
+            tx.editPlayer(b).count++
+        })
+        assert.deepEqual([db.load(a).state.count, db.load(b).state.count], [2, 1])
+        assert.deepEqual(db.db.prepare('SELECT message_id FROM request_log ORDER BY id').pluck().all(), [10705, 4, 4])
+    } finally {
+        db.close()
+    }
+})
 test('v5 missing worker ACK verifies every ordered member and related transactions keep audit order', async (t) => {
     const store = new Store(fixture(t), { layoutVersion: 5 })
     try {

@@ -641,6 +641,9 @@ export class Store {
             movementOnly,
         } = {},
     ) {
+        // Releasing a savepoint cannot acknowledge pending generations.
+        // Related accounts must join this unit of work through editPlayer.
+        if (this.layoutVersion === 5 && this.db.inTransaction) throw Error('Cannot start a nested player transaction')
         if (this.commitHook && (defer || skipUnchanged || this.commitHook.id !== id))
             throw Error('Administrative operation requires its target durable transaction')
         if (defer) {
