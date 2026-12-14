@@ -112,3 +112,34 @@ test('ordinary transactions match full observation, retain no-op tokens and disc
         f.store.close()
     }
 })
+
+test('an ordinary idle tick observes a due achievement source and retains its checked generation', () => {
+    const layout = process.env.LURUKAPS_TEST_LAYOUT
+    let f
+    try {
+        process.env.LURUKAPS_TEST_LAYOUT = '5'
+        f = petModelFixture('ordinary-deadline')
+    } finally {
+        if (layout === undefined) delete process.env.LURUKAPS_TEST_LAYOUT
+        else process.env.LURUKAPS_TEST_LAYOUT = layout
+    }
+    f.store.setOnline(f.session.id, true, 'ordinary-deadline')
+    try {
+        f.store.transact(
+            f.session.id,
+            0,
+            (state) => {
+                acceptAchievementSources(state, f.tables, 1800000000, new Map([['shop-clear', 1800000001]]))
+            },
+            { managedRows: true, achievementSources: true },
+        )
+        f.game.clock = () => 1800000001
+        f.game.tick(f.session.id, f.session)
+        f.store.read(f.session.id, (state) => {
+            assert(pendingAchievementSources(state, f.tables, 1800000001, new Map()) instanceof Set)
+            assert(!achievementSourcesDue(state, f.tables, 1800000001))
+        })
+    } finally {
+        f.store.close()
+    }
+})

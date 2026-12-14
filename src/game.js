@@ -40,6 +40,7 @@ import {
     readBag,
     forkAchievementSources,
     markAchievementSource,
+    achievementSourcesDue,
 } from './dirty-rows.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
@@ -97,6 +98,7 @@ import {
 } from './esc-background.js'
 import { registerSocialWheel, prepareSocialWheel, notifySocialWheel, socialWheelSnapshot } from './social-wheel.js'
 import { ErrorCode } from './error-codes.js'
+import { pauseAchievementSourceReads } from './achievement-write-sources.js'
 import { protocolHandlerEntry } from './protocol-registration.js'
 import { registerDownloadStartCompatibility } from './handlers/download-start.js'
 import { registerFriends } from './handlers/friends.js'
@@ -2163,6 +2165,7 @@ export class Game {
             session.id,
             e.id,
             (state, transaction) => {
+                const endSourceBaseline = pauseAchievementSourceReads(state)
                 repairEmptyCampaignRuntime(state)
                 const battleReport = e.name === 'CSProtoBattleInfoReduce'
                 // Ordinary observers also touch production. Reuse the loaded
@@ -2367,6 +2370,7 @@ export class Game {
                 bindCurrencySpendingContext(context)
                 context.clearSoloCampaignMembers = () => this.clearSoloCampaignMembers(context)
                 context.resetSoloArenaLobby = () => this.resetSoloArenaLobby(context)
+                endSourceBaseline()
                 if (!battleReport) {
                     prepareStamina(this.tables, state, now)
                     preparePetHandbook(this.tables, state)
@@ -2934,6 +2938,8 @@ export class Game {
                     dnaTreePersistence({
                         commitOwner,
                         managedRows: true,
+                        achievementSources:
+                            this.store.layoutVersion === 5 && e.name !== 'CSProtoBattleInfoReduce' && !combatNotice,
                         defer:
                             deferredMessages.has(e.name) &&
                             !(e.name === 'CSProtoBattleInfoReduce' && battleTeamRead?.route?.run_id),
@@ -3191,6 +3197,7 @@ export class Game {
             // its normal transactional draft and rollback boundary.
             current = this.store.read(id, (state) => state, { cacheKey: session })
         requireProductionWorkModel(current, this.productionWorkPolicy)
+        const achievementReady = achievementSourcesDue(current, this.tables, now)
         const foodReady = !!session?.entered && heroFoodDue(current, now, session.token)
         const mountNoFoodReady = !!session?.entered && mountNoFoodDue(current, now, session.token)
         const emptyWorkReady = homeEmptyWorkDue(current, now)
@@ -3231,6 +3238,7 @@ export class Game {
                     ? abyssTimeoutDue(this.tables, current, now)
                     : false,
             durable =
+                achievementReady ||
                 entrustCorpseReady ||
                 emptyWorkReady ||
                 mountNoFoodReady ||
@@ -3255,6 +3263,7 @@ export class Game {
                 !!abyssDue ||
                 !!npcArenaOutcome(current, exact)
         if (
+            !achievementReady &&
             !energyReady &&
             !entrustCorpseReady &&
             !emptyWorkReady &&
@@ -3635,6 +3644,13 @@ export class Game {
                         }),
                     )
                 }
+                if (achievementReady)
+                    notifyAchievements({
+                        state,
+                        tables: this.tables,
+                        now,
+                        pushBefore: (name, value) => packets.push(this.packet(name, value)),
+                    })
                 const systemPlan = state.systemUnlockProgress === undefined ? null : this.systemUnlocks.observe(state)
                 const delivered = this.systemUnlocks.deliver(state, packets, systemPlan, (name, value) =>
                     this.packet(name, value),
@@ -3652,6 +3668,7 @@ export class Game {
                 return delivered
             },
             systemUnlockPersistence({
+                achievementSources: this.store.layoutVersion === 5,
                 defer: !durable,
                 managedRows: durable,
                 fork: durable
