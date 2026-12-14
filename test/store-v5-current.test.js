@@ -287,6 +287,18 @@ test('v5 summon retries follow the actual connection while saved actors are avai
         await store.flushDeferred()
         assert.notEqual(first, '0')
         assert.equal(spawn(), first)
+        store.transact(
+            session.id,
+            10705,
+            (s) => {
+                s.combat.elements.bound = { tar_id: first, buff: { creator_id: hero.guid } }
+                s.combat.elements.other = { tar_id: hero.guid, buff: { creator_id: hero.guid } }
+            },
+            { defer: true },
+        )
+        const effects = store.pending.get(session.id).state.combat.elements
+        assert.equal(spawn(), first)
+        assert.equal(store.pending.get(session.id).state.combat.elements, effects)
         store.flushPending()
         assert.equal(store.db.prepare("SELECT count(*) FROM receipts WHERE domain='summonRequests'").pluck().get(), 0)
         assert.equal(
@@ -296,7 +308,23 @@ test('v5 summon retries follow the actual connection while saved actors are avai
         session.token = 'new-owner'
         store.setOnline(session.id, true, session.token)
         assert(f.state().combat.summons[first])
+        store.transact(session.id, 10705, () => {}, { defer: true })
+        const previous = store.pending.get(session.id)
+        const encode = protocol.encode
+        try {
+            protocol.encode = function (type, ...args) {
+                if (type === entry.rsp) throw Error('summon encoding failed')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(spawn, /summon encoding failed/)
+            assert.equal(store.pending.get(session.id), previous)
+            assert.deepEqual(previous.state.combat.elements, effects)
+        } finally {
+            protocol.encode = encode
+        }
         const second = spawn()
+        assert.deepEqual(f.state().combat.elements, { other: effects.other })
+        assert.equal(previous.state.combat.elements.bound.tar_id, first)
         assert.notEqual(first, second)
         assert.equal(f.state().combat.summons[first], undefined)
         call('RemoveSummon', { unit_id: second })

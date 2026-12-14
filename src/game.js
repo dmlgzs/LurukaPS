@@ -542,14 +542,19 @@ function forkWithoutPets(base, lazy = false) {
     const combat = other.combat,
         shareJournals = combat && (Object.hasOwn(combat, 'breakDamageElements') || combat.serverBreakHurtReceipts)
     const shareSpecs = lazy && combat?.energySpecs && Object.isFrozen(combat.energySpecs)
-    if (shareJournals || shareSpecs) {
+    const effects = lazy && combat?.elements
+    if (shareJournals || shareSpecs || effects) {
         other.combat = combatHeader(combat)
+        if (effects) other.combat.elements = undefined
         if (shareSpecs) other.combat.energySpecs = undefined
         if (shareJournals)
             for (const key of combatJournals) if (Object.hasOwn(combat, key)) other.combat[key] = undefined
     }
     const draft = deserialize(serialize(other))
     if (entries) draft.achievements.entries = entries
+    // Removal and owner changes inspect effects and need an isolated draft.
+    // Ordinary summon creation and control switches usually never read them.
+    if (effects) lazyCopy(draft.combat, 'elements', effects)
     if (shareSpecs) draft.combat.energySpecs = combat.energySpecs
     if (shareJournals) {
         if (Object.hasOwn(combat, 'breakDamageElements')) carryDamageJournal(combat, draft.combat)
@@ -585,6 +590,8 @@ function persistCombatNotice(draft, base, summon = false, lazy = false) {
     if (lazy) {
         // Install untouched fields before the existing durable-change check.
         // A read has already detached its own draft. A deletion stays deleted.
+        if (draft.combat && Object.getOwnPropertyDescriptor(draft.combat, 'elements')?.get)
+            draft.combat.elements = base.combat.elements
         for (const key of noticeCollections)
             if (Object.getOwnPropertyDescriptor(draft, key)?.get) draft[key] = base[key]
         for (const key of noticeAssets)
