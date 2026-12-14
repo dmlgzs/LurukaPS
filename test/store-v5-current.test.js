@@ -4669,6 +4669,62 @@ test('v5 notice source selection matches a full pass after in-place edits, debt,
         f.store.close()
     }
 })
+test('v5 dirty sources follow only same-session committed generations across flushes', async (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const f = achievementFixture('dirty-flush', file)
+    const { store, session, tables } = f
+    const id = session.id
+    try {
+        store.setOnline(id, true, session.token)
+        const read = () => store.read(id, (s) => pendingAchievementSources(s, tables))
+        const fork = (base) => forkAchievementSources(base, { ...base })
+        const hit = (state) => assert(recordPlayerDamageReport({ state, tables, now: 1800000000 }, 33n))
+        store.transact(
+            id,
+            10705,
+            (state) => {
+                acceptAchievementSources(state, tables)
+                hit(state)
+            },
+            { defer: true, fork },
+        )
+        assert.ok(read().has('player-damage-total'))
+        await store.flushDeferred()
+        assert.ok(read().has('player-damage-total'))
+        store.db.exec(
+            "CREATE TEMP TRIGGER refuse_dirty BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'dirty rollback');END",
+        )
+        try {
+            assert.throws(
+                () =>
+                    store.transact(
+                        id,
+                        11106,
+                        (state) => {
+                            hit(state)
+                            acceptAchievementSources(state, tables)
+                        },
+                        { defer: true, fork, persistWhen: () => true },
+                    ),
+                /dirty rollback/,
+            )
+        } finally {
+            store.db.exec('DROP TRIGGER refuse_dirty')
+        }
+        assert.ok(read().has('player-damage-total'))
+        store.transact(id, 11106, (state) => acceptAchievementSources(state, tables), {
+            defer: true,
+            fork,
+            persistWhen: () => true,
+        })
+        assert.equal(read().has('player-damage-total'), false)
+        store.setOnline(id, true, 'different-owner')
+        assert.equal(read(), undefined)
+    } finally {
+        store.close()
+    }
+})
 test('v5 solo control keeps unfinished rows pending and commits a terminal achievement exactly once', (t) => {
     const file = fixture(t)
     new Store(file, { layoutVersion: 5 }).close()

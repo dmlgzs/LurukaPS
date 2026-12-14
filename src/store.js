@@ -2,7 +2,7 @@ import { CombatLayout, createLayout, ensureLayoutColumns } from './combat-layout
 import { queryDraft } from './query-draft.js'
 import { manageWorld } from './world-object-draft.js'
 import { managePets } from './roster-draft.js'
-import { copyWithTrackedRows } from './dirty-rows.js'
+import { copyWithTrackedRows, forkAchievementSources } from './dirty-rows.js'
 import { createHistoryIndex, historyReader, copyDecoded } from './entity-layout.js'
 import { homeDeadlines } from './home-deadlines.js'
 import {
@@ -162,7 +162,7 @@ export class Store {
             if (snap) {
                 const live = this.#journals.get(id)
                 if (live?.revision === revision) snap.journal = live.journal
-                if (connection.values || connection.energy) snap.index.session = connection
+                snap.index.session = connection
                 return snap
             }
         }
@@ -208,7 +208,9 @@ export class Store {
         // The private index never crosses the worker boundary. Publication
         // below is shared by synchronous, deferred and related-player saves.
         const values = Object.keys(session).length ? sealSession(session) : undefined
-        if (values || energy) snap.index.session = { scope: connection.scope, values, energy }
+        // Stage only on the private generation. A failed save never publishes
+        // its dirty sources to the live connection or the SQLite worker.
+        if (connection) snap.index.session = forkAchievementSources(state, { scope: connection.scope, values, energy })
         return snap
     }
     #sql
@@ -227,6 +229,7 @@ export class Store {
             const session = index?.session?.scope === connection.scope ? index.session : undefined
             connection.values = session?.values
             connection.energy = session?.energy
+            forkAchievementSources(session, connection)
         }
         if (index?.session) delete index.session
         if (index) this.#sections.publish(id, revision, index)
@@ -243,6 +246,7 @@ export class Store {
             if (session.combat) Object.assign(state.combat, session.combat)
             if (session.bossBattleTrace) state.bossBattleTrace = session.bossBattleTrace
         }
+        if (borrow && !transaction && connection?.revision === row.revision) forkAchievementSources(connection, state)
         if (state.combat) {
             if (connection?.revision === row.revision && connection.energy)
                 Object.assign(state.combat, borrow ? connection.energy : structuredClone(connection.energy))

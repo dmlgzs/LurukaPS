@@ -7,6 +7,7 @@ const achievementChanges = new WeakMap()
 export function forkAchievementSources(base, draft) {
     const prior = achievementChanges.get(base)
     if (prior) achievementChanges.set(draft, prior)
+    else achievementChanges.delete(draft)
     return draft
 }
 export function markAchievementSource(state, source) {
