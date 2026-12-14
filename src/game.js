@@ -3629,6 +3629,7 @@ export class Game {
             },
             systemUnlockPersistence({
                 defer: !durable,
+                managedRows: durable,
                 fork: durable
                     ? undefined
                     : energyReady

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
+import { committedPlayer } from './helpers/committed-player.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { tableExportManifest } from '../src/table-source.js'
 
@@ -11,7 +12,7 @@ test('daily resource calendar skips only source-undeclared scenes and rolls back
         boundary = Date.UTC(2027, 0, 17, 20) / 1000,
         find = f.tables.find,
         mapEntry = f.protocol.byName.get('CSProtoWorldMapSync'),
-        disk = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => committedPlayer(f.store, f.session.id),
         count = () =>
             f
                 .state()
@@ -141,7 +142,7 @@ test('ordinary daily resources reset complete and partial states at the current 
         assert.equal(record(fruit).complete, true)
         now = boundary
         const before = f.state(),
-            disk = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+            disk = () => committedPlayer(f.store, f.session.id),
             beforeDisk = disk()
         let intercepted = false
         f.game.packet = function (id, value, ...args) {
@@ -164,7 +165,7 @@ test('ordinary daily resources reset complete and partial states at the current 
             assert.equal(record(source).complete, false)
             assert.deepEqual(record(source).state_data, { step: 0, complete: false })
             assert.deepEqual(record(source).claims, {})
-            assert.deepEqual(JSON.parse(disk().state).worldObjects[key(source)], record(source))
+            assert.deepEqual(disk().persisted.worldObjects[key(source)], record(source))
         }
         assert.equal(count(), initial + 1, 'reset changes world state, not inventory')
         assert(!resets(f.game.tick(f.session.id, f.session)).includes(fruit.row.id))
