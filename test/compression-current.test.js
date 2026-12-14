@@ -146,6 +146,17 @@ test('output caps reject partial blocks, byte views stay within their slice and 
     assert.deepEqual(backing, original)
 })
 
+test('raw LZ4 retains only the decoded size and rejects excess output during sizing', () => {
+    const bytes = Buffer.alloc(32768, 97)
+    const block = compressLz4(bytes)
+    const decoded = decompressLz4(block)
+    assert.deepEqual(decoded, bytes)
+    assert.equal(decoded.buffer.byteLength, bytes.length)
+    assert.equal(decompressLz4(Buffer.from([0x10, 65])).buffer.byteLength, 1)
+    assert.equal(decompressLz4(Buffer.alloc(0), 0).length, 0)
+    assert.throws(() => decompressLz4(block, bytes.length - 1), /LZ4/)
+    assert.throws(() => decompressLz4(block, NaN), /output limit/)
+})
 test('existing decoder keeps its original overlap and malformed-block behavior', () => {
     assert.equal(decompressLz4(Buffer.from([0x32, 97, 98, 99, 3, 0, 0x10, 33]), 100).toString(), 'abcabcabc!')
     assert.throws(() => decompressLz4(Buffer.from([0, 0, 0])))
