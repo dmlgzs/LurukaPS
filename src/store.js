@@ -265,12 +265,17 @@ export class Store {
     #pendingLimit = Infinity
     #scheduled = false
     static #acquire(filename) {
-        const lock = new Database(path.resolve(filename) + '.owner.sqlite', { timeout: 0 })
+        const file = path.resolve(filename)
+        const lock = new Database(file + '.lock', { timeout: 0 })
         try {
+            // BEGIN EXCLUSIVE covers both paths. Older servers only check the legacy path,
+            // even when they start after us and no legacy file existed at startup.
+            lock.prepare('ATTACH DATABASE ? AS legacy').run(file + '.owner.sqlite')
             lock.exec('BEGIN EXCLUSIVE')
             return lock
         } catch (error) {
             lock.close()
+            if (error.code !== 'SQLITE_BUSY' && error.code !== 'SQLITE_LOCKED') throw error
             throw Error('Player database already in use', { cause: error })
         }
     }

@@ -13,6 +13,35 @@ function fixture(t) {
     return path.join(dir, 'player.sqlite')
 }
 
+test('server excludes both legacy and current lock owners in either startup order', async (t) => {
+    const file = fixture(t)
+    const paths = [file + '.lock', file + '.owner.sqlite']
+    const store = await Store.openServer(file)
+    try {
+        for (const name of paths) {
+            const db = new Database(name, { timeout: 0, fileMustExist: true })
+            try {
+                assert.throws(() => db.exec('BEGIN EXCLUSIVE'), { code: 'SQLITE_BUSY' })
+            } finally {
+                db.close()
+            }
+        }
+    } finally {
+        await store.closeAsync()
+    }
+    for (const name of paths) {
+        const db = new Database(name, { timeout: 0 })
+        try {
+            db.exec('BEGIN EXCLUSIVE')
+            await assert.rejects(Store.openServer(file), /already in use/)
+        } finally {
+            db.close()
+        }
+    }
+    const reopened = new Store(file, { exclusive: true })
+    reopened.close()
+})
+
 test('server creates v5, holds ownership and rejects newer layouts without rewriting them', async (t) => {
     const file = fixture(t)
     const store = await Store.openServer(file)
