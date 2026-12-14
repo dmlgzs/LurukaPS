@@ -830,6 +830,72 @@ test('v5 pet name, lock and skin requests edit only the selected row and roll ba
         store.close()
     }
 })
+test('v5 unchanged pet JSON columns skip both encoders while changed, removed and reordered values survive reopen', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 }),
+        data = seed()
+    const pet = {
+        guid,
+        lv: 2,
+        gene_infos: [{ gene_id: 1 }],
+        comprehension: [{ level: 2 }],
+        labor_infos: [{ level: 3 }],
+        appearance: { a: 1, b: 2 },
+    }
+    data.pets = [pet]
+    try {
+        db.login('json-columns', () => data)
+        const saved = db.read(1, (s) => s.pets[0])
+        const stable = new Set([saved.comprehension, saved.labor_infos])
+        let seen = 0
+        const stringify = JSON.stringify
+        const spy = t.mock.method(JSON, 'stringify', function (value, ...args) {
+            if (stable.has(value)) seen++
+            return stringify(value, ...args)
+        })
+        db.transact(
+            1,
+            6523,
+            (s) => {
+                const p = editPet(s, guid)
+                stable.add(p.comprehension)
+                stable.add(p.labor_infos)
+                p.gene_infos[0].gene_id = 2
+                p.appearance = { b: 2, a: 1 }
+            },
+            { managedRows: true },
+        )
+        spy.mock.restore()
+        assert.equal(seen, 0)
+        const current = db.read(1, (s) => s.pets[0])
+        assert.equal(current.comprehension, saved.comprehension)
+        assert.equal(current.labor_infos, saved.labor_infos)
+        assert.equal(saved.gene_infos[0].gene_id, 1)
+        db.transact(
+            1,
+            0,
+            (s) => {
+                s.pets[0].lv++
+                delete s.pets[0].labor_infos
+            },
+            { defer: true },
+        )
+        await db.flushDeferred()
+    } finally {
+        await db.closeAsync()
+    }
+    const again = new Store(file)
+    try {
+        const after = again.load(1).state.pets[0]
+        assert.equal(after.lv, 3)
+        assert.equal(after.gene_infos[0].gene_id, 2)
+        assert.deepEqual(after.comprehension, pet.comprehension)
+        assert(!Object.hasOwn(after, 'labor_infos'))
+        assert.deepEqual(Object.keys(after.appearance), ['b', 'a'])
+    } finally {
+        again.close()
+    }
+})
 test('v5 updates one pet, preserves borrowed snapshots and rolls back sibling rows', (t) => {
     const file = fixture(t)
     const db = new Store(file, { layoutVersion: 5 })

@@ -673,19 +673,51 @@ export function historyReader(db) {
 export function removeCollections(db) {
     for (const table of tables.keys()) db.exec('DROP TABLE ' + table)
 }
-function encode(spec, value) {
+// Both sides of the delta use the same marker. It never reaches SQLite
+// or the worker. Detached rows can only borrow the published frozen value.
+const keepJson = Symbol('unchanged JSON column')
+// Iteration order is observable for some saved dictionaries. A moved key
+// must take the regular encoder even when its associated value is equal.
+function sameJson(a, b) {
+    if (a === b) return true
+    if (
+        !a ||
+        !b ||
+        typeof a !== 'object' ||
+        typeof b !== 'object' ||
+        Object.getPrototypeOf(a) !== Object.getPrototypeOf(b) ||
+        typeof a.toJSON === 'function'
+    )
+        return false
+    if (Array.isArray(a)) return a.length === b.length && b.every((value, i) => sameJson(a[i], value))
+    const keys = Object.keys(a),
+        prior = Object.keys(b)
+    return keys.length === prior.length && keys.every((key, i) => key === prior[i] && sameJson(a[key], b[key]))
+}
+function encode(spec, value, previous, next) {
     if (!spec.wrap && (!value || typeof value !== 'object' || Array.isArray(value)))
         return [...spec.fields.map(() => null), JSON.stringify(value)]
     const extra = spec.wrap ? { [spec.wrap]: value } : { ...value }
     if (spec.nested && extra[spec.nested]) extra[spec.nested] = { ...extra[spec.nested] }
     if (spec.key) delete extra[spec.key]
-    const data = spec.fields.map(({ field, type, parent, derive }) => {
+    const data = spec.fields.map(({ field, type, parent, derive }, i) => {
         if (derive) return derive(value)
         const owner = parent ? extra[parent] : extra
         const v = owner?.[field]
         if (v === undefined) return null
         if (type === 'json') {
             delete owner[field]
+            if (next?.[i] === keepJson) return keepJson
+            if (
+                previous &&
+                !spec.wrap &&
+                !parent &&
+                v &&
+                typeof v === 'object' &&
+                Object.isFrozen(previous[field]) &&
+                sameJson(v, previous[field])
+            )
+                return keepJson
             return JSON.stringify(v)
         }
         if (
@@ -702,7 +734,7 @@ function encode(spec, value) {
     data.push(Object.keys(extra).length ? JSON.stringify(extra) : null)
     return data
 }
-function decode(spec, key, values, positions) {
+function decode(spec, key, values, positions, previous) {
     const extra = values[positions ? positions[spec.fields.length] : spec.fields.length]
     const row = extra == null ? {} : JSON.parse(extra)
     if (!row || typeof row !== 'object' || Array.isArray(row)) return row
@@ -714,7 +746,14 @@ function decode(spec, key, values, positions) {
         if (value === null) continue
         const owner = parent ? row[parent] : row
         if (Object.hasOwn(owner, field)) throw Error('Duplicate stored field ' + field)
-        owner[field] = type === 'json' ? JSON.parse(value) : type === 'flag' ? Boolean(value) : value
+        owner[field] =
+            value === keepJson
+                ? previous[field]
+                : type === 'json'
+                  ? JSON.parse(value)
+                  : type === 'flag'
+                    ? Boolean(value)
+                    : value
     }
     return spec.wrap ? row[spec.wrap] : row
 }
@@ -749,13 +788,19 @@ export function collectionWriter(db, update) {
         }
     }
 }
-function change(changes, name, spec, key, old, ordinal, encoded) {
+function change(changes, name, spec, key, old, ordinal, value, freeze) {
+    const encoded = encode(spec, value, old?.value)
+    let chars = rowSize(key, encoded)
     if (!old) {
         changes.push([name, key, ordinal, encoded])
-        return
+    } else {
+        const prior = encode(spec, old.value, undefined, encoded)
+        const delta = coreDelta([old.ordinal, ...prior], [ordinal, ...encoded])
+        if (!delta.length) return old
+        changes.push([name, key, -2, delta])
+        if (encoded.includes(keepJson)) chars += old.chars - rowSize(key, prior)
     }
-    const delta = coreDelta([old.ordinal, ...encode(spec, old.value)], [ordinal, ...encoded])
-    if (delta.length) changes.push([name, key, -2, delta])
+    return { ordinal, chars, value: freeze(decode(spec, key, encoded, undefined, old?.value)) }
 }
 function empty(spec) {
     return {
@@ -790,10 +835,6 @@ function append(group, key, row) {
 }
 function rowSize(key, values) {
     return key.length + values.reduce((size, v) => size + (typeof v === 'string' ? v.length : 8), 160)
-}
-function record(spec, key, ordinal, values, freeze) {
-    const chars = rowSize(key, values)
-    return { ordinal, chars, value: freeze(decode(spec, key, values)) }
 }
 
 // Batch SQL reads pin a single revision, even if the caller retains an
@@ -1112,13 +1153,11 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
         const appendAgain = moved?.has(key)
         if (!appendAgain && before && isDeepStrictEqual(before.value, value)) continue
         if (!before) count++
-        const ordinal = before && !appendAgain ? before.ordinal : nextOrdinal++,
-            encoded = encode(spec, value)
-        const row = record(spec, key, ordinal, encoded, freeze)
+        const ordinal = before && !appendAgain ? before.ordinal : nextOrdinal++
+        const row = change(changes, name, spec, key, before, ordinal, value, freeze)
         if (stackMax !== undefined) stackMax = stackMaximumAfter(stackMax, row.value)
         patch.set(key, row)
         chars += row.chars - (before?.chars ?? 0)
-        change(changes, name, spec, key, before, ordinal, encoded)
     }
     if (name === 'pets') {
         if (!patch.size) return old
@@ -1202,9 +1241,7 @@ export function packCollections(state, previous, freeze, collect, plan) {
                 const key = keyOf(spec, value, k)
                 let row = old?.rows.get(key)
                 if (!row || row.ordinal < ordinal || !isDeepStrictEqual(value, row.value)) {
-                    const encoded = encode(spec, value)
-                    change(changes, name, spec, key, row, ordinal, encoded)
-                    row = record(spec, key, ordinal, encoded, freeze)
+                    row = change(changes, name, spec, key, row, ordinal, value, freeze)
                 }
                 ordinal = row.ordinal + 1
                 append(group, key, row)
