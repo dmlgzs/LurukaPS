@@ -1,6 +1,35 @@
 // Revision tokens never retain a save or a previous row. Only immutable
 // dictionaries originating in the published index qualify for sparse writes.
 const versions = new WeakMap()
+// Transient metadata follows only trusted combat forks. A draft never writes
+// through to the pending generation. Unknown forks and reloads start cold.
+const achievementChanges = new WeakMap()
+export function forkAchievementSources(base, draft) {
+    const prior = achievementChanges.get(base)
+    if (prior) achievementChanges.set(draft, prior)
+    return draft
+}
+export function markAchievementSource(state, source) {
+    const prior = achievementChanges.get(state)
+    if (prior && !prior.dirty.has(source))
+        achievementChanges.set(state, { ...prior, dirty: new Set(prior.dirty).add(source) })
+}
+export function pendingAchievementSources(state, tables) {
+    const prior = achievementChanges.get(state)
+    if (
+        prior &&
+        prior.tables === tables &&
+        prior.owner === state.player.basic_info.id &&
+        prior.entries === state.achievements?.entries
+    )
+        return prior.dirty
+}
+export function acceptAchievementSources(state, tables) {
+    const entries = state.achievements?.entries
+    if (trackedRows(entries))
+        achievementChanges.set(state, { tables, owner: state.player.basic_info.id, entries, dirty: new Set() })
+    else achievementChanges.delete(state)
+}
 export const trackedRows = (value) => versions.has(value)
 // Only the original lazy getter can borrow the published inventory. Detaching,
 // deleting or replacing the bag makes the next read see the draft instead.

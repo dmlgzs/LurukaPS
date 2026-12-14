@@ -1,6 +1,13 @@
 import { achievementFixture } from './achievement-fixture.js'
 import { notifyAchievements } from '../src/achievements.js'
-import { publishRows, readBag } from '../src/dirty-rows.js'
+import {
+    publishRows,
+    readBag,
+    forkAchievementSources,
+    markAchievementSource,
+    pendingAchievementSources,
+    acceptAchievementSources,
+} from '../src/dirty-rows.js'
 import { initialPetComprehension } from '../src/pet-comprehension.js'
 import { createPets } from '../src/pets.js'
 import { petGeneProjection } from '../src/pet-gene-projection.js'
@@ -4580,6 +4587,26 @@ test('v5 writes only changed rows, preserves pending G2 and rolls back on failed
     }
 })
 
+test('v5 achievement dirty sources belong to a single draft and survive only its accepted lineage', () => {
+    const tables = {}
+    const entries = Object.freeze({})
+    publishRows(entries)
+    const base = { player: { basic_info: { id: 42 } }, achievements: { entries } }
+    acceptAchievementSources(base, tables)
+    const draft = forkAchievementSources(base, { ...base })
+    markAchievementSource(draft, 'player-damage-total')
+    markAchievementSource(draft, 'player-damage-total')
+    assert.deepEqual([...pendingAchievementSources(draft, tables)], ['player-damage-total'])
+    assert.equal(pendingAchievementSources(base, tables).size, 0)
+    const next = forkAchievementSources(draft, { ...draft })
+    acceptAchievementSources(next, tables)
+    assert.equal(pendingAchievementSources(next, tables).size, 0)
+    assert.equal(pendingAchievementSources(draft, tables).size, 1)
+    assert.equal(pendingAchievementSources(draft, {}), undefined)
+    assert.equal(pendingAchievementSources(structuredClone(draft), tables), undefined)
+    draft.achievements = { entries: {} }
+    assert.equal(pendingAchievementSources(draft, tables), undefined)
+})
 test('v5 notice source selection matches a full pass after in-place edits, debt, bag replacement and rollback', () => {
     const f = achievementFixture('notice-sources')
     try {
