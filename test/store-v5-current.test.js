@@ -44,6 +44,8 @@ import { findActor, linkedPets } from '../src/roster-index.js'
 import { editPet, petView, petDelta } from '../src/roster-draft.js'
 import {
     forkCombatJournal,
+    effectRecord,
+    writeEffect,
     recordBreakReceipt,
     writeDamageRecord,
     damageRecord,
@@ -5114,6 +5116,80 @@ test('v5 stores one energy row per actor, keeps legacy rates and rolls back a ch
         assert.deepEqual(again.load(1).state, data)
     } finally {
         again.close()
+    }
+})
+test('v5 active effect blocks isolate report forks, survive order changes and fall back on replacement', () => {
+    const key = (i) => String(9007199254740993n + BigInt(i))
+    const base = { elements: Object.fromEntries(Array.from({ length: 128 }, (_, i) => [key(i), { i }])) }
+    const draft = forkCombatJournal(base, false, true),
+        cursor = {}
+    for (let i = 0; i < 128; i++) writeEffect(draft, key(i), undefined, cursor)
+    writeEffect(draft, key(128), { i: 128 }, cursor)
+    const next = forkCombatJournal(draft, true)
+    writeEffect(next, key(128), { i: 129 }, {})
+    assert.equal(effectRecord(draft, key(128)).i, 128)
+    assert.equal(effectRecord(next, key(128)).i, 129)
+    assert.ok(Object.getOwnPropertyDescriptor(draft, 'elements').get)
+    assert.equal(Object.keys(base.elements).length, 128)
+    assert.deepEqual(Object.keys(draft.elements), [key(128)])
+    next.elements = { 7: { i: 7 } }
+    assert.equal(effectRecord(next, key(128)), undefined)
+    assert.equal(effectRecord(next, '7').i, 7)
+    const legacy = forkCombatJournal({ elements: { ...base.elements, ...next.elements } }, false, true)
+    assert.equal(Object.keys(legacy.elements)[0], '7')
+    assert.equal(Object.getOwnPropertyDescriptor(legacy, 'elements').get, undefined)
+})
+test('v5 active effect cap keeps 10705 order on reinsert, invalid report, mixed keys and flush', async (t) => {
+    const file = fixture(t),
+        f = hitSpFixture('active-cow', { storage: { file, layoutVersion: 5 } })
+    const ids = Array.from({ length: 2051 }, (_, i) => String(9007199254740993n + BigInt(i)))
+    const target = f.targets[0]
+    const call = (...events) =>
+        f.call('BattleInfoReduce', {
+            base_time: String(f.time()),
+            uint64_dic: [target, '532043002', ...events.map(([id]) => id)],
+            battle_info: events.map(([, op], i) => ({
+                element_info: {
+                    op,
+                    tar_id: '1',
+                    uniqueId: String(i + 3),
+                    ...(op === 2 ? {} : { buff: { cfg_id: 2, begin_time: '0' } }),
+                },
+            })),
+        })
+    let saved
+    try {
+        f.store.transact(f.account, 0, (s) => {
+            s.combat.elements = Object.fromEntries(
+                ids
+                    .slice(0, 2048)
+                    .map((uniqueId) => [uniqueId, { uniqueId, tar_id: target, buff: { cfg_id: 532043002, layer: 2 } }]),
+            )
+        })
+        call([ids[0], 3], [ids[1], 2], [ids[1], 1], [ids[2048], 1])
+        const pending = f.store.pending.get(f.account).state.combat
+        assert.ok(Object.getOwnPropertyDescriptor(pending, 'elements').get)
+        assert.equal(effectRecord(pending, ids[0]), undefined)
+        assert.equal(effectRecord(pending, ids[1]).op, 1)
+        assert.throws(() => call([ids[2], 2], [ids[2049], 1], [ids[3], 11]), /supported execution path/)
+        assert.equal(f.store.pending.get(f.account).state.combat, pending)
+        assert.equal(effectRecord(pending, ids[2]).buff.layer, 2)
+        assert.equal(effectRecord(pending, ids[2049]), undefined)
+        call([ids[2], 3], [ids[2049], 1])
+        await f.store.flushDeferred()
+        assert.deepEqual(Object.keys(f.state().combat.elements), [...ids.slice(3, 2048), ids[1], ids[2048], ids[2049]])
+        call(['7', 1], [ids[2050], 1])
+        await f.store.flushDeferred()
+        saved = f.state().combat.elements
+        assert.deepEqual(Object.keys(saved), [...ids.slice(4, 2048), ids[1], ...ids.slice(2048)])
+    } finally {
+        f.close()
+    }
+    const db = new Store(file)
+    try {
+        assert.deepEqual(Object.entries(db.load(f.account).state.combat.elements), Object.entries(saved))
+    } finally {
+        db.close()
     }
 })
 test('v5 effect eviction preserves unchanged blocks across cold load, rollback and asynchronous flush', async (t) => {

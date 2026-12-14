@@ -95,6 +95,7 @@ import { beginJointStrike, endJointStrike } from '../combat-joint-strike.js'
 import { ErrorCode } from '../error-codes.js'
 import { heroModules, heroBattleLimits, heroBattleConfig, petModules, pairs } from '../battle.js'
 import { u64, expandBattleReport, combatState, boundedSet } from '../combat-state.js'
+import { effectRecord, writeEffect } from '../damage-journal.js'
 import { refreshHeroGradeElements } from '../hero-grade-elements.js'
 import { cultPreviewRoster, cultPreviewSkill, cultPreviewReport } from '../cult-preview-initialization.js'
 import { arenaElementPacket as elementReplayPacket } from '../npc-kibo-controls.js'
@@ -411,9 +412,8 @@ export function registerCombat(on) {
             c.state.entrust?.run?.map_id === c.state.world.map_id && c.state.entrust.run.status === 2
                 ? c.state.entrust.run
                 : null
+        const effectCursor = {}
         let entrustDamageChanged = false,
-            elementMap,
-            elementCount,
             energyTrace,
             bossTrace,
             nearDeathTrace,
@@ -943,7 +943,7 @@ export function registerCombat(on) {
                     ErrorCode.FunctionClosed,
                 )
                 const id = e.uniqueId,
-                    priorTeachingElement = battle.elements[id]
+                    priorTeachingElement = effectRecord(battle, id)
                 // FreeElementByUniqueID/ChangeElementNumberLayers operate on
                 // the target entity's element system, not a global GUID bag.
                 ensure(
@@ -951,25 +951,18 @@ export function registerCombat(on) {
                     'Element belongs to another combat target',
                 )
                 recordArenaSpElement(c, e)
-                if (e.op === 2) {
-                    if (elementMap === battle.elements && Object.hasOwn(elementMap, id)) elementCount--
-                    delete battle.elements[id]
-                } else if ([1, 7, 10].includes(e.op)) {
+                if (e.op === 2) writeEffect(battle, id, undefined, effectCursor)
+                else if ([1, 7, 10].includes(e.op)) {
                     ensure(id !== '0' && e.buff, 'Missing element data')
-                    if (elementMap !== battle.elements) {
-                        elementMap = battle.elements
-                        elementCount = Object.keys(elementMap).length
-                    }
-                    const value = { ...e, updated_at: c.now }
-                    // At capacity keep the original Object.keys eviction order.
-                    if (elementCount >= 2048) boundedSet(elementMap, id, value, 2048)
-                    else {
-                        if (!Object.hasOwn(elementMap, id)) elementCount++
-                        elementMap[id] = value
-                    }
-                } else if (battle.elements[id]) {
-                    const prev = battle.elements[id]
-                    battle.elements[id] = { ...prev, ...e, buff: { ...prev.buff, ...e.buff }, updated_at: c.now }
+                    writeEffect(battle, id, { ...e, updated_at: c.now }, effectCursor)
+                } else if (priorTeachingElement) {
+                    const prev = priorTeachingElement
+                    writeEffect(
+                        battle,
+                        id,
+                        { ...prev, ...e, buff: { ...prev.buff, ...e.buff }, updated_at: c.now },
+                        effectCursor,
+                    )
                 }
                 recordArenaControlEvent(c, e)
                 recordArenaElementOrigin(c, e)

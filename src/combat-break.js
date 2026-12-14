@@ -20,6 +20,7 @@ import { ensure } from './handlers/common.js'
 import { combatSessionScope } from './combat-hurt-receipts.js'
 import {
     damageRecord,
+    effectValues,
     writeDamageRecord,
     ownDamageRecord,
     endDamageRecord,
@@ -373,11 +374,11 @@ export function matchesAcceptedHurtBreakEdge(c, edge) {
 // A removal cannot introduce a blocker. Adds and layer updates invalidate
 // this report-local proof before the next hit. Mixed rosters use the old scan.
 export function canBreakTarget(c, id) {
-    const elements = c.state.combat.elements
-    if (c.unrestrictedElements === elements && elements) return true
-    const rows = Object.values(elements)
+    const view = effectValues(c.state.combat, c)
+    if (!view) return true
+    const { token, rows } = view
     if (rows.every((row) => row && configFor(row.buff?.cfg_id)?.canBreak !== false)) {
-        c.unrestrictedElements = elements
+        c.unrestrictedElements = token
         return true
     }
     return !rows.some((row) => row.tar_id === id && configFor(row.buff?.cfg_id)?.canBreak === false)

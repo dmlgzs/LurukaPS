@@ -2,6 +2,7 @@
 // JSON.stringify and structuredClone) materializes the original ordered object.
 const damage = journalField('breakDamageElements')
 const receipts = journalField('serverBreakHurtReceipts')
+const effects = journalField('elements')
 const { active, attach } = damage
 const immutable = new WeakSet()
 const sealedBlocks = new WeakSet()
@@ -96,11 +97,15 @@ export function journalCount(saved) {
 }
 
 // Preserve property order without opening the 2048-entry history getter.
-export function combatHeader(base, skipReceipts = false) {
+export function combatHeader(base, skipReceipts = false, skipEffects = false) {
     const copy = Object.create(null)
     for (const key of Object.keys(base))
         copy[key] =
-            key === 'breakDamageElements' || (skipReceipts && key === 'serverBreakHurtReceipts') ? undefined : base[key]
+            key === 'breakDamageElements' ||
+            (skipReceipts && key === 'serverBreakHurtReceipts') ||
+            (skipEffects && key === 'elements')
+                ? undefined
+                : base[key]
     return Object.setPrototypeOf(copy, Object.prototype)
 }
 export function carryDamageJournal(base, draft) {
@@ -123,15 +128,24 @@ export function sharesDamageJournal(base, draft) {
         a.blocks.every((block, i) => block === b.blocks[i])
     )
 }
-export function forkCombatJournal(base, retainOnly = false) {
+export function forkCombatJournal(base, retainOnly = false, splitEffects = false) {
     const previous = active(base)
     const priorReceipts = receipts.active(base)
+    const priorEffects = effects.active(base)
     // A skill or bullet fork must not expand a 2048-entry history just to
     // carry it forward. A flat legacy journal remains flat until a hit.
-    if (retainOnly && !previous && !priorReceipts) return { ...base }
-    const copy = previous || priorReceipts ? combatHeader(base, !!priorReceipts) : { ...base }
-    if (priorReceipts && !previous && Object.hasOwn(base, 'breakDamageElements'))
+    if (retainOnly && !previous && !priorReceipts && !priorEffects) return { ...base }
+    const copy =
+        previous || priorReceipts || priorEffects ? combatHeader(base, !!priorReceipts, !!priorEffects) : { ...base }
+    if ((priorReceipts || priorEffects) && !previous && Object.hasOwn(base, 'breakDamageElements'))
         copy.breakDamageElements = base.breakDamageElements
+    // Repack sparse blocks on the next fork after many out-of-order frees.
+    // The public getter and SQL projection always see the original plain object.
+    if (priorEffects && priorEffects.blocks.length <= (2 * limit) / blockSize) forkBlocks(effects, priorEffects, copy)
+    else if (splitEffects || priorEffects) {
+        const map = base.elements ?? {}
+        if (!forkBlocks(effects, null, copy, map)) copy.elements = { ...map }
+    }
     if (priorReceipts || (!retainOnly && copy.serverBreakHurtReceipts))
         forkBlocks(receipts, priorReceipts, copy, copy.serverBreakHurtReceipts)
     if (previous || (!retainOnly && copy.breakDamageElements))
@@ -148,7 +162,7 @@ function forkBlocks(field, previous, copy, map) {
     const size = keys.length
     // Legacy/mixed integer keys require the original Object.keys eviction order.
     if (size < blockSize || size > limit) return
-    if (field === damage ? !keys.every(nativeKey) : !keys.every((key) => key.startsWith('[') && map[key] === true))
+    if (field === receipts ? !keys.every((key) => key.startsWith('[') && map[key] === true) : !keys.every(nativeKey))
         return
     const blocks = []
     for (let start = 0; start < size; start += blockSize) {
@@ -162,12 +176,63 @@ function forkBlocks(field, previous, copy, map) {
         if (safe) sealedBlocks.add(block)
         blocks.push(block)
     }
-    field.attach(copy, blocks, size)
+    return field.attach(copy, blocks, size)
 }
 
 function locate(blocks, id) {
     for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i].has(id)) return i
     return -1
+}
+
+// Effects can be replaced by encounter logic or materialized by a legacy
+// reader mid-report. Never retain a block cursor across those operations.
+export function effectRecord(battle, id) {
+    const journal = effects.active(battle)
+    return journal ? journal.blocks[locate(journal.blocks, id)]?.get(id) : battle.elements[id]
+}
+export function writeEffect(battle, id, row, cursor) {
+    const journal = effects.active(battle)
+    if (!journal || !nativeKey(id)) {
+        const map = battle.elements
+        if (row === undefined) {
+            if (cursor.map === map && Object.hasOwn(map, id)) cursor.count--
+            delete map[id]
+        } else {
+            if (cursor.map !== map) {
+                cursor.map = map
+                cursor.count = Object.keys(map).length
+            }
+            if (!Object.hasOwn(map, id)) {
+                if (cursor.count >= limit) delete map[Object.keys(map)[0]]
+                else cursor.count++
+            }
+            map[id] = row
+        }
+        return
+    }
+    const i = locate(journal.blocks, id)
+    if (row !== undefined) {
+        writeRecord(journal, id, row, i)
+        return
+    }
+    if (i >= 0) {
+        const block = writable(journal, i)
+        block.delete(id)
+        journal.size--
+        if (!block.size) {
+            journal.blocks.splice(i, 1)
+            journal.owned.delete(block)
+        }
+    }
+}
+export function effectValues(battle, context) {
+    const journal = effects.active(battle)
+    const token = journal ?? battle.elements
+    if (token && context.unrestrictedElements === token) return null
+    if (!journal) return { token, rows: Object.values(token) }
+    const rows = []
+    for (const block of journal.blocks) for (const value of block.values()) rows.push(value)
+    return { token, rows }
 }
 
 export function damageRecord(battle, id) {
@@ -206,31 +271,31 @@ export class BreakReceiptSnapshot {
         for (const block of journal.blocks) block.forEach(append)
     }
 }
+function writable({ blocks, owned }, i) {
+    if (!owned.has(blocks[i])) {
+        const prior = blocks[i]
+        blocks[i] = new Map(prior)
+        if (sealedBlocks.has(prior)) sealedBlocks.add(blocks[i])
+        owned.add(blocks[i])
+    }
+    return blocks[i]
+}
 function writeRecord(journal, id, row, existing) {
     const { blocks, owned } = journal
-    function writable(i) {
-        if (!owned.has(blocks[i])) {
-            const prior = blocks[i]
-            blocks[i] = new Map(prior)
-            if (sealedBlocks.has(prior)) sealedBlocks.add(blocks[i])
-            owned.add(blocks[i])
-        }
-        return blocks[i]
-    }
     if (existing < 0) {
         if (journal.size === limit) {
-            const first = writable(0)
+            const first = writable(journal, 0)
             first.delete(first.keys().next().value)
             if (!first.size) owned.delete(blocks.shift())
         } else journal.size++
-        if (blocks.at(-1).size === blockSize) {
+        if (!blocks.length || blocks.at(-1).size === blockSize) {
             const tail = new Map()
             sealedBlocks.add(tail)
             blocks.push(tail)
             owned.add(tail)
         }
     }
-    const block = writable(existing >= 0 ? existing : blocks.length - 1)
+    const block = writable(journal, existing >= 0 ? existing : blocks.length - 1)
     if (!immutable.has(row)) sealedBlocks.delete(block)
     block.set(id, row)
     return true

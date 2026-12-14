@@ -717,9 +717,9 @@ function assetChanged(player, key, original) {
 function forkBattleReport(base, lazy = false) {
     const player = base.player,
         combat = base.combat
-            ? Object.assign(forkCombatJournal(base.combat), {
+            ? Object.assign(forkCombatJournal(base.combat, false, lazy), {
                   entities: { ...base.combat.entities },
-                  elements: { ...base.combat.elements },
+                  ...(lazy ? {} : { elements: { ...base.combat.elements } }),
                   bullets: { ...base.combat.bullets },
                   petSp: { ...base.combat.petSp },
                   energyRemainders: { ...base.combat.energyRemainders },
