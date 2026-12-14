@@ -2956,6 +2956,43 @@ test('v5 shares only equal inheritable pity and preserves distinct retired pool 
         again.close()
     }
 })
+test('v5 managed refresh borrows published rows, rolls back edits and invalidates on changes', () => {
+    const db = new Store(':memory:', { layoutVersion: 5 })
+    const key = '100:42'
+    const refresh = (fn) => db.transact(1, 9193, fn, { managedRows: true, skipUnchanged: true })
+    try {
+        db.login('refresh', () => ({ ...seed(), worldObjects: { [key]: { obj_id: 42, active: true } } }))
+        const base = db.read(1, (s) => [s.worldObjects, s.pets])
+        const token = db.readCacheToken(1)
+        refresh((s) => {
+            assert.equal(worldView(s), base[0])
+            assert.equal(petView(s), base[1])
+        })
+        assert.equal(db.readCacheToken(1), token)
+        const edit = (s) => {
+            editWorld(s, key).active = false
+            editPet(s, base[1][0].guid).name = 'after'
+        }
+        assert.throws(
+            () =>
+                refresh((s) => {
+                    edit(s)
+                    throw Error('failed reply')
+                }),
+            /failed reply/,
+        )
+        assert.equal(db.readCacheToken(1), token)
+        refresh(edit)
+        assert.notEqual(db.readCacheToken(1), token)
+        assert.equal(base[0][key].active, true)
+        assert.equal(base[1][0].name, 'test')
+        const saved = db.load(1).state
+        assert.equal(saved.worldObjects[key].active, false)
+        assert.equal(saved.pets[0].name, 'after')
+    } finally {
+        db.close()
+    }
+})
 test('v5 opt-in queries skip unrelated domains, preserve pending logs and isolate retained references', () => {
     const db = new Store(':memory:', { layoutVersion: 5 })
     const state = seed()

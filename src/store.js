@@ -470,7 +470,7 @@ export class Store {
         if (!row) throw Error('Player not found')
         const transaction = { revision: row.revision, managedRows }
         const source = pending ? pending.state : this.#decode(id, row, query, transaction)
-        if (query) Object.assign(transaction, queryDraft(source))
+        if (query) Object.assign(transaction, queryDraft(source, managedRows))
         else {
             transaction.state = pending ? copyWithTrackedRows(source) : source
             if (managedRows) {

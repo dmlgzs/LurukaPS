@@ -1,6 +1,5 @@
 import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
-import { worldSnapshot } from './world-object-draft.js'
 import { petView, editPet, hasPetDraft } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
@@ -112,7 +111,11 @@ function copyScope(state, pets, managedRoster) {
     if (workers)
         for (const build of state.home.builds) if (build.station_pet_guid) workers.add(String(build.station_pet_guid))
     return {
-        ...worldSnapshot(state, pets),
+        // Spreading a query draft would materialize every unrelated lazy domain.
+        player: state.player,
+        homeRevision: state.homeRevision,
+        homeEmptyWorkProgress: state.homeEmptyWorkProgress,
+        petSatietyBalances: state.petSatietyBalances,
         home: {
             ...state.home,
             builds: state.home.builds.map((build) => ({ ...build })),

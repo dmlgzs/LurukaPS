@@ -132,7 +132,8 @@ test('current9193 preserves full refresh output without no-op writes and commits
         assert.equal(expired[1].event_data.find((e) => e.id === event.id).step, 0)
         assert.equal(expired[1].event_data.find((e) => e.id === event.id).timestamp, now)
         assert.equal(afterTimeout.revision, beforeTimeout.revision + 1)
-        assert.equal(afterTimeout.changes, beforeTimeout.changes + 2)
+        // Player revision and request log, plus the ecology head and event in v5.
+        assert.equal(afterTimeout.changes, beforeTimeout.changes + (f.store.layoutVersion === 5 ? 4 : 2))
         assert.equal(afterTimeout.logs, beforeTimeout.logs + 1)
         const reset = f.state()
         assert.equal(reset.ecology.refreshed_at, now)
