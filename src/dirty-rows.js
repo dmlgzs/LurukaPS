@@ -4,12 +4,13 @@ const versions = new WeakMap()
 // Transient metadata follows only trusted combat forks. A draft never writes
 // through to the pending generation. Unknown forks and reloads start cold.
 const achievementChanges = new WeakMap()
-export function forkAchievementSources(base, draft) {
+export function forkAchievementSources(base, draft, restored = false) {
     const prior = achievementChanges.get(base)
-    if (prior) achievementChanges.set(draft, prior)
+    if (prior) achievementChanges.set(draft, restored ? { ...prior, entries: entryToken(draft) } : prior)
     else achievementChanges.delete(draft)
     return draft
 }
+const entryToken = (state) => versions.get(state.achievements?.entries) ?? state.achievements?.entries
 export function markAchievementSource(state, source) {
     const prior = achievementChanges.get(state)
     if (prior && !prior.dirty.has(source))
@@ -21,7 +22,7 @@ export function pendingAchievementSources(state, tables, now, deadlines) {
         prior &&
         prior.tables === tables &&
         prior.owner === state.player.basic_info.id &&
-        prior.entries === versions.get(state.achievements?.entries)
+        prior.entries === entryToken(state)
     ) {
         if (deadlines && (!Number.isSafeInteger(now) || !prior.deadlines || now < prior.now)) return
         let dirty = prior.dirty
@@ -41,18 +42,23 @@ export function pendingAchievementSources(state, tables, now, deadlines) {
 }
 export function acceptAchievementSources(state, tables, now, deadlines) {
     const entries = state.achievements?.entries
-    if (trackedRows(entries))
+    if (entries)
         achievementChanges.set(state, {
             tables,
             owner: state.player.basic_info.id,
             now,
             deadlines,
-            entries: versions.get(entries),
+            entries: entryToken(state),
             bag: versions.get(readBag(state.player)?.items),
             debt: !!state.mallDebtPack,
             dirty: new Set(),
         })
     else achievementChanges.delete(state)
+}
+export function achievementSourcesDue(state, tables, now) {
+    const prior = achievementChanges.get(state)
+    if (!prior || prior.tables !== tables || prior.owner !== state.player?.basic_info?.id) return false
+    return now < prior.now || [...(prior.deadlines?.values() ?? [])].some((at) => at <= now)
 }
 export const trackedRows = (value) => versions.has(value)
 // Only the original lazy getter can borrow the published inventory. Detaching,

@@ -1,4 +1,5 @@
 import { petView } from './roster-draft.js'
+import { readingAchievementSources } from './achievement-write-sources.js'
 import { petFruitUseFacts, petFruitUseRule, petFruitUseValue } from './pet-fruit-use-progress.js'
 import { observeRows, writableRows } from './dirty-rows.js'
 import { mutationChoiceRule, mutationChoiceValue, mutationChoiceRevision } from './mutation-choice-progress.js'
@@ -734,7 +735,7 @@ export function notifyJourney(c, protocolName) {
     const model = journeyModel(c.tables)
     const fresh = !c.state.journey
     const ledger = journeyLedger(c.state),
-        revisions = sourceRevisions(c.state, model, c.now)
+        revisions = readingAchievementSources(c.state, () => sourceRevisions(c.state, model, c.now))
     if (fresh) observeJourney(c.tables, c.state, undefined, c.now)
     else {
         const kinds = dirtyKinds.filter(([pattern]) => pattern.test(protocolName)).flatMap(([, kinds]) => kinds)

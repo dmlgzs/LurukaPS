@@ -1,6 +1,7 @@
 // Borrow an immutable roster until the first targeted edit. Unmigrated
 // handlers may mutate nested fields or splice the array, so ordinary access
 // must detach every remaining row and discard the sparse write hint.
+import { markAchievementRoot } from './achievement-write-sources.js'
 const drafts = new WeakMap(),
     edits = new WeakMap()
 function current(state) {
@@ -14,6 +15,7 @@ export function hasPetDraft(state) {
     return !!current(state)
 }
 export function editPet(state, guid, slot) {
+    markAchievementRoot(state, 'pets')
     const draft = current(state)
     if (!draft) return state.pets.find((p) => p.guid === guid)
     const i =
@@ -39,6 +41,7 @@ export function managePets(state, copy) {
         return value
     }
     function open() {
+        markAchievementRoot(state, 'pets')
         const { rows, keys } = draft
         if (rows === base) return replace(copy(base))
         for (let i = 0; i < rows.length; i++) if (!keys.has(i)) rows[i] = copy(rows[i])
@@ -46,7 +49,15 @@ export function managePets(state, copy) {
     }
     const draft = { base, rows: base, keys: new Set(), copy, open }
     drafts.set(state, draft)
-    Object.defineProperty(state, 'pets', { get: open, set: replace, enumerable: true, configurable: true })
+    Object.defineProperty(state, 'pets', {
+        get: open,
+        set: (value) => {
+            markAchievementRoot(state, 'pets')
+            return replace(value)
+        },
+        enumerable: true,
+        configurable: true,
+    })
     return () => {
         if (current(state) !== draft) return
         if (draft.rows !== base) edits.set(draft.rows, { base, keys: draft.keys })

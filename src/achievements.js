@@ -8,6 +8,12 @@ import {
 } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { compileCurrentFinishCondition, currentFinishEvaluator } from './finish-condition-service.js'
+import {
+    ordinaryAchievementSources,
+    checkAchievementWrites,
+    hasAchievementWriteTracking,
+    readingAchievementSources,
+} from './achievement-write-sources.js'
 
 // Compile static policy once per Tables instance. Only condition values and
 // receipt validity depend on the player or clock.
@@ -495,15 +501,17 @@ const affected = new Map([
     ],
     ['completed-task', ['completed-task', 'completed-task-node']],
 ])
-function noticeSelection(model, dirty) {
-    if (!dirty) return
-    if (!model.always) {
-        model.always = new Set()
+function noticeSelection(model, dirty, ordinary = false) {
+    if (!dirty || dirty.has('*')) return
+    const field = ordinary ? 'ordinaryAlways' : 'always'
+    if (!model[field]) {
+        model[field] = new Set()
         for (const [key, ids] of model.bySource)
-            if (!notifiedSources.has(key)) for (const id of ids) model.always.add(id)
+            if (!(ordinary ? ordinaryAchievementSources : notifiedSources).has(key))
+                for (const id of ids) model[field].add(id)
     }
-    if (!dirty.size) return model.always
-    const selected = new Set(model.always)
+    if (!dirty.size) return model[field]
+    const selected = new Set(model[field])
     for (const key of dirty)
         for (const source of affected.get(key) ?? [progressSources.get(key) ?? key])
             for (const id of model.bySource.get(source) ?? []) selected.add(id)
@@ -511,20 +519,26 @@ function noticeSelection(model, dirty) {
 }
 
 export function notifyAchievements(c, selection = [], combatNotice = false) {
-    const deadlines = combatNotice ? new Map() : undefined
-    const rows = combatNotice
+    const ordinary = hasAchievementWriteTracking(c.state)
+    checkAchievementWrites(c.state)
+    const incremental = combatNotice || ordinary
+    const deadlines = incremental ? new Map() : undefined
+    const rows = incremental
         ? noticeSelection(
               achievementCatalogue(c.tables),
-              pendingAchievementSources(c.state, c.tables, c.now, deadlines),
+              readingAchievementSources(c.state, () => pendingAchievementSources(c.state, c.tables, c.now, deadlines)),
+              ordinary,
           )
         : undefined
-    const observe = () => observeAchievements(c.tables, c.state, c.now, rows, deadlines)
-    const ids = trackedRows(c.state.achievements?.entries)
-        ? observeRows(c.state, 'achievements', 'entries', observe)
-        : observe()
-    const changed = new Set([...selection, ...ids])
-    if (changed.size) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, [...changed]))
-    if (combatNotice) acceptAchievementSources(c.state, c.tables, c.now, deadlines)
+    readingAchievementSources(c.state, () => {
+        const observe = () => observeAchievements(c.tables, c.state, c.now, rows, deadlines)
+        const ids = trackedRows(c.state.achievements?.entries)
+            ? observeRows(c.state, 'achievements', 'entries', observe)
+            : observe()
+        const changed = new Set([...selection, ...ids])
+        if (changed.size) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, [...changed]))
+        if (incremental) acceptAchievementSources(c.state, c.tables, c.now, deadlines)
+    })
 }
 
 export function notifyWorldBossAchievements(c) {

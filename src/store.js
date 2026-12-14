@@ -3,6 +3,7 @@ import { queryDraft } from './query-draft.js'
 import { manageWorld } from './world-object-draft.js'
 import { managePets } from './roster-draft.js'
 import { copyWithTrackedRows, forkAchievementSources } from './dirty-rows.js'
+import { watchAchievementWrites } from './achievement-write-sources.js'
 import { createHistoryIndex, historyReader, copyDecoded } from './entity-layout.js'
 import { homeDeadlines } from './home-deadlines.js'
 import {
@@ -246,7 +247,7 @@ export class Store {
             if (session.combat) Object.assign(state.combat, session.combat)
             if (session.bossBattleTrace) state.bossBattleTrace = session.bossBattleTrace
         }
-        if (borrow && !transaction && connection?.revision === row.revision) forkAchievementSources(connection, state)
+        if (connection?.revision === row.revision) forkAchievementSources(connection, state, true)
         if (state.combat) {
             if (connection?.revision === row.revision && connection.energy)
                 Object.assign(state.combat, borrow ? connection.energy : structuredClone(connection.energy))
@@ -482,6 +483,11 @@ export class Store {
                 }
             }
         }
+        forkAchievementSources(source, transaction.state, true)
+        if (transaction.projection) {
+            const project = transaction.projection
+            transaction.projection = () => forkAchievementSources(transaction.state, project(), true)
+        }
         return transaction
     }
     setOnline(id, online, token) {
@@ -666,6 +672,7 @@ export class Store {
             commitOwner,
             managedRows,
             movementOnly,
+            achievementSources = false,
         } = {},
     ) {
         // Releasing a savepoint cannot acknowledge pending generations.
@@ -688,8 +695,15 @@ export class Store {
             if (!pending && !row) throw Error('Player not found')
             const base = pending?.state ?? this.#decode(id, row, true),
                 revision = pending?.revision ?? row.revision
-            const state = fork ? fork(base) : structuredClone(base),
+            const state = fork ? fork(base) : structuredClone(base)
+            if (!fork && achievementSources) forkAchievementSources(base, state, true)
+            const finishSources = achievementSources ? watchAchievementWrites(state) : undefined
+            let result
+            try {
                 result = fn(state)
+            } finally {
+                finishSources?.()
+            }
             if (result?.then) throw Error('Asynchronous player transaction is forbidden')
             if (persistWhen?.(state, base)) {
                 // A durable edge was discovered after the synchronous handler.
@@ -765,11 +779,13 @@ export class Store {
             published = new Map()
         let unchanged = false,
             cleanIndex,
+            checkedState,
             committed
         const result = this.db
             .transaction(() => {
                 const primary = this.#edit(id, skipUnchanged, managedRows)
                 const { state } = primary
+                if (!achievementSources) forkAchievementSources(null, state)
                 const previous = skipUnchanged && !primary.unchanged ? JSON.stringify(state) : null
                 // Rare social operations may update another account. Borrow no
                 // live pending state, and publish neither account before the
@@ -781,7 +797,13 @@ export class Store {
                     if (!related.has(peer)) related.set(peer, this.#edit(peer))
                     return related.get(peer).state
                 }
-                const result = fn(state, { editPlayer })
+                const finishSources = achievementSources ? watchAchievementWrites(state) : undefined
+                let result
+                try {
+                    result = fn(state, { editPlayer })
+                } finally {
+                    finishSources?.()
+                }
                 if (result?.then) throw Error('Asynchronous player transaction is forbidden')
                 // Opt-in queries still run every observer and encode all wire
                 // output. Only a truly unchanged private draft can avoid the
@@ -794,6 +816,7 @@ export class Store {
                 ) {
                     unchanged = true
                     cleanIndex = primary.baseline
+                    if (achievementSources) checkedState = state
                     return result
                 }
                 const ids = [id, ...related.keys()]
@@ -820,6 +843,12 @@ export class Store {
         // Read-only transactions can seed the same immutable index as load().
         // Never publish from a savepoint or overwrite a pending generation.
         if (cleanIndex && !this.db.inTransaction) this.#sections.publish(id, cleanIndex.revision, cleanIndex)
+        if (checkedState && !this.db.inTransaction) {
+            const pending = this.pending.get(id)
+            const connection = this.#connections.get(id)
+            if (pending) forkAchievementSources(checkedState, pending.state, true)
+            else if (connection) forkAchievementSources(checkedState, connection)
+        }
         if (!this.db.inTransaction) for (const [peer, detail] of published) this.#publish(peer, ...detail)
         if (!unchanged)
             for (const peer of [id, ...related.keys()]) {
