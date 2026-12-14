@@ -1,5 +1,6 @@
 import { achievementFixture } from './achievement-fixture.js'
 import { notifyAchievements } from '../src/achievements.js'
+import { recordPlayerDamageReport } from '../src/player-damage-progress.js'
 import {
     publishRows,
     readBag,
@@ -4638,16 +4639,21 @@ test('v5 notice source selection matches a full pass after in-place edits, debt,
         check()
         check()
         const prior = state.achievements
-        state.playerDamageProgress.total = '131'
+        acceptAchievementSources(state, f.tables)
+        assert(recordPlayerDamageReport({ state, tables: f.tables, now: 1800000000 }, 98n))
+        assert.equal(state.playerDamageProgress.noticeRevision, 0)
+        assert.ok(pendingAchievementSources(state, f.tables).has('player-damage-total'))
         state.mallDebtPack.debt_list[0].item_debt = '10'
         check()
         assert.equal(state.achievements.entries[5030005].value, 131)
         assert.equal(state.achievements.entries[2020026].value, 290)
         state.achievements = prior
         check()
+        acceptAchievementSources(state, f.tables)
         stock(500)
         check()
         assert.equal(state.achievements.entries[2020026].value, 490)
+        acceptAchievementSources(state, f.tables)
         state.taskRecords ??= []
         state.taskRecords.push({
             task_id: f.tables
@@ -4657,6 +4663,7 @@ test('v5 notice source selection matches a full pass after in-place edits, debt,
                 .map(Number)[1],
             count: 1,
         })
+        markAchievementSource(state, 'completed-task')
         check()
     } finally {
         f.store.close()

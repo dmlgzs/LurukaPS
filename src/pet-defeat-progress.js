@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/pet-defeat-policy.json' with { type: 'json' }
 import { activeFormationManager, temporaryPets } from './trial-actors.js'
 
@@ -100,6 +101,7 @@ export function recordPetDefeat(c, { actorId, previousHp, hp, delta, wasDown = f
         warn('counter-exhausted')
         return false
     }
+    markAchievementSource(c.state, 'pet-defeat')
     c.state.petDefeatProgress = {
         version: 1,
         count: String(count + 1n),

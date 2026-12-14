@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { clearTaskRangeSignals } from './task-range-signal-state.js'
 import { clearMapObjects, editWorld, putWorld, worldView } from './world-object-draft.js'
 import { currentTaskChainFinished } from './task-chain-completion.js'
@@ -109,6 +110,7 @@ export function resetCampaignTasks(tables, state, run) {
     for (const id of run.task_ids) clearTaskRangeSignals(state, id)
     state.tasks = state.tasks.filter((task) => !run.task_ids.includes(task.task_id))
     if (aborted) {
+        markAchievementSource(state, 'completed-task')
         state.taskRecords = (state.taskRecords ?? []).filter((task) => !run.task_ids.includes(task.task_id))
         // Old active saves lack entry snapshots. Their still-active dungeon
         // condition is enough to rebuild its client actions without rewinding

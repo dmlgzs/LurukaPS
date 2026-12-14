@@ -20,14 +20,26 @@ export function pendingAchievementSources(state, tables) {
         prior &&
         prior.tables === tables &&
         prior.owner === state.player.basic_info.id &&
-        prior.entries === state.achievements?.entries
-    )
+        prior.entries === versions.get(state.achievements?.entries)
+    ) {
+        // A detached bag, replacement or any active debt needs a fresh net count.
+        const items = readBag(state.player)?.items
+        if (prior.bag !== versions.get(items) || (items && !trackedRows(items)) || prior.debt || state.mallDebtPack)
+            return new Set(prior.dirty).add('card-stock')
         return prior.dirty
+    }
 }
 export function acceptAchievementSources(state, tables) {
     const entries = state.achievements?.entries
     if (trackedRows(entries))
-        achievementChanges.set(state, { tables, owner: state.player.basic_info.id, entries, dirty: new Set() })
+        achievementChanges.set(state, {
+            tables,
+            owner: state.player.basic_info.id,
+            entries: versions.get(entries),
+            bag: versions.get(readBag(state.player)?.items),
+            debt: !!state.mallDebtPack,
+            dirty: new Set(),
+        })
     else achievementChanges.delete(state)
 }
 export const trackedRows = (value) => versions.has(value)

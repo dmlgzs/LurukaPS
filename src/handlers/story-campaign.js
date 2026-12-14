@@ -1,3 +1,4 @@
+import { markAchievementSource } from '../dirty-rows.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
 import { hasWorldDraft, worldView, removeWorld, putWorld } from '../world-object-draft.js'
 import { currentEmptyVictoryTaskChain, currentTaskChainFinished } from '../task-chain-completion.js'
@@ -680,6 +681,7 @@ export function registerStoryCampaign(register, tables) {
             // A fresh run replays its internal task chain. Main story receipts
             // and rewards remain independent from these dungeon-only tasks.
             c.state.tasks = c.state.tasks.filter((task) => !config.taskIds.includes(task.task_id))
+            markAchievementSource(c.state, 'completed-task')
             c.state.taskRecords = (c.state.taskRecords ?? []).filter((task) => !config.taskIds.includes(task.task_id))
             const taskPlayables = new Set()
             for (const taskId of config.taskIds)

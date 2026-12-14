@@ -1,3 +1,4 @@
+import { markAchievementSource } from '../dirty-rows.js'
 import { reconcileTaskNpcRangeReports } from '../task-npc-range-reports.js'
 import { clearTaskRangeSignals } from '../task-range-signal-state.js'
 import { reconcileTaskRangeSignals } from '../task-range-signals.js'
@@ -150,6 +151,7 @@ export function registerTasks(register, tables) {
             record = { task_id: r.u32, count: 0, time: 0 }
             c.state.taskRecords.push(record)
         }
+        markAchievementSource(c.state, 'completed-task')
         record.count++
         record.time = c.now
         clearTaskRangeSignals(c.state, r.u32)

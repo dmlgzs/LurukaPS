@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/player-damage-progress-policy.json' with { type: 'json' }
 import { finishConditionLeaves } from './finish-condition-engine.js'
 
@@ -99,6 +100,7 @@ export function recordPlayerDamageReport(c, amount) {
     } catch {
         diagnose('current-achievement-targets-unavailable')
     }
+    markAchievementSource(c.state, 'player-damage-total')
     c.state.playerDamageProgress = {
         ...saved,
         version: 1,

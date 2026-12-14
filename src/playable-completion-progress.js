@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import scenePolicy from '../configs/scene-playable-completion-policy.json' with { type: 'json' }
@@ -204,6 +205,9 @@ export function recordPlayableCompletion(tables, state, row, finish) {
     )
         return false
     ensure(old.revision < 0xffffffff, 'Playable completion revision exhausted', ErrorCode.GameConfig)
+    markAchievementSource(state, 'playable-completion')
+    markAchievementSource(state, 'scene-playables')
+    markAchievementSource(state, 'playable-star')
     state.playableCompletionProgress = {
         version: 1,
         revision: old.revision + 1,

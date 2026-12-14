@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/combo-progress-policy.json' with { type: 'json' }
 import { currentBulletSourceScope, sameBulletSourceScope } from './bullet-source-scope.js'
 
@@ -93,6 +94,7 @@ export function recordPlayerComboCompletion(c, previous, report) {
         const count = Math.max(root.maxCount, report.count),
             damage = BigInt(root.maxDamage) > BigInt(report.reported_damage) ? root.maxDamage : report.reported_damage
         if (count === root.maxCount && damage === root.maxDamage) return false
+        markAchievementSource(c.state, 'player-combo')
         c.state.comboProgress = {
             version: 1,
             revision: root.revision + 1,

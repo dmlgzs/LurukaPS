@@ -33,7 +33,14 @@ import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
 import { forkCombatJournal, combatHeader, carryDamageJournal, sharesDamageJournal } from './damage-journal.js'
 import { reuseVerifiedCollections } from './entity-layout.js'
-import { changedRows, trackedRows, registerBagView, readBag } from './dirty-rows.js'
+import {
+    changedRows,
+    trackedRows,
+    registerBagView,
+    readBag,
+    forkAchievementSources,
+    acceptAchievementSources,
+} from './dirty-rows.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
@@ -643,6 +650,7 @@ function forkCombatNotice(base, lazy = false) {
         for (const key of noticeAssets)
             if (Object.hasOwn(base.player, key)) lazyCopy(draft.player, key, base.player[key])
         registerBagView(draft.player, base.player.sbag_infos)
+        forkAchievementSources(base, draft)
     }
     draft.pets = structuredClone(base.pets)
     return draft
@@ -686,7 +694,7 @@ function forkV5Report(base) {
     assetsBefore.set(state, { player: original, events: base.taskEvents })
     if (!Object.isFrozen(base.taskEvents)) lazyCopy(state, 'taskEvents', base.taskEvents)
     for (const key of noticeAssets) lazyCopy(player, key, original[key])
-    return state
+    return forkAchievementSources(base, state)
 }
 function prepareBattleAssets(state, original) {
     const { sbag_infos: bag, soulessence_infos: souls } = original
@@ -2129,9 +2137,12 @@ export class Game {
                                         (base.petCombatSpeciesProgress?.revision ?? 0)
                                   : undefined,
                     fork: (base) =>
-                        ['CSProtoStateUpdate', 'CSProtoWorldMapPlayerPlayerAction'].includes(e.name)
-                            ? forkMovement(base, r)
-                            : forkFastCombat(base, e.name, r),
+                        forkAchievementSources(
+                            base,
+                            ['CSProtoStateUpdate', 'CSProtoWorldMapPlayerPlayerAction'].includes(e.name)
+                                ? forkMovement(base, r)
+                                : forkFastCombat(base, e.name, r),
+                        ),
                 }),
             )
         const summonNotice = e.name === 'CSProtoCreateSummon' || e.name === 'CSProtoRemoveSummon'
@@ -2627,7 +2638,11 @@ export class Game {
                 reconcileHomeStage(this.tables, state)
                 if (!battleReport) finishStamina(this.tables, state, now)
                 if (!battleReport) observeMountNoFood(context)
-                if (!battleReport) notifyAchievements(context, [], combatNotice && this.store.layoutVersion === 5)
+                if (!battleReport) {
+                    const scoped = combatNotice && this.store.layoutVersion === 5
+                    notifyAchievements(context, [], scoped)
+                    if (scoped) acceptAchievementSources(state, this.tables)
+                }
                 const collectionExploration =
                     (state.homeRevision || 0) !== homeRevision
                         ? observeCollectionExploration(this.tables, state, now)

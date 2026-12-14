@@ -1,6 +1,5 @@
-import { serialize } from 'node:v8'
 import { ErrorCode } from './error-codes.js'
-import { observeRows, writableRows, trackedRows, readBag } from './dirty-rows.js'
+import { observeRows, writableRows, trackedRows, pendingAchievementSources } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { compileCurrentFinishCondition, currentFinishEvaluator } from './finish-condition-service.js'
 
@@ -215,6 +214,7 @@ export function achievementLedger(state) {
 
 function observationRows(model, selection) {
     if (!(selection instanceof Set) || selection.size >= model.rows.length) return model.rows
+    if (selection.size > model.rows.length / 4) return model.rows.filter((row) => selection.has(row.id))
     // Do not cache a mutable caller Set. Retain catalogue order, including
     // callers whose selected IDs arrive in reverse or contain unknown IDs.
     return [...selection]
@@ -342,62 +342,58 @@ export function achievementSnapshot(tables, state, now, selection) {
     return buildSnapshot(tables, state, selection)
 }
 
-// Only index pure sources with complete dependencies. Time windows, external
-// facts and unlisted leaves always run, including in mixed expressions.
-const noticeInputs = [
-    [['level'], (s) => s.player.basic_info.lv],
-    [['completed-task'], (s) => s.taskRecords],
-    [['reading'], (s) => s.readingBooks],
-    [['world-boss'], (s) => s.worldBossKillProgress],
-    [['production', 'production-category', 'cooking-variety'], (s) => s.home?.productionProgress],
-    [['scene-playables', 'playable-star', 'playable-completion'], (s) => s.playableCompletionProgress],
-    [['hero-defeat'], (s) => s.heroDefeatProgress],
-    [['capture-talent'], (s) => s.captureTalentProgress],
-    [['enemy-break'], (s) => s.enemyBreakProgress],
-    [['player-damage-total'], (s) => s.playerDamageProgress],
-    [['player-damage-peak'], (s) => s.playerDamagePeakProgress],
-    [['card-stock'], (s) => s.mallDebtPack],
-]
-const observed = new WeakMap()
-function noticeSources(model, state) {
-    const entries = state.achievements?.entries
-    if (!trackedRows(entries)) return
+// Only audited writers participate in the combat fast path. Unknown sources,
+// time windows and mixed conditions keep their ordinary observation.
+const notifiedSources = new Set([
+    'player-damage-total',
+    'player-damage-peak',
+    'hero-defeat',
+    'pet-defeat',
+    'world-boss',
+    'capture-talent',
+    'playable-completion',
+    'scene-playables',
+    'playable-star',
+    'production',
+    'production-category',
+    'cooking-variety',
+    'enemy-break',
+    'boss-break-kill',
+    'boss-low-hp',
+    'hero-skill-kill',
+    'overlimit-damage',
+    'parry-success',
+    'player-combo',
+    'pet-signature-window',
+    'pet-combat-species',
+    'completed-task',
+    'reading',
+    'level',
+    'card-stock',
+])
+function noticeSelection(model, dirty) {
+    if (!dirty) return
     if (!model.always) {
-        const indexed = new Set(noticeInputs.flatMap(([keys]) => keys))
         model.always = new Set()
-        for (const [key, ids] of model.bySource) if (!indexed.has(key)) for (const id of ids) model.always.add(id)
+        for (const [key, ids] of model.bySource)
+            if (!notifiedSources.has(key)) for (const id of ids) model.always.add(id)
     }
-    const previous = observed.get(entries)
-    const owner = state.player.basic_info.id
-    const selected = previous?.model === model && previous.owner === owner ? new Set(model.always) : undefined
-    const stamps = []
-    const items = readBag(state.player)?.items
-    for (const [keys, read] of noticeInputs) {
-        const value = read(state)
-        // Exact small snapshots also detect edits in place and legacy records
-        // without revisions. Never retain an inventory or an unbounded history.
-        const stamp = value === undefined ? null : serialize(value)
-        const old = previous?.stamps[stamps.length]
-        stamps.push(stamp?.length > 4096 ? undefined : stamp)
-        if (!selected) continue
-        const newBag = keys[0] === 'card-stock' && (!trackedRows(items) || previous.bag?.deref() !== items)
-        if (!newBag && (stamp === old || (old && stamp?.equals(old)))) continue
-        for (const key of keys) for (const id of model.bySource.get(key) ?? []) selected.add(id)
-    }
-    return { selected, proof: { model, owner, stamps, bag: trackedRows(items) ? new WeakRef(items) : undefined } }
+    if (!dirty.size) return model.always
+    const selected = new Set(model.always)
+    for (const key of dirty) for (const id of model.bySource.get(key) ?? []) selected.add(id)
+    return selected
 }
 
 export function notifyAchievements(c, selection = [], combatNotice = false) {
-    const notice = combatNotice && noticeSources(achievementCatalogue(c.tables), c.state)
-    const observe = () => observeAchievements(c.tables, c.state, c.now, notice?.selected)
+    const rows = combatNotice
+        ? noticeSelection(achievementCatalogue(c.tables), pendingAchievementSources(c.state, c.tables))
+        : undefined
+    const observe = () => observeAchievements(c.tables, c.state, c.now, rows)
     const ids = trackedRows(c.state.achievements?.entries)
         ? observeRows(c.state, 'achievements', 'entries', observe)
         : observe()
     const changed = new Set([...selection, ...ids])
     if (changed.size) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, [...changed]))
-    // Pure memo keyed by the resulting frozen receipts. A rolled-back change
-    // has its own unreachable key. Unchanged receipts require the same inputs.
-    if (notice && trackedRows(c.state.achievements.entries)) observed.set(c.state.achievements.entries, notice.proof)
 }
 
 export function notifyWorldBossAchievements(c) {

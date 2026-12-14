@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { recordBattlePassAcquisition } from './battle-pass-tasks.js'
 import { starterEchoReward } from './starter-pet-choice.js'
 import { ErrorCode } from './error-codes.js'
@@ -159,6 +160,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             ensure(tables.find('library_readings', itemid), 'Unknown reading', ErrorCode.GameConfig)
             const books = (state.readingBooks ??= {})
             if (books[itemid]) continue
+            markAchievementSource(state, 'reading')
             books[itemid] = { book_id: itemid, book_state: 0 }
             granted.push({ itemtype, itemid, itemnum: 1 })
             continue
@@ -229,6 +231,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
                     )
                     if (basic.exp < row.exp) break
                     basic.exp -= row.exp
+                    markAchievementSource(state, 'level')
                     basic.lv++
                     const next = tables.find('player_level', basic.lv),
                         rewards = parseRewards(next.reward).filter((r) => !(r.itemtype === 10 && r.itemid === 22))
