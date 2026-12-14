@@ -4669,6 +4669,7 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
         const entries = base.achievements.entries
         assert(Object.isFrozen(entries))
         game.handlers.set(controlId, (c) => {
+            assert.ok(Object.getOwnPropertyDescriptor(c.state.player, 'sbag_infos').get)
             assert.notEqual(c.state.achievements, base.achievements)
             assert.equal(c.state.achievements.entries, entries)
             writableRows(c.state.achievements, 'entries').temporary = { value: 1 }
@@ -4682,8 +4683,12 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
         assert.equal(store.pending.get(session.id).state, base)
         assert.equal(entries.temporary, undefined)
         assert(!bag.items.some((item) => item.guid === '900'))
-        game.handlers.set(controlId, original)
+        game.handlers.set(controlId, (c, r) => {
+            assert.ok(Object.getOwnPropertyDescriptor(c.state.player, 'sbag_infos').get)
+            return original(c, r)
+        })
         control()
+        game.handlers.set(controlId, original)
         const battle = store.pending.get(session.id).state.combat
         assert(sharesDamageJournal(base.combat, battle))
         assert.equal(store.pending.get(session.id).state.achievements.entries, entries)

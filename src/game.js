@@ -639,6 +639,8 @@ function persistCombatNotice(draft, base, summon = false, lazy = false) {
 function forkCombatNotice(base, lazy = false) {
     const draft = forkWithoutPets(base, lazy)
     if (lazy) {
+        const bag = base.player.sbag_infos
+        if (Object.isFrozen(bag) && trackedRows(bag?.items)) assetsBefore.set(draft, { bag })
         for (const key of noticeCollections) if (Object.hasOwn(base, key)) lazyCopy(draft, key, base[key])
         for (const key of noticeAssets)
             if (Object.hasOwn(base.player, key)) lazyCopy(draft.player, key, base.player[key])
@@ -678,6 +680,13 @@ function movementOnly(state, base) {
 // or a mutable replacement always runs the original repairs.
 const validatedSouls = new WeakSet()
 const assetsBefore = new WeakMap()
+// Resolve the published view only while this draft's lazy bag is unopened.
+// A write, replacement or legacy repair detaches it through the usual getter.
+function noticeInventory(player, snapshot) {
+    return snapshot?.bag && Object.getOwnPropertyDescriptor(player, 'sbag_infos')?.get
+        ? snapshot.bag
+        : player.sbag_infos
+}
 function forkV5Report(base) {
     const state = forkBattleReport(base, true)
     const player = state.player
@@ -2173,8 +2182,9 @@ export class Game {
                 else {
                     essenceBefore = JSON.stringify(state.player.soulessence_infos)
                     repairSoulEssenceStars(state)
-                    bagBefore = inventoryBefore(state.player.sbag_infos)
-                    upgradeInventory(state)
+                    const bag = noticeInventory(state.player, snapshot)
+                    bagBefore = inventoryBefore(bag)
+                    upgradeInventory(state, bag.items)
                 }
                 const statePacket = (name, value, meta = {}) => {
                     if (name === 'CSProtoOnlineModeChange' && this.protocol.retiredNames.has(name)) {
@@ -2647,14 +2657,14 @@ export class Game {
                 if (!battleReport && pruneItemShortcuts(state, now))
                     context.pushBefore('CSProtoShortcutDataSync', shortcutSnapshot(state, now))
                 const playerDelta = {}
+                if (snapshot) assetsBefore.delete(state)
                 if (original) {
                     if (Object.getOwnPropertyDescriptor(state, 'taskEvents')?.get) state.taskEvents = snapshot.events
-                    assetsBefore.delete(state)
                 }
                 if (
                     original
                         ? assetChanged(state.player, 'sbag_infos', original)
-                        : inventoryChanged(bagBefore, state.player.sbag_infos)
+                        : inventoryChanged(bagBefore, noticeInventory(state.player, snapshot))
                 )
                     playerDelta.sbag_infos = state.player.sbag_infos
                 if (
