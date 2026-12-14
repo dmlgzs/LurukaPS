@@ -1186,6 +1186,19 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
     }
     return { value: input, rows: old.rows, patch, chars, count, nextOrdinal, stackMax }
 }
+// A detached read can be equal without retaining the published identity.
+// Dictionary order is significant for SQL ordinals; nested row equality keeps
+// the existing comparator semantics. No draft reference enters the old index.
+export function sameCollection(input, previous) {
+    if (input === previous) return true
+    if (!input || !previous || !Object.isFrozen(previous)) return false
+    if (!Array.isArray(input)) {
+        const keys = Object.keys(input),
+            before = Object.keys(previous)
+        if (keys.length !== before.length || keys.some((key, i) => key !== before[i])) return false
+    }
+    return isDeepStrictEqual(input, previous)
+}
 export function packCollections(state, previous, freeze, collect, plan) {
     const owned = new Set()
     const changes = [],
@@ -1231,7 +1244,7 @@ export function packCollections(state, previous, freeze, collect, plan) {
                   : changedRows(old.value, input))
         if (dirty && (name === 'worldObjects' || Array.from(dirty).every((k) => Object.hasOwn(input, k)))) {
             group = sparseGroup(name, spec, old, input, dirty, changes, freeze)
-        } else if (old?.value !== input && old?.view !== input) {
+        } else if (old?.value !== input && old?.view !== input && !sameCollection(input, old?.view ?? old?.value)) {
             group = empty(spec)
             let ordinal = 0
             const entries = spec.entries ? spec.entries(input) : Object.entries(spec.split ? spec.split(input) : input)
