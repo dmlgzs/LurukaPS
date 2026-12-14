@@ -1,4 +1,6 @@
 import { achievementFixture } from './achievement-fixture.js'
+import { notifyAchievements } from '../src/achievements.js'
+import { publishRows, readBag } from '../src/dirty-rows.js'
 import { initialPetComprehension } from '../src/pet-comprehension.js'
 import { createPets } from '../src/pets.js'
 import { petGeneProjection } from '../src/pet-gene-projection.js'
@@ -4578,6 +4580,61 @@ test('v5 writes only changed rows, preserves pending G2 and rolls back on failed
     }
 })
 
+test('v5 notice source selection matches a full pass after in-place edits, debt, bag replacement and rollback', () => {
+    const f = achievementFixture('notice-sources')
+    try {
+        const state = f.state()
+        const entries = state.achievements.entries
+        for (const row of Object.values(entries)) Object.freeze(row)
+        publishRows(Object.freeze(entries))
+        function stock(n) {
+            const items = Object.freeze([Object.freeze({ itemid: 1000001, itemtype: 3, itemnum: n, guid: '1' })])
+            publishRows(items)
+            state.player.sbag_infos = { items }
+        }
+        function check() {
+            const compare = (s, fast) => {
+                const pushes = []
+                notifyAchievements(
+                    { tables: f.tables, state: s, now: 1800000000, pushBefore: (...p) => pushes.push(p) },
+                    [],
+                    fast,
+                )
+                return { pushes, ledger: s.achievements }
+            }
+            const expected = compare(structuredClone(state), false)
+            assert.deepEqual(compare(state, true), expected)
+        }
+        stock(300)
+        state.mallDebtPack = { debt_list: [{ item_id: 1000001, item_type: 3, item_debt: '100' }] }
+        state.playerDamageProgress = { version: 1, total: '33', revision: 1, noticeRevision: 0 }
+        check()
+        check()
+        const prior = state.achievements
+        state.playerDamageProgress.total = '131'
+        state.mallDebtPack.debt_list[0].item_debt = '10'
+        check()
+        assert.equal(state.achievements.entries[5030005].value, 131)
+        assert.equal(state.achievements.entries[2020026].value, 290)
+        state.achievements = prior
+        check()
+        stock(500)
+        check()
+        assert.equal(state.achievements.entries[2020026].value, 490)
+        state.taskRecords ??= []
+        state.taskRecords.push({
+            task_id: f.tables
+                .get('achievement')
+                .find((row) => /^2007#\d+$/.test(row.finishCondition))
+                .finishCondition.split('#')
+                .map(Number)[1],
+            count: 1,
+        })
+        check()
+    } finally {
+        f.store.close()
+    }
+})
 test('v5 solo control keeps unfinished rows pending and commits a terminal achievement exactly once', (t) => {
     const file = fixture(t)
     new Store(file, { layoutVersion: 5 }).close()
@@ -4671,12 +4728,14 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
         game.handlers.set(controlId, (c) => {
             assert.ok(Object.getOwnPropertyDescriptor(c.state.player, 'sbag_infos').get)
             assert.notEqual(c.state.achievements, base.achievements)
+            assert.equal(readBag(c.state.player), bag)
             assert.equal(c.state.achievements.entries, entries)
             writableRows(c.state.achievements, 'entries').temporary = { value: 1 }
             assert(sharesDamageJournal(base.combat, c.state.combat))
             assert(writeDamageRecord(c.state.combat, key(2048), { i: 2048 }))
             assert(!sharesDamageJournal(base.combat, c.state.combat))
             c.state.player.sbag_infos.items.push({ guid: '900' })
+            assert.notEqual(readBag(c.state.player), bag)
             throw Error('cancel control')
         })
         assert.throws(control, /cancel control/)

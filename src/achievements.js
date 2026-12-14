@@ -1,5 +1,6 @@
+import { serialize } from 'node:v8'
 import { ErrorCode } from './error-codes.js'
-import { observeRows, writableRows, trackedRows } from './dirty-rows.js'
+import { observeRows, writableRows, trackedRows, readBag } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { compileCurrentFinishCondition, currentFinishEvaluator } from './finish-condition-service.js'
 
@@ -341,13 +342,62 @@ export function achievementSnapshot(tables, state, now, selection) {
     return buildSnapshot(tables, state, selection)
 }
 
-export function notifyAchievements(c, selection = []) {
-    const observe = () => observeAchievements(c.tables, c.state, c.now)
+// Only index pure sources with complete dependencies. Time windows, external
+// facts and unlisted leaves always run, including in mixed expressions.
+const noticeInputs = [
+    [['level'], (s) => s.player.basic_info.lv],
+    [['completed-task'], (s) => s.taskRecords],
+    [['reading'], (s) => s.readingBooks],
+    [['world-boss'], (s) => s.worldBossKillProgress],
+    [['production', 'production-category', 'cooking-variety'], (s) => s.home?.productionProgress],
+    [['scene-playables', 'playable-star', 'playable-completion'], (s) => s.playableCompletionProgress],
+    [['hero-defeat'], (s) => s.heroDefeatProgress],
+    [['capture-talent'], (s) => s.captureTalentProgress],
+    [['enemy-break'], (s) => s.enemyBreakProgress],
+    [['player-damage-total'], (s) => s.playerDamageProgress],
+    [['player-damage-peak'], (s) => s.playerDamagePeakProgress],
+    [['card-stock'], (s) => s.mallDebtPack],
+]
+const observed = new WeakMap()
+function noticeSources(model, state) {
+    const entries = state.achievements?.entries
+    if (!trackedRows(entries)) return
+    if (!model.always) {
+        const indexed = new Set(noticeInputs.flatMap(([keys]) => keys))
+        model.always = new Set()
+        for (const [key, ids] of model.bySource) if (!indexed.has(key)) for (const id of ids) model.always.add(id)
+    }
+    const previous = observed.get(entries)
+    const owner = state.player.basic_info.id
+    const selected = previous?.model === model && previous.owner === owner ? new Set(model.always) : undefined
+    const stamps = []
+    const items = readBag(state.player)?.items
+    for (const [keys, read] of noticeInputs) {
+        const value = read(state)
+        // Exact small snapshots also detect edits in place and legacy records
+        // without revisions. Never retain an inventory or an unbounded history.
+        const stamp = value === undefined ? null : serialize(value)
+        const old = previous?.stamps[stamps.length]
+        stamps.push(stamp?.length > 4096 ? undefined : stamp)
+        if (!selected) continue
+        const newBag = keys[0] === 'card-stock' && (!trackedRows(items) || previous.bag?.deref() !== items)
+        if (!newBag && (stamp === old || (old && stamp?.equals(old)))) continue
+        for (const key of keys) for (const id of model.bySource.get(key) ?? []) selected.add(id)
+    }
+    return { selected, proof: { model, owner, stamps, bag: trackedRows(items) ? new WeakRef(items) : undefined } }
+}
+
+export function notifyAchievements(c, selection = [], combatNotice = false) {
+    const notice = combatNotice && noticeSources(achievementCatalogue(c.tables), c.state)
+    const observe = () => observeAchievements(c.tables, c.state, c.now, notice?.selected)
     const ids = trackedRows(c.state.achievements?.entries)
         ? observeRows(c.state, 'achievements', 'entries', observe)
         : observe()
     const changed = new Set([...selection, ...ids])
     if (changed.size) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, [...changed]))
+    // Pure memo keyed by the resulting frozen receipts. A rolled-back change
+    // has its own unreachable key. Unchanged receipts require the same inputs.
+    if (notice && trackedRows(c.state.achievements.entries)) observed.set(c.state.achievements.entries, notice.proof)
 }
 
 export function notifyWorldBossAchievements(c) {

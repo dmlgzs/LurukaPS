@@ -33,7 +33,7 @@ import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
 import { forkCombatJournal, combatHeader, carryDamageJournal, sharesDamageJournal } from './damage-journal.js'
 import { reuseVerifiedCollections } from './entity-layout.js'
-import { changedRows, trackedRows } from './dirty-rows.js'
+import { changedRows, trackedRows, registerBagView, readBag } from './dirty-rows.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
@@ -639,11 +639,10 @@ function persistCombatNotice(draft, base, summon = false, lazy = false) {
 function forkCombatNotice(base, lazy = false) {
     const draft = forkWithoutPets(base, lazy)
     if (lazy) {
-        const bag = base.player.sbag_infos
-        if (Object.isFrozen(bag) && trackedRows(bag?.items)) assetsBefore.set(draft, { bag })
         for (const key of noticeCollections) if (Object.hasOwn(base, key)) lazyCopy(draft, key, base[key])
         for (const key of noticeAssets)
             if (Object.hasOwn(base.player, key)) lazyCopy(draft.player, key, base.player[key])
+        registerBagView(draft.player, base.player.sbag_infos)
     }
     draft.pets = structuredClone(base.pets)
     return draft
@@ -680,13 +679,6 @@ function movementOnly(state, base) {
 // or a mutable replacement always runs the original repairs.
 const validatedSouls = new WeakSet()
 const assetsBefore = new WeakMap()
-// Resolve the published view only while this draft's lazy bag is unopened.
-// A write, replacement or legacy repair detaches it through the usual getter.
-function noticeInventory(player, snapshot) {
-    return snapshot?.bag && Object.getOwnPropertyDescriptor(player, 'sbag_infos')?.get
-        ? snapshot.bag
-        : player.sbag_infos
-}
 function forkV5Report(base) {
     const state = forkBattleReport(base, true)
     const player = state.player
@@ -2182,7 +2174,7 @@ export class Game {
                 else {
                     essenceBefore = JSON.stringify(state.player.soulessence_infos)
                     repairSoulEssenceStars(state)
-                    const bag = noticeInventory(state.player, snapshot)
+                    const bag = readBag(state.player)
                     bagBefore = inventoryBefore(bag)
                     upgradeInventory(state, bag.items)
                 }
@@ -2635,7 +2627,7 @@ export class Game {
                 reconcileHomeStage(this.tables, state)
                 if (!battleReport) finishStamina(this.tables, state, now)
                 if (!battleReport) observeMountNoFood(context)
-                if (!battleReport) notifyAchievements(context)
+                if (!battleReport) notifyAchievements(context, [], combatNotice && this.store.layoutVersion === 5)
                 const collectionExploration =
                     (state.homeRevision || 0) !== homeRevision
                         ? observeCollectionExploration(this.tables, state, now)
@@ -2664,7 +2656,7 @@ export class Game {
                 if (
                     original
                         ? assetChanged(state.player, 'sbag_infos', original)
-                        : inventoryChanged(bagBefore, noticeInventory(state.player, snapshot))
+                        : inventoryChanged(bagBefore, readBag(state.player))
                 )
                     playerDelta.sbag_infos = state.player.sbag_infos
                 if (

@@ -2,6 +2,16 @@
 // dictionaries originating in the published index qualify for sparse writes.
 const versions = new WeakMap()
 export const trackedRows = (value) => versions.has(value)
+// Only the original lazy getter can borrow the published inventory. Detaching,
+// deleting or replacing the bag makes the next read see the draft instead.
+const bags = new WeakMap()
+export function registerBagView(player, bag) {
+    if (Object.isFrozen(bag) && trackedRows(bag?.items))
+        bags.set(Object.getOwnPropertyDescriptor(player, 'sbag_infos').get, bag)
+}
+export function readBag(player) {
+    return player && (bags.get(Object.getOwnPropertyDescriptor(player, 'sbag_infos')?.get) ?? player.sbag_infos)
+}
 const rootFields = ['storyIds', 'storyWatches', 'worldObjects', 'pets']
 export const managedFields = [...rootFields, 'gacha.history', 'player.sbag_infos.items']
 export function copyWithTrackedRows(base) {
