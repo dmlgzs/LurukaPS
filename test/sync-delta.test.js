@@ -210,39 +210,6 @@ test('ordinary playable updates change one play and full reset/init remains all_
     assert.equal(data(full[0]).plays.length, 2)
     assert.equal(data(full[0]).all_sync, true)
 })
-test('battle views preserve wire presence and uint64, follow send order and expire on payload edits', () => {
-    const p = new Protocol(cfg.base),
-        e = p.byName.get('CSProtoObjBattleInfoSync'),
-        s = { id: 1 }
-    const uuid = '18446744073709551615'
-    const create = (hp) => {
-        const input = { infos: [{ uuid, hp, sp: 0, final_blow_guid: '0', alive_state: undefined }] }
-        const payload = p.encode(e.rsp, input, true)
-        input.infos[0].hp = 999
-        return { id: e.id, payload }
-    }
-    const a = create(0),
-        b = create(2),
-        expected = data(a)
-    const decode = p.decode.bind(p)
-    let reads = 0
-    p.decode = (...args) => {
-        reads++
-        return decode(...args)
-    }
-    const send = (packets) => optimizeSyncPackets(p, s, packets, 'CSProtoBattleInfoReduce')
-    assert.deepEqual(send([b, a]), [b, a])
-    assert.equal(reads, 0)
-    assert.equal(p.takeBattleView(a.payload), undefined)
-    assert.deepEqual(optimizeSyncPackets(p, s, [packet(e.name, expected)]), [])
-    const edited = create(3)
-    create(4).payload.copy(edited.payload)
-    send([edited])
-    assert.equal(reads, 2)
-    assert.deepEqual(optimizeSyncPackets(p, s, [packet(e.name, data(edited))]), [])
-    const debug = p.encode(e.rsp, { infos: [{ uuid, debug_info: 'test' }] }, true)
-    assert.equal(p.takeBattleView(debug), undefined)
-})
 test('packet creation order cannot corrupt deduplication; cache follows physical send order', () => {
     const session = { id: 1 },
         hp = (value) => packet('CSProtoObjBattleInfoSync', { infos: [{ uuid: '11', hp: value }] })

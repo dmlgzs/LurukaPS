@@ -32,7 +32,6 @@ function supportsReportReader(type, seen = new Set()) {
 }
 export class Protocol {
     #types = new Map()
-    #battleViews = new WeakMap()
     #report
     constructor(base) {
         const protocolBytes = fs.readFileSync(path.join(base, 'configs/protocol.json'))
@@ -160,7 +159,7 @@ export class Protocol {
         if (!this.#types.has(key)) this.#types.set(key, this.root.lookupType(key))
         return this.#types.get(key)
     }
-    encode(name, value, retainBattleView = false) {
+    encode(name, value) {
         if (!name) return Buffer.alloc(0)
         const type = this.type(name)
         // Reject silently discarded field names, including nested objects.
@@ -168,24 +167,7 @@ export class Protocol {
         const msg = type.fromObject(value)
         const error = type.verify(msg)
         if (error) throw Error(`${name}: ${error}`)
-        const payload = Buffer.from(type.encode(msg).finish())
-        // Only server-generated scalar battle rows. Text may be normalized by
-        // UTF-8 on the wire, so leave debug packets on the decoder path.
-        if (
-            retainBattleView &&
-            name === 'cs.SCObjBattleInfoSync' &&
-            payload.length <= 4096 &&
-            !msg.infos.some((row) => row.debug_info)
-        ) {
-            this.#battleViews.set(payload, { bytes: Buffer.from(payload), view: toWireObject(type, msg, false) })
-        }
-        return payload
-    }
-    takeBattleView(payload) {
-        const cached = this.#battleViews.get(payload)
-        if (!cached) return
-        this.#battleViews.delete(payload)
-        if (cached.bytes.equals(payload)) return cached.view
+        return Buffer.from(type.encode(msg).finish())
     }
     checkFields(type, value) {
         for (const [key, v] of Object.entries(value)) {
@@ -204,15 +186,12 @@ export class Protocol {
         }
         const type = this.type(name)
         const fast = type === this.#report && Buffer.isBuffer(bytes)
-        return toWireObject(type, type.decode(fast ? new ReportReader(bytes) : bytes), fast)
+        return type.toObject(type.decode(fast ? new ReportReader(bytes) : bytes), {
+            longs: fast ? undefined : String,
+            bytes: String,
+            defaults: false,
+            arrays: true,
+            objects: true,
+        })
     }
-}
-function toWireObject(type, msg, fast) {
-    return type.toObject(msg, {
-        longs: fast ? undefined : String,
-        bytes: String,
-        defaults: false,
-        arrays: true,
-        objects: true,
-    })
 }

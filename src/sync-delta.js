@@ -339,12 +339,7 @@ function optimizeSyncPacketsDraft(protocol, session, packets, requestName = '', 
     // not deduplicate in packet() creation order (pushBefore can reorder it).
     const decoded = new Map()
     const read = (packet) => {
-        if (!decoded.has(packet)) {
-            const entry = protocol.byId.get(packet.id)
-            const view =
-                entry.name === 'CSProtoObjBattleInfoSync' ? protocol.takeBattleView?.(packet.payload) : undefined
-            decoded.set(packet, view ?? protocol.decode(entry.rsp, packet.payload))
-        }
+        if (!decoded.has(packet)) decoded.set(packet, protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload))
         return decoded.get(packet)
     }
     const scene = packets.some(

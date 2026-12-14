@@ -1250,7 +1250,7 @@ export class Game {
         })
         return true
     }
-    packet(id, value = {}, meta = {}, retainBattleView = false) {
+    packet(id, value = {}, meta = {}) {
         const e = typeof id === 'number' ? this.protocol.byId.get(id) : this.protocol.byName.get(id)
         if (!e?.rsp) throw Error(`No response schema for ${id}`)
         if (e.name === 'CSProtoTaskSync' && value.tasks !== undefined)
@@ -1260,7 +1260,6 @@ export class Game {
             payload: this.protocol.encode(
                 e.rsp,
                 playerDataWire(e.rsp, value, { tables: this.tables, protocol: this.protocol }),
-                retainBattleView,
             ),
             ...meta,
         }
@@ -2213,12 +2212,7 @@ export class Game {
                         }
                         if (!Object.keys(value).length) return null
                     }
-                    return this.packet(
-                        name,
-                        value,
-                        meta,
-                        battleReport && this.syncOptimization && name === 'CSProtoObjBattleInfoSync',
-                    )
+                    return this.packet(name, value, meta)
                 }
                 const emit = (target, name, value, meta) => {
                     // Same-scene pose/object deltas do not replay mode or encounters.
