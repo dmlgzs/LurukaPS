@@ -2,6 +2,7 @@ import { heroModules, petModules, templateProducts, specialAttributes } from './
 import { temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { enemyDefinition } from './enemy-state.js'
 import { findActor } from './roster-index.js'
+import { petView } from './roster-draft.js'
 import { combatBases } from './combat-base-properties.js'
 import { combatPropertyValue } from './npc-kibo-properties.js'
 import { ensure } from './handlers/common.js'
@@ -28,7 +29,7 @@ export function breakActor(c, uuid) {
     if (c.breakActors.has(uuid)) return c.breakActors.get(uuid)
     const heroes = c.state.player.heros_info.heros,
         hero = findActor(heroes, uuid) ?? temporaryHeroes(c.state).find((h) => h.guid === uuid),
-        pet = hero ? null : (findActor(c.state.pets, uuid) ?? temporaryPets(c.state).find((p) => p.guid === uuid)),
+        pet = hero ? null : (findActor(petView(c.state), uuid) ?? temporaryPets(c.state).find((p) => p.guid === uuid)),
         enemy = hero || pet ? null : enemyDefinition(c.tables, c.state, uuid, c.fixedSpawns)
     let bases, level, camp
     const skills = {}

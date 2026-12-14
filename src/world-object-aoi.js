@@ -245,7 +245,7 @@ export const isCurrentDynamicWorldObjectId = (objectId) =>
 function worldSource(tables, state, objectId, deleting) {
     const map = state.world.map_id,
         world = catalog(tables),
-        record = state.worldObjects?.[map + ':' + objectId]
+        record = worldView(state)?.[map + ':' + objectId]
     const dynamic = record?.expand_data?.dynamic_obj
     if (dynamic) {
         // Current TDWorldmapTable.IsDynamicObject06024b4b and
@@ -341,7 +341,7 @@ export function worldEnemySourceAvailable(c, value, definition, { allowReleased 
             c.state.combat?.map_id === c.state.world.map_id ? combatEntityStates(c.state.combat)[id.guid] : null
         if (life?.hp === 0 && life.alive_state === 1 && !life.captured && life.pack_id === definition.pack_id)
             return false
-        const record = c.state.worldObjects?.[`${c.state.world.map_id}:${id.objectId}`]
+        const record = worldView(c.state)?.[`${c.state.world.map_id}:${id.objectId}`]
         if (
             id.kind === 3 &&
             record?.claims?.random_habitat &&
@@ -585,7 +585,7 @@ function describeCreation(c, id) {
         const tables = scopedTables(c.tables, c.state),
             row = catalog(tables).find('worldmap_' + c.state.world.map_id, id.objectId)
         const campaign = c.state.storyCampaign,
-            record = c.state.worldObjects?.[c.state.world.map_id + ':' + id.objectId]
+            record = worldView(c.state)?.[c.state.world.map_id + ':' + id.objectId]
         if (
             campaign?.status === 2 &&
             campaign.map_id === c.state.world.map_id &&
@@ -688,7 +688,7 @@ export function createWorldObjectAoi(c, request) {
                 'Multi-slot limited boss quota hold is not implemented',
                 ErrorCode.FunctionClosed,
             )
-            const record = c.state.worldObjects?.[`${c.state.world.map_id}:${descriptor.objId}`]
+            const record = worldView(c.state)?.[`${c.state.world.map_id}:${descriptor.objId}`]
             // Native queues inactive data only when next_time+10 > time. This is
             // a quota hold, not a new-life timer: primary records remain untouched.
             heldBosses.set(descriptor.objId, {
