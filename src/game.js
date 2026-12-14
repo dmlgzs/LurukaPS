@@ -98,7 +98,6 @@ import {
 } from './esc-background.js'
 import { registerSocialWheel, prepareSocialWheel, notifySocialWheel, socialWheelSnapshot } from './social-wheel.js'
 import { ErrorCode } from './error-codes.js'
-import { readDraftField } from './query-draft.js'
 import { protocolHandlerEntry } from './protocol-registration.js'
 import { registerDownloadStartCompatibility } from './handlers/download-start.js'
 import { registerFriends } from './handlers/friends.js'
@@ -2262,8 +2261,8 @@ export class Game {
                     }
                 }
                 const petIdsBefore = petView(state).map((p) => p.guid)
-                const eggIdsBefore = (readDraftField(state, 'petEggs') || []).map((e) => e.guid)
-                const ornamentIdsBefore = (readDraftField(state, 'ornaments') || []).map((entry) => entry.guid)
+                const eggIdsBefore = (state.petEggs || []).map((e) => e.guid)
+                const ornamentIdsBefore = (state.ornaments || []).map((entry) => entry.guid)
                 const petRevision = state.petRevision || 0
                 const petSkinRevision = state.petSkinRevision ?? 0
                 const vehicleRevision = state.vehicleRevision ?? 0
@@ -2296,7 +2295,7 @@ export class Game {
                 const beforeDamagePeakNoticeRevision = state.playerDamagePeakProgress?.noticeRevision ?? 0
                 const beforeWeeklyRecords = state.weeklyDungeonRecords
                 const appearanceRevision = state.appearanceRevision ?? 0
-                const handbookBonusesBefore = readDraftField(state, 'petHandbookBonuses')
+                const handbookBonusesBefore = state.petHandbookBonuses
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
                 const playerLevelBefore = state.player.basic_info.lv
                 const taskItemRevision = state.taskItemRevision ?? 0

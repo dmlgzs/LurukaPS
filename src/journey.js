@@ -690,11 +690,11 @@ function sourceRevisions(state, model, now) {
         crisisClears: crisisRevision(state),
         // Full typed root validation belongs to evaluation after a real revision
         // change, not a scan of every historical puzzle on stable requests.
-        petPuzzle: readDraftField(state, 'petPuzzleProgress')?.revision ?? 0,
-        captureTalent: readDraftField(state, 'captureTalentProgress')?.revision ?? 0,
+        petPuzzle: state.petPuzzleProgress?.revision ?? 0,
+        captureTalent: state.captureTalentProgress?.revision ?? 0,
         pet: state.petRevision ?? 0,
         home: state.homeRevision ?? 0,
-        chest: readDraftField(state, 'worldChestHistory')?.total ?? 0,
+        chest: state.worldChestHistory?.total ?? 0,
         reputation: state.reputationRevision ?? 0,
         forge: forgeProgressRevision(state),
         material: materialClearRevision(state),

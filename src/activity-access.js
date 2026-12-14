@@ -1,5 +1,4 @@
 import fs from 'node:fs'
-import { readDraftField } from './query-draft.js'
 import { configTime, staticTimeRow } from './time-definitions.js'
 import { taskNodeCompleted } from './tasks.js'
 import { homeCondition } from './home-grid.js'
@@ -37,7 +36,7 @@ export function activityUnlocked(row, state, tables) {
     ensure(system, 'Activity system unlock configuration unavailable', ErrorCode.GameConfig)
     const prepared = preparedSystemAccess(tables, state, system.id)
     if (!(prepared === undefined ? homeCondition(system.unlockCondi, state) : prepared)) return false
-    const quick = readDraftField(state, 'activities')?.[row.id]?.quick_unlock_status
+    const quick = state.activities?.[row.id]?.quick_unlock_status
     ensure(
         quick === undefined || quick === 0 || quick === 1,
         'Invalid saved activity quick unlock status',

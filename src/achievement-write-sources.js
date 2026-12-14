@@ -2,7 +2,6 @@ import { markAchievementSource, readBag, trackedRows } from './dirty-rows.js'
 import { hasWorldDraft, worldView } from './world-object-draft.js'
 import { hasPetDraft, petView } from './roster-draft.js'
 import { isDeepStrictEqual } from 'node:util'
-import { trackDraftGetter, readDraftField } from './query-draft.js'
 
 const roots = new Map()
 function sources(fields, keys) {
@@ -137,11 +136,11 @@ export function checkAchievementWrites(state) {
 const inputs = {
     player: {
         level: (p) => p?.basic_info?.lv,
-        'hero-roster': (p) => p && readDraftField(p, 'heros_info')?.heros,
-        'starter-formation': (p) => p && readDraftField(p, 'group_mgrs'),
-        'shared-counter': (p) => p && readDraftField(p, 'soulessence_infos')?.soulessences,
+        'hero-roster': (p) => p?.heros_info?.heros,
+        'starter-formation': (p) => p?.group_mgrs,
+        'shared-counter': (p) => p?.soulessence_infos?.soulessences,
         'card-stock': (p) => readBag(p)?.items,
-        ornaments: (p) => p && readDraftField(p, 'heros_info')?.heros,
+        ornaments: (p) => p?.heros_info?.heros,
     },
     combat: { 'starter-formation': (b) => !!b?.npcDuel },
     world: {
@@ -237,7 +236,6 @@ export function watchAchievementWrites(state, base) {
                 install()
             } else current = { value, writable: true, configurable: true, enumerable: descriptor.enumerable }
         }
-        trackDraftGetter(get, descriptor.get)
         install()
         check.push(() => {
             if (!exposed && Object.getOwnPropertyDescriptor(state, field)?.get !== get) {
