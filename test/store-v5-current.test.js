@@ -1,4 +1,7 @@
 import { achievementFixture } from './achievement-fixture.js'
+import { initialPetComprehension } from '../src/pet-comprehension.js'
+import { createPets } from '../src/pets.js'
+import { petGeneProjection } from '../src/pet-gene-projection.js'
 import { deltaPage } from '../src/mail-history.js'
 import { rememberCombatEnemyPresentation } from '../src/combat-enemy-lifecycle.js'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
@@ -730,6 +733,60 @@ test('v5 pet edits preserve old GUID lookups, copied descendants and legacy list
         assert.equal(pets[1].name, 'legacy')
     } finally {
         again.close()
+    }
+})
+test('v5 feeding targets one pet and rolls back the fruit debit with a rejected DNA change', (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const { store, tables, session, call, state } = achievementFixture('v5-fruit', file)
+    try {
+        let guid, fruit
+        store.transact(session.id, 0, (s) => {
+            const [, target] = createPets(tables, s, 500002, 2)
+            guid = target.guid
+            target.auto_state = 1
+            s.home.workStates = { version: 1, managed: { [guid]: 1 } }
+            target.comprehension = initialPetComprehension(tables, 1001, () => 0)
+            target.gene_infos = target.gene_infos.slice(0, 1)
+            target.gene_state = 1
+            fruit = tables
+                .get('pet_feed_item')
+                .find(
+                    (f) =>
+                        f.type === 3 &&
+                        !target.gene_infos.some((g) => g.gene_id === f.dnaParam) &&
+                        petGeneProjection(tables, f.dnaParam).mode === 'numeric',
+                )
+            addItems(s, [
+                { itemid: fruit.id, itemnum: 1 },
+                { itemid: 1700001, itemnum: 1 },
+            ])
+        })
+        const pack = CombatLayout.prototype.pack,
+            touched = []
+        t.mock.method(CombatLayout.prototype, 'pack', function (id, s, revision, base) {
+            const rows = base.collections.get('pets').value
+            assert.equal(s.pets[0], rows[0])
+            touched.push([...petDelta(rows, s.pets)])
+            return pack.call(this, id, s, revision, base)
+        })
+        const feed = () => call('UseGeneFruitReq', { pet_id: guid, item_id: fruit.id, slot_pos: 0 })
+        const before = state()
+        store.db.exec(
+            "CREATE TRIGGER reject_gene BEFORE UPDATE OF gene_infos ON pets BEGIN SELECT RAISE(ABORT,'reject gene');END",
+        )
+        assert.throws(feed, /reject gene/)
+        assert.deepEqual(state(), before)
+        store.db.exec('DROP TRIGGER reject_gene')
+        feed()
+        call('LvUpComprehension', { pet_id: guid, items: [{ item_id: 1700001, item_num: 1 }] })
+        const after = state()
+        assert.equal(after.pets[1].auto_state, 0)
+        assert.equal(after.pets[1].gene_infos.at(-1).gene_id, fruit.dnaParam)
+        assert.notDeepEqual(after.pets[1].comprehension, before.pets[1].comprehension)
+        assert.deepEqual(touched, [[1], [1], [1]])
+    } finally {
+        store.close()
     }
 })
 test('v5 pet name, lock and skin requests edit only the selected row and roll back rejected SQL', (t) => {

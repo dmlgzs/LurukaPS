@@ -5,6 +5,7 @@ import { ErrorCode } from './error-codes.js'
 import { farmWorkSlots } from './farm-work-context.js'
 import { observeHomeEmptyWork } from './home-empty-work-progress.js'
 import { createHash } from 'node:crypto'
+import { editPet, hasPetDraft, petView } from './roster-draft.js'
 
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value),
     positive = (value) => Number.isSafeInteger(value) && value > 0,
@@ -66,7 +67,7 @@ function collectionState(tables, state, build, pet) {
 // Call only inside the existing login/home/pet transaction after job clocks
 // settle. There is no per-pet timer or extra database write.
 export function refreshHomeWorkState(tables, state, now, connectionKey) {
-    if (!policy.enabled || !state.home || !Array.isArray(state.pets)) return false
+    if (!policy.enabled || !state.home || !Array.isArray(petView(state))) return false
     const ledger = state.home.workStates
     if (ledger !== undefined && (!object(ledger) || ledger.version !== 1 || !object(ledger.managed))) return false
     const previous = ledger?.managed ?? {},
@@ -78,7 +79,7 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
         intervals = new Map(),
         builds = state.home.builds ?? [],
         byBuild = new Map(builds.map((build) => [build.guid, build]))
-    for (const pet of state.pets) {
+    for (const pet of petView(state)) {
         if (pet.type !== 1 || pet.trial || pet.trail || pet.is_trial || pet.abyss) continue
         let identity
         try {
@@ -187,8 +188,9 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
         const pet = owned.get(ranch.harvest_pet)
         if (pet?.work_status === 6 && pet.work_build === ranch.block_id) offer(pet, states.normal)
     }
-    const workers = []
-    let pets = state.pets,
+    const workers = [],
+        trackedRoster = hasPetDraft(state)
+    let pets = petView(state),
         changed = false
     for (let index = 0; index < pets.length; index++) {
         const pet = pets[index],
@@ -216,9 +218,11 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
             })
         }
         if (pet.auto_state === next) continue
-        if (!changed) pets = [...pets]
-        const copy = { ...pet, auto_state: next }
-        pets[index] = copy
+        if (trackedRoster) editPet(state, pet.guid, index).auto_state = next
+        else {
+            if (!changed) pets = [...pets]
+            pets[index] = { ...pet, auto_state: next }
+        }
         changed = true
     }
     const ledgerChanged =
@@ -226,7 +230,7 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
         Object.entries(nextManaged).some(([id, value]) => previous[id] !== value)
     if (ledgerChanged) state.home = { ...state.home, workStates: { version: 1, managed: nextManaged } }
     if (changed || ledgerChanged) {
-        state.pets = pets
+        if (!trackedRoster) state.pets = pets
         state.petRevision = (state.petRevision ?? 0) + 1
     }
     const emptyChanged = observeHomeEmptyWork(tables, state, now, workers)

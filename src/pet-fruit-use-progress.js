@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { petView } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 import { parsePetGuid, petGuidOwner } from './pet-guid.js'
 
@@ -68,7 +69,7 @@ export function petFruitUseValue(tables, state, tokens) {
 }
 function permanentOwner(state, pet) {
     if (
-        !state.pets.includes(pet) ||
+        !petView(state).includes(pet) ||
         pet.trial ||
         pet.trail ||
         pet.is_trial ||

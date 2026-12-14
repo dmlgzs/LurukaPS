@@ -1,5 +1,6 @@
 import policy from '../configs/home-totem-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
+import { petView } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 
 const caches = new WeakMap(),
@@ -111,7 +112,7 @@ export function homeTotemAttributes(tables, state) {
 }
 export function isHomeTotemRecipient(state, actor, kind, slot) {
     if (actor.trial || actor.trail || actor.is_trial || actor.abyss || actor.type === 2) return false
-    const owned = kind === 'hero' ? state.player.heros_info.heros : state.pets
+    const owned = kind === 'hero' ? state.player.heros_info.heros : petView(state)
     // Full roster sync already knows this position. A reordered list or
     // detached actor still needs the ordinary ownership check.
     if (Number.isInteger(slot) && slot >= 0 && slot < owned.length && owned[slot] === actor) return true

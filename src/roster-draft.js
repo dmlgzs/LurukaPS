@@ -13,10 +13,11 @@ export function petView(state) {
 export function hasPetDraft(state) {
     return !!current(state)
 }
-export function editPet(state, guid) {
+export function editPet(state, guid, slot) {
     const draft = current(state)
     if (!draft) return state.pets.find((p) => p.guid === guid)
-    const i = draft.rows.findIndex((p) => p.guid === guid)
+    const i =
+        Number.isInteger(slot) && draft.rows[slot]?.guid === guid ? slot : draft.rows.findIndex((p) => p.guid === guid)
     if (i < 0) return
     if (draft.rows === draft.base) draft.rows = draft.base.slice()
     if (!draft.keys.has(i)) {

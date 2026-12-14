@@ -1,5 +1,6 @@
 import { invalidateTrackedHeroes, observeAcceptedHeroVitals } from './medicine-state.js'
 import { numericGeneAttributes } from './pet-gene-numeric.js'
+import { petView } from './roster-draft.js'
 import { geneStartupSkills } from './pet-dna-skills.js'
 import { vehicleBattleAttributes } from './vehicles.js'
 import { petSoulAttributes } from './pet-star-soul.js'
@@ -382,7 +383,7 @@ export function syncBattle(
         delete c.state.combat.energySpecs
     }
     const heros = refreshBattleState(c.tables, c.state)
-    const roster = [...c.state.pets, ...temporaryPets(c.state)],
+    const roster = [...petView(c.state), ...temporaryPets(c.state)],
         pets = []
     for (const [slot, pet] of roster.entries())
         if (selected(pet.guid) && c.tables.find('template_value', pet.config_id))

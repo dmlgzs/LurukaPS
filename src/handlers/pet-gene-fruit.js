@@ -1,4 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
+import { editPet } from '../roster-draft.js'
 import { ensure } from './common.js'
 import { planGeneFruit } from '../pet-gene-fruit.js'
 import { petInActiveNpcDuel } from '../npc-kibo-duel.js'
@@ -7,7 +8,7 @@ import { spend } from '../inventory.js'
 import { recordSuccessfulPetFruitUse } from '../pet-fruit-use-progress.js'
 export function registerGeneFruit(on) {
     on('UseGeneFruitReq', (c, r) => {
-        const pet = c.state.pets.find((p) => p.guid === String(r.pet_id))
+        const pet = editPet(c.state, String(r.pet_id))
         ensure(pet, 'Pet is not owned', ErrorCode.PetNotExist)
         ensure(!pet.trial && !pet.trail, 'Temporary pet cannot be fed', ErrorCode.InvalidArgument)
         ensure(!petInActiveNpcDuel(c.state, pet.guid), 'Pet is in the active duel roster', ErrorCode.PetInBattle)
