@@ -1,7 +1,7 @@
 import { compileFinishCondition, evaluateFinishCondition } from './finish-condition-engine.js'
 import { compileRegisteredFinishSource, readRegisteredFinishSource } from './finish-condition-sources.js'
 import { compileSnapshotFinishSource, readSnapshotFinishSource } from './finish-condition-snapshot-sources.js'
-import { readingAchievementSources } from './achievement-write-sources.js'
+import { readingAchievementSources, hasAchievementWriteTracking } from './achievement-write-sources.js'
 
 const caches = new WeakMap()
 export function compileCurrentFinishCondition(tables, text, context) {
@@ -32,6 +32,11 @@ export function evaluateCurrentFinishCondition(program, context) {
 // returned reader and all computed values live only for that pass.
 export function currentFinishEvaluator(context, scope) {
     const ctx = { ...context, facts: context.facts ?? new Map(), scope }
+    const tracked = hasAchievementWriteTracking(ctx.state)
+    const sourceValue = (leaf) =>
+        leaf.sourceKey.startsWith('snapshot:')
+            ? readSnapshotFinishSource(ctx, leaf)
+            : readRegisteredFinishSource(ctx, leaf)
     const prefix = JSON.stringify([
         'finish-source',
         ctx.state?.player?.basic_info?.id,
@@ -45,11 +50,7 @@ export function currentFinishEvaluator(context, scope) {
         if (!ctx.facts.has(key))
             ctx.facts.set(
                 key,
-                readingAchievementSources(ctx.state, () =>
-                    leaf.sourceKey.startsWith('snapshot:')
-                        ? readSnapshotFinishSource(ctx, leaf)
-                        : readRegisteredFinishSource(ctx, leaf),
-                ),
+                tracked ? readingAchievementSources(ctx.state, () => sourceValue(leaf)) : sourceValue(leaf),
             )
         return ctx.facts.get(key)
     }
