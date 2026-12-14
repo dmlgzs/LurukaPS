@@ -609,7 +609,10 @@ function receiptBlocks(emit, kind, values, previous, tails) {
         capacity = effects ? 24 : 64
     // Sliding receipts lose a prefix. Align the surviving suffix with its
     // old last block so a single eviction doesn't rewrite every full block.
-    const prior = previous[kind]
+    // Reuse surviving effect boundaries after deletion. Merge small fragments
+    // rather than growing a new block on every eviction.
+    const starts = effects ? (tails.effectBlock = []) : null
+    const prior = !effects && previous[kind]
     if (prior) {
         const tail = prior.pairs ?? (prior.encoded ? JSON.parse(prior.encoded) : null)
         const end = keys.lastIndexOf(tail ? tail.at(-1)?.[0] : prior.last) + 1
@@ -621,12 +624,19 @@ function receiptBlocks(emit, kind, values, previous, tails) {
         }
     }
     for (const key of keys) {
-        if (block.length === capacity || (effects && block.length && block[0][1]?.tar_id !== values[key]?.tar_id)) {
+        if (
+            block.length === capacity ||
+            (effects &&
+                block.length &&
+                (block[0][1]?.tar_id !== values[key]?.tar_id ||
+                    (block.length >= 12 && previous.effectBlock?.[index + 1] === key)))
+        ) {
             emit(kind, String(index), block, index)
             index++
             block = []
             if (!effects) capacity = 64
         }
+        if (effects && !block.length) starts.push(key)
         block.push([key, native ? true : values[key]])
     }
     emit(kind, String(index), block, index)
@@ -1328,6 +1338,7 @@ export class CombatLayout {
             const v = index.position[i]
             if (v !== null) assign(['x', 'y', 'z'].includes(key) ? state.world.pos : state.world, key, v)
         }
+        const starts = index.tails.effectBlock ? null : []
         for (const r of index.rows.values()) {
             const value =
                 r.pairs ??
@@ -1339,7 +1350,9 @@ export class CombatLayout {
                         ? r.value
                         : structuredClone(r.value))
             restoreRow(state, r.kind, r.key, value)
+            if (starts && r.kind === 'effectBlock') starts.push(value[0]?.[0])
         }
+        if (starts?.length) index.tails.effectBlock = starts
         restoreCollections(state, index, borrow, managedRows, freeze)
         for (const [kind, g] of index.groups) {
             let pair = nestedDomain.get(kind)

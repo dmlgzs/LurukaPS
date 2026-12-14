@@ -4602,6 +4602,64 @@ test('v5 stores one energy row per actor, keeps legacy rates and rolls back a ch
         again.close()
     }
 })
+test('v5 effect eviction preserves unchanged blocks across cold load, rollback and asynchronous flush', async (t) => {
+    const file = fixture(t),
+        data = seed()
+    const effect = (i) => ({ tar_id: '9', buff: { layer: i } })
+    data.combat.elements = Object.fromEntries(Array.from({ length: 2048 }, (_, i) => ['e' + i, effect(i)]))
+    const initial = new Store(file, { layoutVersion: 5 })
+    try {
+        initial.login('sample', () => data)
+    } finally {
+        initial.close()
+    }
+    const store = new Store(file)
+    try {
+        // The asynchronous writer uses a different SQLite connection.
+        store.db.exec(`CREATE TABLE touched(k TEXT);
+            CREATE TRIGGER changed AFTER UPDATE ON combat_states WHEN NEW.kind='effectBlock'
+              BEGIN INSERT INTO touched VALUES(NEW.entity_key); END;
+            CREATE TRIGGER added AFTER INSERT ON combat_states WHEN NEW.kind='effectBlock'
+              BEGIN INSERT INTO touched VALUES(NEW.entity_key); END;
+            CREATE TRIGGER removed AFTER DELETE ON combat_states WHEN OLD.kind='effectBlock'
+              BEGIN INSERT INTO touched VALUES(OLD.entity_key); END;`)
+        const shift = (s) => {
+            delete s.combat.elements.e0
+            s.combat.elements.e2048 = effect(2048)
+        }
+        assert.throws(
+            () =>
+                store.transact(
+                    1,
+                    10705,
+                    (s) => {
+                        shift(s)
+                        throw Error('abort effects')
+                    },
+                    { defer: true },
+                ),
+            /abort effects/,
+        )
+        assert.deepEqual(store.load(1).state.combat.elements, data.combat.elements)
+        store.transact(1, 10705, shift, { defer: true })
+        await store.flushDeferred()
+        shift(data)
+        assert.deepEqual(store.load(1).state.combat.elements, data.combat.elements)
+        const touched = store.db.prepare('SELECT k FROM touched ORDER BY k').pluck().all()
+        assert.equal(touched.length, 2)
+        assert.deepEqual(touched, ['0', '85'])
+    } finally {
+        store.close()
+    }
+    const reopened = new Store(file)
+    try {
+        const actual = reopened.load(1).state.combat.elements
+        assert.deepEqual(Object.keys(actual), Object.keys(data.combat.elements))
+        assert.deepEqual(actual, data.combat.elements)
+    } finally {
+        reopened.close()
+    }
+})
 test('v5 bounded effects preserve order, owner changes, removal and exact SP after asynchronous flush', async (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 }),
