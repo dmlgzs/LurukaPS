@@ -34,7 +34,7 @@ export function breakActor(c, uuid) {
     const skills = {}
     if (hero || pet) {
         const info = hero
-                ? heroModules(c.tables, c.state, hero)
+                ? heroModules(c.tables, c.state, hero, true)
                 : petModules(c.tables, c.state, pet, [...heroes, ...temporaryHeroes(c.state)]),
             attrs = new Map()
         for (const module of info.modules)

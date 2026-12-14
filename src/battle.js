@@ -56,7 +56,7 @@ const products = new WeakMap()
 export function templateProducts(base, factors) {
     return multiplyTemplates(parsePairs(base, false), parsePairs(factors, false))
 }
-function multiplyTemplates(a, b) {
+function multiplyTemplates(a, b, borrow = false) {
     let byFactor = products.get(a)
     if (!byFactor) products.set(a, (byFactor = new WeakMap()))
     let result = byFactor.get(b)
@@ -65,7 +65,7 @@ function multiplyTemplates(a, b) {
         for (const [id, n] of a) if (b.has(id)) result.set(id, n * b.get(id))
         byFactor.set(b, result)
     }
-    return new Map(result)
+    return borrow ? result : new Map(result)
 }
 // Scalar consumers cannot mutate the private cached Map.
 export function pairValue(value, id) {
@@ -94,8 +94,13 @@ function canonicalHeroSkillId(battleInfo, id) {
         ? Math.floor(battleInfo.id / 100) * 100 + (id % 100)
         : id
 }
-function heroSkills(tables, config, hero, grade = heroGradeEffects(hero)) {
-    const runeSkills = runeBonuses(tables, hero).skills
+function heroSkills(
+    tables,
+    config,
+    hero,
+    grade = heroGradeEffects(hero),
+    runeSkills = runeBonuses(tables, hero).skills,
+) {
     const gradeSources = new Map([...grade.switches].map(([source, target]) => [target, source]))
     const battleInfo = heroBattleConfig(tables, hero)
     const selected = battleInfo || config
@@ -188,7 +193,23 @@ export function petSkillSlotBindings(tables, state, pet) {
     return bindings
 }
 
-export function heroModules(tables, state, hero) {
+// Only the pure template product is shared. Both input strings participate
+// in its identity; rune additions must precede truncation on a private Map.
+const baseRows = new WeakMap()
+function heroBaseRows(base, factors, runes, readOnly) {
+    const borrow = readOnly && !runes.size
+    const attributes = multiplyTemplates(base, factors, borrow)
+    if (borrow && baseRows.has(attributes)) return baseRows.get(attributes)
+    for (const [id, value] of runes)
+        attributes.set(id, (attributes.get(id) ?? 0) + value * (specialAttributes.has(id) ? 10000 : 1))
+    const rows = wireAttributes(attributes)
+    if (borrow && rows.length <= 256) {
+        for (const row of rows) Object.freeze(row)
+        baseRows.set(attributes, Object.freeze(rows))
+    }
+    return rows
+}
+export function heroModules(tables, state, hero, readOnlyBase = false) {
     if (hero.abyss) {
         const data = state.abyssRun?.heroAttrs?.[hero.guid]
         if (!data) throw Error('Abyss hero attribute snapshot unavailable')
@@ -200,17 +221,17 @@ export function heroModules(tables, state, hero) {
     const growth = requireRow(tables, 'template_hero', hero.hero_lv)
     const factors = parsePairs(requireRow(tables, 'template_value', property.baseAttributeId).baseAttribute, false)
     const base = parsePairs(requireRow(tables, 'template_value', growth.baseAttribute).baseAttribute, false)
-    const attributes = multiplyTemplates(base, factors)
-    for (const [id, value] of runeBonuses(tables, hero).attrs)
-        attributes.set(id, (attributes.get(id) ?? 0) + value * (specialAttributes.has(id) ? 10000 : 1))
+    const runes = runeBonuses(tables, hero)
+    const attrs = heroBaseRows(base, factors, runes.attrs, readOnlyBase)
+    const grade = heroGradeEffects(hero)
     const modules = [
         {
             module_type: 0,
             sub_modules: [
                 {
                     sub_module_id: 0,
-                    attrs: { attrs: wireAttributes(attributes) },
-                    skills: { skills: heroSkills(tables, config, hero) },
+                    attrs: { attrs },
+                    skills: { skills: heroSkills(tables, config, hero, grade, runes.skills) },
                 },
             ],
         },
@@ -249,7 +270,6 @@ export function heroModules(tables, state, hero) {
             },
         ],
     })
-    const grade = heroGradeEffects(hero)
     modules.push({
         // CBT3 HeroAttrModuleType.HamtHeroGrade = 10 (dump.cs).
         module_type: 10,
