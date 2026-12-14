@@ -11,6 +11,10 @@ export function forkAchievementSources(base, draft, restored = false) {
     return draft
 }
 const entryToken = (state) => versions.get(state.achievements?.entries) ?? state.achievements?.entries
+export function invalidateAchievementSources(state) {
+    const prior = achievementChanges.get(state)
+    if (prior) achievementChanges.set(state, { ...prior, invalidated: true })
+}
 export function markAchievementSource(state, source) {
     const prior = achievementChanges.get(state)
     if (prior && !prior.dirty.has(source))
@@ -20,6 +24,7 @@ export function pendingAchievementSources(state, tables, now, deadlines) {
     const prior = achievementChanges.get(state)
     if (
         prior &&
+        !prior.invalidated &&
         prior.tables === tables &&
         prior.owner === state.player.basic_info.id &&
         prior.entries === entryToken(state)
@@ -57,7 +62,8 @@ export function acceptAchievementSources(state, tables, now, deadlines) {
 }
 export function achievementSourcesDue(state, tables, now) {
     const prior = achievementChanges.get(state)
-    if (!prior || prior.tables !== tables || prior.owner !== state.player?.basic_info?.id) return false
+    if (!prior || prior.owner !== state.player?.basic_info?.id) return false
+    if (prior.invalidated || prior.tables !== tables) return true
     return now < prior.now || [...(prior.deadlines?.values() ?? [])].some((at) => at <= now)
 }
 export const trackedRows = (value) => versions.has(value)

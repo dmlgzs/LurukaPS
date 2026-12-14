@@ -2,7 +2,7 @@ import { CombatLayout, createLayout, ensureLayoutColumns } from './combat-layout
 import { queryDraft } from './query-draft.js'
 import { manageWorld } from './world-object-draft.js'
 import { managePets } from './roster-draft.js'
-import { copyWithTrackedRows, forkAchievementSources } from './dirty-rows.js'
+import { copyWithTrackedRows, forkAchievementSources, invalidateAchievementSources } from './dirty-rows.js'
 import { watchAchievementWrites } from './achievement-write-sources.js'
 import { createHistoryIndex, historyReader, copyDecoded } from './entity-layout.js'
 import { homeDeadlines } from './home-deadlines.js'
@@ -785,7 +785,7 @@ export class Store {
             .transaction(() => {
                 const primary = this.#edit(id, skipUnchanged, managedRows)
                 const { state } = primary
-                if (!achievementSources) forkAchievementSources(null, state)
+                if (!achievementSources) invalidateAchievementSources(state)
                 const previous = skipUnchanged && !primary.unchanged ? JSON.stringify(state) : null
                 // Rare social operations may update another account. Borrow no
                 // live pending state, and publish neither account before the
@@ -798,7 +798,7 @@ export class Store {
                         const draft = this.#edit(peer)
                         // A peer is outside the primary request's write barriers.
                         // Its next observation must establish a new full baseline.
-                        forkAchievementSources(null, draft.state)
+                        invalidateAchievementSources(draft.state)
                         related.set(peer, draft)
                     }
                     return related.get(peer).state

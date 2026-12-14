@@ -53,6 +53,14 @@ test('related-account writes invalidate only the committed peer lineage and oute
             { achievementSources: true },
         )
         assert.equal(baseline(), undefined)
+        assert(
+            db.read(2, (state) => achievementSourcesDue(state, tables, 100)),
+            'invalidated peer must wake for a full check even without a new request',
+        )
+        assert(
+            db.read(1, (state) => achievementSourcesDue(state, {}, 100)),
+            'a new Tables instance invalidates the idle baseline',
+        )
         assert.equal(db.load(2).state.sample, 1)
     } finally {
         db.close()
