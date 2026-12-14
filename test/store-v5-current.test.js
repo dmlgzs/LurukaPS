@@ -1,5 +1,5 @@
 import { achievementFixture } from './achievement-fixture.js'
-import { notifyAchievements } from '../src/achievements.js'
+import { notifyAchievements, achievementCatalogue } from '../src/achievements.js'
 import { recordPlayerDamageReport } from '../src/player-damage-progress.js'
 import { shopClearAlternativeValue } from '../src/shop-clear-progress.js'
 import { refreshWindow } from '../src/shops.js'
@@ -4640,8 +4640,8 @@ test('v5 notice source selection matches a full pass after in-place edits, debt,
         state.playerDamageProgress = { version: 1, total: '33', revision: 1, noticeRevision: 0 }
         check()
         check()
+        assert.equal(achievementCatalogue(f.tables).always.size, 0)
         const prior = state.achievements
-        acceptAchievementSources(state, f.tables)
         assert(recordPlayerDamageReport({ state, tables: f.tables, now: 1800000000 }, 98n))
         assert.equal(state.playerDamageProgress.noticeRevision, 0)
         assert.ok(pendingAchievementSources(state, f.tables).has('player-damage-total'))
@@ -4651,11 +4651,16 @@ test('v5 notice source selection matches a full pass after in-place edits, debt,
         assert.equal(state.achievements.entries[2020026].value, 290)
         state.achievements = prior
         check()
-        acceptAchievementSources(state, f.tables)
         stock(500)
         check()
         assert.equal(state.achievements.entries[2020026].value, 490)
-        acceptAchievementSources(state, f.tables)
+        delete state.mallDebtPack
+        check()
+        check()
+        assert.equal(pendingAchievementSources(state, f.tables, 1800000000, new Map()).size, 0)
+        state.specialMissProgress = { version: 1, count: '1' }
+        markAchievementSource(state, 'special-miss')
+        check()
         state.taskRecords ??= []
         state.taskRecords.push({
             task_id: f.tables

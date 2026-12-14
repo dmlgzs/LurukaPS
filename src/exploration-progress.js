@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -114,6 +115,8 @@ function applyExplorationProgress(tables, state, now, completed, cumulative) {
         changedMaps.add(goal.regionid)
     }
     if (!changedMissions.length) return null
+    markAchievementSource(state, 'pet-area')
+    markAchievementSource(state, 'state-counter')
     state.exploration = exploration
     return { map_info: [...changedMaps].map((id) => maps.get(id)), mission_info: changedMissions, login: false }
 }

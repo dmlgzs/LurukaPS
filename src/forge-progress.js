@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
@@ -319,6 +320,7 @@ export function recordForgeProgressClaim(tables, state, job, output) {
     counts[key] = next
     const sources =
         source.version === 2 ? { ...previous.sources, [namespace]: sourceDefinition(source) } : previous.sources
+    markAchievementSource(state, 'forge')
     state.home.forgeProgress = { version: 1, revision, counts, ...(sources ? { sources } : {}) }
     return true
 }

@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/login-day-progress-policy.json' with { type: 'json' }
@@ -100,6 +101,7 @@ export function recordLoginDay(tables, state, now) {
         'Login day counter overflow',
         ErrorCode.GameConfig,
     )
+    markAchievementSource(state, 'login-days')
     state.loginDayProgress = {
         version: 1,
         timezoneHours: data.timezoneHours,

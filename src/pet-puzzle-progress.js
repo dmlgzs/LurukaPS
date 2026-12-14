@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { temporaryPets, temporaryHeroes, activeFormationManager } from './trial-actors.js'
@@ -160,6 +161,8 @@ function record(c, key, origin, context) {
         'Invalid pet puzzle completion clock/count',
         ErrorCode.GameConfig,
     )
+    markAchievementSource(c.state, 'pet-puzzles')
+    markAchievementSource(c.state, 'pet-puzzle-elements')
     c.state.petPuzzleProgress = {
         version: 1,
         revision: ledger.revision + 1,

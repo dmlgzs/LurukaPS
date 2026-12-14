@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -150,6 +151,7 @@ export function recordPetStarSoulProgress(tables, state, pet) {
     ensure(id !== null && fact, 'Temporary or untrained pet cannot record star-soul progress', ErrorCode.GameConfig)
     const previous = saved.entries[id]
     if (!previous || BigInt(fact.level) > BigInt(previous.level)) {
+        markAchievementSource(state, 'pet-starsoul')
         saved.entries[id] = fact
         ensure(saved.revision < Number.MAX_SAFE_INTEGER, 'Star-soul progress revision overflow', ErrorCode.GameConfig)
         saved.revision++

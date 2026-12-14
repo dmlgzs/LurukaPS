@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import {
@@ -66,6 +67,8 @@ function remove(c, notify) {
     retireTrialActors(c.state, [...old.heroes, ...old.pets])
     c.state.player.group_mgrs = c.state.player.group_mgrs.filter((x) => x.type !== 8)
     if (old.previous_manager) c.state.player.group_mgrs.push(clone(old.previous_manager))
+    markAchievementSource(c.state, 'hero-roster')
+    markAchievementSource(c.state, 'pet-roster')
     delete c.state.cultTrialPreparation
     if (notify) {
         c.pushBefore('CSProtoTrialDatas', trialPayload(c.state))

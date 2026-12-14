@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 const positive = (value) => Number.isSafeInteger(value) && value > 0,
     record = (value) => value && typeof value === 'object' && !Array.isArray(value),
     warned = new Set()
@@ -39,6 +40,7 @@ export function recordSceneFirstVisit(tables, state, now) {
     if (!saved || saved.maps[map] !== undefined) return false
     // MapLoadFinish reports completed presentation of the server's current map.
     // Do not infer visits from pending transfers, coordinates or the return stack.
+    markAchievementSource(state, 'first-scene-visit')
     state.sceneFirstVisits = { ...saved, maps: { ...saved.maps, [map]: now } }
     return true
 }

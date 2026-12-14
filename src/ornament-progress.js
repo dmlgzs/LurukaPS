@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { HERO_ACCESSORY_SLOT_COUNT } from './hero-accessory-slots.js'
@@ -89,6 +90,7 @@ function enhancement(state) {
 }
 export function recordOrnamentEnhancement(state) {
     const old = enhancement(state)
+    markAchievementSource(state, 'ornaments')
     state.ornamentEnhanceProgress = {
         version: 1,
         count: Math.min(0xffffffff, old.count + 1),

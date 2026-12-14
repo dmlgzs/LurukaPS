@@ -1,3 +1,4 @@
+import { markAchievementSource } from '../dirty-rows.js'
 import { recordLevelUpSuccess } from '../level-up-success.js'
 import { ErrorCode } from '../error-codes.js'
 import { recordOrnamentEnhancement } from '../ornament-progress.js'
@@ -153,6 +154,7 @@ export function registerHeroEquipment(on, publishEquipment) {
             else spendCurrency(c.state, cost.itemid, cost.itemnum)
         }
         spend(c.state, bag, 0, c.now)
+        markAchievementSource(c.state, 'hero-rank')
         hero.hero_rank = next.rank
         hero.rune_ids = Array(next.slots).fill(0)
         syncPlayer({ ...c, push: c.pushBefore }, { heros_info: { heros: [hero] } })

@@ -33,7 +33,14 @@ import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
 import { forkCombatJournal, combatHeader, carryDamageJournal, sharesDamageJournal } from './damage-journal.js'
 import { reuseVerifiedCollections } from './entity-layout.js'
-import { changedRows, trackedRows, registerBagView, readBag, forkAchievementSources } from './dirty-rows.js'
+import {
+    changedRows,
+    trackedRows,
+    registerBagView,
+    readBag,
+    forkAchievementSources,
+    markAchievementSource,
+} from './dirty-rows.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
@@ -2091,6 +2098,7 @@ export class Game {
                         }
                     }
                     if (petLifeEvent) settleFriendlyPetLife(context)
+                    if ((state.petRevision ?? 0) !== petRevision) markAchievementSource(state, 'pet-roster')
                     syncMedicineExpiry(context)
                     const cleanup = personalBuffFrames(takeMedicineCleanupPayload(state)).map((value) =>
                         this.packet('CSProtoWorldBuffSync', value),
@@ -2519,6 +2527,8 @@ export class Game {
                     state.homeRevision = (state.homeRevision || 0) + 1
                 }
                 if (!battleReport && prepareTaskScenes(this.tables, state)) {
+                    markAchievementSource(state, 'pet-roster')
+                    markAchievementSource(state, 'hero-roster')
                     worldSync({ ...context, push: context.pushBefore })
                     syncBattle({ ...context, push: context.pushBefore })
                 }
@@ -2631,10 +2641,13 @@ export class Game {
                 reconcileHomeStage(this.tables, state)
                 if (!battleReport) finishStamina(this.tables, state, now)
                 if (!battleReport) observeMountNoFood(context)
-                if (!battleReport) {
-                    const scoped = combatNotice && this.store.layoutVersion === 5
-                    notifyAchievements(context, [], scoped)
+                if (battleReport || combatNotice) {
+                    if (petSync.length) markAchievementSource(state, 'pet-roster')
+                    if ((state.homeRevision ?? 0) !== homeRevision) markAchievementSource(state, 'home-state')
+                    if ((state.ornamentRevision ?? 0) !== ornamentRevision) markAchievementSource(state, 'ornaments')
+                    if (updatedTasks.length || newTasks.length) markAchievementSource(state, 'completed-task-node')
                 }
+                if (!battleReport) notifyAchievements(context, [], combatNotice && this.store.layoutVersion === 5)
                 const collectionExploration =
                     (state.homeRevision || 0) !== homeRevision
                         ? observeCollectionExploration(this.tables, state, now)

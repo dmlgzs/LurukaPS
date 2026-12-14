@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -19,6 +20,7 @@ export function grantWorldPoint(tables, state, id) {
         ErrorCode.GameConfig,
     )
     if (points.includes(id)) return false
+    markAchievementSource(state, 'all-world-points')
     state.world.points = [...new Set([...points, id])].sort((a, b) => a - b)
     state.worldPointRewardRevision = (state.worldPointRewardRevision ?? 0) + 1
     return true

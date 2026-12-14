@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/home-empty-work-policy.json' with { type: 'json' }
 import { finishConditionLeaves } from './finish-condition-engine.js'
 import { parsePetGuid } from './pet-guid.js'
@@ -114,6 +115,7 @@ function publish(tables, state, previous, next) {
         return false
     }
     next.revision = previous.revision + 1
+    markAchievementSource(state, 'home-empty-work')
     state.homeEmptyWorkProgress = next
     return true
 }

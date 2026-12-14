@@ -108,6 +108,7 @@ export function recordProductionOutput(tables, state, build, rewards) {
     markAchievementSource(state, 'production')
     markAchievementSource(state, 'production-category')
     markAchievementSource(state, 'cooking-variety')
+    markAchievementSource(state, 'forge')
     state.home.productionProgress = { version: 1, counts }
 }
 

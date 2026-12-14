@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { worldView } from './world-object-draft.js'
 import { ensure } from './handlers/common.js'
@@ -95,6 +96,7 @@ export function recordWorldChestOpen(c, objects, row, spawner, before, current) 
         ensure(previous.total < 0xffffffff, 'World chest count overflow', ErrorCode.GameConfig)
         c.state.worldChestHistory = { ...previous, total: previous.total + 1 }
     }
+    markAchievementSource(c.state, 'state-counter')
     recordActiveProgress(c.tables, c.state, 12072, 1, c.now)
     return true
 }

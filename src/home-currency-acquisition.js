@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/home-currency-acquisition-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -99,6 +100,7 @@ export function recordCreditedHomeCurrency(state, type, id, amount, context = {}
     const total = sum > maximum ? maximum : sum
     if (total === old.total) return false
     // A small fresh record never aliases an earlier deferred transaction.
+    markAchievementSource(state, 'home-currency')
     state.homeCurrencyAcquisition = { version: 1, resourceType: 10, resourceId: 103, total: String(total) }
     return true
 }

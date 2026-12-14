@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { mailGuid } from './mail-lifetime.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -47,6 +48,7 @@ export function observeBirthdayMail(tables, state, mail, now) {
     // TDMail.type/EMailTypes.Birthday=3 is not MailCategory.REWARD=3.
     // The caller has already validated visibility and the exact uint64 ID.
     if (template?.id !== mail.template_id || template.type !== 3) return
+    markAchievementSource(state, 'birthday-mail')
     root.receivedBirthday = { version: 1, mail_id: mail.mail_id, template_id: template.id, received_at: now }
 }
 export function birthdayMailRule(tables, tokens) {

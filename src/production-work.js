@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { worldSnapshot } from './world-object-draft.js'
 import { petView, editPet, hasPetDraft } from './roster-draft.js'
@@ -799,8 +800,10 @@ function run(tables, state, now, policy, reconcile) {
                 const target = editPet(state, pet.guid)
                 for (const field of workFields) if (Object.hasOwn(pet, field)) target[field] = pet[field]
             }
-        if (draft.homeEmptyWorkProgress !== state.homeEmptyWorkProgress)
+        if (draft.homeEmptyWorkProgress !== state.homeEmptyWorkProgress) {
+            markAchievementSource(state, 'home-empty-work')
             state.homeEmptyWorkProgress = draft.homeEmptyWorkProgress
+        }
         if (draft.petSatietyBalances !== state.petSatietyBalances) state.petSatietyBalances = draft.petSatietyBalances
     }
     return { changed, homeChanged, petChanged, nextAt: ledger.nextAt }

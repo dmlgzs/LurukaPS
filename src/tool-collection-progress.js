@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/tool-collection-progress-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -151,6 +152,7 @@ export function recordToolCollection(state, source, rewards) {
         warn('material-unit-overflow')
         return false
     }
+    markAchievementSource(state, 'tool-collection')
     state.toolCollectionProgress = { version: 1, units: { ...old.units, [key]: String(total) } }
     return true
 }

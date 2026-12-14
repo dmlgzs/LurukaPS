@@ -89,6 +89,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
                     ErrorCode.GameConfig,
                 )
                 heroes.push(hero)
+                markAchievementSource(state, 'hero-roster')
             }
             if (state.home) ensureHomeDormitories(tables, state)
             recordHeroAcquisition(state, itemid, previouslyOwned)

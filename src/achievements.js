@@ -373,6 +373,52 @@ const progressSources = new Map([
     ['xiaoyuBuffProgress', 'xiaoyu-buff'],
 ])
 const notifiedSources = new Set([
+    'pet-labor',
+    'pet-area',
+    'state-counter',
+    'ornaments',
+    'login-days',
+    'tool-collection',
+    'farm-harvest',
+    'home-orders',
+    'capture-family',
+    'capture-probability',
+    'pet-state',
+    'reclaimed-fields',
+    'dorm',
+    'forge',
+    'world-material-collection',
+    'home-currency',
+    'wild-eggs',
+    'pet-puzzles',
+    'capture-specific',
+    'hero-count',
+    'hero-favor',
+    'hero-rank',
+    'shared-counter',
+    'pet-starsoul',
+    'completed-task-node',
+    'ui-event',
+    'building-placement',
+    'world-collection-restore',
+    'all-world-points',
+    'astraxiom-level',
+    'snapshot:12040',
+    'pet-gene',
+    'max-price-sale',
+    'first-shop-purchase',
+    'home-shop-unit-price',
+    'home-precise-station',
+    'canteen-food',
+    'home-empty-work',
+    'first-scene-visit',
+    'pet-puzzle-elements',
+    'saved-eyes',
+    'manual-food',
+    'potential-training',
+    'starter-formation',
+    'capture-card-event',
+    'birthday-mail',
     ...progressSources.values(),
     'pet-signature-use',
     'mount-no-food',
@@ -418,6 +464,37 @@ const notifiedSources = new Set([
     'shop-clear',
     'abyss-level-stars',
 ])
+// The same roster and home revisions drive the existing wire observers.
+// Expand once per source so overlapping conditions still run in catalogue order.
+const affected = new Map([
+    [
+        'pet-roster',
+        [
+            'pet-labor',
+            'pet-state',
+            'snapshot:12040',
+            'pet-gene',
+            'pet-starsoul',
+            'starter-formation',
+            'home-precise-station',
+            'shared-counter',
+        ],
+    ],
+    ['hero-roster', ['hero-count', 'hero-rank', 'hero-favor', 'shared-counter', 'starter-formation', 'pet-state']],
+    [
+        'home-state',
+        [
+            'building-placement',
+            'world-collection-restore',
+            'home-precise-station',
+            'home-empty-work',
+            'state-counter',
+            'canteen-food',
+            'reclaimed-fields',
+        ],
+    ],
+    ['completed-task', ['completed-task', 'completed-task-node']],
+])
 function noticeSelection(model, dirty) {
     if (!dirty) return
     if (!model.always) {
@@ -428,7 +505,8 @@ function noticeSelection(model, dirty) {
     if (!dirty.size) return model.always
     const selected = new Set(model.always)
     for (const key of dirty)
-        for (const id of model.bySource.get(progressSources.get(key) ?? key) ?? []) selected.add(id)
+        for (const source of affected.get(key) ?? [progressSources.get(key) ?? key])
+            for (const id of model.bySource.get(source) ?? []) selected.add(id)
     return selected
 }
 

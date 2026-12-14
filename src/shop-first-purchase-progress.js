@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { finishConditionLeaves } from './finish-condition-engine.js'
@@ -84,6 +85,7 @@ export function recordFirstShopPurchase(tables, state, shop) {
     if (old.shops.includes(shop)) return false
     // This producer is called only after a successful ordinary-shop grant.
     // Inventory, GM grants and refresh-window quotas are not purchase facts.
+    markAchievementSource(state, 'first-shop-purchase')
     state.firstShopPurchaseProgress = { version: 1, shops: [...old.shops, shop].sort((a, b) => a - b) }
     return true
 }
