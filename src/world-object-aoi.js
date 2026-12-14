@@ -825,22 +825,21 @@ export function deleteWorldObjectAoi(c, request) {
     )
     const sameScene =
         previous.scene?.map_id === c.state.world.map_id && previous.scene?.runtime_epoch === battle?.runtimeEpoch
-    const leases = { ...previous, agents: { ...previous.agents } }
-    let changed = false
+    let agents = previous.agents
     for (const id of ids) {
-        const previous = leases.agents[id.guid]
+        const lease = agents[id.guid]
         // Current Native keeps its0.3s delete queue across scene leave. There
         // is no map/epoch in11237: release issued receipts, never look up old
         // cleanup GUIDs in the destination map or invent an unissued lease.
-        if (!previous?.active) continue
-        leases.agents[id.guid] = { ...previous, active: false }
-        changed = true
+        if (!lease?.active) continue
+        if (agents === previous.agents) agents = { ...agents }
+        agents[id.guid] = { ...lease, active: false }
         if (sameScene) {
             c.push('SCProtoControlChangeByDelNtf', { agent_uid: id.guid })
             c.push('SCProtoObjDisappearNtf', { agent_uid: id.guid })
         }
     }
-    if (changed) c.state.worldObjectAoi = leases
+    if (agents !== previous.agents) c.state.worldObjectAoi = { ...previous, agents }
     return {}
 }
 

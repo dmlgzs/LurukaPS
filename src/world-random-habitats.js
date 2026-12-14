@@ -4,6 +4,7 @@ import { ensure } from './handlers/common.js'
 import { worldCondition } from './handlers/world-objects.js'
 import { worldSearchVisible } from './world-search-visible.js'
 import { WorldObjectCatalog } from './world-objects.js'
+import { worldView, putWorld } from './world-object-draft.js'
 import { combatState } from './combat-state.js'
 import { publishCombatEnemyActivations } from './handlers/world-combat.js'
 import {
@@ -160,7 +161,7 @@ export function inactiveRandomHabitatGroup(tables, state, id) {
     const objectId = Number(BigInt(id) & 0xffffffffn),
         row = mapRows(tables, runtime.map_id).find((row) => row.id === objectId)
     if (!row) return null
-    const record = state.worldObjects?.[`${runtime.map_id}:${objectId}`]
+    const record = worldView(state)?.[`${runtime.map_id}:${objectId}`]
     if (!record?.claims?.random_habitat || record.claims.random_habitat.scene_epoch !== runtime.scene_epoch) return null
     const selected = managedRandomHabitat(tables, row.expandId, record)
     if (!selected || selected.groupId) return null
@@ -238,7 +239,7 @@ export function randomHabitatActorScope(c, id, sequence = false) {
         runtime = c.state.worldHabitatRuntime
     if (!root || runtime?.map_id !== c.state.world.map_id) return undefined
     const objectId = Number(BigInt(id) & 0xffffffffn),
-        source = c.state.worldObjects?.[`${runtime.map_id}:${objectId}`]?.claims?.random_habitat
+        source = worldView(c.state)?.[`${runtime.map_id}:${objectId}`]?.claims?.random_habitat
     if (!source || source.scene_epoch !== runtime.scene_epoch) return undefined
     return {
         scene_epoch: runtime.scene_epoch,
@@ -325,7 +326,7 @@ export function refreshRandomHabitats(
         clearCombatGroupRelations(
             state,
             rows
-                .filter((row) => state.worldObjects?.[`${map}:${row.id}`]?.claims?.random_habitat)
+                .filter((row) => worldView(state)?.[`${map}:${row.id}`]?.claims?.random_habitat)
                 .map((row) => ((3n << 56n) | BigInt(row.id)).toString()),
         )
     const period = state.world.weather ?? 0
@@ -338,7 +339,7 @@ export function refreshRandomHabitats(
         if (rebirthIds && !rebirthIds.has(row.id)) continue
         const rebuilding = rebirthIds?.has(row.id) === true
         const key = `${map}:${row.id}`,
-            record = state.worldObjects?.[key]
+            record = worldView(state)?.[key]
         if (record?.expand_data?.dynamic_obj) continue
         if (!rebuilding && !initialize && !record?.claims?.random_habitat && record?.active !== true) continue
         if (
@@ -437,8 +438,8 @@ export function refreshRandomHabitats(
         {
             const { next, root, roster, current, replacement, source, groupId } = prepared
             if (rebuilding) beforeRebirth?.(next.obj_id)
-            state.worldObjects ??= {}
-            state.worldObjects[key] = next
+            if (worldView(state) == null) state.worldObjects = {}
+            putWorld(state, key, next)
             const battle = combatState(state, c.now),
                 active = battle.enemyActivations?.[root]
             const activationPacks = roster.length ? roster : current?.roster
