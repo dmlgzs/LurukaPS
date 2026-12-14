@@ -4185,6 +4185,26 @@ test('v5 preflight matches live shared rooms to account slots, leases and run ge
     await migrateStorage(file, file + '.new')
     assert.deepEqual(preflight(file + '.new').shared, preflight(file).shared)
 })
+test('v5 migration refuses leftover recovery files without deleting or publishing anything', async (t) => {
+    const file = fixture(t),
+        target = file + '.unused'
+    const db = new Store(file)
+    try {
+        db.login('sidecar', seed)
+    } finally {
+        db.close()
+    }
+    const source = fs.readFileSync(file)
+    for (const suffix of ['-wal', '-shm', '-journal']) {
+        const destination = target + suffix + '.db'
+        fs.writeFileSync(destination + suffix, 'previous database', { flag: 'wx' })
+        await assert.rejects(migrateStorage(file, destination), { code: 'EEXIST' })
+        assert.equal(fs.readFileSync(destination + suffix, 'utf8'), 'previous database')
+        assert(!fs.existsSync(destination))
+    }
+    assert.deepEqual(fs.readFileSync(file), source)
+    assert(!fs.readdirSync(path.dirname(file)).some((name) => name.includes('.partial-')))
+})
 test('v5 migration checks shared ledgers and rejects a changed audit row before publication', async (t) => {
     const file = fixture(t),
         target = file + '.new',

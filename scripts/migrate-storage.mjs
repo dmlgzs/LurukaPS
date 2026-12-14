@@ -33,8 +33,16 @@ function sourcePresence(state) {
         ),
     )
 }
+// Recovery files are named after the destination. A new main file must
+// never inherit a different database's rollback journal or WAL.
+function requireUnusedDestination(target) {
+    for (const suffix of ['', '-journal', '-wal', '-shm']) {
+        if (fs.lstatSync(target + suffix, { throwIfNoEntry: false }))
+            throw Object.assign(Error('EEXIST: destination already exists: ' + target + suffix), { code: 'EEXIST' })
+    }
+}
 export async function migrateStorage(source, target, { reverse = false } = {}) {
-    if (fs.existsSync(target)) throw Object.assign(Error('EEXIST: destination already exists'), { code: 'EEXIST' })
+    requireUnusedDestination(target)
     const stage = target + '.partial-' + randomUUID()
     const db = new Database(source, { readonly: true, fileMustExist: true })
     let report
@@ -137,6 +145,7 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
         reopened.close()
     }
     // Atomic, no-replace publication. Never rename over a concurrently created file.
+    requireUnusedDestination(target)
     fs.linkSync(stage, target)
     fs.unlinkSync(stage)
     return {
