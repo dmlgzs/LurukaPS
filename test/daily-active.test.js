@@ -6,6 +6,7 @@ import path from 'node:path'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { Store } from '../src/store.js'
+import { syncCurrencyMirrors } from '../src/currency.js'
 import { Protocol } from '../src/protocol.js'
 import { Game } from '../src/game.js'
 import { activeCatalogue, activeSnapshot, recordActiveProgress, observeActiveSession } from '../src/daily-active.js'
@@ -41,6 +42,7 @@ function fixture(file = ':memory:', start = 1800000000, source = tables) {
             .map((t) => ({ task_id: t.id, count: 1, time: 1 }))
         s.player.basic_info.lv = 30
         s.player.basic_info.gold = 10000000
+        syncCurrencyMirrors(s.player)
     })
     return {
         store,

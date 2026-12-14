@@ -130,8 +130,11 @@ export function compileShopClearAlternative(tables, ast, param) {
     if (!collect(ast) || shops.length < 2 || shops.length > 32 || new Set(shops).size !== shops.length) return null
     return { shops, definitions }
 }
-function cleared(state, definition, now) {
-    if (definition.start && now < definition.start) return 0
+function cleared(state, definition, now, schedule) {
+    if (definition.start && now < definition.start) {
+        schedule?.('shop-clear', definition.start)
+        return 0
+    }
     const root = state.shopPurchases
     if (root === undefined) return 0
     const key = `${state.player?.basic_info?.id ?? 0}:${definition.id}`
@@ -155,7 +158,9 @@ function cleared(state, definition, now) {
                 continue
             }
             try {
-                if (record.period !== refreshWindow(slot, now, definition.hour).start) return 0
+                const window = refreshWindow(slot, now, definition.hour)
+                schedule?.('shop-clear', window.end)
+                if (record.period !== window.start) return 0
             } catch (error) {
                 if (!(error instanceof GameError)) throw error
                 warn(key, 'unavailable-refresh-window')
@@ -167,7 +172,7 @@ function cleared(state, definition, now) {
     }
     return unknown ? null : 1
 }
-export function shopClearAlternativeValue(state, rule, now, facts = new Map()) {
+export function shopClearAlternativeValue(state, rule, now, facts = new Map(), schedule) {
     if (!positive(now)) {
         warn(state.player?.basic_info?.id ?? 0, 'unavailable-observation-time')
         return null
@@ -175,7 +180,7 @@ export function shopClearAlternativeValue(state, rule, now, facts = new Map()) {
     let unknown = false
     for (const definition of rule.definitions) {
         const key = `shop-clear:${definition.id}`
-        if (!facts.has(key)) facts.set(key, cleared(state, definition, now))
+        if (!facts.has(key)) facts.set(key, cleared(state, definition, now, schedule))
         const value = facts.get(key)
         if (value === 1) return 1
         if (value === null) unknown = true

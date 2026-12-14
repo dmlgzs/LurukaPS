@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/hero-skill-kill-policy.json' with { type: 'json' }
 import { heroSkillSlotBindings } from './battle.js'
 import { activeFormationManager, temporaryHeroes } from './trial-actors.js'
@@ -92,6 +93,7 @@ export function recordAcceptedHeroSkillKill(c, { definition, hurt, previousHp, h
         if (!saved || saved.revision === Number.MAX_SAFE_INTEGER) return false
         const count = BigInt(saved.counts[slot] ?? '0')
         if (count === maximum) return false
+        markAchievementSource(c.state, 'hero-skill-kill')
         c.state.heroSkillKillProgress = {
             ...saved,
             version: 1,

@@ -1,4 +1,6 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { observeHandbookAppearance } from './pet-handbook-appearance.js'
@@ -250,7 +252,7 @@ export function preparePetHandbook(tables, state, { force = false, only = undefi
     }
     const data = catalog(tables),
         owned = new Map()
-    for (const pet of state.pets ?? []) {
+    for (const pet of petView(state) ?? []) {
         if (pet.type === 2) continue
         if (!owned.has(pet.config_id)) owned.set(pet.config_id, [])
         owned.get(pet.config_id).push(pet)
@@ -364,7 +366,7 @@ export function recordHandbookSkill(c, pet, request) {
     if (!isPetSignatureSkill(pet, request.skill?.skill_id)) return false
     const count = c.state.petHandbookCasts?.[pet.config_id] ?? 0
     if (count >= plan.maxCasts) return false
-    if (!c.state.pets.some((p) => p.guid === pet.guid)) return false
+    if (!petView(c.state).some((p) => p.guid === pet.guid)) return false
     const index = String(request.verify_info?.battle_index ?? '0'),
         time = String(request.op_time ?? '0')
     const scope = c.connectionKey ?? c.requestKey?.split(':').slice(0, -2).join(':') ?? String(c.id ?? '')
@@ -380,6 +382,7 @@ export function recordHandbookSkill(c, pet, request) {
         if (c.state.petHandbookCastReceipts?.includes(receipt)) return false
         c.state.petHandbookCastReceipts = [...(c.state.petHandbookCastReceipts ?? []), receipt].slice(-256)
     }
+    markAchievementSource(c.state, 'pet-signature-use')
     c.state.petHandbookCasts = { ...(c.state.petHandbookCasts ?? {}), [pet.config_id]: count + 1 }
     preparePetHandbook(c.tables, c.state, { only: [pet.config_id] })
     return true

@@ -1,3 +1,4 @@
+import { markAchievementSource } from '../dirty-rows.js'
 import { ErrorCode } from '../error-codes.js'
 import { ShopCatalog } from '../shops.js'
 import { ShopGoodsTips } from '../shop-goods-tips.js'
@@ -79,6 +80,7 @@ export function registerShops(on, tables) {
             else spendCurrency(c.state, id, n)
         }
         if (bag.size) spend(c.state, bag, 0, c.now)
+        markAchievementSource(c.state, 'shop-clear')
         c.state.shopPurchases ??= {}
         const rewards = []
         for (const plan of plans) {

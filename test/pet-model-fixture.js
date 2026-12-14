@@ -1,7 +1,7 @@
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
-import { Store } from '../src/store.js'
+import { fixtureStore } from './helpers/committed-player.js'
 import { Game } from '../src/game.js'
 import { petData } from '../src/pets.js'
 
@@ -11,7 +11,7 @@ export function petModelFixture(name = 'pet-model', file = ':memory:') {
     const config = configuration(),
         tables = new Tables(config.tables),
         protocol = new Protocol(config.base),
-        store = new Store(file),
+        store = fixtureStore(file),
         session = {},
         game = new Game(protocol, store, tables, { clock: () => 1800000000, rng: () => 0 })
     let seq = 1

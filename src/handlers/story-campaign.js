@@ -1,4 +1,6 @@
+import { markAchievementSource } from '../dirty-rows.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
+import { hasWorldDraft, worldView, removeWorld, putWorld } from '../world-object-draft.js'
 import { currentEmptyVictoryTaskChain, currentTaskChainFinished } from '../task-chain-completion.js'
 import {
     storyCampaignStoryRule,
@@ -45,7 +47,7 @@ export function syncStoryCampaignEnemies(c) {
         .filter(
             (enemy) =>
                 !inactiveCampaignEnemyGroup(c.tables, c.state, enemy.uuid) &&
-                !(run.stage_conditions && c.state.worldObjects?.[run.map_id + ':' + enemy.object_id]?.active === false),
+                !(run.stage_conditions && worldView(c.state)?.[run.map_id + ':' + enemy.object_id]?.active === false),
         )
         .map((enemy) => ({
             uuid: enemy.uuid,
@@ -106,7 +108,7 @@ export function settleStoryCampaignScene(c) {
             before = run.stage_index ?? 0
         const objectCompleted = (plan[before] ?? []).some(
             (row) =>
-                !c.state.worldObjects?.[run.map_id + ':' + row.id]?.complete &&
+                !worldView(c.state)?.[run.map_id + ':' + row.id]?.complete &&
                 campaignStageSatisfied(c.tables, c.state, [row]),
         )
         while (
@@ -172,11 +174,11 @@ export function settleStoryCampaignScene(c) {
         advanced = true
     }
     if (!advanced) return false
-    c.state.worldObjects = { ...c.state.worldObjects }
+    if (!hasWorldDraft(c.state)) c.state.worldObjects = { ...c.state.worldObjects }
     for (const row of c.tables.get(`worldmap_${run.map_id}`)) {
         if (c.tables.find('world_spawner', row.spawnerId)?.objectType !== 50) continue
         const key = `${run.map_id}:${row.id}`,
-            old = c.state.worldObjects[key]
+            old = worldView(c.state)[key]
         if (!old) continue
         const index = waves.findIndex((entry) => entry.id === row.id)
         const complete = index < run.stage_index
@@ -231,10 +233,10 @@ export function settleStoryCampaignScene(c) {
             record.expand_data.battle_group.monsters,
             states,
         )
-        c.state.worldObjects[key] = record
+        putWorld(c.state, key, record)
     }
     run.scene_objects = c.tables.get(`worldmap_${run.map_id}`).map((row) => {
-        const { claims, ...object } = c.state.worldObjects[`${run.map_id}:${row.id}`]
+        const { claims, ...object } = worldView(c.state)[`${run.map_id}:${row.id}`]
         return object
     })
     if (run.stage_index === waves.length && storySceneDefeated(c.tables, c.state)) run.completed_scenes.push(run.map_id)
@@ -518,8 +520,8 @@ export function restartStoryCampaign(c, start) {
     delete c.state.combat
     // Only this private dungeon's transient objects are reset. Exterior world
     // progress and permanent task/reward/clear ledgers remain independent.
-    for (const key of Object.keys(c.state.worldObjects ?? {}))
-        if (old.scenes.some((map) => key.startsWith(map + ':'))) delete c.state.worldObjects[key]
+    for (const key of Object.keys(worldView(c.state) ?? {}))
+        if (old.scenes.some((map) => key.startsWith(map + ':'))) removeWorld(c.state, key)
     Object.assign(c.state.world, exterior)
     if (reset) {
         c.pushBefore('CSProtoTaskSync', reset)
@@ -679,6 +681,7 @@ export function registerStoryCampaign(register, tables) {
             // A fresh run replays its internal task chain. Main story receipts
             // and rewards remain independent from these dungeon-only tasks.
             c.state.tasks = c.state.tasks.filter((task) => !config.taskIds.includes(task.task_id))
+            markAchievementSource(c.state, 'completed-task')
             c.state.taskRecords = (c.state.taskRecords ?? []).filter((task) => !config.taskIds.includes(task.task_id))
             const taskPlayables = new Set()
             for (const taskId of config.taskIds)

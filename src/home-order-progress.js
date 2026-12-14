@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/home-order-progress-policy.json' with { type: 'json' }
@@ -72,6 +73,7 @@ export function recordHomeOrderCompletion(tables, state, level) {
     ensure(uint(total) && uint(revision), 'Home order progress overflow', ErrorCode.GameConfig)
     const count = (old.counts[level] ?? 0) + 1
     ensure(uint(count), 'Home order tier progress overflow', ErrorCode.GameConfig)
+    markAchievementSource(state, 'home-orders')
     state.homeExchange.orderProgress = {
         version: 1,
         legacyTotal: old.legacyTotal,

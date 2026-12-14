@@ -143,10 +143,14 @@ export class LegacyMatchTeams {
             );
             CREATE INDEX IF NOT EXISTS legacy_match_invites_room ON legacy_match_invites(room_id);
         `)
+        this.memberByPlayer = this.db.prepare('SELECT room_id FROM legacy_match_members WHERE player_id=?')
+    }
+    membership(id) {
+        ensure(playerId(id), 'Invalid team member identity', ErrorCode.GameConfig)
+        return this.memberByPlayer.get(id)
     }
     roomFor(id) {
-        ensure(playerId(id), 'Invalid team member identity', ErrorCode.GameConfig)
-        const link = this.db.prepare('SELECT room_id FROM legacy_match_members WHERE player_id=?').get(id)
+        const link = this.membership(id)
         if (!link) return null
         const row = this.db.prepare('SELECT payload FROM legacy_match_rooms WHERE id=?').get(link.room_id)
         ensure(row, 'Team membership references a missing room', ErrorCode.GameConfig)
@@ -263,7 +267,7 @@ export class LegacyMatchTeams {
     loginSnapshot(id, state) {
         try {
             const room = this.roomFor(id)
-            return room ? { ...this.snapshot(room, id, state), reason: 1 } : null
+            return room ? { ...this.snapshot(room, id, state ?? this.store.load(id).state), reason: 1 } : null
         } catch (error) {
             // Preserve a damaged optional room ledger for diagnosis without
             // turning an unrelated player's login into an unrecoverable loop.

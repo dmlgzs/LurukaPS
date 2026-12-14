@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/npc-end-alive-policy.json' with { type: 'json' }
 import { naturalNpcConditionSettlement } from './npc-duel-condition-progress.js'
 import { arenaOutcomeTime } from './npc-kibo-outcome-time.js'
@@ -345,6 +346,7 @@ export function recordNpcEndAlive(c, duel, outcome) {
             oldOneCostRoster = committedFlag(old, 'oneCostRoster'),
             fewSummons = fewSummonsFact(c, facts, outcome, timing),
             oldFewSummons = committedFlag(old, 'fewSummonsWin')
+        markAchievementSource(c.state, 'npc-end-alive')
         c.state.npcDuelEndProgress = {
             ...old,
             revision: old.revision + 1,

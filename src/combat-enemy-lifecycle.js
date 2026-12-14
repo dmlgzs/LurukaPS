@@ -174,10 +174,15 @@ export function rememberCombatEnemyPresentation(state, id, packId) {
         actors = maps[battle.map_id] ?? {},
         previous = actors[id]
     if (previous?.runtimeEpoch === battle.runtimeEpoch && previous.pack_id === packId) return
-    state.combatEnemyPresentations = {
-        ...maps,
-        [battle.map_id]: { ...actors, [id]: { runtimeEpoch: battle.runtimeEpoch, pack_id: packId } },
+    // Spreading the map directory would open every historical region.
+    const descriptors = Object.getOwnPropertyDescriptors(maps)
+    descriptors[battle.map_id] = {
+        value: { ...actors, [id]: { runtimeEpoch: battle.runtimeEpoch, pack_id: packId } },
+        enumerable: true,
+        writable: true,
+        configurable: true,
     }
+    state.combatEnemyPresentations = Object.defineProperties({}, descriptors)
 }
 
 export function recordCombatEnemyDeath(state, id, entity) {

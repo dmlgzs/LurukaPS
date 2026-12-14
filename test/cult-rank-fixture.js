@@ -26,10 +26,12 @@ export function rankFixture(name, file = ':memory:', resume = false) {
             }
         call('EnterGame', { open_id: name })
         f.store.transact(session.id, 0, (s) => {
-            s.taskRecords = [106010, 106013, 404002].map((task_id) => ({ task_id, count: 1 }))
+            s.taskRecords = [106010, 106013, 106015, 102025, 404002].map((task_id) => ({ task_id, count: 1 }))
+            s.player.basic_info.lv = 20
             s.tasks = s.tasks.filter((t) => t.task_id !== 404002)
+            f.game.systemUnlocks.prepare(s)
         })
-        call('ActivityGet')
+        call('ActivityConditionOpen', { u32: 60001 })
         const state = () => f.store.load(session.id).state
         return {
             ...f,
@@ -44,8 +46,8 @@ export function rankFixture(name, file = ':memory:', resume = false) {
                 }),
             complete: () =>
                 f.store.transact(session.id, 0, (s) => {
-                    const g = s.activities[60001].growup,
-                        system = f.game.activities.growup
+                    const system = f.game.activities.growup,
+                        g = system.ensure(s.activities[60001], 60001)
                     g.growup_train_attr.forEach((x) => {
                         x.attr_value = 1000
                     })
@@ -79,7 +81,10 @@ export function rankFixture(name, file = ':memory:', resume = false) {
         const s = actor.state(),
             run = s.cultTrial,
             targets = Object.values(s.combat.entities).filter(
-                (x) => run.object_ids.includes(x.object_id) && x.hp > 0 && x.object_id === run.current_wave + 4,
+                (x) =>
+                    run.object_ids.includes(x.object_id) &&
+                    x.hp > 0 &&
+                    s.worldObjects[run.map_id + ':' + x.object_id]?.active,
             )
         assert(targets.length)
         return actor.call('BattleInfoReduce', {
@@ -87,7 +92,7 @@ export function rankFixture(name, file = ':memory:', resume = false) {
             battle_info: targets.map((x, i) => ({
                 hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -x.hp },
             })),
-            base_time: '0',
+            base_time: String(actor.game.clock() * 1000 + run.current_wave),
         })
     }
     const finish = (actor = f, waves = 1) => {

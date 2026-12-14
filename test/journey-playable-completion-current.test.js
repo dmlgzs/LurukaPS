@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
+import { storedPlayer } from './stored-player-fixture.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { journeyModel, observeJourney } from '../src/journey.js'
 import {
@@ -122,7 +123,7 @@ test('current mount and altar Finish credit permanent type goals once, survive r
         assert.equal(playableCompletionValue(f.tables, state(), tokens(2), facts), 1)
         assert.equal(playableCompletionValue(f.tables, state(), tokens(14), facts), 1)
         const ledger = structuredClone(state().playableCompletionProgress)
-        assert.deepEqual(JSON.parse(disk().state).playableCompletionProgress, ledger)
+        assert.deepEqual(storedPlayer(f.store, f.session.id).playableCompletionProgress, ledger)
         peer = {}
         call('EnterGame', { open_id: f.name })
         assert.deepEqual(state().playableCompletionProgress, ledger)

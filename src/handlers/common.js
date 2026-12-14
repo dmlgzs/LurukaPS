@@ -1,4 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
+import { editPet, petView } from '../roster-draft.js'
 export class GameError extends Error {
     constructor(message, code = ErrorCode.InvalidArgument) {
         super(message)
@@ -21,7 +22,7 @@ export function hero(s, id) {
     return h
 }
 export function pet(s, id) {
-    const p = s.pets.find((p) => p.guid === String(id))
+    const p = editPet(s, String(id))
     ensure(p, 'Pet not owned')
     return p
 }
@@ -39,7 +40,7 @@ export function group(s, type, id) {
 }
 export const syncPlayer = (c, data) => c.push('CSProtoSyncPlayerData', data || c.state.player)
 export const syncPets = (c) =>
-    c.push('CSProtoPetInfoSync', { pet_infos: { pets: c.state.pets }, record_pets: c.state.recordPets ?? [] })
+    c.push('CSProtoPetInfoSync', { pet_infos: { pets: petView(c.state) }, record_pets: c.state.recordPets ?? [] })
 
 // src=1 refreshes cached formation metadata without recreating its entities.
 export function syncGroupControl(c, type = 1) {

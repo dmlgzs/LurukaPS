@@ -2,8 +2,65 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Protocol } from '../src/protocol.js'
 import { configuration } from '../src/config.js'
-import { expandBattleReport } from '../src/combat-state.js'
+import { expandBattleReport, u64 } from '../src/combat-state.js'
 
+test('battle uint64 normalization keeps full IDs and only narrows bounded packet indices', () => {
+    const max = '18446744073709551615'
+    for (const id of ['0', '10000000001', '9007199254740993', max]) {
+        assert.equal(u64(id), id)
+        assert.equal(u64('000' + id), id)
+    }
+    for (const id of ['', '-1', '0x10', '1.0', '01 ', '18446744073709551616', '0001' + max])
+        assert.throws(() => u64(id), /Invalid uint64/)
+    const packet = {
+        uint64_dic: Array(4096).fill(max),
+        battle_info: [{ hurt_info: { from_id: '04096', tar_id: 0, skill_id: 4096 } }],
+    }
+    const { hurt_info: h } = expandBattleReport(packet)[0]
+    assert.deepEqual([h.from_id, h.tar_id, h.skill_id], [max, '0', 4294967295])
+    for (const index of ['4097', max]) {
+        packet.battle_info[0].hurt_info.from_id = index
+        assert.throws(() => expandBattleReport(packet), /dictionary index/)
+    }
+})
+
+test('battle report buffer reader agrees with protobufjs on signed, unsigned and clipped inputs', () => {
+    const p = new Protocol(configuration().base),
+        name = p.byId.get(10705).req,
+        type = p.type(name)
+    const wire = p.encode(name, {
+        uint64_dic: ['0', '4294967295', '4294967296', '9007199254740993', '18446744073709551615'],
+        battle_info: [
+            { hurt_info: { verify_info: { source_id: '-9223372036854775808', op_time: '0' } } },
+            {
+                element_info: {
+                    buff: {
+                        entrys: [{ si64_values: ['-9223372036854775808', '-1', '4294967295', '9223372036854775807'] }],
+                    },
+                    verify_info: { source_id: '9223372036854775807', related_index: '123' },
+                },
+            },
+        ],
+    })
+    const original = type.toObject(type.decode(wire), {
+        longs: String,
+        bytes: String,
+        defaults: false,
+        arrays: true,
+        objects: true,
+    })
+    const decode = type.decode
+    let reader
+    type.decode = function (input, ...args) {
+        reader = input
+        return decode.call(this, input, ...args)
+    }
+    assert.deepEqual(p.decode(name, wire), original)
+    assert.equal(reader.buf, wire)
+    assert.deepEqual(p.decode(name, Uint8Array.from(wire)), original)
+    assert.ok(reader instanceof Uint8Array)
+    assert.throws(() => p.decode(name, wire.subarray(0, -1)))
+})
 test('owned 10705 rows match isolated expansion while compressed hurt data remains available for 10706', () => {
     const protocol = new Protocol(configuration().base),
         name = protocol.byId.get(10705).req,

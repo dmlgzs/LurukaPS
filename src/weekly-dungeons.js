@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { campaignElapsedMillis } from './material-campaign-clock.js'
 import { preparedSystemAccess } from './system-access.js'
 import policy from '../configs/weekly-dungeon-policy.json' with { type: 'json' }
@@ -250,6 +251,7 @@ export function recordWeeklyVictory(tables, state, run, mask) {
     if (old !== undefined) weeklyRecord(tables, String(row.id), old)
     const count = (old?.success_count ?? 0) + 1
     ensure(uint(count), 'Weekly clear count overflow', ErrorCode.GameConfig)
+    markAchievementSource(state, 'weekly-clears')
     state.weeklyDungeonRecords = {
         ...previous,
         [row.id]: {

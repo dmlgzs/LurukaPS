@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { worldView, putWorld } from './world-object-draft.js'
 import { ensure } from './handlers/common.js'
 import { taskActionData } from './task-action-data.js'
 import { WorldObjectCatalog } from './world-objects.js'
@@ -49,9 +50,8 @@ export function applyTaskOrganStateActions(tables, state, taskId, nodeId, config
         if (state.taskWorldStateActionReceipts?.[key]) continue
         const { row, spawner, pos } = catalog.object(change.sceneId, change.worldMapId)
         ensure(spawner.objectType === 13, 'Task organ action targets another object type', ErrorCode.GameConfig)
-        const records = (state.worldObjects ??= {}),
-            objectKey = `${change.sceneId}:${change.worldMapId}`,
-            old = records[objectKey],
+        const objectKey = `${change.sceneId}:${change.worldMapId}`,
+            old = worldView(state)?.[objectKey],
             complete = change.worldMapObjStateType === 1
         const record = {
             ...old,
@@ -62,7 +62,7 @@ export function applyTaskOrganStateActions(tables, state, taskId, nodeId, config
             state_data: { ...old?.state_data, step: complete ? 1 : 0, complete },
         }
         // Reset this task's reusable organ, not its previously paid rewards.
-        records[objectKey] = record
+        putWorld(state, objectKey, record)
         ;(state.taskWorldStateActionReceipts ??= {})[key] = {
             map_id: change.sceneId,
             obj_id: row.id,

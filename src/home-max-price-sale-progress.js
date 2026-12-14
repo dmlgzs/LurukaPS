@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/home-max-price-sale-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -122,6 +123,7 @@ export function recordMaxPriceSale(state, entries, now, kind, currency, rewards)
             warn(state, 'unverified-settled-quote')
             continue
         }
+        markAchievementSource(state, 'max-price-sale')
         state.homeExchange.maxPriceSale = {
             version: 1,
             quote: structuredClone(entry.max_price_quote),

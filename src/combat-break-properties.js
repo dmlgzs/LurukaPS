@@ -1,6 +1,7 @@
 import { heroModules, petModules, templateProducts, specialAttributes } from './battle.js'
 import { temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { enemyDefinition } from './enemy-state.js'
+import { findActor } from './roster-index.js'
 import { combatBases } from './combat-base-properties.js'
 import { combatPropertyValue } from './npc-kibo-properties.js'
 import { ensure } from './handlers/common.js'
@@ -25,14 +26,16 @@ export function enemyBreakBases(base, growth) {
 export function breakActor(c, uuid) {
     c.breakActors ??= new Map()
     if (c.breakActors.has(uuid)) return c.breakActors.get(uuid)
-    const heroes = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)],
-        hero = heroes.find((h) => h.guid === uuid),
-        pet = [...c.state.pets, ...temporaryPets(c.state)].find((p) => p.guid === uuid),
-        enemy = hero || pet ? null : enemyDefinition(c.tables, c.state, uuid)
+    const heroes = c.state.player.heros_info.heros,
+        hero = findActor(heroes, uuid) ?? temporaryHeroes(c.state).find((h) => h.guid === uuid),
+        pet = hero ? null : (findActor(c.state.pets, uuid) ?? temporaryPets(c.state).find((p) => p.guid === uuid)),
+        enemy = hero || pet ? null : enemyDefinition(c.tables, c.state, uuid, c.fixedSpawns)
     let bases, level, camp
     const skills = {}
     if (hero || pet) {
-        const info = hero ? heroModules(c.tables, c.state, hero) : petModules(c.tables, c.state, pet, heroes),
+        const info = hero
+                ? heroModules(c.tables, c.state, hero, true)
+                : petModules(c.tables, c.state, pet, [...heroes, ...temporaryHeroes(c.state)]),
             attrs = new Map()
         for (const module of info.modules)
             for (const sub of module.sub_modules) {

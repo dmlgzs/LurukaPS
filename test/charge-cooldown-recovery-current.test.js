@@ -88,6 +88,22 @@ test('charged11100 keeps the first recharge phase and restores0/1/full through w
         // pending recovery is consumed once, even if only attributes are sent.
         f.call('MapLoadFinish')
         const report = { attribute_list: { infos: [{ uuid: guid, attributes: [{ key: 1, i32_value: 1 }] }] } }
+        f.call('StateUpdate', {})
+        const pending = f.state()
+        assert(f.store.pending.has(pending.player.basic_info.id))
+        assert(pending.combat.heroCooldowns.pending_charges[guid])
+        assert.throws(
+            () =>
+                f.call('StateUpdate', {
+                    ...report,
+                    move_msg: { map_id: pending.world.map_id, move: [{ uuid: guid, info: { pos: { x: 100000000 } } }] },
+                }),
+            /Invalid coordinates/,
+        )
+        assert(
+            f.state().combat.heroCooldowns.pending_charges[guid],
+            'rejected movement must not consume the queued recovery',
+        )
         assert.equal(row(f.call('StateUpdate', report)).segment, max - 1)
         assert.equal(row(f.call('StateUpdate', report)), undefined)
         const before = structuredClone(f.state()),

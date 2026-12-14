@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -58,6 +59,9 @@ export function recordSpecialMiss(c, request) {
         ErrorCode.GameConfig,
     )
     const count = BigInt(progress(c.state).count)
-    if (count < maximum) c.state.specialMissProgress = { version: 1, count: String(count + 1n) }
+    if (count < maximum) {
+        markAchievementSource(c.state, 'special-miss')
+        c.state.specialMissProgress = { version: 1, count: String(count + 1n) }
+    }
     return true
 }

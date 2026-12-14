@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -79,6 +80,9 @@ export function recordUiClientBehaviour(c, request) {
                 : Math.max(saved.sexSwitchPeak, request.args[0])
     // PageCustomPlayer resets its local count on open/close and reports that
     // running count, not a delta. A maximum never combines separate pages.
-    if (value !== saved[field]) c.state.uiClientProgress = { ...saved, [field]: value }
+    if (value !== saved[field]) {
+        markAchievementSource(c.state, 'ui-event')
+        c.state.uiClientProgress = { ...saved, [field]: value }
+    }
     return true
 }

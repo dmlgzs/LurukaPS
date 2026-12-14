@@ -5,6 +5,7 @@ import { Tables } from '../src/player.js'
 import { activateWorldPoint, resolveWorldPointActivation } from '../src/world-point-activation.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { naturalPointFixture, pointSource, pointCheckpoint } from './world-point-activation-current-fixture.js'
+import { worldView, hasWorldDraft, worldDelta } from '../src/world-object-draft.js'
 
 const tables = new Tables(configuration().tables)
 const errorCode = (fn, code) => assert.throws(fn, (error) => error.code === code)
@@ -142,6 +143,39 @@ test('pure non-transfer objects remain on their existing claim path', () => {
     assert.deepEqual(state, before)
 })
 
+test('v5 9133 marks one activation record, rolls back the point and emits no repeat write', () => {
+    const f = naturalPointFixture('dirty', 5)
+    try {
+        const req = pointSource(f.tables).request
+        const handler = f.game.handlers.get(9133)
+        let calls = 0
+        f.game.handlers.set(9133, (c, r) => {
+            assert(hasWorldDraft(c.state))
+            const before = worldView(c.state)
+            const result = handler(c, r)
+            assert.deepEqual([...worldDelta(before, worldView(c.state))], ['100:200128'])
+            calls++
+            return result
+        })
+        const before = f.state()
+        f.store.db.exec(
+            "CREATE TRIGGER fail_activation BEFORE INSERT ON world_objects WHEN NEW.obj_id=200128 BEGIN SELECT RAISE(ABORT,'failed activation');END",
+        )
+        assert.throws(() => f.call('WorldObjInteract', req), /failed activation/)
+        assert.deepEqual(f.state(), before)
+        f.store.db.exec('DROP TRIGGER fail_activation')
+        const result = f.call('WorldObjInteract', req)
+        assert(result.some((p) => p.id === 9105))
+        assert(f.state().world.points.includes(10050))
+        f.store.db.exec(
+            "CREATE TRIGGER repeat_write BEFORE UPDATE ON world_objects WHEN OLD.obj_id=200128 BEGIN SELECT RAISE(ABORT,'repeat activation');END",
+        )
+        assert(!f.call('WorldObjInteract', req).some((p) => p.id === 9105))
+        assert.equal(calls, 3)
+    } finally {
+        f.store.close()
+    }
+})
 test('actual Game leaf checkpoint main+secondary activation emits one9105 before9133, updates153 naturally and survives replay/relogin', () => {
     const f = naturalPointFixture('success')
     try {

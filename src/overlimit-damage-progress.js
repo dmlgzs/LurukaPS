@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/overlimit-damage-policy.json' with { type: 'json' }
 import { currentServerDamageElement } from './combat-break.js'
 import { finishConditionLeaves } from './finish-condition-engine.js'
@@ -144,6 +145,7 @@ export function recordOverlimitDamageReport(c, batch) {
     } catch {
         diagnose('current-achievement-targets-unavailable')
     }
+    markAchievementSource(c.state, 'overlimit-damage')
     c.state.overlimitDamageProgress = {
         ...old,
         counts,

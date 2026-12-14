@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/boss-break-kill-policy.json' with { type: 'json' }
 import { serverBreakSnapshot } from './combat-break.js'
 
@@ -95,6 +96,7 @@ export function recordBossBreakKill(c, { definition, hurt, previousHp, hp, owned
         if (!view || !policy.breakStates.includes(view.weak_state)) return false
         const root = progress(c.state)
         if (!root || root.revision === Number.MAX_SAFE_INTEGER || BigInt(root.count) === maximum) return false
+        markAchievementSource(c.state, 'boss-break-kill')
         c.state.bossBreakKillProgress = {
             ...root,
             revision: root.revision + 1,

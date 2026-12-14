@@ -25,6 +25,13 @@ test('fixed spawn reuse follows activation, actor level, live pack overrides and
         delete state.worldObjects[mapKey]
         assert.deepEqual(get(), enemyDefinition(f.tables, state, id))
         assert.notEqual(get(), enemyDefinition(f.tables, state, id, new Map()))
+        const before = get()
+        state.combat.runtimeEpoch++
+        assert.notEqual(get(), before)
+        const sameEpoch = get()
+        state.combat = { ...state.combat }
+        assert.notEqual(get(), sameEpoch)
+        assert.deepEqual(get(), enemyDefinition(f.tables, state, id))
     } finally {
         f.close()
     }

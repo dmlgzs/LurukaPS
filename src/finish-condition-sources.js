@@ -189,7 +189,7 @@ function registry() {
     )
     bind('world-boss', [15049], worldBossKillRule, worldBossKillValue)
     bind('abyss-level-stars', [15055], abyssLevelStarRule, null, tail, ['achievement'], (c, l) =>
-        abyssLevelStarValue(c.tables, c.state, l.tokens, c.now, c.facts),
+        abyssLevelStarValue(c.tables, c.state, l.tokens, c.now, c.facts, c.schedule),
     )
     bind('pet-state', [15041, 13093, 16020, 16021], petStateAchievementRule, petStateAchievementValue)
     bind('capture-family', [15043], captureFamilyRule, captureFamilyValue)
@@ -372,11 +372,17 @@ export function readRegisteredFinishSource(ctx, leaf) {
         return cultAchievementValue(
             ctx.state,
             { leaves: [leaf.definition], alternative: false },
-            { tables: ctx.tables, now: ctx.now, facts: ctx.facts },
+            { tables: ctx.tables, now: ctx.now, facts: ctx.facts, schedule: ctx.schedule },
         )
     }
     if (leaf.sourceKey === 'shop-clear')
-        return shopClearAlternativeValue(ctx.state, { definitions: [leaf.definition] }, ctx.now, ctx.facts)
+        return shopClearAlternativeValue(
+            ctx.state,
+            { definitions: [leaf.definition] },
+            ctx.now,
+            ctx.facts,
+            ctx.schedule,
+        )
     const spec = registry().keys.get(leaf.sourceKey)
     return spec ? spec.read(ctx, leaf) : (ctx.readScoped?.(ctx, leaf) ?? null)
 }

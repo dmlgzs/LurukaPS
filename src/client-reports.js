@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure, pet } from './handlers/common.js'
@@ -23,6 +24,7 @@ export function recordPetCaress(tables, state, guid) {
         ErrorCode.GameConfig,
     )
     const consecutive = old.guid === target.guid ? Math.min(old.consecutive + 1, 0xffffffff) : 1
+    markAchievementSource(state, 'state-counter')
     state.petCaressProgress = { guid: target.guid, consecutive, maximum: Math.max(old.maximum, consecutive) }
     // 6555 is sent before the favor-cap check; 6534 is the separate favor grant.
     // Counting an interaction must never duplicate its experience or daily budget.

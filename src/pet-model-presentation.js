@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { catalogIds } from './catalog-ids.js'
 import { ErrorCode } from './error-codes.js'
 import { starterPetSync } from './starter-pet-choice.js'
@@ -54,7 +55,7 @@ export function petModelPresentation(tables, state, payload) {
     )
     const catalog = currentCatalog(tables),
         hidden = new Set()
-    ensure(Array.isArray(state.pets), 'Invalid owned pet collection', ErrorCode.GameConfig)
+    ensure(Array.isArray(petView(state)), 'Invalid owned pet collection', ErrorCode.GameConfig)
     const inspect = (pet) => {
         ensure(
             Number.isSafeInteger(pet?.config_id) && pet.config_id > 0,
@@ -73,7 +74,7 @@ export function petModelPresentation(tables, state, payload) {
         hidden.add(guid(pet.guid))
         return false
     }
-    for (const pet of state.pets) inspect(pet)
+    for (const pet of petView(state)) inspect(pet)
     const bag = payload.pet_infos
     ensure(
         bag === undefined || (bag && typeof bag === 'object' && !Array.isArray(bag)),

@@ -130,7 +130,7 @@ export function registerGacha(on, tables, options = {}) {
         }
     })
     on('GachaHistory', (c, r) => {
-        c.pushBefore('CSProtoGachaHistoryNtf', gachaHistoryPage(data(), c.state, r))
+        c.pushBefore('CSProtoGachaHistoryNtf', gachaHistoryPage(data(), c.state, r, c.historySource))
         return {}
     })
     on('GachaAimTarget', (c, r) => {

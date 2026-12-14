@@ -1,4 +1,5 @@
 import { managedRandomHabitat } from './world-random-habitats.js'
+import { worldView } from './world-object-draft.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { selectedWorldDifficulty } from './world-difficulty-catalogue.js'
 import { TaskGraphs, asList, nodeConditions } from './tasks.js'
@@ -49,33 +50,37 @@ export function enemyDefinition(tables, state, uuid, report = null) {
                 : actor.max_hp,
             npc_duel: true,
         }
-    const id = BigInt(uuid),
-        kind = Number(id >> 56n),
-        slot = Number((id >> 32n) & 0xffffffn),
-        object = Number(id & 0xffffffffn)
-    if (![3, 4, 7].includes(kind)) return null
     // A single report can revisit the same fixed spawn for every Add, Free and Hurt.
     // Dynamic rosters and dungeon/task overrides must be resolved at the point of use.
     const map = state.world.map_id
-    const reusable =
+    const eligible =
         report &&
-        kind === 3 &&
         !arena &&
         !state.rebornDoors?.active &&
         !state.entrust?.run &&
         !state.storyCampaign &&
         !state.cultTrial &&
-        !state.abyssRun &&
-        !state.worldObjects?.[map + ':' + object]?.expand_data
-    const previous = reusable && report.get(uuid)
+        !state.abyssRun
+    const previous = eligible && report.get(uuid)
     if (
         previous &&
+        previous.tables === tables &&
+        previous.battle === state.combat &&
+        previous.epoch === state.combat?.runtimeEpoch &&
         previous.map === map &&
+        !worldView(state)?.[previous.objectKey]?.expand_data &&
         previous.activations === state.combat?.enemyActivations &&
         previous.level === state.combat?.entities?.[uuid]?.level &&
         (previous.difficulty === undefined || previous.difficulty === selectedWorldDifficulty(tables, state))
     )
         return previous.definition
+    const id = BigInt(uuid),
+        kind = Number(id >> 56n)
+    if (kind !== 3 && kind !== 4 && kind !== 7) return null
+    const slot = Number((id >> 32n) & 0xffffffn),
+        object = Number(id & 0xffffffffn)
+    const objectKey = eligible && kind === 3 ? map + ':' + object : null
+    const reusable = objectKey !== null && !worldView(state)?.[objectKey]?.expand_data
     let cached = catalogs.get(tables)
     if (!cached) {
         cached = { world: new WorldObjectCatalog(tables, tables.abyss_directory), graphs: new TaskGraphs(tables) }
@@ -146,7 +151,7 @@ export function enemyDefinition(tables, state, uuid, report = null) {
                 }
             if (row) {
                 worldRow = row
-                const record = state.worldObjects?.[state.world.map_id + ':' + object]
+                const record = worldView(state)?.[state.world.map_id + ':' + object]
                 const dynamic = record?.expand_data?.dynamic_obj
                 const spawner = cached.world.find('world_spawner', dynamic?.spawner_id || row.spawnerId)
                 if (spawner?.objectType === 50) {
@@ -359,6 +364,10 @@ export function enemyDefinition(tables, state, uuid, report = null) {
     }
     if (reusable && fixedSpawn)
         report.set(uuid, {
+            tables,
+            battle: state.combat,
+            epoch: state.combat?.runtimeEpoch,
+            objectKey,
             map,
             activations: state.combat?.enemyActivations,
             level: state.combat?.entities?.[uuid]?.level,

@@ -317,11 +317,12 @@ export function petChoiceBranchTarget(graph, config, state, taskId) {
     ensure(graph.nodes.has(chosen), 'Invalid pet-choice branch', ErrorCode.InvalidLogic)
     return chosen
 }
-export function advancePetChoiceBranch(graph, task, state) {
+export function advancePetChoiceBranch(graph, task, state, edit) {
     let changed = false
     for (const node of [...task.nodes]) {
         const chosen = petChoiceBranchTarget(graph, graph.nodes.get(node.node_id), state, task.task_id)
         if (chosen === null) continue
+        if (edit) task = edit()
         ensure(
             graph.nodes.has(chosen) && !task.finish_nodes.includes(chosen),
             'Invalid pet-choice branch',
@@ -390,6 +391,7 @@ export function acceptTask(graph, state, now, initialNodes = [graph.start]) {
         start_time: now,
     }
     advanceStartNodes(graph, task, state)
+    if (Object.isFrozen(state.tasks)) state.tasks = state.tasks.slice()
     state.tasks.push(task)
     return task
 }
@@ -443,9 +445,10 @@ export function acceptAvailableSideTasks(
 }
 // CBT3 TaskStartNode0601ff4c only sets canNextNode locally; no 9861/9862
 // request is emitted. The server must expose its executable successors.
-export function advanceStartNodes(graph, task, state) {
+export function advanceStartNodes(graph, task, state, edit) {
     const starts = task.nodes.filter((n) => graph.nodes.get(n.node_id)?.nodeType === 10)
     if (!starts.length) return false
+    if (edit) task = edit()
     for (const node of starts) {
         const next = asList(graph.nodes.get(node.node_id).nextNodeIdList)
         ensure(
@@ -769,6 +772,11 @@ export function reconcileTaskBefore(tables, graph, task, node, state) {
     return true
 }
 
+function recordTaskEvent(state, key) {
+    if (state.taskEvents?.[key] === 1) return
+    if (!state.taskEvents || Object.isFrozen(state.taskEvents)) state.taskEvents = { ...state.taskEvents }
+    state.taskEvents[key] = 1
+}
 export function refreshTaskProgress(tables, state) {
     let graphs = automaticGraphs.get(tables)
     if (!graphs) {
@@ -776,10 +784,20 @@ export function refreshTaskProgress(tables, state) {
         automaticGraphs.set(tables, graphs)
     }
     const changed = []
-    for (const task of state.tasks) {
+    for (let i = 0; i < state.tasks.length; i++) {
+        let task = state.tasks[i]
         const graph = graphs.get(task.task_id)
-        let dirty = advanceStartNodes(graph, task, state)
-        if (advancePetChoiceBranch(graph, task, state)) dirty = true
+        // v5 combat drafts can borrow completed snapshot rows. Detach the
+        // specific task before a graph transition or a verified node edit.
+        function edit() {
+            if (Object.isFrozen(task)) {
+                if (Object.isFrozen(state.tasks)) state.tasks = state.tasks.slice()
+                task = state.tasks[i] = structuredClone(task)
+            }
+            return task
+        }
+        let dirty = advanceStartNodes(graph, task, state, edit)
+        if (advancePetChoiceBranch(graph, task, state, edit)) dirty = true
         for (const node of task.nodes)
             nodeConditions(graph.nodes.get(node.node_id)).forEach((q, index) => {
                 if (q.conditionId === 2500 && node.client_before) {
@@ -829,8 +847,7 @@ export function refreshTaskProgress(tables, state) {
                             return e?.object_id === d.npcId && e.slot === slot && e.hp === 0
                         })
                     ) {
-                        state.taskEvents ??= {}
-                        state.taskEvents[deliveryKey(state, task.task_id, node.node_id, index)] = 1
+                        recordTaskEvent(state, deliveryKey(state, task.task_id, node.node_id, index))
                     }
                     return
                 }
@@ -878,8 +895,7 @@ export function refreshTaskProgress(tables, state) {
                                 )
                             })
                         if (complete) {
-                            state.taskEvents ??= {}
-                            state.taskEvents[deliveryKey(state, task.task_id, node.node_id, index)] = 1
+                            recordTaskEvent(state, deliveryKey(state, task.task_id, node.node_id, index))
                         }
                     }
                 }
@@ -901,11 +917,11 @@ export function refreshTaskProgress(tables, state) {
                     )
                 })
                 if (complete) {
-                    state.taskEvents ??= {}
-                    state.taskEvents[deliveryKey(state, task.task_id, node.node_id, index)] = 1
+                    recordTaskEvent(state, deliveryKey(state, task.task_id, node.node_id, index))
                 }
             })
-        for (const node of task.nodes) {
+        for (let n = 0; n < task.nodes.length; n++) {
+            const node = task.nodes[n]
             const values = nodeConditions(graph.nodes.get(node.node_id)).map((q, index) =>
                 conditionValue(q, state, {
                     taskId: task.task_id,
@@ -915,11 +931,18 @@ export function refreshTaskProgress(tables, state) {
                 }),
             )
             if (JSON.stringify(values) !== JSON.stringify(node.node_values)) {
-                node.node_values = values
+                edit().nodes[n].node_values = values
                 dirty = true
             }
         }
-        for (const node of task.nodes) if (reconcileTaskBefore(tables, graph, task, node, state)) dirty = true
+        for (let n = 0; n < task.nodes.length; n++) {
+            const node = task.nodes[n]
+            if (node.client_before) continue
+            if (reconcileTaskBefore(tables, graph, task, Object.isFrozen(task) ? { ...node } : node, state)) {
+                edit().nodes[n].client_before = true
+                dirty = true
+            }
+        }
         if (dirty) changed.push(task)
     }
     return changed

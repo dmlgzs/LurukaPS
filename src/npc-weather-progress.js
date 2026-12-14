@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/npc-weather-progress-policy.json' with { type: 'json' }
 import { arenaElementMetadata, arenaConfiguredInjections } from './npc-kibo-elements.js'
 import { arenaElementOrigin } from './npc-kibo-origins.js'
@@ -172,6 +173,7 @@ export function observeNpcWeatherExecution(c, event) {
         ![event.buff?.source_id, event.buff?.attacker_id].some((id) => String(id ?? '0') === parent.tar_id)
     )
         return false
+    markAchievementSource(c.state, 'npc-weather')
     c.state.npcDuelWeatherProgress = {
         version: 1,
         ownerId: c.state.player.basic_info.id,

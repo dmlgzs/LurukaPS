@@ -1,13 +1,49 @@
 import { recordNoviceCounter } from './novice-counters.js'
+import { editStacks, trackedRows, changedRows, stackMaximum } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { syncCurrencyMirrors } from './currency.js'
 import { pruneAutoCropShortcuts } from './home.js'
 import { observeCurrencySpend, observeItemSpend } from './currency-spending-context.js'
-export function upgradeInventory(state) {
-    const items = state.player.sbag_infos.items,
-        used = new Set()
+const validIdentities = new WeakMap()
+function simpleBag(bag) {
+    return bag && Object.hasOwn(bag, 'items') && Object.keys(bag).length === 1
+}
+export function inventoryBefore(bag) {
+    return simpleBag(bag) && trackedRows(bag.items) ? bag.items : JSON.stringify(bag)
+}
+export function inventoryChanged(before, bag) {
+    if (!Array.isArray(before)) return before !== JSON.stringify(bag)
+    if (simpleBag(bag)) {
+        if (before === bag.items) return false
+        const keys = changedRows(before, bag.items)
+        if (keys) {
+            if (before.length !== bag.items.length) return true
+            for (const key of keys) if (JSON.stringify(before[key]) !== JSON.stringify(bag.items[key])) return true
+            return false
+        }
+    }
+    return JSON.stringify({ items: before }) !== JSON.stringify(bag)
+}
+export function upgradeInventory(state, publishedItems) {
+    // A combat draft can defer opening the bag. Its immutable rows keep
+    // their identity across unrelated commits even when the shell changes.
+    const items = trackedRows(publishedItems) ? publishedItems : state.player.sbag_infos.items
+    if (
+        state.inventoryVersion === 1 &&
+        typeof state.nextItemGuid === 'string' &&
+        validIdentities.get(items) === state.nextItemGuid
+    )
+        return
     let next = BigInt(state.nextItemGuid ?? '1')
+    const max = stackMaximum(items)
+    if (max !== undefined) {
+        state.nextItemGuid = String(max > 0n && max >= next ? max + 1n : next)
+        state.inventoryVersion = 1
+        validIdentities.set(items, state.nextItemGuid)
+        return
+    }
+    const used = new Set()
     const allocate = () => {
         while (used.has(String(next))) next++
         ensure(next <= 0xffffffffffffffffn, 'Item identity space exhausted')
@@ -26,13 +62,21 @@ export function upgradeInventory(state) {
         if (!/^\d+$/.test(id) || BigInt(id) === 0n || BigInt(id) > 0xffffffffffffffffn || seen.has(String(BigInt(id))))
             id = allocate()
         else id = String(BigInt(id))
-        item.guid = id
-        item.itemtype ??= 3
+        if (item.guid !== id || item.itemtype == null) {
+            if (Object.isFrozen(items)) {
+                const bag = state.player.sbag_infos
+                if (bag.items === items) bag.items = structuredClone(items)
+                return upgradeInventory(state)
+            }
+            item.guid = id
+            item.itemtype ??= 3
+        }
         seen.add(id)
     }
     for (const id of used) if (BigInt(id) >= next) next = BigInt(id) + 1n
     state.nextItemGuid = String(next)
     state.inventoryVersion = 1
+    if (trackedRows(items)) validIdentities.set(items, state.nextItemGuid)
 }
 export function aggregateCosts(items) {
     ensure(Array.isArray(items) && items.length > 0 && items.length <= 100, 'Invalid item selection')
@@ -66,7 +110,13 @@ export function spend(state, costs, gold = 0, now = Math.floor(Date.now() / 1000
             if (!left) break
         }
     }
-    for (const [stack, n] of plan) stack.itemnum -= n
+    if (plan.length)
+        editStacks(state, (_, write) => {
+            for (const entry of plan) {
+                const stack = (entry[0] = write(entry[0]))
+                stack.itemnum -= entry[1]
+            }
+        })
     state.player.basic_info.gold -= gold
     if (plan.length) pruneAutoCropShortcuts(state)
     if (gold) syncCurrencyMirrors(state.player)
@@ -96,21 +146,22 @@ export function spendCurrency(state, id, amount) {
 }
 export function addItems(state, items) {
     if (state.inventoryVersion !== 1) upgradeInventory(state)
-    const bag = state.player.sbag_infos.items
-    for (const item of items) {
-        ensure(
-            Number.isInteger(item.itemid) && item.itemid > 0 && Number.isInteger(item.itemnum) && item.itemnum > 0,
-            'Invalid reward',
-        )
-        let current = bag.find((x) => x.itemid === item.itemid && !x.deadtime)
-        if (!current) {
-            const guid = BigInt(state.nextItemGuid)
-            ensure(guid <= 0xffffffffffffffffn, 'Item identity space exhausted')
-            state.nextItemGuid = String(guid + 1n)
-            current = { itemid: item.itemid, itemnum: 0, itemtype: 3, guid: String(guid) }
-            bag.push(current)
+    editStacks(state, (bag, write) => {
+        for (const item of items) {
+            ensure(
+                Number.isInteger(item.itemid) && item.itemid > 0 && Number.isInteger(item.itemnum) && item.itemnum > 0,
+                'Invalid reward',
+            )
+            let current = bag.find((x) => x.itemid === item.itemid && !x.deadtime)
+            if (!current) {
+                const guid = BigInt(state.nextItemGuid)
+                ensure(guid <= 0xffffffffffffffffn, 'Item identity space exhausted')
+                state.nextItemGuid = String(guid + 1n)
+                current = { itemid: item.itemid, itemnum: 0, itemtype: 3, guid: String(guid) }
+                bag.push(current)
+            }
+            ensure(current.itemnum + item.itemnum <= 0xffffffff, 'Item count overflow')
+            write(current).itemnum += item.itemnum
         }
-        ensure(current.itemnum + item.itemnum <= 0xffffffff, 'Item count overflow')
-        current.itemnum += item.itemnum
-    }
+    })
 }

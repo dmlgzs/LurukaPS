@@ -10,6 +10,7 @@ import { arenaPetAttributes } from '../src/kibo-arena-attributes.js'
 import {
     arenaBaseProperties,
     arenaProperty,
+    combatPropertyValue,
     captureArenaProperties,
     mergeArenaProperties,
 } from '../src/npc-kibo-properties.js'
@@ -90,6 +91,17 @@ test('wire conversion follows the six native scaled IDs, float conversion, group
     assert.equal(hp.state.combat.entities[hp.actor.uuid].hp, 1260)
 })
 
+test('ordinary Break without a reported property matches explicit empty components and follows later changes', () => {
+    const bases = { 1: { base: 123.45, extra: -2.5, percent: 0.125 } }
+    const changes = {}
+    const value = (rows, component = 0) => combatPropertyValue(tables, bases, rows, 1, true, [9, 9], component)
+    for (const component of [0, 5, 6]) assert.equal(value(changes, component), value({ 1: {} }, component))
+    const before = value(changes)
+    changes[1] = { '4:9': 20 }
+    assert.notEqual(value(changes), before)
+    delete changes[1]
+    assert.equal(value(changes), before)
+})
 test('all configured dynamic attributes retain partial components, conditional tag order and native selectors', () => {
     const f = context([entry(1, 2_000_000), entry(1001, 2500), entry(2001, 10), entry(5, 10_000_000)])
     const id = f.actor.uuid

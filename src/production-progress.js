@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
@@ -104,6 +105,10 @@ export function recordProductionOutput(tables, state, build, rewards) {
         ensure(uint(next), 'Production progress overflow', ErrorCode.GameConfig)
         counts[key] = next
     }
+    markAchievementSource(state, 'production')
+    markAchievementSource(state, 'production-category')
+    markAchievementSource(state, 'cooking-variety')
+    markAchievementSource(state, 'forge')
     state.home.productionProgress = { version: 1, counts }
 }
 

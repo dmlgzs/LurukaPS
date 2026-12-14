@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/world-material-count-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -78,6 +79,7 @@ export function recordWorldMaterialCollection(tables, state, row, spawner, full,
         return false
     const old = read(state)
     if (!old) return false
+    markAchievementSource(state, 'world-material-collection')
     state.worldMaterialCollectionProgress = {
         version: 1,
         count: Math.min(0xffffffff, old.count + 1),

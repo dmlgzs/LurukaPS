@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/capture-probability-progress-policy.json' with { type: 'json' }
 import { finishConditionLeaves } from './finish-condition-engine.js'
 
@@ -167,6 +168,7 @@ export function recordCaptureProbability(c, cardKey) {
         changed = true
     }
     if (!changed) return false
+    markAchievementSource(c.state, 'capture-probability')
     c.state.captureProbabilityProgress = {
         ...saved,
         revision: saved.revision + 1,

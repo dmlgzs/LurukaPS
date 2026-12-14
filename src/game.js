@@ -18,6 +18,7 @@ import {
     forkCombatEnergyState,
 } from './combat-energy.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
+import { petView } from './roster-draft.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
 import { crisisRevision, crisisDungeonSnapshot } from './crisis-dungeons.js'
@@ -30,7 +31,16 @@ import { currentCaptureResult } from './pet-capture-scope.js'
 import { recoverOrphanCultPresentation } from './cult-presentation-recovery.js'
 import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
-import { forkCombatJournal } from './damage-journal.js'
+import { forkCombatJournal, combatHeader, carryDamageJournal, sharesDamageJournal } from './damage-journal.js'
+import { reuseVerifiedCollections } from './entity-layout.js'
+import {
+    changedRows,
+    trackedRows,
+    registerBagView,
+    readBag,
+    forkAchievementSources,
+    markAchievementSource,
+} from './dirty-rows.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
@@ -259,7 +269,7 @@ import {
 } from './handlers/playable-lifecycle.js'
 import { registerPetSkill } from './handlers/pet-skill.js'
 import { registerRoulette, roulettePayload } from './handlers/roulette.js'
-import { upgradeInventory } from './inventory.js'
+import { upgradeInventory, inventoryBefore, inventoryChanged } from './inventory.js'
 import { registerMonthly, monthlyPayload } from './monthly-card.js'
 import { registerPlayableSaves } from './handlers/playable-saves.js'
 import { registerLocalPayments } from './handlers/local-payments.js'
@@ -497,18 +507,67 @@ const fastCombatTelemetry = new Set([
     'CSProtoPerfectDefense',
 ])
 const combatJournals = ['breakDamageElements', 'serverBreakHurtReceipts']
-function forkWithoutPets(base) {
+const noticeCollections = [
+    'taskAfterReceipts',
+    'taskFinishReceipts',
+    'taskEvents',
+    'taskSceneReceipts',
+    'taskDeliveries',
+    'petCatchPreviews',
+    'storyWatches',
+    'petHandbook',
+    'worldObjects',
+    'playableEnemies',
+    'combatEnemyPresentations',
+]
+const noticeAssets = ['sbag_infos', 'soulessence_infos']
+function lazyCopy(target, key, value) {
+    function install(next) {
+        Object.defineProperty(target, key, { value: next, enumerable: true, writable: true, configurable: true })
+        return next
+    }
+    Object.defineProperty(target, key, {
+        get: () => install(structuredClone(value)),
+        set: install,
+        configurable: true,
+        enumerable: true,
+    })
+}
+function forkWithoutPets(base, lazy = false) {
     const { pets, ...other } = base
+    // Solo notices observe achievements through the row editor. Keep the
+    // published entries and their dirty ancestry, but never share the ledger.
+    const entries = lazy && trackedRows(base.achievements?.entries) ? base.achievements.entries : null
+    if (entries) other.achievements = { ...base.achievements, entries: undefined }
+    if (lazy) {
+        for (const key of noticeCollections) if (Object.hasOwn(other, key)) other[key] = undefined
+        other.player = { ...base.player }
+        for (const key of noticeAssets) if (Object.hasOwn(other.player, key)) other.player[key] = undefined
+    }
     // Like pets, these journals detach on first write (combat-break.js).
     // Leave placeholders only for existing fields to preserve key order.
     const combat = other.combat,
-        shareJournals = combat?.breakDamageElements || combat?.serverBreakHurtReceipts
-    if (shareJournals) {
-        other.combat = { ...combat }
-        for (const key of combatJournals) if (Object.hasOwn(combat, key)) other.combat[key] = undefined
+        shareJournals = combat && (Object.hasOwn(combat, 'breakDamageElements') || combat.serverBreakHurtReceipts)
+    const shareSpecs = lazy && combat?.energySpecs && Object.isFrozen(combat.energySpecs)
+    const effects = lazy && combat?.elements
+    if (shareJournals || shareSpecs || effects) {
+        other.combat = combatHeader(combat)
+        if (effects) other.combat.elements = undefined
+        if (shareSpecs) other.combat.energySpecs = undefined
+        if (shareJournals)
+            for (const key of combatJournals) if (Object.hasOwn(combat, key)) other.combat[key] = undefined
     }
     const draft = deserialize(serialize(other))
-    if (shareJournals) for (const key of combatJournals) if (Object.hasOwn(combat, key)) draft.combat[key] = combat[key]
+    if (entries) draft.achievements.entries = entries
+    // Removal and owner changes inspect effects and need an isolated draft.
+    // Ordinary summon creation and control switches usually never read them.
+    if (effects) lazyCopy(draft.combat, 'elements', effects)
+    if (shareSpecs) draft.combat.energySpecs = combat.energySpecs
+    if (shareJournals) {
+        if (Object.hasOwn(combat, 'breakDamageElements')) carryDamageJournal(combat, draft.combat)
+        if (Object.hasOwn(combat, 'serverBreakHurtReceipts'))
+            draft.combat.serverBreakHurtReceipts = combat.serverBreakHurtReceipts
+    }
     return { ...draft, pets }
 }
 // Keep the ordinary observers. Only in-flight solo telemetry and unfinished
@@ -534,43 +593,133 @@ const summonRuntimeKeys = [
     'energySpecs',
     'petSp',
 ]
-function persistCombatNotice(draft, base, summon = false) {
+function persistCombatNotice(draft, base, summon = false, lazy = false) {
+    if (lazy) {
+        // Install untouched fields before the existing durable-change check.
+        // A read has already detached its own draft. A deletion stays deleted.
+        if (draft.combat && Object.getOwnPropertyDescriptor(draft.combat, 'elements')?.get)
+            draft.combat.elements = base.combat.elements
+        for (const key of noticeCollections)
+            if (Object.getOwnPropertyDescriptor(draft, key)?.get) draft[key] = base[key]
+        for (const key of noticeAssets)
+            if (Object.getOwnPropertyDescriptor(draft.player, key)?.get) draft.player[key] = base.player[key]
+    }
     const before = base.achievements?.entries,
         after = draft.achievements?.entries
-    if (before && after) {
-        for (const [id, entry] of Object.entries(after)) {
+    if (before && after && before !== after) {
+        const changed = changedRows(before, after)
+        for (const id of changed ?? Object.keys(after)) {
+            if (!Object.hasOwn(after, id)) return true
+            const entry = after[id]
             if (
                 (entry.finishTime || entry.claimed || before[id]?.finishTime || before[id]?.claimed) &&
                 !isDeepStrictEqual(entry, before[id])
             )
                 return true
         }
-        for (const id of Object.keys(before)) if (!Object.hasOwn(after, id)) return true
+        if (!changed) for (const id of Object.keys(before)) if (!Object.hasOwn(after, id)) return true
     }
     const expected = { ...base }
+    let actual = draft
+    if (lazy && base.combat && draft.combat && sharesDamageJournal(base.combat, draft.combat)) {
+        expected.combat = combatHeader(base.combat)
+        actual = { ...draft, combat: combatHeader(draft.combat) }
+    }
     if (!summon) expected.world = { ...base.world, control_ready: draft.world.control_ready }
     if (summon && draft.combat && base.combat) {
-        expected.combat = { ...base.combat }
+        if (expected.combat === base.combat) expected.combat = { ...base.combat }
         for (const key of summonRuntimeKeys)
             if (Object.hasOwn(draft.combat, key)) expected.combat[key] = draft.combat[key]
     }
     if (before && after) expected.achievements = { ...base.achievements, entries: after }
-    return !isDeepStrictEqual(draft, expected)
+    if (!isDeepStrictEqual(actual, expected)) return true
+    if (lazy) {
+        // The comparison above covers all these roots. Reuse only the
+        // immutable originals, never a mutable previous transaction draft.
+        for (const key of noticeCollections) if (base[key] && Object.isFrozen(base[key])) draft[key] = base[key]
+        reuseVerifiedCollections(draft, base)
+        for (const key of noticeAssets)
+            if (base.player[key] && Object.isFrozen(base.player[key])) draft.player[key] = base.player[key]
+    }
+    return false
 }
-function forkCombatNotice(base) {
-    const draft = forkWithoutPets(base)
+function forkCombatNotice(base, lazy = false) {
+    const draft = forkWithoutPets(base, lazy)
+    if (lazy) {
+        for (const key of noticeCollections) if (Object.hasOwn(base, key)) lazyCopy(draft, key, base[key])
+        for (const key of noticeAssets)
+            if (Object.hasOwn(base.player, key)) lazyCopy(draft.player, key, base.player[key])
+        registerBagView(draft.player, base.player.sbag_infos)
+        forkAchievementSources(base, draft)
+    }
     draft.pets = structuredClone(base.pets)
     return draft
 }
-function forkMovement(base) {
-    return { ...base, world: { ...base.world, pos: { ...base.world.pos } } }
+function forkMovement(base, request) {
+    const draft = { ...base, world: { ...base.world, pos: { ...base.world.pos } } }
+    // Attribute readiness may consume a charge notice before movement is validated.
+    if (request.attribute_list?.infos?.length && base.combat?.heroCooldowns?.pending_charges)
+        draft.combat = forkCombatJournal(base.combat, true)
+    return draft
 }
-function forkBattleReport(base) {
+// StateUpdate replaces these roots when it also publishes a cooldown,
+// consumes a task signal, advances arena state or expires a medicine.
+function movementOnly(state, base) {
+    const w = state.world,
+        old = base.world
+    return (
+        state.combat === base.combat &&
+        state.medicine === base.medicine &&
+        state.tasks === base.tasks &&
+        state.taskEvents === base.taskEvents &&
+        state.taskRangeSignals === base.taskRangeSignals &&
+        w.scene_transition === old.scene_transition &&
+        w.eventRuntime === old.eventRuntime &&
+        w.map_id === old.map_id &&
+        old.pos &&
+        Object.keys(old.pos).length === 3 &&
+        Number.isSafeInteger(old.pos.x) &&
+        Number.isSafeInteger(old.pos.y) &&
+        Number.isSafeInteger(old.pos.z)
+    )
+}
+// Only cache validation of immutable v5 modules. A changed GUID allocator
+// or a mutable replacement always runs the original repairs.
+const validatedSouls = new WeakSet()
+const assetsBefore = new WeakMap()
+function forkV5Report(base) {
+    const state = forkBattleReport(base, true)
+    const player = state.player
+    const original = base.player
+    assetsBefore.set(state, { player: original, events: base.taskEvents })
+    if (!Object.isFrozen(base.taskEvents)) lazyCopy(state, 'taskEvents', base.taskEvents)
+    for (const key of noticeAssets) lazyCopy(player, key, original[key])
+    return forkAchievementSources(base, state)
+}
+function prepareBattleAssets(state, original) {
+    const { sbag_infos: bag, soulessence_infos: souls } = original
+    if (!validatedSouls.has(souls)) {
+        repairSoulEssenceStars(state)
+        if (Object.isFrozen(souls) && isDeepStrictEqual(souls, state.player.soulessence_infos))
+            validatedSouls.add(souls)
+    }
+    upgradeInventory(state, Object.getOwnPropertyDescriptor(state.player, 'sbag_infos')?.get ? bag.items : undefined)
+}
+function assetChanged(player, key, original) {
+    const before = original[key]
+    const d = Object.getOwnPropertyDescriptor(player, key)
+    if (d?.get || isDeepStrictEqual(before, player[key])) {
+        player[key] = before
+        return false
+    }
+    return JSON.stringify(before) !== JSON.stringify(player[key])
+}
+function forkBattleReport(base, lazy = false) {
     const player = base.player,
         combat = base.combat
-            ? Object.assign(forkCombatJournal(base.combat), {
+            ? Object.assign(forkCombatJournal(base.combat, false, lazy), {
                   entities: { ...base.combat.entities },
-                  elements: { ...base.combat.elements },
+                  ...(lazy ? {} : { elements: { ...base.combat.elements } }),
                   bullets: { ...base.combat.bullets },
                   petSp: { ...base.combat.petSp },
                   energyRemainders: { ...base.combat.energyRemainders },
@@ -584,12 +733,12 @@ function forkBattleReport(base) {
             ...player,
             basic_info: structuredClone(player.basic_info),
             attr_infos: structuredClone(player.attr_infos),
-            sbag_infos: structuredClone(player.sbag_infos),
-            soulessence_infos: structuredClone(player.soulessence_infos),
+            sbag_infos: lazy ? player.sbag_infos : structuredClone(player.sbag_infos),
+            soulessence_infos: lazy ? player.soulessence_infos : structuredClone(player.soulessence_infos),
             heros_info: { ...player.heros_info, battle_infos: structuredClone(player.heros_info.battle_infos) },
         },
-        tasks: structuredClone(base.tasks),
-        taskEvents: structuredClone(base.taskEvents),
+        tasks: lazy && Object.isFrozen(base.tasks) ? base.tasks : structuredClone(base.tasks),
+        taskEvents: lazy ? base.taskEvents : structuredClone(base.taskEvents),
         ...(base.entrust?.run
             ? {
                   entrust: { ...base.entrust, records: { ...base.entrust.records }, run: { ...base.entrust.run } },
@@ -612,7 +761,7 @@ function forkBattleReport(base) {
 }
 function forkFastCombat(base, name, request) {
     if (name === 'CSProtoReportSKillVector3') return { ...base, world: { ...base.world } }
-    const battle = base.combat ? { ...base.combat } : undefined,
+    const battle = base.combat ? forkCombatJournal(base.combat, true) : undefined,
         state = { ...base, ...(battle ? { combat: battle } : {}) }
     if (name === 'CSProtoRescueObj') {
         const targets = new Set((request.rescue_infos ?? []).map((row) => String(row.tar_uuid ?? '0')))
@@ -1062,7 +1211,7 @@ export class Game {
     clearSoloCampaignMembers(c) {
         // A solo scene's9567 also fills the client's global IsInMultiTeam map.
         // Never blank the roster of a real persisted lobby/party.
-        if (this.legacyMatchTeams.roomFor(c.id) || this.teamV2.roomFor(c.id)) return false
+        if (this.legacyMatchTeams.membership(c.id) || this.teamV2.roomFor(c.id)) return false
         c.pushBefore('CSProtoMultiCampaignBaseInfoSync', {
             dungeon_id: 0,
             dungeon_scene_id: 0,
@@ -1165,13 +1314,26 @@ export class Game {
             session.npcArenaWakeMs = 0
         }
     }
-    dispatch(session, frame) {
+    canOverlapFlush(session, id) {
+        const name = this.protocol.byId.get(id)?.name
+        if (name === 'CSProtoPing' || name === 'CSProtoHeartbeat') return true
+        if (!session.entered || this.teamV2.runs.routingVersion.get(session.id)?.run_id) return false
+        if (this.store.requiresDrain(session.id) || this.store.deferredFull(session.id)) return false
+        return deferredMessages.has(name) || fastCombatTelemetry.has(name) || fastCombatReplies.has(name)
+    }
+    dispatch(session, frame, commitOwner) {
         return withCultRankSource(this.activities.cultRankReader, () =>
-            withPetAcquisitionRequest(() => withCurrencySpendingRequest(() => this.dispatchRequest(session, frame))),
+            withPetAcquisitionRequest(() =>
+                withCurrencySpendingRequest(() => this.dispatchRequest(session, frame, commitOwner)),
+            ),
         )
     }
-    dispatchRequest(session, frame) {
-        const packets = withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame))
+    dispatchRequest(session, frame, commitOwner) {
+        const packets = withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame, commitOwner))
+        if (packets?.then) return packets.then((result) => this.finishDispatch(session, frame, result))
+        return this.finishDispatch(session, frame, packets)
+    }
+    finishDispatch(session, frame, packets) {
         session.combatEnergyWakeMs = 0
         const entry = this.protocol.byId.get(frame.id)
         if (session.entered && ['CSProtoEnterGame', 'CSProtoRenterGame'].includes(entry?.name))
@@ -1184,7 +1346,7 @@ export class Game {
             : undefined
         return optimizeSyncPackets(this.protocol, session, packets, entry?.name, taskId)
     }
-    dispatchRaw(session, frame) {
+    dispatchRaw(session, frame, commitOwner) {
         const e = this.protocol.byId.get(frame.id)
         const now = this.clock(),
             arenaNowMs = this.arenaTime(now)
@@ -1225,11 +1387,15 @@ export class Game {
             }
             ensure(!session.entered, 'Already entered game')
             ensure(!session.openId || session.openId === r.open_id, 'Account switch requires reconnect')
-            const a = this.store.login(r.open_id, (id, openId) => {
-                const state = seedPlayer(this.tables, id, openId, { mode: this.newAccountStarterProfile })
-                initializeFreshStoryClearProofState(state)
-                return state
-            })
+            const a = this.store.login(
+                r.open_id,
+                (id, openId) => {
+                    const state = seedPlayer(this.tables, id, openId, { mode: this.newAccountStarterProfile })
+                    initializeFreshStoryClearProofState(state)
+                    return state
+                },
+                { identityOnly: true },
+            )
             session.id = a.id
             session.openId = r.open_id
             session.token = session.token || randomBytes(24).toString('hex')
@@ -1237,7 +1403,8 @@ export class Game {
                 session.entered = false
                 return [reply({ open_id: r.open_id, pid: a.id, guid: a.id, server_token: session.token })]
             }
-            const packets = this.store.transact(session.id, e.id, (state, transaction) => {
+            let resumeArena = false
+            const enter = (state, transaction) => {
                 requireProductionWorkModel(state, this.productionWorkPolicy)
                 enterHeroFoodSession(state, now, session.token)
                 restoreWorldTimeProjection(state)
@@ -1470,7 +1637,7 @@ export class Game {
                     !state.abyssRun
                 )
                     this.clearSoloCampaignMembers(entryContext)
-                return this.teamV2.runs.withSessionEntry(entryContext, () => [
+                const entryPackets = this.teamV2.runs.withSessionEntry(entryContext, () => [
                     ...this.loginPackets(state, session, r, frame, e.id),
                     ...battle,
                     this.packet('SCProtoMedicineInfo', medicineCooldownPayload(state, now)),
@@ -1479,10 +1646,14 @@ export class Game {
                     ),
                     ...entryPushes,
                 ])
-            })
+                resumeArena = !!state.multiCampaign?.arena_status
+                return entryPackets
+            }
+            const packets = this.store.transact(session.id, e.id, enter, { managedRows: true })
             session.entered = true
-            const activeState = this.store.load(session.id).state,
-                campaign = activeState.multiCampaign
+            // Only arena or room restoration needs another detached save.
+            const activeState = resumeArena ? this.store.load(session.id).state : undefined,
+                campaign = activeState?.multiCampaign
             const team = this.legacyMatchTeams.loginSnapshot(session.id, activeState)
             if (team) packets.push(this.packet('CSProtoMatchTeamDataSync', team))
             if (campaign?.arena_status) {
@@ -1755,15 +1926,15 @@ export class Game {
             return [reply(response)]
         }
         if (clientAIReports.has(e.name)) {
-            session.aiControl = invokeResourceHandler(
-                handler,
-                {
-                    id: session.id,
-                    tables: this.tables,
-                    state: this.store.load(session.id).state,
-                    aiControl: session.aiControl,
-                },
-                r,
+            session.aiControl = this.store.read(
+                session.id,
+                (state) =>
+                    invokeResourceHandler(
+                        handler,
+                        { id: session.id, tables: this.tables, state, aiControl: session.aiControl },
+                        r,
+                    ),
+                { cacheKey: session },
             )
             return []
         }
@@ -1927,6 +2098,7 @@ export class Game {
                         }
                     }
                     if (petLifeEvent) settleFriendlyPetLife(context)
+                    if ((state.petRevision ?? 0) !== petRevision) markAchievementSource(state, 'pet-roster')
                     syncMedicineExpiry(context)
                     const cleanup = personalBuffFrames(takeMedicineCleanupPayload(state)).map((value) =>
                         this.packet('CSProtoWorldBuffSync', value),
@@ -1939,7 +2111,9 @@ export class Game {
                     ]
                 },
                 mountActionPersistence({
+                    commitOwner,
                     defer: !atomicSharedTelemetry,
+                    movementOnly: e.name === 'CSProtoStateUpdate' ? movementOnly : undefined,
                     skipUnchanged: atomicSharedTelemetry,
                     persistWhen:
                         e.name === 'CSProtoSkillStart'
@@ -1964,9 +2138,12 @@ export class Game {
                                         (base.petCombatSpeciesProgress?.revision ?? 0)
                                   : undefined,
                     fork: (base) =>
-                        ['CSProtoStateUpdate', 'CSProtoWorldMapPlayerPlayerAction'].includes(e.name)
-                            ? forkMovement(base)
-                            : forkFastCombat(base, e.name, r),
+                        forkAchievementSources(
+                            base,
+                            ['CSProtoStateUpdate', 'CSProtoWorldMapPlayerPlayerAction'].includes(e.name)
+                                ? forkMovement(base, r)
+                                : forkFastCombat(base, e.name, r),
+                        ),
                 }),
             )
         const summonNotice = e.name === 'CSProtoCreateSummon' || e.name === 'CSProtoRemoveSummon'
@@ -1994,18 +2171,25 @@ export class Game {
                 // a constant-time envelope check. Combat/movement stay outside.
                 if (!battleReport)
                     requireProductionWorkModel(state, this.productionWorkPolicy, !this.productionWorkPolicy)
-                const saddlesBefore = JSON.stringify(state.mountSaddles)
-                const ownedSaddlesBefore = [...ownedMountSaddles(this.tables, state)]
+                const snapshot = assetsBefore.get(state)
+                const original = snapshot?.player
+                const saddlesBefore = battleReport ? null : JSON.stringify(state.mountSaddles)
+                const ownedSaddlesBefore = battleReport ? null : [...ownedMountSaddles(this.tables, state)]
                 const booksBefore = JSON.stringify(state.readingBooks ?? {})
                 const basicBefore = JSON.stringify(state.player.basic_info),
                     attrsBefore = JSON.stringify(state.player.attr_infos)
                 // Repair a stale level-derived link power before pet validators
                 // consume it; the existing attribute delta publishes the change.
                 syncLinkPower(this.tables, state)
-                const essenceBefore = JSON.stringify(state.player.soulessence_infos)
-                repairSoulEssenceStars(state)
-                const bagBefore = JSON.stringify(state.player.sbag_infos)
-                upgradeInventory(state)
+                let essenceBefore, bagBefore
+                if (original) prepareBattleAssets(state, original)
+                else {
+                    essenceBefore = JSON.stringify(state.player.soulessence_infos)
+                    repairSoulEssenceStars(state)
+                    const bag = readBag(state.player)
+                    bagBefore = inventoryBefore(bag)
+                    upgradeInventory(state, bag.items)
+                }
                 const statePacket = (name, value, meta = {}) => {
                     if (name === 'CSProtoOnlineModeChange' && this.protocol.retiredNames.has(name)) {
                         const mode = sceneModePayload(this.tables, state, { multiplayer: [2, 4].includes(value.mode) })
@@ -2075,7 +2259,7 @@ export class Game {
                         }
                     }
                 }
-                const petIdsBefore = state.pets.map((p) => p.guid)
+                const petIdsBefore = petView(state).map((p) => p.guid)
                 const eggIdsBefore = (state.petEggs || []).map((e) => e.guid)
                 const ornamentIdsBefore = (state.ornaments || []).map((entry) => entry.guid)
                 const petRevision = state.petRevision || 0
@@ -2209,7 +2393,7 @@ export class Game {
                 }
                 if (!battleReport) this.noviceTasks?.observe(state)
                 if (!battleReport) observeActiveSession(this.tables, state, now)
-                const activeCountersBefore = activeCounterSample(state)
+                const activeCountersBefore = battleReport ? null : activeCounterSample(state)
                 const repeatRosterBefore = battleReport ? null : repeatFormationBefore(this.tables, state)
                 if (
                     e.name === 'CSProtoMultiCampaignPlayerLoaded' ||
@@ -2263,10 +2447,17 @@ export class Game {
                 reconcileMedicine(context)
                 syncMedicineExpiry(context)
                 if (!battleReport) notifyEscBackground(context)
-                if (!battleReport) notifySocialWheel(context)
-                if (!battleReport) notifyPamiMail(context, e.name)
+                // Between Login and EnterGame the previous directory is still
+                // authoritative. Rebuild dependent views at the entry snapshot.
+                const pendingDirectory =
+                    session.entered === false &&
+                    state.systemUnlockProgress !== undefined &&
+                    state.systemUnlockProgress?.sourceHash !== this.systemUnlocks.model.hash
+                const notifySystems = !battleReport && !pendingDirectory
+                if (notifySystems) notifySocialWheel(context)
+                if (notifySystems) notifyPamiMail(context, e.name)
                 if (!battleReport) notifyNovicePack(context, e.name)
-                if (!battleReport) notifyJourney(context, e.name)
+                if (notifySystems) notifyJourney(context, e.name)
                 if (!battleReport) {
                     observeActiveCounters(context, activeCountersBefore)
                     observeRepeatStamina(context, activeCountersBefore)
@@ -2304,7 +2495,7 @@ export class Game {
                 )
                 if (visibleUpdates.length) context.push('CSProtoTaskSync', { tasks: visibleUpdates })
                 const levelChanged = state.player.basic_info.lv !== playerLevelBefore
-                const activityGuides = battleReport ? [] : this.activities.ensureGuideTasks(state, now)
+                const activityGuides = notifySystems ? this.activities.ensureGuideTasks(state, now) : []
                 const newTasks =
                     battleReport && !levelChanged
                         ? []
@@ -2336,6 +2527,8 @@ export class Game {
                     state.homeRevision = (state.homeRevision || 0) + 1
                 }
                 if (!battleReport && prepareTaskScenes(this.tables, state)) {
+                    markAchievementSource(state, 'pet-roster')
+                    markAchievementSource(state, 'hero-roster')
                     worldSync({ ...context, push: context.pushBefore })
                     syncBattle({ ...context, push: context.pushBefore })
                 }
@@ -2353,18 +2546,18 @@ export class Game {
                     !battleReport &&
                     (JSON.stringify(state.mountSaddles) !== saddlesBefore ||
                         ((state.petRevision ?? 0) !== petRevision &&
-                            state.pets.some((pet) => !petIdsBefore.includes(pet.guid))))
+                            petView(state).some((pet) => !petIdsBefore.includes(pet.guid))))
                 if (mountAcquisition) initializeFlightMount(this.tables, state)
                 const petExploration =
                     (state.petRevision ?? 0) !== petRevision ? observePetExploration(this.tables, state, now) : null
                 const reportRewardsChanged = !battleReport && settlePetHandbookReports(this.tables, state)
                 if (!battleReport) preparePetHandbook(this.tables, state)
-                if (!battleReport) notifyBattlePassTasks(context)
+                if (notifySystems) notifyBattlePassTasks(context)
                 // Survey reads the same settled acquisition fact as11020.
                 // Publish after settlement, including hatch/evolution/reward
                 // producers that are not named CatchPet or GMCommand.
                 if (
-                    !battleReport &&
+                    notifySystems &&
                     (reportRewardsChanged ||
                         /^(CSProtoTask|CSProtoGMCommand|CSProtoAddChat|CSProtoLvUp|CSProtoEnterEntrust|CSProtoQuitEntrust|CSProtoCatchPet|CSProtoProductFinish)/.test(
                             e.name,
@@ -2383,17 +2576,18 @@ export class Game {
                 // other pet revision, insertion, deletion or presentation change
                 // retains the original complete-bag and deletion contract.
                 const sourcePetSync = context.mutationSourcePetSync
+                const roster = petView(state)
                 const sourceOnlyPets =
                     sourcePetSync?.version === 1 &&
                     !sourcePetSync.disabled &&
                     sourcePetSync.beforeRevision === petRevision &&
                     sourcePetSync.expectedRevision === (state.petRevision || 0) &&
-                    petIdsBefore.length === state.pets.length &&
-                    petIdsBefore.every((id, index) => id === state.pets[index].guid) &&
+                    petIdsBefore.length === roster.length &&
+                    petIdsBefore.every((id, index) => id === roster[index].guid) &&
                     petViewBefore === hiddenTaskPetGuids(this.tables, state).join(',')
                 const notifiedPets = sourceOnlyPets
-                    ? state.pets.filter((pet) => sourcePetSync.guids.includes(pet.guid))
-                    : state.pets
+                    ? roster.filter((pet) => sourcePetSync.guids.includes(pet.guid))
+                    : roster
                 const petSync =
                     (state.petRevision || 0) !== petRevision ||
                     (!battleReport && petViewBefore !== hiddenTaskPetGuids(this.tables, state).join(','))
@@ -2405,7 +2599,7 @@ export class Game {
                                       record_pets: state.recordPets ?? [],
                                       pet_infos: {
                                           pets: notifiedPets,
-                                          guid: petIdsBefore.filter((id) => !state.pets.some((p) => p.guid === id)),
+                                          guid: petIdsBefore.filter((id) => !roster.some((p) => p.guid === id)),
                                       },
                                   }),
                               ),
@@ -2447,7 +2641,13 @@ export class Game {
                 reconcileHomeStage(this.tables, state)
                 if (!battleReport) finishStamina(this.tables, state, now)
                 if (!battleReport) observeMountNoFood(context)
-                if (!battleReport) notifyAchievements(context)
+                if (battleReport || combatNotice) {
+                    if (petSync.length) markAchievementSource(state, 'pet-roster')
+                    if ((state.homeRevision ?? 0) !== homeRevision) markAchievementSource(state, 'home-state')
+                    if ((state.ornamentRevision ?? 0) !== ornamentRevision) markAchievementSource(state, 'ornaments')
+                    if (updatedTasks.length || newTasks.length) markAchievementSource(state, 'completed-task-node')
+                }
+                if (!battleReport) notifyAchievements(context, [], combatNotice && this.store.layoutVersion === 5)
                 const collectionExploration =
                     (state.homeRevision || 0) !== homeRevision
                         ? observeCollectionExploration(this.tables, state, now)
@@ -2469,10 +2669,22 @@ export class Game {
                 if (!battleReport && pruneItemShortcuts(state, now))
                     context.pushBefore('CSProtoShortcutDataSync', shortcutSnapshot(state, now))
                 const playerDelta = {}
-                if (JSON.stringify(state.player.sbag_infos) !== bagBefore)
+                if (snapshot) assetsBefore.delete(state)
+                if (original) {
+                    if (Object.getOwnPropertyDescriptor(state, 'taskEvents')?.get) state.taskEvents = snapshot.events
+                }
+                if (
+                    original
+                        ? assetChanged(state.player, 'sbag_infos', original)
+                        : inventoryChanged(bagBefore, readBag(state.player))
+                )
                     playerDelta.sbag_infos = state.player.sbag_infos
-                if (JSON.stringify(state.player.soulessence_infos) !== essenceBefore) {
-                    const previous = JSON.parse(essenceBefore).soulessences ?? []
+                if (
+                    original
+                        ? assetChanged(state.player, 'soulessence_infos', original)
+                        : JSON.stringify(state.player.soulessence_infos) !== essenceBefore
+                ) {
+                    const previous = (original?.soulessence_infos ?? JSON.parse(essenceBefore)).soulessences ?? []
                     const current = new Set(state.player.soulessence_infos.soulessences.map((item) => item.guid))
                     playerDelta.soulessence_infos = {
                         ...state.player.soulessence_infos,
@@ -2720,6 +2932,8 @@ export class Game {
             mountActionPersistence(
                 systemUnlockPersistence(
                     dnaTreePersistence({
+                        commitOwner,
+                        managedRows: true,
                         defer:
                             deferredMessages.has(e.name) &&
                             !(e.name === 'CSProtoBattleInfoReduce' && battleTeamRead?.route?.run_id),
@@ -2818,35 +3032,40 @@ export class Game {
                                   : undefined,
                         fork:
                             e.name === 'CSProtoBattleInfoReduce'
-                                ? forkBattleReport
+                                ? this.store.layoutVersion === 5
+                                    ? forkV5Report
+                                    : forkBattleReport
                                 : deferredMessages.has(e.name)
                                   ? forkWithoutPets
                                   : undefined,
                         ...(combatNotice && {
                             defer: true,
                             logDeferred: true,
-                            persistWhen: (draft, base) => persistCombatNotice(draft, base, summonNotice),
-                            fork: forkCombatNotice,
+                            persistWhen: (draft, base) =>
+                                persistCombatNotice(draft, base, summonNotice, this.store.layoutVersion === 5),
+                            fork: (base) => forkCombatNotice(base, this.store.layoutVersion === 5),
                         }),
                     }),
                 ),
             ),
         )
     }
-    closeFoodSession(session) {
+    closeFoodSession(session, disconnectedAt) {
         if (!session?.entered || !session.id) return
-        const current = this.store.load(session.id).state
-        if (
-            !current.heroFood &&
-            !current.mountNoFoodRuntime &&
-            !Object.values(current.combat?.friendlyPets ?? {}).some((row) => row.alive_state === 1)
+        const due = this.store.read(
+            session.id,
+            (state) =>
+                !!state.heroFood ||
+                !!state.mountNoFoodRuntime ||
+                Object.values(state.combat?.friendlyPets ?? {}).some((row) => row.alive_state === 1),
+            { cacheKey: session },
         )
-            return
+        if (!due) return
         this.store.transact(session.id, 0, (state) => {
             const c = {
                 state,
                 tables: this.tables,
-                now: this.clock(),
+                now: disconnectedAt ?? this.clock(),
                 combatSessionId: session.token,
                 pushBefore: () => {},
             }
@@ -3434,6 +3653,7 @@ export class Game {
             },
             systemUnlockPersistence({
                 defer: !durable,
+                managedRows: durable,
                 fork: durable
                     ? undefined
                     : energyReady

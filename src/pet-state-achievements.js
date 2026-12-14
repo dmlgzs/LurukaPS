@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { captureTalentSnapshot } from './capture-talent-progress.js'
 import { effectiveFormationManager } from './formation-scope.js'
 import { parsePetGuid } from './pet-guid.js'
@@ -67,12 +68,12 @@ export function permanentPets(tables, state, facts) {
     const owner = state.player?.basic_info?.id,
         pets = new Map(),
         duplicates = new Set()
-    if (!positive(owner) || !Array.isArray(state.pets)) {
+    if (!positive(owner) || !Array.isArray(petView(state))) {
         diagnose('missing-owned-pet-roster')
         facts.set(key, null)
         return null
     }
-    for (const pet of state.pets) {
+    for (const pet of petView(state)) {
         if (pet?.type !== 1 || pet.trail || pet.trial || pet.is_trial || pet.abyss) continue
         try {
             const id = parsePetGuid(pet.guid)

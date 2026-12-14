@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { petView, hasPetDraft, editPet } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 
 export function completed(job, now) {
@@ -52,14 +53,18 @@ export function refreshProduction(state, now) {
             }
         })
         const status = jobs.some((j) => completed(j, now) < j.count) ? 4 : 1
+        const pets = petView(state)
         const workerIndex =
-            state.pets?.findIndex((pet) => pet.guid === build.station_pet_guid && pet.work_build === build.guid) ?? -1
-        const worker = state.pets?.[workerIndex]
+            pets?.findIndex((pet) => pet.guid === build.station_pet_guid && pet.work_build === build.guid) ?? -1
+        const worker = pets?.[workerIndex]
         if (worker && [1, 2].includes(worker.work_status) && worker.work_status !== (status === 4 ? 2 : 1)) {
             // Some deferred requests share the pet collection. Copy only this
             // changed worker so a later rejected request cannot leak its status.
-            state.pets = [...state.pets]
-            state.pets[workerIndex] = { ...worker, work_status: status === 4 ? 2 : 1 }
+            if (hasPetDraft(state)) editPet(state, worker.guid).work_status = status === 4 ? 2 : 1
+            else {
+                state.pets = [...pets]
+                state.pets[workerIndex] = { ...worker, work_status: status === 4 ? 2 : 1 }
+            }
             state.petRevision = (state.petRevision || 0) + 1
             changed = true
         }

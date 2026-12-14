@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { selectedWorldDifficulty, worldDifficultyCatalogue } from './world-difficulty-catalogue.js'
@@ -138,6 +139,7 @@ export function recordWorldBossKill(tables, state, entity) {
         previous = BigInt(old.counts[key] ?? '0')
     if (previous === maximum) return false
     ensure(old.revision < Number.MAX_SAFE_INTEGER, 'World kill revision exhausted', ErrorCode.GameConfig)
+    markAchievementSource(state, 'world-boss')
     state.worldBossKillProgress = {
         version: 1,
         revision: old.revision + 1,

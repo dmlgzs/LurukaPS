@@ -1,3 +1,4 @@
+import { markAchievementSource } from '../dirty-rows.js'
 import { inactiveRandomHabitatGroup } from '../world-random-habitats.js'
 import { recordWorldEnemyRetirement, inactiveWorldEnemyRespawnGroup } from '../world-enemy-respawn-state.js'
 import { settleWorldEnemyCapture } from '../world-enemy-rewards.js'
@@ -334,6 +335,10 @@ export function registerPetCatch(on, policy = catchPolicy) {
                     oldCard.result_guid = previous.guid
         }
         retireCapturedEnemy(c, id)
+        markAchievementSource(c.state, 'capture-family')
+        markAchievementSource(c.state, 'capture-specific')
+        markAchievementSource(c.state, 'capture-card-event')
+        markAchievementSource(c.state, 'state-counter')
         c.state.petCaptureResults[id] = {
             guid: pet.guid,
             item_id: r.item_id,

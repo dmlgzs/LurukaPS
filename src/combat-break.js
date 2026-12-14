@@ -18,7 +18,14 @@ import { boundedSet } from './combat-state.js'
 import { observeArtifactSources } from './source-diagnostics.js'
 import { ensure } from './handlers/common.js'
 import { combatSessionScope } from './combat-hurt-receipts.js'
-import { damageRecord, writeDamageRecord } from './damage-journal.js'
+import {
+    damageRecord,
+    effectValues,
+    writeDamageRecord,
+    ownDamageRecord,
+    endDamageRecord,
+    recordBreakReceipt,
+} from './damage-journal.js'
 import { ErrorCode } from './error-codes.js'
 const acceptedHurtBreakEdges = new WeakSet()
 const recordMapDrafts = new WeakMap()
@@ -210,7 +217,7 @@ function observeProfileBreakElement(c, e) {
         BigInt(time) > BigInt(c.arena_now_ms + 5000)
     )
         return
-    const definition = enemyDefinition(c.tables, c.state, id),
+    const definition = enemyDefinition(c.tables, c.state, id, c.fixedSpawns),
         slot = Number((BigInt(id) >> 32n) & 0xffffffn)
     if (
         !definition ||
@@ -367,11 +374,11 @@ export function matchesAcceptedHurtBreakEdge(c, edge) {
 // A removal cannot introduce a blocker. Adds and layer updates invalidate
 // this report-local proof before the next hit. Mixed rosters use the old scan.
 export function canBreakTarget(c, id) {
-    const elements = c.state.combat.elements
-    if (c.unrestrictedElements === elements && elements) return true
-    const rows = Object.values(elements)
+    const view = effectValues(c.state.combat, c)
+    if (!view) return true
+    const { token, rows } = view
     if (rows.every((row) => row && configFor(row.buff?.cfg_id)?.canBreak !== false)) {
-        c.unrestrictedElements = elements
+        c.unrestrictedElements = token
         return true
     }
     return !rows.some((row) => row.tar_id === id && configFor(row.buff?.cfg_id)?.canBreak === false)
@@ -443,7 +450,7 @@ export function observeServerBreakHurt(c, hurt) {
         ErrorCode.GameConfig,
     )
     const oneBreak = !!config.useOneBreak,
-        definition = enemyDefinition(c.tables, c.state, id),
+        definition = enemyDefinition(c.tables, c.state, id, c.fixedSpawns),
         threshold = F(points.max * F((c.tables.find('enemy', definition.config_id)?.breakPoint ?? 0) / 10000)),
         canBreak = canBreakTarget(c, id),
         force = oneBreak && canBreak && points.value < threshold
@@ -451,8 +458,12 @@ export function observeServerBreakHurt(c, hurt) {
     // indices or verify battle indices distinguish those ticks from retries.
     const index = hurt.dmg_inc_id || hurt.verify_info?.battle_index,
         key = JSON.stringify([battle.runtimeEpoch, points.generation, id, hurt.element_uniqueId, index || eventTime])
-    if (battle.serverBreakHurtReceipts?.[key]) return
-    saveJournalEntry(c, 'serverBreakHurtReceipts', key, true)
+    const recorded = recordBreakReceipt(battle, key)
+    if (recorded === false) return
+    if (recorded === null) {
+        if (battle.serverBreakHurtReceipts?.[key]) return
+        saveJournalEntry(c, 'serverBreakHurtReceipts', key, true)
+    }
     changePoints(c, id, points, force ? -points.max : -roundEven(amount), force, record.attacker, oneBreak)
     if (oneBreak && !force && consumeJointStrikeHit(c, id, hurt.from_id)) {
         const next = battle.serverBreaks[id],
@@ -486,7 +497,7 @@ function breakRecord(c, id) {
     if (!activation?.active || battle.entities?.[id]?.hp === 0) return null
     const previous = battle.serverBreaks?.[id]
     if (previous && current(c.state, id, previous)) return previous
-    const definition = enemyDefinition(c.tables, c.state, id)
+    const definition = enemyDefinition(c.tables, c.state, id, c.fixedSpawns)
     if (!definition || definition.npc_duel) return null
     const actor = breakActor(c, id),
         raw = actor && breakProperty(c, id, 201, false)
@@ -517,7 +528,7 @@ function saveRecord(c, id, record) {
     c.state.combat.serverBreaks = { ...c.state.combat.serverBreaks, [id]: record }
 }
 function enterBreaking(c, id, record, ms, oneBreak) {
-    const definition = enemyDefinition(c.tables, c.state, id),
+    const definition = enemyDefinition(c.tables, c.state, id, c.fixedSpawns),
         count = dynamicEnabled(c, definition) ? Math.min(0x7fffffff, (record.count ?? 0) + 1) : 0,
         oldRate = dynamicRate(c, id, definition, record.generation, record.count ?? 0),
         newRate = dynamicRate(c, id, definition, record.generation, count),
@@ -582,7 +593,7 @@ export function observeServerBreakElement(c, e, previous) {
         }
     }
     if (e.op === 2 && prior) {
-        const ended = { ...prior, ended_at: c.now }
+        const ended = endDamageRecord(prior, c.now)
         if (!writeDamageRecord(battle, id, ended)) writableRecordMap(c, 'breakDamageElements').map[id] = ended
         return
     }
@@ -602,21 +613,26 @@ export function observeServerBreakElement(c, e, previous) {
                         changes: structuredClone(battle.entities[uuid]?.break_properties ?? {}),
                     }
             }
-        saveJournalEntry(c, 'breakDamageElements', id, {
-            config_id: cfg,
-            target: e.tar_id,
-            attacker: buff.attacker_id,
-            source: buff.source_id,
-            skill: buff.from_params ?? 0,
-            source_param: buff.source_behavior_id,
-            ...(c.combatSessionId ? { source_scope: combatSessionScope(c) } : {}),
-            begin_time: buff.begin_time,
-            ...(e.verify_info?.op_time && BigInt(e.verify_info.op_time) > 0n
-                ? { report_time: e.verify_info.op_time }
-                : {}),
-            snapshot,
-            generation: battle.enemyActivations?.[combatEnemyRoot(e.tar_id)]?.generation,
-        })
+        saveJournalEntry(
+            c,
+            'breakDamageElements',
+            id,
+            ownDamageRecord({
+                config_id: cfg,
+                target: e.tar_id,
+                attacker: buff.attacker_id,
+                source: buff.source_id,
+                skill: buff.from_params ?? 0,
+                source_param: buff.source_behavior_id,
+                ...(c.combatSessionId ? { source_scope: combatSessionScope(c) } : {}),
+                begin_time: buff.begin_time,
+                ...(e.verify_info?.op_time && BigInt(e.verify_info.op_time) > 0n
+                    ? { report_time: e.verify_info.op_time }
+                    : {}),
+                snapshot,
+                generation: battle.enemyActivations?.[combatEnemyRoot(e.tar_id)]?.generation,
+            }),
+        )
         return
     }
     if (e.op !== 1) return

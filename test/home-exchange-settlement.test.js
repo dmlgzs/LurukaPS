@@ -18,7 +18,7 @@ function fixture() {
         seq = 1
     const game = new Game(p, store, tables, {
         clock: () => now,
-        rng: (min) => min,
+        rng: (min, max) => (max === undefined ? 0 : min),
     })
     const decode = (packets) =>
         packets.map((x) => ({
@@ -69,30 +69,39 @@ function fixture() {
     }
 }
 const wallet = (s) => Number(s.player.attr_infos.attrs.find((a) => a.attr_id === 103)?.attr_val ?? 0)
+function quotedPrincipal(state, count) {
+    const item = tables.find('home_exchange_item', 10360011)
+    const change = state.homeExchange.market.changes[item.id] ?? 0
+    const price = Math.ceil((item.price * (100 + change)) / 100)
+    assert.equal(item.price, 2)
+    assert.equal(state.homeExchange.box[0].unitPrice, price)
+    return price * count
+}
 const items = (s, id) => s.player.sbag_infos.items.filter((i) => i.itemid === id).reduce((n, i) => n + i.itemnum, 0)
 test('6224 settles the quoted principal into actual home currency, gives no delayed bonus, and cannot duplicate payout', () => {
     const f = fixture()
     try {
         f.deposit(71)
         const gold = f.state().player.basic_info.gold
+        const principal = quotedPrincipal(f.state(), 71)
         const result = f.call('CSSettleImmediately'),
             award = result.find((p) => p.id === 6224).data.award
         assert.deepEqual(
             award.rewards.map((r) => [r.itemtype, r.itemid, r.itemnum]),
-            [[10, 103, 142]],
+            [[10, 103, principal]],
         )
         assert.equal(award.src, 144)
-        assert.equal(wallet(f.state()), 142)
+        assert.equal(wallet(f.state()), principal)
         assert.equal(f.state().player.basic_info.gold, gold)
         assert.equal(items(f.state(), 1520101), 0)
         assert.deepEqual(f.state().homeExchange.box, [])
-        assert.equal(f.state().homeExchange.history[0].profit, 142)
+        assert.equal(f.state().homeExchange.history[0].profit, principal)
         assert.equal(f.state().homeExchange.history[0].settle_num, 71)
         assert.equal(f.state().homeExchange.history[0].extra_num, 0)
         assertSyncBefore(f.p, result, 'CSProtoSyncPlayerData', 6224)
         assert.deepEqual(f.call('CSSettleImmediately').find((p) => p.id === 6224).data.award.rewards, [])
-        assert.equal(wallet(f.state()), 142)
-        assert.equal(exchangeWeeklyIncome(tables, f.state(), f.now()), 142)
+        assert.equal(wallet(f.state()), principal)
+        assert.equal(exchangeWeeklyIncome(tables, f.state(), f.now()), principal)
     } finally {
         f.store.close()
     }
@@ -179,7 +188,7 @@ test('settlement response failures roll back wallet, escrow, report and notices;
         const tier = tables.get('home_exchange_sell_extrareward').find((r) => r.SellNum === 100)
         assert.equal(tier.YieldIncreases, 0)
         assert.equal(tier.ItemReward, '')
-        assert.equal(wallet(f.state()), 200)
+        assert.equal(wallet(f.state()), quotedPrincipal(before, 100))
         assert.equal(items(f.state(), 1520101), 0)
     } finally {
         f.store.close()
@@ -190,6 +199,7 @@ test('the observed 02:03 booking is accepted for the next departure while the pr
     const f = fixture()
     try {
         f.deposit(10)
+        const expected = Math.floor(quotedPrincipal(f.state(), 10) * 1.05)
         const { shippingAt, settleAt } = exchangeClock(tables, f.now())
         f.setNow(shippingAt + 2 * 3600 + 3 * 60)
         f.deposit(71)
@@ -200,12 +210,12 @@ test('the observed 02:03 booking is accepted for the next departure while the pr
         f.deposit(71)
         f.setNow(settleAt)
         f.tick()
-        assert.equal(wallet(f.state()), 21)
+        assert.equal(wallet(f.state()), expected)
         assert.equal(f.state().homeExchange.box[0].num, 71)
         assert.deepEqual(f.state().homeExchange.shipments, [])
         f.call('CSCancelExangeObj', { id: 10360011 })
         assert.equal(items(f.state(), 400101), 290)
-        assert.equal(wallet(f.state()), 21)
+        assert.equal(wallet(f.state()), expected)
     } finally {
         f.store.close()
     }
@@ -215,7 +225,8 @@ test('overlapping quotes across the daily price change remain separate internall
     const f = fixture()
     try {
         f.setNow(1792605600)
-        f.call('CSExchangeObjInfo')
+        // The current client receives market changes on the daily tick.
+        f.tick()
         const market = f.state().homeExchange.market
         const row = tables.get('home_exchange_item').find(
             (r) =>

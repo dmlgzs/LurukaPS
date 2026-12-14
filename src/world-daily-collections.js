@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { worldView, putWorld, hasWorldDraft } from './world-object-draft.js'
 import { ensure } from './handlers/common.js'
 import { tableExportManifest } from './table-source.js'
 
@@ -110,12 +111,17 @@ export function initializeWorldDailyCollections(tables, state, now) {
         return { resets: [], updates: [] }
     }
     ensure(uint(now), 'Daily world collection time is invalid', ErrorCode.GameConfig)
-    const current = state.worldObjects ?? {},
+    const current = worldView(state) ?? {},
         resets = [],
         updates = [],
         undated = []
     let records = current,
         next = 0
+    function save(key, value) {
+        if (hasWorldDraft(state)) return putWorld(state, key, value)
+        if (records === current) records = { ...current }
+        records[key] = value
+    }
     for (const [key, record] of Object.entries(current)) {
         if (!/^[1-9]\d*:[1-9]\d*$/.test(key) || !record || typeof record !== 'object') continue
         const [map, id] = key.split(':').map(Number)
@@ -152,15 +158,13 @@ export function initializeWorldDailyCollections(tables, state, now) {
                 state_data: { step: 0, complete: false },
                 claims: {},
             }
-            if (records === current) records = { ...current }
-            records[key] = fresh
+            save(key, fresh)
             resets.push({ map_id: map, obj: fresh })
         } else {
             next = next ? Math.min(next, at) : at
             if (record.next_time !== at) {
                 const scheduled = { ...record, next_time: at }
-                if (records === current) records = { ...current }
-                records[key] = scheduled
+                save(key, scheduled)
                 updates.push({ map_id: map, obj: scheduled })
             }
         }

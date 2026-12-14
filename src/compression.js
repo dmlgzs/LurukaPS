@@ -1,6 +1,14 @@
 // Current1.0 CompressUtility.DecompressLZ4 06031779 consumes a raw LZ4 block.
 export function decompressLz4(input, maxOutput = 4 * 1024 * 1024) {
-    const out = Buffer.alloc(maxOutput)
+    if (!Number.isSafeInteger(maxOutput) || maxOutput < 0) throw RangeError('Invalid LZ4 output limit')
+    // Raw blocks carry no size prefix. Validate the token stream first so a
+    // small packet never allocates or retains the entire receive budget.
+    const out = Buffer.alloc(readBlock(input, maxOutput))
+    readBlock(input, out.length, out)
+    return out
+}
+
+function readBlock(input, maxOutput, out) {
     let ip = 0,
         op = 0
     const read = () => {
@@ -22,7 +30,7 @@ export function decompressLz4(input, maxOutput = 4 * 1024 * 1024) {
         const token = read()
         const literals = length(token >>> 4)
         if (ip + literals > input.length || op + literals > maxOutput) throw Error('Invalid LZ4 literals')
-        input.copy(out, op, ip, ip + literals)
+        if (out) input.copy(out, op, ip, ip + literals)
         ip += literals
         op += literals
         if (ip === input.length) break
@@ -30,10 +38,10 @@ export function decompressLz4(input, maxOutput = 4 * 1024 * 1024) {
         if (offset === 0 || offset > op) throw Error('Invalid LZ4 offset')
         const match = length(token & 15) + 4
         if (op + match > maxOutput) throw Error('LZ4 output limit')
-        for (let i = 0; i < match; i++) out[op + i] = out[op - offset + i]
+        if (out) for (let i = 0; i < match; i++) out[op + i] = out[op - offset + i]
         op += match
     }
-    return out.subarray(0, op)
+    return op
 }
 
 // Raw LZ4 block: token/literals/LE16 offset/match length, without a frame or

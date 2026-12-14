@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { spend, upgradeInventory } from './inventory.js'
+import { editStacks } from './dirty-rows.js'
 import { currentPetSatietyBalance, creditMountPetSatiety } from './production-work.js'
 import {
     workFraction as F,
@@ -115,30 +116,32 @@ function restore(c, slot) {
         if (row) row.itemnum += source.itemnum
         else byGuid.set(source.guid, { ...source })
     }
-    for (const source of byGuid.values()) {
-        let item = c.state.player.sbag_infos.items.find((row) => row.guid === source.guid)
-        ensure(
-            !item || (item.itemid === slot.item_id && (item.deadtime || 0) === (source.deadtime || 0)),
-            'Snack inventory identity conflict',
-            ErrorCode.GameConfig,
-        )
-        if (!item) {
-            item = {
-                itemid: slot.item_id,
-                itemtype: 3,
-                guid: source.guid,
-                itemnum: 0,
-                ...(source.deadtime ? { deadtime: source.deadtime } : {}),
+    editStacks(c.state, (items, write) => {
+        for (const source of byGuid.values()) {
+            let item = items.find((row) => row.guid === source.guid)
+            ensure(
+                !item || (item.itemid === slot.item_id && (item.deadtime || 0) === (source.deadtime || 0)),
+                'Snack inventory identity conflict',
+                ErrorCode.GameConfig,
+            )
+            if (!item) {
+                item = {
+                    itemid: slot.item_id,
+                    itemtype: 3,
+                    guid: source.guid,
+                    itemnum: 0,
+                    ...(source.deadtime ? { deadtime: source.deadtime } : {}),
+                }
+                items.push(item)
             }
-            c.state.player.sbag_infos.items.push(item)
+            ensure(
+                Number.isSafeInteger(item.itemnum + source.itemnum) && item.itemnum + source.itemnum <= 0xffffffff,
+                'Snack return inventory overflow',
+                ErrorCode.GameConfig,
+            )
+            write(item).itemnum += source.itemnum
         }
-        ensure(
-            Number.isSafeInteger(item.itemnum + source.itemnum) && item.itemnum + source.itemnum <= 0xffffffff,
-            'Snack return inventory overflow',
-            ErrorCode.GameConfig,
-        )
-        item.itemnum += source.itemnum
-    }
+    })
 }
 export function operateSnackBag(c, r) {
     const type = bagType(r.source_bag),

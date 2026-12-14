@@ -25,7 +25,12 @@ export function compileCurrentFinishCondition(tables, text, context) {
     return program
 }
 export function evaluateCurrentFinishCondition(program, context) {
-    const ctx = { ...context, facts: context.facts ?? new Map(), scope: program.scope }
+    return currentFinishEvaluator(context, program.scope)(program)
+}
+// A single observation pass has a fixed player, clock and scope. The
+// returned reader and all computed values live only for that pass.
+export function currentFinishEvaluator(context, scope) {
+    const ctx = { ...context, facts: context.facts ?? new Map(), scope }
     const prefix = JSON.stringify([
         'finish-source',
         ctx.state?.player?.basic_info?.id,
@@ -34,7 +39,7 @@ export function evaluateCurrentFinishCondition(program, context) {
         ctx.taskType,
         ctx.period?.key,
     ])
-    return evaluateFinishCondition(program, (leaf) => {
+    const read = (leaf) => {
         const key = prefix + leaf.readKey
         if (!ctx.facts.has(key))
             ctx.facts.set(
@@ -44,5 +49,9 @@ export function evaluateCurrentFinishCondition(program, context) {
                     : readRegisteredFinishSource(ctx, leaf),
             )
         return ctx.facts.get(key)
-    })
+    }
+    return (program) =>
+        program.scope === scope
+            ? evaluateFinishCondition(program, read)
+            : evaluateCurrentFinishCondition(program, context)
 }

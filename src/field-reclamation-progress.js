@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/field-reclamation-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -84,6 +85,7 @@ export function recordFieldReclamation(tables, state, build) {
     }
     ensure(build.guid > current.value.lastGuid, 'Reclamation source GUID moved backwards', ErrorCode.GameConfig)
     ensure(uint(current.total + 1), 'Reclamation total overflow', ErrorCode.GameConfig)
+    markAchievementSource(state, 'reclaimed-fields')
     home.reclamationProgress = {
         version: 1,
         countsByType: { ...current.value.countsByType, [type]: (current.value.countsByType[type] ?? 0) + 1 },

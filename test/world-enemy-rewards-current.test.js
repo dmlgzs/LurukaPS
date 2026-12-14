@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { petModelFixture } from './pet-model-fixture.js'
+import { committedPlayer } from './helpers/committed-player.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { enemyDefinition } from '../src/enemy-state.js'
@@ -45,7 +46,7 @@ test('ordinary static world kills and capture use current reward packets once pe
         }),
         snapshot = () => ({
             state: structuredClone(f.state()),
-            sql: f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+            sql: committedPlayer(f.store, f.session.id),
             pending: structuredClone([...f.store.pending]),
             cache: structuredClone(f.session.syncCache),
         })
@@ -120,10 +121,11 @@ test('ordinary static world kills and capture use current reward packets once pe
         assert.equal(dust(), start.dust + 4n)
         const receipt = f.state().combat.enemyActivations[ids[0]].world_rewards['0']
         assert.equal(receipt.kind, 'kill')
-        const persisted = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const persisted = committedPlayer(f.store, f.session.id).persisted
         assert.deepEqual(persisted.combat.enemyActivations[ids[0]].world_rewards['0'], receipt)
+        assert.equal(persisted.combat.entities[ids[0]].hp, 0)
+        assert.deepEqual(persisted.player.sbag_infos.items, f.state().player.sbag_infos.items)
+        assert.deepEqual(persisted.player.attr_infos.attrs, f.state().player.attr_infos.attrs)
         const once = wallet(),
             revision = f.state().combat.worldRewardRevision
         assert.equal(rewards(f.call('BattleInfoReduce', first)).length, 0)

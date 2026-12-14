@@ -1,3 +1,4 @@
+import { markAchievementSource } from '../dirty-rows.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { ErrorCode } from '../error-codes.js'
 import { purchaseMonthly, monthlyPayload } from '../monthly-card.js'
@@ -217,6 +218,7 @@ export function createGMRunner({ enabled = true } = {}) {
             count(1)
             const level = integer(args[0], Math.max(...c.tables.get('player_level').map((x) => x.id)))
             ensure(c.tables.find('player_level', level), 'Unknown player level')
+            markAchievementSource(c.state, 'level')
             c.state.player.basic_info.lv = level
             c.state.player.basic_info.exp = 0
             syncLinkPower(c.tables, c.state)

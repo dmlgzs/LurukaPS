@@ -1,0 +1,225 @@
+// Revision tokens never retain a save or a previous row. Only immutable
+// dictionaries originating in the published index qualify for sparse writes.
+const versions = new WeakMap()
+// Transient metadata follows only trusted combat forks. A draft never writes
+// through to the pending generation. Unknown forks and reloads start cold.
+const achievementChanges = new WeakMap()
+export function forkAchievementSources(base, draft) {
+    const prior = achievementChanges.get(base)
+    if (prior) achievementChanges.set(draft, prior)
+    else achievementChanges.delete(draft)
+    return draft
+}
+export function markAchievementSource(state, source) {
+    const prior = achievementChanges.get(state)
+    if (prior && !prior.dirty.has(source))
+        achievementChanges.set(state, { ...prior, dirty: new Set(prior.dirty).add(source) })
+}
+export function pendingAchievementSources(state, tables, now, deadlines) {
+    const prior = achievementChanges.get(state)
+    if (
+        prior &&
+        prior.tables === tables &&
+        prior.owner === state.player.basic_info.id &&
+        prior.entries === versions.get(state.achievements?.entries)
+    ) {
+        if (deadlines && (!Number.isSafeInteger(now) || !prior.deadlines || now < prior.now)) return
+        let dirty = prior.dirty
+        if (deadlines)
+            for (const [source, at] of prior.deadlines) {
+                if (at <= now) {
+                    if (dirty === prior.dirty) dirty = new Set(dirty)
+                    dirty.add(source)
+                } else if (!dirty.has(source)) deadlines.set(source, at)
+            }
+        // A detached bag, replacement or any active debt needs a fresh net count.
+        const items = readBag(state.player)?.items
+        if (prior.bag !== versions.get(items) || (items && !trackedRows(items)) || prior.debt || state.mallDebtPack)
+            return new Set(dirty).add('card-stock')
+        return dirty
+    }
+}
+export function acceptAchievementSources(state, tables, now, deadlines) {
+    const entries = state.achievements?.entries
+    if (trackedRows(entries))
+        achievementChanges.set(state, {
+            tables,
+            owner: state.player.basic_info.id,
+            now,
+            deadlines,
+            entries: versions.get(entries),
+            bag: versions.get(readBag(state.player)?.items),
+            debt: !!state.mallDebtPack,
+            dirty: new Set(),
+        })
+    else achievementChanges.delete(state)
+}
+export const trackedRows = (value) => versions.has(value)
+// Only the original lazy getter can borrow the published inventory. Detaching,
+// deleting or replacing the bag makes the next read see the draft instead.
+const bags = new WeakMap()
+export function registerBagView(player, bag) {
+    if (Object.isFrozen(bag) && trackedRows(bag?.items))
+        bags.set(Object.getOwnPropertyDescriptor(player, 'sbag_infos').get, bag)
+}
+export function readBag(player) {
+    return player && (bags.get(Object.getOwnPropertyDescriptor(player, 'sbag_infos')?.get) ?? player.sbag_infos)
+}
+const rootFields = ['storyIds', 'storyWatches', 'worldObjects', 'pets']
+export const managedFields = [...rootFields, 'gacha.history', 'player.sbag_infos.items']
+export function copyWithTrackedRows(base) {
+    const shared = rootFields.filter((key) => versions.has(base[key]))
+    const draws = versions.has(base.gacha?.history)
+    const bag = base.player?.sbag_infos
+    const items = versions.has(bag?.items)
+    if (!shared.length && !draws && !items) return structuredClone(base)
+    const draft = { ...base }
+    if (items) draft.player = { ...base.player, sbag_infos: { ...bag, items: undefined } }
+    if (draws) draft.gacha = { ...base.gacha, history: undefined }
+    for (const key of shared) draft[key] = undefined
+    const copy = structuredClone(draft)
+    if (items) copy.player.sbag_infos.items = bag.items
+    for (const key of shared) copy[key] = base[key]
+    if (draws) copy.gacha.history = base.gacha.history
+    return copy
+}
+
+export const stackMaximum = (items) => versions.get(items)?.stackMax
+export function publishRows(value, stackMax) {
+    const token = versions.get(value)
+    if (token) {
+        token.parent = null
+        token.keys = null
+        token.depth = 0
+    } else if (Object.isFrozen(value)) versions.set(value, {})
+    if (stackMax !== undefined) versions.get(value).stackMax = stackMax
+}
+
+function link(parent, next, keys) {
+    Object.freeze(next)
+    // Fall back to one full comparison for a long outage. No version
+    // chain or failed worker can pin unbounded per-request metadata.
+    const depth = (parent.depth ?? 0) + 1
+    if (depth <= 128) versions.set(next, { parent, keys, depth })
+}
+// The producer owns the new suffix; no previously stored row may be edited.
+export function sealDrawAppend(base, next) {
+    const parent = versions.get(base)
+    if (!parent) return
+    const keys = []
+    for (let i = base.length; i < next.length; i++) {
+        const row = next[i]
+        for (const item of row.item) Object.freeze(item)
+        Object.freeze(row.item)
+        Object.freeze(row)
+        keys.push(String(i))
+    }
+    link(parent, next, keys)
+    return true
+}
+// Scalar IDs are append-only. Watch events replace a whole flat row.
+export function setHistoryRow(state, field, key, value) {
+    const base = state[field]
+    if (!Object.isFrozen(base)) {
+        base[key] = value
+        return
+    }
+    const next = Array.isArray(base) ? base.slice() : { ...base }
+    next[key] = Object.freeze(value)
+    const parent = versions.get(base)
+    if (parent) link(parent, next, [String(key)])
+    state[field] = next
+}
+// Only a recast preserves both membership and SQL ordinals. Insertion can
+// evict a skill or change numeric key order, so it uses the bounded writer.
+export function replaceCooldown(base, id, row) {
+    const next = { ...base, [id]: row }
+    const parent = versions.get(base)
+    if (parent && Object.hasOwn(base, id)) {
+        Object.freeze(row)
+        link(parent, next, [String(id)])
+    }
+    return next
+}
+// Inventory operations append or adjust quantities without removing stacks.
+// Identity repair and wholesale replacement stay on the general diff path.
+export function editStacks(state, apply) {
+    const bag = state.player.sbag_infos,
+        base = bag.items
+    if (!Object.isFrozen(base)) return apply(base, (row) => row)
+    const next = base.slice(),
+        keys = new Set()
+    const result = apply(next, (row) => {
+        if (!Object.isFrozen(row)) return row
+        const i = base.indexOf(row)
+        if (i < 0) throw Error('Item stack does not belong to this inventory')
+        if (next[i] === row) {
+            next[i] = { ...row }
+            keys.add(String(i))
+        }
+        return next[i]
+    })
+    for (let i = base.length; i < next.length; i++) keys.add(String(i))
+    if (!keys.size) return result
+    const parent = versions.get(base)
+    for (const key of keys) {
+        const row = next[key]
+        if (Object.values(row).some((v) => v !== null && typeof v === 'object' && !Object.isFrozen(v))) {
+            bag.items = structuredClone(next)
+            return result
+        }
+        Object.freeze(row)
+    }
+    if (parent) link(parent, next, [...keys])
+    else Object.freeze(next)
+    bag.items = next
+    return result
+}
+// The two progress observers replace complete rows and return exactly the
+// changed IDs. Existing rows are frozen so an in-place edit cannot leak.
+export function observeRows(state, root, field, observe) {
+    const source = state[root],
+        base = source?.[field]
+    const parent = versions.get(base)
+    if (!parent) {
+        state[root] = structuredClone(source)
+        return observe()
+    }
+    const draft = (state[root] = { ...source })
+    const ids = observe()
+    if (ids.length) {
+        const next = draft[field]
+        if (next === base) throw Error('Changed progress did not detach')
+        const keys = ids.map(String)
+        for (const key of keys) {
+            const row = next[key]
+            if (row?.leafCounts) Object.freeze(row.leafCounts)
+            Object.freeze(row)
+        }
+        link(parent, next, keys)
+    }
+    return ids
+}
+
+export function writableRows(ledger, field) {
+    const rows = ledger[field]
+    return versions.has(rows) ? (ledger[field] = { ...rows }) : rows
+}
+
+// Walk back to the exact committed ancestor. Eviction, detached copies or
+// untracked replacements deliberately use the full diff. A failed G1 does
+// not advance the ancestor, so G2 includes both generations on retry.
+export function changedRows(base, current) {
+    const stop = versions.get(base)
+    let token = versions.get(current)
+    if (!stop || !token) return
+    const chain = []
+    while (token !== stop) {
+        if (!token.parent) return
+        chain.push(token.keys)
+        token = token.parent
+    }
+    const keys = new Set()
+    for (let i = chain.length - 1; i >= 0; i--) for (const key of chain[i]) keys.add(key)
+    return keys
+}

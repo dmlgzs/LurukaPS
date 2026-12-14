@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/wild-egg-pickup-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -164,6 +165,7 @@ export function recordWildEggAward(state, receipt) {
         'Wild egg acquisition order or count is invalid',
         ErrorCode.GameConfig,
     )
+    markAchievementSource(state, 'wild-eggs')
     state.wildEggAcquisition = {
         version: 1,
         count: current.count + 1,

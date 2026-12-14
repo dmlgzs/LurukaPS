@@ -9,8 +9,7 @@ export const PLAYER_INFO_QUERY_LIMIT = 100
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-function basicInfo(state, id) {
-    const basic = state?.player?.basic_info
+function basicInfo(basic, id) {
     ensure(object(basic) && basic.id === id, 'Saved profile identity is malformed', ErrorCode.GameConfig)
     ensure(
         basic.deleted === undefined || typeof basic.deleted === 'boolean',
@@ -48,24 +47,21 @@ export function queryPlayerInfo(c, request, store) {
     const ids = [...new Set(playerIds.length ? playerIds : [c.id])],
         playerInfos = []
     let deactivated = false
-    for (const id of ids) {
-        if (id === c.id) {
-            playerInfos.push(
-                projectTeamV2QueryContexts(c, structuredClone(basicInfo(c.state, id)), c.state, id, contexts),
-            )
-            continue
+    const append = (value, id, state) => {
+        const basic = basicInfo(value, id)
+        if (id !== c.id && basic.deleted === true) {
+            deactivated = true
+            return
         }
-        if (!store.hasPlayer(id)) continue
-        const profile = store.read(id, (state) => {
-            const basic = basicInfo(state, id)
-            if (basic.deleted === true) return null
-            // No borrowed pending object may escape this synchronous read.
-            // No peer migration, flush, timestamp or online status is invented.
-            return projectTeamV2QueryContexts(c, structuredClone(publicProfile(basic)), state, id, contexts)
-        })
-        if (profile === null) deactivated = true
-        else playerInfos.push(profile)
+        const profile = structuredClone(id === c.id ? basic : publicProfile(basic))
+        playerInfos.push(projectTeamV2QueryContexts(c, profile, state, id, contexts))
     }
+    if (c.basicsOnly && !contexts.length) store.readBasics(ids, append)
+    else
+        for (const id of ids) {
+            if (id === c.id) append(c.state?.player?.basic_info, id, c.state)
+            else if (store.hasPlayer(id)) store.read(id, (state) => append(state?.player?.basic_info, id, state))
+        }
     ensure(playerInfos.length > 0 || !deactivated, 'Queried player is deactivated', ErrorCode.TargetPlayerDeactivated)
     return { player_infos: playerInfos }
 }

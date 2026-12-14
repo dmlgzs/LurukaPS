@@ -1,4 +1,6 @@
 import { catalogIds } from './catalog-ids.js'
+import { worldView, hasWorldDraft, putWorld } from './world-object-draft.js'
+import { isDeepStrictEqual } from 'node:util'
 import { WorldObjectCatalog } from './world-objects.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -15,7 +17,7 @@ function unavailableSavedRepair(tables, map, id, record) {
 
 export function isCurrentSavedWorldObject(tables, state, key) {
     const [map, id] = key.split(':').map(Number)
-    return !unavailableSavedRepair(tables, map, id, state.worldObjects?.[key] ?? {})
+    return !unavailableSavedRepair(tables, map, id, worldView(state)?.[key] ?? {})
 }
 
 function retainUntimedRepairState(record, spawner, repairTime) {
@@ -36,15 +38,18 @@ function retainUntimedRepairState(record, spawner, repairTime) {
 }
 
 export function applyRepairVisuals(tables, state, map, objectId, catalog = new WorldObjectCatalog(tables)) {
-    const records = (state.worldObjects ??= {}),
-        root = records[`${map}:${objectId}`]
-    if (!root?.claims?.repair) return []
+    const rootKey = `${map}:${objectId}`,
+        saved = worldView(state)?.[rootKey]
+    if (!saved?.claims?.repair) return []
+    const managed = hasWorldDraft(state),
+        root = managed && Object.isFrozen(saved) ? { ...saved } : saved
     const { row, spawner } = catalog.object(map, objectId)
     root.active = true
     root.complete = true
     root.state_data = { ...root.state_data, step: 1, complete: true }
     const repairTime = root.claims.repair.time
     retainUntimedRepairState(root, spawner, repairTime)
+    if (root !== saved && !isDeepStrictEqual(root, saved)) putWorld(state, rootKey, root)
     const fsm = tables.find('world_fsm', row.fsm || spawner.fsm)
     const output = [root]
     for (const token of String(fsm?.intParam ?? '').split('|')) {
@@ -53,7 +58,7 @@ export function applyRepairVisuals(tables, state, map, objectId, catalog = new W
         if (!/^(repair_obj|damage_obj|repair_point)_\d+$/.test(name) || !Number.isSafeInteger(id) || id <= 0) continue
         const { spawner: childSpawner } = catalog.object(map, id)
         const key = `${map}:${id}`,
-            old = records[key]
+            old = worldView(state)[key]
         const record = {
             ...old,
             obj_id: id,
@@ -62,14 +67,14 @@ export function applyRepairVisuals(tables, state, map, objectId, catalog = new W
             state_data: { ...old?.state_data, step: 0, complete: false },
         }
         retainUntimedRepairState(record, childSpawner, repairTime)
-        records[key] = record
+        if (!managed || !isDeepStrictEqual(record, old)) putWorld(state, key, record)
         output.push(record)
     }
     return output.map(({ claims, ...obj }) => obj)
 }
 export function repairSavedWorldRepairs(tables, state) {
     const catalog = new WorldObjectCatalog(tables)
-    for (const [key, record] of Object.entries(state.worldObjects ?? {})) {
+    for (const [key, record] of Object.entries(worldView(state) ?? {})) {
         if (!record.claims?.repair) continue
         const [map, id] = key.split(':').map(Number),
             config = tables.find('common_world_repair', record.claims.repair.id)

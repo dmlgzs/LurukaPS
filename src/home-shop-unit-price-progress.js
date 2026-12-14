@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/home-shop-unit-price-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -88,6 +89,7 @@ export function recordHomeShopUnitPrice(state, shop, plans, now) {
         }
     }
     if (best === old) return false
+    markAchievementSource(state, 'home-shop-unit-price')
     state.homeShopUnitPrice = best
     return true
 }

@@ -1,4 +1,5 @@
 import { ensure } from './handlers/common.js'
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { isCanonicalPetGuid, petGuidOwner } from './pet-guid.js'
 import { completeExplorationMissions } from './exploration-progress.js'
@@ -40,8 +41,9 @@ export function observePetExploration(tables, state, now) {
     const owner = petGuidOwner(state),
         rules = catalog(tables),
         owned = new Set()
-    ensure(Array.isArray(state.pets), 'Owned pet exploration roster is unavailable', ErrorCode.GameConfig)
-    for (const pet of state.pets) {
+    const pets = petView(state)
+    ensure(Array.isArray(pets), 'Owned pet exploration roster is unavailable', ErrorCode.GameConfig)
+    for (const pet of pets) {
         if (pet.type !== 1 || pet.trail || pet.trial || pet.is_trial || pet.abyss) continue
         if (!isCanonicalPetGuid(pet.guid, owner)) continue
         owned.add(pet.config_id)

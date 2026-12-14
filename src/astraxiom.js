@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure, syncPlayer } from './handlers/common.js'
 import { parseRewards, grantRewards } from './rewards.js'
@@ -136,6 +137,7 @@ export function registerAstraxiom(on) {
             .flatMap((stage) => parseRewards(stage.reward))
         spend(c.state, new Map([[region.itemId, count]]), 0, c.now)
         grantRewards(c.tables, c.state, rewards)
+        markAchievementSource(c.state, 'astraxiom-level')
         c.state.astraxiom = { version: 1, regions: { ...entries, [region.id]: next } }
         // The current page builds its own stage reward presentation from the
         // before/after claimed-stage delta. Do not enqueue another reward popup.

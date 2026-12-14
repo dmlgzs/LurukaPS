@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/capture-talent-progress-policy.json' with { type: 'json' }
@@ -228,6 +229,7 @@ export function recordCaptureTalent(c, pet, targetId) {
         ...captureTalentSnapshot(c.tables, pet),
         ...(appearance ? { appearance } : {}),
     }
+    markAchievementSource(c.state, 'capture-talent')
     c.state.captureTalentProgress = {
         version: 1,
         revision: previous.revision + 1,

@@ -89,6 +89,36 @@ test('equipping and removing essence replaces module and never heals existing da
     assert.deepEqual(result[0].modules[1].sub_modules[0].skills.skills, [])
     assert.equal(s.player.heros_info.battle_infos[0].hp, 100)
 })
+test('break base rows track both template texts without sharing mutable actor modules', () => {
+    const state = seedPlayer(t, 1, 'break-base')
+    const hero = { ...state.player.heros_info.heros[0], hero_lv: 1, hero_rank: 1, rune_ids: [] }
+    const module = (h, borrow = true) => heroModules(t, state, h, borrow).modules[0].sub_modules[0]
+    const first = module(hero)
+    assert.deepEqual(first, module(hero, false))
+    assert.equal(first.attrs.attrs, module(hero).attrs.attrs)
+    assert.ok(Object.isFrozen(first.attrs.attrs[0]))
+    const own = module(hero, false)
+    own.attrs.attrs[0].attr_val = '-1'
+    assert.notDeepEqual(own.attrs, module(hero).attrs)
+    const next = { ...hero, hero_lv: 2 }
+    assert.deepEqual(module(next), module(next, false))
+    assert.notEqual(first.attrs.attrs, module(next).attrs.attrs)
+    for (const id of [
+        t.find('template_hero', 1).baseAttribute,
+        t.find('unit_property', t.find('hero', hero.conf_id).propertyId).baseAttributeId,
+    ]) {
+        const row = t.find('template_value', id),
+            old = row.baseAttribute
+        try {
+            row.baseAttribute = old + '|5#10'
+            assert.notEqual(module(hero).attrs.attrs, first.attrs.attrs)
+            assert.deepEqual(module(hero), module(hero, false))
+        } finally {
+            row.baseAttribute = old
+        }
+        assert.deepEqual(module(hero), first)
+    }
+})
 test('all supplied usable heroes encode attributes and invalid tables fail explicitly', () => {
     const s = seedPlayer(t, 10, 'all')
     const heros = refreshBattleState(t, s)

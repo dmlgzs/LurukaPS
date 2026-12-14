@@ -7,8 +7,8 @@ import {
 } from './combat-normal-current-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 
-export function hitSpFixture(name, { pets = false, heroIds = [199001, 108001] } = {}) {
-    const f = materialServerFixture(name),
+export function hitSpFixture(name, { pets = false, heroIds = [199001, 108001], storage } = {}) {
+    const f = materialServerFixture(name, storage),
         account = f.state().player.basic_info.id
     let heroes,
         petIds = [],

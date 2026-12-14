@@ -24,11 +24,14 @@ test('6223 returns the original reserved stacks and expiry, repeated cancellatio
     try {
         call('EnterGame', { open_id: 'exchange-cancel' })
         store.transact(session.id, 0, (s) => {
+            s.home.level = 6
+            s.player.basic_info.lv = 36
             s.player.sbag_infos.items = []
             grantRewards(tables, s, [{ itemtype: 3, itemid: 400101, itemnum: 10 }])
             s.player.sbag_infos.items[0].deadtime = now + 5
         })
         const before = state().player.sbag_infos.items[0]
+        assert(game.tick(session.id, session).some((packet) => packet.id === 6219))
         call('CSAddExchangeObj', { id: 10360011, num: 7, type: 3 })
         now += 6
         const result = call('CSCancelExangeObj', { id: 10360011 })
@@ -65,10 +68,13 @@ test('cancellation restores a compacted zero stack and rolls back on wire failur
     try {
         call('EnterGame', { open_id: 'exchange-cancel-atomic' })
         store.transact(session.id, 0, (s) => {
+            s.home.level = 6
+            s.player.basic_info.lv = 36
             s.player.sbag_infos.items = []
             grantRewards(tables, s, [{ itemtype: 3, itemid: 400101, itemnum: 4 }])
         })
         const stack = state().player.sbag_infos.items[0]
+        assert(game.tick(session.id, session).some((packet) => packet.id === 6219))
         call('CSAddExchangeObj', { id: 10360011, num: 4, type: 3 })
         store.transact(session.id, 0, (s) => {
             s.player.sbag_infos.items = []

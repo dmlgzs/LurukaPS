@@ -16,9 +16,9 @@ const cfg = configuration(),
 const entry = protocol.byName.get('CSProtoPlayerInfo')
 assert.equal(entry.id, 5100)
 const base64 = (s) => Buffer.from(String(s)).toString('base64')
-function fixture(file = ':memory:') {
+function fixture(file = ':memory:', layoutVersion) {
     const names = [`profile-current-${++fixture.counter}-a`, `profile-current-${fixture.counter}-b`]
-    let store = new Store(file, { flushIntervalMs: 60000 }),
+    let store = new Store(file, { flushIntervalMs: 60000, layoutVersion }),
         game = new Game(protocol, store, tables, { clock: () => 1800000000, rng: () => 0 }),
         sessions = [{}, {}],
         seq = 1
@@ -77,6 +77,72 @@ function fixture(file = ':memory:') {
     }
 }
 fixture.counter = 0
+test('v5 5100 batches basic profiles without loading collections and preserves peer privacy and pending data', (t) => {
+    const f = fixture(':memory:', 5)
+    try {
+        const me = f.id(0),
+            peer = f.id(1)
+        const req = { types: [0], player_ids: [peer, 999999, me, peer] }
+        const expected = protocol.encode(entry.rsp, queryPlayerInfo({ id: me, state: f.state(0) }, req, f.store))
+        const db = f.store.db
+        const proto = Object.getPrototypeOf(db.prepare('SELECT 1')),
+            all = proto.all
+        let selects = 0
+        t.mock.method(proto, 'all', function (...args) {
+            if (this.database === db) selects++
+            return all.apply(this, args)
+        })
+        t.mock.method(f.store, 'read', () => {
+            throw Error('Full player load')
+        })
+        const check = () => {
+            selects = 0
+            const packets = f.call(0, 'PlayerInfo', req)
+            assert.equal(selects, 1)
+            return packets.find((p) => p.id === 5100).payload
+        }
+        assert.deepEqual(check(), expected)
+        f.store.transact(
+            peer,
+            0,
+            (s) => {
+                s.player.basic_info.sign = base64('pending')
+            },
+            { defer: true },
+        )
+        const pending = f.store.pending.get(peer)
+        db.exec('PRAGMA query_only=ON')
+        const rows = protocol.decode(entry.rsp, check()).player_infos
+        assert.deepEqual(
+            rows.map((r) => r.id),
+            [peer, me],
+        )
+        assert.equal(rows[0].sign, base64('pending'))
+        assert.equal(rows[0].account, undefined)
+        assert.equal(f.store.pending.get(peer), pending)
+        db.exec('PRAGMA query_only=OFF')
+        f.store.transact(peer, 0, (s) => {
+            s.player.basic_info.deleted = true
+        })
+        assert.deepEqual(
+            protocol.decode(entry.rsp, check()).player_infos.map((r) => r.id),
+            [me],
+        )
+        assert.throws(
+            () => f.query(0, { player_ids: [peer] }),
+            (e) => e.code === ErrorCode.TargetPlayerDeactivated,
+        )
+        f.store.transact(peer, 0, (s) => {
+            s.player.basic_info.id = me
+        })
+        assert.throws(
+            () => check(),
+            (e) => e.code === ErrorCode.GameConfig,
+        )
+    } finally {
+        f.close()
+    }
+})
 // Actual current friendManager.requestFriendInfo consumer rule, not Unity execution.
 const visibleFriends = (existing, response) => {
     const ids = new Set(response.player_infos.map((x) => x.id))

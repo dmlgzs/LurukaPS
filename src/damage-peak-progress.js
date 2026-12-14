@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/damage-peak-progress-policy.json' with { type: 'json' }
 import { finishConditionLeaves } from './finish-condition-engine.js'
 
@@ -100,6 +101,7 @@ export function recordDamagePeakReport(c, peaks) {
     } catch {
         diagnose('current-peak-targets-unavailable')
     }
+    markAchievementSource(c.state, 'player-damage-peak')
     c.state.playerDamagePeakProgress = {
         version: 1,
         revision: root.revision + 1,

@@ -1,4 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
+import { editPet } from '../roster-draft.js'
 import { ensure, pet } from './common.js'
 import { isRetiredTrialActor, temporaryPets } from '../trial-actors.js'
 import { petComprehensionPlan } from '../pet-comprehension-training.js'
@@ -21,7 +22,7 @@ export function skillFailureRate(tables, state, p) {
 }
 export function registerPetSkill(on) {
     on('LvUpComprehension', (c, r) => {
-        const target = c.state.pets.find((pet) => pet.guid === String(r.pet_id))
+        const target = editPet(c.state, String(r.pet_id))
         ensure(target, 'Pet is not owned', ErrorCode.PetNotExist)
         ensure(c.tables.find('pet', target.config_id), 'Pet configuration unavailable', ErrorCode.PetConfNotExist)
         const training = petComprehensionPlan(c.tables, target, r.items ?? [])

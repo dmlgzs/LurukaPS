@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ensure, GameError } from './handlers/common.js'
 import { dnaTreeDefinition } from './dna-fruit-trees.js'
 import { ErrorCode } from './error-codes.js'
@@ -208,6 +209,7 @@ function commit(state, rows, root) {
         ensure(positive(amount) && uint(value), 'Crop product count overflow', ErrorCode.GameConfig)
         next.counts[selector] = value
     }
+    markAchievementSource(state, 'farm-harvest')
     state.home.farmHarvestProgress = next
     return true
 }

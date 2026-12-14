@@ -1,4 +1,5 @@
 import { stopArenaCastsOnWipe } from '../npc-kibo-interrupt.js'
+import { findActor } from '../roster-index.js'
 import { syncBulletLinkVisual } from '../bullet-link-visual-sync.js'
 import { ownedVehicle } from '../vehicles.js'
 import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-source-scope.js'
@@ -94,6 +95,7 @@ import { beginJointStrike, endJointStrike } from '../combat-joint-strike.js'
 import { ErrorCode } from '../error-codes.js'
 import { heroModules, heroBattleLimits, heroBattleConfig, petModules, pairs } from '../battle.js'
 import { u64, expandBattleReport, combatState, boundedSet } from '../combat-state.js'
+import { effectRecord, writeEffect } from '../damage-journal.js'
 import { refreshHeroGradeElements } from '../hero-grade-elements.js'
 import { cultPreviewRoster, cultPreviewSkill, cultPreviewReport } from '../cult-preview-initialization.js'
 import { arenaElementPacket as elementReplayPacket } from '../npc-kibo-controls.js'
@@ -118,21 +120,13 @@ export function actor(c, value) {
             'Abyss actor is not in the active challenge team',
         )
     }
-    if (kind === 1)
-        ensure(
-            c.state.player.heros_info.heros.some((h) => h.guid === id),
-            'Hero not owned',
-        )
+    if (kind === 1) ensure(!!findActor(c.state.player.heros_info.heros, id), 'Hero not owned')
     if (kind === 5)
         ensure(
             temporaryHeroes(c.state).some((h) => h.guid === id),
             'Trial hero not active',
         )
-    if (kind === 2)
-        ensure(
-            c.state.pets.some((p) => p.guid === id),
-            'Pet not owned',
-        )
+    if (kind === 2) ensure(!!findActor(c.state.pets, id), 'Pet not owned')
     if (kind === 9)
         ensure(
             temporaryPets(c.state).some((p) => p.guid === id),
@@ -239,7 +233,8 @@ export function registerCombat(on) {
             { unit_id: u64(r.unit_id), skill: structuredClone(r.skill), op_time: u64(r.op_time), updated_at: c.now },
             256,
         )
-        const hero = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].find((h) => h.guid === id),
+        const hero =
+                findActor(c.state.player.heros_info.heros, id) ?? temporaryHeroes(c.state).find((h) => h.guid === id),
             config = hero && (heroBattleConfig(c.tables, hero) || c.tables.find('hero', hero.conf_id))
         if (config && pairs(config.skillList).get(4) === r.skill.skill_id) {
             settleCombatEnergy(c, id)
@@ -253,7 +248,7 @@ export function registerCombat(on) {
                 })
             }
         }
-        const p = [...c.state.pets, ...temporaryPets(c.state)].find((pet) => pet.guid === id)
+        const p = findActor(c.state.pets, id) ?? temporaryPets(c.state).find((pet) => pet.guid === id)
         if (p) {
             recordPetCooldown(c, p, r)
             const signature = String(c.tables.find('pet', p.config_id)?.signatureSkillList ?? '')
@@ -417,9 +412,8 @@ export function registerCombat(on) {
             c.state.entrust?.run?.map_id === c.state.world.map_id && c.state.entrust.run.status === 2
                 ? c.state.entrust.run
                 : null
+        const effectCursor = {}
         let entrustDamageChanged = false,
-            elementMap,
-            elementCount,
             energyTrace,
             bossTrace,
             nearDeathTrace,
@@ -460,7 +454,7 @@ export function registerCombat(on) {
             )
         }
         const preparedGroups = new Set(),
-            fixedSpawns = new Map()
+            fixedSpawns = c.fixedSpawns ?? new Map()
         const prepareEnemy = (id) => {
             if (c.sharedBattle) return c.sharedBattle.definition(id)
             let definition = enemyDefinition(c.tables, c.state, id, fixedSpawns)
@@ -471,7 +465,8 @@ export function registerCombat(on) {
             const packIds = Array.from(
                 { length: count },
                 (_, slot) =>
-                    enemyDefinition(c.tables, c.state, (BigInt(root) | (BigInt(slot) << 32n)).toString())?.pack_id,
+                    enemyDefinition(c.tables, c.state, (BigInt(root) | (BigInt(slot) << 32n)).toString(), fixedSpawns)
+                        ?.pack_id,
             )
             // An incomplete actor source cannot establish an encounter roster.
             // Keep its existing damage path rather than inventing other slots.
@@ -948,7 +943,7 @@ export function registerCombat(on) {
                     ErrorCode.FunctionClosed,
                 )
                 const id = e.uniqueId,
-                    priorTeachingElement = battle.elements[id]
+                    priorTeachingElement = effectRecord(battle, id)
                 // FreeElementByUniqueID/ChangeElementNumberLayers operate on
                 // the target entity's element system, not a global GUID bag.
                 ensure(
@@ -956,25 +951,18 @@ export function registerCombat(on) {
                     'Element belongs to another combat target',
                 )
                 recordArenaSpElement(c, e)
-                if (e.op === 2) {
-                    if (elementMap === battle.elements && Object.hasOwn(elementMap, id)) elementCount--
-                    delete battle.elements[id]
-                } else if ([1, 7, 10].includes(e.op)) {
+                if (e.op === 2) writeEffect(battle, id, undefined, effectCursor)
+                else if ([1, 7, 10].includes(e.op)) {
                     ensure(id !== '0' && e.buff, 'Missing element data')
-                    if (elementMap !== battle.elements) {
-                        elementMap = battle.elements
-                        elementCount = Object.keys(elementMap).length
-                    }
-                    const value = { ...e, updated_at: c.now }
-                    // At capacity keep the original Object.keys eviction order.
-                    if (elementCount >= 2048) boundedSet(elementMap, id, value, 2048)
-                    else {
-                        if (!Object.hasOwn(elementMap, id)) elementCount++
-                        elementMap[id] = value
-                    }
-                } else if (battle.elements[id]) {
-                    const prev = battle.elements[id]
-                    battle.elements[id] = { ...prev, ...e, buff: { ...prev.buff, ...e.buff }, updated_at: c.now }
+                    writeEffect(battle, id, { ...e, updated_at: c.now }, effectCursor)
+                } else if (priorTeachingElement) {
+                    const prev = priorTeachingElement
+                    writeEffect(
+                        battle,
+                        id,
+                        { ...prev, ...e, buff: { ...prev.buff, ...e.buff }, updated_at: c.now },
+                        effectCursor,
+                    )
                 }
                 recordArenaControlEvent(c, e)
                 recordArenaElementOrigin(c, e)
@@ -1122,11 +1110,17 @@ export function registerCombat(on) {
             })
         }
     }
-    on('BattleInfoReduce', (c, r) =>
-        c.state.sharedTeamRun && c.state.entrust?.run?.map_id === c.state.world.map_id
-            ? c.sharedTeamRuns.reduceBattle(c, r, reduceBattleInfo)
-            : reduceBattleInfo(c, r),
-    )
+    on('BattleInfoReduce', (c, r) => {
+        if (c.state.sharedTeamRun && c.state.entrust?.run?.map_id === c.state.world.map_id)
+            return c.sharedTeamRuns.reduceBattle(c, r, reduceBattleInfo)
+        // All consumers in this report see the same activation guards.
+        c.fixedSpawns = new Map()
+        try {
+            return reduceBattleInfo(c, r)
+        } finally {
+            c.fixedSpawns = undefined
+        }
+    })
     on('RequestHeroElement', (c, r) => {
         const ids = (r.u64s ?? []).map(u64)
         ensure(ids.length <= 256, 'Too many element targets', ErrorCode.InvalidArgument)

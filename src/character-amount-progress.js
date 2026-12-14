@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { finishConditionLeaves } from './finish-condition-engine.js'
 
 const maximum = 0xffffffffffffffffn,
@@ -81,6 +82,7 @@ export function createCharacterAmountProgress({ binding, condition, heroId, stat
         } catch {
             diagnose('current-targets-unavailable')
         }
+        markAchievementSource(c.state, stateKey)
         c.state[stateKey] = {
             ...saved,
             total: String(next),

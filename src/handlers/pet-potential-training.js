@@ -1,3 +1,4 @@
+import { markAchievementSource } from '../dirty-rows.js'
 import { createHash } from 'node:crypto'
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
@@ -79,7 +80,8 @@ export function registerPetPotentialTraining(on, tables) {
         c.state.releaseLedgers ??= {}
         c.state.releaseLedgers.pet = ledger
         const response = { is_success: true, reward: { rewards: granted } }
-        if (key)
+        if (key) {
+            markAchievementSource(c.state, 'potential-training')
             c.state.petPotentialTrainReceipts = [
                 ...receipts,
                 {
@@ -96,6 +98,7 @@ export function registerPetPotentialTraining(on, tables) {
                     response: structuredClone(response),
                 },
             ].slice(-policy.receiptLimit)
+        }
         // Existing Game petRevision observer emits 6517 (including deletion
         // GUIDs and releaseFields) and derived 10006 before the request ACK.
         return response

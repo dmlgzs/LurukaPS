@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/canteen-food-count-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -134,6 +135,7 @@ export function recordCanteenFoodAddition(tables, state, build, before, items) {
     }
     const revision = old.revision + 1
     ensure(count(revision), 'Canteen addition source revision overflow', ErrorCode.GameConfig)
+    markAchievementSource(state, 'canteen-food')
     state.home = { ...state.home, canteenFoodAdditions: { version: 1, revision, byItem } }
     return true
 }

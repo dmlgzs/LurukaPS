@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -153,6 +154,7 @@ export function recordNoviceDuelVictory(c, duel, mask) {
         revision = (old?.revision ?? 0) + 1
     ensure(uint(count) && uint(revision), 'Novice duel victory counter overflow', ErrorCode.GameConfig)
     counts[key] = count
+    markAchievementSource(state, 'duel-victories')
     state.noviceDuelVictory = { version: 1, revision, counts }
     state.combat = { ...state.combat, npcDuel: { ...run, noviceVictoryReceipt: receipt } }
     return true

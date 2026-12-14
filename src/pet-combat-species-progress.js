@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/pet-combat-species-policy.json' with { type: 'json' }
 import { enemyDefinition } from './enemy-state.js'
 import { combatEnemyRoot } from './combat-enemy-lifecycle.js'
@@ -141,6 +142,7 @@ export function recordPetCombatSpecies(c, { field, id, targets, players }) {
             diagnose('species-capacity-exhausted')
             return false
         }
+        markAchievementSource(c.state, 'pet-combat-species')
         c.state.petCombatSpeciesProgress = {
             ...root,
             revision: root.revision + 1,

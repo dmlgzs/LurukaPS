@@ -95,7 +95,11 @@ export async function startServer(config, logger = console) {
     }
     new DelayedCrc(config.crcDelay ?? 0) // Validate before opening the database/listeners.
     const protocol = new Protocol(config.base),
-        store = new Store(config.database, { exclusive: true, flushIntervalMs: config.stateFlushMs ?? 5000 }),
+        store = new Store(config.database, {
+            exclusive: true,
+            flushIntervalMs: config.stateFlushMs ?? 5000,
+            maxPendingAccounts: config.maxPendingAccounts,
+        }),
         tables = new Tables(config.tables),
         game = new Game(protocol, store, tables, {
             crcDelay: config.crcDelay ?? 0,
@@ -112,7 +116,11 @@ export async function startServer(config, logger = console) {
     const sockets = new Set(),
         owners = new Map(),
         sessions = new Map()
-    let closing = false
+    let closing = false,
+        stopped,
+        shutdown
+    const finalSessions = new Map()
+    const disconnects = new Set()
     game.legacyMatchTeams.isOnline = (id) => {
         const socket = owners.get(id)
         return !!(socket && !socket.destroyed && sessions.get(socket)?.session.entered)
@@ -204,6 +212,7 @@ export async function startServer(config, logger = console) {
                 ? config.entryWorldChatNoticeDelayMs
                 : ENTRY_WORLD_CHAT_DELAY_MS
         session.entryChatNoticeTimer = setTimeout(() => {
+            if (closing) return
             logger.info(`Entry world chat: sending to ${session.id}`)
             session.entryChatNoticeTimer = undefined
             if (!session.entered || !session.id || owners.get(session.id) !== socket || socket.destroyed) {
@@ -211,12 +220,13 @@ export async function startServer(config, logger = console) {
                 return
             }
             try {
-                const state = store.load(session.id).state,
-                    now = Math.floor(Date.now() / 1000),
-                    packet = game.packet(
-                        'CSProtoChatInfoChange',
-                        serverChatNotice(tables, state, ENTRY_WORLD_CHAT_TEXT_BASE64, now),
-                    )
+                const now = Math.floor(Date.now() / 1000)
+                const notice = store.read(
+                    session.id,
+                    (state) => serverChatNotice(tables, state, ENTRY_WORLD_CHAT_TEXT_BASE64, now),
+                    { cacheKey: session },
+                )
+                const packet = game.packet('CSProtoChatInfoChange', notice)
                 if (deliverTo(session.id, packet)) logger.info(`Entry world chat: delivered 9932 to ${session.id}`)
                 else logger.warn(`Entry world chat: delivery rejected for ${session.id}`)
             } catch (err) {
@@ -226,7 +236,7 @@ export async function startServer(config, logger = console) {
         session.entryChatNoticeTimer.unref()
     }
     const tcp = net.createServer((socket) => {
-        if (sockets.size >= config.maxConnections) {
+        if (closing || sockets.size >= config.maxConnections) {
             socket.destroy()
             return
         }
@@ -238,6 +248,7 @@ export async function startServer(config, logger = console) {
             replay = new ReplayWindow(),
             crc = new DelayedCrc()
         sessions.set(socket, { session, replay })
+        const commitOwner = () => !socket.destroyed && owners.get(session.id) === socket
         socket.on('error', (err) => logger.warn(`Socket: ${err.code || err.message}`))
         socket.on('close', () => {
             releaseGmBattleSession(tables, session)
@@ -245,27 +256,69 @@ export async function startServer(config, logger = console) {
             session.wireKey?.fill(0)
             sockets.delete(socket)
             sessions.delete(socket)
-            store.releaseReadSnapshot(session)
             if (session.entryChatNoticeTimer) clearTimeout(session.entryChatNoticeTimer)
-            if (owners.get(session.id) === socket) {
+            const at = game.clock()
+            if (!closing && owners.get(session.id) === socket && store.layoutVersion === 5 && store.activeFlush) {
+                const done = store
+                    .afterFlush(() => disconnect(at))
+                    .catch((error) => logger.warn('Disconnect cleanup: ' + error.message))
+                    .finally(() => disconnects.delete(done))
+                disconnects.add(done)
+            } else disconnect(at)
+        })
+        function disconnect(at) {
+            const owner = owners.get(session.id) === socket
+            if (owner && closing) {
+                // The listener may close before this callback. Keep the owner
+                // and its connection snapshot until its final checkpoint commits.
+                owners.delete(session.id)
+                finalSessions.set(session, at)
+                return
+            }
+            if (owner) {
                 try {
-                    game.closeFoodSession(session)
+                    game.closeFoodSession(session, at)
                 } catch (error) {
                     logger.warn(`Food disconnect checkpoint: ${error.message}`)
                 }
+            }
+            store.releaseReadSnapshot(session)
+            if (owner) {
                 owners.delete(session.id)
+                store.setOnline(session.id, false)
                 if (session.entered) {
                     notifyLegacyTeamPresence(session.id, false)
                     notifyTeamV2Presence(session.id, false)
                 }
             }
-        })
-        socket.on('data', (chunk) => {
+        }
+        socket.on('data', async (chunk) => {
             let activeFrame
+            let paused = false
             session.recentFrames ??= []
             try {
                 for (const frame of reader.feed(chunk)) {
                     activeFrame = frame
+                    // Backpressure only this stream. Do not advance replay or
+                    // process a queued frame if reconnect changed ownership.
+                    if (store.layoutVersion === 5 && store.activeFlush && !game.canOverlapFlush(session, frame.id)) {
+                        if (!paused) {
+                            socket.pause()
+                            paused = true
+                        }
+                        while (store.activeFlush) {
+                            // Failure retains the pending generation. The normal
+                            // transaction path retries with the revision guard.
+                            await store.activeFlush.catch(() => {})
+                            if (closing || socket.destroyed) return
+                        }
+                    }
+                    if (
+                        closing ||
+                        socket.destroyed ||
+                        (session.id && owners.has(session.id) && owners.get(session.id) !== socket)
+                    )
+                        return
                     session.recentFrames.push({
                         message_id: frame.id,
                         sequence: frame.seq,
@@ -292,7 +345,19 @@ export async function startServer(config, logger = console) {
                             }
                         }
                         const entering = !session.entered
-                        packets = game.dispatch(session, frame)
+                        packets = game.dispatch(
+                            session,
+                            frame,
+                            store.layoutVersion === 5 && store.activeFlush ? commitOwner : undefined,
+                        )
+                        if (packets?.then) {
+                            if (!paused) {
+                                socket.pause()
+                                paused = true
+                            }
+                            packets = await packets
+                            if (closing || !commitOwner()) return
+                        }
                         game.trackArenaTick(session, frame.id, packets)
                         if (entering && session.entered) crc.setDelay(config.crcDelay ?? 0)
                         if (entering && session.entered && pendingGate) {
@@ -324,6 +389,7 @@ export async function startServer(config, logger = console) {
                                 old && old !== socket && sessions.get(old)?.session.entered
                             if (old && old !== socket) old.destroy()
                             owners.set(session.id, socket)
+                            if (old !== socket) store.setOnline(session.id, true, session.token)
                             // A real Login1001 can replace an entered owner
                             // before the new connection has sent EnterGame.
                             // Its old close callback must not erase the new
@@ -341,6 +407,15 @@ export async function startServer(config, logger = console) {
                     } catch (err) {
                         diagnostics.record({ protocol, frame, accountId: session.id, error: err })
                         try {
+                            // Failed telemetry may have overlapped a save.
+                            // Keep its audit after that batch without blocking other sockets.
+                            if (store.layoutVersion === 5 && store.activeFlush) {
+                                if (!paused) {
+                                    socket.pause()
+                                    paused = true
+                                }
+                                while (store.activeFlush) await store.activeFlush.catch(() => {})
+                            }
                             store.recordFailure(
                                 session.id ?? null,
                                 frame.id,
@@ -351,6 +426,12 @@ export async function startServer(config, logger = console) {
                             logger.warn(`Request error audit: ${logError.message}`)
                         }
                         logger.warn(`${protocol.byId.get(frame.id)?.name || frame.id}: ${err.message}`)
+                        if (
+                            closing ||
+                            socket.destroyed ||
+                            (session.id && owners.has(session.id) && owners.get(session.id) !== socket)
+                        )
+                            return
                         packets = [
                             {
                                 id: frame.id,
@@ -419,10 +500,17 @@ export async function startServer(config, logger = console) {
                 })
                 logger.warn(`Framing: ${err.message}`)
                 socket.destroy()
+            } finally {
+                if (paused && !socket.destroyed && !closing && !session.close) socket.resume()
             }
         })
     })
     const web = http.createServer(async (req, res) => {
+        if (closing) {
+            res.writeHead(503, { Connection: 'close' })
+            res.end()
+            return
+        }
         const url = new URL(req.url, 'http://localhost')
         if (gachaArtwork.respond(req, res, url.pathname)) return
         const timestamp = Math.floor(Date.now() / 1000)
@@ -683,20 +771,36 @@ export async function startServer(config, logger = console) {
         store.close()
         throw error
     }
-    const productionTimer = setInterval(() => {
+    // These checks settle by absolute deadlines. During a worker commit,
+    // queue at most one check per timer and re-read ownership on resumption.
+    function maintenanceTimer(check) {
+        let queued = false
+        function resume() {
+            queued = false
+            poll()
+        }
+        function poll() {
+            if (closing || queued) return
+            const pending = store.layoutVersion === 5 && store.activeFlush
+            if (!pending) return check()
+            queued = true
+            pending.then(resume, resume)
+        }
+        return setInterval(poll, 1000).unref()
+    }
+    const productionTimer = maintenanceTimer(() => {
         for (const [socket, { session, replay }] of sessions) {
-            if (!session.entered || owners.get(session.id) !== socket) continue
+            if (!session.entered || owners.get(session.id) !== socket || store.waitingForCommit(session.id)) continue
             try {
                 sendUpdates(socket, session, replay, game.tick(session.id, session))
             } catch (err) {
                 logger.warn(`Production update: ${err.message}`)
             }
         }
-    }, 1000)
-    productionTimer.unref()
+    })
     // Preparation,run and proposal deadlines advance without a gameplay RPC.
     // Each ledger selects due rows before reading/writing player profiles.
-    const teamChangeTimer = setInterval(() => {
+    const teamChangeTimer = maintenanceTimer(() => {
         for (const [label, worker] of [
             ['preparation', game.teamV2.preparation],
             ['run', game.teamV2.runs],
@@ -717,20 +821,73 @@ export async function startServer(config, logger = console) {
         } catch (error) {
             logger.warn('Legacy team proposal maintenance: ' + error.message)
         }
-    }, 1000)
-    teamChangeTimer.unref()
+    })
+    const waitingTimers = new WeakSet()
+    function updateCombat(socket, session, replay) {
+        if (
+            closing ||
+            socket.destroyed ||
+            !session.entered ||
+            owners.get(session.id) !== socket ||
+            store.waitingForCommit(session.id) ||
+            store.deferredFull(session.id)
+        )
+            return
+        try {
+            if (session.npcArenaTick) sendUpdates(socket, session, replay, game.tickArena(session.id, session))
+            else sendUpdates(socket, session, replay, game.tickCombatEnergy(session.id, session))
+        } catch (err) {
+            logger.warn(`Arena update: ${err.message}`)
+        }
+    }
     const arenaTimer = setInterval(() => {
         for (const [socket, { session, replay }] of sessions) {
-            if (!session.entered || owners.get(session.id) !== socket) continue
-            try {
-                if (session.npcArenaTick) sendUpdates(socket, session, replay, game.tickArena(session.id, session))
-                else sendUpdates(socket, session, replay, game.tickCombatEnergy(session.id, session))
-            } catch (err) {
-                logger.warn(`Arena update: ${err.message}`)
-            }
+            if (waitingTimers.has(session)) continue
+            // Arena results can require immediate commit. Ordinary SP ticks
+            // still overlap the writer unless a failed prefix must be drained.
+            if (
+                store.layoutVersion === 5 &&
+                store.activeFlush &&
+                (session.npcArenaTick || store.requiresDrain(session.id, false))
+            ) {
+                waitingTimers.add(session)
+                void store.afterFlush(() => {
+                    waitingTimers.delete(session)
+                    updateCombat(socket, session, replay)
+                })
+            } else updateCombat(socket, session, replay)
         }
     }, ARENA_TIMER_MS)
     arenaTimer.unref()
+    async function stopProducers() {
+        closing = true
+        clearInterval(productionTimer)
+        clearInterval(teamChangeTimer)
+        clearInterval(arenaTimer)
+        clearInterval(store.flushTimer)
+        const listeners = [
+            admin?.close(),
+            new Promise((resolve) => tcp.close(resolve)),
+            new Promise((resolve) => web.close(resolve)),
+        ]
+        if (store.activeFlush) await store.activeFlush.catch(() => {})
+        for (const socket of sockets) {
+            listeners.push(new Promise((resolve) => socket.once('close', resolve)))
+            socket.destroy()
+        }
+        await Promise.all(listeners)
+        await Promise.all(disconnects)
+    }
+    async function drain() {
+        await (stopped ??= stopProducers())
+        for (const [session, disconnectedAt] of finalSessions) {
+            game.closeFoodSession(session, disconnectedAt)
+            store.releaseReadSnapshot(session)
+            store.setOnline(session.id, false)
+            finalSessions.delete(session)
+        }
+        await store.closeAsync()
+    }
     return {
         tcp,
         web,
@@ -739,18 +896,11 @@ export async function startServer(config, logger = console) {
         store,
         runtime,
         admin,
-        async close() {
-            closing = true
-            clearInterval(productionTimer)
-            clearInterval(teamChangeTimer)
-            clearInterval(arenaTimer)
-            for (const s of sockets) s.destroy()
-            await Promise.all([
-                admin?.close(),
-                new Promise((resolve) => tcp.close(resolve)),
-                new Promise((resolve) => web.close(resolve)),
-            ])
-            store.close()
+        close() {
+            return (shutdown ??= drain().catch((error) => {
+                shutdown = undefined
+                throw error
+            }))
         },
     }
 }

@@ -1,4 +1,6 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { abyssTables } from './abyss-catalog.js'
+import { hasWorldDraft, worldView } from './world-object-draft.js'
 import { activeAbyssRotation } from './abyss-rotation.js'
 import { abyssBattlePlan } from './abyss-battle-config.js'
 import { ensureAbyssScene } from './abyss-scene.js'
@@ -85,6 +87,7 @@ function saveAbyssProgress(c) {
     // Only completion needs a writable progress ledger. Ordinary combat only
     // updates the small runtime fork and the existing battle-info arrays.
     s.abyss = { ...s.abyss, modes: { ...s.abyss?.modes } }
+    markAchievementSource(s, 'abyss-level-stars')
     if (run.mode === 3) s.abyss.rotation = { ...s.abyss.rotation, levels: { ...s.abyss.rotation.levels } }
     else s.abyss.modes[run.mode] = { ...s.abyss.modes[run.mode], levels: { ...s.abyss.modes[run.mode].levels } }
     const saved = abyssModeRecord(s, run.mode, { id: run.rotation_id }),
@@ -110,7 +113,7 @@ export function syncAbyssBattleScene(c) {
     const run = c.state.abyssRun
     const activating =
         ['running', 'intro'].includes(run.phase) &&
-        (run.wave_objects ?? []).some((id) => c.state.worldObjects?.[run.map_id + ':' + id]?.active !== true)
+        (run.wave_objects ?? []).some((id) => worldView(c.state)?.[run.map_id + ':' + id]?.active !== true)
     ensureAbyssScene(c.tables, c.state, c.now)
     if (['running', 'intro'].includes(run.phase)) run.task_tags = abyssTaskTags(c.tables, run, c.now)
     publishAbyssClock(c)
@@ -229,6 +232,7 @@ function settleAbyssRoom(c, win) {
     if (improved) notifyConditionAchievements({ ...c, pushBefore: c.push }, 'abyss-level-stars')
 }
 function forkAbyssScene(c) {
+    if (hasWorldDraft(c.state)) return
     const run = c.state.abyssRun
     c.state.worldObjects = { ...c.state.worldObjects }
     for (const row of run.scene_objects ?? []) {

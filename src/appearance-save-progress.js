@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff,
     positive = (value) => uint(value) && value > 0,
     object = (value) => value && typeof value === 'object' && !Array.isArray(value),
@@ -84,6 +85,7 @@ export function recordDifferentEyesSave(c, request) {
         diagnose('appearance-save-source-unavailable')
         return false
     }
+    markAchievementSource(c.state, 'saved-eyes')
     c.state.appearanceSaveProgress = { ...saved, heterochromia: { source: '9805-eye-colors', at: c.now, colors } }
     return true
 }

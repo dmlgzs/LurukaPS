@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/hero-defeat-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -130,6 +131,7 @@ export function recordHeroDefeat(c, { heroId, definition, hurt, previousHp, hp }
     const enemy = definition.config_id,
         count = saved.counts[enemy] ?? 0
     if (count === 0xffffffff) return false
+    markAchievementSource(c.state, 'hero-defeat')
     c.state.heroDefeatProgress = {
         ...saved,
         version: 1,

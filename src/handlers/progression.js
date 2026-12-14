@@ -1,3 +1,4 @@
+import { markAchievementSource } from '../dirty-rows.js'
 import { recordLevelUpSuccess } from '../level-up-success.js'
 import { ErrorCode } from '../error-codes.js'
 import { recordActiveProgress } from '../daily-active.js'
@@ -76,6 +77,7 @@ export function registerProgression(on) {
             const changed = spend(c.state, costs, gold, c.now)
             const previousLevel = isHero ? entity.hero_lv : entity.lv
             if (isHero) {
+                markAchievementSource(c.state, 'shared-counter')
                 entity.hero_lv = result.level
                 entity.hero_exp = result.exp
             } else {

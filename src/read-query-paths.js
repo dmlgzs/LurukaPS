@@ -25,38 +25,44 @@ function mailboxDraft(base) {
     // Initialization, malformed ledgers and calendar changes retain the full
     // observer/transaction path. These readers only write root fields/history.
     if (!root || root.schema !== 1 || root.initialized !== true || !Array.isArray(root.history)) return null
-    return { ...base, mailboxV1: { ...root, history: root.history.slice() } }
+    const history = Object.isFrozen(root.history) ? root.history : root.history.slice()
+    return { mail: base.mail, mailboxV1: { ...root, history } }
 }
 
 export function tryReadQuery(game, session, entry, request, { now, reply, pushSeq }) {
     const mailbox = mailboxQueryNames.has(entry.name)
     if (!mailbox && !readOnlyQueryNames.has(entry.name)) return null
-    return game.store.read(
-        session.id,
-        (base) => {
-            const state = mailbox ? mailboxDraft(base) : base
-            if (!state) return null
-            const before = [],
-                after = [],
-                response = invokeResourceHandler(
-                    game.handlers.get(entry.id),
-                    {
-                        id: session.id,
-                        state,
-                        tables: game.tables,
-                        now,
-                        sharedTeamRuns: game.teamV2.runs,
-                        pushBefore: (name, value) => before.push(game.packet(name, value)),
-                        push: (name, value) => after.push(game.packet(name, value, { pushSeq })),
-                    },
-                    request,
-                )
-            // Do not publish speculative changes or consume their notifications.
-            // Expiry/visibility/receipt changes rerun inside the original durable
-            // transaction, including achievement observation and codec rollback.
-            if (mailbox && !isDeepStrictEqual(state.mailboxV1, base.mailboxV1)) return null
-            return [...before, ...(entry.rsp ? [reply(response || {})] : []), ...after]
-        },
-        { cacheKey: session },
-    )
+    const historySource = entry.name === 'CSProtoGachaHistory' && game.store.historySource?.(session.id)
+    const basicsOnly =
+        entry.name === 'CSProtoPlayerInfo' && game.store.layoutVersion === 5 && !request.dungeon_query_list?.length
+    const projection = mailbox && game.store.mailboxSource?.(session.id, entry.name === 'CSProtoSyncMailbox')
+    const invoke = (base) => {
+        const state = mailbox ? mailboxDraft(base) : base
+        if (!state && !historySource && !basicsOnly) return null
+        const before = [],
+            after = [],
+            response = invokeResourceHandler(
+                game.handlers.get(entry.id),
+                {
+                    id: session.id,
+                    state,
+                    historySource,
+                    projectedMailbox: !!projection,
+                    basicsOnly,
+                    tables: game.tables,
+                    now,
+                    sharedTeamRuns: game.teamV2.runs,
+                    pushBefore: (name, value) => before.push(game.packet(name, value)),
+                    push: (name, value) => after.push(game.packet(name, value, { pushSeq })),
+                },
+                request,
+            )
+        // Do not publish speculative changes or consume their notifications.
+        // Expiry/visibility/receipt changes rerun inside the original durable
+        // transaction, including achievement observation and codec rollback.
+        if (mailbox && !isDeepStrictEqual(state.mailboxV1, base.mailboxV1)) return null
+        return [...before, ...(entry.rsp ? [reply(response || {})] : []), ...after]
+    }
+    if (projection) return invoke(projection)
+    return historySource || basicsOnly ? invoke() : game.store.read(session.id, invoke, { cacheKey: session })
 }

@@ -1,5 +1,6 @@
 import { invalidateTrackedHeroes, observeAcceptedHeroVitals } from './medicine-state.js'
 import { numericGeneAttributes } from './pet-gene-numeric.js'
+import { petView } from './roster-draft.js'
 import { geneStartupSkills } from './pet-dna-skills.js'
 import { vehicleBattleAttributes } from './vehicles.js'
 import { petSoulAttributes } from './pet-star-soul.js'
@@ -55,7 +56,7 @@ const products = new WeakMap()
 export function templateProducts(base, factors) {
     return multiplyTemplates(parsePairs(base, false), parsePairs(factors, false))
 }
-function multiplyTemplates(a, b) {
+function multiplyTemplates(a, b, borrow = false) {
     let byFactor = products.get(a)
     if (!byFactor) products.set(a, (byFactor = new WeakMap()))
     let result = byFactor.get(b)
@@ -64,7 +65,7 @@ function multiplyTemplates(a, b) {
         for (const [id, n] of a) if (b.has(id)) result.set(id, n * b.get(id))
         byFactor.set(b, result)
     }
-    return new Map(result)
+    return borrow ? result : new Map(result)
 }
 // Scalar consumers cannot mutate the private cached Map.
 export function pairValue(value, id) {
@@ -93,8 +94,13 @@ function canonicalHeroSkillId(battleInfo, id) {
         ? Math.floor(battleInfo.id / 100) * 100 + (id % 100)
         : id
 }
-function heroSkills(tables, config, hero, grade = heroGradeEffects(hero)) {
-    const runeSkills = runeBonuses(tables, hero).skills
+function heroSkills(
+    tables,
+    config,
+    hero,
+    grade = heroGradeEffects(hero),
+    runeSkills = runeBonuses(tables, hero).skills,
+) {
     const gradeSources = new Map([...grade.switches].map(([source, target]) => [target, source]))
     const battleInfo = heroBattleConfig(tables, hero)
     const selected = battleInfo || config
@@ -187,7 +193,23 @@ export function petSkillSlotBindings(tables, state, pet) {
     return bindings
 }
 
-export function heroModules(tables, state, hero) {
+// Only the pure template product is shared. Both input strings participate
+// in its identity; rune additions must precede truncation on a private Map.
+const baseRows = new WeakMap()
+function heroBaseRows(base, factors, runes, readOnly) {
+    const borrow = readOnly && !runes.size
+    const attributes = multiplyTemplates(base, factors, borrow)
+    if (borrow && baseRows.has(attributes)) return baseRows.get(attributes)
+    for (const [id, value] of runes)
+        attributes.set(id, (attributes.get(id) ?? 0) + value * (specialAttributes.has(id) ? 10000 : 1))
+    const rows = wireAttributes(attributes)
+    if (borrow && rows.length <= 256) {
+        for (const row of rows) Object.freeze(row)
+        baseRows.set(attributes, Object.freeze(rows))
+    }
+    return rows
+}
+export function heroModules(tables, state, hero, readOnlyBase = false) {
     if (hero.abyss) {
         const data = state.abyssRun?.heroAttrs?.[hero.guid]
         if (!data) throw Error('Abyss hero attribute snapshot unavailable')
@@ -199,17 +221,17 @@ export function heroModules(tables, state, hero) {
     const growth = requireRow(tables, 'template_hero', hero.hero_lv)
     const factors = parsePairs(requireRow(tables, 'template_value', property.baseAttributeId).baseAttribute, false)
     const base = parsePairs(requireRow(tables, 'template_value', growth.baseAttribute).baseAttribute, false)
-    const attributes = multiplyTemplates(base, factors)
-    for (const [id, value] of runeBonuses(tables, hero).attrs)
-        attributes.set(id, (attributes.get(id) ?? 0) + value * (specialAttributes.has(id) ? 10000 : 1))
+    const runes = runeBonuses(tables, hero)
+    const attrs = heroBaseRows(base, factors, runes.attrs, readOnlyBase)
+    const grade = heroGradeEffects(hero)
     const modules = [
         {
             module_type: 0,
             sub_modules: [
                 {
                     sub_module_id: 0,
-                    attrs: { attrs: wireAttributes(attributes) },
-                    skills: { skills: heroSkills(tables, config, hero) },
+                    attrs: { attrs },
+                    skills: { skills: heroSkills(tables, config, hero, grade, runes.skills) },
                 },
             ],
         },
@@ -248,7 +270,6 @@ export function heroModules(tables, state, hero) {
             },
         ],
     })
-    const grade = heroGradeEffects(hero)
     modules.push({
         // CBT3 HeroAttrModuleType.HamtHeroGrade = 10 (dump.cs).
         module_type: 10,
@@ -273,7 +294,7 @@ export function heroModules(tables, state, hero) {
     modules.push(gmBattleBoostModule(tables, state, hero, 'hero'))
     return { hero_guid: hero.guid, hero_conf_id: hero.conf_id, type: hero.trail ? 5 : 1, modules }
 }
-function totemModule(tables, state, actor, kind) {
+function totemModule(tables, state, actor, kind, slot) {
     return {
         module_type: 12,
         sub_modules: [
@@ -282,7 +303,7 @@ function totemModule(tables, state, actor, kind) {
                 attrs: {
                     attrs: wireAttributes(
                         new Map(
-                            [...actorTotemAttributes(tables, state, actor, kind)].map(([id, value]) => [
+                            [...actorTotemAttributes(tables, state, actor, kind, slot)].map(([id, value]) => [
                                 id,
                                 value * (specialAttributes.has(id) ? 10000 : 1),
                             ]),
@@ -382,9 +403,11 @@ export function syncBattle(
         delete c.state.combat.energySpecs
     }
     const heros = refreshBattleState(c.tables, c.state)
-    const pets = [...c.state.pets, ...temporaryPets(c.state)]
-        .filter((p) => selected(p.guid) && c.tables.find('template_value', p.config_id))
-        .map((p) => petModules(c.tables, c.state, p, heros))
+    const roster = [...petView(c.state), ...temporaryPets(c.state)],
+        pets = []
+    for (const [slot, pet] of roster.entries())
+        if (selected(pet.guid) && c.tables.find('template_value', pet.config_id))
+            pets.push(petModules(c.tables, c.state, pet, heros, slot))
     for (const pet of pets)
         if (c.state.combat?.friendlyPets?.[pet.hero_guid])
             rebaseFriendlyPetMax(c.state, pet.hero_guid, heroBattleLimits(pet).hp)
@@ -404,7 +427,7 @@ export function syncBattle(
             ...(Object.hasOwn(h, 'rescue_val') ? { rescue_val: h.rescue_val } : {}),
             reason: heroSyncReason,
         })),
-        ...[...c.state.pets, ...temporaryPets(c.state)]
+        ...roster
             .filter((pet) => heroIds.has(pet.hero_id))
             .map(
                 (pet) =>
@@ -502,7 +525,7 @@ function inheritanceCatalog(tables) {
     inheritanceCatalogs.set(rows, catalog)
     return catalog
 }
-export function petModules(tables, state, pet, heroes) {
+export function petModules(tables, state, pet, heroes, slot) {
     if (pet.abyss) {
         const data = state.abyssRun?.petAttrs?.[pet.guid]
         if (!data) throw Error('Abyss pet attribute snapshot unavailable')
@@ -533,7 +556,7 @@ export function petModules(tables, state, pet, heroes) {
         const heroAttrs = new Map()
         for (const m of hero.modules)
             // Trial pets must not receive the owner's totem indirectly either.
-            if (m.module_type !== 12 || isHomeTotemRecipient(state, pet, 'pet'))
+            if (m.module_type !== 12 || isHomeTotemRecipient(state, pet, 'pet', slot))
                 for (const s of m.sub_modules)
                     // Each owned actor gets its own exact GM addition. Do not
                     // inherit the hero's temporary bonus into its pet again.
@@ -594,7 +617,7 @@ export function petModules(tables, state, pet, heroes) {
                     },
                 ],
             },
-            totemModule(tables, state, pet, 'pet'),
+            totemModule(tables, state, pet, 'pet', slot),
             gmBattleBoostModule(tables, state, pet, 'pet'),
             ...(petHandbookAttributes(tables, state, pet).size
                 ? [

@@ -4,14 +4,14 @@ import path from 'node:path'
 import { configuration } from '../src/config.js'
 import { Tables, seedPlayer } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
-import { Store } from '../src/store.js'
+import { fixtureStore } from './helpers/committed-player.js'
 import { Game } from '../src/game.js'
 
 export function createNormalStarterFixture(name, { starterProfile = 'normal', legacy = false, traceDirectory } = {}) {
     const config = configuration(),
         tables = new Tables(config.tables),
         protocol = new Protocol(config.base),
-        store = new Store(':memory:')
+        store = fixtureStore(':memory:')
     const trace = []
     const directory = traceDirectory ?? fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-normal-starter-trace-'))
     let nowMs = 1800000000000,

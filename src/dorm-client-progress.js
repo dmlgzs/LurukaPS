@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { activeDormVisit, ownedDormHero, dormSceneConfig } from './home-dorm.js'
@@ -101,6 +102,7 @@ export function recordDormClientBehaviour(c, request) {
     // Current native callbacks report one declared occurrence, not a bulk
     // counter. Transport replay protection handles same-session retries; there
     // is no event ID with which to identify cross-connection late replays.
+    markAchievementSource(c.state, 'dorm')
     c.state.dormClientProgress = {
         ...saved,
         byHero: { ...saved.byHero, [actor.conf_id]: { ...old, [field]: Math.min(0xffffffff, old[field] + 1) } },

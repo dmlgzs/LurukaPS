@@ -1,4 +1,5 @@
 import { randomUUID, randomBytes } from 'node:crypto'
+import { deltaPage } from './mail-history.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mailGuid, mailEffectValid } from './mail-lifetime.js'
@@ -105,14 +106,21 @@ function view(mail, now) {
 function unread(mail) {
     return !mail.read || (!mail.claimed && mail.reward.rewards.length > 0)
 }
-function summary(ledger) {
-    const mails = Object.values(ledger.views)
+function summary(ledger, mails = Object.values(ledger.views)) {
+    let unreadCount = 0,
+        favorites = 0,
+        unclaimed = 0
+    for (const mail of mails) {
+        if (unread(mail)) unreadCount++
+        if (mail.favorite) favorites++
+        if (!mail.claimed && mail.reward.rewards.length) unclaimed++
+    }
     return {
         total_visible_count: mails.length,
-        unread_count: mails.filter(unread).length,
-        favorite_count: mails.filter((mail) => mail.favorite).length,
+        unread_count: unreadCount,
+        favorite_count: favorites,
         mailbox_version: ledger.version,
-        unclaimed_reward_mail_count: mails.filter((mail) => !mail.claimed && mail.reward.rewards.length > 0).length,
+        unclaimed_reward_mail_count: unclaimed,
     }
 }
 function ledger(state) {
@@ -144,14 +152,29 @@ function ledger(state) {
     mailGuid(root.version, true, ErrorCode.MailConfigError)
     return root
 }
-export function observeMailbox(tables, state, now) {
+// Only the storage reader supplies both frozen roots. A new delivery,
+// flag change, expiration or clock rewind must revalidate visibility.
+const verifiedViews = new WeakMap()
+export function observeMailbox(tables, state, now, projected = false) {
     config(uint(now) && Array.isArray(state.mail), 'Malformed mailbox state or clock')
     limits(tables)
-    const root = ledger(state),
-        next = {},
+    const root = ledger(state)
+    const stable = projected && root.initialized && Object.isFrozen(state.mail) && Object.isFrozen(root.views)
+    const verified = stable && verifiedViews.get(state.mail)
+    if (verified && verified.views === root.views && now >= verified.from && now < verified.until) {
+        for (const mail of verified.mails) observeBirthdayMail(tables, state, mail, now)
+        return { root, summary: { ...verified.summary, mailbox_version: root.version }, delta: null }
+    }
+    let until = Infinity
+    const next = {},
         ids = new Set()
     for (const mail of state.mail) {
         const converted = view(mail, now)
+        if (stable) {
+            const { visible_time, expire_time } = converted.data
+            if (visible_time > now) until = Math.min(until, visible_time)
+            if (expire_time > now) until = Math.min(until, expire_time)
+        }
         config(!ids.has(converted.id), 'Duplicate saved mail identity')
         ids.add(converted.id)
         if (converted.visible) {
@@ -173,7 +196,13 @@ export function observeMailbox(tables, state, now) {
         root.initialized = true
         root.views = next
         delta = { base_version, mailbox_version: root.version, summary: summary(root), changes }
+        if (Object.isFrozen(root.history)) root.history = root.history.slice()
         root.history.push(copy(delta))
+    } else if (stable) {
+        const mails = Object.values(root.views)
+        const stats = summary(root, mails)
+        verifiedViews.set(state.mail, { views: root.views, from: now, until, mails, summary: stats, lists: [] })
+        return { root, summary: { ...stats }, delta }
     }
     return { root, summary: summary(root), delta }
 }
@@ -207,7 +236,7 @@ function find(c, value) {
     return root.views[selected] ? c.state.mail.find((mail) => String(mail.guid) === selected) : null
 }
 function page(c, request) {
-    const { root } = observeMailbox(c.tables, c.state, c.now),
+    const { root, summary: stats } = observeMailbox(c.tables, c.state, c.now, c.projectedMailbox),
         listType = request.list_type
     if (![ListType.All, ListType.Unread, ListType.Favorite].includes(listType))
         return { code: MailOperationCode.UnknownEnum }
@@ -216,7 +245,7 @@ function page(c, request) {
     let offset = 0
     const known = mailGuid(request.known_mailbox_version, true, ErrorCode.InvalidArgument)
     if (known !== '0' && known !== root.version)
-        return { code: MailOperationCode.Conflict, summary: summary(root), mailbox_version: root.version }
+        return { code: MailOperationCode.Conflict, summary: stats, mailbox_version: root.version }
     if (request.cursor) {
         let cursor
         try {
@@ -226,21 +255,28 @@ function page(c, request) {
             return { code: MailOperationCode.InvalidCursor }
         }
         if (cursor.version !== root.version)
-            return { code: MailOperationCode.Conflict, summary: summary(root), mailbox_version: root.version }
+            return { code: MailOperationCode.Conflict, summary: stats, mailbox_version: root.version }
         if (cursor.type !== listType || !Number.isSafeInteger(cursor.offset) || cursor.offset < 0)
             return { code: MailOperationCode.InvalidCursor }
         offset = cursor.offset
     }
-    const ordered = Object.values(root.views).filter(
-        (mail) => listType === ListType.All || (listType === ListType.Unread ? unread(mail) : mail.favorite),
-    )
-    ordered.sort(
-        (a, b) =>
-            Number(unread(b)) - Number(unread(a)) ||
-            Number(b.favorite) - Number(a.favorite) ||
-            b.create_time - a.create_time ||
-            (BigInt(a.mail_id) > BigInt(b.mail_id) ? -1 : 1),
-    )
+    // Cache only row references, and only on the verified frozen projection.
+    const cached = c.projectedMailbox && verifiedViews.get(c.state.mail)
+    const index = cached && cached.views === root.views ? cached : undefined
+    let ordered = index?.lists[listType]
+    if (!ordered) {
+        ordered = (index?.mails ?? Object.values(root.views)).filter(
+            (mail) => listType === ListType.All || (listType === ListType.Unread ? unread(mail) : mail.favorite),
+        )
+        ordered.sort(
+            (a, b) =>
+                Number(unread(b)) - Number(unread(a)) ||
+                Number(b.favorite) - Number(a.favorite) ||
+                b.create_time - a.create_time ||
+                (BigInt(a.mail_id) > BigInt(b.mail_id) ? -1 : 1),
+        )
+        if (index) index.lists[listType] = ordered
+    }
     if (offset > ordered.length) return { code: MailOperationCode.InvalidCursor }
     const mails = ordered.slice(offset, offset + limit),
         has_more = offset + mails.length < ordered.length
@@ -253,7 +289,7 @@ function page(c, request) {
             : '',
         has_more,
         mailbox_version: root.version,
-        summary: summary(root),
+        summary: stats,
         code: MailOperationCode.Ok,
     }
 }
@@ -314,18 +350,18 @@ function claimCode(results) {
 }
 export function registerMailbox(on) {
     on('GetMailboxSummary', (c) => ({
-        summary: observeMailbox(c.tables, c.state, c.now).summary,
+        summary: observeMailbox(c.tables, c.state, c.now, c.projectedMailbox).summary,
         code: MailOperationCode.Ok,
     }))
     on('ListMails', page)
     on('SyncMailbox', (c, r) => {
-        const { root } = observeMailbox(c.tables, c.state, c.now),
+        const { root } = observeMailbox(c.tables, c.state, c.now, c.projectedMailbox),
             since = mailGuid(r.since_version, true, ErrorCode.InvalidArgument),
             max = r.max_deltas || 100
         if (!uint(max) || max > limits(c.tables).capacity) return { code: MailOperationCode.InvalidArgument }
         if (BigInt(since) > BigInt(root.version))
             return { code: MailOperationCode.Conflict, mailbox_version: root.version }
-        const deltas = root.history.filter((row) => BigInt(row.mailbox_version) > BigInt(since)).slice(0, max)
+        const deltas = deltaPage(root.history, since, max)
         return {
             deltas: copy(deltas),
             last_version: deltas.at(-1)?.mailbox_version ?? since,

@@ -120,15 +120,19 @@ function propertyValue(row, external, values, normalized, tags, component, nativ
     if (nativeSnapshot && component === 3) return 0
     if (component > 0 && component < 5)
         return toFloat([null, staticBase, staticExtra, staticPercent, baseValue][component])
-    if (component === 5 || component === 6) return toFloat(dynamic(values, component - 1))
+    if (component === 5 || component === 6) return values == null ? 0 : toFloat(dynamic(values, component - 1))
     const ratio = row.isCalRatio === 1 ? 10000n : row.isCalRatio === 2 ? 1000n : 1n
+    // With no reported components, adding zero and multiplying by Q
+    // leave the signed fixed-point base unchanged. Still apply ratio and clamps.
     const raw =
-        values['6:0'] !== undefined
-            ? q(values['6:0'])
-            : add(
-                  mul(add(baseValue, dynamic(values, 3, tags)), add(Q, dynamic(values, 5, tags))),
-                  dynamic(values, 4, tags),
-              )
+        values == null
+            ? baseValue
+            : values['6:0'] !== undefined
+              ? q(values['6:0'])
+              : add(
+                    mul(add(baseValue, dynamic(values, 3, tags)), add(Q, dynamic(values, 5, tags))),
+                    dynamic(values, 4, tags),
+                )
     // GetPropertyValue crosses MyFloat -> float -> MyFloat before Clamp.
     let result = q(toFloat(div(raw, (normalized ? ratio : 1n) * Q)))
     // Native clamps use the table ratio, even for an unnormalized read.
@@ -154,7 +158,7 @@ export function combatPropertyValue(tables, bases, changes, id, normalized = tru
     return propertyValue(
         row,
         bases[id] ?? { base: row.attrDefault, extra: 0, percent: 0 },
-        changes?.[id] ?? {},
+        changes?.[id],
         normalized,
         tags,
         component,

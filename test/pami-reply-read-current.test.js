@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
+import { storedPlayer } from './stored-player-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
 
@@ -88,9 +89,7 @@ test('current accepted9972 implicitly acknowledges delivered unread text and pre
         assert.equal(saved().reply[0].reply_timestamp, repliedAt)
         assert.equal(wire(login()).latest_read, true)
         f.store.flushPending()
-        const persisted = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        ).pamiMail.letters[letter.id]
+        const persisted = storedPlayer(f.store, f.session.id).pamiMail.letters[letter.id]
         assert.equal(persisted.latest_read, true)
         assert.equal(persisted.read_at, repliedAt)
         assert.equal(persisted.completed_at, repliedAt)

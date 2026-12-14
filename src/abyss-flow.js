@@ -1,4 +1,5 @@
 import { pushSceneMode } from './scene-mode.js'
+import { worldView, removeWorld } from './world-object-draft.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from './medicine-state.js'
 import { requireAbyssRun, abyssTaskTags } from './abyss-battle.js'
 import { abyssTables, abyssRoute } from './abyss-catalog.js'
@@ -113,8 +114,7 @@ export function clearAbyssRuntime(c, { checkpoint = true } = {}) {
     if (run.previous_manager) s.player.group_mgrs.push(structuredClone(run.previous_manager))
     s.player.heros_info.battle_infos = s.player.heros_info.battle_infos.filter((x) => !copies.has(x.hero_id))
     retireTrialActors(s, [...run.heroes, ...run.pets])
-    for (const key of Object.keys(s.worldObjects ?? {}))
-        if (maps.has(Number(key.split(':')[0]))) delete s.worldObjects[key]
+    for (const key of Object.keys(worldView(s) ?? {})) if (maps.has(Number(key.split(':')[0]))) removeWorld(s, key)
     delete s.abyssRun
     delete s.combat
     c.push('SCProtoAbyssDungeonMonsterBuffSync', { buff_ids: [] })

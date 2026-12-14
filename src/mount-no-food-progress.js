@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import policy from '../configs/mount-no-food-policy.json' with { type: 'json' }
 import { finishConditionLeaves } from './finish-condition-engine.js'
@@ -209,6 +210,7 @@ export function observeMountNoFood(c) {
             return false
         }
         const next = nextAt(c.tables, elapsed, runtime.start)
+        markAchievementSource(c.state, 'mount-no-food')
         c.state.mountNoFoodProgress = {
             ...saved,
             revision: saved.revision + 1,

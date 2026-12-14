@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { isPlayerDamageSource } from './damage-owner.js'
@@ -81,6 +82,7 @@ export function recordEnemyBreak(tables, state, id, previous, next) {
     ensure(old.revision < Number.MAX_SAFE_INTEGER, 'Enemy Break revision exhausted', ErrorCode.GameConfig)
     // Own both borrowed branches so an encode/transaction failure cannot leak.
     battle.enemyBreakAchievementReceipts = { ...battle.enemyBreakAchievementReceipts, [id]: key }
+    markAchievementSource(state, 'enemy-break')
     state.enemyBreakProgress = { version: 1, revision: old.revision + 1, count: String(count + 1n) }
     return true
 }

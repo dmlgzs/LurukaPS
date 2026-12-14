@@ -187,6 +187,7 @@ test('a corrupt optional room cannot trap login, while room operations preserve 
             false,
         )
         assert(warnings.some((text) => text.includes('[legacy-match-team] login snapshot omitted')))
+        assert(!packets.some((p) => p.id === 9567), 'Do not overwrite the saved membership with an empty roster')
         assert.throws(() => f.call(1, 'LeaveMatchTeam'), code(ErrorCode.GameConfig))
         assert.equal(f.store.db.prepare('SELECT payload FROM legacy_match_rooms WHERE id=?').get(room.id).payload, '{')
         assert.equal(f.store.db.prepare('SELECT count(*) AS n FROM legacy_match_members').get().n, 1)

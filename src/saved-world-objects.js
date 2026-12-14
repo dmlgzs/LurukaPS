@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { worldView, removeWorld, hasWorldDraft } from './world-object-draft.js'
 import origins from '../configs/legacy-world-object-origins.json' with { type: 'json' }
 import { starterProfileMode } from './starter-profile.js'
 import { tableExportManifest } from './table-source.js'
@@ -69,10 +70,11 @@ function warn(tables, state, key, reason) {
 
 export function rebaseHistoricalWorldObjects(tables, state, now) {
     if (starterProfileMode(state) !== 'legacy') return []
-    valid(state.worldObjects === undefined || plain(state.worldObjects), 'Saved world-object storage is malformed')
+    const records = worldView(state)
+    valid(records === undefined || plain(records), 'Saved world-object storage is malformed')
     const moved = [],
         additions = {}
-    for (const [key, record] of Object.entries(state.worldObjects ?? {})) {
+    for (const [key, record] of Object.entries(records ?? {})) {
         const origin = historical.get(key)
         if (!origin || record?.expand_data?.dynamic_obj) continue
         const [map, id, spawner, type, ...position] = origin,
@@ -124,8 +126,11 @@ export function rebaseHistoricalWorldObjects(tables, state, now) {
             'Conflicting archived world-object receipt',
         )
     state.compatibilityDiagnostics = { ...state.compatibilityDiagnostics, legacyWorldObjects: { ...additions, ...old } }
-    const excluded = new Set(moved)
-    state.worldObjects = Object.fromEntries(Object.entries(state.worldObjects).filter(([key]) => !excluded.has(key)))
+    if (hasWorldDraft(state)) for (const key of moved) removeWorld(state, key)
+    else {
+        const excluded = new Set(moved)
+        state.worldObjects = Object.fromEntries(Object.entries(records).filter(([key]) => !excluded.has(key)))
+    }
     return moved
 }
 
@@ -134,7 +139,7 @@ export function savedWorldObjectSnapshot(tables, state, map) {
     // Explicit dynamic envelopes have their own current receiver path and
     // spawner validation. Missing static IDs must not erase those actors.
     if (current) dynamicWorldObjectSnapshot(tables, state, map)
-    return Object.entries(state.worldObjects ?? {})
+    return Object.entries(worldView(state) ?? {})
         .filter(([key, record]) => {
             if (!key.startsWith(map + ':') || !isCurrentSavedWorldObject(tables, state, key)) return false
             if (!current || record?.expand_data?.dynamic_obj) return true

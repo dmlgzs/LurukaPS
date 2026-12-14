@@ -35,6 +35,13 @@ for (const a of periods)
         if (a !== b && a.activity_id === b.activity_id)
             fail(a.end_time < b.start_time || b.end_time < a.start_time, 'Overlapping cultivation rank periods')
 
+export function nextCultRankBoundary(activityId, now) {
+    let next = Infinity
+    for (const p of periods)
+        if (p.activity_id === activityId && now <= p.end_time)
+            next = Math.min(next, now < p.start_time ? p.start_time : p.end_time + 1)
+    return next
+}
 export function cultRankPeriod(activityId, now) {
     fail(uint(now), 'Invalid cultivation rank clock')
     return periods.find((p) => p.activity_id === activityId && now >= p.start_time && now <= p.end_time) ?? null

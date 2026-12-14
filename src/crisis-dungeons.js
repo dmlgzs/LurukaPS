@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/crisis-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -115,6 +116,7 @@ export function crisisDifficultyClearCount(state, minimum) {
 }
 function draft(state) {
     const old = ledger(state)
+    markAchievementSource(state, 'crisis')
     state.crisisDungeons = {
         ...old,
         records: { ...old.records },

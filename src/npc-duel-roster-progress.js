@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/npc-duel-roster-progress-policy.json' with { type: 'json' }
 import { npcOriginalPetCost, NPC_ORIGINAL_COST_SOURCE } from './npc-duel-original-cost.js'
 import { naturalNpcConditionSettlement } from './npc-duel-condition-progress.js'
@@ -182,6 +183,7 @@ export function recordNpcRosterElementCompletion(c, duel, outcome) {
         diagnose('completion-counter-overflow')
         return false
     }
+    markAchievementSource(c.state, 'npc-roster')
     c.state.npcDuelRosterProgress = {
         ...old,
         revision: old.revision + 1,

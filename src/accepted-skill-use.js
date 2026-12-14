@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { currentBulletSourceScope, sameBulletSourceScope } from './bullet-source-scope.js'
 
 const maximum = (1n << 64n) - 1n,
@@ -84,6 +85,7 @@ export function countAcceptedSkillUse(c, { field, actor, request, slot, slots, r
             counts[category] = String(next)
             changed ||= next !== previous
         }
+        markAchievementSource(c.state, field)
         c.state[field] = {
             ...saved,
             version: 1,

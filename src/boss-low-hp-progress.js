@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/boss-low-hp-policy.json' with { type: 'json' }
 import { activeFormationManager, temporaryHeroes } from './trial-actors.js'
 
@@ -142,6 +143,7 @@ export function settleLowHpBossDeaths(c, dead, limits) {
             (old.best && BigInt(old.best.hp) * BigInt(maxHp) <= BigInt(survivor.hp) * BigInt(old.best.maxHp))
         )
             return false
+        markAchievementSource(c.state, 'boss-low-hp')
         c.state.bossLowHpProgress = {
             ...old,
             revision: old.revision + 1,

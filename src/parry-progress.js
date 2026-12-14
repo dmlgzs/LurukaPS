@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/parry-progress-policy.json' with { type: 'json' }
 import { currentBulletSourceScope, sameBulletSourceScope } from './bullet-source-scope.js'
 import { isPlayerDamageSource } from './damage-owner.js'
@@ -153,6 +154,7 @@ export function recordAcceptedParry(c, { defender, target, definition }) {
         } catch {
             diagnose(c.state, 'current-parry-targets-unavailable')
         }
+        markAchievementSource(c.state, 'parry-success')
         c.state.parryProgress = {
             ...saved,
             version: 1,

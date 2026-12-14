@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/pet-signature-window-policy.json' with { type: 'json' }
 import { finishConditionLeaves } from './finish-condition-engine.js'
 import { sameBulletSourceScope } from './bullet-source-scope.js'
@@ -143,6 +144,7 @@ export function recordPetSignatureWindow(c, event) {
             if ([...targets].some((target) => previous < target && next >= target)) notify = true
             best[seconds] = next
         }
+        markAchievementSource(c.state, 'pet-signature-window')
         c.state.petSkillWindowProgress = {
             version: 1,
             revision: saved.revision + 1,

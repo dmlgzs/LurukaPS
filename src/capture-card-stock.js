@@ -1,4 +1,5 @@
 import { ensure } from './handlers/common.js'
+import { readBag } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/capture-card-stock-policy.json' with { type: 'json' }
 
@@ -48,7 +49,7 @@ export function captureCardStockValue(tables, state, tokens, facts = new Map()) 
     )
     const cards = ids(tables),
         stock = new Map(),
-        items = state.player?.sbag_infos?.items
+        items = readBag(state.player)?.items
     ensure(Array.isArray(items), 'Capture card inventory is malformed', ErrorCode.GameConfig)
     for (const row of items) {
         ensure(

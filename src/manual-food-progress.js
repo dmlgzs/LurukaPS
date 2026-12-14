@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/manual-food-count-policy.json' with { type: 'json' }
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff,
@@ -86,6 +87,7 @@ export function recordManualFoodUse(c, itemId, quantity, target) {
     const old = saved.byItem[itemId] ?? { hero: 0, pet: 0 },
         value = Math.min(0xffffffff, old[target] + quantity)
     if (old[target] === value) return false
+    markAchievementSource(c.state, 'manual-food')
     c.state.manualFoodProgress = {
         ...saved,
         byItem: { ...saved.byItem, [itemId]: { ...old, [target]: value } },

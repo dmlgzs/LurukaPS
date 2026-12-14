@@ -81,6 +81,7 @@ export function configuration({ adminByDefault = false } = {}) {
         // Legacy RC4 opt-in; a valid Gate v3 hello negotiates GCM automatically.
         strongEncryption: environment('AZUR_STRONG_ENCRYPTION') === '1',
         stateFlushMs: integer('AZUR_STATE_FLUSH_MS', 5000),
+        maxPendingAccounts: integer('AZUR_MAX_PENDING_ACCOUNTS', 64),
         host: environment('AZUR_HOST') || '127.0.0.1',
         gamePort: port('AZUR_GAME_PORT', 20002),
         httpPort: port('AZUR_HTTP_PORT', 20001),

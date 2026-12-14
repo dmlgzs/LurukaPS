@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { worldView, editWorld } from './world-object-draft.js'
 import { WorldObjectCatalog } from './world-objects.js'
 
 const rules = new Map(
@@ -20,7 +21,7 @@ const catalogs = new WeakMap()
 export function repairSavedPetPuzzleVisibility(tables, state) {
     let catalog = catalogs.get(tables)
     if (!catalog) catalogs.set(tables, (catalog = new WorldObjectCatalog(tables)))
-    for (const [key, record] of Object.entries(state.worldObjects ?? {})) {
+    for (const [key, record] of Object.entries(worldView(state) ?? {})) {
         if (record.active !== undefined) continue
         const [map, id] = key.split(':').map(Number)
         if (!Number.isInteger(map) || map <= 0 || !Number.isInteger(id) || id <= 0) continue
@@ -32,6 +33,6 @@ export function repairSavedPetPuzzleVisibility(tables, state) {
             throw error
         }
         const spawner = row && catalog.find('world_spawner', row.spawnerId)
-        if (spawner && petPuzzleRule(tables, row, spawner)) record.active = puzzleVisibility(record, row)
+        if (spawner && petPuzzleRule(tables, row, spawner)) editWorld(state, key).active = puzzleVisibility(record, row)
     }
 }

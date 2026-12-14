@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import { homeCondition } from './home-grid.js'
 import { randomInt } from 'node:crypto'
 import { spend } from './inventory.js'
+import { editStacks } from './dirty-rows.js'
 import { refreshAutoCropShortcut } from './home.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
@@ -220,13 +221,15 @@ export function returnExchangeReservation(c, r) {
         'Exchange reservation quantity does not match',
         ErrorCode.GameConfig,
     )
-    for (const [guid, item] of restored) {
-        const old = byGuid.get(guid)
-        if (old) Object.assign(old, item)
-        else bag.push(item)
-        const next = BigInt(c.state.nextItemGuid ?? '1')
-        if (BigInt(guid) >= next) c.state.nextItemGuid = String(BigInt(guid) + 1n)
-    }
+    editStacks(c.state, (items, write) => {
+        for (const [guid, item] of restored) {
+            const old = byGuid.get(guid)
+            if (old) Object.assign(write(old), item)
+            else items.push(item)
+            const next = BigInt(c.state.nextItemGuid ?? '1')
+            if (BigInt(guid) >= next) c.state.nextItemGuid = String(BigInt(guid) + 1n)
+        }
+    })
     exchange.box = exchange.box.filter((e) => !entries.includes(e))
     const receipts = (exchange.cancelReceipts ??= {})
     receipts[r.id] = clock.day

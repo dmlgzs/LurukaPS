@@ -1,3 +1,4 @@
+import { markAchievementSource } from '../dirty-rows.js'
 import { queryPlayerInfo } from '../query-player-info.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure, syncPlayer } from './common.js'
@@ -111,6 +112,7 @@ export function registerProfileQueries(on, tables, store) {
         ensure(ids.length <= 256, 'Too many readings')
         for (const id of ids) {
             ensure(c.state.readingBooks?.[id], 'Reading not owned')
+            markAchievementSource(c.state, 'reading')
             c.state.readingBooks[id].book_state = 1
         }
         return { book_id: ids }

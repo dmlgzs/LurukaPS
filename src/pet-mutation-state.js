@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mutationCreditLimits, mutationPolicy } from './pet-mutation-policy.js'
@@ -105,9 +106,9 @@ function minimalRow(row, step) {
     return { valid: true, remainder: row.remainder, pending: true }
 }
 const emptyRow = () => ({ version: 1, remainder: 0, pending: null, lastResolved: null, resolutions: {} })
-function lookupPet(state, guid) {
-    ensure(Array.isArray(state.pets), 'Malformed owned pet collection', ErrorCode.GameConfig)
-    const matches = state.pets.filter((p) => mutationObject(p) && p.guid === guid)
+function lookupPet(pets, guid) {
+    ensure(Array.isArray(pets), 'Malformed owned pet collection', ErrorCode.GameConfig)
+    const matches = pets.filter((p) => mutationObject(p) && p.guid === guid)
     ensure(matches.length <= 1, 'Duplicate permanent pet identity', ErrorCode.GameConfig)
     return matches[0] ?? null
 }
@@ -118,7 +119,7 @@ export function mutationOwnedPet(state, guid) {
         'Mutation pet is not permanently owned by this account',
         ErrorCode.PetNotExist,
     )
-    const pet = lookupPet(state, guid)
+    const pet = lookupPet(state.pets, guid)
     ensure(pet, 'Mutation pet is not owned', ErrorCode.PetNotExist)
     ensure(!pet.trial && !pet.trail && pet.type !== 2, 'Temporary pet cannot mutate', ErrorCode.InvalidArgument)
     return pet
@@ -286,7 +287,11 @@ export function mutationLegacyGuidMigrationState(tables, state, pet) {
         ErrorCode.InvalidLogic,
     )
     ensure(mutationObject(pet) && mutationGuid(pet.guid), 'Malformed legacy mutation pet', ErrorCode.GameConfig)
-    ensure(lookupPet(state, pet.guid) === pet, 'Legacy mutation pet is not in the owned roster', ErrorCode.PetNotExist)
+    ensure(
+        lookupPet(state.pets, pet.guid) === pet,
+        'Legacy mutation pet is not in the owned roster',
+        ErrorCode.PetNotExist,
+    )
     const id = parsePetGuid(pet.guid)
     ensure(
         !pet.trial &&
@@ -378,7 +383,7 @@ export function mutationSetRow(state, guid, row) {
     writableRoot(state).pets[guid] = row
 }
 export function mutationHasPending(state, guid) {
-    const pet = lookupPet(state, guid)
+    const pet = lookupPet(petView(state), guid)
     return !!(pet && publicPending(pet).active) || !!checkRoot(state)?.pets[guid]?.pending
 }
 export function requireNoMutationPending(state, guid) {
