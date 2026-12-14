@@ -264,20 +264,38 @@ export class Store {
 
     #pendingLimit = Infinity
     #scheduled = false
+    static #acquire(filename) {
+        const lock = new Database(path.resolve(filename) + '.owner.sqlite', { timeout: 0 })
+        try {
+            lock.exec('BEGIN EXCLUSIVE')
+            return lock
+        } catch (error) {
+            lock.close()
+            throw Error('Player database already in use', { cause: error })
+        }
+    }
+    static async openServer(filename, options, logger = console) {
+        const settings = { ...options, layoutVersion: 5, exclusive: false }
+        if (filename === ':memory:') return new Store(filename, settings)
+        const file = path.resolve(filename)
+        fs.mkdirSync(path.dirname(file), { recursive: true })
+        const lock = Store.#acquire(file)
+        try {
+            const { prepareStorage } = await import('./storage-upgrade.js')
+            await prepareStorage(file, logger)
+            const store = new Store(file, settings)
+            store.#lock = lock
+            return store
+        } catch (error) {
+            lock.close()
+            throw error
+        }
+    }
     constructor(filename, { flushIntervalMs = 5000, exclusive = false, layoutVersion, maxPendingAccounts = 64 } = {}) {
         if (!Number.isInteger(flushIntervalMs) || flushIntervalMs < 1000 || flushIntervalMs > 60000)
             throw Error('Invalid deferred flush interval')
         if (filename !== ':memory:') fs.mkdirSync(path.dirname(filename), { recursive: true })
-        if (exclusive && filename !== ':memory:') {
-            const lock = new Database(path.resolve(filename) + '.owner.sqlite', { timeout: 0 })
-            try {
-                lock.exec('BEGIN EXCLUSIVE')
-                this.#lock = lock
-            } catch (error) {
-                lock.close()
-                throw Error('Player database already in use', { cause: error })
-            }
-        }
+        if (exclusive && filename !== ':memory:') this.#lock = Store.#acquire(filename)
         try {
             this.#open(filename, flushIntervalMs, layoutVersion, maxPendingAccounts)
         } catch (error) {

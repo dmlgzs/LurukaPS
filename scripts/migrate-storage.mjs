@@ -32,6 +32,15 @@ function requireUnusedDestination(target) {
 export async function migrateStorage(source, target, { reverse = false } = {}) {
     requireUnusedDestination(target)
     const stage = target + '.partial-' + randomUUID()
+    const report = await buildStorage(source, stage, reverse)
+    // CLI exports must never replace a concurrently created destination.
+    requireUnusedDestination(target)
+    fs.linkSync(stage, target)
+    fs.unlinkSync(stage)
+    return report
+}
+export async function buildStorage(source, stage, reverse = false) {
+    requireUnusedDestination(stage)
     const db = new Database(source, { readonly: true, fileMustExist: true })
     let report
     try {
@@ -39,7 +48,7 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
         const revision = db.pragma('data_version', { simple: true })
         report = db.transaction(() => inspectStorage(db))()
         if (reverse !== (report.version === 5)) throw Error('Unexpected source schema ' + report.version)
-        const disk = fs.statfsSync(path.dirname(path.resolve(target)), { bigint: true })
+        const disk = fs.statfsSync(path.dirname(path.resolve(stage)), { bigint: true })
         const bytes =
             BigInt(db.pragma('page_count', { simple: true })) * BigInt(db.pragma('page_size', { simple: true }))
         if (disk.bavail * disk.bsize < bytes * 4n) throw Error('Not enough free space for migration and verification')
@@ -133,10 +142,6 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
     } finally {
         reopened.close()
     }
-    // Atomic, no-replace publication. Never rename over a concurrently created file.
-    requireUnusedDestination(target)
-    fs.linkSync(stage, target)
-    fs.unlinkSync(stage)
     return {
         sourceVersion: version,
         version: reverse ? 4 : 5,

@@ -95,11 +95,14 @@ export async function startServer(config, logger = console) {
     }
     new DelayedCrc(config.crcDelay ?? 0) // Validate before opening the database/listeners.
     const protocol = new Protocol(config.base),
-        store = new Store(config.database, {
-            exclusive: true,
-            flushIntervalMs: config.stateFlushMs ?? 5000,
-            maxPendingAccounts: config.maxPendingAccounts,
-        }),
+        store = await Store.openServer(
+            config.database,
+            {
+                flushIntervalMs: config.stateFlushMs ?? 5000,
+                maxPendingAccounts: config.maxPendingAccounts,
+            },
+            logger,
+        ),
         tables = new Tables(config.tables),
         game = new Game(protocol, store, tables, {
             crcDelay: config.crcDelay ?? 0,
