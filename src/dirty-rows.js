@@ -15,7 +15,7 @@ export function markAchievementSource(state, source) {
     if (prior && !prior.dirty.has(source))
         achievementChanges.set(state, { ...prior, dirty: new Set(prior.dirty).add(source) })
 }
-export function pendingAchievementSources(state, tables) {
+export function pendingAchievementSources(state, tables, now, deadlines) {
     const prior = achievementChanges.get(state)
     if (
         prior &&
@@ -23,19 +23,30 @@ export function pendingAchievementSources(state, tables) {
         prior.owner === state.player.basic_info.id &&
         prior.entries === versions.get(state.achievements?.entries)
     ) {
+        if (deadlines && (!Number.isSafeInteger(now) || !prior.deadlines || now < prior.now)) return
+        let dirty = prior.dirty
+        if (deadlines)
+            for (const [source, at] of prior.deadlines) {
+                if (at <= now) {
+                    if (dirty === prior.dirty) dirty = new Set(dirty)
+                    dirty.add(source)
+                } else if (!dirty.has(source)) deadlines.set(source, at)
+            }
         // A detached bag, replacement or any active debt needs a fresh net count.
         const items = readBag(state.player)?.items
         if (prior.bag !== versions.get(items) || (items && !trackedRows(items)) || prior.debt || state.mallDebtPack)
-            return new Set(prior.dirty).add('card-stock')
-        return prior.dirty
+            return new Set(dirty).add('card-stock')
+        return dirty
     }
 }
-export function acceptAchievementSources(state, tables) {
+export function acceptAchievementSources(state, tables, now, deadlines) {
     const entries = state.achievements?.entries
     if (trackedRows(entries))
         achievementChanges.set(state, {
             tables,
             owner: state.player.basic_info.id,
+            now,
+            deadlines,
             entries: versions.get(entries),
             bag: versions.get(readBag(state.player)?.items),
             debt: !!state.mallDebtPack,

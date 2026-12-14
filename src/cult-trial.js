@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { ErrorCode } from './error-codes.js'
 import { cultPausedMillis, cultElapsedMillis, startCultClock, publishCultClock } from './cult-trial-clock.js'
@@ -457,6 +458,7 @@ export function recordCultTrialResult(tables, state, now) {
 export function publishCultTrialResult(c) {
     const rankBefore = c.state.cultRankRevision ?? 0
     if (recordCultTrialResult(c.tables, c.state, c.now)) {
+        markAchievementSource(c.state, 'cultivation')
         if (c.state.cultTrial.archive_id) {
             if ((c.state.cultRankRevision ?? 0) !== rankBefore) {
                 // A fatal report forks only combat roots. ActivitySync can advance another activity's calendar.

@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import { growupAssistantCount, hasGrowupAssistant } from './growup-assistant-state.js'
 import { cultRankOwnValue } from './activity-cult-rank.js'
 import { observedCultRank } from './cult-rank-context.js'
+import { nextCultRankBoundary } from './cult-rank-progress.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
@@ -92,13 +93,15 @@ export function compileCultAchievement(tables, ast, param) {
     return { leaves, alternative: true }
 }
 
-export function cultAchievementValue(state, rule, { tables, now, facts } = {}) {
+export function cultAchievementValue(state, rule, { tables, now, facts, schedule } = {}) {
     const values = rule.leaves.map((leaf) => {
         if (leaf.kind === 80008) {
             if (!tables || !Number.isSafeInteger(now)) return null
             // The existing approved LOCAL80008 qualification uses permyriad.
             // The client's GetHighestGlobalRank helper mixes percent units.
             const own = cultRankOwnValue(tables, state, leaf.tokens, leaf.activity, now)
+            // Cross-account standings can change between requests in the same second.
+            schedule?.('cult-rank', own === null ? now : nextCultRankBoundary(leaf.activity, now))
             if (own !== null) return Number(own >= leaf.threshold)
             const current = observedCultRank(state, leaf.activity, now)
             if (current === undefined) return null

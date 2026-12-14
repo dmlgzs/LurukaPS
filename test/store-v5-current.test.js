@@ -1,6 +1,8 @@
 import { achievementFixture } from './achievement-fixture.js'
 import { notifyAchievements } from '../src/achievements.js'
 import { recordPlayerDamageReport } from '../src/player-damage-progress.js'
+import { shopClearAlternativeValue } from '../src/shop-clear-progress.js'
+import { refreshWindow } from '../src/shops.js'
 import {
     publishRows,
     readBag,
@@ -4668,6 +4670,50 @@ test('v5 notice source selection matches a full pass after in-place edits, debt,
     } finally {
         f.store.close()
     }
+})
+test('v5 achievement deadlines stay dormant until due, retry on rollback and reset on clock reversal', () => {
+    const tables = {},
+        entries = Object.freeze({})
+    publishRows(entries)
+    const s = { player: { basic_info: { id: 1 } }, achievements: { entries } }
+    acceptAchievementSources(
+        s,
+        tables,
+        10,
+        new Map([
+            ['shop-clear', 12],
+            ['cult-rank', 20],
+        ]),
+    )
+    const before = new Map()
+    assert.equal(pendingAchievementSources(s, tables, 11, before).size, 0)
+    assert.equal(before.get('shop-clear'), 12)
+    const draft = forkAchievementSources(s, { ...s })
+    const next = new Map()
+    assert.deepEqual([...pendingAchievementSources(draft, tables, 12, next)], ['shop-clear'])
+    assert.deepEqual([...next], [['cult-rank', 20]])
+    acceptAchievementSources(draft, tables, 12, next)
+    assert.ok(pendingAchievementSources(s, tables, 13, new Map()).has('shop-clear'))
+    assert.equal(pendingAchievementSources(draft, tables, 13, new Map()).size, 0)
+    assert.equal(pendingAchievementSources(draft, tables, 11, new Map()), undefined)
+})
+test('v5 shop observation schedules first opening and next reset from the actual quota window', () => {
+    const slot = { slotId: 2, refreshType: 4, refreshTypeParam: 40000, limit: 1 }
+    const start = 1800000000
+    const rule = { definitions: [{ id: 1, start, slots: [slot], hour: 4 }] }
+    const window = refreshWindow(slot, start, 4)
+    const state = { shopPurchases: { '1:2': { period: window.start, count: 1 } } }
+    const observe = (now) => {
+        let due
+        const result = shopClearAlternativeValue(state, rule, now, new Map(), (source, at) => {
+            assert.equal(source, 'shop-clear')
+            due = at
+        })
+        return [result, due]
+    }
+    assert.deepEqual(observe(start - 1), [0, start])
+    assert.deepEqual(observe(start), [1, window.end])
+    assert.equal(observe(window.end)[0], 0)
 })
 test('v5 dirty sources follow only same-session committed generations across flushes', async (t) => {
     const file = fixture(t)

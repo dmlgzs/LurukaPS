@@ -84,7 +84,7 @@ export function abyssLevelStarRule(tables, tokens) {
         return false
     return (catalogue(tables)?.maxima.get(tokens[1])?.[tokens[2] - 1] ?? 0) >= tokens[3]
 }
-export function abyssLevelStarValue(tables, state, tokens, now, facts = new Map()) {
+export function abyssLevelStarValue(tables, state, tokens, now, facts = new Map(), schedule) {
     if (!abyssLevelStarRule(tables, tokens)) return null
     const [, mode, ordinal] = tokens,
         key = 'abyss-level-stars:' + mode + ':' + ordinal + ':' + now
@@ -103,7 +103,10 @@ export function abyssLevelStarValue(tables, state, tokens, now, facts = new Map(
                 return null
             }
             const season = model.seasons.get(saved.id)
-            if (season.start > now) return 0
+            if (season.start > now) {
+                schedule?.('abyss-level-stars', season.start)
+                return 0
+            }
             list = season.levels
         }
     }

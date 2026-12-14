@@ -1,5 +1,11 @@
 import { ErrorCode } from './error-codes.js'
-import { observeRows, writableRows, trackedRows, pendingAchievementSources } from './dirty-rows.js'
+import {
+    observeRows,
+    writableRows,
+    trackedRows,
+    pendingAchievementSources,
+    acceptAchievementSources,
+} from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { compileCurrentFinishCondition, currentFinishEvaluator } from './finish-condition-service.js'
 
@@ -223,12 +229,13 @@ function observationRows(model, selection) {
         .sort((a, b) => model.rowOrder.get(a.id) - model.rowOrder.get(b.id))
 }
 
-export function observeAchievements(tables, state, now, selection) {
+export function observeAchievements(tables, state, now, selection, deadlines) {
     ensure(Number.isFinite(now) && now > 0, 'Invalid achievement clock', ErrorCode.GameConfig)
     const model = achievementCatalogue(tables),
         ledger = achievementLedger(state),
         changed = []
-    const evaluate = currentFinishEvaluator({ tables, state, now }, 'achievement')
+    const schedule = deadlines && ((key, at) => deadlines.set(key, Math.min(deadlines.get(key) ?? Infinity, at)))
+    const evaluate = currentFinishEvaluator({ tables, state, now, schedule }, 'achievement')
     for (const row of observationRows(model, selection)) {
         if (selection && !selection.has(row.id)) continue
         const saved = ledger.entries[row.id]
@@ -370,6 +377,10 @@ const notifiedSources = new Set([
     'reading',
     'level',
     'card-stock',
+    'cultivation',
+    'cult-rank',
+    'shop-clear',
+    'abyss-level-stars',
 ])
 function noticeSelection(model, dirty) {
     if (!dirty) return
@@ -385,15 +396,20 @@ function noticeSelection(model, dirty) {
 }
 
 export function notifyAchievements(c, selection = [], combatNotice = false) {
+    const deadlines = combatNotice ? new Map() : undefined
     const rows = combatNotice
-        ? noticeSelection(achievementCatalogue(c.tables), pendingAchievementSources(c.state, c.tables))
+        ? noticeSelection(
+              achievementCatalogue(c.tables),
+              pendingAchievementSources(c.state, c.tables, c.now, deadlines),
+          )
         : undefined
-    const observe = () => observeAchievements(c.tables, c.state, c.now, rows)
+    const observe = () => observeAchievements(c.tables, c.state, c.now, rows, deadlines)
     const ids = trackedRows(c.state.achievements?.entries)
         ? observeRows(c.state, 'achievements', 'entries', observe)
         : observe()
     const changed = new Set([...selection, ...ids])
     if (changed.size) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, [...changed]))
+    if (combatNotice) acceptAchievementSources(c.state, c.tables, c.now, deadlines)
 }
 
 export function notifyWorldBossAchievements(c) {

@@ -33,14 +33,7 @@ import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
 import { forkCombatJournal, combatHeader, carryDamageJournal, sharesDamageJournal } from './damage-journal.js'
 import { reuseVerifiedCollections } from './entity-layout.js'
-import {
-    changedRows,
-    trackedRows,
-    registerBagView,
-    readBag,
-    forkAchievementSources,
-    acceptAchievementSources,
-} from './dirty-rows.js'
+import { changedRows, trackedRows, registerBagView, readBag, forkAchievementSources } from './dirty-rows.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
@@ -2641,7 +2634,6 @@ export class Game {
                 if (!battleReport) {
                     const scoped = combatNotice && this.store.layoutVersion === 5
                     notifyAchievements(context, [], scoped)
-                    if (scoped) acceptAchievementSources(state, this.tables)
                 }
                 const collectionExploration =
                     (state.homeRevision || 0) !== homeRevision

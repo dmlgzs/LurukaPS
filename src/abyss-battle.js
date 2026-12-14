@@ -1,3 +1,4 @@
+import { markAchievementSource } from './dirty-rows.js'
 import { abyssTables } from './abyss-catalog.js'
 import { hasWorldDraft, worldView } from './world-object-draft.js'
 import { activeAbyssRotation } from './abyss-rotation.js'
@@ -86,6 +87,7 @@ function saveAbyssProgress(c) {
     // Only completion needs a writable progress ledger. Ordinary combat only
     // updates the small runtime fork and the existing battle-info arrays.
     s.abyss = { ...s.abyss, modes: { ...s.abyss?.modes } }
+    markAchievementSource(s, 'abyss-level-stars')
     if (run.mode === 3) s.abyss.rotation = { ...s.abyss.rotation, levels: { ...s.abyss.rotation.levels } }
     else s.abyss.modes[run.mode] = { ...s.abyss.modes[run.mode], levels: { ...s.abyss.modes[run.mode].levels } }
     const saved = abyssModeRecord(s, run.mode, { id: run.rotation_id }),
