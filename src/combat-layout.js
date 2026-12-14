@@ -32,7 +32,6 @@ import {
     rankReader,
     copyDecoded,
     sealCollection,
-    sameCollection,
     inOrder,
     restoreCollections,
 } from './entity-layout.js'
@@ -973,7 +972,7 @@ function deferDisplay(parent, name, group, borrow) {
 }
 function packGroup(kind, input, old, changes) {
     if (kind === mailHistory && old?.history === input) return old
-    if (sameCollection(input, old?.value)) return old
+    if (old?.value === input) return old
     const sealed = kind === 'energySpec' && isEnergySnapshot(input)
     const skill = kind.startsWith(cooldown)
     const dirty = skill && old && changedRows(old.value, input)
