@@ -1,10 +1,11 @@
 import { heroModules, petModules } from './battle.js'
 import { petView } from './roster-draft.js'
+import { readDraftField } from './query-draft.js'
 import { temporaryHeroes } from './trial-actors.js'
 import { petHandbookAttributes, takePetHandbookSync, recordHandbookSkill } from './pet-handbook.js'
 
 export function syncHandbookAttributes(c, previous) {
-    if (previous === c.state.petHandbookBonuses) return
+    if (previous === readDraftField(c.state, 'petHandbookBonuses')) return
     const selected = petView(c.state).filter(
         (pet) =>
             pet.type !== 2 &&

@@ -3,6 +3,12 @@ import { manageWorld, worldView } from './world-object-draft.js'
 import { managePets, petView } from './roster-draft.js'
 
 const views = new WeakMap()
+const wrapped = new WeakMap()
+// The achievement observer wraps a lazy getter. Only that exact getter can
+// still represent the unread branch, and own() revokes it on first access.
+export function trackDraftGetter(get, original) {
+    if (original) wrapped.set(get, original)
+}
 // Trusted observers may inspect a branch without requesting an editable copy.
 // Replacements, deletions and already opened branches always read the draft.
 // The returned value must not be mutated or retained beyond this transaction.
@@ -55,7 +61,9 @@ export function queryDraft(base, managedRows = false, local = false) {
         return value
     }
     function borrowed(key) {
-        return unread.has(key) && Object.getOwnPropertyDescriptor(state, key)?.get === unread.get(key)
+        if (!unread.has(key)) return false
+        const getter = Object.getOwnPropertyDescriptor(state, key)?.get
+        return getter === unread.get(key) || wrapped.get(getter) === unread.get(key)
     }
     // Do not invoke the writable accessors just to compare or publish a read.
     function view(key) {

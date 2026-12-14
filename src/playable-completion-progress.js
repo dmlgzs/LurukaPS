@@ -1,4 +1,5 @@
 import { markAchievementSource } from './dirty-rows.js'
+import { readDraftField } from './query-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import scenePolicy from '../configs/scene-playable-completion-policy.json' with { type: 'json' }
@@ -128,7 +129,7 @@ export function playableCompletionRule(tables, tokens) {
     )
 }
 export function playableCompletionRevision(state) {
-    const revision = state.playableCompletionProgress?.revision ?? 0
+    const revision = readDraftField(state, 'playableCompletionProgress')?.revision ?? 0
     ensure(uint(revision), 'Malformed playable completion revision', ErrorCode.GameConfig)
     return revision
 }

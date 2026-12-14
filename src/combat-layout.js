@@ -1348,7 +1348,7 @@ export class CombatLayout {
                       ? JSON.parse(r.encoded)
                       : (borrow && r.shared) || r.value === null || typeof r.value !== 'object'
                         ? r.value
-                        : structuredClone(r.value))
+                        : copyDecoded(r.value))
             restoreRow(state, r.kind, r.key, value)
             if (starts && r.kind === 'effectBlock') starts.push(value[0]?.[0])
         }

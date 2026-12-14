@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Store } from '../src/store.js'
+import { watchAchievementWrites } from '../src/achievement-write-sources.js'
 import { queryDraft, readDraftField } from '../src/query-draft.js'
 import { combatEnemyRoot, combatEntityView, rememberCombatEnemyPresentation } from '../src/combat-enemy-lifecycle.js'
 
@@ -30,6 +31,25 @@ test('AOI reads one current life and leaves historical presentation maps unopene
     assert.equal(state.combatEnemyPresentations[100][id].pack_id, 123)
     assert.deepEqual(base.combatEnemyPresentations[100], {})
     assert.equal(base.combat.enemyActivations[root].generation, 3)
+})
+
+test('tracked local reads keep the published branch until a real edit, replacement or deletion', () => {
+    const base = { activities: { 1: { quick_unlock_status: 0 } } }
+    const draft = queryDraft(base, true, true)
+    const stop = watchAchievementWrites(draft.state, base)
+    try {
+        assert.equal(readDraftField(draft.state, 'activities'), base.activities)
+        draft.state.activities[1].quick_unlock_status = 1
+        assert.equal(readDraftField(draft.state, 'activities')[1].quick_unlock_status, 1)
+        assert.equal(base.activities[1].quick_unlock_status, 0)
+        draft.state.activities = { 2: {} }
+        assert.deepEqual(readDraftField(draft.state, 'activities'), { 2: {} })
+        delete draft.state.activities
+        assert.equal(readDraftField(draft.state, 'activities'), undefined)
+    } finally {
+        stop()
+    }
+    assert(!Object.hasOwn(draft.projection(), 'activities'))
 })
 
 test('trusted observation does not detach a field and follows edits, replacements and deletion', () => {
