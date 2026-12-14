@@ -1,7 +1,6 @@
 import { compileFinishCondition, evaluateFinishCondition } from './finish-condition-engine.js'
 import { compileRegisteredFinishSource, readRegisteredFinishSource } from './finish-condition-sources.js'
 import { compileSnapshotFinishSource, readSnapshotFinishSource } from './finish-condition-snapshot-sources.js'
-import { readingAchievementSources } from './achievement-write-sources.js'
 
 const caches = new WeakMap()
 export function compileCurrentFinishCondition(tables, text, context) {
@@ -45,11 +44,9 @@ export function currentFinishEvaluator(context, scope) {
         if (!ctx.facts.has(key))
             ctx.facts.set(
                 key,
-                readingAchievementSources(ctx.state, () =>
-                    leaf.sourceKey.startsWith('snapshot:')
-                        ? readSnapshotFinishSource(ctx, leaf)
-                        : readRegisteredFinishSource(ctx, leaf),
-                ),
+                leaf.sourceKey.startsWith('snapshot:')
+                    ? readSnapshotFinishSource(ctx, leaf)
+                    : readRegisteredFinishSource(ctx, leaf),
             )
         return ctx.facts.get(key)
     }

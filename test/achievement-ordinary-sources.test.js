@@ -11,6 +11,55 @@ import { notifyAchievements, observeAchievements } from '../src/achievements.js'
 import { recordNoviceCounter } from '../src/novice-counters.js'
 import { petModelFixture } from './pet-model-fixture.js'
 import { Store } from '../src/store.js'
+import { manageWorld, worldView, editWorld } from '../src/world-object-draft.js'
+import { managePets, petView, editPet } from '../src/roster-draft.js'
+
+test('ordinary reads and same-value writes stay clean, retained edits notify only matching sources', () => {
+    const state = {
+            player: { basic_info: { id: 1, lv: 1 } },
+            achievements: { entries: {} },
+            home: { level: 1 },
+            tasks: [{ id: 1 }],
+            noviceCounters: { staminaSpent: 0 },
+            pets: Object.freeze([Object.freeze({ guid: '2', lv: 1 })]),
+            worldObjects: Object.freeze({ a: Object.freeze({ active: true }) }),
+        },
+        tables = {}
+    manageWorld(state, structuredClone)
+    managePets(state, structuredClone)
+    const accept = () => acceptAchievementSources(state, tables, 1, new Map())
+    const read = () => {
+        checkAchievementWrites(state)
+        return pendingAchievementSources(state, tables, 1, new Map(), true)
+    }
+    accept()
+    const finish = watchAchievementWrites(state)
+    try {
+        const hero = state.player.basic_info
+        assert.equal(state.home.level, 1)
+        assert.equal(state.tasks.length, 1)
+        assert.equal(worldView(state).a.active, true)
+        assert.equal(petView(state)[0].lv, 1)
+        state.home = { level: 1 }
+        assert.deepEqual(read(), new Set())
+        const pet = editPet(state, '2')
+        const record = editWorld(state, 'a')
+        assert.deepEqual(read(), new Set())
+        hero.lv = 2
+        assert.deepEqual(read(), new Set(['level']))
+        accept()
+        assert.deepEqual(read(), new Set())
+        pet.lv = 3
+        assert(read().has('pet-roster'))
+        accept()
+        record.active = false
+        assert(read().has('state-counter'))
+        accept()
+        assert.deepEqual(read(), new Set())
+    } finally {
+        finish()
+    }
+})
 
 test('related-account writes invalidate only the committed peer lineage and outer rollback retains it', () => {
     const db = new Store(':memory:', { layoutVersion: 5 }),

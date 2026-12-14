@@ -1,10 +1,8 @@
-import { markAchievementSource } from './dirty-rows.js'
-import { hasWorldDraft } from './world-object-draft.js'
-import { hasPetDraft } from './roster-draft.js'
+import { markAchievementSource, readBag, trackedRows } from './dirty-rows.js'
+import { hasWorldDraft, worldView } from './world-object-draft.js'
+import { hasPetDraft, petView } from './roster-draft.js'
+import { isDeepStrictEqual } from 'node:util'
 
-// A read of a mutable domain grants write access to every descendant. Register
-// that intent before exposing it, including callers which do not use a setter.
-// Frozen managed rosters use their existing edit/open/replace barriers instead.
 const roots = new Map()
 function sources(fields, keys) {
     for (const field of fields.split(' ')) {
@@ -126,109 +124,139 @@ sources('playableCompletionProgress', 'playable-completion playable-star scene-p
 sources('mallDebtPack', 'card-stock')
 sources('pets', 'home-precise-station')
 
-export function markAchievementRoot(state, field) {
-    // Legacy combat forks already have explicit producer notifications.
-    if (!checks.has(state)) return
-    for (const source of roots.get(field) ?? []) markAchievementSource(state, source)
-}
-
 export const ordinaryAchievementSources = new Set([...roots.values()].flatMap((keys) => [...keys]))
 const checks = new WeakMap()
-const observing = new WeakSet()
-export function pauseAchievementSourceReads(state) {
-    if (!checks.has(state)) return () => {}
-    const nested = observing.has(state)
-    observing.add(state)
-    return () => {
-        if (!nested) observing.delete(state)
-    }
-}
-export function readingAchievementSources(state, read) {
-    if (!checks.has(state)) return read()
-    const nested = observing.has(state)
-    observing.add(state)
-    try {
-        return read()
-    } finally {
-        if (!nested) observing.delete(state)
-    }
-}
+export const hasAchievementWriteTracking = (state) => checks.has(state)
 export function checkAchievementWrites(state) {
     checks.get(state)?.()
 }
-export const hasAchievementWriteTracking = (state) => checks.has(state)
 
-export function watchAchievementWrites(state) {
-    const restore = []
-    const check = []
-    for (const field of roots.keys()) {
-        // These two keep their exact getter identities for sparse edits.
-        if ((field === 'pets' && hasPetDraft(state)) || (field === 'worldObjects' && hasWorldDraft(state))) continue
-        const previous = Object.getOwnPropertyDescriptor(state, field)
-        if (!previous) {
+// Legacy callers can keep a nested reference across observations. Compare only
+// the condition inputs that have escaped, advancing the checkpoint after a write.
+const inputs = {
+    player: {
+        level: (p) => p?.basic_info?.lv,
+        'hero-roster': (p) => p?.heros_info?.heros,
+        'starter-formation': (p) => p?.group_mgrs,
+        'shared-counter': (p) => p?.soulessence_infos?.soulessences,
+        'card-stock': (p) => readBag(p)?.items,
+        ornaments: (p) => p?.heros_info?.heros,
+    },
+    combat: { 'starter-formation': (b) => !!b?.npcDuel },
+    world: {
+        'all-world-points': (w) => w?.points,
+        'starter-formation': (w) => w?.map_id,
+        'pet-state': (w) => w?.map_id,
+    },
+    home: {
+        'home-state': (h) => h != null,
+        'state-counter': (h) => h?.level,
+        'building-placement': (h) => h?.builds,
+        'home-precise-station': (h) => [h?.builds, h?.ranches],
+        'world-collection-restore': (h) => h?.worldCollections,
+        'reclaimed-fields': (h) => h?.reclamationProgress,
+        'farm-harvest': (h) => h?.farmHarvestProgress,
+        'canteen-food': (h) => h?.canteenFoodAdditions,
+        forge: (h) => h?.forgeProgress,
+        production: (h) => h?.productionProgress,
+        'production-category': (h) => h?.productionProgress,
+        'cooking-variety': (h) => h?.productionProgress,
+    },
+}
+const identity = (value) => value
+const selectors = new Map(Object.entries(inputs).map(([name, fields]) => [name, Object.entries(fields)]))
+const whole = [[null, identity]]
+export function watchAchievementWrites(state, base) {
+    const restore = [],
+        check = []
+    for (const [field, keys] of roots) {
+        const descriptor = Object.getOwnPropertyDescriptor(state, field)
+        const managed =
+            field === 'pets' && hasPetDraft(state)
+                ? petView
+                : field === 'worldObjects' && hasWorldDraft(state)
+                  ? worldView
+                  : null
+        let old,
+            exposed = false
+        const values = selectors.get(field) ?? whole
+        function remember(value, isolated) {
+            if (exposed) return
+            exposed = true
+            old = values.map(([, get]) => {
+                const row = get(value)
+                return isolated || trackedRows(row) ? row : structuredClone(row)
+            })
+        }
+        function compare() {
+            if (!exposed) return
+            const value = managed ? managed(state) : state[field]
+            for (let i = 0; i < values.length; i++) {
+                const [key, get] = values[i],
+                    current = get(value)
+                if (isDeepStrictEqual(current, old[i])) continue
+                if (key) markAchievementSource(state, key)
+                else for (const source of keys) markAchievementSource(state, source)
+                old[i] = structuredClone(current)
+            }
+        }
+        if (managed) {
+            remember(managed(state), true)
+            check.push(compare)
+            continue
+        }
+        if (!descriptor) {
             check.push(() => {
-                if (Object.hasOwn(state, field)) markAchievementRoot(state, field)
+                if (!exposed && Object.hasOwn(state, field)) remember(undefined, true)
+                compare()
             })
             continue
         }
-        let touched = false,
-            exposed = false,
-            current = previous
-        function touch(writing = false) {
-            if (observing.has(state) && (!writing || field === 'achievements')) return
-            exposed = true
-            if (!touched) {
-                touched = true
-                markAchievementRoot(state, field)
-            }
+        let current = descriptor
+        function install() {
+            Object.defineProperty(state, field, { get, set, configurable: true, enumerable: descriptor.enumerable })
         }
-        const get = () => {
+        function get() {
             const value = current.get ? current.get.call(state) : current.value
-            const next = Object.getOwnPropertyDescriptor(state, field)
-            if (next?.get !== get && next) {
-                current = next
-                install()
+            if (current.get) {
+                const next = Object.getOwnPropertyDescriptor(state, field)
+                if (next && next.get !== get) {
+                    current = next
+                    install()
+                }
             }
-            if (value !== null && typeof value === 'object') touch()
+            if (!exposed && value !== null && typeof value === 'object') remember(base ? base[field] : value, !!base)
             return value
         }
-        const set = (value) => {
-            touch(true)
+        function set(value) {
+            if (!exposed) remember(base ? base[field] : get(), !!base)
             if (current.set) {
                 current.set.call(state, value)
                 current = Object.getOwnPropertyDescriptor(state, field)
-            } else
-                current = {
-                    value,
-                    writable: true,
-                    configurable: true,
-                    enumerable: previous.enumerable,
-                }
-            install()
-        }
-        function install() {
-            Object.defineProperty(state, field, { get, set, configurable: true, enumerable: previous.enumerable })
+                install()
+            } else current = { value, writable: true, configurable: true, enumerable: descriptor.enumerable }
         }
         install()
         check.push(() => {
-            // A caller can retain a mutable alias across two notifications.
-            // Keep its source dirty for this transaction, even without a second get.
-            if (exposed) markAchievementRoot(state, field)
-            if (Object.getOwnPropertyDescriptor(state, field)?.get !== get) touch()
+            if (!exposed && Object.getOwnPropertyDescriptor(state, field)?.get !== get) {
+                if (!base && descriptor.get) for (const source of keys) markAchievementSource(state, source)
+                remember(base ? base[field] : descriptor.value, !!base)
+            }
+            compare()
         })
         restore.push(() => {
-            const descriptor = Object.getOwnPropertyDescriptor(state, field)
-            if (descriptor?.get === get) Object.defineProperty(state, field, current)
-            else touch()
+            if (Object.getOwnPropertyDescriptor(state, field)?.get === get) Object.defineProperty(state, field, current)
         })
     }
     checks.set(state, () => {
         for (const run of check) run()
     })
     return () => {
-        checkAchievementWrites(state)
-        for (const finish of restore) finish()
-        checks.delete(state)
-        observing.delete(state)
+        try {
+            checkAchievementWrites(state)
+        } finally {
+            for (const finish of restore) finish()
+            checks.delete(state)
+        }
     }
 }

@@ -471,7 +471,7 @@ export class Store {
         if (!row) throw Error('Player not found')
         const transaction = { revision: row.revision, managedRows }
         const source = pending ? pending.state : this.#decode(id, row, query || local, transaction)
-        if (query || local) Object.assign(transaction, queryDraft(source, managedRows, local))
+        if (query || local) Object.assign(transaction, queryDraft(source, managedRows, local), { source })
         else {
             transaction.state = pending ? copyWithTrackedRows(source) : source
             if (managedRows) {
@@ -804,7 +804,7 @@ export class Store {
                     }
                     return related.get(peer).state
                 }
-                const finishSources = achievementSources ? watchAchievementWrites(state) : undefined
+                const finishSources = achievementSources ? watchAchievementWrites(state, primary.source) : undefined
                 let result
                 try {
                     result = fn(state, { editPlayer })

@@ -98,7 +98,6 @@ import {
 } from './esc-background.js'
 import { registerSocialWheel, prepareSocialWheel, notifySocialWheel, socialWheelSnapshot } from './social-wheel.js'
 import { ErrorCode } from './error-codes.js'
-import { pauseAchievementSourceReads } from './achievement-write-sources.js'
 import { protocolHandlerEntry } from './protocol-registration.js'
 import { registerDownloadStartCompatibility } from './handlers/download-start.js'
 import { registerFriends } from './handlers/friends.js'
@@ -2165,7 +2164,6 @@ export class Game {
             session.id,
             e.id,
             (state, transaction) => {
-                const endSourceBaseline = pauseAchievementSourceReads(state)
                 repairEmptyCampaignRuntime(state)
                 const battleReport = e.name === 'CSProtoBattleInfoReduce'
                 // Ordinary observers also touch production. Reuse the loaded
@@ -2370,7 +2368,6 @@ export class Game {
                 bindCurrencySpendingContext(context)
                 context.clearSoloCampaignMembers = () => this.clearSoloCampaignMembers(context)
                 context.resetSoloArenaLobby = () => this.resetSoloArenaLobby(context)
-                endSourceBaseline()
                 if (!battleReport) {
                     prepareStamina(this.tables, state, now)
                     preparePetHandbook(this.tables, state)

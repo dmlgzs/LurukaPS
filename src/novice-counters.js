@@ -1,5 +1,6 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { markAchievementSource } from './dirty-rows.js'
 
 // Only successful capture receipts are evidence of historical catches. The
 // sandbox's prefilled pet box and GM grants must not become capture progress.
@@ -21,4 +22,5 @@ export function recordNoviceCounter(state, key, amount) {
         ErrorCode.GameConfig,
     )
     counters[key] += amount
+    markAchievementSource(state, 'shared-counter')
 }

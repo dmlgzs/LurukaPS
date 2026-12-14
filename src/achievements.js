@@ -12,7 +12,6 @@ import {
     ordinaryAchievementSources,
     checkAchievementWrites,
     hasAchievementWriteTracking,
-    readingAchievementSources,
 } from './achievement-write-sources.js'
 
 // Compile static policy once per Tables instance. Only condition values and
@@ -526,19 +525,17 @@ export function notifyAchievements(c, selection = [], combatNotice = false) {
     const rows = incremental
         ? noticeSelection(
               achievementCatalogue(c.tables),
-              readingAchievementSources(c.state, () => pendingAchievementSources(c.state, c.tables, c.now, deadlines)),
+              pendingAchievementSources(c.state, c.tables, c.now, deadlines, ordinary),
               ordinary,
           )
         : undefined
-    readingAchievementSources(c.state, () => {
-        const observe = () => observeAchievements(c.tables, c.state, c.now, rows, deadlines)
-        const ids = trackedRows(c.state.achievements?.entries)
-            ? observeRows(c.state, 'achievements', 'entries', observe)
-            : observe()
-        const changed = new Set([...selection, ...ids])
-        if (changed.size) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, [...changed]))
-        if (incremental) acceptAchievementSources(c.state, c.tables, c.now, deadlines)
-    })
+    const observe = () => observeAchievements(c.tables, c.state, c.now, rows, deadlines)
+    const ids = trackedRows(c.state.achievements?.entries)
+        ? observeRows(c.state, 'achievements', 'entries', observe)
+        : observe()
+    const changed = new Set([...selection, ...ids])
+    if (changed.size) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, [...changed]))
+    if (incremental) acceptAchievementSources(c.state, c.tables, c.now, deadlines)
 }
 
 export function notifyWorldBossAchievements(c) {

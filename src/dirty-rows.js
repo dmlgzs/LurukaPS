@@ -20,7 +20,7 @@ export function markAchievementSource(state, source) {
     if (prior && !prior.dirty.has(source))
         achievementChanges.set(state, { ...prior, dirty: new Set(prior.dirty).add(source) })
 }
-export function pendingAchievementSources(state, tables, now, deadlines) {
+export function pendingAchievementSources(state, tables, now, deadlines, ordinary = false) {
     const prior = achievementChanges.get(state)
     if (
         prior &&
@@ -38,7 +38,9 @@ export function pendingAchievementSources(state, tables, now, deadlines) {
                     dirty.add(source)
                 } else if (!dirty.has(source)) deadlines.set(source, at)
             }
-        // A detached bag, replacement or any active debt needs a fresh net count.
+        // Ordinary transactions track item and debt edits directly. Combat
+        // forks lack those barriers and must conservatively recheck stock.
+        if (ordinary) return dirty
         const items = readBag(state.player)?.items
         if (prior.bag !== versions.get(items) || (items && !trackedRows(items)) || prior.debt || state.mallDebtPack)
             return new Set(dirty).add('card-stock')

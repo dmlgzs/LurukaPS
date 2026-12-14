@@ -1,7 +1,6 @@
 // Managed requests borrow the published map until the first object edit.
 // A legacy reader can mutate nested fields directly, so exposing the plain
 // property detaches all remaining rows and disables the sparse write path.
-import { markAchievementRoot } from './achievement-write-sources.js'
 const drafts = new WeakMap(),
     changes = new WeakMap()
 function draftOf(state) {
@@ -40,7 +39,6 @@ export function manageWorld(state, copy) {
     const base = state.worldObjects
     if (!base || !Object.isFrozen(base)) return
     function replace(value) {
-        markAchievementRoot(state, 'worldObjects')
         changes.delete(draft.rows)
         drafts.delete(state)
         Object.defineProperty(state, 'worldObjects', { value, enumerable: true, configurable: true, writable: true })
@@ -57,7 +55,6 @@ export function manageWorld(state, copy) {
     return () => worldSnapshot(state)
 }
 export function editWorld(state, key) {
-    markAchievementRoot(state, 'worldObjects')
     const draft = draftOf(state)
     if (!draft) return state.worldObjects?.[key]
     if (!Object.hasOwn(draft.rows, key)) return
@@ -69,7 +66,6 @@ export function editWorld(state, key) {
     return rows[key]
 }
 export function putWorld(state, key, value) {
-    markAchievementRoot(state, 'worldObjects')
     const draft = draftOf(state)
     if (!draft) return ((state.worldObjects ??= {})[key] = value)
     const rows = writable(draft)
@@ -89,7 +85,6 @@ export function putWorld(state, key, value) {
     return value
 }
 export function removeWorld(state, key) {
-    markAchievementRoot(state, 'worldObjects')
     const draft = draftOf(state)
     if (!draft) return delete state.worldObjects[key]
     if (!Object.hasOwn(draft.rows, key)) return true
