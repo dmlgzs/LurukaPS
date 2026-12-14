@@ -7,6 +7,7 @@ import { fixture, tables } from './ecology-progress-fixture.js'
 import { Store } from '../src/store.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { assertSyncBefore } from './exchange-sync-assertions.js'
+import timeoutPolicy from '../configs/ecology-timeout-policy.json' with { type: 'json' }
 function unchanged(f, fn, code) {
     const before = f.state()
     assert.throws(fn, (e) => e.code === code)
@@ -79,6 +80,8 @@ test('skipping stages or going past the reward checkpoint before completion does
 })
 
 test('timeout starts on an actual attempt, refresh recreates expired attempts and does not permanently lock the event', () => {
+    const previous = timeoutPolicy.enabled
+    timeoutPolicy.enabled = true
     const f = fixture()
     try {
         f.reset()
@@ -99,6 +102,7 @@ test('timeout starts on an actual attempt, refresh recreates expired attempts an
         f.reset()
         assert.equal(f.state().ecology.progress[996003].ready, true)
     } finally {
+        timeoutPolicy.enabled = previous
         f.close()
     }
 })

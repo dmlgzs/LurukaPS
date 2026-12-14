@@ -1,5 +1,12 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import timeoutPolicy from '../configs/ecology-timeout-policy.json' with { type: 'json' }
+
+ensure(
+    timeoutPolicy.version === 1 && typeof timeoutPolicy.enabled === 'boolean',
+    'Invalid ecology timeout policy',
+    ErrorCode.GameConfig,
+)
 
 export function ecologyEvent(c, id) {
     const config = c.tables.find('world_eep', id)
@@ -90,6 +97,7 @@ export function syncEcologyEvent(c, event, { remove = false } = {}) {
 }
 export function ecologyTimedOut(template, progress, now) {
     return (
+        timeoutPolicy.enabled &&
         !progress.ready &&
         !progress.claimed &&
         progress.started_at !== undefined &&
@@ -98,6 +106,7 @@ export function ecologyTimedOut(template, progress, now) {
     )
 }
 export function sweepExpiredEcology(c) {
+    if (!timeoutPolicy.enabled) return
     const expired = []
     for (const id of c.state.ecology?.visible ?? []) {
         const row = c.tables.find('world_eep', id)

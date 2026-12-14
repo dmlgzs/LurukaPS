@@ -1,0 +1,9 @@
+{
+    "version": 1,
+    "enabled": false,
+    "notes": [
+        "Disabled pending verification of the current client's overtime semantics. Treating overtime as a whole-attempt deadline from the first nonzero step is an unverified local rule.",
+        "This switch controls both step rejection and refresh-time progress clearing. It does not disable step ordering, completion or reward receipt validation.",
+        "Keep existing started_at receipts and table values unchanged. Enabling this policy restores the previous local timeout behavior, not verified official-server behavior. Restart the server after editing this file."
+    ]
+}

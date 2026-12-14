@@ -1,12 +1,71 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
+import timeoutPolicy from '../configs/ecology-timeout-policy.json' with { type: 'json' }
+import { ErrorCode } from '../src/error-codes.js'
+
+test('current ecology timeout policy defaults off and retains overdue progress through steps, refresh and reward', () => {
+    assert.equal(timeoutPolicy.enabled, false)
+    const f = petModelFixture('ecology-timeout-policy-disabled'),
+        id = 100002
+    let now = 1800000000
+    f.game.clock = () => now
+    const snapshots = (packets) =>
+        packets.filter((p) => p.id === 9190).map((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload))
+    try {
+        f.store.transact(f.session.id, 0, (state) => {
+            state.world.map_id = 100
+        })
+        f.call('WorldEcologyReset')
+        f.call('WorldEcologyStep', { id, step: 1 })
+        const template = f.tables.find('world_eep_template', f.state().ecology.events[id].template_id),
+            started = f.state().ecology.progress[id].started_at
+        now += template.overtime + 1
+        f.call('WorldEcologyStep', { id, step: 2 })
+        assert.equal(f.state().ecology.progress[id].started_at, started)
+        f.store.flushPending()
+        const before = f.state(),
+            changes = f.store.db.prepare('SELECT total_changes() AS n').get().n,
+            syncs = snapshots(f.call('WorldEcologyReset'))
+        assert.equal(syncs.length, 1)
+        assert(!syncs[0].del_event.includes(id))
+        assert.equal(syncs[0].event_data.find((event) => event.id === id).step, 2)
+        assert.deepEqual(f.state(), before)
+        assert.equal(f.store.db.prepare('SELECT total_changes() AS n').get().n, changes)
+        assert.throws(
+            () => f.call('WorldEcologyStep', { id, step: template.stepMax + 1 }),
+            (error) => error.code === ErrorCode.WorldInvalidEcology,
+        )
+        assert.throws(
+            () => f.call('WorldEcologyGetReward', { id }),
+            (error) => error.code === ErrorCode.WorldEcologyCannotReward,
+        )
+        for (let step = 3; step <= template.stepMax; step++) f.call('WorldEcologyStep', { id, step })
+        assert.equal(f.state().ecology.progress[id].ready, false)
+        now += template.overtime + 1
+        f.call('WorldEcologyReset')
+        assert.equal(f.state().ecology.progress[id].terminal_reports, 1)
+        f.call('WorldEcologyStep', { id, step: template.stepMax })
+        assert.equal(f.state().ecology.progress[id].ready, true)
+        f.call('WorldEcologyGetReward', { id })
+        assert.equal(f.state().ecology.progress[id].claimed, true)
+        const claimed = f.state(),
+            repeated = f.call('WorldEcologyGetReward', { id }),
+            reward = repeated.find((p) => p.id === 9192)
+        assert.deepEqual(f.protocol.decode(f.protocol.byId.get(reward.id).rsp, reward.payload).rewards, [])
+        assert.deepEqual(f.state(), claimed)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('current9193 preserves full refresh output without no-op writes and commits real timeout resets with codec rollback', () => {
+    const previous = timeoutPolicy.enabled
+    timeoutPolicy.enabled = true
     const f = petModelFixture('ecology-refresh-persistence-current'),
         { protocol } = f,
         encode = protocol.encode
-    let now = 1796144608
+    let now = 1800000000
     f.game.clock = () => now
     const sync = protocol.byName.get('CSProtoWorldEcologySync'),
         request = protocol.byName.get('CSProtoWorldEcologyReset'),
@@ -19,13 +78,8 @@ test('current9193 preserves full refresh output without no-op writes and commits
         })
     try {
         f.store.transact(f.session.id, 0, (state) => {
-            // Qualified big-world checkpoint, not a full main-story replay.
+            // Only ecology needs a map; fabricated story completion activates unrelated systems.
             state.world.map_id = 100
-            state.tasks = []
-            state.taskRecords = f.tables
-                .get('task')
-                .filter((r) => r.type === 1)
-                .map((r) => ({ task_id: r.id, count: 1, time: now }))
         })
         const first = f.call('WorldEcologyReset'),
             initial = snapshots(first).at(-1),
@@ -56,9 +110,13 @@ test('current9193 preserves full refresh output without no-op writes and commits
         assert.equal(template.overtime, 30)
         f.call('WorldEcologyStep', { id: event.id, step: 1 })
         f.store.flushPending()
-        const running = f.state(),
-            beforeTimeout = sample()
+        const running = f.state()
         now += template.overtime
+        assert.throws(
+            () => f.call('WorldEcologyStep', { id: event.id, step: 2 }),
+            (error) => error.code === ErrorCode.WorldInvalidEcology,
+        )
+        const beforeTimeout = sample()
         protocol.encode = function (name, value) {
             if (name === sync.rsp) throw Error('ecology refresh codec rollback')
             return encode.call(this, name, value)
@@ -85,6 +143,7 @@ test('current9193 preserves full refresh output without no-op writes and commits
         assert.deepEqual(sample(), afterTimeout)
         assert.deepEqual(f.state().ecology, reset.ecology)
     } finally {
+        timeoutPolicy.enabled = previous
         protocol.encode = encode
         f.store.close()
     }
