@@ -1,10 +1,14 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 const MAX_U64 = (1n << 64n) - 1n
+const MAX_U64_TEXT = MAX_U64.toString()
 export function u64(value) {
     const s = String(value ?? '0')
-    ensure(/^\d+$/.test(s) && BigInt(s) <= MAX_U64, 'Invalid uint64')
-    return BigInt(s).toString()
+    // Wire longs are already decimal strings. Equal-width digit strings
+    // compare exactly, including IDs beyond Number.MAX_SAFE_INTEGER.
+    const id = s.length > 1 && s[0] === '0' ? s.replace(/^0+(?=\d)/, '') : s
+    ensure(/^\d+$/.test(id) && (id.length < 20 || (id.length === 20 && id <= MAX_U64_TEXT)), 'Invalid uint64')
+    return id
 }
 // BattleVerifyInfo.source_id is int64, unlike its unsigned sequence IDs.
 export function i64(value) {
@@ -27,9 +31,10 @@ export function expandBattleReport(request, consumeDecoded = false) {
     const ids = dictionary.map(u64),
         base = BigInt(u64(request.base_time))
     const lookup = (value, small = false) => {
-        const index = BigInt(u64(value))
-        ensure(index <= BigInt(ids.length), 'Battle dictionary index outside packet')
-        const id = index === 0n ? '0' : ids[Number(index) - 1]
+        // Only packet-local indices (at most 4096) can pass this bound.
+        const index = Number(u64(value))
+        ensure(index <= ids.length, 'Battle dictionary index outside packet')
+        const id = index === 0 ? '0' : ids[index - 1]
         return small ? Number(BigInt(id) & 0xffffffffn) : id
     }
     const verify = (v) => {
