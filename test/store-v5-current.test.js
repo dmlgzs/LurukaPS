@@ -37,7 +37,7 @@ import {
 } from '../src/damage-journal.js'
 import { observeRows, changedRows, writableRows, replaceCooldown, stackMaximum } from '../src/dirty-rows.js'
 import { migrateStorage } from '../scripts/migrate-storage.mjs'
-import { preflight, hash, orderHash } from '../scripts/storage-preflight.mjs'
+import { preflight, hash, orderHash, checkMigrationManifest } from '../scripts/storage-preflight.mjs'
 
 function fixture(t) {
     fs.mkdirSync(path.join(base, 'data'), { recursive: true })
@@ -4184,6 +4184,45 @@ test('v5 preflight matches live shared rooms to account slots, leases and run ge
     }
     await migrateStorage(file, file + '.new')
     assert.deepEqual(preflight(file + '.new').shared, preflight(file).shared)
+})
+test('v5 migration rejects changed source evidence before publication even when player contents agree', async (t) => {
+    const file = fixture(t),
+        target = file + '.candidate'
+    const source = new Store(file)
+    try {
+        source.login('first', () => ({ a: null, b: [], c: {} }))
+        source.login('second', () => ({ value: 42 }))
+        source.db.exec(
+            `UPDATE players SET state=json_set(state,'$.combat',json('{"breakDamageElements":{"old":{}}}')) WHERE account_id=2`,
+        )
+    } finally {
+        source.close()
+    }
+    // Corrupt only the private candidate between conversion and the independent reopen.
+    const close = Store.prototype.close
+    const inject = t.mock.method(Store.prototype, 'close', function () {
+        if (this.db.name.startsWith(target + '.partial-') && this.layoutVersion === 4)
+            this.db.exec("UPDATE player_extensions SET source_hash='bad' WHERE account_id=1 AND namespace='@migration'")
+        return close.call(this)
+    })
+    await assert.rejects(migrateStorage(file, target), /Migration manifest mismatch: 1/)
+    assert(!fs.existsSync(target))
+    inject.mock.restore()
+    const expected = preflight(file)
+    await migrateStorage(file, target)
+    const result = new Store(target)
+    try {
+        checkMigrationManifest(result.db, expected)
+        assert.deepEqual(result.load(2).state.combat, {})
+        result.db.exec(
+            "UPDATE player_extensions SET payload=json_set(payload,'$.omitted',json('[1]')) WHERE namespace='@migration' AND account_id=1",
+        )
+        assert.throws(() => checkMigrationManifest(result.db, expected), /Migration manifest mismatch: 1/)
+        result.db.exec("DELETE FROM player_extensions WHERE namespace='@migration'")
+        assert.throws(() => checkMigrationManifest(result.db, expected), /Missing migration manifest/)
+    } finally {
+        result.close()
+    }
 })
 test('v5 migration refuses leftover recovery files without deleting or publishing anything', async (t) => {
     const file = fixture(t),

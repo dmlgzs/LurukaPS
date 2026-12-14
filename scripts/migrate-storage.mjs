@@ -9,30 +9,18 @@ import { checkSharedProof } from './shared-storage.mjs'
 import { CombatLayout, createLayout, removeLayout } from '../src/combat-layout.js'
 import { PlayerSections, createLegacySections } from '../src/player-sections.js'
 
-import { checkDatabase, inspectStorage, hash, orderHash } from './storage-preflight.mjs'
+import {
+    checkDatabase,
+    inspectStorage,
+    hash,
+    orderHash,
+    sourcePresence,
+    checkMigrationManifest,
+} from './storage-preflight.mjs'
 
 // Only the private candidate can have an intermediate schema. Reserve a
 // non-runnable version while converting one account per transaction.
 const inProgress = 50005
-// Presence is migration evidence only. The live header remains authoritative.
-function sourcePresence(state) {
-    return JSON.stringify(
-        Object.fromEntries(
-            Object.entries(state).map(([key, value]) => [
-                key,
-                value === null
-                    ? 'null'
-                    : Array.isArray(value)
-                      ? value.length
-                          ? 'array'
-                          : 'empty-array'
-                      : typeof value === 'object' && !Object.keys(value).length
-                        ? 'empty-object'
-                        : typeof value,
-            ]),
-        ),
-    )
-}
 // Recovery files are named after the destination. A new main file must
 // never inherit a different database's rollback journal or WAL.
 function requireUnusedDestination(target) {
@@ -110,7 +98,7 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
                     sourceVersion: version,
                     omitted: omit ? ['combat.breakDamageElements'] : [],
                 }),
-                sourcePresence(state),
+                JSON.stringify(sourcePresence(state)),
             )
             digests.set(id, { digest: hash(restored), order })
         })
@@ -137,6 +125,7 @@ export async function migrateStorage(source, target, { reverse = false } = {}) {
     try {
         checkDatabase(reopened.db)
         checkSharedProof(reopened.db, report.shared)
+        if (!reverse) checkMigrationManifest(reopened.db, report)
         for (const [id, { digest, order }] of digests) {
             const state = reopened.load(id).state
             if (hash(state) !== digest || orderHash(state) !== order) throw Error('Reopen mismatch: ' + id)

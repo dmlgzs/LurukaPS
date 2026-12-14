@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { sharedProof, checkSharedLinks } from './shared-storage.mjs'
 import { CombatLayout } from '../src/combat-layout.js'
 import { PlayerSections } from '../src/player-sections.js'
@@ -70,6 +71,73 @@ function exact(text) {
             throw Error('Unsafe numeric value in legacy save')
         return value
     })
+}
+// This is evidence about the import, never a live source of player fields.
+export function sourcePresence(state) {
+    return Object.fromEntries(
+        Object.entries(state).map(([key, value]) => [
+            key,
+            value === null
+                ? 'null'
+                : Array.isArray(value)
+                  ? value.length
+                      ? 'array'
+                      : 'empty-array'
+                  : typeof value === 'object' && !Object.keys(value).length
+                    ? 'empty-object'
+                    : typeof value,
+        ]),
+    )
+}
+export function sourceRecord(id, revision, state) {
+    const omitJournal = state.combat?.breakDamageElements !== undefined
+    const presence = sourcePresence(state)
+    // The legacy manifest describes the imported shape after omission,
+    // while the source digest must still cover the original journal.
+    if (omitJournal && Object.keys(state.combat).length === 1) presence.combat = 'empty-object'
+    return {
+        id,
+        revision,
+        digest: hash(state),
+        presenceHash: hash(presence),
+        omitJournal,
+    }
+}
+export function sourceIdentity(version, accounts, players) {
+    return hash([
+        version,
+        accounts.map(({ id, open_id }) => ({ id, open_id })),
+        players.map((p) => [p.id, p.revision, p.digest]),
+    ])
+}
+export function checkMigrationManifest(db, { version, sourceId, players }) {
+    const actual = db
+        .prepare("SELECT * FROM player_extensions WHERE namespace='@migration' ORDER BY account_id")
+        .iterate()
+    let index = 0
+    for (const row of actual) {
+        const player = players[index++]
+        if (!player) throw Error('Unexpected migration manifest row')
+        const expected = {
+            sourceId,
+            sourceVersion: version,
+            omitted: player.omitJournal ? ['combat.breakDamageElements'] : [],
+        }
+        if (
+            row.account_id !== player.id ||
+            row.source_key !== 'source' ||
+            row.owner !== 'legacy' ||
+            row.ordinal !== 0 ||
+            row.status !== 'verified' ||
+            row.codec_version !== 5 ||
+            row.source_revision !== player.revision ||
+            row.source_hash !== player.digest ||
+            hash(exact(row.presence)) !== player.presenceHash ||
+            !isDeepStrictEqual(exact(row.payload), expected)
+        )
+            throw Error('Migration manifest mismatch: ' + player.id)
+    }
+    if (index !== players.length) throw Error('Missing migration manifest row')
 }
 function identities(id, rows) {
     const seen = new Set()
@@ -202,9 +270,7 @@ export function inspectStorage(db) {
                 map: state.world?.map_id,
             })
         players.push({
-            id,
-            revision: row.revision,
-            digest: hash(state),
+            ...sourceRecord(id, row.revision, state),
             order: orderHash(state),
             ...audit(id, state, known),
         })
@@ -215,7 +281,7 @@ export function inspectStorage(db) {
         tables,
         shared: sharedProof(db),
         players,
-        sourceId: hash([version, accounts, players.map((p) => [p.id, p.revision, p.digest])]),
+        sourceId: sourceIdentity(version, accounts, players),
         unavailableTables: [...known].filter(([, v]) => !v).map(([name]) => name),
     }
 }
