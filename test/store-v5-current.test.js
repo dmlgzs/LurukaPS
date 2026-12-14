@@ -2023,6 +2023,126 @@ test('v5 recasts track just the changed skill, isolate failures and preserve old
         again.close()
     }
 })
+test('v5 real entry and timer tick keep mailbox history paged for 5902', (t) => {
+    const file = fixture(t)
+    new Store(file, { layoutVersion: 5 }).close()
+    const name = 'mail-tick'
+    const first = achievementFixture(name, file)
+    const proto = Object.getPrototypeOf(first.store.db.prepare('SELECT 1'))
+    try {
+        first.store.transact(first.session.id, 0, (s) => {
+            s.mail = [{ guid, createtm: 1799999900, content: Buffer.alloc(1000, 100).toString('base64') }]
+            delete s.mailboxV1
+        })
+        first.call('GetMailboxSummary')
+        first.store.transact(first.session.id, 0, (s) => {
+            const one = s.mailboxV1.history[0]
+            s.mailboxV1.version = '120'
+            s.mailboxV1.history = Array.from({ length: 120 }, (_, i) => ({
+                ...one,
+                base_version: String(i),
+                mailbox_version: String(i + 1),
+                summary: { ...one.summary, mailbox_version: String(i + 1) },
+            }))
+        })
+    } finally {
+        first.store.close()
+    }
+    const all = proto.all,
+        counts = []
+    t.mock.method(proto, 'all', function (...args) {
+        const rows = all.apply(this, args)
+        if (this.source.includes('SELECT source_key, payload FROM player_extensions')) counts.push(rows.length)
+        return rows
+    })
+    const f = achievementFixture(name, file)
+    try {
+        f.store.setOnline(f.session.id, true, f.session.token)
+        f.game.tick(f.session.id, f.session)
+        f.call('GetMailboxSummary')
+        assert.deepEqual(counts, [])
+        const packet = f.call('SyncMailbox', { since_version: '110', max_deltas: 2 }).find((p) => p.id === 5902)
+        const data = f.protocol.decode(f.protocol.byId.get(5902).rsp, packet.payload)
+        assert.equal(data.last_version, '112')
+        assert.deepEqual(
+            data.deltas.map((row) => row.mailbox_version),
+            ['111', '112'],
+        )
+        assert.deepEqual(counts, [2])
+    } finally {
+        f.store.close()
+    }
+})
+test('v5 SQL mail window keeps unopened deltas across an unrelated save and isolates old views', (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5 })
+    const state = seed()
+    state.mail = [{ guid, createtm: 1 }]
+    const history = Array.from({ length: 120 }, (_, i) => ({
+        base_version: String(i),
+        mailbox_version: String(i + 1),
+        changes: [{ mail_id: guid, mail: { content: 'x'.repeat(250) } }],
+    }))
+    state.mailboxV1 = {
+        schema: 1,
+        initialized: true,
+        version: '120',
+        history,
+        views: {},
+        claims: {},
+        requests: {},
+        all: {},
+    }
+    try {
+        db.login('cold-mails', () => state)
+    } finally {
+        db.close()
+    }
+    const cold = new Store(file)
+    try {
+        const proto = Object.getPrototypeOf(cold.db.prepare('SELECT 1')),
+            all = proto.all,
+            counts = []
+        t.mock.method(proto, 'all', function (...args) {
+            const rows = all.apply(this, args)
+            if (this.database === cold.db && this.source.includes('SELECT source_key, payload FROM player_extensions'))
+                counts.push(rows.length)
+            return rows
+        })
+        cold.login('cold-mails', seed, { identityOnly: true })
+        cold.setOnline(1, true, 'mail-owner')
+        assert.equal(cold.mailboxSource(1, false).mailboxV1.history.length, 0)
+        cold.transact(
+            1,
+            0,
+            (s) => {
+                s.world.angle = 33
+            },
+            { managedRows: true },
+        )
+        const held = cold.mailboxSource(1, true).mailboxV1.history
+        assert.deepEqual(counts, [])
+        assert.deepEqual(deltaPage(held, '105', 2), history.slice(105, 107))
+        assert.deepEqual(counts, [2])
+        assert.deepEqual(deltaPage(held, '120', 5), [])
+        assert.deepEqual(counts, [2])
+        cold.db.exec('SAVEPOINT changed_revision')
+        try {
+            cold.db.exec('UPDATE players SET revision=revision+1 WHERE account_id=1')
+            assert.throws(() => deltaPage(held, '10', 1), /Stale mailbox history/)
+        } finally {
+            cold.db.exec('ROLLBACK TO changed_revision; RELEASE changed_revision')
+        }
+        cold.transact(1, 0, (s) => {
+            s.mailboxV1.history[0].changes[0].mail.content = 'next'
+        })
+        assert.deepEqual(counts, [2, 0, 120])
+        assert.deepEqual(deltaPage(held, '0', 1), history.slice(0, 1))
+        assert.equal(cold.load(1).state.mailboxV1.history[0].changes[0].mail.content, 'next')
+    } finally {
+        cold.close()
+    }
+})
 test('v5 cold dense mail history opens only the requested deltas and preserves the prior revision', (t) => {
     const db = new Store(fixture(t), { layoutVersion: 5 })
     const state = seed()

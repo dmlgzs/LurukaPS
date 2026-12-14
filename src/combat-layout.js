@@ -4,7 +4,7 @@ import { deflateSync, inflateSync } from 'node:zlib'
 import { isDeepStrictEqual } from 'node:util'
 import { isEnergySnapshot } from './roster-index.js'
 import { BreakReceiptSnapshot } from './damage-journal.js'
-import { lazyMailHistory } from './mail-history.js'
+import { lazyMailHistory, historyBodyReader } from './mail-history.js'
 import { changedRows, publishRows } from './dirty-rows.js'
 import {
     createCore,
@@ -120,6 +120,11 @@ const byRoot = new Map([
 const byDomain = new Map([...byRoot].map(([k, v]) => [v, k]))
 const mailDomain = 'ext.mail'
 const mailHistory = namespace('mailboxV1', 'history')
+const mailVersion = "json_extract(payload,'$.mailbox_version')"
+const mailSize = 'length(CAST(payload AS BLOB))+length(source_key)+128'
+const denseMail = `CASE WHEN typeof(ordinal)='integer' AND source_key=CAST(ordinal AS TEXT)
+    AND (owner IS NULL OR owner='/mailboxV1/history')
+    AND typeof(${mailVersion})='text' AND ${mailVersion}=CAST(ordinal+1 AS TEXT) THEN 1 ELSE 0 END`
 byDomain.set(mailDomain, 'mail')
 const businessReceipts = new Set([
     'taskAfterReceipts',
@@ -204,6 +209,9 @@ export function ensureLayoutColumns(db) {
         status: 'TEXT',
         presence: 'TEXT CHECK(presence IS NULL OR json_valid(presence))',
     })
+    db.exec(`CREATE INDEX IF NOT EXISTS mail_history_page ON player_extensions(
+        account_id,ordinal,(${denseMail}),(${mailSize})
+    ) WHERE namespace='${mailHistory}'`)
 }
 const cold = new Set([
     'pets',
@@ -851,6 +859,7 @@ function readGroup(kind) {
         chars: 0,
         pending: true,
         get value() {
+            this.source?.open?.()
             const result = emptyGroup(kind)
             for (const [key, row] of rows) {
                 const item = row.decoded ?? freeze(assemble(kind, key, row))
@@ -1004,12 +1013,24 @@ export class CombatLayout {
                 const optional = new Set([rewardFields, ...receiptFields.values()].flatMap(Object.values))
                 for (const name of optional) if (present.has(name)) select.push(name)
             }
-            if (i === 2)
+            if (i === 2) {
                 select.push(
                     'owner',
                     'counter_value',
-                    `CASE WHEN namespace='${mailHistory}' THEN json_extract(payload,'$.mailbox_version') END AS mail_version`,
+                    `CASE WHEN namespace='${mailHistory}' THEN ${mailVersion} END AS mail_version`,
                 )
+                if (pinned) {
+                    this.withoutHistory = reader(i, select, filter[i] + ` AND namespace<>'${mailHistory}'`)
+                    // Source keys are unique. Matching every ordinal to its
+                    // canonical key and both endpoints proves dense order.
+                    this.mailHeads = db.prepare(`SELECT count(*) AS n,sum(${mailSize}) AS chars
+                        FROM player_extensions INDEXED BY mail_history_page
+                        WHERE account_id=? AND namespace='${mailHistory}'
+                        HAVING count(*)>0 AND min(ordinal)=0 AND max(ordinal)=count(*)-1 AND
+                        min(${denseMail})=1`)
+                    this.mailBodies = historyBodyReader(db, mailHistory)
+                }
+            }
             return reader(i, select, filter[i])
         })
         this.readers.push(
@@ -1083,6 +1104,8 @@ export class CombatLayout {
         return this.#online.get(id)?.collections.get('gacha.history')
     }
     publish(id, revision, index) {
+        const source = index.groups.get(mailHistory)?.source
+        if (source) source.revision = revision
         const live = this.#online.has(id)
         const cache = live ? this.#online : this.#cache
         if (cache.get(id) === index) return
@@ -1158,7 +1181,17 @@ export class CombatLayout {
         this.#collections ??= collectionReaders(this.db)
         readCollections(this.#collections, id, index, freeze, eager)
         index.chars += coreSize(index.core)
-        for (const { i, stmt, positions } of this.readers) {
+        const summary = eager === 'identity' && this.mailHeads?.get(id)
+        if (summary) {
+            const group = readGroup(mailHistory)
+            for (let i = 0; i < summary.n; i++) group.rows.set(String(i), { ordinal: i, version: String(i + 1) })
+            group.chars = summary.chars
+            group.source = this.mailBodies(id, revision, group.rows)
+            index.groups.set(mailHistory, group)
+            index.chars += summary.chars
+        }
+        for (const reader of this.readers) {
+            const { i, stmt, positions } = summary && reader.i === 2 ? this.withoutHistory : reader
             const raw = stmt.all(id),
                 domain = positions[columns[i][0]]
             for (let start = 0; start < raw.length;) {
@@ -1227,7 +1260,7 @@ export class CombatLayout {
         }
         return index
     }
-    restore(id, row, state, borrow, { eager = !borrow, managedRows = false } = {}) {
+    restore(id, row, state, borrow, { eager = !borrow, managedRows = false, sessionRead = false } = {}) {
         const index = this.#index(id, row.revision, eager)
         if (state.__v5Rows !== index.rows.size + groupSize(index.groups))
             throw Error('Incomplete v5 player rows for ' + id)
@@ -1261,7 +1294,11 @@ export class CombatLayout {
                 throw Error('Invalid stored collection ' + name)
             if (kind === mailDomain && !Array.isArray(target)) throw Error('Invalid stored mail list')
             if (kind === mailHistory && Array.isArray(target) && g.pending && (borrow || managedRows)) {
-                g.history ??= lazyMailHistory(g.rows, freeze)
+                // Session reads (including timers) may keep the SQL window.
+                // A deferred writer needs a complete snapshot before G1 can
+                // advance the durable revision beneath its second draft.
+                if (borrow && !sessionRead && eager !== 'identity') g.source?.open?.()
+                g.history ??= lazyMailHistory(g.rows, freeze, g.source)
                 if (g.history) {
                     parent[name] = g.history
                     continue
@@ -1398,7 +1435,10 @@ export class CombatLayout {
         const tails = {}
         const { head, position } = project(collections.rest, emit, collect, previous.tails, tails)
         for (const [kind, g] of previous.groups)
-            if (!groups.has(kind)) for (const key of g.rows.keys()) changes.push([kind, key, -1])
+            if (!groups.has(kind)) {
+                g.source?.open?.()
+                for (const key of g.rows.keys()) changes.push([kind, key, -1])
+            }
         const json = JSON.stringify({
             ...head,
             __collections: collections.sizes,

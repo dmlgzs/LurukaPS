@@ -525,7 +525,7 @@ export class Store {
             else {
                 const row = this.#savedRow(id)
                 if (!row) throw Error('Player not found')
-                state = this.#decode(id, row, true)
+                state = this.#decode(id, row, true, cacheKey ? { sessionRead: true } : undefined)
                 // Opt-in snapshots belong to their live owner, not a global
                 // profile cache. Only trusted read-only callbacks may borrow them.
                 if (cacheKey) this.readSnapshots.set(cacheKey, { id, token, state })
