@@ -194,7 +194,8 @@ export function ensureLayoutColumns(db) {
         for (const [name, type] of Object.entries(columns))
             if (!present.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
     }
-    add('players', { ...starterColumns, scene_commit: 'TEXT' })
+    add('players', starterColumns)
+    add('request_log', { scene_commit: 'TEXT' })
     add('combat_states', breakColumns)
     add('receipts', {
         generation: 'INTEGER',

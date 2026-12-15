@@ -124,7 +124,14 @@ export function sharedProof(db) {
         if (!fixed.has(name) && !/^(team_v2|legacy_match)_[a-z0-9_]+$/.test(name)) continue
         const columns = db.prepare('SELECT name FROM pragma_table_info(?) WHERE pk>0 ORDER BY pk').pluck().all(name)
         const order = columns.length ? columns.map((key) => '"' + key.replaceAll('"', '""') + '"').join(',') : 'rowid'
-        proof[name] = fingerprint(db.prepare('SELECT * FROM "' + name + '" ORDER BY ' + order))
+        // Older audit rows predate the optional scene receipt. Hash their
+        // absent marker as SQL NULL, including the new column on both sides.
+        const projection =
+            name === 'request_log' &&
+            !db.prepare("SELECT 1 FROM pragma_table_info('request_log') WHERE name='scene_commit'").get()
+                ? '*,NULL AS scene_commit'
+                : '*'
+        proof[name] = fingerprint(db.prepare('SELECT ' + projection + ' FROM "' + name + '" ORDER BY ' + order))
     }
     const uid = db.prepare("SELECT 1 FROM pragma_table_info('accounts') WHERE name='public_uid'").get()
     proof.accounts = fingerprint(

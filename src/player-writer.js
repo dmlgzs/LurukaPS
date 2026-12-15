@@ -34,11 +34,12 @@ function members(ordered, rows) {
         digest.update(JSON.stringify([id, revision, json, changes, logs]))
     return JSON.stringify({ ids, sha256: digest.digest('hex') })
 }
-// A scene commit already writes the player page. Include the expected
-// revision so a later ordinary update cannot revive an old receipt.
+// The final audit row is mandatory for scene commits. Keep the receipt
+// on that append, away from potentially large player overflow pages.
 const sceneReceipt = (revision, batchId) => revision + ':' + batchId
 export function batchWriter(db, writeSections, current) {
     const { save, audit } = playerWriter(db, writeSections)
+    let sceneLog
     const receipt = db.prepare(
         current
             ? `INSERT INTO receipts(account_id,domain,source_key,ordinal,payload,from_revision,to_revision,batch_id)
@@ -49,14 +50,24 @@ export function batchWriter(db, writeSections, current) {
     let member
     const commit = db.transaction((rows, ordered, batchId, manifest) => {
         for (member of ordered) save(member.id, member.revision, member)
-        for (member of rows) audit(member.id, member.logs)
-        if (manifest !== undefined)
+        if (manifest === undefined) {
+            member = rows[0]
+            const { id, revision, logs } = member
+            const last = logs.at(-1)
+            if (logs.length > 1) audit(id, logs.slice(0, -1))
+            sceneLog ??= db.prepare(
+                "INSERT INTO request_log(account_id,message_id,status,created_at,scene_commit) VALUES(?,?,'ok',?,?)",
+            )
+            sceneLog.run(id, last.messageId, last.createdAt, sceneReceipt(revision, batchId))
+        } else {
+            for (member of rows) audit(member.id, member.logs)
             for (const row of ordered) {
                 member = row
                 const { id, revision } = row
                 if (current) receipt.run(id, row === ordered[0] ? manifest : '{}', revision, revision + 1, batchId)
                 else receipt.run(id, revision + 1, batchId)
             }
+        }
         // A COMMIT error belongs to the whole batch.
         member = undefined
     }).immediate
@@ -65,7 +76,6 @@ export function batchWriter(db, writeSections, current) {
         try {
             if (direct) {
                 if (!current || rows.length !== 1 || rows[0].id !== direct) throw Error('Invalid scene commit')
-                rows[0].sceneCommit = sceneReceipt(rows[0].revision, batchId)
                 commit(rows, ordered, batchId)
             } else commit(rows, ordered, batchId, current ? members(ordered, rows) : null)
         } catch (error) {
@@ -84,7 +94,10 @@ export function batchCommitted(db, rows, batchId, current, direct) {
         if (!current || rows.length !== 1 || rows[0].id !== direct) return false
         const { revision } = rows[0]
         return !!db
-            .prepare('SELECT 1 FROM players WHERE account_id=? AND revision=? AND scene_commit=?')
+            .prepare(
+                `SELECT 1 FROM players p WHERE account_id=? AND revision=? AND
+                (SELECT scene_commit FROM request_log WHERE account_id=p.account_id AND scene_commit IS NOT NULL ORDER BY id DESC LIMIT 1)=?`,
+            )
             .get(direct, revision + 1, sceneReceipt(revision, batchId))
     }
     const ordered = rows.slice().sort((a, b) => a.id - b.id)

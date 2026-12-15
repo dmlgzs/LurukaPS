@@ -123,8 +123,14 @@ test('v5 local worker publishes once after commit, preserving the pending prefix
         assert(db.waitingForCommit(1))
         assert.equal(db.pending.get(1), prefix)
         await assert.rejects(rejected, /deny scene/)
-        const marker = () => db.db.prepare('SELECT scene_commit FROM players WHERE account_id=1').pluck().get()
-        assert.equal(marker(), null)
+        const marker = () =>
+            db.db
+                .prepare(
+                    'SELECT scene_commit FROM request_log WHERE account_id=1 AND message_id=11237 ORDER BY id DESC LIMIT 1',
+                )
+                .pluck()
+                .get()
+        assert.equal(marker(), undefined)
         assert.equal(db.pending.get(1), prefix)
         assert.equal(db.readCacheToken(1), token)
         assert.equal(db.requiresDrain(1), false)
@@ -139,6 +145,7 @@ test('v5 local worker publishes once after commit, preserving the pending prefix
         assert.notEqual(db.readCacheToken(1), token)
         assert.deepEqual(audit(), [11073, 11237])
         const [rev, batch] = marker().split(':')
+        assert.equal(db.db.prepare('SELECT scene_commit FROM request_log WHERE message_id=11073').pluck().get(), null)
         const receipt = [{ id: 1, revision: Number(rev) }]
         assert(batchCommitted(db.db, receipt, batch, true, 1))
         assert(!batchCommitted(db.db, receipt, 'another', true, 1))
