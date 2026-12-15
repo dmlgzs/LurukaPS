@@ -1042,7 +1042,7 @@ export function copyDecoded(value) {
     }
     return copy
 }
-export function restoreCollections(state, index, borrow, managedRows, freeze) {
+export function restoreCollections(state, index, borrow, managedRows, freeze, local = false) {
     const owned = new Set()
     const sizes = state.__collections ?? {}
     delete state.__collections
@@ -1069,10 +1069,13 @@ export function restoreCollections(state, index, borrow, managedRows, freeze) {
         const value = group?.value ?? Object.freeze(spec.array ? [] : {})
         // A joined view belongs to this exact row group.
         // Only a deeply immutable projection can skip splitting it on save.
-        if (borrow && group && spec.join && !spec.single) group.view ??= freeze(spec.join(value))
+        // Local query drafts clone on first editable access. Header children
+        // detach above, except draw receipts which hydrate directly into gacha.
+        const share = borrow && (!spec.single || (local && spec.split && name !== 'gacha'))
+        if (share && group && spec.join) group.view ??= freeze(spec.join(value))
         const restored = group?.view ?? (spec.join ? spec.join(value) : value)
         parent[field] =
-            (borrow && !spec.single) || (managedRows && managedFields.includes(name))
+            share || (managedRows && managedFields.includes(name))
                 ? restored
                 : spec.join || progressFields.includes(name)
                   ? structuredClone(restored)

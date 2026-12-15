@@ -469,7 +469,7 @@ export class Store {
         if (pending && !query && !managedRows) return this.load(id)
         const row = pending ?? this.playerById.get(id)
         if (!row) throw Error('Player not found')
-        const transaction = { revision: row.revision, managedRows }
+        const transaction = { revision: row.revision, managedRows, local }
         const source = pending ? pending.state : this.#decode(id, row, query || local, transaction)
         if (query || local) Object.assign(transaction, queryDraft(source, managedRows, local), { source })
         else {

@@ -831,6 +831,18 @@ function entry(kind, key, value, ordinal, chars) {
         (kind === 'ext.player' && ['sbag_infos', 'soulessence_infos'].includes(key))
     return { kind, key, ordinal, chars, value: shared ? freeze(value) : value, shared }
 }
+function restoredValue(row, borrow, local) {
+    if (row.pairs) return row.pairs
+    if (row.vector) return readActor(row)
+    if (row.encoded) return JSON.parse(row.encoded)
+    const { value, kind, key } = row
+    if ((borrow && row.shared) || value === null || typeof value !== 'object') return value
+    // Only the local draft detaches these branches on first access. Nested
+    // domains still need mutable parents while the remaining rows hydrate.
+    if (borrow && local && (kind === 'enemyActivations' || (kind === 'ext.root' && !nested.has(key))))
+        return freeze(value)
+    return structuredClone(value)
+}
 // Immutable per-domain rows retain their SQL ordinal. A mutable draft
 // can never be retained by identity, even after a successful flush.
 // Do not coerce uint64 GUIDs to numbers. Retain malformed or duplicate
@@ -1328,7 +1340,7 @@ export class CombatLayout {
         }
         return index
     }
-    restore(id, row, state, borrow, { eager = !borrow, managedRows = false, sessionRead = false } = {}) {
+    restore(id, row, state, borrow, { eager = !borrow, managedRows = false, sessionRead = false, local = false } = {}) {
         const index = this.#index(id, row.revision, eager)
         if (borrow && !sessionRead && eager !== 'identity') index.remote?.open?.()
         if (state.__v5Rows !== index.rows.size + groupSize(index.groups))
@@ -1340,20 +1352,12 @@ export class CombatLayout {
         }
         const starts = index.tails.effectBlock ? null : []
         for (const r of index.rows.values()) {
-            const value =
-                r.pairs ??
-                (r.vector
-                    ? readActor(r)
-                    : r.encoded
-                      ? JSON.parse(r.encoded)
-                      : (borrow && r.shared) || r.value === null || typeof r.value !== 'object'
-                        ? r.value
-                        : structuredClone(r.value))
+            const value = restoredValue(r, borrow, local)
             restoreRow(state, r.kind, r.key, value)
             if (starts && r.kind === 'effectBlock') starts.push(value[0]?.[0])
         }
         if (starts?.length) index.tails.effectBlock = starts
-        restoreCollections(state, index, borrow, managedRows, freeze)
+        restoreCollections(state, index, borrow, managedRows, freeze, local)
         for (const [kind, g] of index.groups) {
             let pair = nestedDomain.get(kind)
             if (kind.startsWith(trackingDeaths)) pair = ['petTrackingDeaths', kind.slice(trackingDeaths.length)]

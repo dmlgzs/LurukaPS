@@ -60,6 +60,61 @@ test('local projection borrows untouched branches but retained references remain
     assert.deepEqual(draft.projection().player, { basic_info: { lv: 3 } })
 })
 
+test('local AOI borrows immutable rows within one revision lineage and detaches on writes', () => {
+    const db = new Store(':memory:', { layoutVersion: 5 })
+    try {
+        for (const id of [1, 2]) {
+            db.login('aoi-' + id, () => ({
+                player: { basic_info: { id } },
+                world: { map_id: 100 },
+                legacy: { inner: { n: 1 } },
+                worldObjectAoi: { scene: { id: 1 } },
+                combat: { enemyActivations: { one: { generation: 1 } } },
+                battleMessageProgress: { values: { a: 1 } },
+                gacha: { draw_receipts: {} },
+            }))
+            db.setOnline(id, true, 'aoi-' + id)
+        }
+        const run = (fn, id = 1) => db.transact(id, 11234, fn, { local: true, managedRows: true })
+        const view = (s) => [
+            readDraftField(s, 'legacy'),
+            readDraftField(s, 'worldObjectAoi'),
+            readDraftField(s.combat, 'enemyActivations').one,
+        ]
+        const before = run(view)
+        assert(before.every(Object.isFrozen))
+        assert(Object.isFrozen(before[0].inner))
+        run((s) => view(s).forEach((v, i) => assert.equal(v, before[i])))
+        run((s) => view(s).forEach((v, i) => assert.notEqual(v, before[i])), 2)
+        const update = (s) => {
+            s.legacy.inner.n++
+            s.worldObjectAoi.scene.id++
+            s.combat.enemyActivations.one.generation++
+            s.battleMessageProgress.values.a++
+            return s.legacy
+        }
+        assert.throws(
+            () =>
+                run((s) => {
+                    update(s)
+                    throw Error('abort')
+                }),
+            /abort/,
+        )
+        run((s) => view(s).forEach((v, i) => assert.equal(v, before[i])))
+        const retained = run(update)
+        retained.inner.n++
+        const after = run(view)
+        after.forEach((v, i) => assert.notEqual(v, before[i]))
+        assert.deepEqual([after[0].inner.n, after[1].scene.id, after[2].generation], [2, 2, 2])
+        assert.equal(db.load(1).state.battleMessageProgress.values.a, 2)
+        assert.deepEqual(db.load(1).state.gacha.draw_receipts, {})
+        assert.equal(db.load(2).state.legacy.inner.n, 1)
+    } finally {
+        db.close()
+    }
+})
+
 test('local AOI edits preserve pending writes, old fields and rollback after a failed commit', () => {
     const db = new Store(':memory:', { layoutVersion: 5 })
     try {
