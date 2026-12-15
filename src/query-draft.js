@@ -78,11 +78,16 @@ export function queryDraft(base, managedRows = false, local = false) {
     // Only the private projection may borrow. A reference retained by the
     // caller keeps its own accessors, never a mutable view into the store.
     function projection() {
-        const result = Object.create(null)
+        const result = Object.create(Object.getPrototypeOf(base))
         for (const key of Object.keys(state)) {
             const child = branches.get(key)
             const value = borrowed(key) ? base[key] : view(key)
-            result[key] = child && child.state === value ? child.projection() : value
+            Object.defineProperty(result, key, {
+                value: child && child.state === value ? child.projection() : value,
+                writable: true,
+                configurable: true,
+                enumerable: true,
+            })
         }
         return result
     }

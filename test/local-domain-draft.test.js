@@ -26,6 +26,7 @@ test('local domains detach only the accessed leaves and keep failed drafts priva
     const second = queryDraft(base, false, true)
     assert.equal(second.state.combat.entities.enemy.hp, 10)
     const published = first.projection()
+    assert.equal(Object.getPrototypeOf(published.player.basic_info), Object.prototype)
     assert.equal(published.player.basic_info.detail_info.count, 4)
     first.state.player.basic_info.detail_info.count = 9
     assert.equal(published.player.basic_info.detail_info.count, 4)
