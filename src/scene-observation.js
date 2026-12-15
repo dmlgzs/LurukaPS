@@ -87,7 +87,7 @@ function quiet(game, session, state, from, now, ms) {
     return true
 }
 
-export function sceneObservation(game, session, now, ms) {
+export function sceneObservation(game, session, now, ms, canReuse = true) {
     if (
         !session.entered ||
         game.store.layoutVersion !== 5 ||
@@ -109,7 +109,9 @@ export function sceneObservation(game, session, now, ms) {
         key: { owner: window.key, now },
         clean,
         reuse(prior, source) {
-            if (prior?.owner !== window.key) return false
+            // A refresh can expire or generate events. Run it in full, then
+            // check its actual changes before merging an idle clock write.
+            if (!canReuse || prior?.owner !== window.key) return false
             if (prior.now === now) return true
             if (!source || !quiet(game, session, source, prior.now, now, ms)) return false
             // Reconciliation of an already adopted idle ledger writes just this cursor.

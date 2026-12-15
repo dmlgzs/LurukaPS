@@ -2185,7 +2185,8 @@ export class Game {
             )
         const creating = e.name === 'CSProtoTryCreateWorldObj'
         const presence = creating || e.name === 'CSProtoTryDeleteWorldObj'
-        const observation = presence ? sceneObservation(this, session, now, arenaNowMs) : undefined
+        const ecology = e.name === 'CSProtoWorldEcologyReset'
+        const observation = presence || ecology ? sceneObservation(this, session, now, arenaNowMs, presence) : undefined
         const summonNotice = e.name === 'CSProtoCreateSummon' || e.name === 'CSProtoRemoveSummon'
         const pendingSolo =
             (summonNotice || e.name === 'CSProtoSwitchGroupControlEnd') && this.store.pending.get(session.id)?.state
@@ -2992,7 +2993,10 @@ export class Game {
                 )
                 if (
                     observation &&
-                    (delivered.length !== packets.length + pushes.length ||
+                    (delivered.length !== packets.length + pushes.length + (ecology ? 1 : 0) ||
+                        (ecology &&
+                            (before.length !== 1 ||
+                                before[0].id !== this.protocol.byName.get('CSProtoWorldEcologySync').id)) ||
                         state.sharedTeamRun ||
                         state.trialGroup ||
                         state.abyssRun ||
@@ -3010,7 +3014,7 @@ export class Game {
                     dnaTreePersistence({
                         commitOwner,
                         managedRows: true,
-                        local: presence || e.name === 'CSProtoWorldEcologyReset',
+                        local: presence || ecology,
                         observation,
                         achievementSources:
                             this.store.layoutVersion === 5 && e.name !== 'CSProtoBattleInfoReduce' && !combatNotice,
