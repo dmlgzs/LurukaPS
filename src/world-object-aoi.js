@@ -15,6 +15,7 @@ import { breakCombineSnapshot } from './combat-break-combine.js'
 import { combatState } from './combat-state.js'
 import {
     activateCombatGroup,
+    applyEnemyPresentations,
     combatEnemyRoot,
     combatEntityView,
     rememberCombatEnemyPresentation,
@@ -505,7 +506,6 @@ function prepareEnemy(c, descriptor, battle) {
             activation?.active === false && entity?.pack_id === descriptor.definition.pack_id && positive(entity.hp),
             'Cultivation preload source is not an initialized dormant enemy',
         )
-        rememberCombatEnemyPresentation(c.state, descriptor.guid, descriptor.definition.pack_id)
         return entity
     }
     const id = descriptor.guid,
@@ -543,7 +543,6 @@ function prepareEnemy(c, descriptor, battle) {
     )
     // Pure appearances must not fill the bounded mutation cache and evict
     // accepted partial HP. Actual combat owns all HP/death cache writes.
-    rememberCombatEnemyPresentation(c.state, id, definition.pack_id)
     return entity
 }
 
@@ -719,6 +718,7 @@ export function createWorldObjectAoi(c, request) {
     if (heldBosses.size) publishWorldBossDaily(c, true, [...heldBosses.values()])
     if (!descriptors.length) return { objs: [] }
     const { next: leases, base } = ledger(c, battle),
+        presentations = {},
         objs = []
     for (const descriptor of descriptors) {
         const id = descriptor.guid,
@@ -730,6 +730,7 @@ export function createWorldObjectAoi(c, request) {
         let entity
         if (descriptor.definition) {
             entity = prepareEnemy(c, descriptor, battle)
+            rememberCombatEnemyPresentation(c.state, id, descriptor.definition.pack_id, presentations)
             // The pending ACK is returned by the handler before these pushes.
             // HP/alive cache must precede Appear releasing the native waiter.
             const vital = {
@@ -805,6 +806,7 @@ export function createWorldObjectAoi(c, request) {
         Object.values(leases.agents).filter((receipt) => receipt.active).length <= 8192,
         'World-object presence capacity is exhausted',
     )
+    applyEnemyPresentations(c.state, presentations)
     sealSceneRows(
         base,
         leases.agents,

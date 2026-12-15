@@ -979,6 +979,14 @@ function remoteDisplays(index, heads, stmt, p) {
         )
     }
 }
+// Keep lazy branches closed. Copy descriptors directly rather than building
+// and then normalizing a second full dictionary of property descriptors.
+export function copySceneRoot(source) {
+    const next = {}
+    for (const key of Reflect.ownKeys(source))
+        Object.defineProperty(next, key, Object.getOwnPropertyDescriptor(source, key))
+    return next
+}
 function deferDisplay(parent, name, group, borrow) {
     function replace(value) {
         Object.defineProperty(this, name, { value, writable: true, enumerable: true, configurable: true })
@@ -1139,7 +1147,7 @@ export class CombatLayout {
     // Rebind only the two branches owned by packPresence. No mutable handler
     // reference or chain of older player generations is kept alive.
     presenceView(source, index) {
-        const next = Object.defineProperties({}, Object.getOwnPropertyDescriptors(source))
+        const next = copySceneRoot(source)
         const groups = index.collections
         next.worldObjectAoi = {
             ...groups.get('worldObjectAoi').value.head,

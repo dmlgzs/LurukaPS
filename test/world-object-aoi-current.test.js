@@ -5,7 +5,8 @@ import { configuration } from '../src/config.js'
 import { Tables, seedPlayer } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
-import { CombatLayout } from '../src/combat-layout.js'
+import { CombatLayout, copySceneRoot } from '../src/combat-layout.js'
+import { changedRows, publishRows } from '../src/dirty-rows.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { enemyDefinition } from '../src/enemy-state.js'
@@ -271,6 +272,26 @@ test('scope: ACK is not ready; current HP cache then Appear/control binds exact 
         assert.equal(consumer.controls.size, ids.length)
     }
 })
+test('scene copy keeps unrelated branches lazy and records all new appearances in one isolated map', () => {
+    const c = scope()
+    const rows = Object.freeze({})
+    publishRows(rows)
+    const unopened = () => assert.fail('opened an unrelated branch')
+    const maps = Object.freeze(Object.defineProperty({ 100: rows }, '904', { get: unopened, enumerable: true }))
+    c.state.combatEnemyPresentations = maps
+    const source = Object.defineProperty(c.state, 'coldBranch', { get: unopened, enumerable: true })
+    c.state = copySceneRoot(source)
+    createWorldObjectAoi(c, { objs: logged })
+    const next = c.state.combatEnemyPresentations
+    assert.equal(source.combatEnemyPresentations, maps)
+    assert.deepEqual(Object.keys(rows), [])
+    assert.deepEqual([...changedRows(rows, next[100])], logged)
+    assert.ok(logged.every((id) => Object.isFrozen(next[100][id])))
+    assert.equal(Object.getOwnPropertyDescriptor(next, '904').get, unopened)
+    assert.equal(Object.getOwnPropertyDescriptor(c.state, 'coldBranch').get, unopened)
+    createWorldObjectAoi(c, { objs: logged })
+    assert.equal(c.state.combatEnemyPresentations, next)
+})
 test('scope: deleting only presence retains accepted HP/death and group generations; duplicate create never heals', () => {
     const c = scope(),
         id = logged[0]
@@ -490,6 +511,9 @@ test('v5 presence reuses only a committed quiet generation and retries the same 
         assert.equal(f.state().extraMarker, 123)
         ++now
         remove()
+        assert.equal(seen.at(-1), true, 'a quiet second retains the committed view')
+        now += 86400
+        add()
         assert.equal(seen.at(-1), false)
     } finally {
         f.store.close()
@@ -706,7 +730,6 @@ test('Game: create/delete codec and SQL failures roll back leases, activation, a
         for (const mode of ['codec', 'sql']) {
             const f = fixture('current-aoi-rollback-' + operation + '-' + mode)
             const encode = f.protocol.encode,
-                save = f.store.savePlayer,
                 id = logged[0]
             try {
                 f.login()
@@ -725,11 +748,9 @@ test('Game: create/delete codec and SQL failures roll back leases, activation, a
                         return encode.call(this, name, ...args)
                     }
                 } else
-                    f.store.savePlayer = {
-                        run() {
-                            throw Error('aoi-transaction-sql')
-                        },
-                    }
+                    f.store.db.exec(
+                        "CREATE TRIGGER reject_aoi BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'aoi-transaction-sql'); END",
+                    )
                 const run = () =>
                     operation === 'create'
                         ? f.call('TryCreateWorldObj', { objs: [id] })
@@ -738,12 +759,11 @@ test('Game: create/delete codec and SQL failures roll back leases, activation, a
                 assert.equal(fingerprint(f.state()), before)
                 assert.equal(f.savedHash(), sql)
                 f.protocol.encode = encode
-                f.store.savePlayer = save
+                if (mode === 'sql') f.store.db.exec('DROP TRIGGER reject_aoi')
                 run()
                 assert.equal(worldObjectAoiLeaseState(f.state(), id, f.session.token).active, operation === 'create')
             } finally {
                 f.protocol.encode = encode
-                f.store.savePlayer = save
                 f.store.close()
             }
         }

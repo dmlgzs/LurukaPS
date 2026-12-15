@@ -167,7 +167,7 @@ export function activateCombatGroup(
 
 // Identity-only presentation journal: it is not a death/HP ledger. A new
 // legitimate runtime can clear old client hp0 sync blocks for known fixed IDs.
-export function rememberCombatEnemyPresentation(state, id, packId) {
+export function rememberCombatEnemyPresentation(state, id, packId, batch) {
     const root = combatEnemyRoot(id),
         kind = root ? BigInt(root) >> 56n : 0n,
         battle = state.combat
@@ -175,15 +175,25 @@ export function rememberCombatEnemyPresentation(state, id, packId) {
     const view = readDraftField(state, 'combatEnemyPresentations')
     const previous = view?.[battle.map_id]?.[id]
     if (previous?.runtimeEpoch === battle.runtimeEpoch && previous.pack_id === packId) return
+    const entry = { runtimeEpoch: battle.runtimeEpoch, pack_id: packId }
+    if (batch) batch[id] = entry
+    else applyEnemyPresentations(state, { [id]: entry })
+}
+
+// A creation batch admits unique GUIDs within one runtime. Detach its map
+// once, without retaining a mutable buffer in the player or the row index.
+export function applyEnemyPresentations(state, changes) {
+    const ids = Object.keys(changes)
+    if (!ids.length) return
+    const view = readDraftField(state, 'combatEnemyPresentations')
+    const map = state.combat.map_id
     // A pending mutable generation must detach before sharing any descendants.
     const maps = Object.isFrozen(view) ? (view ?? {}) : state.combatEnemyPresentations
-    const actors = maps[battle.map_id] ?? {}
+    const actors = maps[map] ?? {}
     // Spreading the map directory would open every historical region.
     const descriptors = Object.getOwnPropertyDescriptors(maps)
-    descriptors[battle.map_id] = {
-        value: sealSceneRows(actors, { ...actors, [id]: { runtimeEpoch: battle.runtimeEpoch, pack_id: packId } }, [
-            String(id),
-        ]),
+    descriptors[map] = {
+        value: sealSceneRows(actors, { ...actors, ...changes }, ids),
         enumerable: true,
         writable: true,
         configurable: true,

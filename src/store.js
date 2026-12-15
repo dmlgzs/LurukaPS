@@ -1,4 +1,4 @@
-import { CombatLayout, createLayout, ensureLayoutColumns, indexedMap } from './combat-layout.js'
+import { CombatLayout, copySceneRoot, createLayout, ensureLayoutColumns, indexedMap } from './combat-layout.js'
 import { queryDraft, readDraftField } from './query-draft.js'
 import { manageWorld } from './world-object-draft.js'
 import { managePets } from './roster-draft.js'
@@ -179,14 +179,8 @@ export class Store {
                 // Pin a new root and detach only the moved world. Never publish
                 // the mutable deferred draft or retain previous generations.
                 if (base.resident && base.observation) {
-                    const props = Object.getOwnPropertyDescriptors(base.resident.state)
-                    props.world = {
-                        value: structuredClone(state.world),
-                        writable: true,
-                        enumerable: true,
-                        configurable: true,
-                    }
-                    const next = Object.defineProperties({}, props)
+                    const next = copySceneRoot(base.resident.state)
+                    next.world = structuredClone(state.world)
                     const resident = { header: snap.index.header, state: next }
                     snap.index.session = forkAchievementSources(state, { ...base, resident })
                 } else snap.index.session = connection
