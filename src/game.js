@@ -130,23 +130,14 @@ import { registerWorldDifficulty } from './handlers/world-difficulty.js'
 import { worldDifficultySnapshot } from './world-difficulty.js'
 import { registerAchievements } from './handlers/achievements.js'
 import { registerJourney } from './handlers/journey.js'
-import {
-    journeySnapshot,
-    observeJourney,
-    notifyJourney,
-    notifyJourneySystemUnlock,
-    notifyWorldBossJourney,
-    notifyCrisisJourney,
-} from './journey.js'
+import { journeySnapshot, observeJourney, notifyJourney, notifyJourneySystemUnlock } from './journey.js'
 import {
     achievementSnapshot,
     notifyAchievements,
     notifyConditionAchievements,
-    notifyWorldBossAchievements,
     notifyCultRankAchievements,
-    notifyCrisisAchievements,
-    notifyNpcWeatherAchievements,
 } from './achievements.js'
+import { battleProgress, battleNoticeChanged, publishBattleProgress } from './battle-progress.js'
 import { withCultRankSource } from './cult-rank-context.js'
 import { recordLoginDay } from './login-day-progress.js'
 import { recordActivityLoginDays } from './activity-login-days.js'
@@ -2392,32 +2383,7 @@ export class Game {
                 const vehicleRevision = state.vehicleRevision ?? 0
                 const worldPointRewardRevision = state.worldPointRewardRevision ?? 0
                 const explorationKillRevision = state.explorationKillRevision ?? 0
-                const worldBossKillRevision = state.worldBossKillProgress?.revision ?? 0
-                const worldBossNoDamageRevision = state.worldBossNoDamageProgress?.revision ?? 0
-                const beforeCrisisRevision = crisisRevision(state)
-                const beforeNpcWeatherRevision = state.npcDuelWeatherProgress?.revision ?? 0
-                const beforeCultRankRevision = state.cultRankRevision ?? 0
-                const beforeHeroDefeatRevision = state.heroDefeatProgress?.revision ?? 0
-                const beforePetDefeatRevision = state.petDefeatProgress?.revision ?? 0
-                const beforeHeroSkillKillRevision = state.heroSkillKillProgress?.revision ?? 0
-                const beforeBossBreakKillRevision = state.bossBreakKillProgress?.revision ?? 0
-                const beforeBossLowHpRevision = state.bossLowHpProgress?.revision ?? 0
-                const beforeDamageNoticeRevision = state.playerDamageProgress?.noticeRevision ?? 0
-                const beforeCharacterSummonNoticeRevision = state.characterSummonDamageProgress?.noticeRevision ?? 0
-                const beforeLumiNoticeRevision = state.lumiDamageProgress?.noticeRevision ?? 0
-                const beforeXiangziSummonNoticeRevision = state.xiangziSummonDamageProgress?.noticeRevision ?? 0
-                const beforeCharacterHealNoticeRevision = state.characterHealProgress?.noticeRevision ?? 0
-                const beforeTeraraHealNoticeRevision = state.teraraHealProgress?.noticeRevision ?? 0
-                const beforeXiaoyuBuffNoticeRevision = state.xiaoyuBuffProgress?.noticeRevision ?? 0
-                const beforeNonoBreakNoticeRevision = state.nonoBreakProgress?.noticeRevision ?? 0
-                const beforePengpengHitNoticeRevision = state.pengpengHitProgress?.noticeRevision ?? 0
-                const beforeMetsaPickupNoticeRevision = state.metsaPickupProgress?.noticeRevision ?? 0
-                const beforeFaridahPursuitNoticeRevision = state.faridahPursuitProgress?.noticeRevision ?? 0
-                const beforeLilyGuardNoticeRevision = state.lilyGuardProgress?.noticeRevision ?? 0
-                const beforeMapleSecondNoticeRevision = state.mapleSecondStageProgress?.noticeRevision ?? 0
-                const beforeOverlimitNoticeRevision = state.overlimitDamageProgress?.noticeRevision ?? 0
-                const beforeDamagePeakNoticeRevision = state.playerDamagePeakProgress?.noticeRevision ?? 0
-                const beforeWeeklyRecords = state.weeklyDungeonRecords
+                const progressBefore = battleReport ? battleProgress(state) : undefined
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = state.petHandbookBonuses
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
@@ -2788,153 +2754,7 @@ export class Game {
                     this.packet('CSProtoWorldBuffSync', value),
                 )
                 const systemPlan = state.systemUnlockProgress === undefined ? null : this.systemUnlocks.observe(state)
-                const worldKillProgressPackets = []
-                const defeatProgressPackets = []
-                const weeklyClearProgressPackets = []
-                // Weekly settlement replaces its receipt map copy-on-write.
-                // Ordinary hits keep that identity and do no achievement work.
-                if (battleReport && state.weeklyDungeonRecords !== beforeWeeklyRecords) {
-                    const push = (name, value) => weeklyClearProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'weekly-clears')
-                }
-                if (battleReport && (state.heroDefeatProgress?.revision ?? 0) !== beforeHeroDefeatRevision) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'hero-defeat')
-                }
-                if (battleReport && (state.petDefeatProgress?.revision ?? 0) !== beforePetDefeatRevision) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'pet-defeat')
-                }
-                if (battleReport && (state.bossBreakKillProgress?.revision ?? 0) !== beforeBossBreakKillRevision) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'boss-break-kill')
-                }
-                if (battleReport && (state.bossLowHpProgress?.revision ?? 0) !== beforeBossLowHpRevision) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'boss-low-hp')
-                }
-                if (battleReport && (state.heroSkillKillProgress?.revision ?? 0) !== beforeHeroSkillKillRevision) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'hero-skill-kill')
-                }
-                if (
-                    battleReport &&
-                    (state.overlimitDamageProgress?.noticeRevision ?? 0) !== beforeOverlimitNoticeRevision
-                ) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'overlimit-damage')
-                }
-                if (battleReport && (state.playerDamageProgress?.noticeRevision ?? 0) !== beforeDamageNoticeRevision) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'player-damage-total')
-                }
-                if (
-                    battleReport &&
-                    (state.characterSummonDamageProgress?.noticeRevision ?? 0) !== beforeCharacterSummonNoticeRevision
-                ) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'character-summon-damage')
-                }
-                if (battleReport && (state.lumiDamageProgress?.noticeRevision ?? 0) !== beforeLumiNoticeRevision) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'lumi-damage')
-                }
-                if (
-                    battleReport &&
-                    (state.xiangziSummonDamageProgress?.noticeRevision ?? 0) !== beforeXiangziSummonNoticeRevision
-                ) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'xiangzi-summon-damage')
-                }
-                if (
-                    battleReport &&
-                    (state.characterHealProgress?.noticeRevision ?? 0) !== beforeCharacterHealNoticeRevision
-                ) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'character-heal')
-                }
-                if (
-                    battleReport &&
-                    (state.teraraHealProgress?.noticeRevision ?? 0) !== beforeTeraraHealNoticeRevision
-                ) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'terara-heal')
-                }
-                if (
-                    battleReport &&
-                    (state.xiaoyuBuffProgress?.noticeRevision ?? 0) !== beforeXiaoyuBuffNoticeRevision
-                ) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'xiaoyu-buff')
-                }
-                if (battleReport && (state.nonoBreakProgress?.noticeRevision ?? 0) !== beforeNonoBreakNoticeRevision) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'nono-break')
-                }
-                if (
-                    battleReport &&
-                    (state.pengpengHitProgress?.noticeRevision ?? 0) !== beforePengpengHitNoticeRevision
-                ) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'pengpeng-hit')
-                }
-                if (
-                    battleReport &&
-                    (state.metsaPickupProgress?.noticeRevision ?? 0) !== beforeMetsaPickupNoticeRevision
-                ) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'metsa-pickup')
-                }
-                if (
-                    battleReport &&
-                    (state.faridahPursuitProgress?.noticeRevision ?? 0) !== beforeFaridahPursuitNoticeRevision
-                ) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'faridah-pursuit')
-                }
-                if (battleReport && (state.lilyGuardProgress?.noticeRevision ?? 0) !== beforeLilyGuardNoticeRevision) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'lily-guard')
-                }
-                if (
-                    battleReport &&
-                    (state.mapleSecondStageProgress?.noticeRevision ?? 0) !== beforeMapleSecondNoticeRevision
-                ) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'maple-second-stage')
-                }
-                if (
-                    battleReport &&
-                    (state.playerDamagePeakProgress?.noticeRevision ?? 0) !== beforeDamagePeakNoticeRevision
-                ) {
-                    const push = (name, value) => defeatProgressPackets.push(this.packet(name, value))
-                    notifyConditionAchievements({ ...context, push, pushBefore: push }, 'player-damage-peak')
-                }
-                if (
-                    battleReport &&
-                    ((state.worldBossKillProgress?.revision ?? 0) !== worldBossKillRevision ||
-                        (state.worldBossNoDamageProgress?.revision ?? 0) !== worldBossNoDamageRevision)
-                ) {
-                    const push = (name, value) => worldKillProgressPackets.push(this.packet(name, value))
-                    notifyWorldBossJourney({ ...context, push, pushBefore: push })
-                    notifyWorldBossAchievements({ ...context, push, pushBefore: push })
-                }
-                const crisisProgressPackets = []
-                if (battleReport && crisisRevision(state) !== beforeCrisisRevision) {
-                    const push = (name, value) => crisisProgressPackets.push(this.packet(name, value))
-                    notifyCrisisJourney({ ...context, push, pushBefore: push })
-                    notifyCrisisAchievements({ ...context, push, pushBefore: push })
-                }
-                const cultRankProgressPackets = []
-                const npcWeatherProgressPackets = []
-                if (battleReport && (state.npcDuelWeatherProgress?.revision ?? 0) !== beforeNpcWeatherRevision) {
-                    const push = (name, value) => npcWeatherProgressPackets.push(this.packet(name, value))
-                    notifyNpcWeatherAchievements({ ...context, push, pushBefore: push })
-                }
-                if (battleReport && (state.cultRankRevision ?? 0) !== beforeCultRankRevision) {
-                    const push = (name, value) => cultRankProgressPackets.push(this.packet(name, value))
-                    notifyCultRankAchievements({ ...context, push, pushBefore: push })
-                }
+                const battleNotices = progressBefore && publishBattleProgress(this, context, progressBefore)
                 const systemPackets = [
                     ...medicineCleanup,
                     ...((state.appearanceRevision ?? 0) !== appearanceRevision
@@ -2973,12 +2793,7 @@ export class Game {
                         : []),
                     ...packets,
                     ...pushes,
-                    ...defeatProgressPackets,
-                    ...weeklyClearProgressPackets,
-                    ...worldKillProgressPackets,
-                    ...crisisProgressPackets,
-                    ...npcWeatherProgressPackets,
-                    ...cultRankProgressPackets,
+                    ...(battleNotices ?? []),
                     ...((state.explorationKillRevision ?? 0) !== explorationKillRevision
                         ? [this.packet('CSProtoWorldExplorationSync', killExplorationSnapshot(this.tables, state))]
                         : []),
@@ -3069,46 +2884,7 @@ export class Game {
                                       (draft.worldEnemyRespawns?.revision ?? 0) !==
                                           (base.worldEnemyRespawns?.revision ?? 0) ||
                                       (draft.cultRankRevision ?? 0) !== (base.cultRankRevision ?? 0) ||
-                                      (draft.heroDefeatProgress?.revision ?? 0) !==
-                                          (base.heroDefeatProgress?.revision ?? 0) ||
-                                      (draft.petDefeatProgress?.revision ?? 0) !==
-                                          (base.petDefeatProgress?.revision ?? 0) ||
-                                      (draft.bossBreakKillProgress?.revision ?? 0) !==
-                                          (base.bossBreakKillProgress?.revision ?? 0) ||
-                                      (draft.bossLowHpProgress?.revision ?? 0) !==
-                                          (base.bossLowHpProgress?.revision ?? 0) ||
-                                      (draft.heroSkillKillProgress?.revision ?? 0) !==
-                                          (base.heroSkillKillProgress?.revision ?? 0) ||
-                                      (draft.playerDamageProgress?.noticeRevision ?? 0) !==
-                                          (base.playerDamageProgress?.noticeRevision ?? 0) ||
-                                      (draft.characterSummonDamageProgress?.noticeRevision ?? 0) !==
-                                          (base.characterSummonDamageProgress?.noticeRevision ?? 0) ||
-                                      (draft.lumiDamageProgress?.noticeRevision ?? 0) !==
-                                          (base.lumiDamageProgress?.noticeRevision ?? 0) ||
-                                      (draft.xiangziSummonDamageProgress?.noticeRevision ?? 0) !==
-                                          (base.xiangziSummonDamageProgress?.noticeRevision ?? 0) ||
-                                      (draft.characterHealProgress?.noticeRevision ?? 0) !==
-                                          (base.characterHealProgress?.noticeRevision ?? 0) ||
-                                      (draft.teraraHealProgress?.noticeRevision ?? 0) !==
-                                          (base.teraraHealProgress?.noticeRevision ?? 0) ||
-                                      (draft.xiaoyuBuffProgress?.noticeRevision ?? 0) !==
-                                          (base.xiaoyuBuffProgress?.noticeRevision ?? 0) ||
-                                      (draft.nonoBreakProgress?.noticeRevision ?? 0) !==
-                                          (base.nonoBreakProgress?.noticeRevision ?? 0) ||
-                                      (draft.pengpengHitProgress?.noticeRevision ?? 0) !==
-                                          (base.pengpengHitProgress?.noticeRevision ?? 0) ||
-                                      (draft.metsaPickupProgress?.noticeRevision ?? 0) !==
-                                          (base.metsaPickupProgress?.noticeRevision ?? 0) ||
-                                      (draft.faridahPursuitProgress?.noticeRevision ?? 0) !==
-                                          (base.faridahPursuitProgress?.noticeRevision ?? 0) ||
-                                      (draft.lilyGuardProgress?.noticeRevision ?? 0) !==
-                                          (base.lilyGuardProgress?.noticeRevision ?? 0) ||
-                                      (draft.mapleSecondStageProgress?.noticeRevision ?? 0) !==
-                                          (base.mapleSecondStageProgress?.noticeRevision ?? 0) ||
-                                      (draft.overlimitDamageProgress?.noticeRevision ?? 0) !==
-                                          (base.overlimitDamageProgress?.noticeRevision ?? 0) ||
-                                      (draft.playerDamagePeakProgress?.noticeRevision ?? 0) !==
-                                          (base.playerDamagePeakProgress?.noticeRevision ?? 0)
+                                      battleNoticeChanged(draft, base)
                                 : deferredTaskProgress.has(e.name) || e.name === 'CSProtoRequestHeroElement'
                                   ? (draft, base) => {
                                         if ((draft.taskItemRevision ?? 0) !== (base.taskItemRevision ?? 0)) return true
