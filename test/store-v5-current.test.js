@@ -33,6 +33,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
+import { sceneObservation } from '../src/scene-observation.js'
 import { CombatLayout } from '../src/combat-layout.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { worldView, editWorld, putWorld, removeWorld, worldDelta, hasWorldDraft } from '../src/world-object-draft.js'
@@ -85,6 +86,119 @@ const seed = () => ({
     playerDamageProgress: { total: guid },
     tasks: [],
     unknown: { feature: [null, false, 0] },
+})
+test('v5 scene batches keep acknowledged rows across rejected writes and drain on durable edges and close', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5, flushIntervalMs: 60000 })
+    const actor = '216172782119884135'
+    const game = { store: db, tables: {}, teamV2: { runs: { routingVersion: new Map() } } }
+    const session = { entered: true, id: 1, token: 'actor' }
+    const run = (fn, msg = 11234) =>
+        db.transact(1, msg, fn, {
+            managedRows: true,
+            local: true,
+            commitOwner: () => true,
+            achievementSources: true,
+            observation: sceneObservation(game, session, 200),
+        })
+    const log = () => db.db.prepare('SELECT message_id FROM request_log WHERE account_id=1 ORDER BY id').pluck().all()
+    const revision = () => db.playerById.get(1).revision
+    const lease = (s) => s.worldObjectAoi.agents[actor]
+    try {
+        db.login('scene', () => ({
+            ...seed(),
+            worldObjectAoi: { version: 1, connection_hash: 'x', scene: { map_id: 100, runtime_epoch: 4 }, agents: {} },
+            combatEnemyPresentations: { 100: {} },
+            home: { productionWork: { jobs: {}, nextAt: null, settledAt: { n: '1', d: '1' } } },
+        }))
+        db.setOnline(1, true, session.token)
+        db.transact(1, 10, (s) => {
+            s.initial = true
+            s.combat.enemyActivations = {}
+        })
+        const rev = revision()
+        let held
+        assert.equal(
+            run((s) => {
+                s.worldObjectAoi.agents[actor] = held = { active: true, source_key: 'enemy:1:5' }
+                s.home.productionWork.settledAt.n = '200'
+                return 'issued'
+            }),
+            'issued',
+        )
+        held.active = false
+        assert(db.pending.get(1)?.scene)
+        assert.equal(lease(db.load(1).state).active, true)
+        run((s) => {
+            lease(s).active = false
+        }, 11237)
+        assert.equal(revision(), rev)
+        assert.deepEqual(log(), [10])
+        assert.equal(lease(db.load(1).state).active, false)
+        assert.equal(db.load(1).state.home.productionWork.settledAt.n, '200')
+        db.db.exec(
+            "CREATE TRIGGER reject_scene BEFORE INSERT ON request_log WHEN NEW.message_id=11237 BEGIN SELECT RAISE(ABORT,'no scene');END",
+        )
+        await assert.rejects(db.flushDeferred(), /no scene/)
+        assert.equal(revision(), rev)
+        assert.deepEqual(log(), [10])
+        assert(db.requiresDrain(1))
+        assert.equal(lease(db.load(1).state).active, false)
+        db.db.exec('DROP TRIGGER reject_scene')
+        await db.flushDeferred()
+        assert.equal(revision(), rev + 1)
+        assert.deepEqual(log(), [10, 11234, 11237])
+        run((s) => {
+            lease(s).active = true
+            s.combat.enemyActivations = {
+                [actor]: {
+                    active: true,
+                    generation: 1,
+                    scopeKey: 'runtime:4:world:100:' + actor,
+                    sourceKind: 'runtime',
+                    packIds: [5],
+                    activatedAtMs: '0',
+                },
+            }
+            s.combat.nextEnemyGeneration = 2
+            rememberCombatEnemyPresentation(s, actor, 5)
+        })
+        assert(db.pending.get(1)?.scene)
+        assert.equal(db.load(1).state.combat.enemyActivations[actor].generation, 1)
+        db.db.exec("CREATE TRIGGER reject_mixed BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'no mixed');END")
+        const mixed = () =>
+            run((s) => {
+                s.player.basic_info.lv = 9
+            })
+        await assert.rejects(mixed(), /no mixed/)
+        assert.equal(db.load(1).state.player.basic_info.lv, undefined)
+        assert.equal(lease(db.load(1).state).active, true)
+        db.db.exec('DROP TRIGGER reject_mixed')
+        await mixed()
+        assert.equal(revision(), rev + 2)
+        assert(!db.pending.has(1))
+        assert.deepEqual(log(), [10, 11234, 11237, 11234, 11234])
+        run((s) => {
+            lease(s).active = false
+        }, 11237)
+        assert(db.pending.has(1))
+        db.setOnline(1, false)
+        db.setOnline(1, true, 'replacement')
+        assert.equal(lease(db.load(1).state).active, false)
+        assert(!db.pending.get(1).scene)
+    } finally {
+        await db.closeAsync()
+    }
+    const reopened = new Store(file)
+    try {
+        const s = reopened.load(1).state
+        assert.equal(lease(s).active, false)
+        assert.equal(s.player.basic_info.lv, 9)
+        assert.equal(s.combat.enemyActivations[actor].generation, 1)
+        assert.equal(s.combatEnemyPresentations[100][actor].pack_id, 5)
+    } finally {
+        reopened.close()
+    }
 })
 test('v5 local worker publishes once after commit, preserving the pending prefix on SQL failure', async (t) => {
     const file = fixture(t),

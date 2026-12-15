@@ -1149,6 +1149,52 @@ export class CombatLayout {
         }
         return next
     }
+    // The cumulative delta is relative to the durable index, not to the last
+    // acknowledged packet. Only new, live world admissions can join a batch.
+    sceneView(source, previous, { index, changes }) {
+        if (
+            !index.header ||
+            index.chars + index.header.state.length > maxChars ||
+            !source.worldObjectAoi ||
+            !index.collections.has('worldObjectAoi.agents')
+        )
+            return
+        if (index.header.state !== previous.header.state) {
+            const a = JSON.parse(previous.header.state),
+                b = JSON.parse(index.header.state)
+            a.__v5Rows = b.__v5Rows
+            a.__collections['worldObjectAoi.agents'] = b.__collections['worldObjectAoi.agents']
+            if (!same(a, b)) return
+        }
+        const next = this.presenceView(source, index)
+        let added = 0
+        for (const [kind, key, ordinal] of changes.rows) {
+            if (ordinal < 0) return
+            if (kind.startsWith(presentation)) continue
+            if (kind === 'checkpoint' && key === 'nextEnemyGeneration') continue
+            if (kind !== 'enemyActivations' || previous.rows.has(rowKey(kind, key))) return
+            const actor = index.rows.get(rowKey(kind, key))?.value
+            if (
+                !actor?.active ||
+                actor.sourceKind !== 'runtime' ||
+                actor.scopeKey !== `runtime:${source.combat?.runtimeEpoch}:world:${source.world.map_id}:${key}`
+            )
+                return
+            if (!added++) next.combat = { ...source.combat, enemyActivations: { ...source.combat.enemyActivations } }
+            next.combat.enemyActivations[key] = freeze(actor)
+        }
+        const generation = index.rows.get(rowKey('checkpoint', 'nextEnemyGeneration'))?.value
+        if (added) {
+            if (generation !== (source.combat.nextEnemyGeneration ?? 1) + added) return
+            next.combat.nextEnemyGeneration = generation
+        } else if (generation !== source.combat?.nextEnemyGeneration) return
+        if (changes.collections.some(([name]) => name === 'home')) {
+            const work = index.collections.get('home').value.head.productionWork
+            if (Object.keys(work.jobs).length || work.nextAt !== null) return
+            next.home = { ...source.home, productionWork: work }
+        }
+        return next
+    }
     verifiedLogin(id, revision) {
         const index = this.#online.get(id) ?? this.#cache.get(id)
         return index?.revision === revision && index.loginVerified === true

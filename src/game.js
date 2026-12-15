@@ -477,6 +477,22 @@ const deferredMessages = new Set([
     'CSProtoWorldEventTrigger',
     'CSProtoWorldEcologyStep',
 ])
+// These handlers can run task actions or settle progression in the same
+// transaction. Only a trace preference is independent of node execution.
+const durableProgress = new Set([
+    ...[...deferredTaskProgress].filter((name) => name !== 'CSProtoTaskClientTrace'),
+    'CSProtoPlayableStart',
+    'CSProtoWorldEventTrigger',
+    'CSProtoWorldEcologyStep',
+])
+function taskProgressChanged(draft, base) {
+    return (
+        draft.world.map_id !== base.world.map_id ||
+        draft.world.scene_transition !== base.world.scene_transition ||
+        (draft.taskEvents !== base.taskEvents && !isDeepStrictEqual(draft.taskEvents, base.taskEvents)) ||
+        (draft.tasks !== base.tasks && !isDeepStrictEqual(draft.tasks, base.tasks))
+    )
+}
 // These client deltas have replies, but must not reset the relation graph or
 // use ordinary request persistence while combat is running.
 const fastCombatReplies = new Set([
@@ -1334,6 +1350,7 @@ export class Game {
         const name = this.protocol.byId.get(id)?.name
         if (name === 'CSProtoPing' || name === 'CSProtoHeartbeat') return true
         if (!session.entered || this.teamV2.runs.routingVersion.get(session.id)?.run_id) return false
+        if (this.store.layoutVersion === 5 && durableProgress.has(name)) return false
         if (this.store.requiresDrain(session.id) || this.store.deferredFull(session.id)) return false
         return deferredMessages.has(name) || fastCombatTelemetry.has(name) || fastCombatReplies.has(name)
     }
@@ -2132,27 +2149,29 @@ export class Game {
                     movementOnly: e.name === 'CSProtoStateUpdate' ? movementOnly : undefined,
                     skipUnchanged: atomicSharedTelemetry,
                     persistWhen:
-                        e.name === 'CSProtoSkillStart'
-                            ? (draft, base) =>
-                                  (draft.petSkillWindowProgress?.noticeRevision ?? 0) !==
-                                      (base.petSkillWindowProgress?.noticeRevision ?? 0) ||
-                                  (draft.characterSkillUseProgress?.noticeRevision ?? 0) !==
-                                      (base.characterSkillUseProgress?.noticeRevision ?? 0) ||
-                                  (draft.cathbelleReleaseProgress?.noticeRevision ?? 0) !==
-                                      (base.cathbelleReleaseProgress?.noticeRevision ?? 0)
-                            : e.name === 'CSProtoCreateBullet'
+                        this.store.layoutVersion === 5 && e.name === 'CSProtoStateUpdate'
+                            ? taskProgressChanged
+                            : e.name === 'CSProtoSkillStart'
                               ? (draft, base) =>
-                                    (draft.mittySpawnProgress?.noticeRevision ?? 0) !==
-                                    (base.mittySpawnProgress?.noticeRevision ?? 0)
-                              : e.name === 'CSProtoPerfectDefense'
+                                    (draft.petSkillWindowProgress?.noticeRevision ?? 0) !==
+                                        (base.petSkillWindowProgress?.noticeRevision ?? 0) ||
+                                    (draft.characterSkillUseProgress?.noticeRevision ?? 0) !==
+                                        (base.characterSkillUseProgress?.noticeRevision ?? 0) ||
+                                    (draft.cathbelleReleaseProgress?.noticeRevision ?? 0) !==
+                                        (base.cathbelleReleaseProgress?.noticeRevision ?? 0)
+                              : e.name === 'CSProtoCreateBullet'
                                 ? (draft, base) =>
-                                      (draft.parryProgress?.milestoneRevision ?? 0) !==
-                                      (base.parryProgress?.milestoneRevision ?? 0)
-                                : ['CSProtoObjHatredIncSync', 'CSProtoPlayerHatredIncSync'].includes(e.name)
+                                      (draft.mittySpawnProgress?.noticeRevision ?? 0) !==
+                                      (base.mittySpawnProgress?.noticeRevision ?? 0)
+                                : e.name === 'CSProtoPerfectDefense'
                                   ? (draft, base) =>
-                                        (draft.petCombatSpeciesProgress?.revision ?? 0) !==
-                                        (base.petCombatSpeciesProgress?.revision ?? 0)
-                                  : undefined,
+                                        (draft.parryProgress?.milestoneRevision ?? 0) !==
+                                        (base.parryProgress?.milestoneRevision ?? 0)
+                                  : ['CSProtoObjHatredIncSync', 'CSProtoPlayerHatredIncSync'].includes(e.name)
+                                    ? (draft, base) =>
+                                          (draft.petCombatSpeciesProgress?.revision ?? 0) !==
+                                          (base.petCombatSpeciesProgress?.revision ?? 0)
+                                    : undefined,
                     fork: (base) =>
                         forkAchievementSources(
                             base,
@@ -2995,6 +3014,7 @@ export class Game {
                             this.store.layoutVersion === 5 && e.name !== 'CSProtoBattleInfoReduce' && !combatNotice,
                         defer:
                             deferredMessages.has(e.name) &&
+                            !(this.store.layoutVersion === 5 && durableProgress.has(e.name)) &&
                             !(e.name === 'CSProtoBattleInfoReduce' && battleTeamRead?.route?.run_id),
                         // Scoped task retries still run observers and encoding.
                         // Persist real changes; a pure terminal ACK needs no write.
@@ -3009,6 +3029,9 @@ export class Game {
                         persistWhen:
                             e.name === 'CSProtoBattleInfoReduce'
                                 ? (draft, base) =>
+                                      (this.store.layoutVersion === 5 &&
+                                          (draft.combat?.enemyTerminals !== base.combat?.enemyTerminals ||
+                                              taskProgressChanged(draft, base))) ||
                                       draft.abyss !== base.abyss ||
                                       (draft.npcFastKillProgress?.revision ?? 0) !==
                                           (base.npcFastKillProgress?.revision ?? 0) ||

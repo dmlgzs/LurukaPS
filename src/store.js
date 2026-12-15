@@ -10,6 +10,7 @@ import {
     sealDamageJournal,
     BreakReceiptSnapshot,
     restoreDamageJournal,
+    sharesDamageJournal,
     reusableDamageRecord,
     forkCombatJournal,
     journalCount,
@@ -157,6 +158,10 @@ export class Store {
     }
     #pendingSnapshot(id, draft, connection = this.#connections.get(id)) {
         const { state, revision } = draft
+        if (draft.scene && connection?.revision === revision && draft.scene.index.session?.scope === connection.scope) {
+            this.#assertWritable(id)
+            return draft.scene
+        }
         // A first online save must also retire legacy connection-scoped
         // telemetry. Never borrow another session's committed projection.
         if (draft.movementOnly && connection?.revision === revision && this.#connections.get(id) === connection) {
@@ -492,6 +497,32 @@ export class Store {
         })
         return snap
     }
+    #stageScene(id, owner, baseline, snap) {
+        const session = snap.index?.session
+        if (
+            !owner?.resident ||
+            !session?.observation ||
+            owner.resident.header !== baseline?.header ||
+            this.deferredFull(id)
+        )
+            return
+        if (session.resident) snap.narrow = true
+        else {
+            const journal = this.#journals.get(id)?.journal
+            if (
+                !isDeepStrictEqual(session.values, owner.values) ||
+                !isDeepStrictEqual(session.energy, owner.energy) ||
+                (journal !== snap.journal &&
+                    !(journal && snap.journal && sharesDamageJournal(journal, snap.journal)) &&
+                    !isDeepStrictEqual(journal, snap.journal))
+            )
+                return
+            const state = this.#sections.sceneView(owner.resident.state, baseline, snap)
+            if (!state) return
+            session.resident = { header: snap.index.header, state }
+        }
+        return forkAchievementSources(session, session.resident.state, true)
+    }
     #edit(id, query = false, managedRows = false, local = false) {
         this.#assertWritable(id)
         if (this.layoutVersion !== 5) return this.load(id)
@@ -499,11 +530,12 @@ export class Store {
         if (pending && !query && !managedRows) return this.load(id)
         // Only COW transactions may borrow an online image. Mutable callers
         // (including related-player edits) still get their own decoded copy.
-        const owner = !pending && (local || query) && this.#connections.get(id)
+        const owner = (!pending || pending.scene) && (local || query) && this.#connections.get(id)
         const index = owner && this.#sections.onlineIndex(id)
         const row = pending ?? index?.header ?? this.playerById.get(id)
         if (!row) throw Error('Player not found')
         const transaction = { revision: row.revision, managedRows, local }
+        if (pending?.scene && index?.revision === row.revision) transaction.baseline = index
         let source = pending?.state
         if (!source && index?.header === row && owner.resident?.header === row && owner.revision === row.revision) {
             transaction.baseline = index
@@ -541,6 +573,7 @@ export class Store {
             if (current?.scope !== scope) {
                 const pending = this.pending.get(id)
                 if (current && pending) {
+                    delete pending.scene
                     const state = (pending.state = { ...pending.state })
                     if (bossTrace(state.bossBattleTrace)) delete state.bossBattleTrace
                     if (state.combat && typeof state.combat === 'object' && !Array.isArray(state.combat)) {
@@ -807,17 +840,7 @@ export class Store {
                     movementOnly(state, base)
                 )
                     draft.movementOnly = true
-                this.pending.set(id, draft)
-                // Leave room for new owners while the writer is busy. One
-                // turn can enqueue many actors; seal them together after it.
-                if (!pending && this.pending.size * 2 >= this.#pendingLimit && !this.#flight && !this.#scheduled) {
-                    this.#scheduled = true
-                    queueMicrotask(() => {
-                        this.#scheduled = false
-                        if (this.db.open && this.pending.size * 2 >= this.#pendingLimit) this.#flushTick()
-                    })
-                }
-                if (!pending) this.#flushed.delete(id)
+                this.#enqueue(id, draft)
             }
             return result
         }
@@ -832,8 +855,10 @@ export class Store {
             !this.commitHook &&
             this.#connections.has(id)
         if (background) this.#totalChanges ??= this.db.prepare('SELECT total_changes()').pluck()
+        if (background && this.requiresDrain(id)) this.#drain(id)
         let unchanged = false,
             prepared,
+            staged,
             cleanIndex,
             checkedState,
             committed
@@ -861,11 +886,11 @@ export class Store {
                     return related.get(peer).state
                 }
                 const owner = observation && this.#connections.get(id)
+                const prior = this.pending.get(id)
                 const observed =
                     !!owner &&
-                    !this.pending.has(id) &&
                     owner.revision === primary.revision &&
-                    owner.observation === observation.key
+                    (prior ? prior.scene?.index.session?.observation : owner.observation) === observation.key
                 const finishSources =
                     achievementSources && !observed
                         ? watchAchievementWrites(state, primary.source, primary.borrowed)
@@ -895,7 +920,10 @@ export class Store {
                 for (const peer of related.size ? ids.slice().sort((a, b) => a - b) : ids) {
                     const draft = peer === id ? primary : related.get(peer)
                     const snap =
-                        (observed && !related.size && this.#presenceSnapshot(peer, draft, owner)) ||
+                        (observed &&
+                            !related.size &&
+                            (!prior || prior.scene?.narrow) &&
+                            this.#presenceSnapshot(peer, draft, owner)) ||
                         this.#snapshot(
                             peer,
                             draft.projection ? draft.projection() : draft.state,
@@ -915,6 +943,7 @@ export class Store {
                     if (background && !related.size && !state.sharedTeamRun && this.#totalChanges.get() === writes) {
                         const logs = [...(this.pending.get(id)?.logs ?? []), { messageId, createdAt: Date.now() }]
                         prepared = { id, revision: draft.revision, logs, ...snap }
+                        staged = this.#stageScene(id, owner, primary.baseline, prepared)
                         return result
                     }
                     this.#sql.save(peer, draft.revision, snap)
@@ -934,6 +963,10 @@ export class Store {
                 throw Object.assign(Error('Player connection replaced before commit'), {
                     code: ErrorCode.PlayerNotOnline,
                 })
+            if (staged) {
+                this.#enqueue(id, { state: staged, revision: prepared.revision, logs: prepared.logs, scene: prepared })
+                return result
+            }
             // The private generation is never visible through pending. Keep the
             // original pending prefix intact until the worker commits both.
             const job = { direct: id, rows: [prepared], ...Promise.withResolvers() }
@@ -959,6 +992,19 @@ export class Store {
             }
         if (committed && !this.db.inTransaction) retainSnapshot(this.#flushed, id, published.get(id)[0], committed)
         return result
+    }
+    #enqueue(id, draft) {
+        const first = !this.pending.has(id)
+        this.pending.set(id, draft)
+        if (!first) return
+        this.#flushed.delete(id)
+        if (this.pending.size * 2 >= this.#pendingLimit && !this.#flight && !this.#scheduled) {
+            this.#scheduled = true
+            queueMicrotask(() => {
+                this.#scheduled = false
+                if (this.db.open && this.pending.size * 2 >= this.#pendingLimit) this.#flushTick()
+            })
+        }
     }
     nextSequence(name, max = 0xffffffff) {
         if (!this.db.inTransaction) throw Error('Sequence allocation requires a transaction')
@@ -1113,6 +1159,7 @@ export class Store {
             const row = {
                 id,
                 state: draft.state,
+                scene: draft.scene,
                 movementOnly: draft.movementOnly,
                 revision: draft.revision,
                 logs: draft.logs ?? [],
