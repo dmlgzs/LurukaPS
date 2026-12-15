@@ -73,9 +73,10 @@ export function decodeFrame(raw, { encryptionKey, gcmCipher } = {}) {
         payload: b[4] & 1 ? decompressLz4(payload) : payload,
     }
 }
+const emptyBuffer = Buffer.alloc(0)
 export class FrameReader {
     constructor({ encryptionKey, gcmCipher } = {}) {
-        this.buffer = Buffer.alloc(0)
+        this.buffer = emptyBuffer
         this.setEncryptionKey(encryptionKey)
         if (gcmCipher) this.setGcmCipher(gcmCipher)
     }
@@ -90,23 +91,27 @@ export class FrameReader {
         this.encryptionKey = undefined
         this.gcmCipher = cipher
     }
+    append(chunk) {
+        this.buffer = this.buffer.length ? Buffer.concat([this.buffer, chunk]) : chunk
+    }
+    readFrame() {
+        if (this.buffer.length < 4) return
+        const size = this.buffer.readUInt32BE(0)
+        if (size < HEADER_SIZE || size > MAX_FRAME) {
+            if (httpRequestPrefixes.has(this.buffer.toString('latin1', 0, 4)))
+                throw Error('HTTP request prefix on game TCP port; use the HTTP/API or GM web port')
+            throw Error(`Invalid frame length ${size}`)
+        }
+        if (this.buffer.length < size) return
+        const frame = decodeFrame(this.buffer.subarray(0, size), this)
+        this.buffer = this.buffer.length === size ? emptyBuffer : this.buffer.subarray(size)
+        return frame
+    }
     feed(chunk, onFrame) {
-        this.buffer = Buffer.concat([this.buffer, chunk])
+        this.append(chunk)
         const frames = []
-        while (this.buffer.length >= 4) {
-            const size = this.buffer.readUInt32BE(0)
-            if (size < HEADER_SIZE || size > MAX_FRAME) {
-                if (httpRequestPrefixes.has(this.buffer.toString('latin1', 0, 4)))
-                    throw Error('HTTP request prefix on game TCP port; use the HTTP/API or GM web port')
-                throw Error(`Invalid frame length ${size}`)
-            }
-            if (this.buffer.length < size) break
-            const frame = decodeFrame(this.buffer.subarray(0, size), {
-                encryptionKey: this.encryptionKey,
-                gcmCipher: this.gcmCipher,
-            })
+        for (let frame; (frame = this.readFrame());) {
             frames.push(frame)
-            this.buffer = this.buffer.subarray(size)
             onFrame?.(frame)
         }
         return frames

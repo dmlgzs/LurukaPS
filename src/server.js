@@ -17,6 +17,7 @@ import { ReplayWindow } from './replay.js'
 import net from 'node:net'
 import http from 'node:http'
 import { once } from 'node:events'
+import { setImmediate as yieldTurn } from 'node:timers/promises'
 import { Protocol } from './protocol.js'
 import { Store } from './store.js'
 import { Tables } from './player.js'
@@ -300,7 +301,23 @@ export async function startServer(config, logger = console) {
             let paused = false
             session.recentFrames ??= []
             try {
-                for (const frame of reader.feed(chunk)) {
+                reader.append(chunk)
+                // Bound the work of a coalesced burst, including decompression.
+                // Keep the unread suffix on this connection, never queue decoded requests.
+                let deadline = performance.now() + 3,
+                    processed = 0
+                while (reader.buffer.length >= 4) {
+                    if (processed && (processed >= 16 || performance.now() >= deadline)) {
+                        socket.pause()
+                        paused = true
+                        await yieldTurn()
+                        if (closing || socket.destroyed || (session.id && !commitOwner())) return
+                        deadline = performance.now() + 3
+                        processed = 0
+                    }
+                    const frame = reader.readFrame()
+                    if (!frame) break
+                    processed++
                     activeFrame = frame
                     // Backpressure only this stream. Do not advance replay or
                     // process a queued frame if reconnect changed ownership.

@@ -60,7 +60,15 @@ async function fixture(run) {
         const prefix = path.resolve(os.tmpdir()) + path.sep + 'lurukaps-gcm-network-'
         assert(path.resolve(directory).startsWith(prefix))
         for (const name of fs.readdirSync(directory)) {
-            assert(['network.sqlite', 'network.sqlite-journal', 'diagnostics.jsonl'].includes(name))
+            assert(
+                [
+                    'network.sqlite',
+                    'network.sqlite-journal',
+                    'network.sqlite.lock',
+                    'network.sqlite.owner.sqlite',
+                    'diagnostics.jsonl',
+                ].includes(name),
+            )
             fs.unlinkSync(path.join(directory, name))
         }
         fs.rmdirSync(directory)
