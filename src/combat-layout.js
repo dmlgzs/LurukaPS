@@ -1039,6 +1039,7 @@ const rowKey = (kind, key) => kind + '\0' + key
 export class CombatLayout {
     #collections
     #layouts
+    #presenceLayouts
     #readIndex
     #cache = new Map()
     #online = new Map()
@@ -1051,6 +1052,7 @@ export class CombatLayout {
         this.write = changeWriter(db)
         this.rankReader = rankReader(db)
         this.#layouts = writableLayouts(db, !!this.rankReader)
+        this.#presenceLayouts = new Map([...this.#layouts].filter(([, spec]) => spec.path[0] === 'worldObjectAoi'))
         this.select = db.prepare(`SELECT revision,${coords},${storedCoreColumns(db)} FROM players WHERE account_id=?`)
         // Historical presentation rows only use two actor fields. Avoid
         // copying all HP, charge, clock and energy columns for every map.
@@ -1414,6 +1416,58 @@ export class CombatLayout {
         if (borrow && !index.groups.has('ext.preview') && state.petCatchPreviews) Object.freeze(state.petCatchPreviews)
         if (borrow && state.combatEnemyPresentations) Object.freeze(state.combatEnemyPresentations)
         return index
+    }
+    // The caller has proved all other branches unchanged. Reuse the committed
+    // index and codecs; only the lease collections and display rows can differ.
+    packPresence(id, revision, state, old) {
+        if (
+            !old ||
+            this.#online.get(id) !== old ||
+            old.header?.revision !== revision ||
+            this.#presenceLayouts.size !== 2 ||
+            !object(state.worldObjectAoi?.agents)
+        )
+            return
+        const header = JSON.parse(old.header.state)
+        const maps = state.combatEnemyPresentations
+        if (maps !== undefined && !object(maps)) return
+        if (!same(Object.keys(maps ?? {}), Object.keys(header.combatEnemyPresentations ?? {}))) return
+        const delta = packCollections(
+            { worldObjectAoi: state.worldObjectAoi },
+            old.collections,
+            freeze,
+            null,
+            this.#presenceLayouts,
+        )
+        const collections = new Map(old.collections)
+        let chars = old.chars
+        for (const [name, g] of delta.groups) {
+            const prior = old.collections.get(name)
+            if (!prior) return
+            collections.set(name, g)
+            chars += g.chars - prior.chars
+            header.__collections[name] = delta.sizes[name]
+        }
+        const rows = [],
+            groups = new Map(old.groups)
+        for (const map of Object.keys(maps ?? {})) {
+            const kind = presentation + map,
+                prior = groups.get(kind)
+            if (!prior) return
+            if (unopenedMaps.get(Object.getOwnPropertyDescriptor(maps, map)?.get) === prior) continue
+            if (!object(maps[map])) return
+            const g = packGroup(kind, maps[map], prior, rows)
+            groups.set(kind, g)
+            chars += g.chars - prior.chars
+            header.__v5Rows += g.rows.size - prior.rows.size
+        }
+        const json = JSON.stringify(header)
+        return {
+            json: json === old.header.state ? null : json,
+            sections: {},
+            index: { ...old, collections, groups, chars, header: { state: json, revision: revision + 1 } },
+            changes: { rows, collections: delta.changes, core: [], position: [] },
+        }
     }
     packMovement(id, revision, world) {
         const old = this.#online.get(id)

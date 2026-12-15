@@ -5,6 +5,7 @@ import { configuration } from '../src/config.js'
 import { Tables, seedPlayer } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
+import { CombatLayout } from '../src/combat-layout.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { enemyDefinition } from '../src/enemy-state.js'
@@ -421,7 +422,8 @@ function fixture(name, firstBattle = false, layoutVersion) {
     }
 }
 
-test('v5 presence reuses only a committed quiet generation and retries the same wire sequence after failure', () => {
+test('v5 presence reuses only a committed quiet generation and retries the same wire sequence after failure', (t) => {
+    const narrow = t.mock.method(CombatLayout.prototype, 'packPresence')
     const f = fixture('aoi-window', false, 5),
         id = logged[0]
     let now = 1800000000
@@ -456,7 +458,17 @@ test('v5 presence reuses only a committed quiet generation and retries the same 
         assert.equal(f.savedHash(), previous)
         const retried = add()
         assert.deepEqual(seen.slice(-2), [true, true])
+        assert(narrow.mock.calls.at(-1)?.result, 'the stable retry used the presence-only snapshot')
+        const issued = f.state()
+        assert(issued.worldObjectAoi.agents[id].active)
+        f.store.db.exec(
+            "CREATE TRIGGER reject_presence BEFORE UPDATE ON world_progress WHEN OLD.kind='worldObjectAoi.agents' BEGIN SELECT RAISE(ABORT,'reject lease');END",
+        )
+        assert.throws(remove, /reject lease/)
+        assert.deepEqual(f.state(), issued)
+        f.store.db.exec('DROP TRIGGER reject_presence')
         remove()
+        assert.equal(f.state().worldObjectAoi.agents[id].active, false)
         assert.equal(seen.at(-1), true)
         f.edit((s) => {
             s.extraMarker = 123

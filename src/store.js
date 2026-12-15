@@ -1,5 +1,5 @@
 import { CombatLayout, createLayout, ensureLayoutColumns } from './combat-layout.js'
-import { queryDraft } from './query-draft.js'
+import { queryDraft, readDraftField } from './query-draft.js'
 import { manageWorld } from './world-object-draft.js'
 import { managePets } from './roster-draft.js'
 import { copyWithTrackedRows, forkAchievementSources, invalidateAchievementSources } from './dirty-rows.js'
@@ -89,6 +89,7 @@ function connectionField(key, value, scope, ownsSummons) {
     }
 }
 const bossTrace = (value) => Array.isArray(value) && value.length <= 32
+const presenceFields = new Set(['worldObjectAoi', 'combatEnemyPresentations'])
 // Private, process-only snapshot. Decode once per reader instead of cloning
 // on both sides of the commit. The base V8 codec copies typed array backing
 // stores on read, so a detached draft cannot modify the saved bytes.
@@ -231,7 +232,7 @@ export class Store {
             const session = index?.session?.scope === connection.scope ? index.session : undefined
             connection.values = session?.values
             connection.energy = session?.energy
-            connection.observation = session?.observation
+            connection.observation = session === connection ? undefined : session?.observation
             forkAchievementSources(session, connection)
         }
         if (index?.session) delete index.session
@@ -465,6 +466,27 @@ export class Store {
         const row = this.playerById.get(id)
         if (!row) throw Error('Player not found')
         return { state: this.#decode(id, row), revision: row.revision }
+    }
+    #presenceSnapshot(id, draft, connection) {
+        if (!draft.unchanged(presenceFields)) return
+        const snap = this.#sections.packPresence(
+            id,
+            draft.revision,
+            {
+                worldObjectAoi: readDraftField(draft.state, 'worldObjectAoi'),
+                combatEnemyPresentations: readDraftField(draft.state, 'combatEnemyPresentations'),
+            },
+            draft.baseline,
+        )
+        if (!snap) return
+        const live = this.#journals.get(id)
+        if (live?.revision === draft.revision) snap.journal = live.journal
+        snap.index.session = forkAchievementSources(draft.state, {
+            scope: connection.scope,
+            values: connection.values,
+            energy: connection.energy,
+        })
+        return snap
     }
     #edit(id, query = false, managedRows = false, local = false) {
         this.#assertWritable(id)
@@ -855,12 +877,14 @@ export class Store {
                 const ids = [id, ...related.keys()]
                 for (const peer of related.size ? ids.slice().sort((a, b) => a - b) : ids) {
                     const draft = peer === id ? primary : related.get(peer)
-                    const snap = this.#snapshot(
-                        peer,
-                        draft.projection ? draft.projection() : draft.state,
-                        draft.revision,
-                        draft.baseline,
-                    )
+                    const snap =
+                        (observed && !related.size && this.#presenceSnapshot(peer, draft, owner)) ||
+                        this.#snapshot(
+                            peer,
+                            draft.projection ? draft.projection() : draft.state,
+                            draft.revision,
+                            draft.baseline,
+                        )
                     if (
                         owner &&
                         !related.size &&
