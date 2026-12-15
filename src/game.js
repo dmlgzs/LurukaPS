@@ -44,7 +44,7 @@ import {
 } from './dirty-rows.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { readDraftField } from './query-draft.js'
-import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
+import { prepareWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
 import { refreshWorldBossRespawns } from './world-boss-respawn.js'
 import { worldBossRespawnDue } from './world-boss-respawn-state.js'
@@ -1294,6 +1294,20 @@ export class Game {
             ...meta,
         }
     }
+    appendWorldCalendar(context, packet, before) {
+        const plan = prepareWorldDailyCollections(context)
+        if (!plan) return false
+        for (const { value, fullScene } of plan.messages) {
+            if (fullScene) context.pushBefore('CSProtoWorldMapSync', value)
+            else {
+                const p = packet('CSProtoWorldMapSync', value)
+                if (p) before.push(p)
+                const mode = sceneModePayload(context.tables, context.state)
+                if (mode) before.push(this.packet('CSProtoSceneModeChange', mode))
+            }
+        }
+        return plan.changed
+    }
     appendJourneySystemUnlock(packets, context, ids) {
         notifyJourneySystemUnlock(
             {
@@ -2448,7 +2462,7 @@ export class Game {
                 if (household) refreshDnaTrees(this.tables, state, now)
                 // Publish a calendar reset from a live context, including warm
                 // reconnects; login preparation must not consume it silently.
-                const calendar = !battleReport && refreshWorldDailyCollections(context)
+                const calendar = !battleReport && this.appendWorldCalendar(context, statePacket, before)
                 if (creating) prepareWorldAppearance(context)
                 if (!battleReport) observeMountNoFood(context)
                 if (!battleReport && state.homeEmptyWorkProgress?.nextAt)
@@ -2829,7 +2843,10 @@ export class Game {
                         local: presence || ecology,
                         observation,
                         achievementSources:
-                            this.store.layoutVersion === 5 && e.name !== 'CSProtoBattleInfoReduce' && !combatNotice,
+                            this.store.layoutVersion === 5 &&
+                            e.name !== 'CSProtoBattleInfoReduce' &&
+                            !combatNotice &&
+                            this.tables,
                         defer:
                             deferredMessages.has(e.name) &&
                             !(this.store.layoutVersion === 5 && durableProgress.has(e.name)) &&
@@ -3573,7 +3590,7 @@ export class Game {
                 return delivered
             },
             systemUnlockPersistence({
-                achievementSources: this.store.layoutVersion === 5,
+                achievementSources: this.store.layoutVersion === 5 && this.tables,
                 skipUnchanged: achievementReady,
                 defer: !durable,
                 managedRows: durable,
@@ -3641,7 +3658,12 @@ export class Game {
             state.combat?.npcDuel?.map_id === state.world.map_id
                 ? npcArenaClockSnapshot({ state, now, arena_now_ms: this.arenaTime(now) })
                 : null
-        return [
+        // Producers below may initialize home, activity and calendar facts.
+        // Observe only after they finish, then encode at the original wire slot.
+        // This removes both the entry-wide write watcher and a second pass on
+        // the first ordinary request; no work is moved into another request.
+        const achievementSlot = Symbol('achievement')
+        const packets = [
             this.packet('CSProtoEnterGameCallbackStart', {
                 reconnect: !!r.reconnect,
                 player_id: session.id,
@@ -3734,23 +3756,7 @@ export class Game {
             this.packet('SCProtoOculusSync', astraxiomSnapshot(this.tables, state)),
             this.packet('CSProtoWorldBossChestInfoSync', bossFirstChestInfo(this.tables, state)),
             ...(this.noviceTasks ? [this.packet('CSProtoNoviceTaskInfoSync', this.noviceTasks.initial(state))] : []),
-            this.packet(
-                'CSProtoAchievementSync',
-                achievementSnapshot(
-                    this.tables,
-                    state,
-                    now,
-                    undefined,
-                    this.store.layoutVersion === 5 &&
-                        !state.sharedTeamRun &&
-                        !state.multiCampaign &&
-                        !state.storyCampaign &&
-                        !state.cultTrial &&
-                        !state.abyssRun &&
-                        !state.entrust?.run &&
-                        !state.trialGroup,
-                ),
-            ),
+            achievementSlot,
             this.packet('SCProtoJourneySync', journeySnapshot(this.tables, state)),
             this.packet('SCProtoBattlePassSync', battlePassSnapshot(this.tables, state, now)),
             this.packet('CSProtoDailyActiveInfoSync', initialActiveSnapshot(this.tables, state, now)),
@@ -3914,5 +3920,19 @@ export class Game {
                       .map((value) => this.packet('CSProtoMultiCampaignSetTeamOptionSync', value))
                 : []),
         ]
+        const tracked =
+            this.store.layoutVersion === 5 &&
+            !state.sharedTeamRun &&
+            !state.multiCampaign &&
+            !state.storyCampaign &&
+            !state.cultTrial &&
+            !state.abyssRun &&
+            !state.entrust?.run &&
+            !state.trialGroup
+        packets[packets.indexOf(achievementSlot)] = this.packet(
+            'CSProtoAchievementSync',
+            achievementSnapshot(this.tables, state, now, undefined, tracked ? 'tracked' : false),
+        )
+        return packets
     }
 }

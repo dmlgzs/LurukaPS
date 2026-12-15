@@ -2,6 +2,7 @@ import { markAchievementSource, readBag, readDraftField, trackedRows } from './d
 import { worldWriteCheck } from './world-object-draft.js'
 import { hasPetDraft, petView } from './roster-draft.js'
 import { isDeepStrictEqual } from 'node:util'
+import { worldAchievementSources } from './achievement-world-sources.js'
 
 const roots = new Map()
 function sources(fields, keys) {
@@ -125,8 +126,8 @@ sources('mallDebtPack', 'card-stock')
 sources('pets', 'home-precise-station')
 
 export const ordinaryAchievementSources = new Set([...roots.values()].flatMap((keys) => [...keys]))
-// These domains can still be prepared by the login snapshots emitted after
-// AchievementSync. Recheck their consumers once on the first ordinary RPC.
+// Legacy entry callers can prepare these domains after observing achievements.
+// Prepared entry snapshots instead establish their baseline after all producers.
 export const entryAchievementSources = new Set(
     ['home', 'homeExchange', 'activities', 'entrust', 'dormClientProgress', 'weeklyDungeonQuota', 'mailboxV1'].flatMap(
         (field) => [...roots.get(field)],
@@ -173,16 +174,30 @@ const inputs = {
 const identity = (value) => value
 const selectors = new Map(Object.entries(inputs).map(([name, fields]) => [name, Object.entries(fields)]))
 const whole = [[null, identity]]
-export function watchAchievementWrites(state, base, borrowed) {
+function watchWorldSources(state, keys, tables) {
+    let notified
+    const classify =
+        tables?.find &&
+        ((key, before, after) => {
+            if (notified?.size === keys.size) return
+            for (const source of worldAchievementSources(tables, key, before, after, keys))
+                (notified ??= new Set()).add(source)
+        })
+    const changed = worldWriteCheck(state, classify || undefined)
+    if (!changed) return
+    return () => {
+        if (changed()) for (const source of classify ? (notified ?? []) : keys) markAchievementSource(state, source)
+        notified?.clear()
+    }
+}
+export function watchAchievementWrites(state, base, borrowed, sourceTables) {
     const restore = [],
         check = []
     for (const [field, keys] of roots) {
         const descriptor = Object.getOwnPropertyDescriptor(state, field)
-        const worldChanged = field === 'worldObjects' && worldWriteCheck(state)
+        const worldChanged = field === 'worldObjects' && watchWorldSources(state, keys, sourceTables)
         if (worldChanged) {
-            check.push(() => {
-                if (worldChanged()) for (const source of keys) markAchievementSource(state, source)
-            })
+            check.push(worldChanged)
             continue
         }
         const managed = field === 'pets' && hasPetDraft(state) ? petView : null

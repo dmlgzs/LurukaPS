@@ -34,6 +34,7 @@ import {
     sealCollection,
     inOrder,
     restoreCollections,
+    collectionView,
 } from './entity-layout.js'
 const location = {
     map_id: 'current_map_id',
@@ -1057,6 +1058,7 @@ export class CombatLayout {
     #layouts
     #presenceLayouts
     #idleLayouts
+    #calendarLayouts
     #readIndex
     #cache = new Map()
     #online = new Map()
@@ -1071,6 +1073,18 @@ export class CombatLayout {
         this.#layouts = writableLayouts(db, !!this.rankReader)
         this.#presenceLayouts = new Map([...this.#layouts].filter(([, spec]) => spec.path[0] === 'worldObjectAoi'))
         this.#idleLayouts = new Map([...this.#presenceLayouts, ['home', this.#layouts.get('home')]])
+        this.#calendarLayouts = new Map(
+            [...this.#layouts].filter(([name]) =>
+                [
+                    'worldObjectAoi',
+                    'worldObjectAoi.agents',
+                    'worldObjects',
+                    'worldDailyCollectionClock',
+                    'battlePass',
+                    'battlePass.seasons',
+                ].includes(name),
+            ),
+        )
         this.select = db.prepare(`SELECT revision,${coords},${storedCoreColumns(db)} FROM players WHERE account_id=?`)
         // Historical presentation rows only use two actor fields. Avoid
         // copying all HP, charge, clock and energy columns for every map.
@@ -1146,7 +1160,7 @@ export class CombatLayout {
     }
     // Rebind only the two branches owned by packPresence. No mutable handler
     // reference or chain of older player generations is kept alive.
-    presenceView(source, index) {
+    presenceView(source, index, calendar = false) {
         const next = copySceneRoot(source)
         const groups = index.collections
         next.worldObjectAoi = {
@@ -1158,6 +1172,22 @@ export class CombatLayout {
             for (const map of Object.keys(source.combatEnemyPresentations))
                 deferDisplay(maps, map, index.groups.get(presentation + map), true)
             next.combatEnemyPresentations = Object.freeze(maps)
+        }
+        if (calendar) {
+            for (const name of ['worldObjects', 'worldDailyCollectionClock']) {
+                const group = groups.get(name)
+                if (group) next[name] = collectionView(name, group, freeze)
+            }
+            const pass = groups.get('battlePass')
+            if (pass) {
+                next.battlePass = {
+                    ...collectionView('battlePass', pass, freeze),
+                    ...(groups.has('battlePass.seasons')
+                        ? { seasons: collectionView('battlePass.seasons', groups.get('battlePass.seasons'), freeze) }
+                        : {}),
+                }
+                Object.freeze(next.battlePass)
+            }
         }
         return next
     }
@@ -1504,8 +1534,9 @@ export class CombatLayout {
         return index
     }
     // The caller has proved all other branches unchanged. Reuse the committed
-    // index and codecs; only the lease collections and display rows can differ.
-    packPresence(id, revision, state, old, staged, idleClock) {
+    // index and codecs; only the declared lease/calendar partitions and display
+    // rows can differ. Unsupported structures retain the complete save path.
+    packPresence(id, revision, state, old, staged, idleClock, calendar = false) {
         if (
             !old ||
             this.#online.get(id) !== old ||
@@ -1521,22 +1552,42 @@ export class CombatLayout {
         const maps = state.combatEnemyPresentations
         if (maps !== undefined && !object(maps)) return
         if (!same(Object.keys(maps ?? {}), Object.keys(header.combatEnemyPresentations ?? {}))) return
-        const plan = idleClock ? this.#idleLayouts : this.#presenceLayouts
+        let plan = calendar ? this.#calendarLayouts : this.#presenceLayouts
+        if (idleClock) plan = calendar ? new Map([...plan, ['home', this.#layouts.get('home')]]) : this.#idleLayouts
         const input = { worldObjectAoi: state.worldObjectAoi }
+        if (calendar) {
+            for (const name of ['worldObjects', 'worldDailyCollectionClock', 'battlePass']) {
+                if (state[name] !== undefined && !plan.has(name)) return
+                input[name] = state[name]
+            }
+            if (input.battlePass?.seasons !== undefined && !plan.has('battlePass.seasons')) return
+        }
         if (idleClock) {
             const head = current.collections.get('home')?.value.head
             if (!plan.get('home') || !head?.productionWork) return
             input.home = { ...head, productionWork: { ...head.productionWork, settledAt: idleClock } }
         }
         const delta = packCollections(input, old.collections, freeze, null, plan)
+        // A disappearing namespace needs the complete structural validator.
+        // A newly prepared calendar namespace can be added without opening combat.
+        for (const name of plan.keys()) if (current.collections.has(name) && !delta.groups.has(name)) return
         const collections = new Map(current.collections)
         let chars = current.chars
+        let added = false
         for (const [name, g] of delta.groups) {
             const prior = current.collections.get(name)
-            if (!prior) return
+            if (!prior && !calendar) return
+            added ||= !prior
             collections.set(name, g)
-            chars += g.chars - prior.chars
+            chars += g.chars - (prior?.chars ?? 0)
             header.__collections[name] = delta.sizes[name]
+        }
+        if (added) {
+            const sizes = {}
+            for (const name of this.#layouts.keys())
+                if (Object.hasOwn(header.__collections, name)) sizes[name] = header.__collections[name]
+            if (Object.keys(sizes).length !== Object.keys(header.__collections).length) return
+            header.__collections = sizes
         }
         if (staged) for (const row of staged.changes.collections) if (!plan.has(row[0])) delta.changes.push(row)
         const rows = [],

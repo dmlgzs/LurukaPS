@@ -1042,6 +1042,11 @@ export function copyDecoded(value) {
     }
     return copy
 }
+export function collectionView(name, group, freeze) {
+    const spec = layouts.get(name)
+    if (!spec || !group) throw Error('Unknown stored collection ' + name)
+    return spec.join ? (group.view ??= freeze(spec.join(group.value))) : group.value
+}
 export function restoreCollections(state, index, borrow, managedRows, freeze, local = false) {
     const owned = new Set()
     const sizes = state.__collections ?? {}

@@ -252,7 +252,7 @@ test('committed v5 entry carries its observation into the first ordinary transac
         if (previous === undefined) delete process.env.LURUKAPS_TEST_LAYOUT
         else process.env.LURUKAPS_TEST_LAYOUT = previous
     }
-    const { store, tables, call, protocol } = f,
+    const { store, tables, call, protocol, game } = f,
         session = {},
         now = 1800000000
     try {
@@ -267,10 +267,38 @@ test('committed v5 entry carries its observation into the first ordinary transac
         }
         assert.throws(enter, /late entry codec failure/)
         assert.equal(baseline(), undefined)
+        protocol.encode = function (name, ...args) {
+            if (name === this.byName.get('CSProtoAchievementSync').rsp) throw Error('final observation codec failure')
+            return encode.call(this, name, ...args)
+        }
+        assert.throws(enter, /final observation codec failure/)
+        assert.equal(baseline(), undefined, 'a final-stage failure must not publish prepared observation state')
         protocol.encode = encode
-        enter()
+        let prepared = false,
+            observed = 0
+        const snapshot = game.activities.snapshot,
+            packet = game.packet
+        game.activities.snapshot = function (...args) {
+            const value = snapshot.apply(this, args)
+            prepared = true
+            return value
+        }
+        game.packet = function (name, ...args) {
+            if (name === 'CSProtoAchievementSync') {
+                assert(prepared, 'entry observation must follow its late data producers')
+                observed++
+            }
+            return packet.call(this, name, ...args)
+        }
+        const packets = enter(),
+            ids = packets.map((p) => p.id)
+        assert.equal(observed, 1)
+        assert(
+            ids.indexOf(protocol.byName.get('CSProtoAchievementSync').id) <
+                ids.indexOf(protocol.byName.get('SCProtoJourneySync').id),
+        )
         const dirty = baseline()
-        assert(dirty instanceof Set && !dirty.has('*') && dirty.has('home-state'))
+        assert(dirty instanceof Set && dirty.size === 0, 'prepared entry has no second blanket observation')
         const expected = f.state()
         expected.player.basic_info.lv = 10
         observeAchievements(tables, expected, now)

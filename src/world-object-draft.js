@@ -31,13 +31,14 @@ export function hasWorldDraft(state) {
 }
 // Keep the persistence delta intact. An editor may retain a row and mutate
 // it again after the first notification, so revisit every opened key.
-export function worldWriteCheck(state) {
+export function worldWriteCheck(state, notify) {
     const draft = draftOf(state)
     if (!draft) return
     const missing = Symbol(),
         saved = new Map()
     const row = (rows, key) => (Object.hasOwn(rows, key) ? rows[key] : missing)
-    let previous = draft.base
+    let previous = draft.base,
+        ready = false
     function changed() {
         if (draftOf(state) !== draft) {
             // A legacy accessor detached the map. Rebuild the last checkpoint
@@ -52,19 +53,23 @@ export function worldWriteCheck(state) {
             }
             const current = worldView(state)
             if (isDeepStrictEqual(previous, current)) return false
+            if (ready) notify?.(undefined, previous, current)
             previous = structuredClone(current)
             return true
         }
         let dirty = false
         for (const key of draft.keys) {
             const current = row(draft.rows, key)
-            if (isDeepStrictEqual(current, saved.has(key) ? saved.get(key) : row(previous, key))) continue
+            const before = saved.has(key) ? saved.get(key) : row(previous, key)
+            if (isDeepStrictEqual(current, before)) continue
+            if (ready) notify?.(key, before === missing ? undefined : before, current === missing ? undefined : current)
             saved.set(key, current === missing ? missing : structuredClone(current))
             dirty = true
         }
         return dirty
     }
     if (draft.keys.size) changed()
+    ready = true
     return changed
 }
 export function worldSnapshot(state, pets) {

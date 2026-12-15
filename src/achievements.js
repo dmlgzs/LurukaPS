@@ -359,7 +359,14 @@ export function achievementSnapshot(tables, state, now, selection, entry = false
     observeAchievements(tables, state, now, undefined, deadlines)
     // Only the transaction's private state holds this hint until Store publishes
     // the successful entry. Reward snapshots and legacy saves do not seed it.
-    if (entry) acceptAchievementSources(state, tables, now, deadlines, entryAchievementSources)
+    if (entry)
+        acceptAchievementSources(
+            state,
+            tables,
+            now,
+            deadlines,
+            entry === 'tracked' ? new Set() : entryAchievementSources,
+        )
     return buildSnapshot(tables, state, selection)
 }
 

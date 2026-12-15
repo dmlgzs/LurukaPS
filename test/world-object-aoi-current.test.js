@@ -10,6 +10,7 @@ import { changedRows, publishRows } from '../src/dirty-rows.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { enemyDefinition } from '../src/enemy-state.js'
+import { WorldObjectCatalog } from '../src/world-objects.js'
 import { ErrorCode } from '../src/error-codes.js'
 import {
     resetWorldObjectAoiSession,
@@ -557,6 +558,71 @@ test('Game: current first106001 wolf checkpoint receives matching11234 records, 
     }
 })
 
+test('Game: ordinary collection calendar leaves combat initialization independent and rolls back before an AOI reply', () => {
+    const f = fixture('calendar-with-live-enemy', false, 5),
+        id = logged[0]
+    const boundary = (Math.floor((1800000000 + 4 * 3600) / 86400) + 1) * 86400 - 4 * 3600
+    const fruit = new WorldObjectCatalog(tables).object(100, 200874)
+    const originalPacket = f.game.packet
+    try {
+        f.login()
+        f.call('TryCreateWorldObj', { objs: [id] })
+        f.hurt(id, 7)
+        f.edit((s) => {
+            s.worldObjects['100:200874'] = {
+                obj_id: 200874,
+                complete: true,
+                active: false,
+                time: boundary - 100,
+                next_time: boundary,
+                pos: fruit.pos,
+                claims: { 'step:1': true },
+            }
+            s.worldDailyCollectionClock = { version: 1, next_time: boundary }
+            s.combat.enemyAlivePending = { [id]: { generation: s.combat.enemyActivations[id].generation } }
+        })
+        f.game.clock = () => boundary
+        const before = f.state(),
+            saved = f.savedHash()
+        f.game.packet = function (name, value, ...rest) {
+            if (name === 'CSProtoWorldMapSync' && value.cmd === 38) throw Error('calendar encode rollback')
+            return originalPacket.call(this, name, value, ...rest)
+        }
+        const remove = () => f.call('TryDeleteWorldObj', { u64s: [id] })
+        assert.throws(remove, /calendar encode rollback/)
+        assert.deepEqual(f.state(), before)
+        assert.equal(f.savedHash(), saved)
+        f.game.packet = originalPacket
+        const frames = remove(),
+            after = f.state()
+        const maps = frames
+            .filter((p) => p.id === protocol.byName.get('CSProtoWorldMapSync').id)
+            .map((p) => protocol.decode(protocol.byName.get('CSProtoWorldMapSync').rsp, p.payload))
+        assert(maps.some((m) => m.cmd === 38 && m.map_info.default_objs.includes(200874)))
+        assert.equal(after.worldObjects['100:200874'].complete, false)
+        assert.deepEqual(after.combat.enemyAlivePending, before.combat.enemyAlivePending)
+        assert.equal(after.combat.runtimeEpoch, before.combat.runtimeEpoch)
+        assert.equal(after.combat.entities[id].hp, before.combat.entities[id].hp)
+        assert(!frames.some((p) => p.id === protocol.byName.get('CSProtoObjBattleInfoSync').id))
+        assert(frames.every((p) => !('worldCalendarOnly' in p)))
+        f.edit((s) => {
+            const row = s.worldObjects['100:200874']
+            row.complete = true
+            row.next_time = boundary
+            row.expand_data = { battle_group: { monsters: [] } }
+            s.worldDailyCollectionClock = { version: 1, next_time: boundary }
+        })
+        const conservative = remove()
+        assert(
+            conservative.some((p) => p.id === protocol.byName.get('CSProtoObjBattleInfoSync').id),
+            'a legacy row carrying battle data retains the complete scene publication',
+        )
+        assert.deepEqual(f.state().combat.enemyAlivePending, {})
+    } finally {
+        f.game.packet = originalPacket
+        f.store.close()
+    }
+})
 test('scope: readonly lease query admits an unhurt actor without a HP cache and rejects released/stale contexts without writes', () => {
     const c = scope(),
         id = logged[0]

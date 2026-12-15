@@ -56,10 +56,15 @@ export function queryDraft(base, managedRows = false, local = false) {
         if (key === 'pets') return petView(state)
         return state[key]
     }
-    function unchanged(except) {
-        const keys = Object.keys(base).filter((key) => unread.has(key) || base[key] !== undefined)
+    function unchanged(except, excludeRoots = false) {
+        let keys = Object.keys(base).filter((key) => unread.has(key) || base[key] !== undefined)
+        let current = Object.keys(state)
+        if (excludeRoots && except) {
+            keys = keys.filter((key) => !except.has(key))
+            current = current.filter((key) => !except.has(key))
+        }
         let i = 0
-        for (const key of Object.keys(state)) {
+        for (const key of current) {
             const untouched = borrowed(key)
             const value = untouched ? undefined : view(key)
             if (!untouched && value === undefined) continue
