@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mainEntrustFixture } from './main-entrust-clear-fixture.js'
+import { fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { createPets } from '../src/pets.js'
 import { createMutationSourceRuntime } from '../src/pet-mutation-source.js'
 import { ErrorCode } from '../src/error-codes.js'
@@ -16,10 +17,15 @@ import { MutationSourceSkipTag } from '../src/pet-mutation-state.js'
 function bind(f) {
     let ids
     f.edit((s) => {
+        // The normal starter has one occupied slot. Qualify the second
+        // permanent actor needed to observe one skipped and one credited pet.
+        fundCurrentCombatActors(f.tables, s)
         const pets = createPets(f.tables, s, 500001, 2, 1001, () => 0)
         ids = pets.map((p) => p.guid)
         const manager = s.player.group_mgrs.find((m) => m.type === 1)
         const slots = manager.groups.find((g) => g.id === manager.cur_group).heros
+        if (slots.length === 1)
+            slots.push({ hero_id: s.player.heros_info.heros.find((h) => h.conf_id === 107002).guid, pet_id: '0' })
         assert(slots.length >= 2)
         slots[1].hero_id = s.player.heros_info.heros.find((h) => h.guid !== slots[0].hero_id).guid
         for (let i = 0; i < 2; i++) {
@@ -59,6 +65,9 @@ test('source must keep actual primary claim working with one M1 pending and one 
         const ids = bind(f)
         f.win(1)
         f.edit((s) => {
+            // This case exercises a paid repeat claim. The initial free
+            // chest permits only one share and cannot earn mutation credit.
+            s.entrust.records[1].first_reward_claimed = true
             s.pets.find((p) => p.guid === ids[0]).mutation_info = 'bad'
         })
         f.game.rng = () => 0

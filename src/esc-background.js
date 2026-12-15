@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { readDraftField } from './query-draft.js'
 import { ensure } from './handlers/common.js'
 const catalogs = new WeakMap()
 const uint = (n) => Number.isInteger(n) && n >= 0 && n <= 0x7fffffff
@@ -49,32 +50,42 @@ function ledger(state) {
     )
     return data ?? { unlocked: [], tabs: {}, active_tab: 1 }
 }
-function sources(state) {
-    const heroes = state.player.heros_info.heros.filter((h) => !h.trail && [0, 1].includes(h.type ?? 0))
-    const skins = new Set(Object.values(state.unlockedHeroSkins ?? {}).flat())
-    const souls = state.player.soulessence_infos.soulessences
-    const tasks = new Set((state.taskRecords ?? []).filter((r) => r.count > 0).map((r) => r.task_id))
-    return { heroes, skins, souls, tasks }
-}
-function eligible(row, source) {
+function eligible(row, state, source) {
     if (![1, 2, 4, 5].includes(row.resType) || row.timelimit !== 0 || !row.terms.length) return false
     return row.terms.every(([kind, id, amount, ...extra]) => {
         if (extra.length || !uint(id) || id === 0) return false
-        if (kind === 2007) return amount === undefined && source.tasks.has(id)
+        if (kind === 2007) {
+            source.tasks ??= new Set(
+                (readDraftField(state, 'taskRecords') ?? []).filter((r) => r.count > 0).map((r) => r.task_id),
+            )
+            return amount === undefined && source.tasks.has(id)
+        }
         if (!uint(amount) || amount === 0) return false
-        if (kind === 12023) return source.heroes.some((h) => h.conf_id === id && h.hero_lv >= amount)
-        if (kind === 12284) return amount === 1 && source.skins.has(id)
+        if (kind === 12023) {
+            source.heroes ??= readDraftField(state.player, 'heros_info').heros.filter(
+                (h) => !h.trail && [0, 1].includes(h.type ?? 0),
+            )
+            return source.heroes.some((h) => h.conf_id === id && h.hero_lv >= amount)
+        }
+        if (kind === 12284) {
+            source.skins ??= new Set(Object.values(readDraftField(state, 'unlockedHeroSkins') ?? {}).flat())
+            return amount === 1 && source.skins.has(id)
+        }
         // A held instance proves GetSoulEssence. Historical consumption before
         // this ledger existed cannot be reconstructed and is not fabricated.
-        if (kind === 12285) return source.souls.filter((s) => s.id === id).length >= amount
+        if (kind === 12285)
+            return (
+                readDraftField(state.player, 'soulessence_infos').soulessences.filter((s) => s.id === id).length >=
+                amount
+            )
         return false
     })
 }
 export function prepareEscBackground(tables, state) {
     const old = ledger(state),
-        source = sources(state)
+        source = {}
     const unlocked = new Set(old.unlocked ?? [])
-    for (const row of catalogue(tables)) if (eligible(row, source)) unlocked.add(row.id)
+    for (const row of catalogue(tables)) if (!unlocked.has(row.id) && eligible(row, state, source)) unlocked.add(row.id)
     const next = [...unlocked].sort((a, b) => a - b)
     if (state.escBackground && JSON.stringify(next) === JSON.stringify(old.unlocked)) return false
     state.escBackground = { ...old, unlocked: next }

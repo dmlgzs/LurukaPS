@@ -1,4 +1,5 @@
 import { readDraftField } from './query-draft.js'
+import { trackedRows } from './dirty-rows.js'
 import { randomInt as defaultRandom } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -19,6 +20,7 @@ const object = (value) => value && typeof value === 'object' && !Array.isArray(v
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const positive = (value) => uint(value) && value > 0
 const indices = new WeakMap(),
+    verified = new WeakMap(),
     definitions = new WeakMap(),
     rosters = new WeakMap(),
     warned = new Set()
@@ -360,13 +362,14 @@ export function refreshRandomHabitats(
         leaseIds = groupRows(),
         sceneIds = groupRows(),
         replacements = new Set(),
-        conditions = new Map(),
-        catalog = new WorldObjectCatalog(c.tables)
+        conditions = new Map()
+    let catalog
     for (const row of rows) {
         if (rebirthIds && !rebirthIds.has(row.id)) continue
         const rebuilding = rebirthIds?.has(row.id) === true
         const key = `${map}:${row.id}`,
-            record = worldView(state)?.[key]
+            objects = worldView(state),
+            record = objects?.[key]
         if (record?.expand_data?.dynamic_obj) continue
         if (!rebuilding && !initialize && !record?.claims?.random_habitat && record?.active !== true) continue
         if (
@@ -398,7 +401,16 @@ export function refreshRandomHabitats(
             if (!conditions.has(model.common))
                 conditions.set(model.common, !model.common ? false : worldCondition(model.common, state, c.tables))
             const tag = conditions.get(model.common) && model.complete.length ? 'complete' : 'normal'
+            // A validated declaration already selects the right group for its
+            // period. Only a real transition needs lease or combat history.
+            const stable =
+                !rebuilding && old?.pool === tag && old.period === period && old.scene_epoch === runtime.scene_epoch
+            if (stable && verified.get(record) === model) continue
             const current = old ? managedRandomHabitat(c.tables, row.expandId, record) : null
+            if (stable && current) {
+                if (trackedRows(objects) && Object.isFrozen(record)) verified.set(record, model)
+                continue
+            }
             const root = ((3n << 56n) | BigInt(row.id)).toString()
             if (
                 current &&
@@ -425,13 +437,6 @@ export function refreshRandomHabitats(
                 pool: tag,
             }
             valid(positive(source.generation), 'Random habitat generation is exhausted')
-            const stable =
-                current &&
-                !replacement &&
-                old.pool === tag &&
-                old.period === period &&
-                old.scene_epoch === runtime.scene_epoch
-            if (stable) continue
             const previousGroup = current?.group ?? {},
                 { monsters, ...retained } = previousGroup
             const group = {
@@ -452,7 +457,7 @@ export function refreshRandomHabitats(
             const next = {
                 ...record,
                 obj_id: row.id,
-                pos: record?.pos ?? catalog.object(map, row.id).pos,
+                pos: record?.pos ?? (catalog ??= new WorldObjectCatalog(c.tables)).object(map, row.id).pos,
                 active: rebuilding ? true : (record?.active ?? row.initStatus === 0),
                 complete: rebuilding ? false : (record?.complete ?? !!row.initialCompleteState),
                 time: rebuilding ? c.now : (record?.time ?? c.now),

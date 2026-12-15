@@ -43,6 +43,7 @@ import {
     achievementSourcesDue,
 } from './dirty-rows.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
+import { readDraftField } from './query-draft.js'
 import { refreshWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
 import { refreshWorldBossRespawns } from './world-boss-respawn.js'
@@ -689,6 +690,13 @@ function movementOnly(state, base) {
 // or a mutable replacement always runs the original repairs.
 const validatedSouls = new WeakSet()
 const assetsBefore = new WeakMap()
+// Published lists keep their pre-handler identities. Mutable legacy lists
+// still need a snapshot before a handler can splice or change a row.
+function priorIds(rows = [], field = 'guid') {
+    const read = () => rows.map((row) => row[field])
+    let ids = Object.isFrozen(rows) ? undefined : read()
+    return () => (ids ??= read())
+}
 function forkV5Report(base) {
     const state = forkBattleReport(base, true)
     const player = state.player
@@ -2261,9 +2269,9 @@ export class Game {
                         }
                     }
                 }
-                const petIdsBefore = petView(state).map((p) => p.guid)
-                const eggIdsBefore = (state.petEggs || []).map((e) => e.guid)
-                const ornamentIdsBefore = (state.ornaments || []).map((entry) => entry.guid)
+                const petIdsBefore = priorIds(petView(state))
+                const eggIdsBefore = priorIds(readDraftField(state, 'petEggs') || [])
+                const ornamentIdsBefore = priorIds(readDraftField(state, 'ornaments') || [])
                 const petRevision = state.petRevision || 0
                 const petSkinRevision = state.petSkinRevision ?? 0
                 const vehicleRevision = state.vehicleRevision ?? 0
@@ -2300,8 +2308,8 @@ export class Game {
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
                 const playerLevelBefore = state.player.basic_info.lv
                 const taskItemRevision = state.taskItemRevision ?? 0
-                const homeBuildIdsBefore = (state.home?.builds || []).map((b) => b.guid)
-                const homeWishIdsBefore = (state.home?.wishlist || []).map((x) => x.uid)
+                const homeBuildIdsBefore = priorIds((state.home && readDraftField(state.home, 'builds')) || [])
+                const homeWishIdsBefore = priorIds((state.home && readDraftField(state.home, 'wishlist')) || [], 'uid')
                 const homeRevision = state.homeRevision || 0
                 const workTaskRevision = state.taskWorkFoodWitnessRevision ?? 0
                 const eggRevision = state.eggRevision || 0
@@ -2548,7 +2556,7 @@ export class Game {
                     !battleReport &&
                     (JSON.stringify(state.mountSaddles) !== saddlesBefore ||
                         ((state.petRevision ?? 0) !== petRevision &&
-                            petView(state).some((pet) => !petIdsBefore.includes(pet.guid))))
+                            petView(state).some((pet) => !petIdsBefore().includes(pet.guid))))
                 if (mountAcquisition) initializeFlightMount(this.tables, state)
                 const petExploration =
                     (state.petRevision ?? 0) !== petRevision ? observePetExploration(this.tables, state, now) : null
@@ -2584,8 +2592,8 @@ export class Game {
                     !sourcePetSync.disabled &&
                     sourcePetSync.beforeRevision === petRevision &&
                     sourcePetSync.expectedRevision === (state.petRevision || 0) &&
-                    petIdsBefore.length === roster.length &&
-                    petIdsBefore.every((id, index) => id === roster[index].guid) &&
+                    petIdsBefore().length === roster.length &&
+                    petIdsBefore().every((id, index) => id === roster[index].guid) &&
                     petViewBefore === hiddenTaskPetGuids(this.tables, state).join(',')
                 const notifiedPets = sourceOnlyPets
                     ? roster.filter((pet) => sourcePetSync.guids.includes(pet.guid))
@@ -2601,7 +2609,7 @@ export class Game {
                                       record_pets: state.recordPets ?? [],
                                       pet_infos: {
                                           pets: notifiedPets,
-                                          guid: petIdsBefore.filter((id) => !roster.some((p) => p.guid === id)),
+                                          guid: petIdsBefore().filter((id) => !roster.some((p) => p.guid === id)),
                                       },
                                   }),
                               ),
@@ -2619,7 +2627,7 @@ export class Game {
                                   ...hatchCardSyncFields(this.tables, state),
                                   egg_infos: {
                                       eggs: state.petEggs || [],
-                                      guid: eggIdsBefore.filter(
+                                      guid: eggIdsBefore().filter(
                                           (id) => !(state.petEggs || []).some((e) => e.guid === id),
                                       ),
                                   },
@@ -2631,9 +2639,9 @@ export class Game {
                         ? [
                               this.packet('CSProtoUpdateOrnament', {
                                   ornaments: (state.ornaments || []).filter(
-                                      (entry) => !ornamentIdsBefore.includes(entry.guid),
+                                      (entry) => !ornamentIdsBefore().includes(entry.guid),
                                   ),
-                                  guid: ornamentIdsBefore.filter(
+                                  guid: ornamentIdsBefore().filter(
                                       (id) => !(state.ornaments || []).some((entry) => entry.guid === id),
                                   ),
                                   smelt_num: state.ornamentSmeltNum || 0,
@@ -2659,10 +2667,10 @@ export class Game {
                         ? [
                               this.packet('CSProtoHomeSync', {
                                   ...homePayload(this.tables, state),
-                                  del_builds: homeBuildIdsBefore.filter(
+                                  del_builds: homeBuildIdsBefore().filter(
                                       (id) => !state.home.builds.some((b) => b.guid === id),
                                   ),
-                                  del_wishlist: homeWishIdsBefore.filter(
+                                  del_wishlist: homeWishIdsBefore().filter(
                                       (id) => !state.home.wishlist.some((x) => x.uid === id),
                                   ),
                               }),
@@ -2704,7 +2712,7 @@ export class Game {
                     ? [
                           this.packet('CSProtoRideMountInfo', {
                               ...mountPayload(this.tables, state),
-                              pet_2_ids: mountUnlockNotices(this.tables, state, petIdsBefore, ownedSaddlesBefore),
+                              pet_2_ids: mountUnlockNotices(this.tables, state, petIdsBefore(), ownedSaddlesBefore),
                           }),
                       ]
                     : []
