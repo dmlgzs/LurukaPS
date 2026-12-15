@@ -34,6 +34,9 @@ import fs from 'node:fs'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
 import { sceneObservation } from '../src/scene-observation.js'
+import { prepareStamina } from '../src/stamina.js'
+import { configuration } from '../src/config.js'
+import { Tables } from '../src/player.js'
 import { CombatLayout } from '../src/combat-layout.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { worldView, editWorld, putWorld, removeWorld, worldDelta, hasWorldDraft } from '../src/world-object-draft.js'
@@ -86,6 +89,83 @@ const seed = () => ({
     playerDamageProgress: { total: guid },
     tasks: [],
     unknown: { feature: [null, false, 0] },
+})
+test('v5 scene observation crosses idle seconds but expires on due work and rollback never advances its clock', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5, flushIntervalMs: 60000 })
+    const start = 1800000000,
+        session = { id: 1, token: 'scene', entered: true },
+        tables = new Tables(configuration().tables)
+    const game = {
+        tables,
+        store: db,
+        teamV2: { runs: { routingVersion: new Map() } },
+        productionWorkPolicy: { policyId: 'idle' },
+        activities: { day: () => 1, rows: [] },
+        maintenancePlan: (_s, _c, _id, now) => (now >= start + 6 ? { homeDue: true } : undefined),
+    }
+    const run = (dt, fail = false) =>
+        db.transact(
+            1,
+            11237,
+            (s, tx) => {
+                if (fail) throw Error('codec')
+                return tx.observed
+            },
+            {
+                observation: sceneObservation(game, session, start + dt, (start + dt) * 1000),
+                local: true,
+                managedRows: true,
+                commitOwner: () => true,
+                achievementSources: true,
+            },
+        )
+    try {
+        db.login('scene-clock', () => {
+            const s = seed()
+            s.player.basic_info.lv = 1
+            s.player.attr_infos = { attrs: [{ attr_id: 3, attr_val: '500' }] }
+            prepareStamina(tables, s, start)
+            s.worldObjectAoi = {
+                agents: {},
+                version: 1,
+                connection_hash: 'x',
+                scene: { map_id: 100, runtime_epoch: 4 },
+            }
+            s.home = {
+                productionWork: {
+                    policyVersion: 'idle',
+                    jobs: {},
+                    nextAt: null,
+                    settledAt: { n: String(start), d: '1' },
+                },
+            }
+            return s
+        })
+        db.setOnline(1, true, session.token)
+        db.transact(1, 1, (s) => {
+            s.initial = true
+        })
+        assert.equal(await run(0), false)
+        const narrow = t.mock.method(CombatLayout.prototype, 'packPresence')
+        assert.equal(await run(2), true)
+        assert(narrow.mock.calls.at(-1)?.result)
+        assert.throws(() => run(4, true), /codec/)
+        assert.equal(db.load(1).state.home.productionWork.settledAt.n, String(start + 2))
+        assert.equal(await run(3), true)
+        await db.flushDeferred()
+        assert.equal(await run(5), true)
+        assert.equal(await run(6), false)
+        assert.equal(await run(2), false)
+    } finally {
+        await db.closeAsync()
+    }
+    const reopened = new Store(file)
+    try {
+        assert.equal(reopened.load(1).state.home.productionWork.settledAt.n, String(start + 5))
+    } finally {
+        reopened.close()
+    }
 })
 test('v5 scene batches keep acknowledged rows across rejected writes and drain on durable edges and close', async (t) => {
     const file = fixture(t),

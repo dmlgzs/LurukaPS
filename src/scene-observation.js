@@ -1,4 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
+import { activeBattlePass } from './battle-pass.js'
+import { battlePassTaskModel } from './battle-pass-tasks.js'
+import { staminaSyncDue } from './stamina.js'
+import { workSerialize } from './production-work-fractions.js'
 
 // One observation window per live client. Its key is published with a
 // successful player generation, never as part of the persistent save.
@@ -32,7 +36,50 @@ function clean({ changes, index }, previous) {
     return true
 }
 
-export function sceneObservation(game, session, now) {
+// A visible generation proves that ordinary observers already ran. Across
+// seconds we also need the timer plan and clocks specific to ordinary RPCs.
+// Keep live work, elapsed buff durations and expiring items on the full path.
+function quiet(game, session, state, from, now, ms) {
+    const { tables, activities } = game
+    const work = state.home?.productionWork
+    if (
+        !Number.isSafeInteger(now) ||
+        now <= from ||
+        !Number.isSafeInteger(ms) ||
+        state.heroFood ||
+        state.mountNoFoodRuntime ||
+        state.itemShortcuts?.length ||
+        Object.keys(state.medicine?.tracked ?? {}).length ||
+        Object.values(state.combat?.friendlyPets ?? {}).some((row) => row.alive_state === 1) ||
+        Object.values(state.home?.productionJobs ?? {}).some((rows) => rows.length) ||
+        (work &&
+            (!game.productionWorkPolicy ||
+                work.policyVersion !== game.productionWorkPolicy.policyId ||
+                work.nextAt !== null ||
+                Object.keys(work.jobs).length ||
+                work.settledAt.d !== '1' ||
+                work.settledAt.n !== String(from))) ||
+        activities.day(from) !== activities.day(now) ||
+        staminaSyncDue(tables, state, now) ||
+        game.maintenancePlan(state, session, session.id, now, ms)
+    )
+        return false
+    for (const row of activities.rows) {
+        if (!row.guideTaskId || activities.guideIssues.has(row.id)) continue
+        const w = activities.window(row, now)
+        if (from < w.start_time && now >= w.start_time && now <= w.end_time) return false
+    }
+    const season = activeBattlePass(tables, now)
+    if (season?.row !== activeBattlePass(tables, from)?.row) return false
+    if (season) {
+        const { hour, visibilityTimes } = battlePassTaskModel(tables)
+        const day = (t) => Math.floor((t + (8 - hour) * 3600) / 86400)
+        if (day(now) !== day(from) || visibilityTimes.some((at) => from < at && at <= now)) return false
+    }
+    return true
+}
+
+export function sceneObservation(game, session, now, ms) {
     if (
         !session.entered ||
         game.store.layoutVersion !== 5 ||
@@ -43,13 +90,23 @@ export function sceneObservation(game, session, now) {
     let window = windows.get(session)
     if (
         !window ||
-        window.now !== now ||
         window.tables !== game.tables ||
         window.policy !== game.productionWorkPolicy ||
         window.token !== session.token
     ) {
-        window = { now, tables: game.tables, policy: game.productionWorkPolicy, token: session.token, key: Symbol() }
+        window = { tables: game.tables, policy: game.productionWorkPolicy, token: session.token, key: Symbol() }
         windows.set(session, window)
     }
-    return { key: window.key, clean }
+    return {
+        key: { owner: window.key, now },
+        clean,
+        reuse(prior, source) {
+            if (prior?.owner !== window.key) return false
+            if (prior.now === now) return true
+            if (!source || !quiet(game, session, source, prior.now, now, ms)) return false
+            // Reconciliation of an already adopted idle ledger writes just this cursor.
+            if (source.home?.productionWork) this.idleClock = workSerialize(now)
+            return true
+        },
+    }
 }

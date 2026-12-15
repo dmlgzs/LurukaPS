@@ -2185,7 +2185,7 @@ export class Game {
             )
         const creating = e.name === 'CSProtoTryCreateWorldObj'
         const presence = creating || e.name === 'CSProtoTryDeleteWorldObj'
-        const observation = presence ? sceneObservation(this, session, now) : undefined
+        const observation = presence ? sceneObservation(this, session, now, arenaNowMs) : undefined
         const summonNotice = e.name === 'CSProtoCreateSummon' || e.name === 'CSProtoRemoveSummon'
         const pendingSolo =
             (summonNotice || e.name === 'CSProtoSwitchGroupControlEnd') && this.store.pending.get(session.id)?.state
@@ -3267,20 +3267,16 @@ export class Game {
     tickRaw(id, session) {
         return withCultRankSource(this.activities.cultRankReader, () => this.tickRequest(id, session))
     }
-    tickRequest(id, session) {
-        const now = this.clock(),
-            arenaNowMs = this.arenaTime(now),
-            exact = arenaNowMs / 1000,
-            // Due predicates only inspect state; settlement below still owns
-            // its normal transactional draft and rollback boundary.
-            current = this.store.read(id, (state) => state, { cacheKey: session })
+    // The timer and local requests consult the same read-only deadlines.
+    // Settlement still runs on the original transaction and clock.
+    maintenancePlan(current, session, id, now, arenaNowMs, token) {
+        const exact = arenaNowMs / 1000
         requireProductionWorkModel(current, this.productionWorkPolicy)
         const achievementReady = achievementSourcesDue(current, this.tables, now)
         const foodReady = !!session?.entered && heroFoodDue(current, now, session.token)
         const mountNoFoodReady = !!session?.entered && mountNoFoodDue(current, now, session.token)
         const emptyWorkReady = homeEmptyWorkDue(current, now)
         const petLifeReady = !!session?.entered && friendlyPetLifeDue(current, now, session.token)
-        const token = session && this.store.layoutVersion === 5 && this.store.readCacheToken?.(id)
         const sleeping = homeTimersSleeping(session, token, this.tables, this.productionWorkPolicy, now)
         const medicineReady = !sleeping && medicineDue(current, now)
         const breakReady = serverBreakDue(current, arenaNowMs)
@@ -3319,7 +3315,7 @@ export class Game {
                 session?.entered && session.id === id && this.abyssTickOwners.get(id) === session
                     ? abyssTimeoutDue(this.tables, current, now)
                     : false,
-            durable =
+            progress =
                 achievementReady ||
                 entrustCorpseReady ||
                 emptyWorkReady ||
@@ -3342,37 +3338,8 @@ export class Game {
                 cultPreparationReady ||
                 dailyActiveDue ||
                 weeklyReady ||
-                !!abyssDue ||
-                !!npcArenaOutcome(current, exact)
-        if (
-            !achievementReady &&
-            !energyReady &&
-            !entrustCorpseReady &&
-            !emptyWorkReady &&
-            !mountNoFoodReady &&
-            !rebornDoorReady &&
-            !bossRespawnReady &&
-            !normalRespawnReady &&
-            !worldCollectionReady &&
-            !foodReady &&
-            !petLifeReady &&
-            !medicineReady &&
-            !homeDue &&
-            !ranchReady &&
-            !collectionReady &&
-            !exchangeReady &&
-            !simpleDue &&
-            !dormDue &&
-            !activityDue &&
-            !cultPreparationReady &&
-            !dailyActiveDue &&
-            !weeklyReady &&
-            !arenaDue &&
-            !abyssDue &&
-            !breakReady &&
-            !perennialReady &&
-            !dnaReady
-        ) {
+                !!abyssDue
+        if (!progress && !energyReady && !arenaDue && !breakReady && !perennialReady) {
             if (token && !sleeping)
                 scheduleHomeTimers(
                     session,
@@ -3383,8 +3350,76 @@ export class Game {
                     now,
                     current.homeExchange ? exchangeClock(this.tables, now).settleAt : Infinity,
                 )
-            return []
+            return
         }
+        return {
+            achievementReady,
+            energyReady,
+            entrustCorpseReady,
+            emptyWorkReady,
+            mountNoFoodReady,
+            rebornDoorReady,
+            bossRespawnReady,
+            normalRespawnReady,
+            worldCollectionReady,
+            foodReady,
+            petLifeReady,
+            medicineReady,
+            homeDue,
+            ranchReady,
+            collectionReady,
+            exchangeReady,
+            simpleDue,
+            dormDue,
+            activityDue,
+            cultPreparationReady,
+            dailyActiveDue,
+            weeklyReady,
+            arenaDue,
+            abyssDue,
+            breakReady,
+            perennialReady,
+            dnaReady,
+            durable: progress || !!npcArenaOutcome(current, exact),
+        }
+    }
+    tickRequest(id, session) {
+        const now = this.clock(),
+            arenaNowMs = this.arenaTime(now),
+            current = this.store.read(id, (state) => state, { cacheKey: session }),
+            token = session && this.store.layoutVersion === 5 && this.store.readCacheToken?.(id),
+            plan = this.maintenancePlan(current, session, id, now, arenaNowMs, token)
+        if (!plan) return []
+        const {
+            achievementReady,
+            energyReady,
+            entrustCorpseReady,
+            emptyWorkReady,
+            mountNoFoodReady,
+            rebornDoorReady,
+            bossRespawnReady,
+            normalRespawnReady,
+            worldCollectionReady,
+            foodReady,
+            petLifeReady,
+            medicineReady,
+            homeDue,
+            ranchReady,
+            collectionReady,
+            exchangeReady,
+            simpleDue,
+            dormDue,
+            activityDue,
+            cultPreparationReady,
+            dailyActiveDue,
+            weeklyReady,
+            arenaDue,
+            abyssDue,
+            breakReady,
+            perennialReady,
+            dnaReady,
+            durable,
+        } = plan
         return this.store.transact(
             id,
             0,

@@ -476,7 +476,7 @@ export class Store {
         if (!row) throw Error('Player not found')
         return { state: this.#decode(id, row), revision: row.revision }
     }
-    #presenceSnapshot(id, draft, connection, staged) {
+    #presenceSnapshot(id, draft, connection, staged, idleClock) {
         if (!draft.unchanged(presenceFields)) return
         const snap = this.#sections.packPresence(
             id,
@@ -487,15 +487,19 @@ export class Store {
             },
             draft.baseline,
             staged,
+            idleClock,
         )
         if (!snap) return
         const live = this.#journals.get(id)
         if (live?.revision === draft.revision) snap.journal = live.journal
+        const state = this.#sections.presenceView(draft.source, snap.index)
+        if (idleClock)
+            state.home = { ...state.home, productionWork: snap.index.collections.get('home').value.head.productionWork }
         snap.index.session = forkAchievementSources(draft.state, {
             scope: connection.scope,
             values: connection.values,
             energy: connection.energy,
-            resident: { header: snap.index.header, state: this.#sections.presenceView(draft.source, snap.index) },
+            resident: { header: snap.index.header, state },
         })
         return snap
     }
@@ -921,10 +925,9 @@ export class Store {
                 }
                 const owner = observation && this.#connections.get(id)
                 const prior = this.pending.get(id)
+                const stamp = prior ? prior.scene?.index.session?.observation : owner?.observation
                 const observed =
-                    !!owner &&
-                    owner.revision === primary.revision &&
-                    (prior ? prior.scene?.index.session?.observation : owner.observation) === observation.key
+                    !!owner && owner.revision === primary.revision && observation.reuse(stamp, primary.source)
                 const finishSources =
                     achievementSources && !observed
                         ? watchAchievementWrites(state, primary.source, primary.borrowed)
@@ -953,14 +956,18 @@ export class Store {
                 const ids = [id, ...related.keys()]
                 for (const peer of related.size ? ids.slice().sort((a, b) => a - b) : ids) {
                     const draft = peer === id ? primary : related.get(peer)
-                    const snap =
-                        (observed && !related.size && this.#presenceSnapshot(peer, draft, owner, prior?.scene)) ||
-                        this.#snapshot(
+                    const clock = observed && peer === id ? observation.idleClock : undefined
+                    let snap =
+                        observed && !related.size && this.#presenceSnapshot(peer, draft, owner, prior?.scene, clock)
+                    if (!snap) {
+                        if (clock) draft.state.home.productionWork.settledAt = clock
+                        snap = this.#snapshot(
                             peer,
                             draft.projection ? draft.projection() : draft.state,
                             draft.revision,
                             draft.baseline,
                         )
+                    }
                     if (
                         owner &&
                         !related.size &&

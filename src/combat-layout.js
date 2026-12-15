@@ -1048,6 +1048,7 @@ export class CombatLayout {
     #collections
     #layouts
     #presenceLayouts
+    #idleLayouts
     #readIndex
     #cache = new Map()
     #online = new Map()
@@ -1061,6 +1062,7 @@ export class CombatLayout {
         this.rankReader = rankReader(db)
         this.#layouts = writableLayouts(db, !!this.rankReader)
         this.#presenceLayouts = new Map([...this.#layouts].filter(([, spec]) => spec.path[0] === 'worldObjectAoi'))
+        this.#idleLayouts = new Map([...this.#presenceLayouts, ['home', this.#layouts.get('home')]])
         this.select = db.prepare(`SELECT revision,${coords},${storedCoreColumns(db)} FROM players WHERE account_id=?`)
         // Historical presentation rows only use two actor fields. Avoid
         // copying all HP, charge, clock and energy columns for every map.
@@ -1495,7 +1497,7 @@ export class CombatLayout {
     }
     // The caller has proved all other branches unchanged. Reuse the committed
     // index and codecs; only the lease collections and display rows can differ.
-    packPresence(id, revision, state, old, staged) {
+    packPresence(id, revision, state, old, staged, idleClock) {
         if (
             !old ||
             this.#online.get(id) !== old ||
@@ -1511,13 +1513,14 @@ export class CombatLayout {
         const maps = state.combatEnemyPresentations
         if (maps !== undefined && !object(maps)) return
         if (!same(Object.keys(maps ?? {}), Object.keys(header.combatEnemyPresentations ?? {}))) return
-        const delta = packCollections(
-            { worldObjectAoi: state.worldObjectAoi },
-            old.collections,
-            freeze,
-            null,
-            this.#presenceLayouts,
-        )
+        const plan = idleClock ? this.#idleLayouts : this.#presenceLayouts
+        const input = { worldObjectAoi: state.worldObjectAoi }
+        if (idleClock) {
+            const head = current.collections.get('home')?.value.head
+            if (!plan.get('home') || !head?.productionWork) return
+            input.home = { ...head, productionWork: { ...head.productionWork, settledAt: idleClock } }
+        }
+        const delta = packCollections(input, old.collections, freeze, null, plan)
         const collections = new Map(current.collections)
         let chars = current.chars
         for (const [name, g] of delta.groups) {
@@ -1527,9 +1530,7 @@ export class CombatLayout {
             chars += g.chars - prior.chars
             header.__collections[name] = delta.sizes[name]
         }
-        if (staged)
-            for (const row of staged.changes.collections)
-                if (!this.#presenceLayouts.has(row[0])) delta.changes.push(row)
+        if (staged) for (const row of staged.changes.collections) if (!plan.has(row[0])) delta.changes.push(row)
         const rows = [],
             groups = new Map(current.groups),
             replaced = new Set()
