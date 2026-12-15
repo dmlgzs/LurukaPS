@@ -216,35 +216,29 @@ export function publishCombatEnemyActivations(c) {
     beginCombatSnapshotPublication(c)
     if (c.state.combat) c.state.combat = { ...c.state.combat, bullets: { ...c.state.combat.bullets } }
     const battle = combatState(c.state, c.now),
-        pending = { ...battle.enemyAlivePending }
+        pending = new Map()
+    for (const id of Object.keys(battle.enemyAlivePending ?? {})) pending.set(id, null)
     // A daily map delta still republishes the encounter. Inspect this map
     // without detaching every other map's lazy presentation directory.
     const presentations = readDraftField(c.state, 'combatEnemyPresentations')?.[battle.map_id]
-    for (const [id, entry] of Object.entries(presentations ?? {}))
-        if (entry.runtimeEpoch !== battle.runtimeEpoch && pending[id] === undefined) pending[id] = { runtime: true }
+    for (const id of Object.keys(presentations ?? {}))
+        if (presentations[id].runtimeEpoch !== battle.runtimeEpoch) pending.set(id, null)
     const states = combatEntityStates(battle),
         publication = {},
-        infos = [],
-        consumed = []
+        infos = []
     // A full scene rebuild discards the client's cached phase, even when the
     // logical encounter/runtime is unchanged. Restore accepted aggregate HP.
     for (const [id, cached] of Object.entries(states)) {
-        if (
-            cached.hp > 0 &&
-            enemyDefinition(c.tables, c.state, id, null, publication)?.hp_phases &&
-            pending[id] === undefined
-        )
-            pending[id] = { runtime: true }
-    }
-    for (const [id, event] of Object.entries(pending)) {
-        const activation = battle.enemyActivations?.[combatEnemyRoot(id)]
-        consumed.push(id)
-        if (
-            activation &&
-            (!activation.active || (event.generation !== undefined && event.generation !== activation.generation))
-        )
-            continue
+        if (!(cached.hp > 0)) continue
         const definition = enemyDefinition(c.tables, c.state, id, null, publication)
+        if (definition?.hp_phases || pending.has(id)) pending.set(id, definition)
+    }
+    for (const [id, known] of pending) {
+        const activation = battle.enemyActivations?.[combatEnemyRoot(id)]
+        const generation = battle.enemyAlivePending?.[id]?.generation
+        if (activation && (!activation.active || (generation !== undefined && generation !== activation.generation)))
+            continue
+        const definition = known ?? enemyDefinition(c.tables, c.state, id, null, publication)
         if (!definition || definition.npc_duel) continue
         if (currentCaptureResult(c.state, id)) continue
         const object = worldView(c.state)?.[`${battle.map_id}:${definition.object_id}`]
@@ -270,8 +264,9 @@ export function publishCombatEnemyActivations(c) {
         )
         rememberCombatEnemyPresentation(c.state, id, definition.pack_id)
     }
-    battle.enemyAlivePending = { ...battle.enemyAlivePending }
-    for (const id of consumed) delete battle.enemyAlivePending[id]
+    // Only explicit pending events are consumed. Historical candidates never
+    // need to be inserted into, copied with, or deleted from the draft.
+    battle.enemyAlivePending = {}
     for (let index = 0; index < infos.length; index += 256) {
         const chunk = infos.slice(index, index + 256)
         pushEnemyBattleInfo(c, { infos: chunk }, { before: true })

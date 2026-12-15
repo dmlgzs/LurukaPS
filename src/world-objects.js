@@ -20,7 +20,14 @@ export class WorldObjectCatalog {
         return this.cache.get(name)
     }
     find(name, id) {
-        if (!this.indexes.has(name)) this.indexes.set(name, new Map(this.get(name).map((r) => [r.id, r])))
+        if (!this.indexes.has(name)) {
+            const rows = this.get(name)
+            // Daily resets, encounter replay and AOI share only the exact same
+            // source. Directory overrides keep their own strict-key lookup.
+            if (this.tables.indexById && this.tables.cache?.get(name) === rows)
+                this.indexes.set(name, this.tables.indexById(name))
+            else this.indexes.set(name, new Map(rows.map((r) => [r.id, r])))
+        }
         return this.indexes.get(name).get(id)
     }
     object(map, id) {

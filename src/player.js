@@ -50,9 +50,17 @@ export class Tables {
         }
         return this.cache.get(name)
     }
+    indexById(name) {
+        let index = this.indices.get(name)
+        if (!index) {
+            index = new Map()
+            for (const row of this.get(name)) index.set(row.id, row)
+            this.indices.set(name, index)
+        }
+        return index
+    }
     find(name, id) {
-        if (!this.indices.has(name)) this.indices.set(name, new Map(this.get(name).map((x) => [x.id, x])))
-        return this.indices.get(name).get(Number(id))
+        return this.indexById(name).get(Number(id))
     }
     position(point) {
         const values = String(point.borthPoint).split('|').map(Number)

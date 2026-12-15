@@ -4,6 +4,22 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { committedPlayer } from './helpers/committed-player.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { tableExportManifest } from '../src/table-source.js'
+import { Tables } from '../src/player.js'
+
+test('daily resources and scene catalogs reuse only the same table index and retain strict keys', () => {
+    const tables = new Tables()
+    const name = 'worldmap_100',
+        rows = [{ id: 1 }, { id: '1' }, { id: 1 }]
+    tables.cache.set(name, rows)
+    const scene = new WorldObjectCatalog(tables),
+        overlay = new WorldObjectCatalog(tables)
+    overlay.cache.set(name, [{ id: 1, override: true }])
+    assert.equal(tables.find(name, '1'), rows[2])
+    assert.equal(scene.find(name, '1'), rows[1])
+    assert.equal(scene.indexes.get(name), tables.indices.get(name))
+    assert.equal(overlay.find(name, 1).override, true)
+    assert.equal(scene.find(name, 1), rows[2])
+})
 
 test('daily resource calendar skips only source-undeclared scenes and rolls back when a declared worldmap is unavailable', () => {
     const f = petModelFixture('world-daily-collection-source'),
