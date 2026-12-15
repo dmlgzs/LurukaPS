@@ -3,6 +3,8 @@ import { manageWorld, worldView } from './world-object-draft.js'
 import { managePets, petView } from './roster-draft.js'
 
 export { readDraftField } from './dirty-rows.js'
+const privateDrafts = new WeakSet()
+export const isQueryDraft = (state) => privateDrafts.has(state)
 
 // Synchronous opt-in queries still execute observers and the codec. Defer
 // detaching an object until the callback first touches that domain. Only
@@ -11,6 +13,7 @@ export function queryDraft(base, managedRows = false, local = false) {
     const state = {},
         unread = new Map(),
         branches = new Map()
+    privateDrafts.add(state)
     for (const key of Object.keys(base)) {
         const { value, get: read } = Object.getOwnPropertyDescriptor(base, key)
         if (managedRows && (key === 'worldObjects' || key === 'pets') && trackedRows(value)) {
@@ -90,11 +93,15 @@ export function queryDraft(base, managedRows = false, local = false) {
         }
         return result
     }
+    function unchangedBranch(key, except) {
+        const child = branches.get(key)
+        return !!child && child.state === state[key] && child.unchanged(except)
+    }
     registerDraftView(state, (key) => {
         if (borrowed(key)) return base[key]
         const value = view(key),
             child = branches.get(key)
         return child && child.state === value ? child.projection() : value
     })
-    return { state, unchanged, projection, borrowed }
+    return { state, unchanged, projection, borrowed, unchangedBranch }
 }

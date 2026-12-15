@@ -1,6 +1,6 @@
 import { recordRandomHabitatRelation } from '../world-random-habitats.js'
 import { worldView } from '../world-object-draft.js'
-import { readDraftField } from '../query-draft.js'
+import { readDraftField, isQueryDraft } from '../query-draft.js'
 import { settleCombatEnergy } from '../combat-energy.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
 import { recordPetCombatSpecies } from '../pet-combat-species-progress.js'
@@ -188,11 +188,13 @@ export function finishEnemyGroupRelations(c, id, authoritativeGroup = null) {
 // actor is recreated, including killerUID; do not replay a stale activation.
 export function replayCombatEnemyTerminals(c) {
     const battle = c.state.combat
-    if (battle?.map_id !== c.state.world.map_id || !battle?.enemyTerminals) return 0
-    const states = combatEntityStates(battle),
+    if (battle?.map_id !== c.state.world.map_id) return 0
+    const terminals = battle && readDraftField(battle, 'enemyTerminals')
+    if (!terminals) return 0
+    const states = combatEntityStates(battle, { readOnly: true }),
         infos = []
-    for (const [id, terminal] of Object.entries(battle.enemyTerminals ?? {})) {
-        const activation = battle.enemyActivations?.[combatEnemyRoot(id)]
+    for (const [id, terminal] of Object.entries(terminals)) {
+        const activation = readDraftField(battle, 'enemyActivations')?.[combatEnemyRoot(id)]
         if (!activation?.active || activation.generation !== terminal.generation || states[id]?.hp !== 0) continue
         const current = enemyDefinition(c.tables, c.state, id)
         if (!current || current.npc_duel || current.pack_id !== terminal.pack_id) continue
@@ -214,16 +216,19 @@ export function replayCombatEnemyTerminals(c) {
 // Terminal replay remains a separate, later scene-ready step.
 export function publishCombatEnemyActivations(c) {
     beginCombatSnapshotPublication(c)
-    if (c.state.combat) c.state.combat = { ...c.state.combat, bullets: { ...c.state.combat.bullets } }
+    const current = c.state.combat
+    // The local transaction already owns a private COW shell. Spreading it
+    // would eagerly detach every unrelated history before publishing HP.
+    if (current && !isQueryDraft(current)) c.state.combat = { ...current, bullets: { ...current.bullets } }
     const battle = combatState(c.state, c.now),
         pending = new Map()
-    for (const id of Object.keys(battle.enemyAlivePending ?? {})) pending.set(id, null)
+    for (const id of Object.keys(readDraftField(battle, 'enemyAlivePending') ?? {})) pending.set(id, null)
     // A daily map delta still republishes the encounter. Inspect this map
     // without detaching every other map's lazy presentation directory.
     const presentations = readDraftField(c.state, 'combatEnemyPresentations')?.[battle.map_id]
     for (const id of Object.keys(presentations ?? {}))
         if (presentations[id].runtimeEpoch !== battle.runtimeEpoch) pending.set(id, null)
-    const states = combatEntityStates(battle),
+    const states = combatEntityStates(battle, { readOnly: true }),
         publication = {},
         infos = []
     // A full scene rebuild discards the client's cached phase, even when the
@@ -234,8 +239,8 @@ export function publishCombatEnemyActivations(c) {
         if (definition?.hp_phases || pending.has(id)) pending.set(id, definition)
     }
     for (const [id, known] of pending) {
-        const activation = battle.enemyActivations?.[combatEnemyRoot(id)]
-        const generation = battle.enemyAlivePending?.[id]?.generation
+        const activation = readDraftField(battle, 'enemyActivations')?.[combatEnemyRoot(id)]
+        const generation = readDraftField(battle, 'enemyAlivePending')?.[id]?.generation
         if (activation && (!activation.active || (generation !== undefined && generation !== activation.generation)))
             continue
         const definition = known ?? enemyDefinition(c.tables, c.state, id, null, publication)

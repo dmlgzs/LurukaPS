@@ -484,19 +484,24 @@ export function unlockAutomaticTasks(tables, state, now) {
     }
     state.tasks ??= []
     const added = []
+    let active, completed
     for (const config of tables.get('task')) {
         if (
             config.autoAccept !== 1 ||
             config.canRepeat === 1 ||
             !taskPackageEligible(config) ||
-            taskPackageRestoreRequired(state, config.id) ||
-            state.tasks.some((t) => t.task_id === config.id) ||
-            (state.taskRecords ?? []).some((t) => t.task_id === config.id && t.count > 0)
+            taskPackageRestoreRequired(state, config.id)
         )
             continue
+        active ??= new Set(state.tasks.map((task) => task.task_id))
+        completed ??= new Set(
+            (state.taskRecords ?? []).filter((record) => record.count > 0).map((record) => record.task_id),
+        )
+        if (active.has(config.id) || completed.has(config.id)) continue
         const graph = graphs.get(config.id)
         if (!taskUnlocked(graph, state)) continue
         const task = acceptTask(graph, state, now)
+        active.add(task.task_id)
         added.push(config.id)
     }
     return [...added, ...unlockTriggeredTasks(tables, state, now, graphs)]

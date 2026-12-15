@@ -91,6 +91,8 @@ function connectionField(key, value, scope, ownsSummons) {
 }
 const bossTrace = (value) => Array.isArray(value) && value.length <= 32
 const presenceFields = new Set(['worldObjectAoi', 'combatEnemyPresentations'])
+const admissionRoots = new Set([...presenceFields, 'combat'])
+const admissionFields = new Set(['enemyActivations', 'nextEnemyGeneration'])
 const calendarFields = new Set([...presenceFields, 'worldObjects', 'worldDailyCollectionClock', 'battlePass'])
 // Private, process-only snapshot. Decode once per reader instead of cloning
 // on both sides of the commit. The base V8 codec copies typed array backing
@@ -491,7 +493,17 @@ export class Store {
         return { state: this.#decode(id, row), revision: row.revision }
     }
     #presenceSnapshot(id, draft, connection, staged, idleClock, calendar = false) {
-        if (!draft.unchanged(calendar ? calendarFields : presenceFields, calendar)) return
+        let admission = false
+        if (!draft.unchanged(calendar ? calendarFields : presenceFields, calendar)) {
+            if (
+                calendar ||
+                staged ||
+                !draft.unchangedBranch?.('combat', admissionFields) ||
+                !draft.unchanged(admissionRoots)
+            )
+                return
+            admission = true
+        }
         const input = {
             worldObjectAoi: readDraftField(draft.state, 'worldObjectAoi'),
             combatEnemyPresentations: readDraftField(draft.state, 'combatEnemyPresentations'),
@@ -501,11 +513,21 @@ export class Store {
             for (const name of ['worldDailyCollectionClock', 'battlePass'])
                 input[name] = readDraftField(draft.state, name)
         }
+        if (admission) {
+            if (connection.resident?.header !== draft.baseline?.header) return
+            input.combat = {
+                enemyActivations: readDraftField(draft.state.combat, 'enemyActivations'),
+                nextEnemyGeneration: readDraftField(draft.state.combat, 'nextEnemyGeneration'),
+            }
+        }
         const snap = this.#sections.packPresence(id, draft.revision, input, draft.baseline, staged, idleClock, calendar)
         if (!snap) return
         const live = this.#journals.get(id)
         if (live?.revision === draft.revision) snap.journal = live.journal
-        const state = this.#sections.presenceView(draft.source, snap.index, calendar)
+        const state = admission
+            ? this.#sections.sceneView(connection.resident.state, draft.baseline, snap)
+            : this.#sections.presenceView(draft.source, snap.index, calendar)
+        if (!state) return
         if (idleClock)
             state.home = { ...state.home, productionWork: snap.index.collections.get('home').value.head.productionWork }
         snap.index.session = forkAchievementSources(draft.state, {
@@ -814,6 +836,7 @@ export class Store {
             movementOnly,
             achievementSources = false,
             local = false,
+            asyncCommit = true,
             observation,
         } = {},
     ) {
@@ -916,6 +939,7 @@ export class Store {
         const related = new Map(),
             published = new Map()
         const background =
+            asyncCommit &&
             local &&
             commitOwner &&
             this.layoutVersion === 5 &&
@@ -993,12 +1017,15 @@ export class Store {
                 for (const peer of related.size ? ids.slice().sort((a, b) => a - b) : ids) {
                     const draft = peer === id ? primary : related.get(peer)
                     const clock = observed && peer === id ? observation.idleClock : undefined
-                    // Observers have already run. Even a first calendar change
-                    // may use domain codecs after proving all other data unchanged.
+                    // Observers have already run. A first AOI/calendar change
+                    // can also use domain codecs after the private draft proves
+                    // every other domain unchanged; a prior observation is not
+                    // a prerequisite for this persistence-only optimization.
                     let snap =
                         owner &&
                         !related.size &&
-                        (observed || observation.calendar) &&
+                        primary.baseline &&
+                        primary.unchanged &&
                         this.#presenceSnapshot(peer, draft, owner, prefix, clock, !!observation.calendar)
                     if (!snap) {
                         if (clock) draft.state.home.productionWork.settledAt = clock

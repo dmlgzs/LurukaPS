@@ -2197,6 +2197,7 @@ export class Game {
         const creating = e.name === 'CSProtoTryCreateWorldObj'
         const presence = creating || e.name === 'CSProtoTryDeleteWorldObj'
         const ecology = e.name === 'CSProtoWorldEcologyReset'
+        const sceneLoaded = e.name === 'CSProtoMapLoadFinish'
         const observation = presence || ecology ? sceneObservation(this, session, now, arenaNowMs, presence) : undefined
         const summonNotice = e.name === 'CSProtoCreateSummon' || e.name === 'CSProtoRemoveSummon'
         const pendingSolo =
@@ -2840,7 +2841,14 @@ export class Game {
                     dnaTreePersistence({
                         commitOwner,
                         managedRows: true,
-                        local: presence || ecology,
+                        // Scene completion still executes every observer and
+                        // commits its changes before publication. Borrow the
+                        // same private COW view as AOI instead of decoding the
+                        // whole saved account solely for this notification.
+                        local: presence || ecology || sceneLoaded,
+                        // Reusing a COW draft does not require moving this
+                        // existing synchronous notification onto the writer.
+                        asyncCommit: !sceneLoaded,
                         observation,
                         achievementSources:
                             this.store.layoutVersion === 5 &&

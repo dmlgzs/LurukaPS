@@ -9,6 +9,7 @@ import { combatFloatPropertyValue } from './npc-kibo-properties.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/combat-energy-policy.json' with { type: 'json' }
+import { petView } from './roster-draft.js'
 
 ensure(
     policy.version === 1 &&
@@ -23,7 +24,7 @@ function energyActors(c, battle) {
     const active = activeFormationManager(c.state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
         heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
-        activePets = [...linkedPets(c.state.pets), ...temporaryPets(c.state)].filter(
+        activePets = [...linkedPets(petView(c.state)), ...temporaryPets(c.state)].filter(
             (pet) => heroIds.has(pet.hero_id) && c.tables.find('template_value', pet.config_id),
         ),
         key = [...heroIds, ...activePets.map((pet) => pet.guid)].join(':')

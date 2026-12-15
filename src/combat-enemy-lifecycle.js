@@ -264,9 +264,12 @@ export function combatEntityView(battle, id) {
         readDraftField(battle, 'enemyTerminals')?.[id],
     )
 }
-export function combatEntityStates(battle) {
-    const result = { ...battle?.entities }
-    for (const [id, terminal] of Object.entries(battle?.enemyTerminals ?? {})) {
+export function combatEntityStates(battle, { readOnly = false } = {}) {
+    // Scene publication only reads these rows. Do not open private editable
+    // dictionaries simply to reconstruct the already accepted life view.
+    const result = { ...(readOnly ? readDraftField(battle, 'entities') : battle?.entities) }
+    const terminals = readOnly ? readDraftField(battle, 'enemyTerminals') : battle?.enemyTerminals
+    for (const [id, terminal] of Object.entries(terminals ?? {})) {
         const value = terminalState(battle, id, result[id], terminal)
         if (value !== result[id]) result[id] = value
     }

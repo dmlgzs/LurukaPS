@@ -837,6 +837,20 @@ function entry(kind, key, value, ordinal, chars) {
         (kind === 'ext.player' && ['sbag_infos', 'soulessence_infos'].includes(key))
     return { kind, key, ordinal, chars, value: shared ? freeze(value) : value, shared }
 }
+// The two append-only admission domains use the same generic row codec as
+// full saves. Future vector/encoded layouts conservatively use the full plan.
+function presenceRow(kind, key, value, ordinal, changes) {
+    if (actorFields.has(kind) || encodedKinds.has(kind)) return
+    const [rest, columns] = split(kind, key, value),
+        payload = JSON.stringify(rest)
+    if (payload === undefined) return
+    changes.push([kind, key, ordinal, payload, columns])
+    const data =
+        payload === '{}' && ['number', 'boolean', 'string'].includes(typeof value)
+            ? value
+            : assemble(kind, key, { payload, ...columns })
+    return entry(kind, key, data, ordinal, payload.length + key.length + 128)
+}
 function restoredValue(row, borrow, local) {
     if (row.pairs) return row.pairs
     if (row.vector) return readActor(row)
@@ -1593,6 +1607,43 @@ export class CombatLayout {
         const rows = [],
             groups = new Map(current.groups),
             replaced = new Set()
+        let flatRows = current.rows
+        if (state.combat) {
+            if (staged) return
+            const counterKey = rowKey('checkpoint', 'nextEnemyGeneration'),
+                counter = current.rows.get(counterKey),
+                values = state.combat.enemyActivations
+            if (!counter || !object(values)) return
+            const before = [...current.rows.values()]
+                    .filter((row) => row.kind === 'enemyActivations')
+                    .sort((a, b) => a.ordinal - b.ordinal),
+                keys = Object.keys(values)
+            if (
+                keys.length <= before.length ||
+                before.some((row, i) => keys[i] !== row.key || !same(row.value, values[row.key]))
+            )
+                return
+            if (state.combat.nextEnemyGeneration !== counter.value + keys.length - before.length) return
+            flatRows = new Map(current.rows)
+            let ordinal = before.length ? before.at(-1).ordinal + 1 : 0
+            for (const key of keys.slice(before.length)) {
+                const row = presenceRow('enemyActivations', key, values[key], ordinal++, rows)
+                if (!row) return
+                flatRows.set(rowKey('enemyActivations', key), row)
+                chars += row.chars
+                header.__v5Rows++
+            }
+            const next = presenceRow(
+                'checkpoint',
+                'nextEnemyGeneration',
+                state.combat.nextEnemyGeneration,
+                counter.ordinal,
+                rows,
+            )
+            if (!next) return
+            flatRows.set(counterKey, next)
+            chars += next.chars - counter.chars
+        }
         for (const map of Object.keys(maps ?? {})) {
             const kind = presentation + map,
                 prior = groups.get(kind)
@@ -1610,7 +1661,14 @@ export class CombatLayout {
         return {
             json: json === old.header.state ? null : json,
             sections: {},
-            index: { ...current, collections, groups, chars, header: { state: json, revision: revision + 1 } },
+            index: {
+                ...current,
+                rows: flatRows,
+                collections,
+                groups,
+                chars,
+                header: { state: json, revision: revision + 1 },
+            },
             changes: {
                 rows,
                 collections: delta.changes,
