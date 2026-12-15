@@ -223,12 +223,17 @@ export function publishCombatEnemyActivations(c) {
     for (const [id, entry] of Object.entries(presentations ?? {}))
         if (entry.runtimeEpoch !== battle.runtimeEpoch && pending[id] === undefined) pending[id] = { runtime: true }
     const states = combatEntityStates(battle),
+        publication = {},
         infos = [],
         consumed = []
     // A full scene rebuild discards the client's cached phase, even when the
     // logical encounter/runtime is unchanged. Restore accepted aggregate HP.
     for (const [id, cached] of Object.entries(states)) {
-        if (cached.hp > 0 && enemyDefinition(c.tables, c.state, id)?.hp_phases && pending[id] === undefined)
+        if (
+            cached.hp > 0 &&
+            enemyDefinition(c.tables, c.state, id, null, publication)?.hp_phases &&
+            pending[id] === undefined
+        )
             pending[id] = { runtime: true }
     }
     for (const [id, event] of Object.entries(pending)) {
@@ -239,7 +244,7 @@ export function publishCombatEnemyActivations(c) {
             (!activation.active || (event.generation !== undefined && event.generation !== activation.generation))
         )
             continue
-        const definition = enemyDefinition(c.tables, c.state, id)
+        const definition = enemyDefinition(c.tables, c.state, id, null, publication)
         if (!definition || definition.npc_duel) continue
         if (currentCaptureResult(c.state, id)) continue
         const object = worldView(c.state)?.[`${battle.map_id}:${definition.object_id}`]

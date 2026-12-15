@@ -486,6 +486,24 @@ test('actual direct task-enemy provenance uses the existing local epoch0 baselin
         assert(baseline?.activation_source, 'the actual current direct-node source is resolved')
         assert.equal(baseline.activation_source.task_id, 106002)
         assert.equal(baseline.activation_source.task_epoch, 0)
+        const state = f.state()
+        let reads = 0
+        const tasks = state.tasks
+        Object.defineProperty(state, 'tasks', {
+            get() {
+                reads++
+                return tasks
+            },
+        })
+        const batch = {}
+        assert.deepEqual(enemyDefinition(tables, state, id, null, batch), baseline)
+        const first = reads
+        assert(first > 0)
+        for (let i = 0; i < 12; i++)
+            enemyDefinition(tables, state, ((4n << 56n) | BigInt(810000 + i)).toString(), null, batch)
+        assert.equal(reads, first, 'old presentation rows must not traverse the task graph again')
+        tasks.length = 0
+        assert.equal(enemyDefinition(tables, state, id, null, {}), null, 'the next publication sees removed tasks')
         f.store.transact(f.session.id, 0, (state) => {
             state.taskEpochs[106002] = 1
         })
@@ -631,7 +649,14 @@ test('the real scene-ready callback replays terminal HP even after its preceding
 test('actual same-map WorldMapSync packet generation and optimization keep post-9103 terminal replay in send order', () => {
     const f = fixture()
     try {
-        for (const id of f.ids) f.hit(f.pet, id, -enemyDefinition(tables, f.state(), id).max_hp)
+        for (const id of f.ids) {
+            const enemy = enemyDefinition(tables, f.state(), id)
+            for (const hp of enemy.hp_phases ?? [enemy.max_hp]) {
+                f.hit(f.pet, id, -hp)
+                f.advance(1)
+            }
+            assert.equal(f.state().combat.entities[id].hp, 0)
+        }
         const raw = []
         f.store.transact(f.session.id, 0, (state) => {
             const emit = (name, value) => {
