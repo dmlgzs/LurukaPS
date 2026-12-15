@@ -26,13 +26,14 @@ export function queryDraft(base, managedRows = false, local = false) {
         const get = () => {
             const source = read ? base[key] : value
             if (
-                local &&
-                ['player', 'home', 'combat'].includes(key) &&
+                (local === true ? ['player', 'home', 'combat'].includes(key) : local === 2) &&
                 source &&
-                Object.getPrototypeOf(source) === Object.prototype
+                Object.getPrototypeOf(source) === Object.prototype &&
+                (local === true || Object.keys(source).length <= 32)
             ) {
-                // A request can update one lease without opening inventory, work queues or hit history.
-                const child = queryDraft(source)
+                // Keep small domain envelopes lazy down to their actual write.
+                // Arrays and large record directories retain the existing owned-copy path.
+                const child = queryDraft(source, false, 2)
                 if (key === 'player' && child.borrowed('sbag_infos')) registerBagView(child.state, source.sbag_infos)
                 branches.set(key, child)
                 return own(key, child.state)
