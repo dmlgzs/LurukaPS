@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { grantRewards, parseRewards } from '../src/rewards.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
-import { technologyLinkPower, syncLinkPower } from '../src/currency.js'
+import { technologyLinkPower, syncLinkPower, syncCurrencyMirrors } from '../src/currency.js'
+import { queryDraft } from '../src/query-draft.js'
 const setup = () => {
     const f = petModelFixture('link-power-current')
     return { ...f, call: (who, name, request) => f.call(name, request, who) }
@@ -13,6 +14,31 @@ const containsLinkReward = (value) =>
     value &&
     typeof value === 'object' &&
     ((value.itemtype === 10 && value.itemid === 22) || Object.values(value).some(containsLinkReward))
+
+test('stable currency domains remain borrowed and a genuine level change detaches only its write', () => {
+    const f = setup()
+    try {
+        const base = f.state()
+        syncLinkPower(f.tables, base)
+        syncCurrencyMirrors(base.player)
+        const before = structuredClone(base)
+        const draft = queryDraft(base, false, true)
+        assert.equal(syncLinkPower(f.tables, draft.state), false)
+        assert.equal(syncCurrencyMirrors(draft.state.player), false)
+        assert(Object.getOwnPropertyDescriptor(draft.state.player, 'attr_infos').get)
+        assert(Object.getOwnPropertyDescriptor(draft.state.player, 'basic_info').get)
+        assert(draft.borrowed('linkPowerLedger'))
+        draft.state.player.basic_info.lv++
+        syncLinkPower(f.tables, draft.state)
+        const expected = structuredClone(base)
+        expected.player.basic_info.lv++
+        syncLinkPower(f.tables, expected)
+        assert.deepEqual(JSON.parse(JSON.stringify(draft.projection())), expected)
+        assert.deepEqual(base, before)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('link power includes the current initial base and level rewards on creation, legacy login and GM level changes both ways', () => {
     const f = setup()
