@@ -164,13 +164,32 @@ export class Store {
         }
         // A first online save must also retire legacy connection-scoped
         // telemetry. Never borrow another session's committed projection.
-        if (draft.movementOnly && connection?.revision === revision && this.#connections.get(id) === connection) {
+        const base = draft.beforeMove?.index.session ?? connection
+        if (
+            (draft.movementOnly || draft.beforeMove?.index.session) &&
+            connection?.revision === revision &&
+            this.#connections.get(id) === connection &&
+            base.scope === connection.scope
+        ) {
             this.#assertWritable(id)
-            const snap = this.#sections.packMovement(id, revision, state.world)
+            const snap = this.#sections.packMovement(id, revision, state.world, draft.beforeMove)
             if (snap) {
                 const live = this.#journals.get(id)
                 if (live?.revision === revision) snap.journal = live.journal
-                snap.index.session = connection
+                // Pin a new root and detach only the moved world. Never publish
+                // the mutable deferred draft or retain previous generations.
+                if (base.resident && base.observation) {
+                    const props = Object.getOwnPropertyDescriptors(base.resident.state)
+                    props.world = {
+                        value: structuredClone(state.world),
+                        writable: true,
+                        enumerable: true,
+                        configurable: true,
+                    }
+                    const next = Object.defineProperties({}, props)
+                    const resident = { header: snap.index.header, state: next }
+                    snap.index.session = forkAchievementSources(state, { ...base, resident })
+                } else snap.index.session = connection
                 return snap
             }
         }
@@ -659,6 +678,11 @@ export class Store {
         }
         return this.playerById.get(id)
     }
+    #sceneRead(id, row) {
+        const owner = this.#connections.get(id)
+        if (owner?.observation && owner.resident?.header === row && owner.revision === row.revision)
+            return forkAchievementSources(owner, owner.resident.state, true)
+    }
     // Trusted synchronous queries must not mutate this borrowed state. In-memory
     // movement/combat can be read without cloning or scheduling a database write.
     // A cacheKey opts a live owner into reusing an unchanged SQL snapshot;
@@ -677,7 +701,9 @@ export class Store {
             else {
                 const row = this.#savedRow(id)
                 if (!row) throw Error('Player not found')
-                state = this.#decode(id, row, true, cacheKey ? { sessionRead: true } : undefined)
+                state =
+                    (cacheKey && this.#sceneRead(id, row)) ||
+                    this.#decode(id, row, true, cacheKey ? { sessionRead: true } : undefined)
                 // Opt-in snapshots belong to their live owner, not a global
                 // profile cache. Only trusted read-only callbacks may borrow them.
                 if (cacheKey) this.readSnapshots.set(cacheKey, { id, token, state })
@@ -814,7 +840,10 @@ export class Store {
             const pending = this.pending.get(id),
                 row = pending ? null : this.#savedRow(id)
             if (!pending && !row) throw Error('Player not found')
-            const base = pending?.state ?? this.#decode(id, row, true),
+            const base =
+                    pending?.state ??
+                    (movementOnly && fork ? this.#sceneRead(id, row) : undefined) ??
+                    this.#decode(id, row, true),
                 revision = pending?.revision ?? row.revision
             const state = fork ? fork(base) : structuredClone(base)
             if (!fork && achievementSources) forkAchievementSources(base, state, true)
@@ -1206,6 +1235,7 @@ export class Store {
                 id,
                 state: draft.state,
                 scene: draft.scene,
+                beforeMove: draft.beforeMove,
                 movementOnly: draft.movementOnly,
                 revision: draft.revision,
                 logs: draft.logs ?? [],

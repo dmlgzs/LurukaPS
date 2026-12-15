@@ -154,7 +154,11 @@ test('v5 scene observation crosses idle seconds but expires on due work and roll
                     s.world.pos.x = x
                     s.world.fall_recovery = { x }
                 },
-                { defer: true, movementOnly: () => true },
+                {
+                    defer: true,
+                    movementOnly: () => true,
+                    fork: (base) => ({ ...base, world: structuredClone(base.world) }),
+                },
             )
         assert.equal(await run(0), false)
         move(10)
@@ -168,9 +172,20 @@ test('v5 scene observation crosses idle seconds but expires on due work and roll
         assert.equal(await run(3), true)
         await db.flushDeferred()
         assert.equal(db.load(1).state.world.pos.x, 11)
+        const restore = t.mock.method(CombatLayout.prototype, 'restore')
+        const readX = () => db.read(1, (s) => s.world.pos.x, { cacheKey: session })
+        assert.equal(readX(), 11)
         move(12)
+        await db.flushDeferred()
+        assert.equal(readX(), 12)
+        assert.equal(await run(5), true)
+        move(13)
         assert.equal(await run(5), true)
         assert(db.pending.get(1).scene.changes.position.length)
+        move(14)
+        await db.flushDeferred()
+        assert.equal(readX(), 14)
+        assert.equal(restore.mock.callCount(), 0)
         assert.equal(await run(6), false)
         assert.equal(await run(2), false)
     } finally {
@@ -179,8 +194,8 @@ test('v5 scene observation crosses idle seconds but expires on due work and roll
     const reopened = new Store(file)
     try {
         assert.equal(reopened.load(1).state.home.productionWork.settledAt.n, String(start + 5))
-        assert.equal(reopened.load(1).state.world.pos.x, 12)
-        assert.deepEqual(reopened.load(1).state.world.fall_recovery, { x: 12 })
+        assert.equal(reopened.load(1).state.world.pos.x, 14)
+        assert.deepEqual(reopened.load(1).state.world.fall_recovery, { x: 14 })
     } finally {
         reopened.close()
     }
