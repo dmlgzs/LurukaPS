@@ -541,18 +541,35 @@ test('fresh activation clears client hp0/killer sync fields and its publisher is
                 now: f.now(),
                 pushBefore: (name, value) => {
                     const entry = protocol.byName.get(name)
-                    frames.push(protocol.decode(entry.rsp, protocol.encode(entry.rsp, value)))
+                    frames.push({ name, ...protocol.decode(entry.rsp, protocol.encode(entry.rsp, value)) })
                 },
             }
             assert.equal(publishCombatEnemyActivations(context), 3)
             assert.equal(replayCombatEnemyTerminals(context), 0)
         })
-        const infos = frames.flatMap((frame) => frame.infos)
+        const expected = f.ids.map((id) => enemyDefinition(tables, f.state(), id))
+        const phases = expected.flatMap((row, i) => (row.hp_phases ? [[f.ids[i], row.hp_phases[0]]] : []))
+        assert.deepEqual(
+            frames.map((frame) => frame.name),
+            [...(phases.length ? ['CSProtoObjBattlePhaseInfoSync'] : []), 'CSProtoObjBattleInfoSync'],
+        )
+        if (phases.length)
+            assert.deepEqual(
+                frames[0].infos.map((info) => [info.uuid, info.max_hp]),
+                phases,
+            )
+        const infos = frames.at(-1).infos
         assert.equal(infos.length, 3)
+        assert.deepEqual(
+            infos.map((info) => info.uuid),
+            f.ids,
+        )
         for (const info of infos) {
             assert.equal(info.alive_state, 0)
             assert.equal(info.final_blow_guid, '0')
-            assert.equal(info.hp, enemyDefinition(tables, f.state(), info.uuid).max_hp)
+            const row = expected[f.ids.indexOf(info.uuid)]
+            assert.equal(info.hp, row.hp_phases?.[0] ?? row.max_hp)
+            if (row.hp_phases) assert.equal(info.hp + row.hp_phases.slice(1).reduce((a, b) => a + b, 0), row.max_hp)
         }
     } finally {
         f.store.close()

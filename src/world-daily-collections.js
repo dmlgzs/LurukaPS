@@ -122,18 +122,26 @@ export function initializeWorldDailyCollections(tables, state, now) {
         if (records === current) records = { ...current }
         records[key] = value
     }
-    for (const [key, record] of Object.entries(current)) {
+    const scenes = new Map()
+    for (const key of Object.keys(current)) {
+        const record = current[key]
         if (!/^[1-9]\d*:[1-9]\d*$/.test(key) || !record || typeof record !== 'object') continue
-        const [map, id] = key.split(':').map(Number)
-        if (tables.find('world_city', map)?.type !== 1) continue
-        const name = 'worldmap_' + map,
-            manifest = tableExportManifest(tables)
-        // Only a complete source directory proves this scene has no static
-        // subtable. A declared file disappearing must not consume the timer.
-        if (manifest && !manifest.names.has(name)) continue
+        const split = key.indexOf(':'),
+            map = Number(key.slice(0, split))
+        if (!scenes.has(map)) {
+            const name = 'worldmap_' + map
+            const world = tables.find('world_city', map)?.type === 1
+            const manifest = world && tableExportManifest(tables)
+            scenes.set(map, world && (!manifest || manifest.names.has(name)) ? name : null)
+        }
+        const name = scenes.get(map)
+        if (!name) continue
+        const id = Number(key.slice(split + 1))
+        // Still validate declared map sources, including for inactive records.
         const row = tables.find(name, id)
-        const spawner = row && tables.find('world_spawner', row.spawnerId)
-        if (!ordinary(tables, row, spawner, record) || !progress(record)) continue
+        if (!row || !progress(record)) continue
+        const spawner = tables.find('world_spawner', row.spawnerId)
+        if (!ordinary(tables, row, spawner, record)) continue
         if (!(uint(record.time) && record.time > 0) && !(uint(record.next_time) && record.next_time > 0))
             undated.push(key)
         const at = deadline(tables, record, now)

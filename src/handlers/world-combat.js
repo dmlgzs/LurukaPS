@@ -1,5 +1,6 @@
 import { recordRandomHabitatRelation } from '../world-random-habitats.js'
 import { worldView } from '../world-object-draft.js'
+import { readDraftField } from '../query-draft.js'
 import { settleCombatEnergy } from '../combat-energy.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
 import { recordPetCombatSpecies } from '../pet-combat-species-progress.js'
@@ -187,7 +188,7 @@ export function finishEnemyGroupRelations(c, id, authoritativeGroup = null) {
 // actor is recreated, including killerUID; do not replay a stale activation.
 export function replayCombatEnemyTerminals(c) {
     const battle = c.state.combat
-    if (battle?.map_id !== c.state.world.map_id) return 0
+    if (battle?.map_id !== c.state.world.map_id || !battle?.enemyTerminals) return 0
     const states = combatEntityStates(battle),
         infos = []
     for (const [id, terminal] of Object.entries(battle.enemyTerminals ?? {})) {
@@ -216,7 +217,10 @@ export function publishCombatEnemyActivations(c) {
     if (c.state.combat) c.state.combat = { ...c.state.combat, bullets: { ...c.state.combat.bullets } }
     const battle = combatState(c.state, c.now),
         pending = { ...battle.enemyAlivePending }
-    for (const [id, entry] of Object.entries(c.state.combatEnemyPresentations?.[battle.map_id] ?? {}))
+    // A daily map delta still republishes the encounter. Inspect this map
+    // without detaching every other map's lazy presentation directory.
+    const presentations = readDraftField(c.state, 'combatEnemyPresentations')?.[battle.map_id]
+    for (const [id, entry] of Object.entries(presentations ?? {}))
         if (entry.runtimeEpoch !== battle.runtimeEpoch && pending[id] === undefined) pending[id] = { runtime: true }
     const states = combatEntityStates(battle),
         infos = [],
