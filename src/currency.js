@@ -1,6 +1,5 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { readDraftField } from './dirty-rows.js'
 export function restoreMissingStamina(tables, state) {
     const attrs = state.player.attr_infos.attrs
     if (attrs.some((attr) => attr.attr_id === 3)) return false
@@ -12,9 +11,9 @@ export function restoreMissingStamina(tables, state) {
 // Current MyPlayerData.GetCurrencyNum06029d82 reads resource attributes.
 // Keep legacy wallet fields and resource attributes in sync for old saves and UI.
 export function syncCurrencyMirrors(player) {
-    const attrs = readDraftField(player, 'attr_infos')?.attrs
-    if (!attrs) return false
-    const basic = readDraftField(player, 'basic_info')
+    if (!player.attr_infos?.attrs) return false
+    const attrs = player.attr_infos.attrs,
+        basic = player.basic_info
     let changed = false
     for (const [id, key] of [
         [1, 'diamond'],
@@ -26,10 +25,10 @@ export function syncCurrencyMirrors(player) {
         const old = attrs.find((a) => a.attr_id === id),
             text = String(value)
         if (!old) {
-            player.attr_infos.attrs.push({ attr_id: id, attr_val: text })
+            attrs.push({ attr_id: id, attr_val: text })
             changed = true
         } else if (old.attr_val !== text) {
-            player.attr_infos.attrs.find((a) => a.attr_id === id).attr_val = text
+            old.attr_val = text
             changed = true
         }
     }
@@ -134,7 +133,7 @@ export function technologyLinkPower(tables, state) {
     }
     let total = 0
     for (const [type, levels] of definitions) {
-        const level = readDraftField(state, 'home')?.technology?.levels?.[type]?.level ?? 0
+        const level = state.home?.technology?.levels?.[type]?.level ?? 0
         ensure(Number.isSafeInteger(level) && level >= 0, 'Invalid learned link-power technology', ErrorCode.GameConfig)
         if (!level) continue
         ensure(levels.has(level), 'Learned link-power technology unavailable', ErrorCode.GameConfig)
@@ -159,17 +158,16 @@ function linkPowerValue(value) {
 // LOCAL ledger separates replaceable table-derived totals from independently
 // acquired credits. Recalculating a level/technology never absorbs those credits.
 export function syncLinkPower(tables, state) {
-    const player = readDraftField(state, 'player')
     const initialTotal = initialLinkPower(tables),
-        levelTotal = playerLevelLinkPower(tables, readDraftField(player, 'basic_info').lv),
+        levelTotal = playerLevelLinkPower(tables, state.player.basic_info.lv),
         technologyTotal = String(technologyLinkPower(tables, state)),
         base = BigInt(initialTotal) + BigInt(levelTotal) + BigInt(technologyTotal),
-        attrs = readDraftField(player, 'attr_infos').attrs,
+        attrs = state.player.attr_infos.attrs,
         matches = attrs.filter((row) => row.attr_id === 22)
     ensure(matches.length <= 1, 'Duplicate link-power attribute', ErrorCode.GameConfig)
     const attr = matches[0],
         oldBalance = linkPowerValue(attr?.attr_val ?? '0'),
-        old = readDraftField(state, 'linkPowerLedger')
+        old = state.linkPowerLedger
     let extraTotal, legacyBalance
     if (old === undefined) {
         // A legacy mixed balance has no source history. Preserve its surplus
@@ -202,7 +200,7 @@ export function syncLinkPower(tables, state) {
             old.levelTotal !== levelTotal ||
             old.technologyTotal !== technologyTotal ||
             attr?.attr_val !== value
-    const next = {
+    state.linkPowerLedger = {
         version: 2,
         initialTotal,
         levelTotal,
@@ -210,20 +208,8 @@ export function syncLinkPower(tables, state) {
         extraTotal: String(extraTotal),
         legacyBalance,
     }
-    // Validation remains unconditional. Only the actual write detaches the
-    // attribute domain or invalidates its committed transaction generation.
-    if (
-        !changed &&
-        Object.keys(old).join('|') === Object.keys(next).join('|') &&
-        Object.keys(next).every((key) => old[key] === next[key])
-    )
-        return false
-    state.linkPowerLedger = next
-    if (attr?.attr_val !== value) {
-        const target = state.player.attr_infos.attrs
-        if (attr) target.find((row) => row.attr_id === 22).attr_val = value
-        else target.push({ attr_id: 22, attr_val: value })
-    }
+    if (attr) attr.attr_val = value
+    else attrs.push({ attr_id: 22, attr_val: value })
     return changed
 }
 
