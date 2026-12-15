@@ -105,39 +105,6 @@ test('custom options retain their generated schema fingerprint and 131 declarati
     assert.equal(protocol.type('cs.ShieldElementData').options['(msg_to_server)'], true)
 })
 
-test('scene sends preserve protobufjs bytes and validation before and after first receive', () => {
-    const name = 'cs.SCObjAppear',
-        type = protocol.type(name)
-    const id = '18446744073709551615'
-    const value = {
-        agent_uid: id,
-        agent_type: 3,
-        lv: 29,
-        obj: {
-            obj_id: 70001,
-            obj_type: 3,
-            obj_data: [{ obj_index: 0, cli_battle_data: { unit_id: id, fobj_base_data: { hp: 100, sp: 0 } } }],
-        },
-    }
-    const reference = new Protocol(base).type(name)
-    const bytes = Buffer.from(reference.encode(reference.fromObject(value)).finish())
-    const decoded = reference.toObject(reference.decode(bytes), {
-        longs: String,
-        bytes: String,
-        defaults: false,
-        arrays: true,
-        objects: true,
-    })
-    assert.deepEqual(protocol.encode(name, value), bytes)
-    const encode = type.encode,
-        decode = type.decode
-    assert.deepEqual(protocol.decode(name, bytes), decoded)
-    assert.notEqual(type.decode, decode)
-    assert.equal(type.encode, encode)
-    assert.deepEqual(protocol.encode(name, value), bytes)
-    assert.throws(() => protocol.encode(name, { ...value, obj: { bogus: 1 } }), /Unknown field/)
-    assert.throws(() => protocol.decode(name, bytes.subarray(0, bytes.length - 1)))
-})
 test('new field shapes encode correctly and strict encoding rejects removed or unknown fields', () => {
     const input = {
         itemid: 12,

@@ -8,34 +8,6 @@ const sourceTextBytes = (bytes, source) =>
 // Keep protobufjs responsible for wire parsing. Convert decoded Long values
 // without its repeated radix division or modifying the shared Long prototype.
 const decimal = (n) => (n.high === 0 ? String(n.low >>> 0) : n.toBigInt().toString())
-
-// Scene pushes often have no inbound use. Compile just the send direction
-// on this Protocol's resolved types. Leave wrapped types to protobufjs.
-function prepareSend(type) {
-    if (protobuf.wrappers[type.fullName]) return
-    const types = type.fieldsArray.map((field) => field.resolvedType)
-    const { util, Writer } = protobuf
-    type.encode = protobuf.encoder(type)({ types, util, Writer })
-    type.verify = protobuf.verifier(type)({ types, util })
-    type.fromObject = protobuf.converter.fromObject(type)({ types, util })
-    type.decode = firstDecode
-    type.toObject = firstConversion
-}
-function firstDecode(...args) {
-    this.decode = protobuf.decoder(this)({
-        types: this.fieldsArray.map((f) => f.resolvedType),
-        util: protobuf.util,
-        Reader: protobuf.Reader,
-    })
-    return this.decode(...args)
-}
-function firstConversion(...args) {
-    this.toObject = protobuf.converter.toObject(this)({
-        types: this.fieldsArray.map((f) => f.resolvedType),
-        util: protobuf.util,
-    })
-    return this.toObject(...args)
-}
 class ReportReader extends protobuf.BufferReader {
     uint64() {
         return decimal(super.uint64())
@@ -206,7 +178,6 @@ export class Protocol {
                     this.checkFields(f.resolvedType, item)
             }
         }
-        if (type.fromObject === protobuf.Type.prototype.fromObject) prepareSend(type)
     }
     decode(name, bytes) {
         if (!name) {
