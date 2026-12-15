@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { queryDraft, readDraftField } from '../src/query-draft.js'
+import { watchAchievementWrites, checkAchievementWrites } from '../src/achievement-write-sources.js'
+import { acceptAchievementSources, forkAchievementSources, pendingAchievementSources } from '../src/dirty-rows.js'
 
 test('local domains detach only the accessed leaves and keep failed drafts private', () => {
     const base = {
@@ -40,4 +42,35 @@ test('local domains preserve arrays and replacements under ordinary mutation API
     draft.state.player.basic_info = { gold: 7 }
     assert.equal(draft.projection().player.basic_info.gold, 7)
     assert.equal(readDraftField(draft.state, 'player').basic_info.gold, 7)
+})
+
+test('source checks borrow untouched nested domains and still detect retained mutations', () => {
+    const tables = {},
+        deadlines = new Map()
+    const base = {
+        player: { basic_info: { lv: 1 }, heros_info: { heros: [] }, sbag_infos: { items: [] } },
+        achievements: { entries: {} },
+        home: { level: 1, builds: [] },
+    }
+    acceptAchievementSources(base, tables, 10, deadlines)
+    const draft = queryDraft(base, false, true)
+    forkAchievementSources(base, draft.state, true)
+    const finish = watchAchievementWrites(draft.state, base, draft.borrowed)
+    try {
+        const info = draft.state.player.basic_info
+        checkAchievementWrites(draft.state)
+        assert.equal(draft.projection().player.heros_info, base.player.heros_info)
+        assert.equal(draft.projection().player.sbag_infos, base.player.sbag_infos)
+        assert.equal(pendingAchievementSources(draft.state, tables, 11, deadlines, true).size, 0)
+        info.lv = 2
+        checkAchievementWrites(draft.state)
+        assert(pendingAchievementSources(draft.state, tables, 11, deadlines, true).has('level'))
+        assert.equal(base.player.basic_info.lv, 1)
+        draft.state.player.heros_info.heros.push({ guid: '1' })
+        checkAchievementWrites(draft.state)
+        assert(pendingAchievementSources(draft.state, tables, 11, deadlines, true).has('hero-roster'))
+        assert.equal(base.player.heros_info.heros.length, 0)
+    } finally {
+        finish()
+    }
 })
