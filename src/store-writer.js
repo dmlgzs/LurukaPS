@@ -19,14 +19,14 @@ function open() {
     const writeSections = current ? changeWriter(db) : sectionWriter(db)
     return batchWriter(db, writeSections, current)
 }
-parentPort.on('message', ({ rows, status, seq, batchId, shutdown }) => {
+parentPort.on('message', ({ rows, status, seq, batchId, direct, shutdown }) => {
     let error,
         success = false
     try {
         if (shutdown) close()
         else {
             write ??= open()
-            write(rows, batchId)
+            write(rows, batchId, direct)
         }
         success = true
     } catch (e) {

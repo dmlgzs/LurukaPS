@@ -194,7 +194,7 @@ export function ensureLayoutColumns(db) {
         for (const [name, type] of Object.entries(columns))
             if (!present.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
     }
-    add('players', starterColumns)
+    add('players', { ...starterColumns, scene_commit: 'TEXT' })
     add('combat_states', breakColumns)
     add('receipts', {
         generation: 'INTEGER',
@@ -274,6 +274,8 @@ const attrs = [
 
 const coords = Object.values(location)
 export function removeLayout(db) {
+    if (db.prepare("SELECT 1 FROM pragma_table_info('players') WHERE name='scene_commit'").get())
+        db.exec('ALTER TABLE players DROP COLUMN scene_commit')
     db.exec('ALTER TABLE players DROP COLUMN layout_version')
     removeCore(db)
     removeCollections(db)

@@ -34,6 +34,9 @@ function members(ordered, rows) {
         digest.update(JSON.stringify([id, revision, json, changes, logs]))
     return JSON.stringify({ ids, sha256: digest.digest('hex') })
 }
+// A scene commit already writes the player page. Include the expected
+// revision so a later ordinary update cannot revive an old receipt.
+const sceneReceipt = (revision, batchId) => revision + ':' + batchId
 export function batchWriter(db, writeSections, current) {
     const { save, audit } = playerWriter(db, writeSections)
     const receipt = db.prepare(
@@ -47,19 +50,24 @@ export function batchWriter(db, writeSections, current) {
     const commit = db.transaction((rows, ordered, batchId, manifest) => {
         for (member of ordered) save(member.id, member.revision, member)
         for (member of rows) audit(member.id, member.logs)
-        for (const row of ordered) {
-            member = row
-            const { id, revision } = row
-            if (current) receipt.run(id, row === ordered[0] ? manifest : '{}', revision, revision + 1, batchId)
-            else receipt.run(id, revision + 1, batchId)
-        }
+        if (manifest !== undefined)
+            for (const row of ordered) {
+                member = row
+                const { id, revision } = row
+                if (current) receipt.run(id, row === ordered[0] ? manifest : '{}', revision, revision + 1, batchId)
+                else receipt.run(id, revision + 1, batchId)
+            }
         // A COMMIT error belongs to the whole batch.
         member = undefined
     }).immediate
-    return (rows, batchId) => {
+    return (rows, batchId, direct) => {
         const ordered = rows.length > 1 ? rows.slice().sort((a, b) => a.id - b.id) : rows
         try {
-            commit(rows, ordered, batchId, current ? members(ordered, rows) : null)
+            if (direct) {
+                if (!current || rows.length !== 1 || rows[0].id !== direct) throw Error('Invalid scene commit')
+                rows[0].sceneCommit = sceneReceipt(rows[0].revision, batchId)
+                commit(rows, ordered, batchId)
+            } else commit(rows, ordered, batchId, current ? members(ordered, rows) : null)
         } catch (error) {
             // Never split a transaction. Only identify a failing statement
             // after SQLite has rolled back the complete deferred batch.
@@ -71,7 +79,14 @@ export function batchWriter(db, writeSections, current) {
         }
     }
 }
-export function batchCommitted(db, rows, batchId, current) {
+export function batchCommitted(db, rows, batchId, current, direct) {
+    if (direct) {
+        if (!current || rows.length !== 1 || rows[0].id !== direct) return false
+        const { revision } = rows[0]
+        return !!db
+            .prepare('SELECT 1 FROM players WHERE account_id=? AND revision=? AND scene_commit=?')
+            .get(direct, revision + 1, sceneReceipt(revision, batchId))
+    }
     const ordered = rows.slice().sort((a, b) => a.id - b.id)
     if (!ordered.length) return false
     const statement = db.prepare(

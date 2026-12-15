@@ -249,9 +249,13 @@ export function columnWriter(db) {
         if (statementFor(table, set, where).run(...values, ...keys).changes !== 1)
             throw Error('Missing stored row in ' + table)
     }
-    function saveHeader(id, revision, { json, changes }, coords) {
+    function saveHeader(id, revision, { json, changes, sceneCommit }, coords) {
         const set = ['revision=revision+1', 'updated_at=?'],
             values = [Date.now()]
+        if (sceneCommit) {
+            set.push('scene_commit=?')
+            values.push(sceneCommit)
+        }
         if (json !== null) {
             set.push('state=?')
             values.push(json)

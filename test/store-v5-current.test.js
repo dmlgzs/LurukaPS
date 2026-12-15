@@ -123,6 +123,8 @@ test('v5 local worker publishes once after commit, preserving the pending prefix
         assert(db.waitingForCommit(1))
         assert.equal(db.pending.get(1), prefix)
         await assert.rejects(rejected, /deny scene/)
+        const marker = () => db.db.prepare('SELECT scene_commit FROM players WHERE account_id=1').pluck().get()
+        assert.equal(marker(), null)
         assert.equal(db.pending.get(1), prefix)
         assert.equal(db.readCacheToken(1), token)
         assert.equal(db.requiresDrain(1), false)
@@ -136,11 +138,19 @@ test('v5 local worker publishes once after commit, preserving the pending prefix
         assert(!db.pending.has(1))
         assert.notEqual(db.readCacheToken(1), token)
         assert.deepEqual(audit(), [11073, 11237])
+        const [rev, batch] = marker().split(':')
+        const receipt = [{ id: 1, revision: Number(rev) }]
+        assert(batchCommitted(db.db, receipt, batch, true, 1))
+        assert(!batchCommitted(db.db, receipt, 'another', true, 1))
+        assert(!batchCommitted(db.db, receipt, batch, true, 2))
+        assert.equal(db.db.prepare("SELECT count(*) FROM receipts WHERE domain='@commit'").pluck().get(), 0)
         const inline = run((s) => {
             s.serial = db.nextSequence('scene-seq')
             return s.serial
         })
         assert.equal(inline, 1)
+        assert(!batchCommitted(db.db, receipt, batch, true, 1))
+        assert(!batchCommitted(db.db, [{ id: 1, revision: Number(rev) + 1 }], batch, true, 1))
         assert.throws(
             () =>
                 run(() => {

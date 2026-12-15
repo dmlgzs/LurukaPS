@@ -1133,7 +1133,7 @@ export class Store {
                 if (!Atomics.load(job.status, 0)) {
                     let committed = false
                     try {
-                        committed = batchCommitted(this.db, job.rows, job.batchId, this.layoutVersion === 5)
+                        committed = batchCommitted(this.db, job.rows, job.batchId, this.layoutVersion === 5, job.direct)
                     } catch (error) {
                         console.warn('Player batch verification: ' + error.message)
                     }
@@ -1150,7 +1150,7 @@ export class Store {
         const writer = this.#writerThread()
         const seq = ++this.#sequence,
             batchId = randomUUID()
-        writer.postMessage({ batchId, rows: writerRows(job.rows), status, seq })
+        writer.postMessage({ batchId, rows: writerRows(job.rows), direct: job.direct, status, seq })
         writer.ref()
         Object.assign(job, { batchId, status, seq })
     }
