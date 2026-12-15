@@ -231,6 +231,7 @@ export class Store {
             const session = index?.session?.scope === connection.scope ? index.session : undefined
             connection.values = session?.values
             connection.energy = session?.energy
+            connection.observation = session?.observation
             forkAchievementSources(session, connection)
         }
         if (index?.session) delete index.session
@@ -679,6 +680,7 @@ export class Store {
             movementOnly,
             achievementSources = false,
             local = false,
+            observation,
         } = {},
     ) {
         // Releasing a savepoint cannot acknowledge pending generations.
@@ -819,12 +821,19 @@ export class Store {
                     }
                     return related.get(peer).state
                 }
-                const finishSources = achievementSources
-                    ? watchAchievementWrites(state, primary.source, primary.borrowed)
-                    : undefined
+                const owner = observation && this.#connections.get(id)
+                const observed =
+                    !!owner &&
+                    !this.pending.has(id) &&
+                    owner.revision === primary.revision &&
+                    owner.observation === observation.key
+                const finishSources =
+                    achievementSources && !observed
+                        ? watchAchievementWrites(state, primary.source, primary.borrowed)
+                        : undefined
                 let result
                 try {
-                    result = fn(state, { editPlayer })
+                    result = fn(state, { editPlayer, observed })
                 } finally {
                     finishSources?.()
                 }
@@ -852,6 +861,14 @@ export class Store {
                         draft.revision,
                         draft.baseline,
                     )
+                    if (
+                        owner &&
+                        !related.size &&
+                        primary.baseline &&
+                        snap.index?.session &&
+                        observation.clean(snap, primary.baseline)
+                    )
+                        snap.index.session.observation = observation.key
                     // Direct SQL (including sequence allocation) and peer edits
                     // must commit with the handler on this same connection.
                     if (background && !related.size && !state.sharedTeamRun && this.#totalChanges.get() === writes) {

@@ -312,6 +312,7 @@ import { registerSceneShowcase } from './handlers/scene-showcase.js'
 import { registerWorldObjects, reconcileWorldCollectionFinalDrops } from './handlers/world-objects.js'
 import { registerWorldObjectAoi } from './handlers/world-object-aoi.js'
 import { resetWorldObjectAoiSession } from './world-object-aoi.js'
+import { sceneObservation } from './scene-observation.js'
 import { monsterSceneChangeUpdates } from './monster-scene-change.js'
 import { registerTransform } from './handlers/transform.js'
 import { registerWorldCombat } from './handlers/world-combat.js'
@@ -690,6 +691,11 @@ function movementOnly(state, base) {
 // or a mutable replacement always runs the original repairs.
 const validatedSouls = new WeakSet()
 const assetsBefore = new WeakMap()
+function prepareWorldAppearance(context) {
+    refreshWorldBossRespawns(context, { force: true })
+    refreshRandomHabitats(context, { before: true })
+    refreshWorldEnemyRespawns(context, { force: true })
+}
 // Published lists keep their pre-handler identities. Mutable legacy lists
 // still need a snapshot before a handler can splice or change a row.
 function priorIds(rows = [], field = 'guid') {
@@ -2156,6 +2162,9 @@ export class Game {
                         ),
                 }),
             )
+        const creating = e.name === 'CSProtoTryCreateWorldObj'
+        const presence = creating || e.name === 'CSProtoTryDeleteWorldObj'
+        const observation = presence ? sceneObservation(this, session, now) : undefined
         const summonNotice = e.name === 'CSProtoCreateSummon' || e.name === 'CSProtoRemoveSummon'
         const pendingSolo =
             (summonNotice || e.name === 'CSProtoSwitchGroupControlEnd') && this.store.pending.get(session.id)?.state
@@ -2175,41 +2184,8 @@ export class Game {
             (state, transaction) => {
                 repairEmptyCampaignRuntime(state)
                 const battleReport = e.name === 'CSProtoBattleInfoReduce'
-                // Ordinary observers also touch production. Reuse the loaded
-                // draft even after failed EnterGame. Only a missing model and
-                // absent ledger need an orphan-epoch scan; existing ledgers use
-                // a constant-time envelope check. Combat/movement stay outside.
-                if (!battleReport)
-                    requireProductionWorkModel(state, this.productionWorkPolicy, !this.productionWorkPolicy)
-                const snapshot = assetsBefore.get(state)
-                const original = snapshot?.player
-                const saddlesBefore = battleReport ? null : JSON.stringify(state.mountSaddles)
-                const ownedSaddlesBefore = battleReport ? null : [...ownedMountSaddles(this.tables, state)]
-                const booksBefore = JSON.stringify(state.readingBooks ?? {})
-                const basicBefore = JSON.stringify(state.player.basic_info),
-                    attrsBefore = JSON.stringify(state.player.attr_infos)
-                // Repair a stale level-derived link power before pet validators
-                // consume it; the existing attribute delta publishes the change.
-                syncLinkPower(this.tables, state)
-                let essenceBefore, borrowedSouls, bagBefore
-                if (original) prepareBattleAssets(state, original)
-                else {
-                    const souls = readDraftField(state.player, 'soulessence_infos')
-                    if (Object.isFrozen(souls) && Object.isFrozen(souls.soulessences)) {
-                        borrowedSouls = souls
-                        if (!validatedSouls.has(souls.soulessences)) {
-                            if (souls.soulessences.some((item) => item.advance === undefined || item.advance === 0))
-                                repairSoulEssenceStars(state)
-                            else validatedSouls.add(souls.soulessences)
-                        }
-                    } else {
-                        essenceBefore = JSON.stringify(souls)
-                        repairSoulEssenceStars(state)
-                    }
-                    const bag = readBag(state.player)
-                    bagBefore = inventoryBefore(bag)
-                    upgradeInventory(state, bag.items)
-                }
+                const homeRevision = state.homeRevision || 0
+                const petRevision = state.petRevision || 0
                 const statePacket = (name, value, meta = {}) => {
                     if (name === 'CSProtoOnlineModeChange' && this.protocol.retiredNames.has(name)) {
                         const mode = sceneModePayload(this.tables, state, { multiplayer: [2, 4].includes(value.mode) })
@@ -2279,53 +2255,6 @@ export class Game {
                         }
                     }
                 }
-                const petIdsBefore = priorIds(petView(state))
-                const eggIdsBefore = priorIds(readDraftField(state, 'petEggs') || [])
-                const ornamentIdsBefore = priorIds(readDraftField(state, 'ornaments') || [])
-                const petRevision = state.petRevision || 0
-                const petSkinRevision = state.petSkinRevision ?? 0
-                const vehicleRevision = state.vehicleRevision ?? 0
-                const worldPointRewardRevision = state.worldPointRewardRevision ?? 0
-                const explorationKillRevision = state.explorationKillRevision ?? 0
-                const worldBossKillRevision = state.worldBossKillProgress?.revision ?? 0
-                const worldBossNoDamageRevision = state.worldBossNoDamageProgress?.revision ?? 0
-                const beforeCrisisRevision = crisisRevision(state)
-                const beforeNpcWeatherRevision = state.npcDuelWeatherProgress?.revision ?? 0
-                const beforeCultRankRevision = state.cultRankRevision ?? 0
-                const beforeHeroDefeatRevision = state.heroDefeatProgress?.revision ?? 0
-                const beforePetDefeatRevision = state.petDefeatProgress?.revision ?? 0
-                const beforeHeroSkillKillRevision = state.heroSkillKillProgress?.revision ?? 0
-                const beforeBossBreakKillRevision = state.bossBreakKillProgress?.revision ?? 0
-                const beforeBossLowHpRevision = state.bossLowHpProgress?.revision ?? 0
-                const beforeDamageNoticeRevision = state.playerDamageProgress?.noticeRevision ?? 0
-                const beforeCharacterSummonNoticeRevision = state.characterSummonDamageProgress?.noticeRevision ?? 0
-                const beforeLumiNoticeRevision = state.lumiDamageProgress?.noticeRevision ?? 0
-                const beforeXiangziSummonNoticeRevision = state.xiangziSummonDamageProgress?.noticeRevision ?? 0
-                const beforeCharacterHealNoticeRevision = state.characterHealProgress?.noticeRevision ?? 0
-                const beforeTeraraHealNoticeRevision = state.teraraHealProgress?.noticeRevision ?? 0
-                const beforeXiaoyuBuffNoticeRevision = state.xiaoyuBuffProgress?.noticeRevision ?? 0
-                const beforeNonoBreakNoticeRevision = state.nonoBreakProgress?.noticeRevision ?? 0
-                const beforePengpengHitNoticeRevision = state.pengpengHitProgress?.noticeRevision ?? 0
-                const beforeMetsaPickupNoticeRevision = state.metsaPickupProgress?.noticeRevision ?? 0
-                const beforeFaridahPursuitNoticeRevision = state.faridahPursuitProgress?.noticeRevision ?? 0
-                const beforeLilyGuardNoticeRevision = state.lilyGuardProgress?.noticeRevision ?? 0
-                const beforeMapleSecondNoticeRevision = state.mapleSecondStageProgress?.noticeRevision ?? 0
-                const beforeOverlimitNoticeRevision = state.overlimitDamageProgress?.noticeRevision ?? 0
-                const beforeDamagePeakNoticeRevision = state.playerDamagePeakProgress?.noticeRevision ?? 0
-                const beforeWeeklyRecords = state.weeklyDungeonRecords
-                const appearanceRevision = state.appearanceRevision ?? 0
-                const handbookBonusesBefore = state.petHandbookBonuses
-                const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
-                const playerLevelBefore = state.player.basic_info.lv
-                const taskItemRevision = state.taskItemRevision ?? 0
-                const homeBuildIdsBefore = priorIds((state.home && readDraftField(state.home, 'builds')) || [])
-                const homeWishIdsBefore = priorIds((state.home && readDraftField(state.home, 'wishlist')) || [], 'uid')
-                const homeRevision = state.homeRevision || 0
-                const workTaskRevision = state.taskWorkFoodWitnessRevision ?? 0
-                const eggRevision = state.eggRevision || 0
-                const ornamentRevision = state.ornamentRevision || 0
-                const cardRevision = state.playerCardRevision || 0
-                const reputationRevision = state.reputationRevision ?? 0
                 const before = []
                 const pushes = []
                 const context = {
@@ -2387,6 +2316,98 @@ export class Game {
                 bindCurrencySpendingContext(context)
                 context.clearSoloCampaignMembers = () => this.clearSoloCampaignMembers(context)
                 context.resetSoloArenaLobby = () => this.resetSoloArenaLobby(context)
+                if (transaction?.observed) {
+                    // World visibility and actor admission can change even in
+                    // the same second. Always run those parts in wire order.
+                    if (creating) prepareWorldAppearance(context)
+                    const response = invokeResourceHandler(handler, context, r)
+                    publishWorldBossDaily(context)
+                    refreshWorldBossRespawns(context)
+                    this.teamV2.observe(context, battleTeamRead)
+                    refreshRandomHabitats(context)
+                    refreshWorldEnemyRespawns(context, { checkBlocked: true })
+                    return [...before, reply(response || {}), ...pushes]
+                }
+                // Ordinary observers also touch production. Reuse the loaded
+                // draft even after failed EnterGame. Only a missing model and
+                // absent ledger need an orphan-epoch scan; existing ledgers use
+                // a constant-time envelope check. Combat/movement stay outside.
+                if (!battleReport)
+                    requireProductionWorkModel(state, this.productionWorkPolicy, !this.productionWorkPolicy)
+                const snapshot = assetsBefore.get(state)
+                const original = snapshot?.player
+                const saddlesBefore = battleReport ? null : JSON.stringify(state.mountSaddles)
+                const ownedSaddlesBefore = battleReport ? null : [...ownedMountSaddles(this.tables, state)]
+                const booksBefore = JSON.stringify(state.readingBooks ?? {})
+                const basicBefore = JSON.stringify(state.player.basic_info),
+                    attrsBefore = JSON.stringify(state.player.attr_infos)
+                // Repair a stale level-derived link power before pet validators
+                // consume it; the existing attribute delta publishes the change.
+                syncLinkPower(this.tables, state)
+                let essenceBefore, borrowedSouls, bagBefore
+                if (original) prepareBattleAssets(state, original)
+                else {
+                    const souls = readDraftField(state.player, 'soulessence_infos')
+                    if (Object.isFrozen(souls) && Object.isFrozen(souls.soulessences)) {
+                        borrowedSouls = souls
+                        if (!validatedSouls.has(souls.soulessences)) {
+                            if (souls.soulessences.some((item) => item.advance === undefined || item.advance === 0))
+                                repairSoulEssenceStars(state)
+                            else validatedSouls.add(souls.soulessences)
+                        }
+                    } else {
+                        essenceBefore = JSON.stringify(souls)
+                        repairSoulEssenceStars(state)
+                    }
+                    const bag = readBag(state.player)
+                    bagBefore = inventoryBefore(bag)
+                    upgradeInventory(state, bag.items)
+                }
+                const petIdsBefore = priorIds(petView(state))
+                const eggIdsBefore = priorIds(readDraftField(state, 'petEggs') || [])
+                const ornamentIdsBefore = priorIds(readDraftField(state, 'ornaments') || [])
+                const petSkinRevision = state.petSkinRevision ?? 0
+                const vehicleRevision = state.vehicleRevision ?? 0
+                const worldPointRewardRevision = state.worldPointRewardRevision ?? 0
+                const explorationKillRevision = state.explorationKillRevision ?? 0
+                const worldBossKillRevision = state.worldBossKillProgress?.revision ?? 0
+                const worldBossNoDamageRevision = state.worldBossNoDamageProgress?.revision ?? 0
+                const beforeCrisisRevision = crisisRevision(state)
+                const beforeNpcWeatherRevision = state.npcDuelWeatherProgress?.revision ?? 0
+                const beforeCultRankRevision = state.cultRankRevision ?? 0
+                const beforeHeroDefeatRevision = state.heroDefeatProgress?.revision ?? 0
+                const beforePetDefeatRevision = state.petDefeatProgress?.revision ?? 0
+                const beforeHeroSkillKillRevision = state.heroSkillKillProgress?.revision ?? 0
+                const beforeBossBreakKillRevision = state.bossBreakKillProgress?.revision ?? 0
+                const beforeBossLowHpRevision = state.bossLowHpProgress?.revision ?? 0
+                const beforeDamageNoticeRevision = state.playerDamageProgress?.noticeRevision ?? 0
+                const beforeCharacterSummonNoticeRevision = state.characterSummonDamageProgress?.noticeRevision ?? 0
+                const beforeLumiNoticeRevision = state.lumiDamageProgress?.noticeRevision ?? 0
+                const beforeXiangziSummonNoticeRevision = state.xiangziSummonDamageProgress?.noticeRevision ?? 0
+                const beforeCharacterHealNoticeRevision = state.characterHealProgress?.noticeRevision ?? 0
+                const beforeTeraraHealNoticeRevision = state.teraraHealProgress?.noticeRevision ?? 0
+                const beforeXiaoyuBuffNoticeRevision = state.xiaoyuBuffProgress?.noticeRevision ?? 0
+                const beforeNonoBreakNoticeRevision = state.nonoBreakProgress?.noticeRevision ?? 0
+                const beforePengpengHitNoticeRevision = state.pengpengHitProgress?.noticeRevision ?? 0
+                const beforeMetsaPickupNoticeRevision = state.metsaPickupProgress?.noticeRevision ?? 0
+                const beforeFaridahPursuitNoticeRevision = state.faridahPursuitProgress?.noticeRevision ?? 0
+                const beforeLilyGuardNoticeRevision = state.lilyGuardProgress?.noticeRevision ?? 0
+                const beforeMapleSecondNoticeRevision = state.mapleSecondStageProgress?.noticeRevision ?? 0
+                const beforeOverlimitNoticeRevision = state.overlimitDamageProgress?.noticeRevision ?? 0
+                const beforeDamagePeakNoticeRevision = state.playerDamagePeakProgress?.noticeRevision ?? 0
+                const beforeWeeklyRecords = state.weeklyDungeonRecords
+                const appearanceRevision = state.appearanceRevision ?? 0
+                const handbookBonusesBefore = state.petHandbookBonuses
+                const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
+                const playerLevelBefore = state.player.basic_info.lv
+                const taskItemRevision = state.taskItemRevision ?? 0
+                const homeBuildIdsBefore = priorIds((state.home && readDraftField(state.home, 'builds')) || [])
+                const homeWishIdsBefore = priorIds((state.home && readDraftField(state.home, 'wishlist')) || [], 'uid')
+                const workTaskRevision = state.taskWorkFoodWitnessRevision ?? 0
+                const eggRevision = state.eggRevision || 0
+                const ornamentRevision = state.ornamentRevision || 0
+                const cardRevision = state.playerCardRevision || 0
+                const reputationRevision = state.reputationRevision ?? 0
                 if (!battleReport) {
                     prepareStamina(this.tables, state, now)
                     preparePetHandbook(this.tables, state)
@@ -2429,9 +2450,7 @@ export class Game {
                 // Publish a calendar reset from a live context, including warm
                 // reconnects; login preparation must not consume it silently.
                 if (!battleReport) refreshWorldDailyCollections(context)
-                if (e.name === 'CSProtoTryCreateWorldObj') refreshWorldBossRespawns(context, { force: true })
-                if (e.name === 'CSProtoTryCreateWorldObj') refreshRandomHabitats(context, { before: true })
-                if (e.name === 'CSProtoTryCreateWorldObj') refreshWorldEnemyRespawns(context, { force: true })
+                if (creating) prepareWorldAppearance(context)
                 if (!battleReport) observeMountNoFood(context)
                 if (!battleReport && state.homeEmptyWorkProgress?.nextAt)
                     refreshHomeWorkState(this.tables, state, now, session.token)
@@ -2950,6 +2969,19 @@ export class Game {
                     { ...context, push: (name, value) => delivered.push(this.packet(name, value)) },
                     systemPlan?.ids ?? [],
                 )
+                if (
+                    observation &&
+                    (delivered.length !== packets.length + pushes.length ||
+                        state.sharedTeamRun ||
+                        state.trialGroup ||
+                        state.abyssRun ||
+                        state.storyCampaign ||
+                        state.cultTrial ||
+                        state.entrust?.run ||
+                        state.combat?.npcDuel ||
+                        this.tables.find('world_city', state.world.map_id)?.type !== 1)
+                )
+                    observation.clean = () => false
                 return delivered
             },
             mountActionPersistence(
@@ -2957,11 +2989,8 @@ export class Game {
                     dnaTreePersistence({
                         commitOwner,
                         managedRows: true,
-                        local: [
-                            'CSProtoTryCreateWorldObj',
-                            'CSProtoTryDeleteWorldObj',
-                            'CSProtoWorldEcologyReset',
-                        ].includes(e.name),
+                        local: presence || e.name === 'CSProtoWorldEcologyReset',
+                        observation,
                         achievementSources:
                             this.store.layoutVersion === 5 && e.name !== 'CSProtoBattleInfoReduce' && !combatNotice,
                         defer:

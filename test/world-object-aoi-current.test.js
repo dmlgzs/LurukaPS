@@ -367,9 +367,9 @@ test('scope: connection reset and scene runtime expiry affect leases only; stale
     assert.throws(() => createWorldObjectAoi(c, { objs: [guid(3, 4500075, 99)] }), { code: ErrorCode.InvalidTarget })
 })
 
-function fixture(name, firstBattle = false) {
+function fixture(name, firstBattle = false, layoutVersion) {
     const protocol = new Protocol(cfg.base),
-        store = new Store(':memory:')
+        store = new Store(':memory:', { layoutVersion })
     let nowMs = 1800000000000,
         sequence = 1,
         session = {}
@@ -420,6 +420,61 @@ function fixture(name, firstBattle = false) {
             }),
     }
 }
+
+test('v5 presence reuses only a committed quiet generation and retries the same wire sequence after failure', () => {
+    const f = fixture('aoi-window', false, 5),
+        id = logged[0]
+    let now = 1800000000
+    f.game.clock = () => now
+    const seen = []
+    try {
+        f.login()
+        f.store.setOnline(f.session.id, true, f.session.token)
+        const transact = f.store.transact.bind(f.store)
+        f.store.transact = (account, message, fn, options) =>
+            transact(
+                account,
+                message,
+                (s, tx) => {
+                    if (options?.observation) seen.push(tx.observed)
+                    return fn(s, tx)
+                },
+                options,
+            )
+        const add = () => f.call('TryCreateWorldObj', { objs: [id] })
+        const remove = () => f.call('TryDeleteWorldObj', { u64s: [id] })
+        add()
+        remove()
+        const previous = f.savedHash()
+        const encode = f.protocol.encode
+        f.protocol.encode = function (name, ...args) {
+            if (name === protocol.byName.get('SCProtoObjAppearNtf').rsp) throw Error('reject appearance')
+            return encode.call(this, name, ...args)
+        }
+        assert.throws(add, /reject appearance/)
+        f.protocol.encode = encode
+        assert.equal(f.savedHash(), previous)
+        const retried = add()
+        assert.deepEqual(seen.slice(-2), [true, true])
+        remove()
+        assert.equal(seen.at(-1), true)
+        f.edit((s) => {
+            s.extraMarker = 123
+        })
+        const full = add()
+        assert.equal(seen.at(-1), false)
+        assert.deepEqual(
+            retried.map((p) => [p.id, p.payload]),
+            full.map((p) => [p.id, p.payload]),
+        )
+        assert.equal(f.state().extraMarker, 123)
+        ++now
+        remove()
+        assert.equal(seen.at(-1), false)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('Game: current first106001 wolf checkpoint receives matching11234 records, reaches Native ready, and real damage survives AOI release/reentry', () => {
     const f = fixture('current-aoi-first-wolves', true)
