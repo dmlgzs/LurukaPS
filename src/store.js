@@ -503,7 +503,7 @@ export class Store {
         })
         return snap
     }
-    #stageScene(id, owner, baseline, snap) {
+    #stageScene(id, owner, baseline, snap, prefix) {
         const session = snap.index?.session
         if (
             !owner?.resident ||
@@ -524,6 +524,7 @@ export class Store {
                 return
             const state = this.#sections.sceneView(owner.resident.state, baseline, snap)
             if (!state) return
+            if (snap.changes.position.length || snap.changes.core.length) state.world = structuredClone(prefix.world)
             session.resident = { header: snap.index.header, state }
         }
         return forkAchievementSources(session, session.resident.state, true)
@@ -535,12 +536,13 @@ export class Store {
         if (pending && !query && !managedRows) return this.load(id)
         // Only COW transactions may borrow an online image. Mutable callers
         // (including related-player edits) still get their own decoded copy.
-        const owner = (!pending || pending.scene) && (local || query) && this.#connections.get(id)
+        const eligible = pending?.scene || pending?.beforeMove || pending?.movementOnly
+        const owner = (!pending || eligible) && (local || query) && this.#connections.get(id)
         const index = owner && this.#sections.onlineIndex(id)
         const row = pending ?? index?.header ?? this.playerById.get(id)
         if (!row) throw Error('Player not found')
         const transaction = { revision: row.revision, managedRows, local }
-        if (pending?.scene && index?.revision === row.revision) transaction.baseline = index
+        if (eligible && index?.revision === row.revision) transaction.baseline = index
         let source = pending?.state
         if (!source && index?.header === row && owner.resident?.header === row && owner.revision === row.revision) {
             transaction.baseline = index
@@ -606,6 +608,7 @@ export class Store {
                 const pending = this.pending.get(id)
                 if (current && pending) {
                     delete pending.scene
+                    delete pending.beforeMove
                     const state = (pending.state = { ...pending.state })
                     if (bossTrace(state.bossBattleTrace)) delete state.bossBattleTrace
                     if (state.combat && typeof state.combat === 'object' && !Array.isArray(state.combat)) {
@@ -871,13 +874,13 @@ export class Store {
                 const draft = { state, revision, ...(logs.length ? { logs } : {}) }
                 // A mixed generation can never become position-only just
                 // because the final packet happened to be movement.
-                if (
-                    this.layoutVersion === 5 &&
-                    movementOnly &&
-                    (!pending || pending.movementOnly) &&
-                    movementOnly(state, base)
-                )
-                    draft.movementOnly = true
+                if (this.layoutVersion === 5 && movementOnly && movementOnly(state, base)) {
+                    if (!pending || pending.movementOnly) draft.movementOnly = true
+                    // Carry just the latest scene, never a chain of positions.
+                    // Flushing without a subsequent scene uses the full mixed snapshot.
+                    else if (!this.#flight && (pending.scene || pending.beforeMove))
+                        draft.beforeMove = pending.scene ?? pending.beforeMove
+                }
                 this.#enqueue(id, draft)
             }
             return result
@@ -925,7 +928,12 @@ export class Store {
                 }
                 const owner = observation && this.#connections.get(id)
                 const prior = this.pending.get(id)
-                const stamp = prior ? prior.scene?.index.session?.observation : owner?.observation
+                let prefix = prior?.scene
+                if (owner && primary.baseline && (prior?.beforeMove || prior?.movementOnly))
+                    prefix = this.#sections.packMovement(id, primary.revision, prior.state.world, prior.beforeMove)
+                const stamp = prior
+                    ? prefix && (prior.movementOnly ? owner?.observation : prefix.index.session?.observation)
+                    : owner?.observation
                 const observed =
                     !!owner && owner.revision === primary.revision && observation.reuse(stamp, primary.source)
                 const finishSources =
@@ -957,8 +965,7 @@ export class Store {
                 for (const peer of related.size ? ids.slice().sort((a, b) => a - b) : ids) {
                     const draft = peer === id ? primary : related.get(peer)
                     const clock = observed && peer === id ? observation.idleClock : undefined
-                    let snap =
-                        observed && !related.size && this.#presenceSnapshot(peer, draft, owner, prior?.scene, clock)
+                    let snap = observed && !related.size && this.#presenceSnapshot(peer, draft, owner, prefix, clock)
                     if (!snap) {
                         if (clock) draft.state.home.productionWork.settledAt = clock
                         snap = this.#snapshot(
@@ -973,7 +980,7 @@ export class Store {
                         !related.size &&
                         primary.baseline &&
                         snap.index?.session &&
-                        observation.clean(snap, primary.baseline)
+                        observation.clean(snap, primary.baseline, prefix)
                     )
                         snap.index.session.observation = observation.key
                     // Direct SQL (including sequence allocation) and peer edits
@@ -981,7 +988,7 @@ export class Store {
                     if (background && !related.size && !state.sharedTeamRun && this.#totalChanges.get() === writes) {
                         const logs = [...(this.pending.get(id)?.logs ?? []), { messageId, createdAt: Date.now() }]
                         prepared = { id, revision: draft.revision, logs, ...snap }
-                        staged = this.#stageScene(id, owner, primary.baseline, prepared)
+                        staged = this.#stageScene(id, owner, primary.baseline, prepared, prior?.state)
                         return result
                     }
                     this.#sql.save(peer, draft.revision, snap)

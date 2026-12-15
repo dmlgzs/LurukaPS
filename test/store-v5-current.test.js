@@ -146,15 +146,31 @@ test('v5 scene observation crosses idle seconds but expires on due work and roll
         db.transact(1, 1, (s) => {
             s.initial = true
         })
+        const move = (x) =>
+            db.transact(
+                1,
+                11073,
+                (s) => {
+                    s.world.pos.x = x
+                    s.world.fall_recovery = { x }
+                },
+                { defer: true, movementOnly: () => true },
+            )
         assert.equal(await run(0), false)
+        move(10)
+        move(11)
         const narrow = t.mock.method(CombatLayout.prototype, 'packPresence')
         assert.equal(await run(2), true)
         assert(narrow.mock.calls.at(-1)?.result)
+        assert.equal(db.pending.get(1).scene.index.session.resident.state.world.pos.x, 11)
         assert.throws(() => run(4, true), /codec/)
         assert.equal(db.load(1).state.home.productionWork.settledAt.n, String(start + 2))
         assert.equal(await run(3), true)
         await db.flushDeferred()
+        assert.equal(db.load(1).state.world.pos.x, 11)
+        move(12)
         assert.equal(await run(5), true)
+        assert(db.pending.get(1).scene.changes.position.length)
         assert.equal(await run(6), false)
         assert.equal(await run(2), false)
     } finally {
@@ -163,6 +179,8 @@ test('v5 scene observation crosses idle seconds but expires on due work and roll
     const reopened = new Store(file)
     try {
         assert.equal(reopened.load(1).state.home.productionWork.settledAt.n, String(start + 5))
+        assert.equal(reopened.load(1).state.world.pos.x, 12)
+        assert.deepEqual(reopened.load(1).state.world.fall_recovery, { x: 12 })
     } finally {
         reopened.close()
     }

@@ -18,8 +18,16 @@ function onlyWorkClock(previous, next) {
     )
 }
 
-function clean({ changes, index }, previous) {
-    if (changes.core.length || changes.position.length) return false
+function clean({ changes, index }, previous, prefix) {
+    // Exact, already accepted movement deltas are part of the input. A new
+    // position or profile write from the current handler still needs a commit.
+    if (prefix) {
+        if (
+            !isDeepStrictEqual(changes.core, prefix.changes.core) ||
+            !isDeepStrictEqual(changes.position, prefix.changes.position)
+        )
+            return false
+    } else if (changes.core.length || changes.position.length) return false
     for (const [kind, key] of changes.rows) {
         if (
             kind.startsWith('enemyPresentation:') ||

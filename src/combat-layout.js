@@ -1552,10 +1552,15 @@ export class CombatLayout {
             json: json === old.header.state ? null : json,
             sections: {},
             index: { ...current, collections, groups, chars, header: { state: json, revision: revision + 1 } },
-            changes: { rows, collections: delta.changes, core: [], position: [] },
+            changes: {
+                rows,
+                collections: delta.changes,
+                core: staged?.changes.core ?? [],
+                position: staged?.changes.position ?? [],
+            },
         }
     }
-    packMovement(id, revision, world) {
+    packMovement(id, revision, world, scene) {
         const old = this.#online.get(id)
         if (
             old?.revision !== revision ||
@@ -1564,7 +1569,7 @@ export class CombatLayout {
             old.rows.has(rowKey('ext.world', 'area_id'))
         )
             return
-        const json = old.header.state,
+        const base = scene?.index ?? old,
             position = old.position.slice()
         for (const name of ['x', 'y', 'z', 'angle', 'area_id']) {
             const value = name === 'angle' || name === 'area_id' ? world[name] : world.pos[name]
@@ -1572,14 +1577,14 @@ export class CombatLayout {
             position[coords.indexOf(location[name])] = value ?? null
         }
         const core = movementCore(old.core, world)
-        const chars = old.chars + (core === old.core ? 0 : coreSize(core) - coreSize(old.core))
+        const chars = base.chars + (core === base.core ? 0 : coreSize(core) - coreSize(base.core))
         return {
-            json: null,
+            json: scene?.json ?? null,
             sections: {},
-            index: { ...old, header: { state: json, revision: revision + 1 }, core, position, chars },
+            index: { ...base, header: { state: base.header.state, revision: revision + 1 }, core, position, chars },
             changes: {
-                rows: [],
-                collections: [],
+                rows: scene?.changes.rows ?? [],
+                collections: scene?.changes.collections ?? [],
                 core: core === old.core ? [] : coreDelta(old.core, core),
                 position: coreDelta(old.position, position),
             },
