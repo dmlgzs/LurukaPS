@@ -1123,6 +1123,26 @@ export class CombatLayout {
     onlineRow(id) {
         return this.#online.get(id)?.header
     }
+    onlineIndex(id) {
+        return this.#online.get(id)
+    }
+    // Rebind only the two branches owned by packPresence. No mutable handler
+    // reference or chain of older player generations is kept alive.
+    presenceView(source, index) {
+        const next = Object.defineProperties({}, Object.getOwnPropertyDescriptors(source))
+        const groups = index.collections
+        next.worldObjectAoi = {
+            ...groups.get('worldObjectAoi').value.head,
+            agents: groups.get('worldObjectAoi.agents').value,
+        }
+        if (source.combatEnemyPresentations) {
+            const maps = {}
+            for (const map of Object.keys(source.combatEnemyPresentations))
+                deferDisplay(maps, map, index.groups.get(presentation + map), true)
+            next.combatEnemyPresentations = Object.freeze(maps)
+        }
+        return next
+    }
     verifiedLogin(id, revision) {
         const index = this.#online.get(id) ?? this.#cache.get(id)
         return index?.revision === revision && index.loginVerified === true

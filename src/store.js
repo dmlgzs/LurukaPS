@@ -233,10 +233,13 @@ export class Store {
             connection.values = session?.values
             connection.energy = session?.energy
             connection.observation = session === connection ? undefined : session?.observation
+            connection.resident = session === connection ? undefined : session?.resident
             forkAchievementSources(session, connection)
         }
         if (index?.session) delete index.session
         if (index) this.#sections.publish(id, revision, index)
+        if (connection?.resident && this.#sections.onlineRow(id) !== connection.resident.header)
+            connection.resident = undefined
         if (journal) this.#journals.set(id, { revision, journal, epoch: index?.journalEpoch })
         else this.#journals.delete(id)
     }
@@ -485,6 +488,7 @@ export class Store {
             scope: connection.scope,
             values: connection.values,
             energy: connection.energy,
+            resident: { header: snap.index.header, state: this.#sections.presenceView(draft.source, snap.index) },
         })
         return snap
     }
@@ -493,10 +497,23 @@ export class Store {
         if (this.layoutVersion !== 5) return this.load(id)
         const pending = this.pending.get(id)
         if (pending && !query && !managedRows) return this.load(id)
-        const row = pending ?? this.playerById.get(id)
+        // Only COW transactions may borrow an online image. Mutable callers
+        // (including related-player edits) still get their own decoded copy.
+        const owner = !pending && (local || query) && this.#connections.get(id)
+        const index = owner && this.#sections.onlineIndex(id)
+        const row = pending ?? index?.header ?? this.playerById.get(id)
         if (!row) throw Error('Player not found')
         const transaction = { revision: row.revision, managedRows, local }
-        const source = pending ? pending.state : this.#decode(id, row, query || local, transaction)
+        let source = pending?.state
+        if (!source && index?.header === row && owner.resident?.header === row && owner.revision === row.revision) {
+            transaction.baseline = index
+            source = forkAchievementSources(owner, owner.resident.state, true)
+        }
+        if (!source) {
+            source = this.#decode(id, row, query || local, transaction)
+            if (local && index?.header === row && owner.revision === row.revision)
+                owner.resident = { header: row, state: source }
+        }
         if (query || local) Object.assign(transaction, queryDraft(source, managedRows, local), { source })
         else {
             transaction.state = pending ? copyWithTrackedRows(source) : source

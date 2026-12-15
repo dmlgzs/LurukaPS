@@ -447,6 +447,11 @@ test('v5 presence reuses only a committed quiet generation and retries the same 
         const remove = () => f.call('TryDeleteWorldObj', { u64s: [id] })
         add()
         remove()
+        // Prime the online view after initial entry and its ordinary observers.
+        add()
+        remove()
+        assert(narrow.mock.calls.at(-1)?.result)
+        const restore = t.mock.method(CombatLayout.prototype, 'restore')
         const previous = f.savedHash()
         const encode = f.protocol.encode
         f.protocol.encode = function (name, ...args) {
@@ -458,6 +463,7 @@ test('v5 presence reuses only a committed quiet generation and retries the same 
         assert.equal(f.savedHash(), previous)
         const retried = add()
         assert.deepEqual(seen.slice(-2), [true, true])
+        assert.equal(restore.mock.callCount(), 0, 'failed attempts must leave the committed online view reusable')
         assert(narrow.mock.calls.at(-1)?.result, 'the stable retry used the presence-only snapshot')
         const issued = f.state()
         assert(issued.worldObjectAoi.agents[id].active)
@@ -473,7 +479,9 @@ test('v5 presence reuses only a committed quiet generation and retries the same 
         f.edit((s) => {
             s.extraMarker = 123
         })
+        const restores = restore.mock.callCount()
         const full = add()
+        assert(restore.mock.callCount() > restores, 'a different commit invalidates the old view')
         assert.equal(seen.at(-1), false)
         assert.deepEqual(
             retried.map((p) => [p.id, p.payload]),
