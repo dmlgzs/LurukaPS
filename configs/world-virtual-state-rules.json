@@ -1,0 +1,53 @@
+{
+    "version": 1,
+    "source": {
+        "clientVersion": "1.0.0",
+        "packageVersion": "3403586",
+        "vstringSha256": "720996dfa07cc9a70fb03931d746b9da7bdadde3351afd20d2b90e001740420d",
+        "scope": "verified-prefab-virtual-state-packing-not-switch-condition-authority"
+    },
+    "prefabs": [
+        {
+            "path": "FieldItem/World/whiteboxObject/pre_mechanism_InteractGate.prefab",
+            "asset_sha256": "fbcc32a920e69e3c001bc9611240318b21e6e43fdaa5eb2c9b9c70816e981d41",
+            "prefab_file_sha256": "cd5a4c9da7890e13f87950367343ee66654c02717ec77be6fe8fb15c5164fb7c",
+            "controllers": [
+                {
+                    "index": 0,
+                    "name": "1",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Off"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "path": "FieldItem/World/whiteboxObject/pre_mechanism_EnergyDoor.prefab",
+            "asset_sha256": "3b46c71cd9f6b0234ede0b2f9dbc53844ec84fdcb608540b827546398c626052",
+            "prefab_file_sha256": "adaeabce6cdd514e4dd2529b1ee83c91e07704483eb5ffe8c4230318195ef8ce",
+            "controllers": [
+                {
+                    "index": 0,
+                    "name": "1",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Off"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
