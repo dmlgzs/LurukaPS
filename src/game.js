@@ -303,7 +303,7 @@ import { registerSceneShowcase } from './handlers/scene-showcase.js'
 import { registerWorldObjects, reconcileWorldCollectionFinalDrops } from './handlers/world-objects.js'
 import { registerWorldObjectAoi } from './handlers/world-object-aoi.js'
 import { resetWorldObjectAoiSession } from './world-object-aoi.js'
-import { sceneObservation } from './scene-observation.js'
+import { sceneObservation, recordEntryWork } from './scene-observation.js'
 import { monsterSceneChangeUpdates } from './monster-scene-change.js'
 import { registerTransform } from './handlers/transform.js'
 import { registerWorldCombat } from './handlers/world-combat.js'
@@ -1677,6 +1677,7 @@ export class Game {
             }
             const packets = this.store.transact(session.id, e.id, enter, { managedRows: true })
             session.entered = true
+            recordEntryWork(this, session, now)
             // Only arena or room restoration needs another detached save.
             const activeState = resumeArena ? this.store.load(session.id).state : undefined,
                 campaign = activeState?.multiCampaign
@@ -2396,9 +2397,12 @@ export class Game {
                 const ornamentRevision = state.ornamentRevision || 0
                 const cardRevision = state.playerCardRevision || 0
                 const reputationRevision = state.reputationRevision ?? 0
+                const household = !battleReport && !observation?.householdReady
                 if (!battleReport) {
                     prepareStamina(this.tables, state, now)
                     preparePetHandbook(this.tables, state)
+                }
+                if (household) {
                     settleRanches(this.tables, state, now, this.rng)
                     settleCollections(this.tables, state, now, this.rng)
                     prepareHomeExchange(context, { historyNotice: e.name !== 'CSProtoCSHistoryReport' })
@@ -2433,11 +2437,11 @@ export class Game {
                 if (!battleReport) settleHeroFood(context)
                 if (!unchangedReadQueries.has(e.name)) settleFriendlyPetLife(context)
                 reconcileMedicine(context)
-                if (!battleReport) refreshPerennialWater(this.tables, state, now)
-                if (!battleReport) refreshDnaTrees(this.tables, state, now)
+                if (household) refreshPerennialWater(this.tables, state, now)
+                if (household) refreshDnaTrees(this.tables, state, now)
                 // Publish a calendar reset from a live context, including warm
                 // reconnects; login preparation must not consume it silently.
-                if (!battleReport) refreshWorldDailyCollections(context)
+                const calendar = !battleReport && refreshWorldDailyCollections(context)
                 if (creating) prepareWorldAppearance(context)
                 if (!battleReport) observeMountNoFood(context)
                 if (!battleReport && state.homeEmptyWorkProgress?.nextAt)
@@ -2455,8 +2459,8 @@ export class Game {
                 publishWorldBossDaily(context)
                 refreshWorldBossRespawns(context)
                 if (e.name === 'CSProtoMultiCampaignPlayerLoaded') session.petHandbookReportReady = true
-                if (!battleReport) refreshPerennialWater(this.tables, state, now)
-                if (!battleReport) refreshDnaTrees(this.tables, state, now)
+                if (household) refreshPerennialWater(this.tables, state, now)
+                if (household) refreshDnaTrees(this.tables, state, now)
                 if (!battleReport) reconcileCultTrialPreparation(context)
                 this.teamV2.observe(context, battleTeamRead)
                 if (e.name === 'CSProtoHomeTechnologyLevelUp') reconcileRanchTechnology(this.tables, state)
@@ -2495,12 +2499,14 @@ export class Game {
                 if (!battleReport) this.noviceTasks?.notify(context)
                 if ((state.playerCardRevision || 0) !== cardRevision)
                     context.pushBefore('CSProtoStandPlatesBagInfo', playerCardSnapshot(this.tables, state))
-                if (!battleReport) {
+                if (household) {
                     if (this.productionWorkPolicy) context.reconcileProductionWork()
                     else if (retimeProduction(this.tables, state, now)) refreshProduction(state, now)
+                    retimeRanches(this.tables, state, now)
+                    retimeCollections(this.tables, state, now)
+                } else if (observation?.idleClock) {
+                    state.home.productionWork.settledAt = observation.idleClock
                 }
-                if (!battleReport) retimeRanches(this.tables, state, now)
-                if (!battleReport) retimeCollections(this.tables, state, now)
                 if (
                     !battleReport &&
                     ((state.homeRevision ?? 0) !== homeRevision || (state.petRevision ?? 0) !== petRevision)
@@ -2806,22 +2812,7 @@ export class Game {
                     { ...context, push: (name, value) => delivered.push(this.packet(name, value)) },
                     systemPlan?.ids ?? [],
                 )
-                if (
-                    observation &&
-                    (delivered.length !== packets.length + pushes.length + (ecology ? 1 : 0) ||
-                        (ecology &&
-                            (before.length !== 1 ||
-                                before[0].id !== this.protocol.byName.get('CSProtoWorldEcologySync').id)) ||
-                        state.sharedTeamRun ||
-                        state.trialGroup ||
-                        state.abyssRun ||
-                        state.storyCampaign ||
-                        state.cultTrial ||
-                        state.entrust?.run ||
-                        state.combat?.npcDuel ||
-                        this.tables.find('world_city', state.world.map_id)?.type !== 1)
-                )
-                    observation.clean = () => false
+                observation?.finish(state, delivered.length - packets.length - pushes.length, before, calendar)
                 return delivered
             },
             mountActionPersistence(

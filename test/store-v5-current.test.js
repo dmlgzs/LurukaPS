@@ -33,7 +33,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
-import { sceneObservation } from '../src/scene-observation.js'
+import { recordEntryWork, sceneObservation } from '../src/scene-observation.js'
 import { prepareStamina } from '../src/stamina.js'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
@@ -89,6 +89,60 @@ const seed = () => ({
     playerDamageProgress: { total: guid },
     tasks: [],
     unknown: { feature: [null, false, 0] },
+})
+test('v5 scene reset commits before publishing a reusable observation and never consumes a failed deadline', async (t) => {
+    const db = new Store(fixture(t), { layoutVersion: 5, flushIntervalMs: 60000 })
+    const session = { entered: true, id: 1, token: 'reset' },
+        now = 1800000000
+    const game = {
+        tables: new Tables(configuration().tables),
+        store: db,
+        teamV2: { runs: { routingVersion: new Map() } },
+        activities: { day: () => 1 },
+        maintenancePlan: () => ({ worldCollectionReady: true, durable: true }),
+    }
+    const checks = []
+    const run = () => {
+        const observation = sceneObservation(game, session, now, now * 1000)
+        return db.transact(
+            1,
+            11237,
+            (s, tx) => {
+                checks.push([tx.observed, !!observation.householdReady])
+                if (!tx.observed) {
+                    s.worldDailyCollectionClock.next_time = 0
+                    observation.finish(s, 0, [], true)
+                }
+            },
+            { observation, local: true, managedRows: true, commitOwner: () => true, achievementSources: true },
+        )
+    }
+    try {
+        db.login('reset', seed)
+        db.setOnline(1, true, session.token)
+        db.transact(1, 0, (s) => {
+            s.worldDailyCollectionClock = { version: 1, next_time: now }
+            s.player.basic_info.lv = 1
+            s.player.attr_infos = { attrs: [{ attr_id: 3, attr_val: '500' }] }
+            prepareStamina(game.tables, s, now)
+        })
+        recordEntryWork(game, session, now)
+        db.db.exec("CREATE TRIGGER deny_reset BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'deny reset');END")
+        await assert.rejects(run(), /deny reset/)
+        assert.equal(db.load(1).state.worldDailyCollectionClock.next_time, now)
+        db.db.exec('DROP TRIGGER deny_reset')
+        await run()
+        assert(!db.pending.has(1))
+        assert.equal(db.load(1).state.worldDailyCollectionClock.next_time, 0)
+        await run()
+        assert.deepEqual(checks, [
+            [false, true],
+            [false, true],
+            [true, false],
+        ])
+    } finally {
+        await db.closeAsync()
+    }
 })
 test('v5 scene observation crosses idle seconds but expires on due work and rollback never advances its clock', async (t) => {
     const file = fixture(t),

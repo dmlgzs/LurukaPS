@@ -982,6 +982,7 @@ export class Store {
                 // conservatively durable even when the main draft is equal.
                 if (
                     skipUnchanged &&
+                    !(observed && observation.idleClock) &&
                     related.size === 0 &&
                     (primary.unchanged ? primary.unchanged() : JSON.stringify(state) === previous)
                 ) {
@@ -1017,7 +1018,8 @@ export class Store {
                     if (background && !related.size && !state.sharedTeamRun && this.#totalChanges.get() === writes) {
                         const logs = [...(this.pending.get(id)?.logs ?? []), { messageId, createdAt: Date.now() }]
                         prepared = { id, revision: draft.revision, logs, ...snap }
-                        staged = this.#stageScene(id, owner, primary.baseline, prepared, prior?.state)
+                        if (!observation?.calendar)
+                            staged = this.#stageScene(id, owner, primary.baseline, prepared, prior?.state)
                         return result
                     }
                     this.#sql.save(peer, draft.revision, snap)

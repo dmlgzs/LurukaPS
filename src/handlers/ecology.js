@@ -2,17 +2,32 @@ import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { advanceEcology, sweepExpiredEcology } from '../ecology-progress.js'
 import { claimEcologyReward } from '../ecology-rewards.js'
+import timeoutPolicy from '../../configs/ecology-timeout-policy.json' with { type: 'json' }
+
+const maps = new WeakMap()
+// Only the unchanged visibility reply is independent. Expiration, random
+// selection and a different map must go through the full transaction.
+export function stableEcology(tables, state) {
+    const ledger = state?.ecology
+    if (timeoutPolicy.enabled || !Array.isArray(ledger?.visible)) return false
+    const rows = maps.get(tables)?.get(state.world.map_id) ?? []
+    return (
+        rows.length === ledger.visible.length &&
+        rows.every((row, i) => ledger.visible[i] === row.id && ledger.events?.[row.id])
+    )
+}
 export function registerEcology(on, tables) {
     on('WorldEcologyStep', advanceEcology)
     on('WorldEcologyGetReward', claimEcologyReward)
-    const configs = tables.get('world_eep'),
+    const configs = Map.groupBy(tables.get('world_eep'), (row) => row.worldMapID),
         templates = new Map(tables.get('world_eep_template').map((x) => [x.id, x]))
+    maps.set(tables, configs)
     on('WorldEcologyReset', (c) => {
         const previous = c.state.ecology
         sweepExpiredEcology(c)
         const ecology = (c.state.ecology ??= { events: {}, visible: [] })
         let changed = previous !== ecology
-        const current = configs.filter((row) => row.worldMapID === c.state.world.map_id),
+        const current = configs.get(c.state.world.map_id) ?? [],
             ids = current.map((row) => row.id)
         for (const row of current)
             if (!ecology.events[row.id]) {
