@@ -11,6 +11,7 @@ import { ensure } from './handlers/common.js'
 import { compileCurrentFinishCondition, currentFinishEvaluator } from './finish-condition-service.js'
 import {
     ordinaryAchievementSources,
+    entryAchievementSources,
     checkAchievementWrites,
     hasAchievementWriteTracking,
 } from './achievement-write-sources.js'
@@ -353,8 +354,12 @@ function buildSnapshot(tables, state, selection) {
     }
 }
 
-export function achievementSnapshot(tables, state, now, selection) {
-    observeAchievements(tables, state, now)
+export function achievementSnapshot(tables, state, now, selection, entry = false) {
+    const deadlines = entry ? new Map() : undefined
+    observeAchievements(tables, state, now, undefined, deadlines)
+    // Only the transaction's private state holds this hint until Store publishes
+    // the successful entry. Reward snapshots and legacy saves do not seed it.
+    if (entry) acceptAchievementSources(state, tables, now, deadlines, entryAchievementSources)
     return buildSnapshot(tables, state, selection)
 }
 

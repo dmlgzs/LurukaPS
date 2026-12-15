@@ -242,6 +242,55 @@ test('ordinary write intents cover nested mutation, new and deleted roots withou
     assert.equal(pendingAchievementSources(b, tables, 100, new Map()), undefined)
 })
 
+test('committed v5 entry carries its observation into the first ordinary transaction only', () => {
+    const previous = process.env.LURUKAPS_TEST_LAYOUT
+    let f
+    try {
+        process.env.LURUKAPS_TEST_LAYOUT = '5'
+        f = petModelFixture('achievement-first-observation')
+    } finally {
+        if (previous === undefined) delete process.env.LURUKAPS_TEST_LAYOUT
+        else process.env.LURUKAPS_TEST_LAYOUT = previous
+    }
+    const { store, tables, call, protocol } = f,
+        session = {},
+        now = 1800000000
+    try {
+        call('Login', { open_id: f.name }, session)
+        store.setOnline(session.id, true, session.token)
+        const baseline = () => store.read(session.id, (s) => pendingAchievementSources(s, tables, now, new Map(), true))
+        const enter = () => call('EnterGame', { open_id: f.name, server_token: session.token }, session)
+        const encode = protocol.encode
+        protocol.encode = function (name, ...args) {
+            if (name === this.byName.get('SCProtoJourneySync').rsp) throw Error('late entry codec failure')
+            return encode.call(this, name, ...args)
+        }
+        assert.throws(enter, /late entry codec failure/)
+        assert.equal(baseline(), undefined)
+        protocol.encode = encode
+        enter()
+        const dirty = baseline()
+        assert(dirty instanceof Set && !dirty.has('*') && dirty.has('home-state'))
+        const expected = f.state()
+        expected.player.basic_info.lv = 10
+        observeAchievements(tables, expected, now)
+        store.transact(
+            session.id,
+            11237,
+            (state) => {
+                state.player.basic_info.lv = 10
+                notifyAchievements({ state, tables, now, pushBefore() {} })
+                assert.deepEqual(state.achievements, expected.achievements)
+            },
+            { managedRows: true, local: true, achievementSources: true },
+        )
+        assert(!baseline().has('home-state'))
+        store.setOnline(session.id, true, 'replaced')
+        assert.equal(baseline(), undefined)
+    } finally {
+        store.close()
+    }
+})
 test('ordinary transactions match full observation, retain no-op tokens and discard failed response sources', () => {
     const layout = process.env.LURUKAPS_TEST_LAYOUT
     let f

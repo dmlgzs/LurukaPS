@@ -3961,7 +3961,23 @@ export class Game {
             this.packet('SCProtoOculusSync', astraxiomSnapshot(this.tables, state)),
             this.packet('CSProtoWorldBossChestInfoSync', bossFirstChestInfo(this.tables, state)),
             ...(this.noviceTasks ? [this.packet('CSProtoNoviceTaskInfoSync', this.noviceTasks.initial(state))] : []),
-            this.packet('CSProtoAchievementSync', achievementSnapshot(this.tables, state, now)),
+            this.packet(
+                'CSProtoAchievementSync',
+                achievementSnapshot(
+                    this.tables,
+                    state,
+                    now,
+                    undefined,
+                    this.store.layoutVersion === 5 &&
+                        !state.sharedTeamRun &&
+                        !state.multiCampaign &&
+                        !state.storyCampaign &&
+                        !state.cultTrial &&
+                        !state.abyssRun &&
+                        !state.entrust?.run &&
+                        !state.trialGroup,
+                ),
+            ),
             this.packet('SCProtoJourneySync', journeySnapshot(this.tables, state)),
             this.packet('SCProtoBattlePassSync', battlePassSnapshot(this.tables, state, now)),
             this.packet('CSProtoDailyActiveInfoSync', initialActiveSnapshot(this.tables, state, now)),

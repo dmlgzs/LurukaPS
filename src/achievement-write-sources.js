@@ -125,6 +125,13 @@ sources('mallDebtPack', 'card-stock')
 sources('pets', 'home-precise-station')
 
 export const ordinaryAchievementSources = new Set([...roots.values()].flatMap((keys) => [...keys]))
+// These domains can still be prepared by the login snapshots emitted after
+// AchievementSync. Recheck their consumers once on the first ordinary RPC.
+export const entryAchievementSources = new Set(
+    ['home', 'homeExchange', 'activities', 'entrust', 'dormClientProgress', 'weeklyDungeonQuota', 'mailboxV1'].flatMap(
+        (field) => [...roots.get(field)],
+    ),
+)
 const checks = new WeakMap()
 export const hasAchievementWriteTracking = (state) => checks.has(state)
 export function checkAchievementWrites(state) {

@@ -38,6 +38,7 @@ export function pendingAchievementSources(state, tables, now, deadlines, ordinar
     if (
         prior &&
         !prior.invalidated &&
+        (!prior.entry || ordinary) &&
         prior.tables === tables &&
         prior.owner === state.player.basic_info.id &&
         prior.entries === entryToken(state)
@@ -60,7 +61,7 @@ export function pendingAchievementSources(state, tables, now, deadlines, ordinar
         return dirty
     }
 }
-export function acceptAchievementSources(state, tables, now, deadlines) {
+export function acceptAchievementSources(state, tables, now, deadlines, entrySources) {
     const entries = entryToken(state)
     if (entries)
         achievementChanges.set(state, {
@@ -71,13 +72,14 @@ export function acceptAchievementSources(state, tables, now, deadlines) {
             entries,
             bag: versions.get(readBag(state.player)?.items),
             debt: !!state.mallDebtPack,
-            dirty: new Set(),
+            dirty: entrySources ? new Set(entrySources) : new Set(),
+            entry: !!entrySources,
         })
     else achievementChanges.delete(state)
 }
 export function achievementSourcesDue(state, tables, now) {
     const prior = achievementChanges.get(state)
-    if (!prior || prior.owner !== state.player?.basic_info?.id) return false
+    if (!prior || prior.entry || prior.owner !== state.player?.basic_info?.id) return false
     if (prior.invalidated || prior.tables !== tables) return true
     return now < prior.now || [...(prior.deadlines?.values() ?? [])].some((at) => at <= now)
 }
