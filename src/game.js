@@ -158,7 +158,8 @@ import { ensureAbyssScene } from './abyss-scene.js'
 import { recoverRetiredAbyssRun } from './abyss-source-recovery.js'
 import { abyssTimeoutDue, expireAbyssTimeout } from './abyss-battle.js'
 import { installAbyssFormation, abyssDungeonInfo, abyssActorInfo } from './abyss-run.js'
-import { homeExchangeDue, prepareHomeExchange, homeExchangeLoginData } from './home-exchange.js'
+import { homeExchangeDue, prepareHomeExchange, homeExchangeLoginData, exchangeClock } from './home-exchange.js'
+import { homeTimersSleeping, scheduleHomeTimers } from './home-deadlines.js'
 import { ensureReputations, reputationSnapshot } from './reputation.js'
 import { materialDungeonSnapshot, materialCampaignSnapshot } from './material-dungeons.js'
 import { prepareWeeklyQuota, weeklyDungeonSnapshot, weeklyQuotaDue } from './weekly-dungeons.js'
@@ -3204,7 +3205,9 @@ export class Game {
         const mountNoFoodReady = !!session?.entered && mountNoFoodDue(current, now, session.token)
         const emptyWorkReady = homeEmptyWorkDue(current, now)
         const petLifeReady = !!session?.entered && friendlyPetLifeDue(current, now, session.token)
-        const medicineReady = medicineDue(current, now)
+        const token = session && this.store.layoutVersion === 5 && this.store.readCacheToken?.(id)
+        const sleeping = homeTimersSleeping(session, token, this.tables, this.productionWorkPolicy, now)
+        const medicineReady = !sleeping && medicineDue(current, now)
         const breakReady = serverBreakDue(current, arenaNowMs)
         const energyReady = !!session?.entered && combatEnergyDue(this.tables, current, arenaNowMs)
         const entrustCorpseReady = !!session?.entered && entrustCorpsesDue(current, arenaNowMs)
@@ -3221,13 +3224,15 @@ export class Game {
             normalRespawnReady = !!session?.entered && bossWorldReady && worldEnemyRespawnDue(current, now)
         const rebornDoorReady = !!session?.entered && bossWorldReady && this.rebornDoors.due(current, now)
         const homeDue =
-                productionDue(current, now) ||
-                (this.productionWorkPolicy && productionWorkDue(this.tables, current, now, this.productionWorkPolicy)),
+                !sleeping &&
+                (productionDue(current, now) ||
+                    (this.productionWorkPolicy &&
+                        productionWorkDue(this.tables, current, now, this.productionWorkPolicy))),
             perennialReady = perennialWaterDue(this.tables, current, now),
             dnaReady = dnaTreesDue(this.tables, current, now),
-            ranchReady = ranchDue(this.tables, current, now),
-            collectionReady = collectionDue(current, now),
-            exchangeReady = homeExchangeDue(this.tables, current, now),
+            ranchReady = !sleeping && ranchDue(this.tables, current, now),
+            collectionReady = !sleeping && collectionDue(current, now),
+            exchangeReady = !sleeping && homeExchangeDue(this.tables, current, now),
             simpleDue = simpleProductionDue(current, now),
             dormDue = dormDayDue(this.tables, current, now),
             activityDue = this.activities.due(current, now),
@@ -3292,8 +3297,19 @@ export class Game {
             !breakReady &&
             !perennialReady &&
             !dnaReady
-        )
+        ) {
+            if (token && !sleeping)
+                scheduleHomeTimers(
+                    session,
+                    token,
+                    this.tables,
+                    this.productionWorkPolicy,
+                    current,
+                    now,
+                    current.homeExchange ? exchangeClock(this.tables, now).settleAt : Infinity,
+                )
             return []
+        }
         return this.store.transact(
             id,
             0,

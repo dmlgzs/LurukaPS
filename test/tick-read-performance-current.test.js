@@ -2,6 +2,44 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { medicineDraft } from '../src/medicine-state.js'
+import { homeTimersSleeping, scheduleHomeTimers } from '../src/home-deadlines.js'
+
+test('idle deadlines expire on the earliest real clock and invalidate by owner, generation and clock regression', () => {
+    const session = {},
+        tables = {},
+        token = Symbol()
+    const state = {
+        home: {
+            productionJobs: { a: [{ kind: 'hatch', start: 140, count: 1, seconds: 40, reportedPhase: 1 }] },
+            ranches: { a: { product_pets: [{ drop_times: [{ time: 130 }] }] } },
+            collectionProduction: {
+                a: { pet: '2', clocks: [{ next: 125 }] },
+                b: { blocked: true, clocks: [{ next: 101 }] },
+            },
+        },
+        homeExchange: { box: [{ shippingAt: 120 }] },
+        medicine: { cooldowns: { a: { expire: 110 }, b: { expire: 102, expiryNotified: true } } },
+    }
+    const sleep = (at) => homeTimersSleeping(session, token, tables, null, at)
+    const check = (at) => {
+        scheduleHomeTimers(session, token, tables, null, state, 100, 160)
+        assert(sleep(at - 1))
+        assert(!sleep(at))
+    }
+    check(110)
+    assert(!sleep(99))
+    assert(!homeTimersSleeping({}, token, tables, null, 105))
+    assert(!homeTimersSleeping(session, Symbol(), tables, null, 105))
+    assert(!homeTimersSleeping(session, token, {}, null, 105))
+    delete state.medicine
+    check(120)
+    delete state.homeExchange
+    check(125)
+    delete state.home.collectionProduction
+    check(130)
+    delete state.home.ranches
+    check(140)
+})
 
 function freeze(value) {
     if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value
@@ -42,6 +80,9 @@ test('idle ticks borrow versioned reads while an elapsed deadline still commits 
         }
         const before = saved(),
             count = changes()
+        assert.deepEqual(tick(), [])
+        assert.equal(reads, 0, 'the committed image serves the first tick')
+        store.releaseReadSnapshot(session)
         assert.deepEqual(tick(), [])
         assert.equal(reads, 1)
         assert.deepEqual(tick(), [])
@@ -93,6 +134,13 @@ test('idle ticks borrow versioned reads while an elapsed deadline still commits 
         loads = 0
         const committed = saved(),
             committedChanges = changes()
+        assert.deepEqual(tick(), [])
+        assert.equal(reads, 0, 'the new committed image replaces the expired medicine snapshot')
+        assert.equal(
+            store.read(id, (s) => s.medicine.cooldowns[19].expiryNotified, { cacheKey: session }),
+            true,
+        )
+        store.releaseReadSnapshot(session)
         assert.deepEqual(tick(), [])
         assert.equal(reads, 1, 'durable commit invalidates the saved snapshot')
         assert.deepEqual(tick(), [])

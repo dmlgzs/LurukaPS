@@ -1,3 +1,5 @@
+import { workCompare } from './production-work-fractions.js'
+
 // Persist only an index hint from the same clocks used by productionDue,
 // productionWorkDue, ranchDue, collectionDue and homeEmptyWorkDue. No reward,
 // random draw, balance or time cursor changes during projection or migration.
@@ -40,6 +42,60 @@ export function collectionDeadline(job) {
     let next = null
     for (const clock of job.clocks ?? []) next = earlier(next, clock.next)
     return next
+}
+
+// Only a clean observation can sleep. The caller supplies the store's
+// generation token (including pending writes), never just the SQL revision.
+const wakes = new WeakMap()
+export function homeTimersSleeping(session, token, tables, policy, now) {
+    const wake = wakes.get(session)
+    return (
+        !!wake &&
+        wake.token === token &&
+        wake.tables === tables &&
+        wake.policy === policy &&
+        Number.isSafeInteger(now) &&
+        now >= wake.from &&
+        now < wake.at &&
+        now <= 0xffffffff
+    )
+}
+export function scheduleHomeTimers(session, token, tables, policy, state, now, marketAt) {
+    if (!session || !token || !Number.isSafeInteger(now) || now < 1) return
+    const home = state.home
+    let at = marketAt
+    if (policy && home?.productionWork) {
+        if (workCompare(now, home.productionWork.settledAt) < 0) return
+        at = Math.min(at, home.productionWork.nextAt ?? Infinity)
+    }
+    for (const jobs of Object.values(home?.productionJobs ?? {})) {
+        // Unrecognised legacy clocks must still pass through the original predicates.
+        for (const j of jobs) {
+            if (j.workEpoch !== undefined) {
+                if (j.kind === 'hatch') return
+                continue
+            }
+            if (
+                ![j.start, j.seconds, j.count, j.reportedDone ?? 0].every(Number.isSafeInteger) ||
+                j.seconds <= 0 ||
+                j.start <= 0 ||
+                j.count <= 0
+            )
+                return
+        }
+        at = Math.min(at, queueDeadline(jobs) ?? Infinity)
+    }
+    for (const ranch of Object.values(home?.ranches ?? {})) at = Math.min(at, ranchDeadline(ranch) ?? Infinity)
+    for (const job of Object.values(home?.collectionProduction ?? {})) {
+        if (!job || job.blocked || job.pet === '0') continue
+        if (!Array.isArray(job.clocks)) return
+        for (const clock of job.clocks) at = Math.min(at, clock?.next)
+    }
+    for (const row of state.homeExchange?.box ?? []) at = Math.min(at, row.shippingAt)
+    for (const row of state.homeExchange?.shipments ?? []) at = Math.min(at, row.settleAt)
+    for (const row of Object.values(state.medicine?.cooldowns ?? {}))
+        if (!row.expiryNotified) at = Math.min(at, row.expire)
+    if (at > now) wakes.set(session, { token, tables, policy, from: now, at })
 }
 export function createHomeIndexes(db) {
     for (const table of ['home', 'home_buildings']) {
