@@ -85,6 +85,11 @@ export function queryDraft(base, managedRows = false, local = false) {
         }
         return result
     }
-    registerDraftView(state, (key) => (borrowed(key) ? base[key] : view(key)))
+    registerDraftView(state, (key) => {
+        if (borrowed(key)) return base[key]
+        const value = view(key),
+            child = branches.get(key)
+        return child && child.state === value ? child.projection() : value
+    })
     return { state, unchanged, projection, borrowed }
 }
