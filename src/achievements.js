@@ -3,6 +3,7 @@ import {
     observeRows,
     writableRows,
     trackedRows,
+    readDraftField,
     pendingAchievementSources,
     acceptAchievementSources,
 } from './dirty-rows.js'
@@ -210,6 +211,9 @@ export function achievementCatalogue(tables) {
 
 export function achievementLedger(state) {
     const ledger = (state.achievements ??= { entries: {}, lastAwardPoint: 0 })
+    return checkedLedger(ledger)
+}
+function checkedLedger(ledger) {
     ensure(
         ledger &&
             typeof ledger === 'object' &&
@@ -529,6 +533,12 @@ export function notifyAchievements(c, selection = [], combatNotice = false) {
               ordinary,
           )
         : undefined
+    if (ordinary && rows?.size === 0 && selection.length === 0) {
+        ensure(Number.isFinite(c.now) && c.now > 0, 'Invalid achievement clock', ErrorCode.GameConfig)
+        checkedLedger(readDraftField(c.state, 'achievements'))
+        acceptAchievementSources(c.state, c.tables, c.now, deadlines)
+        return
+    }
     const observe = () => observeAchievements(c.tables, c.state, c.now, rows, deadlines)
     const ids = trackedRows(c.state.achievements?.entries)
         ? observeRows(c.state, 'achievements', 'entries', observe)

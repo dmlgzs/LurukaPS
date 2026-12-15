@@ -819,7 +819,9 @@ export class Store {
                     }
                     return related.get(peer).state
                 }
-                const finishSources = achievementSources ? watchAchievementWrites(state, primary.source) : undefined
+                const finishSources = achievementSources
+                    ? watchAchievementWrites(state, primary.source, primary.borrowed)
+                    : undefined
                 let result
                 try {
                     result = fn(state, { editPlayer })

@@ -1,4 +1,4 @@
-import { markAchievementSource, readBag, trackedRows } from './dirty-rows.js'
+import { markAchievementSource, readBag, readDraftField, trackedRows } from './dirty-rows.js'
 import { worldWriteCheck } from './world-object-draft.js'
 import { hasPetDraft, petView } from './roster-draft.js'
 import { isDeepStrictEqual } from 'node:util'
@@ -136,11 +136,11 @@ export function checkAchievementWrites(state) {
 const inputs = {
     player: {
         level: (p) => p?.basic_info?.lv,
-        'hero-roster': (p) => p?.heros_info?.heros,
-        'starter-formation': (p) => p?.group_mgrs,
-        'shared-counter': (p) => p?.soulessence_infos?.soulessences,
+        'hero-roster': (p) => readDraftField(p, 'heros_info')?.heros,
+        'starter-formation': (p) => readDraftField(p, 'group_mgrs'),
+        'shared-counter': (p) => readDraftField(p, 'soulessence_infos')?.soulessences,
         'card-stock': (p) => readBag(p)?.items,
-        ornaments: (p) => p?.heros_info?.heros,
+        ornaments: (p) => readDraftField(p, 'heros_info')?.heros,
     },
     combat: { 'starter-formation': (b) => !!b?.npcDuel },
     world: {
@@ -166,7 +166,7 @@ const inputs = {
 const identity = (value) => value
 const selectors = new Map(Object.entries(inputs).map(([name, fields]) => [name, Object.entries(fields)]))
 const whole = [[null, identity]]
-export function watchAchievementWrites(state, base) {
+export function watchAchievementWrites(state, base, borrowed) {
     const restore = [],
         check = []
     for (const [field, keys] of roots) {
@@ -205,6 +205,16 @@ export function watchAchievementWrites(state, base) {
         if (managed) {
             remember(managed(state), true)
             check.push(compare)
+            continue
+        }
+        // The local draft already detects first access, replacement and
+        // deletion. Wrapping its getter would turn read-only checks into edits.
+        if (borrowed?.(field)) {
+            check.push(() => {
+                if (borrowed(field)) return
+                remember(base[field], true)
+                compare()
+            })
             continue
         }
         if (!descriptor) {

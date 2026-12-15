@@ -4,6 +4,7 @@ import { currentEmptyVictoryTaskChain } from './task-chain-completion.js'
 import { verifiedStoryCampaignStoryClear } from './story-campaign-story-receipts.js'
 import { hasHistoricalParentDungeonClear } from './story-clear-proof-migration.js'
 import { ErrorCode } from './error-codes.js'
+import { readDraftField } from './query-draft.js'
 import { guideGroupComplete } from './guide-progress.js'
 import { cultivatedLandTaskValue, clearTaskCultivationWitnesses } from './task-cultivated-land.js'
 import { WorldObjectCatalog } from './world-objects.js'
@@ -220,7 +221,10 @@ export function conditionValue(condition, state, context) {
         return Number.isInteger(group) && state.taskPetChoices?.[context.taskId] === group ? 1 : 0
     }
     if ([1100, 2508, 2526].includes(condition.conditionId) && context)
-        return state.taskEvents?.[deliveryKey(state, context.taskId, context.nodeId, context.index)] ?? 0
+        return (
+            readDraftField(state, 'taskEvents')?.[deliveryKey(state, context.taskId, context.nodeId, context.index)] ??
+            0
+        )
     if ([2501, 2513, 2514].includes(condition.conditionId)) return deliveryComplete(state, condition, context) ? 1 : 0
     if (condition.conditionId === 2519 && base.__type_TaskCondInSceneData) {
         const scene = base.__type_TaskCondInSceneData.sceneId
@@ -230,7 +234,9 @@ export function conditionValue(condition, state, context) {
         // The node's after-actions can immediately transfer out of the target
         // scene. Retain a server-validated event/CondAfter receipt, rather than
         // revoking it when TaskClientAfter arrives from the performance scene.
-        const recorded = state.taskEvents?.[deliveryKey(state, context.taskId, context.nodeId, context.index)] ?? 0
+        const recorded =
+            readDraftField(state, 'taskEvents')?.[deliveryKey(state, context.taskId, context.nodeId, context.index)] ??
+            0
         const node = state.tasks
             ?.find((task) => task.task_id === context.taskId)
             ?.nodes.find((node) => node.node_id === context.nodeId)
@@ -247,8 +253,9 @@ export function conditionValue(condition, state, context) {
             base.__type_TaskCondAreaTriggerData ??
             base.__type_TaskCondPackageDownloadCompleteData ??
             base.__type_TaskCondSignalReceiverData
-        return (state.taskEvents?.[deliveryKey(state, context.taskId, context.nodeId, context.index)] ?? 0) >=
-            Math.max(1, Number(data?.count) || 1)
+        return (readDraftField(state, 'taskEvents')?.[
+            deliveryKey(state, context.taskId, context.nodeId, context.index)
+        ] ?? 0) >= Math.max(1, Number(data?.count) || 1)
             ? 1
             : 0
     }
@@ -773,7 +780,7 @@ export function reconcileTaskBefore(tables, graph, task, node, state) {
 }
 
 function recordTaskEvent(state, key) {
-    if (state.taskEvents?.[key] === 1) return
+    if (readDraftField(state, 'taskEvents')?.[key] === 1) return
     if (!state.taskEvents || Object.isFrozen(state.taskEvents)) state.taskEvents = { ...state.taskEvents }
     state.taskEvents[key] = 1
 }
@@ -858,7 +865,7 @@ export function refreshTaskProgress(tables, state) {
                         data?.useExistEnemy &&
                         data.createNpcId > 0 &&
                         state.combat?.map_id === state.world.map_id &&
-                        !state.taskEvents?.[deliveryKey(state, task.task_id, node.node_id, index)]
+                        !readDraftField(state, 'taskEvents')?.[deliveryKey(state, task.task_id, node.node_id, index)]
                     ) {
                         // Existing task units live in a CreateBattleUnit controller,
                         // not this condition's enemiesDatas. Client group-removal

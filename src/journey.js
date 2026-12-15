@@ -691,7 +691,7 @@ function sourceRevisions(state, model, now) {
         // Full typed root validation belongs to evaluation after a real revision
         // change, not a scan of every historical puzzle on stable requests.
         petPuzzle: state.petPuzzleProgress?.revision ?? 0,
-        captureTalent: state.captureTalentProgress?.revision ?? 0,
+        captureTalent: readDraftField(state, 'captureTalentProgress')?.revision ?? 0,
         pet: state.petRevision ?? 0,
         home: state.homeRevision ?? 0,
         chest: state.worldChestHistory?.total ?? 0,

@@ -9,6 +9,7 @@ import { preparedSystemAccess } from './system-access.js'
 import { repeatClearRule, repeatClearMatches, repeatClearKey, repeatClearPeriodValue } from './repeat-event-progress.js'
 import { mainEntrustClearRule, mainEntrustClearKey, mainEntrustClearPeriodValue } from './main-entrust-progress.js'
 import { ErrorCode } from './error-codes.js'
+import { readDraftField } from './query-draft.js'
 import { ensure } from './handlers/common.js'
 import { battlePassModel, battlePassRow, prepareBattlePass, requireBattlePass } from './battle-pass.js'
 import { battlePassLevelInfo } from './battle-pass-buy-level.js'
@@ -381,7 +382,12 @@ export function notifyBattlePassTasks(c) {
         ...model.systemIds.map((id) => Number(systemReady(c.tables, c.state, id))),
         ...model.taskIds.map((id) => Number((c.state.taskRecords ?? []).some((r) => r.task_id === id && r.count > 0))),
         ...model.growupIds.map(
-            (id) => new Set((c.state.activities?.[id]?.growup?.end_data?.complete_end ?? []).map((x) => x.id)).size,
+            (id) =>
+                new Set(
+                    (readDraftField(c.state, 'activities')?.[id]?.growup?.end_data?.complete_end ?? []).map(
+                        (x) => x.id,
+                    ),
+                ).size,
         ),
         ...model.abyssLevelIds.map((id) => battlePassAbyssValue(c.tables, c.state, id, c.now)),
         ...model.surveyIds.map((id) => kiboSurveyTaskValue(c.tables, c.state, id, c.now)),

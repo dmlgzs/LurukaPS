@@ -2191,11 +2191,21 @@ export class Game {
                 // Repair a stale level-derived link power before pet validators
                 // consume it; the existing attribute delta publishes the change.
                 syncLinkPower(this.tables, state)
-                let essenceBefore, bagBefore
+                let essenceBefore, borrowedSouls, bagBefore
                 if (original) prepareBattleAssets(state, original)
                 else {
-                    essenceBefore = JSON.stringify(state.player.soulessence_infos)
-                    repairSoulEssenceStars(state)
+                    const souls = readDraftField(state.player, 'soulessence_infos')
+                    if (Object.isFrozen(souls) && Object.isFrozen(souls.soulessences)) {
+                        borrowedSouls = souls
+                        if (!validatedSouls.has(souls.soulessences)) {
+                            if (souls.soulessences.some((item) => item.advance === undefined || item.advance === 0))
+                                repairSoulEssenceStars(state)
+                            else validatedSouls.add(souls.soulessences)
+                        }
+                    } else {
+                        essenceBefore = JSON.stringify(souls)
+                        repairSoulEssenceStars(state)
+                    }
                     const bag = readBag(state.player)
                     bagBefore = inventoryBefore(bag)
                     upgradeInventory(state, bag.items)
@@ -2692,9 +2702,12 @@ export class Game {
                 if (
                     original
                         ? assetChanged(state.player, 'soulessence_infos', original)
-                        : JSON.stringify(state.player.soulessence_infos) !== essenceBefore
+                        : (!borrowedSouls || borrowedSouls !== readDraftField(state.player, 'soulessence_infos')) &&
+                          JSON.stringify(state.player.soulessence_infos) !==
+                              (essenceBefore ?? JSON.stringify(borrowedSouls))
                 ) {
-                    const previous = (original?.soulessence_infos ?? JSON.parse(essenceBefore)).soulessences ?? []
+                    const previous =
+                        (original?.soulessence_infos ?? borrowedSouls ?? JSON.parse(essenceBefore)).soulessences ?? []
                     const current = new Set(state.player.soulessence_infos.soulessences.map((item) => item.guid))
                     playerDelta.soulessence_infos = {
                         ...state.player.soulessence_infos,

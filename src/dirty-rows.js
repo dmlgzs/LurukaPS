@@ -1,6 +1,16 @@
 // Revision tokens never retain a save or a previous row. Only immutable
 // dictionaries originating in the published index qualify for sparse writes.
 const versions = new WeakMap()
+// Trusted observers may inspect a branch without requesting an editable copy.
+// A borrowed field belongs to this transaction only. Never mutate or retain it.
+const views = new WeakMap()
+export function registerDraftView(state, read) {
+    views.set(state, read)
+}
+export function readDraftField(state, key) {
+    const read = views.get(state)
+    return read ? read(key) : state?.[key]
+}
 // Transient metadata follows only trusted combat forks. A draft never writes
 // through to the pending generation. Unknown forks and reloads start cold.
 const achievementChanges = new WeakMap()
@@ -10,7 +20,10 @@ export function forkAchievementSources(base, draft, restored = false) {
     else achievementChanges.delete(draft)
     return draft
 }
-const entryToken = (state) => versions.get(state.achievements?.entries) ?? state.achievements?.entries
+function entryToken(state) {
+    const entries = readDraftField(state, 'achievements')?.entries
+    return versions.get(entries) ?? entries
+}
 export function invalidateAchievementSources(state) {
     const prior = achievementChanges.get(state)
     if (prior) achievementChanges.set(state, { ...prior, invalidated: true })
@@ -48,14 +61,14 @@ export function pendingAchievementSources(state, tables, now, deadlines, ordinar
     }
 }
 export function acceptAchievementSources(state, tables, now, deadlines) {
-    const entries = state.achievements?.entries
+    const entries = entryToken(state)
     if (entries)
         achievementChanges.set(state, {
             tables,
             owner: state.player.basic_info.id,
             now,
             deadlines,
-            entries: entryToken(state),
+            entries,
             bag: versions.get(readBag(state.player)?.items),
             debt: !!state.mallDebtPack,
             dirty: new Set(),

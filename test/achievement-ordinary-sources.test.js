@@ -13,6 +13,43 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { Store } from '../src/store.js'
 import { manageWorld, worldView, editWorld, putWorld, removeWorld, worldDelta } from '../src/world-object-draft.js'
 import { managePets, petView, editPet } from '../src/roster-draft.js'
+import { queryDraft, readDraftField } from '../src/query-draft.js'
+
+test('local achievement checks leave read-only fields closed and observe retained writes and replacements', () => {
+    const tables = {},
+        base = {
+            player: { basic_info: { id: 1 } },
+            achievements: { lastAwardPoint: 0, entries: {} },
+            taskEvents: { a: 1 },
+            activities: { a: { score: 0 } },
+        }
+    acceptAchievementSources(base, tables, 10, new Map())
+    const { state, borrowed } = queryDraft(base, true, true)
+    forkAchievementSources(base, state, true)
+    const finish = watchAchievementWrites(state, base, borrowed)
+    try {
+        assert.equal(readDraftField(state, 'activities'), base.activities)
+        checkAchievementWrites(state)
+        assert.deepEqual(pendingAchievementSources(state, tables, 11, new Map(), true), new Set())
+        assert(borrowed('achievements') && borrowed('activities') && borrowed('taskEvents'))
+        const retained = state.activities.a
+        checkAchievementWrites(state)
+        retained.score++
+        delete state.taskEvents
+        checkAchievementWrites(state)
+        const dirty = pendingAchievementSources(state, tables, 11, new Map(), true)
+        assert(dirty.has('cultivation') && dirty.has('completed-task-node'))
+        acceptAchievementSources(state, tables, 11, new Map())
+        state.taskEvents = { a: 1 }
+        retained.score++
+        checkAchievementWrites(state)
+        assert(pendingAchievementSources(state, tables, 11, new Map(), true).has('cultivation'))
+        assert.equal(base.activities.a.score, 0)
+        assert.equal(base.taskEvents.a, 1)
+    } finally {
+        finish()
+    }
+})
 
 test('ordinary reads and same-value writes stay clean, retained edits notify only matching sources', () => {
     const state = {
