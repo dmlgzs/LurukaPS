@@ -2,7 +2,7 @@ import { randomHabitatActorScope, inactiveRandomHabitatGroup } from './world-ran
 import { worldView } from './world-object-draft.js'
 import { readDraftField, sealSceneRows, trackedRows } from './dirty-rows.js'
 import { inactiveWorldEnemyRespawnGroup } from './world-enemy-respawn-state.js'
-import { enemyWireHp, enemyPhaseInfo, pushEnemyBattleInfo } from './combat-hp-wire.js'
+import { pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { currentCaptureResult, clearSupersededCaptureTombstone } from './pet-capture-scope.js'
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
@@ -320,7 +320,7 @@ export function worldItemInteractionSource(tables, state, objectId) {
 function requireEnemySource(c, id, deleting = false, definition = undefined) {
     const tables = scopedTables(c.tables, c.state)
     if (id.kind === 3) worldSource(tables, c.state, id.objectId, deleting)
-    definition ??= enemyDefinition(c.tables, c.state, id.guid)
+    definition ??= enemyDefinition(c.tables, c.state, id.guid, c.fixedSpawns)
     ensure(
         definition && !definition.npc_duel,
         'World enemy is not in the current declared roster',
@@ -444,7 +444,9 @@ function enemyAdmission(c, descriptor, battle) {
     valid(positive(count) && count <= 256, 'World enemy roster size is malformed')
     const packIds = Array.from(
         { length: count },
-        (_, slot) => enemyDefinition(c.tables, c.state, (BigInt(root) | (BigInt(slot) << 32n)).toString())?.pack_id,
+        (_, slot) =>
+            enemyDefinition(c.tables, c.state, (BigInt(root) | (BigInt(slot) << 32n)).toString(), c.fixedSpawns)
+                ?.pack_id,
     )
     valid(packIds.every(positive), 'World enemy roster is incomplete')
     let scopeKey = current?.scopeKey,
@@ -635,6 +637,8 @@ export function createWorldObjectAoi(c, request) {
     const battle = combatState(c.state, c.now)
     const ids = requestIds(request.objs)
     for (const id of ids) clearSupersededCaptureTombstone(c.state, id.guid)
+    // Fixed spawns only. Keep the cache local to this creation batch.
+    if (ids.some((row) => row.kind === 3)) c = { ...c, fixedSpawns: new Map() }
     const heldBosses = new Map()
     const descriptors = ids
         .map((id) => describeCreation(c, id))
@@ -728,19 +732,16 @@ export function createWorldObjectAoi(c, request) {
             entity = prepareEnemy(c, descriptor, battle)
             // The pending ACK is returned by the handler before these pushes.
             // HP/alive cache must precede Appear releasing the native waiter.
-            pushEnemyBattleInfo(c, {
-                infos: [
-                    {
-                        uuid: id,
-                        hp: entity.hp,
-                        sp: entity.sp ?? 0,
-                        alive_state: entity.alive_state ?? (entity.hp ? 0 : 1),
-                        final_blow_guid: entity.final_blow_guid ?? '0',
-                        reason: 0,
-                    },
-                ],
-            })
-            data.fobj_base_data = { hp: enemyWireHp(c, id, entity.hp).hp, sp: entity.sp ?? 0 }
+            const vital = {
+                uuid: id,
+                hp: entity.hp,
+                sp: entity.sp ?? 0,
+                alive_state: entity.alive_state ?? (entity.hp ? 0 : 1),
+                final_blow_guid: entity.final_blow_guid ?? '0',
+                reason: 0,
+            }
+            const projection = pushEnemyBattleInfo(c, { infos: [vital] })
+            data.fobj_base_data = { hp: projection?.hp ?? entity.hp, sp: vital.sp }
             data.mon_base_data = {
                 enemy_pack: descriptor.definition.pack_id,
                 mob_cfg_id: descriptor.definition.config_id,
@@ -758,7 +759,7 @@ export function createWorldObjectAoi(c, request) {
             // bar. SetMonsterBaseData stores it in the cold entity cache.
             // Keep10010 reserved for real phase initialization/transitions;
             // publishing this snapshot never replaces accepted current HP.
-            data.mon_base_data.info = enemyPhaseInfo(c, id, entity.hp) ?? {
+            data.mon_base_data.info = projection?.phase ?? {
                 uuid: id,
                 phase: 0,
                 base_hp: descriptor.definition.max_hp,

@@ -14,7 +14,9 @@ export function enemyWireHp(c, id, hp) {
 }
 
 export function enemyPhaseInfo(c, id, hp, from = '0') {
-    const view = enemyWireHp(c, id, hp)
+    return phaseInfo(id, enemyWireHp(c, id, hp), from)
+}
+function phaseInfo(id, view, from) {
     return view.phase === undefined
         ? undefined
         : { uuid: id, phase: view.phase, base_hp: view.max_hp, extra_hp: 0, max_hp: view.max_hp, from_id: from }
@@ -27,10 +29,13 @@ export function pushEnemyBattleInfo(c, value, { before = false, transitions } = 
     const push = before ? c.pushBefore : c.push,
         battle = c.state.combat,
         phases = []
+    let singlePhase
     const infos = value.infos.map((info) => {
         if (info.hp === undefined) return info
-        const phase = enemyPhaseInfo(c, info.uuid, info.hp, transitions?.get(info.uuid) ?? '0')
+        const view = enemyWireHp(c, info.uuid, info.hp)
+        const phase = phaseInfo(info.uuid, view, transitions?.get(info.uuid) ?? '0')
         if (!phase) return info
+        if (value.infos.length === 1) singlePhase = phase
         const activation = battle?.enemyActivations?.[combatEnemyRoot(info.uuid)],
             cached = battle?.entities?.[info.uuid],
             pack = activation?.packIds[Number((BigInt(info.uuid) >> 32n) & 0xffffffn)] ?? cached?.pack_id ?? '',
@@ -42,8 +47,11 @@ export function pushEnemyBattleInfo(c, value, { before = false, transitions } = 
             const keys = Object.keys(battle.hpPhasePublications)
             if (keys.length > 8192) delete battle.hpPhasePublications[keys[0]]
         }
-        return { ...info, hp: enemyWireHp(c, info.uuid, info.hp).hp }
+        return { ...info, hp: view.hp }
     })
     if (phases.length) push('CSProtoObjBattlePhaseInfoSync', { infos: phases })
     push('CSProtoObjBattleInfoSync', { ...value, infos })
+    // An appearance immediately following this publication uses the same
+    // phase even when the prior transition notice was already sent.
+    if (singlePhase) return { phase: singlePhase, hp: infos[0].hp }
 }
