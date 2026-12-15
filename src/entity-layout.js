@@ -1087,7 +1087,7 @@ export function restoreCollections(state, index, borrow, managedRows, freeze, lo
         if (!Object.hasOwn(sizes, name)) throw Error('Orphan collection ' + name)
 }
 const progressFields = ['journey.targets', 'achievements.entries']
-const tracked = [...progressFields, ...managedFields]
+const tracked = [...progressFields, ...managedFields, 'worldObjectAoi.agents']
 // The combat notice validator has compared every collection except the
 // independently updated achievement entries. Preserve identity across its
 // detached draft, without sharing mutable shells or reordering string keys.

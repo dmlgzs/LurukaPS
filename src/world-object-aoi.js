@@ -1,5 +1,6 @@
 import { randomHabitatActorScope, inactiveRandomHabitatGroup } from './world-random-habitats.js'
 import { worldView } from './world-object-draft.js'
+import { readDraftField, sealSceneRows, trackedRows } from './dirty-rows.js'
 import { inactiveWorldEnemyRespawnGroup } from './world-enemy-respawn-state.js'
 import { enemyWireHp, enemyPhaseInfo, pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { currentCaptureResult, clearSupersededCaptureTombstone } from './pet-capture-scope.js'
@@ -149,9 +150,13 @@ export function resetWorldObjectAoiSession(state, token) {
         ),
     }
 }
+function leaseView(state) {
+    const view = readDraftField(state, 'worldObjectAoi')
+    return trackedRows(view?.agents) ? view : state.worldObjectAoi
+}
 function ledger(c, battle) {
-    if (c.state.worldObjectAoi === undefined) resetWorldObjectAoiSession(c.state, c.combatSessionId)
-    const previous = c.state.worldObjectAoi
+    if (readDraftField(c.state, 'worldObjectAoi') === undefined) resetWorldObjectAoiSession(c.state, c.combatSessionId)
+    const previous = leaseView(c.state)
     inspectLedger(previous)
     ensure(
         previous.connection_hash === connectionHash(c.combatSessionId),
@@ -165,7 +170,7 @@ function ledger(c, battle) {
     const same = previous.scene?.map_id === scene?.map_id && previous.scene?.runtime_epoch === scene?.runtime_epoch
     const next = { ...previous, scene, agents: same ? { ...previous.agents } : {} }
     c.state.worldObjectAoi = next
-    return next
+    return { next, base: same ? previous.agents : undefined }
 }
 // Read-only admission query for visual relays; never initialize actor state.
 export function worldObjectAoiLeaseState(state, value, token) {
@@ -709,7 +714,7 @@ export function createWorldObjectAoi(c, request) {
         })
     if (heldBosses.size) publishWorldBossDaily(c, true, [...heldBosses.values()])
     if (!descriptors.length) return { objs: [] }
-    const leases = ledger(c, battle),
+    const { next: leases, base } = ledger(c, battle),
         objs = []
     for (const descriptor of descriptors) {
         const id = descriptor.guid,
@@ -799,6 +804,11 @@ export function createWorldObjectAoi(c, request) {
         Object.values(leases.agents).filter((receipt) => receipt.active).length <= 8192,
         'World-object presence capacity is exhausted',
     )
+    sealSceneRows(
+        base,
+        leases.agents,
+        objs.map((row) => row.guid),
+    )
     return { objs }
 }
 export function deleteWorldObjectAoi(c, request) {
@@ -814,7 +824,7 @@ export function deleteWorldObjectAoi(c, request) {
         'GUID is not a current world-object presence source',
         ErrorCode.InvalidTarget,
     )
-    const previous = c.state.worldObjectAoi
+    const previous = leaseView(c.state)
     if (previous === undefined) return {}
     inspectLedger(previous)
     ensure(
@@ -838,7 +848,10 @@ export function deleteWorldObjectAoi(c, request) {
             c.push('SCProtoObjDisappearNtf', { agent_uid: id.guid })
         }
     }
-    if (agents !== previous.agents) c.state.worldObjectAoi = { ...previous, agents }
+    if (agents !== previous.agents) {
+        const changed = ids.filter(({ guid }) => agents[guid] !== previous.agents[guid]).map((row) => row.guid)
+        c.state.worldObjectAoi = { ...previous, agents: sealSceneRows(previous.agents, agents, changed) }
+    }
     return {}
 }
 

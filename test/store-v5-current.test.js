@@ -2367,6 +2367,67 @@ test('v5 historical enemy maps stay isolated across untouched saves, nested chan
         check.close()
     }
 })
+test('v5 presentation edits keep sparse ordinals and append multiple actors without rewriting siblings', (t) => {
+    const file = fixture(t),
+        state = seed()
+    const ids = [1n, 2n, 3n, 4n].map((i) => String((3n << 56n) + i))
+    state.combatEnemyPresentations = {
+        100: { [ids[0]]: { runtimeEpoch: 4, pack_id: 1 }, [ids[1]]: { runtimeEpoch: 4, pack_id: 2 } },
+    }
+    const initial = new Store(file, { layoutVersion: 5 })
+    try {
+        initial.login('sparse-actors', () => state)
+        initial.db
+            .prepare("UPDATE combat_states SET ordinal=12 WHERE kind='enemyPresentation:100' AND entity_key=?")
+            .run(ids[1])
+    } finally {
+        initial.close()
+    }
+    const db = new Store(file)
+    try {
+        db.setOnline(1, true, 'sparse-actors')
+        db.db.exec(
+            "CREATE TRIGGER untouched_actor BEFORE UPDATE ON combat_states WHEN OLD.kind='enemyPresentation:100' AND OLD.ordinal=0 BEGIN SELECT RAISE(ABORT,'sibling'); END",
+        )
+        const run = (fn) => db.transact(1, 11234, fn, { local: true, managedRows: true })
+        run((s) => {
+            rememberCombatEnemyPresentation(s, ids[2], 3)
+            rememberCombatEnemyPresentation(s, ids[1], 5)
+            rememberCombatEnemyPresentation(s, ids[3], 4)
+        })
+        assert.deepEqual(
+            db.db
+                .prepare(
+                    "SELECT ordinal,pack_id FROM combat_states WHERE kind='enemyPresentation:100' ORDER BY ordinal",
+                )
+                .raw()
+                .all(),
+            [
+                [0, 1],
+                [12, 5],
+                [13, 3],
+                [14, 4],
+            ],
+        )
+        assert.throws(
+            () =>
+                run((s) => {
+                    rememberCombatEnemyPresentation(s, ids[1], 6)
+                    throw Error('abort')
+                }),
+            /abort/,
+        )
+        assert.equal(db.load(1).state.combatEnemyPresentations[100][ids[1]].pack_id, 5)
+    } finally {
+        db.close()
+    }
+    const reopened = new Store(file)
+    try {
+        assert.deepEqual(Object.keys(reopened.load(1).state.combatEnemyPresentations[100]), ids)
+    } finally {
+        reopened.close()
+    }
+})
 test('v5 separates enemy presentations per map, exact high water and acquisition counters', (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 }),

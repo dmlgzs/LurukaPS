@@ -1,4 +1,5 @@
 import { readDraftField } from './query-draft.js'
+import { sealSceneRows } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -180,7 +181,9 @@ export function rememberCombatEnemyPresentation(state, id, packId) {
     // Spreading the map directory would open every historical region.
     const descriptors = Object.getOwnPropertyDescriptors(maps)
     descriptors[battle.map_id] = {
-        value: { ...actors, [id]: { runtimeEpoch: battle.runtimeEpoch, pack_id: packId } },
+        value: sealSceneRows(actors, { ...actors, [id]: { runtimeEpoch: battle.runtimeEpoch, pack_id: packId } }, [
+            String(id),
+        ]),
         enumerable: true,
         writable: true,
         configurable: true,

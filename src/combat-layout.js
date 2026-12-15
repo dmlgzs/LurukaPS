@@ -891,9 +891,10 @@ function readGroup(kind) {
                 if (kind === mailDomain && mailKey(item, result.rows.size, result.rows) !== key)
                     throw Error('Invalid stored mail identity')
                 groupRow(result, key, row.ordinal, item, row.chars)
+                if (kind.startsWith(presentation)) this.nextOrdinal = row.ordinal + 1
             }
             sealCollection(result.value)
-            if (kind.startsWith(cooldown)) publishRows(result.value)
+            if (kind.startsWith(cooldown) || kind.startsWith(presentation)) publishRows(result.value)
             this.rows = result.rows
             this.pending = false
             Object.defineProperty(this, 'value', { value: result.value })
@@ -935,8 +936,10 @@ function displaySlice(kind, count, chars, p, read) {
             const key = r[p.entity_key]
             const actor = Object.freeze({ runtimeEpoch: r[p.runtime_epoch], pack_id: r[p.pack_id] })
             groupRow(result, key, r[p.ordinal], actor, key.length + 130)
+            group.nextOrdinal = r[p.ordinal] + 1
         }
         sealCollection(result.value)
+        publishRows(result.value)
         Object.defineProperties(group, { rows: { value: result.rows }, value: { value: result.value } })
         group.pending = false
         return result
@@ -990,15 +993,17 @@ function packGroup(kind, input, old, changes) {
     if (old?.value === input) return old
     const sealed = kind === 'energySpec' && isEnergySnapshot(input)
     const skill = kind.startsWith(cooldown)
-    const dirty = skill && old && changedRows(old.value, input)
+    const display = kind.startsWith(presentation)
+    const dirty = (skill || (display && old?.nextOrdinal !== undefined)) && old && changedRows(old.value, input)
     const group = dirty ? { rows: new Map(old.rows), value: input, chars: old.chars } : emptyGroup(kind)
     let ordinal = 0
+    let next = old?.nextOrdinal
     for (const position of dirty || (kind === mailDomain ? input.keys() : Object.keys(input))) {
         const value = kind === mailDomain ? (input[position] ?? null) : input[position]
         if (value === undefined) continue
         const key = kind === mailDomain ? mailKey(value, group.rows.size, group.rows) : position
         const prior = old?.rows.get(key)
-        if (dirty) ordinal = prior.ordinal
+        if (dirty) ordinal = prior ? prior.ordinal : next++
         if (prior && prior.ordinal >= ordinal && same(value, prior.value)) {
             if (dirty) continue
             group.rows.set(key, prior)
@@ -1016,7 +1021,7 @@ function packGroup(kind, input, old, changes) {
             const chars = payload.length + key.length + 128 + receiptChars(scalars)
             if (dirty) {
                 group.rows.set(key, { ordinal, value, chars })
-                group.chars += chars - prior.chars
+                group.chars += chars - (prior?.chars ?? 0)
                 continue
             }
             groupRow(
@@ -1028,11 +1033,12 @@ function packGroup(kind, input, old, changes) {
             )
         }
     }
+    if (display) group.nextOrdinal = dirty ? next : ordinal
     if (dirty) return group
     if (old) for (const key of old.rows.keys()) if (!group.rows.has(key)) changes.push([kind, key, -1])
     if (sealed) group.value = input
     else sealCollection(group.value)
-    if (skill) publishRows(group.value)
+    if (skill || display) publishRows(group.value)
     return group
 }
 const rowKey = (kind, key) => kind + '\0' + key
@@ -1209,6 +1215,8 @@ export class CombatLayout {
         }
         if (live) {
             publishCollections(index.collections)
+            for (const [kind, group] of index.groups)
+                if (kind.startsWith(presentation) && !group.pending) publishRows(group.value)
             this.#online.set(id, { ...index, accountId: id, revision })
             return
         }

@@ -129,6 +129,19 @@ function link(parent, next, keys) {
     const depth = (parent.depth ?? 0) + 1
     if (depth <= 128) versions.set(next, { parent, keys, depth })
 }
+// AOI producers replace or append whole receipts, never delete or reorder
+// prior keys. The version graph stores only keys, not previous dictionaries.
+export function sealSceneRows(base, next, keys) {
+    const parent = versions.get(base)
+    if (!parent || next === base) return next
+    for (const id of keys) {
+        const row = next[id]
+        if (row.habitat_scope) Object.freeze(row.habitat_scope)
+        Object.freeze(row)
+    }
+    link(parent, next, keys)
+    return next
+}
 // The producer owns the new suffix; no previously stored row may be edited.
 export function sealDrawAppend(base, next) {
     const parent = versions.get(base)
