@@ -165,6 +165,16 @@ test('v5 scene batches keep acknowledged rows across rejected writes and drain o
         })
         assert(db.pending.get(1)?.scene)
         assert.equal(db.load(1).state.combat.enemyActivations[actor].generation, 1)
+        const narrow = t.mock.method(CombatLayout.prototype, 'packPresence')
+        run((s) => {
+            rememberCombatEnemyPresentation(s, '216172782119884136', 6)
+        })
+        assert(narrow.mock.calls.at(-1)?.result)
+        assert.equal(
+            db.pending.get(1).scene.changes.rows.filter(([kind]) => kind.startsWith('enemyPresentation:')).length,
+            2,
+        )
+        assert.equal(db.pending.get(1).scene.changes.rows.filter(([kind]) => kind === 'enemyActivations').length, 1)
         db.db.exec("CREATE TRIGGER reject_mixed BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'no mixed');END")
         const mixed = () =>
             run((s) => {
@@ -177,7 +187,7 @@ test('v5 scene batches keep acknowledged rows across rejected writes and drain o
         await mixed()
         assert.equal(revision(), rev + 2)
         assert(!db.pending.has(1))
-        assert.deepEqual(log(), [10, 11234, 11237, 11234, 11234])
+        assert.deepEqual(log(), [10, 11234, 11237, 11234, 11234, 11234])
         run((s) => {
             lease(s).active = false
         }, 11237)
@@ -196,6 +206,8 @@ test('v5 scene batches keep acknowledged rows across rejected writes and drain o
         assert.equal(s.player.basic_info.lv, 9)
         assert.equal(s.combat.enemyActivations[actor].generation, 1)
         assert.equal(s.combatEnemyPresentations[100][actor].pack_id, 5)
+        assert.equal(s.combatEnemyPresentations[100]['216172782119884136'].pack_id, 6)
+        assert.equal(s.home.productionWork.settledAt.n, '200')
     } finally {
         reopened.close()
     }

@@ -475,7 +475,7 @@ export class Store {
         if (!row) throw Error('Player not found')
         return { state: this.#decode(id, row), revision: row.revision }
     }
-    #presenceSnapshot(id, draft, connection) {
+    #presenceSnapshot(id, draft, connection, staged) {
         if (!draft.unchanged(presenceFields)) return
         const snap = this.#sections.packPresence(
             id,
@@ -485,6 +485,7 @@ export class Store {
                 combatEnemyPresentations: readDraftField(draft.state, 'combatEnemyPresentations'),
             },
             draft.baseline,
+            staged,
         )
         if (!snap) return
         const live = this.#journals.get(id)
@@ -506,8 +507,7 @@ export class Store {
             this.deferredFull(id)
         )
             return
-        if (session.resident) snap.narrow = true
-        else {
+        if (!session.resident) {
             const journal = this.#journals.get(id)?.journal
             if (
                 !isDeepStrictEqual(session.values, owner.values) ||
@@ -920,10 +920,7 @@ export class Store {
                 for (const peer of related.size ? ids.slice().sort((a, b) => a - b) : ids) {
                     const draft = peer === id ? primary : related.get(peer)
                     const snap =
-                        (observed &&
-                            !related.size &&
-                            (!prior || prior.scene?.narrow) &&
-                            this.#presenceSnapshot(peer, draft, owner)) ||
+                        (observed && !related.size && this.#presenceSnapshot(peer, draft, owner, prior?.scene)) ||
                         this.#snapshot(
                             peer,
                             draft.projection ? draft.projection() : draft.state,

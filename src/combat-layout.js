@@ -1493,7 +1493,7 @@ export class CombatLayout {
     }
     // The caller has proved all other branches unchanged. Reuse the committed
     // index and codecs; only the lease collections and display rows can differ.
-    packPresence(id, revision, state, old) {
+    packPresence(id, revision, state, old, staged) {
         if (
             !old ||
             this.#online.get(id) !== old ||
@@ -1502,7 +1502,10 @@ export class CombatLayout {
             !object(state.worldObjectAoi?.agents)
         )
             return
-        const header = JSON.parse(old.header.state)
+        // Patch the latest private index, but always calculate SQL changes
+        // against the durable revision. Never link one staged index to another.
+        const current = staged?.index ?? old
+        const header = JSON.parse(current.header.state)
         const maps = state.combatEnemyPresentations
         if (maps !== undefined && !object(maps)) return
         if (!same(Object.keys(maps ?? {}), Object.keys(header.combatEnemyPresentations ?? {}))) return
@@ -1513,33 +1516,39 @@ export class CombatLayout {
             null,
             this.#presenceLayouts,
         )
-        const collections = new Map(old.collections)
-        let chars = old.chars
+        const collections = new Map(current.collections)
+        let chars = current.chars
         for (const [name, g] of delta.groups) {
-            const prior = old.collections.get(name)
+            const prior = current.collections.get(name)
             if (!prior) return
             collections.set(name, g)
             chars += g.chars - prior.chars
             header.__collections[name] = delta.sizes[name]
         }
+        if (staged)
+            for (const row of staged.changes.collections)
+                if (!this.#presenceLayouts.has(row[0])) delta.changes.push(row)
         const rows = [],
-            groups = new Map(old.groups)
+            groups = new Map(current.groups),
+            replaced = new Set()
         for (const map of Object.keys(maps ?? {})) {
             const kind = presentation + map,
                 prior = groups.get(kind)
             if (!prior) return
             if (unopenedMaps.get(Object.getOwnPropertyDescriptor(maps, map)?.get) === prior) continue
             if (!object(maps[map])) return
-            const g = packGroup(kind, maps[map], prior, rows)
+            const g = packGroup(kind, maps[map], old.groups.get(kind), rows)
+            replaced.add(kind)
             groups.set(kind, g)
             chars += g.chars - prior.chars
             header.__v5Rows += g.rows.size - prior.rows.size
         }
+        if (staged) for (const row of staged.changes.rows) if (!replaced.has(row[0])) rows.push(row)
         const json = JSON.stringify(header)
         return {
             json: json === old.header.state ? null : json,
             sections: {},
-            index: { ...old, collections, groups, chars, header: { state: json, revision: revision + 1 } },
+            index: { ...current, collections, groups, chars, header: { state: json, revision: revision + 1 } },
             changes: { rows, collections: delta.changes, core: [], position: [] },
         }
     }
