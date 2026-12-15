@@ -60,6 +60,9 @@ export function parseRewards(value, allowZero = false) {
 export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
     ensure(depth <= 100, 'Reward recursion limit', ErrorCode.GameConfig)
     const granted = []
+    // Detach once per grant batch, and only on a real addition. The caller
+    // keeps the old reference for notification and rollback.
+    let books, saddles
     for (const original of rewards) {
         const reward = starterEchoReward(tables, state, original)
         const { itemtype, itemid, itemnum } = reward
@@ -147,8 +150,11 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             grantPlayerCardItem(tables, state, itemid)
         } else if (itemtype === 25) {
             ensure(tables.find('mount_saddle', itemid), 'Unknown mount saddle', ErrorCode.MountSaddleConfNotFound)
-            state.mountSaddles ??= [...ownedMountSaddles(tables, state)]
-            if (!state.mountSaddles.includes(itemid)) state.mountSaddles.push(itemid)
+            const owned = ownedMountSaddles(tables, state)
+            const add = !owned.includes(itemid)
+            if (state.mountSaddles == null || (add && saddles !== state.mountSaddles))
+                saddles = state.mountSaddles = [...owned]
+            if (add) saddles.push(itemid)
         } else if (itemtype === 41) {
             ensure(itemnum === 1, 'Vehicle reward is unique', ErrorCode.GameConfig)
             const vehicle = grantVehicle(tables, state, itemid)
@@ -159,8 +165,8 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             grantDormStyle(tables, state, itemid)
         } else if (itemtype === 28) {
             ensure(tables.find('library_readings', itemid), 'Unknown reading', ErrorCode.GameConfig)
-            const books = (state.readingBooks ??= {})
-            if (books[itemid]) continue
+            if (state.readingBooks?.[itemid]) continue
+            if (!books || books !== state.readingBooks) books = state.readingBooks = { ...state.readingBooks }
             markAchievementSource(state, 'reading')
             books[itemid] = { book_id: itemid, book_state: 0 }
             granted.push({ itemtype, itemid, itemnum: 1 })

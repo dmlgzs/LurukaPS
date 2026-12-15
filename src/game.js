@@ -712,6 +712,11 @@ function priorIds(rows = [], field = 'guid') {
     let ids = Object.isFrozen(rows) ? undefined : read()
     return () => (ids ??= read())
 }
+// Writers replace these ledgers. A private whole-player draft (e.g. mail)
+// can also replace an unchanged ledger, so verify only on identity change.
+function ledgerChanged(previous, current) {
+    return previous !== current && JSON.stringify(previous) !== JSON.stringify(current)
+}
 function forkV5Report(base) {
     const state = forkBattleReport(base, true)
     const player = state.player
@@ -2350,9 +2355,11 @@ export class Game {
                     requireProductionWorkModel(state, this.productionWorkPolicy, !this.productionWorkPolicy)
                 const snapshot = assetsBefore.get(state)
                 const original = snapshot?.player
-                const saddlesBefore = battleReport ? null : JSON.stringify(state.mountSaddles)
-                const ownedSaddlesBefore = battleReport ? null : [...ownedMountSaddles(this.tables, state)]
-                const booksBefore = JSON.stringify(state.readingBooks ?? {})
+                const saddlesBefore = battleReport ? null : readDraftField(state, 'mountSaddles')
+                const ownedSaddlesBefore = battleReport
+                    ? null
+                    : (saddlesBefore ?? ownedMountSaddles(this.tables, state))
+                const booksBefore = readDraftField(state, 'readingBooks')
                 const basicBefore = JSON.stringify(state.player.basic_info),
                     attrsBefore = JSON.stringify(state.player.attr_infos)
                 // Repair a stale level-derived link power before pet validators
@@ -2577,7 +2584,7 @@ export class Game {
                 refreshWorldEnemyRespawns(context, { checkBlocked: !battleReport })
                 const mountAcquisition =
                     !battleReport &&
-                    (JSON.stringify(state.mountSaddles) !== saddlesBefore ||
+                    (ledgerChanged(saddlesBefore, readDraftField(state, 'mountSaddles')) ||
                         ((state.petRevision ?? 0) !== petRevision &&
                             petView(state).some((pet) => !petIdsBefore().includes(pet.guid))))
                 if (mountAcquisition) initializeFlightMount(this.tables, state)
@@ -2742,15 +2749,14 @@ export class Game {
                           }),
                       ]
                     : []
-                const bookSync =
-                    JSON.stringify(state.readingBooks ?? {}) !== booksBefore
-                        ? [
-                              this.packet('CSProtoReadHandbookInfoSync', {
-                                  infos: Object.values(state.readingBooks ?? {}),
-                                  send_type: 1,
-                              }),
-                          ]
-                        : []
+                const bookSync = ledgerChanged(booksBefore, readDraftField(state, 'readingBooks'))
+                    ? [
+                          this.packet('CSProtoReadHandbookInfoSync', {
+                              infos: Object.values(state.readingBooks ?? {}),
+                              send_type: 1,
+                          }),
+                      ]
+                    : []
                 if (!battleReport) validateRepeatFormation(this.tables, state, repeatRosterBefore)
                 if (['CSProtoWorldCheckpointOpen', 'CSProtoWorldCheckpointClose'].includes(e.name))
                     context.push('CSProtoWorldCheckpointSync', checkpointSnapshot(state))

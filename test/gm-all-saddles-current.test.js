@@ -57,7 +57,11 @@ test('world-chat all-saddles GM unlocks current definitions once and publishes u
         const unchanged = f.state()
         assert.throws(() => chat('/unlockallsaddles 1'), /Usage:/)
         assert.deepEqual(f.state(), unchanged)
-        assert(report(f.call('GMCommand', modelCommand('help', []))).includes('unlockallsaddles (allsaddles)'))
+        assert(
+            report(f.call('GMCommand', modelCommand('help', []))).includes(
+                '/unlockallsaddles（/allsaddles）：补齐当前配置中的骑鞍。',
+            ),
+        )
     } finally {
         f.store.close()
     }

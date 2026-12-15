@@ -3,6 +3,54 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { storedPlayer } from './stored-player-fixture.js'
 
+test('mail attachment drafts publish changed books and saddles once and discard failed notifications', () => {
+    const f = petModelFixture('mail-profile-ledgers'),
+        packet = f.game.packet
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            for (const item of s.mail) item.fetch = item.read = true
+            s.mail.push({
+                guid: '9007199254740993',
+                createtm: f.game.clock() - 10,
+                effecttm: 86400,
+                title: '',
+                content: '',
+                sender_id: '',
+                read: false,
+                fetch: false,
+                collect: false,
+                reward: {
+                    rewards: [
+                        { itemtype: 28, itemid: 10015, itemnum: 1 },
+                        { itemtype: 25, itemid: 500024, itemnum: 1 },
+                    ],
+                },
+            })
+        })
+        f.call('GetMailboxSummary')
+        const claim = () => f.call('StartMailClaimAll', { request_seq: '1' }),
+            before = f.state()
+        f.game.packet = function (name, ...args) {
+            if (name === 'CSProtoReadHandbookInfoSync') throw Error('mail book codec')
+            return packet.call(this, name, ...args)
+        }
+        assert.throws(claim, /mail book codec/)
+        assert.deepEqual(f.state(), before)
+        f.game.packet = packet
+        const first = claim(),
+            retry = claim()
+        for (const id of [11025, 6565]) {
+            assert.equal(first.filter((p) => p.id === id).length, 1)
+            assert(!retry.some((p) => p.id === id))
+        }
+        assert.equal(f.state().readingBooks[10015].book_state, 0)
+        assert.deepEqual(f.state().mountSaddles, [500024])
+    } finally {
+        f.game.packet = packet
+        f.store.close()
+    }
+})
+
 test('current Game5908 precedes5909 and claims two mails once with atomic rollback and fresh-connection sequence reuse', () => {
     const f = petModelFixture('mail-claim-all-current'),
         { protocol } = f,
