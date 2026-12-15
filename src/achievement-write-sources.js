@@ -1,5 +1,5 @@
 import { markAchievementSource, readBag, trackedRows } from './dirty-rows.js'
-import { hasWorldDraft, worldView } from './world-object-draft.js'
+import { worldWriteCheck } from './world-object-draft.js'
 import { hasPetDraft, petView } from './roster-draft.js'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -171,12 +171,14 @@ export function watchAchievementWrites(state, base) {
         check = []
     for (const [field, keys] of roots) {
         const descriptor = Object.getOwnPropertyDescriptor(state, field)
-        const managed =
-            field === 'pets' && hasPetDraft(state)
-                ? petView
-                : field === 'worldObjects' && hasWorldDraft(state)
-                  ? worldView
-                  : null
+        const worldChanged = field === 'worldObjects' && worldWriteCheck(state)
+        if (worldChanged) {
+            check.push(() => {
+                if (worldChanged()) for (const source of keys) markAchievementSource(state, source)
+            })
+            continue
+        }
+        const managed = field === 'pets' && hasPetDraft(state) ? petView : null
         let old,
             exposed = false
         const values = selectors.get(field) ?? whole

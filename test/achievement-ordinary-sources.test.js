@@ -11,7 +11,7 @@ import { notifyAchievements, observeAchievements } from '../src/achievements.js'
 import { recordNoviceCounter } from '../src/novice-counters.js'
 import { petModelFixture } from './pet-model-fixture.js'
 import { Store } from '../src/store.js'
-import { manageWorld, worldView, editWorld } from '../src/world-object-draft.js'
+import { manageWorld, worldView, editWorld, putWorld, removeWorld, worldDelta } from '../src/world-object-draft.js'
 import { managePets, petView, editPet } from '../src/roster-draft.js'
 
 test('ordinary reads and same-value writes stay clean, retained edits notify only matching sources', () => {
@@ -56,6 +56,51 @@ test('ordinary reads and same-value writes stay clean, retained edits notify onl
         assert(read().has('state-counter'))
         accept()
         assert.deepEqual(read(), new Set())
+    } finally {
+        finish()
+    }
+})
+
+test('world checkpoints follow retained edits, reinsertion and a later unrestricted map without consuming the delta', () => {
+    const tables = {},
+        base = Object.freeze({ a: Object.freeze({ step: 0 }), b: Object.freeze({ step: 1 }) })
+    const state = { player: { basic_info: { id: 1 } }, achievements: { entries: {} }, worldObjects: base }
+    manageWorld(state, structuredClone)
+    const finish = watchAchievementWrites(state)
+    const accept = () => acceptAchievementSources(state, tables, 1, new Map())
+    function inspect(expected) {
+        checkAchievementWrites(state)
+        const dirty = pendingAchievementSources(state, tables, 1, new Map(), true)
+        assert.deepEqual(
+            dirty,
+            new Set(expected ? ['all-world-points', 'state-counter', 'world-collection-restore', 'pet-area'] : []),
+        )
+        accept()
+    }
+    accept()
+    try {
+        const retained = editWorld(state, 'a')
+        putWorld(state, 'b', { step: 1 })
+        inspect(false)
+        retained.step++
+        inspect(true)
+        inspect(false)
+        retained.step--
+        inspect(true)
+        removeWorld(state, 'b')
+        putWorld(state, 'c', { step: 2 })
+        inspect(true)
+        assert.deepEqual([...worldDelta(base, worldView(state))], ['a', 'b', 'c'])
+        putWorld(state, 'b', { step: 1 })
+        removeWorld(state, 'c')
+        inspect(true)
+        const legacy = state.worldObjects
+        inspect(false)
+        legacy.b.step++
+        inspect(true)
+        state.worldObjects = {}
+        inspect(true)
+        inspect(false)
     } finally {
         finish()
     }

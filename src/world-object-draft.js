@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+
 // Managed requests borrow the published map until the first object edit.
 // A legacy reader can mutate nested fields directly, so exposing the plain
 // property detaches all remaining rows and disables the sparse write path.
@@ -26,6 +28,44 @@ export function worldView(state) {
 }
 export function hasWorldDraft(state) {
     return !!draftOf(state)
+}
+// Keep the persistence delta intact. An editor may retain a row and mutate
+// it again after the first notification, so revisit every opened key.
+export function worldWriteCheck(state) {
+    const draft = draftOf(state)
+    if (!draft) return
+    const missing = Symbol(),
+        saved = new Map()
+    const row = (rows, key) => (Object.hasOwn(rows, key) ? rows[key] : missing)
+    let previous = draft.base
+    function changed() {
+        if (draftOf(state) !== draft) {
+            // A legacy accessor detached the map. Rebuild the last checkpoint
+            // once, then compare the unrestricted replacement as a whole.
+            if (saved.size) {
+                previous = { ...previous }
+                for (const [key, value] of saved) {
+                    if (value === missing) delete previous[key]
+                    else Object.defineProperty(previous, key, { value, enumerable: true, configurable: true })
+                }
+                saved.clear()
+            }
+            const current = worldView(state)
+            if (isDeepStrictEqual(previous, current)) return false
+            previous = structuredClone(current)
+            return true
+        }
+        let dirty = false
+        for (const key of draft.keys) {
+            const current = row(draft.rows, key)
+            if (isDeepStrictEqual(current, saved.has(key) ? saved.get(key) : row(previous, key))) continue
+            saved.set(key, current === missing ? missing : structuredClone(current))
+            dirty = true
+        }
+        return dirty
+    }
+    if (draft.keys.size) changed()
+    return changed
 }
 export function worldSnapshot(state, pets) {
     const draft = draftOf(state)
