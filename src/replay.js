@@ -33,21 +33,20 @@ export class ReplayWindow {
     }
     find(frame) {
         if (!frame.seq) return null
-        const key = this.fingerprint(frame)
-        if (frame.seq === this.entryIdentity?.seq && key === this.entryIdentity.key) {
+        if (frame.seq === this.entryIdentity?.seq && this.fingerprint(frame) === this.entryIdentity.key) {
             if (!this.entryRetry?.buffers) throw Error('Entry retry requires state resynchronization')
             return this.entryRetry.buffers
         }
         this.clearEntryRetry()
         const record = this.cache.get(frame.seq)
         if (record) {
-            if (frame.seq !== this.last) throw Error('Stale retry requires state resynchronization')
-            if (record.key !== key) throw Error('Sequence reused for a different request')
+            if (record.key !== this.fingerprint(frame)) throw Error('Sequence reused for a different request')
             return record.buffers
         }
         if (this.floor !== null && !after(frame.seq, this.floor)) throw Error('Request is outside replay window')
         if (this.high !== null) {
-            if (this.processed.has(frame.seq)) throw Error('Request is outside replay window')
+            if (this.processed.has(frame.seq))
+                throw Error('Request is outside replay window; stale retry requires state resynchronization')
             if (!after(frame.seq, this.high) && (this.high - frame.seq) >>> 0 >= this.maxEntries)
                 throw Error('Request is outside replay window')
         }
@@ -87,25 +86,24 @@ export class ReplayWindow {
         } else if (after(frame.seq, this.high)) {
             this.high = frame.seq
         }
-        if ((this.high - this.floor) >>> 0 >= this.maxEntries) this.floor = (this.high - this.maxEntries) >>> 0
+        // Expire only the sequence slots crossed by the moving floor. A large
+        // jump drops the whole window without looping over the sequence gap.
+        const advance = ((this.high - this.floor) >>> 0) - this.maxEntries
+        if (advance > 0) {
+            if (advance >= this.maxEntries) this.processed.clear()
+            else for (let i = 1; i <= advance; i++) this.processed.delete((this.floor + i) >>> 0)
+            this.floor = (this.high - this.maxEntries) >>> 0
+        }
         this.last = frame.seq
-        this.processed.add(frame.seq)
-        // Receipt tombstones survive response-cache invalidation and byte eviction.
-        for (const seq of this.processed) if (!after(seq, this.floor)) this.processed.delete(seq)
-        for (const [seq, record] of this.cache)
-            if (!after(seq, this.floor)) {
-                this.cache.delete(seq)
-                this.bytes -= record.size
-            }
-        const previous = this.cache.get(frame.seq)
-        if (previous) this.bytes -= previous.size
+        if (after(frame.seq, this.floor)) this.processed.add(frame.seq)
+        // Only the last response can be resent. Older requests need just the
+        // receipt, including when a push invalidates the last response.
+        this.cache.clear()
+        this.bytes = 0
         const size = buffers.reduce((n, b) => n + b.length, 0)
-        this.cache.set(frame.seq, { key: this.fingerprint(frame), buffers, size })
-        this.bytes += size
-        while (this.cache.size > this.maxEntries || this.bytes > this.maxBytes) {
-            const [seq, record] = this.cache.entries().next().value
-            this.cache.delete(seq)
-            this.bytes -= record.size
+        if (size <= this.maxBytes && this.maxEntries > 0) {
+            this.cache.set(frame.seq, { key: this.fingerprint(frame), buffers })
+            this.bytes = size
         }
     }
 }

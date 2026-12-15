@@ -2,6 +2,27 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ReplayWindow } from '../src/replay.js'
 
+test('a busy connection retains one reply and bounded receipts through gaps and large jumps', () => {
+    const w = new ReplayWindow(),
+        f = (seq) => ({ seq, id: 1, payload: Buffer.alloc(0) })
+    for (let i = 1; i <= 1024; i++) {
+        if (i === 900) continue
+        assert.equal(w.find(f(i)), null)
+        w.save(f(i), [Buffer.alloc(8192)])
+    }
+    assert.equal(w.bytes, 8192)
+    assert.equal(w.cache.size, 1)
+    assert.equal(w.processed.size, 255)
+    assert.equal(w.find(f(900)), null)
+    w.save(f(900), [])
+    assert.throws(() => w.find(f(1024)), /resynchronization/)
+    w.invalidate()
+    assert.throws(() => w.find(f(900)), /outside/)
+    w.save(f(0x70000000), [])
+    assert.equal(w.processed.size, 1)
+    assert.throws(() => w.find(f(1024)), /outside/)
+})
+
 test('fresh full-reconnect epoch admits unseen lower arrivals within its bounded window and keeps their receipts', () => {
     const window = new ReplayWindow(1024, 16),
         entry = { seq: 21, id: 5001, payload: Buffer.from('full-entry') },
