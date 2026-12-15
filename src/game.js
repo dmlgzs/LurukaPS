@@ -1369,8 +1369,8 @@ export class Game {
         return this.finishDispatch(session, frame, packets)
     }
     finishDispatch(session, frame, packets) {
-        session.combatEnergyWakeMs = 0
         const entry = this.protocol.byId.get(frame.id)
+        if (entry?.name !== 'CSProtoPing' && entry?.name !== 'CSProtoHeartbeat') session.combatEnergyWakeMs = 0
         if (session.entered && ['CSProtoEnterGame', 'CSProtoRenterGame'].includes(entry?.name))
             this.abyssTickOwners.set(session.id, session)
         if (!this.syncOptimization) return packets

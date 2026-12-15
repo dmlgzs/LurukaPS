@@ -41,6 +41,7 @@ test('the existing one-second TCP scheduler pushes an abyss idle defeat with no 
         server.store.transact(account, 0, (state) => {
             state.tasks = []
             state.taskRecords = server.game.tables.get('task').map((row) => ({ task_id: row.id, count: 1 }))
+            server.game.systemUnlocks.prepare(state)
             Object.assign(state.world, server.game.tables.position(server.game.tables.find('world_borthpos', 20005)))
         })
         const hero = server.store.load(account).state.player.heros_info.heros[0].guid

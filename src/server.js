@@ -251,10 +251,54 @@ export async function startServer(config, logger = console) {
             session = {},
             replay = new ReplayWindow(),
             crc = new DelayedCrc()
-        sessions.set(socket, { session, replay })
         const commitOwner = () => !socket.destroyed && owners.get(session.id) === socket
+        // One outstanding timer or writer waiter per entered owner. RPCs may
+        // advance a sleeping deadline, but cannot postpone an active fight.
+        let timer,
+            fast = false,
+            waiting = false
+        function wakeCombat(delay = ARENA_TIMER_MS) {
+            if (closing || waiting || !session.entered || !commitOwner()) return
+            if (timer) {
+                if (fast || delay > ARENA_TIMER_MS) return
+                clearTimeout(timer)
+            }
+            fast = delay <= ARENA_TIMER_MS
+            timer = setTimeout(runCombat, delay).unref()
+        }
+        function runCombat() {
+            timer = undefined
+            waiting = false
+            if (closing || !commitOwner() || !session.entered) return
+            const id = session.id
+            if (
+                store.layoutVersion === 5 &&
+                store.activeFlush &&
+                (session.npcArenaTick || store.requiresDrain(id, false))
+            ) {
+                waiting = true
+                void store.afterFlush(runCombat)
+                return
+            }
+            let delay = ARENA_TIMER_MS
+            try {
+                if (!store.waitingForCommit(id) && !store.deferredFull(id)) {
+                    const packets = session.npcArenaTick
+                        ? game.tickArena(id, session)
+                        : game.tickCombatEnergy(id, session)
+                    sendUpdates(socket, session, replay, packets)
+                    const at = session.npcArenaTick ? session.npcArenaWakeMs : session.combatEnergyWakeMs
+                    if (at) delay = Math.max(delay, Math.min(1000, at - game.arenaTime(game.clock())))
+                }
+            } catch (err) {
+                logger.warn(`Arena update: ${err.message}`)
+            }
+            wakeCombat(delay)
+        }
+        sessions.set(socket, { session, replay, wakeCombat, cancelCombat: () => clearTimeout(timer) })
         socket.on('error', (err) => logger.warn(`Socket: ${err.code || err.message}`))
         socket.on('close', () => {
+            clearTimeout(timer)
             releaseGmBattleSession(tables, session)
             session.gcmCipher?.dispose()
             session.wireKey?.fill(0)
@@ -426,6 +470,7 @@ export async function startServer(config, logger = console) {
                             notifyLegacyTeamPresence(session.id, true)
                             notifyTeamV2Presence(session.id, true)
                         }
+                        if (session.npcArenaTick ? !session.npcArenaWakeMs : !session.combatEnergyWakeMs) wakeCombat()
                     } catch (err) {
                         diagnostics.record({ protocol, frame, accountId: session.id, error: err })
                         try {
@@ -736,6 +781,7 @@ export async function startServer(config, logger = console) {
     }
     const sendUpdates = (socket, session, replay, packets, { invalidateReplay = true } = {}) => {
         game.trackArenaTick(session, 0, packets)
+        if (packets.length && session.npcArenaTick && !session.npcArenaWakeMs) sessions.get(socket)?.wakeCombat()
         if (packets.length && invalidateReplay) replay.invalidate()
         for (const packet of packets) {
             if (routePeerPacket(session.id, packet)) continue
@@ -810,14 +856,37 @@ export async function startServer(config, logger = console) {
         }
         return setInterval(poll, 1000).unref()
     }
-    const productionTimer = maintenanceTimer(() => {
-        for (const [socket, { session, replay }] of sessions) {
-            if (!session.entered || owners.get(session.id) !== socket || store.waitingForCommit(session.id)) continue
-            try {
-                sendUpdates(socket, session, replay, game.tick(session.id, session))
-            } catch (err) {
-                logger.warn(`Production update: ${err.message}`)
+    let ticking = false
+    const productionTimer = maintenanceTimer(async () => {
+        if (ticking) return
+        ticking = true
+        try {
+            let remaining = sessions.size,
+                deadline = performance.now() + 3
+            for (const [socket, { session, replay }] of sessions) {
+                if (!remaining--) break
+                if (performance.now() >= deadline) {
+                    await yieldTurn()
+                    while (!closing && store.layoutVersion === 5 && store.activeFlush)
+                        await store.activeFlush.catch(() => {})
+                    if (closing) return
+                    deadline = performance.now() + 3
+                }
+                if (
+                    socket.destroyed ||
+                    !session.entered ||
+                    owners.get(session.id) !== socket ||
+                    store.waitingForCommit(session.id)
+                )
+                    continue
+                try {
+                    sendUpdates(socket, session, replay, game.tick(session.id, session))
+                } catch (err) {
+                    logger.warn(`Production update: ${err.message}`)
+                }
             }
+        } finally {
+            ticking = false
         }
     })
     // Preparation,run and proposal deadlines advance without a gameplay RPC.
@@ -844,48 +913,11 @@ export async function startServer(config, logger = console) {
             logger.warn('Legacy team proposal maintenance: ' + error.message)
         }
     })
-    const waitingTimers = new WeakSet()
-    function updateCombat(socket, session, replay) {
-        if (
-            closing ||
-            socket.destroyed ||
-            !session.entered ||
-            owners.get(session.id) !== socket ||
-            store.waitingForCommit(session.id) ||
-            store.deferredFull(session.id)
-        )
-            return
-        try {
-            if (session.npcArenaTick) sendUpdates(socket, session, replay, game.tickArena(session.id, session))
-            else sendUpdates(socket, session, replay, game.tickCombatEnergy(session.id, session))
-        } catch (err) {
-            logger.warn(`Arena update: ${err.message}`)
-        }
-    }
-    const arenaTimer = setInterval(() => {
-        for (const [socket, { session, replay }] of sessions) {
-            if (waitingTimers.has(session)) continue
-            // Arena results can require immediate commit. Ordinary SP ticks
-            // still overlap the writer unless a failed prefix must be drained.
-            if (
-                store.layoutVersion === 5 &&
-                store.activeFlush &&
-                (session.npcArenaTick || store.requiresDrain(session.id, false))
-            ) {
-                waitingTimers.add(session)
-                void store.afterFlush(() => {
-                    waitingTimers.delete(session)
-                    updateCombat(socket, session, replay)
-                })
-            } else updateCombat(socket, session, replay)
-        }
-    }, ARENA_TIMER_MS)
-    arenaTimer.unref()
     async function stopProducers() {
         closing = true
         clearInterval(productionTimer)
         clearInterval(teamChangeTimer)
-        clearInterval(arenaTimer)
+        for (const connection of sessions.values()) connection.cancelCombat()
         clearInterval(store.flushTimer)
         const listeners = [
             admin?.close(),
