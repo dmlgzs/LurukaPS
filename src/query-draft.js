@@ -26,14 +26,13 @@ export function queryDraft(base, managedRows = false, local = false) {
         const get = () => {
             const source = read ? base[key] : value
             if (
-                (local === true ? ['player', 'home', 'combat'].includes(key) : local === 2) &&
+                local &&
+                ['player', 'home', 'combat'].includes(key) &&
                 source &&
-                Object.getPrototypeOf(source) === Object.prototype &&
-                (local === true || Object.keys(source).length <= 32)
+                Object.getPrototypeOf(source) === Object.prototype
             ) {
-                // Keep small domain envelopes lazy down to their actual write.
-                // Arrays and large record directories retain the existing owned-copy path.
-                const child = queryDraft(source, false, 2)
+                // A request can update one lease without opening inventory, work queues or hit history.
+                const child = queryDraft(source)
                 if (key === 'player' && child.borrowed('sbag_infos')) registerBagView(child.state, source.sbag_infos)
                 branches.set(key, child)
                 return own(key, child.state)
@@ -78,26 +77,14 @@ export function queryDraft(base, managedRows = false, local = false) {
     // Only the private projection may borrow. A reference retained by the
     // caller keeps its own accessors, never a mutable view into the store.
     function projection() {
-        const result = Object.create(Object.getPrototypeOf(base))
+        const result = Object.create(null)
         for (const key of Object.keys(state)) {
             const child = branches.get(key)
             const value = borrowed(key) ? base[key] : view(key)
-            Object.defineProperty(result, key, {
-                value: child && child.state === value ? child.projection() : value,
-                writable: true,
-                configurable: true,
-                enumerable: true,
-            })
+            result[key] = child && child.state === value ? child.projection() : value
         }
         return result
     }
-    registerDraftView(state, (key) => {
-        if (borrowed(key)) return base[key]
-        const value = view(key),
-            child = branches.get(key)
-        // Trusted source observers read the current transaction projection.
-        // Selecting an unrelated source must not open its writable branch.
-        return child && child.state === value ? child.projection() : value
-    })
+    registerDraftView(state, (key) => (borrowed(key) ? base[key] : view(key)))
     return { state, unchanged, projection, borrowed }
 }

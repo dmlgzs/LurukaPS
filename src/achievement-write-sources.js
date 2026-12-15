@@ -199,7 +199,7 @@ export function watchAchievementWrites(state, base, borrowed) {
         }
         function compare() {
             if (!exposed) return
-            const value = managed ? managed(state) : readDraftField(state, field)
+            const value = managed ? managed(state) : state[field]
             for (let i = 0; i < values.length; i++) {
                 const [key, get] = values[i],
                     current = get(value)
