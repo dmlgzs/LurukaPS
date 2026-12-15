@@ -86,6 +86,92 @@ const seed = () => ({
     tasks: [],
     unknown: { feature: [null, false, 0] },
 })
+test('v5 local worker publishes once after commit, preserving the pending prefix on SQL failure', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5, flushIntervalMs: 60000 })
+    const run = (fn, owner = true) =>
+        db.transact(1, 11237, fn, { managedRows: true, local: true, commitOwner: () => owner })
+    const audit = () =>
+        db.db
+            .prepare(
+                'SELECT message_id FROM request_log WHERE account_id=1 AND message_id IN (11073,11237) ORDER BY id',
+            )
+            .pluck()
+            .all()
+    try {
+        db.login('scene-owner', seed)
+        db.setOnline(1, true, 'owner')
+        db.transact(
+            1,
+            11073,
+            (s) => {
+                s.world.area_id = 7
+            },
+            { defer: true, logDeferred: true },
+        )
+        const prefix = db.pending.get(1),
+            token = db.readCacheToken(1)
+        const change = (s) => {
+            s.unknown.feature.push(8)
+            return 'ok'
+        }
+        assert.throws(() => run(change, false), { code: ErrorCode.PlayerNotOnline })
+        db.db.exec(
+            "CREATE TRIGGER deny_scene BEFORE INSERT ON request_log WHEN NEW.message_id=11237 BEGIN SELECT RAISE(ABORT,'deny scene'); END",
+        )
+        const rejected = run(change)
+        assert(db.waitingForCommit(1))
+        assert.equal(db.pending.get(1), prefix)
+        await assert.rejects(rejected, /deny scene/)
+        assert.equal(db.pending.get(1), prefix)
+        assert.equal(db.readCacheToken(1), token)
+        assert.equal(db.requiresDrain(1), false)
+        assert.deepEqual(audit(), [])
+        assert.deepEqual(db.load(1).state.unknown, seed().unknown)
+        db.db.exec('DROP TRIGGER deny_scene')
+        const success = run(change)
+        assert(db.activeFlush)
+        assert.equal(await success, 'ok')
+        assert(!db.waitingForCommit(1))
+        assert(!db.pending.has(1))
+        assert.notEqual(db.readCacheToken(1), token)
+        assert.deepEqual(audit(), [11073, 11237])
+        const inline = run((s) => {
+            s.serial = db.nextSequence('scene-seq')
+            return s.serial
+        })
+        assert.equal(inline, 1)
+        assert.throws(
+            () =>
+                run(() => {
+                    db.nextSequence('scene-seq')
+                    throw Error('rollback sequence')
+                }),
+            /rollback sequence/,
+        )
+        assert.equal(
+            run(() => db.nextSequence('scene-seq')),
+            2,
+        )
+        const last = run((s) => {
+            s.done = true
+        })
+        db.flushPending()
+        await last
+    } finally {
+        await db.closeAsync()
+    }
+    const reopened = new Store(file)
+    try {
+        const { state } = reopened.load(1)
+        assert.deepEqual(state.unknown.feature, [null, false, 0, 8])
+        assert.equal(state.world.area_id, 7)
+        assert.equal(state.done, true)
+        assert.equal(state.serial, 1)
+    } finally {
+        reopened.close()
+    }
+})
 test('v5 full high-index session receipts detach both ways and retain legacy payloads', async (t) => {
     const db = new Store(fixture(t), { layoutVersion: 5 })
     try {

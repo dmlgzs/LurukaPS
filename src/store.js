@@ -123,6 +123,7 @@ export class Store {
     #connections = new Map()
     #conflicts = new Map()
     #failedRevisions
+    #totalChanges
     #checkRevisions(rows) {
         if (this.layoutVersion !== 5) return
         // Only on failure, after rollback or before this player's first
@@ -394,6 +395,7 @@ export class Store {
         }
     }
     login(openId, factory, { identityOnly = false } = {}) {
+        if (this.#flight?.direct) this.#finishFlush()
         if (typeof openId !== 'string' || !openId.trim() || Buffer.byteLength(openId) > 128)
             throw Error('Invalid open_id')
         let verified
@@ -456,6 +458,7 @@ export class Store {
         return !!this.playerExistence.get(id)
     }
     load(id) {
+        if (this.#flight?.direct === id) this.#finishFlush()
         const pending = this.pending.get(id)
         if (pending) return { state: structuredClone(pending.state), revision: pending.revision }
         const row = this.playerById.get(id)
@@ -491,6 +494,7 @@ export class Store {
         return transaction
     }
     setOnline(id, online, token) {
+        if (this.#flight?.direct === id) this.#finishFlush()
         if (this.layoutVersion === 5) {
             const current = this.#connections.get(id)
             const scope = online && token ? createHash('sha256').update(token).digest('hex') : undefined
@@ -546,6 +550,7 @@ export class Store {
     // A cacheKey opts a live owner into reusing an unchanged SQL snapshot;
     // time-dependent predicates must still execute on every read.
     read(id, fn, { cacheKey } = {}) {
+        if (this.#flight?.direct === id) this.#finishFlush()
         const pending = this.pending.get(id)
         let state
         if (pending) {
@@ -657,7 +662,7 @@ export class Store {
         return !!(prior && (prior.retryRequired || (logDeferred && prior.logs?.length >= 256)))
     }
     waitingForCommit(id) {
-        return this.#flight?.commits?.has(id) ?? false
+        return !!this.#flight && (this.#flight.direct === id || !!this.#flight.commits?.has(id))
     }
     transact(
         id,
@@ -778,12 +783,22 @@ export class Store {
         this.#finishFlush()
         const related = new Map(),
             published = new Map()
+        const background =
+            local &&
+            commitOwner &&
+            this.layoutVersion === 5 &&
+            !this.db.memory &&
+            !this.commitHook &&
+            this.#connections.has(id)
+        if (background) this.#totalChanges ??= this.db.prepare('SELECT total_changes()').pluck()
         let unchanged = false,
+            prepared,
             cleanIndex,
             checkedState,
             committed
         const result = this.db
             .transaction(() => {
+                const writes = background && this.#totalChanges.get()
                 const primary = this.#edit(id, skipUnchanged, managedRows, local)
                 const { state } = primary
                 if (!achievementSources) invalidateAchievementSources(state)
@@ -835,6 +850,13 @@ export class Store {
                         draft.revision,
                         draft.baseline,
                     )
+                    // Direct SQL (including sequence allocation) and peer edits
+                    // must commit with the handler on this same connection.
+                    if (background && !related.size && !state.sharedTeamRun && this.#totalChanges.get() === writes) {
+                        const logs = [...(this.pending.get(id)?.logs ?? []), { messageId, createdAt: Date.now() }]
+                        prepared = { id, revision: draft.revision, logs, ...snap }
+                        return result
+                    }
                     this.#sql.save(peer, draft.revision, snap)
                     published.set(peer, [draft.revision + 1, snap.journal, snap.index])
                     if (!related.size && !this.commitHook) committed = snap
@@ -846,7 +868,19 @@ export class Store {
                 }
                 return result
             })
-            .immediate()
+            [background ? 'deferred' : 'immediate']()
+        if (prepared) {
+            if (!commitOwner())
+                throw Object.assign(Error('Player connection replaced before commit'), {
+                    code: ErrorCode.PlayerNotOnline,
+                })
+            // The private generation is never visible through pending. Keep the
+            // original pending prefix intact until the worker commits both.
+            const job = { direct: id, rows: [prepared], ...Promise.withResolvers() }
+            this.#sendFlush(job)
+            this.#flight = job
+            return job.promise.then(() => result)
+        }
         // Read-only transactions can seed the same immutable index as load().
         // Never publish from a savepoint or overwrite a pending generation.
         if (cleanIndex && !this.db.inTransaction) this.#sections.publish(id, cleanIndex.revision, cleanIndex)
@@ -1149,11 +1183,11 @@ export class Store {
     #acknowledge(job, error) {
         if (Atomics.load(job.status, 0) !== 1) {
             const failed = job.rows[Atomics.load(job.status, 1) - 1]
-            if (failed && this.pending.has(failed.id))
+            if (!job.direct && failed && this.pending.has(failed.id))
                 this.pending.get(failed.id).constraintOrder = ++this.#failureOrder
             for (const { id } of job.rows) {
                 const pending = this.pending.get(id)
-                if (pending) pending.retryRequired = true
+                if (!job.direct && pending) pending.retryRequired = true
             }
             try {
                 this.#checkRevisions(job.rows)
@@ -1162,12 +1196,18 @@ export class Store {
             }
             return Error(error || 'Deferred player write failed')
         }
-        this.#flushed.clear()
+        if (job.direct) this.#flushed.delete(job.direct)
+        else this.#flushed.clear()
         for (const row of job.rows) {
             const { id, revision, logs, token, journal, index } = row
             this.#publish(id, revision + 1, journal, index)
             const pending = this.pending.get(id)
             this.savedReadTokens.delete(id)
+            if (job.direct) {
+                this.pending.delete(id)
+                retainSnapshot(this.#flushed, id, revision + 1, row)
+                continue
+            }
             if (!pending) continue
             pending.revision = revision + 1
             if (this.readCacheToken(id) === token) {

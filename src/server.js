@@ -351,7 +351,9 @@ export async function startServer(config, logger = console) {
                         packets = game.dispatch(
                             session,
                             frame,
-                            store.layoutVersion === 5 && store.activeFlush ? commitOwner : undefined,
+                            store.layoutVersion === 5 && (session.entered || store.activeFlush)
+                                ? commitOwner
+                                : undefined,
                         )
                         if (packets?.then) {
                             if (!paused) {
