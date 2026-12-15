@@ -195,16 +195,22 @@ export async function startServer(config, logger = console) {
             return true // Offline peer data must not fall through to self.
         }
         if (!packet.audience) return false
-        for (const [id, target] of owners) {
+        const isChat = packet.id === protocol.byName.get('CSProtoChatInfoChange').id
+        if (!isChat && packet.sceneScope === `private:${sourceId}:${packet.audience.map}`) return true
+        const audience =
+            store.layoutVersion === 5 && packet.audience.kind === 'map' && Number.isSafeInteger(packet.audience.map)
+                ? store.onlineOnMap(packet.audience.map)
+                : owners.keys()
+        for (const id of audience) {
+            const target = owners.get(id)
             if (id === sourceId || !sessions.get(target)?.session.entered) continue
-            const isChat = packet.id === protocol.byName.get('CSProtoChatInfoChange').id,
-                matches = isChat
-                    ? audienceAllows(chatRoutingInfo(store, id), packet.audience, true)
-                    : sceneAudienceAllows(
-                          sceneRoutingInfo(store, tables, id, game.teamV2.runs),
-                          packet.audience,
-                          packet.sceneScope,
-                      )
+            const matches = isChat
+                ? audienceAllows(chatRoutingInfo(store, id), packet.audience, true)
+                : sceneAudienceAllows(
+                      sceneRoutingInfo(store, tables, id, game.teamV2.runs),
+                      packet.audience,
+                      packet.sceneScope,
+                  )
             if (matches) deliverTo(id, packet)
         }
         return true

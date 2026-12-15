@@ -1,4 +1,4 @@
-import { CombatLayout, createLayout, ensureLayoutColumns } from './combat-layout.js'
+import { CombatLayout, createLayout, ensureLayoutColumns, indexedMap } from './combat-layout.js'
 import { queryDraft, readDraftField } from './query-draft.js'
 import { manageWorld } from './world-object-draft.js'
 import { managePets } from './roster-draft.js'
@@ -230,7 +230,8 @@ export class Store {
         return this.#deadlines.all({ now }).filter((row) => !this.pending.has(row.account_id))
     }
     #journals = new Map()
-    #publish(id, revision, journal, index) {
+    #publish(id, revision, journal, index, newerDraft) {
+        if (this.#maps.has(id)) this.#locate(id, newerDraft ? newerDraft.state.world?.map_id : indexedMap(index))
         const connection = this.#connections.get(id)
         if (connection) {
             connection.revision = revision
@@ -565,6 +566,33 @@ export class Store {
         }
         return transaction
     }
+    // Candidate filter only. Unknown locations stay eligible for the normal
+    // scope check. No profile or connection is retained in the buckets.
+    #maps = new Map()
+    #members = new Map()
+    #leaveMap(id) {
+        if (!this.#maps.has(id)) return
+        const old = this.#maps.get(id),
+            members = this.#members.get(old)
+        members.delete(id)
+        if (!members.size) this.#members.delete(old)
+        this.#maps.delete(id)
+    }
+    #locate(id, map) {
+        if (this.#maps.get(id) === map && this.#maps.has(id)) return
+        this.#leaveMap(id)
+        this.#maps.set(id, map)
+        if (!this.#members.has(map)) this.#members.set(map, new Set())
+        this.#members.get(map).add(id)
+    }
+    *onlineOnMap(map) {
+        // A direct worker commit may become visible during a routing read.
+        const writing = this.#flight?.direct
+        for (const bucket of [map, undefined]) {
+            for (const id of this.#members.get(bucket) ?? []) if (id !== writing) yield id
+        }
+        if (this.#maps.has(writing)) yield writing
+    }
     setOnline(id, online, token) {
         if (this.#flight?.direct === id) this.#finishFlush()
         if (this.layoutVersion === 5) {
@@ -609,6 +637,12 @@ export class Store {
             }
         }
         this.#sections.setOnline?.(id, online)
+        if (this.layoutVersion === 5) {
+            const pending = this.pending.get(id)
+            if (online)
+                this.#locate(id, pending ? pending.state.world?.map_id : indexedMap(this.#sections.onlineIndex(id)))
+            else this.#leaveMap(id)
+        }
         if (!online) this.#flushed.delete(id)
     }
     #savedRow(id) {
@@ -993,6 +1027,7 @@ export class Store {
     #enqueue(id, draft) {
         const first = !this.pending.has(id)
         this.pending.set(id, draft)
+        if (this.#maps.has(id)) this.#locate(id, draft.state.world?.map_id)
         if (!first) return
         this.#flushed.delete(id)
         if (this.pending.size * 2 >= this.#pendingLimit && !this.#flight && !this.#scheduled) {
@@ -1304,8 +1339,9 @@ export class Store {
         else this.#flushed.clear()
         for (const row of job.rows) {
             const { id, revision, logs, token, journal, index } = row
-            this.#publish(id, revision + 1, journal, index)
             const pending = this.pending.get(id)
+            const newer = !job.direct && pending && this.readCacheToken(id) !== token
+            this.#publish(id, revision + 1, journal, index, newer ? pending : undefined)
             this.savedReadTokens.delete(id)
             if (job.direct) {
                 this.pending.delete(id)
@@ -1314,7 +1350,7 @@ export class Store {
             }
             if (!pending) continue
             pending.revision = revision + 1
-            if (this.readCacheToken(id) === token) {
+            if (!newer) {
                 this.pending.delete(id)
                 retainSnapshot(this.#flushed, id, revision + 1, row)
             } else if (logs.length && pending.logs) {
@@ -1399,6 +1435,8 @@ export class Store {
         this.readSnapshots = new WeakMap()
         this.#journals.clear()
         this.#connections.clear()
+        this.#maps.clear()
+        this.#members.clear()
         this.#sections.clear?.()
         this.#writer?.terminate()
         this.#writer = undefined

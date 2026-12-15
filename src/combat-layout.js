@@ -274,6 +274,8 @@ const attrs = [
 ]
 
 const coords = Object.values(location)
+const mapSlot = coords.indexOf(location.map_id)
+export const indexedMap = (index) => index?.position?.[mapSlot] ?? undefined
 export function removeLayout(db) {
     if (db.prepare("SELECT 1 FROM pragma_table_info('players') WHERE name='scene_commit'").get())
         db.exec('ALTER TABLE players DROP COLUMN scene_commit')

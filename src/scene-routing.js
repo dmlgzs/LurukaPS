@@ -42,14 +42,25 @@ export function sceneRoutingInfo(store, tables, playerId, sharedRuns) {
         caches.set(store, cache)
     }
     const token = store.readCacheToken(playerId),
-        sharedToken = sharedRuns?.routeToken(playerId),
         cached = cache.entries.get(playerId)
-    if (cached?.token === token && cached.sharedToken === sharedToken) return cached.route
-    const route = store.read(playerId, (state) => sceneRoute(tables, state, playerId, sharedRuns))
+    // The shared ledger requires a player-side run binding. Without one,
+    // only a new player generation can change this route.
+    if (cached?.token === token && (!cached.shared || cached.sharedToken === sharedRuns?.routeToken(playerId)))
+        return cached.route
+    let shared = false
+    const route = store.read(playerId, (state) => {
+        shared = !!state.sharedTeamRun
+        return sceneRoute(tables, state, playerId, sharedRuns)
+    })
     // LOCAL cache bound, unrelated to gameplay capacity.
     if (!cache.entries.has(playerId) && cache.entries.size >= 4096)
         cache.entries.delete(cache.entries.keys().next().value)
-    cache.entries.set(playerId, { token, sharedToken, route })
+    cache.entries.set(playerId, {
+        token,
+        shared,
+        sharedToken: shared ? sharedRuns?.routeToken(playerId) : undefined,
+        route,
+    })
     return route
 }
 

@@ -1,4 +1,7 @@
 import test from 'node:test'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
 import assert from 'node:assert/strict'
 import { Tables } from '../src/player.js'
 import { configuration } from '../src/config.js'
@@ -8,6 +11,65 @@ import { sceneRoute, sceneAudienceMetadata, sceneRoutingInfo, sceneAudienceAllow
 const tables = new Tables(configuration().tables)
 const world = () => ({ world: { map_id: 100 } })
 const audience = (map = 100, sender = 1) => ({ kind: 'map', map, sender })
+
+test('online map membership follows the latest visible generation across rollback and writer acknowledgements', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'online-map-')),
+        store = new Store(path.join(dir, 'map.sqlite'), { layoutVersion: 5 })
+    try {
+        const { id } = store.login('map-a', world),
+            peer = store.login('map-b', world).id
+        for (const player of [id, peer]) {
+            store.setOnline(player, true, 'session-' + player)
+            store.transact(player, 0, (s) => {
+                s.world.map_id = 100
+            })
+        }
+        const members = (map) => [...store.onlineOnMap(map)]
+        assert.deepEqual(members(100), [id, peer])
+        assert.deepEqual(members(646), [])
+        assert.throws(
+            () =>
+                store.transact(id, 0, (s) => {
+                    s.world.map_id = 646
+                    throw Error('reject')
+                }),
+            /reject/,
+        )
+        assert.deepEqual(members(646), [])
+        const move = (map) =>
+            store.transact(
+                id,
+                0,
+                (s) => {
+                    s.world.map_id = map
+                },
+                { defer: true },
+            )
+        move(646)
+        assert.deepEqual(members(646), [id])
+        const prefix = store.flushDeferred()
+        move(101)
+        await prefix
+        assert.deepEqual(members(101), [id])
+        assert.deepEqual(members(646), [])
+        await store.flushDeferred()
+        assert.deepEqual(members(101), [id])
+        const runs = {
+            routeToken() {
+                throw Error('unbound peer must not query team ledger')
+            },
+            sceneRoute() {
+                return null
+            },
+        }
+        for (let i = 0; i < 2; i++) assert.equal(sceneRoutingInfo(store, tables, peer, runs).scope, 'world:100')
+        store.setOnline(id, false)
+        assert.deepEqual(members(101), [])
+    } finally {
+        await store.closeAsync()
+        fs.rmSync(dir, { recursive: true })
+    }
+})
 
 test('current scene types and owner-local dungeon runs cannot be mistaken for a shared scene', () => {
     assert.equal(tables.find('world_city', 100).type, 1)
