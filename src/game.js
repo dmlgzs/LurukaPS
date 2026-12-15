@@ -488,7 +488,9 @@ const durableProgress = new Set([
 function taskProgressChanged(draft, base) {
     return (
         draft.world.map_id !== base.world.map_id ||
-        draft.world.scene_transition !== base.world.scene_transition ||
+        // The first movement on the destination map only closes an existing
+        // transition. The transfer itself was durable before the client moved.
+        (draft.world.scene_transition && draft.world.scene_transition !== base.world.scene_transition) ||
         (draft.taskEvents !== base.taskEvents && !isDeepStrictEqual(draft.taskEvents, base.taskEvents)) ||
         (draft.tasks !== base.tasks && !isDeepStrictEqual(draft.tasks, base.tasks))
     )

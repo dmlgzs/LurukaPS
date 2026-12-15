@@ -9,10 +9,16 @@ import { TaskGraphs, makeNode, nodeConditions } from '../src/tasks.js'
 import { deliveryKey } from '../src/task-delivery.js'
 
 test('current500017 range joins report, accepted hero entry and Before in either order without remote credit or movement-fork leaks', () => {
+    checkRange(4)
+})
+test('v5 destination movement batches its readiness but commits real task progress before replying', () => {
+    checkRange(5)
+})
+function checkRange(layoutVersion) {
     const config = configuration(),
         tables = new Tables(config.tables),
         protocol = new Protocol(config.base)
-    const store = new Store(':memory:'),
+    const store = new Store(':memory:', { layoutVersion }),
         session = {},
         game = new Game(protocol, store, tables, { clock: () => 1800000000 })
     const graph = new TaskGraphs(tables).get(500017)
@@ -78,6 +84,15 @@ test('current500017 range joins report, accepted hero entry and Before in either
             ]
         })
         call('TaskClientBefore', { task_id: 500017, node_id: 14 })
+        if (layoutVersion === 5) {
+            store.transact(session.id, 0, (s) => {
+                s.world.scene_transition = { from_map_id: 100, to_map_id: 6227, started_at: 1800000000 }
+            })
+            const before = database()
+            move({ x: 13425, y: 2, z: 11952 })
+            assert(!state().world.scene_transition)
+            assert.deepEqual(database(), before)
+        }
         report(14)
         assert.equal(state().taskEvents?.[key(14)] ?? 0, 0)
         assert.equal(task().nodes[0].node_values[0], 0, 'a valid report made far away is pending, never completion')
@@ -86,8 +101,14 @@ test('current500017 range joins report, accepted hero entry and Before in either
         move(point(14), '999999999')
         assert.equal(state().taskEvents?.[key(14)] ?? 0, 0, 'uncontrolled actors cannot supply entry evidence')
         failSync(() => move(point(14)))
+        const beforeEntry = database().revision
         const packets = move(point(14))
         assert.equal(state().taskEvents[key(14)], 1)
+        if (layoutVersion === 5) {
+            assert.equal(database().revision, beforeEntry + 1)
+            assert(!store.pending.has(session.id))
+            return
+        }
         assert(
             packets.some(
                 (packet) =>
@@ -168,4 +189,4 @@ test('current500017 range joins report, accepted hero entry and Before in either
     } finally {
         store.close()
     }
-})
+}
