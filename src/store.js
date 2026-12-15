@@ -628,6 +628,7 @@ export class Store {
                 if (current && pending) {
                     delete pending.scene
                     delete pending.beforeMove
+                    delete pending.moveAfter
                     const state = (pending.state = { ...pending.state })
                     if (bossTrace(state.bossBattleTrace)) delete state.bossBattleTrace
                     if (state.combat && typeof state.combat === 'object' && !Array.isArray(state.combat)) {
@@ -905,10 +906,13 @@ export class Store {
                 // because the final packet happened to be movement.
                 if (this.layoutVersion === 5 && movementOnly && movementOnly(state, base)) {
                     if (!pending || pending.movementOnly) draft.movementOnly = true
-                    // Carry just the latest scene, never a chain of positions.
-                    // Flushing without a subsequent scene uses the full mixed snapshot.
-                    else if (!this.#flight && (pending.scene || pending.beforeMove))
-                        draft.beforeMove = pending.scene ?? pending.beforeMove
+                    // While the writer owns the prefix, carry only its identity.
+                    // A mixed edit drops the hint. Failure retains the full draft.
+                    else if (pending.moveAfter) draft.moveAfter = pending.moveAfter
+                    else if (pending.scene || pending.beforeMove) {
+                        if (this.#flight) draft.moveAfter = this.readCacheToken(id)
+                        else draft.beforeMove = pending.scene ?? pending.beforeMove
+                    }
                 }
                 this.#enqueue(id, draft)
             }
@@ -1396,6 +1400,10 @@ export class Store {
             }
             if (!pending) continue
             pending.revision = revision + 1
+            if (newer && pending.moveAfter === token) {
+                delete pending.moveAfter
+                pending.movementOnly = true
+            }
             if (!newer) {
                 this.pending.delete(id)
                 retainSnapshot(this.#flushed, id, revision + 1, row)

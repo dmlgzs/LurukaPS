@@ -254,6 +254,91 @@ test('v5 scene observation crosses idle seconds but expires on due work and roll
         reopened.close()
     }
 })
+test('v5 scene flush recognizes only pure movement following its exact acknowledged prefix', async (t) => {
+    const file = fixture(t),
+        db = new Store(file, { layoutVersion: 5, flushIntervalMs: 60000 })
+    const game = { store: db, tables: {}, teamV2: { runs: { routingVersion: new Map() } } }
+    const session = { entered: true, id: 1, token: 'motion' }
+    const scene = () =>
+        db.transact(1, 11237, (_, tx) => tx.observed, {
+            managedRows: true,
+            local: true,
+            commitOwner: () => true,
+            observation: sceneObservation(game, session, 200),
+        })
+    const move = (x) =>
+        db.transact(
+            1,
+            11073,
+            (s) => {
+                s.world.pos.x = x
+            },
+            {
+                defer: true,
+                movementOnly: () => true,
+                fork: (base) => ({ ...base, world: structuredClone(base.world) }),
+            },
+        )
+    try {
+        db.login('overlap', () => ({ ...seed(), worldObjectAoi: { version: 1, agents: {} } }))
+        db.setOnline(1, true, session.token)
+        db.transact(1, 1, (s) => {
+            s.initial = true
+        })
+        assert.equal(await scene(), false)
+        assert(db.pending.get(1).scene)
+        // Issue both moves before the writer callback can run.
+        const prefix = db.flushDeferred()
+        move(10)
+        move(11)
+        assert(!db.pending.get(1).movementOnly)
+        await prefix
+        assert.equal(db.pending.get(1).movementOnly, true)
+        assert.equal(await scene(), true)
+        assert.equal(db.load(1).state.world.pos.x, 11)
+        const mixed = db.flushDeferred()
+        move(12)
+        db.transact(
+            1,
+            10705,
+            (s) => {
+                s.extra = 1
+            },
+            { defer: true },
+        )
+        await mixed
+        assert(!db.pending.get(1).movementOnly)
+        await db.flushDeferred()
+        db.transact(1, 1, (s) => {
+            s.initial = false
+        })
+        await scene()
+        db.db.exec("CREATE TRIGGER fail_prefix BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'prefix failed');END")
+        const failed = db.flushDeferred()
+        move(13)
+        await assert.rejects(failed, /prefix failed/)
+        assert(!db.pending.get(1).movementOnly)
+        db.db.exec('DROP TRIGGER fail_prefix')
+        await db.flushDeferred()
+        await scene()
+        const old = db.flushDeferred()
+        move(14)
+        db.setOnline(1, true, 'replacement')
+        await old
+        assert(!db.pending.get(1).movementOnly)
+    } finally {
+        await db.closeAsync()
+    }
+    const reopened = new Store(file)
+    try {
+        const s = reopened.load(1).state
+        assert.equal(s.world.pos.x, 14)
+        assert.equal(s.extra, 1)
+        assert.equal(reopened.db.prepare('SELECT count(*) n FROM request_log WHERE message_id=11237').get().n, 4)
+    } finally {
+        reopened.close()
+    }
+})
 test('v5 scene batches keep acknowledged rows across rejected writes and drain on durable edges and close', async (t) => {
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5, flushIntervalMs: 60000 })
