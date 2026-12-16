@@ -97,11 +97,42 @@ export function queryDraft(base, managedRows = false, local = false) {
         const child = branches.get(key)
         return !!child && child.state === state[key] && child.unchanged(except)
     }
+    // Classify a persistence-only change in one walk. No result is cached:
+    // retained mutable references are compared again on the next invocation.
+    function changesWithin(except, nested, inspect = false) {
+        const keys = Object.keys(base).filter((key) => unread.has(key) || base[key] !== undefined),
+            changed = new Set()
+        let i = 0
+        for (const key of Object.keys(state)) {
+            const untouched = borrowed(key),
+                value = untouched ? undefined : view(key)
+            if (!untouched && value === undefined) continue
+            if (keys[i++] !== key) return
+            if (except?.has(key) && !inspect) continue
+            const child = branches.get(key)
+            if (child && child.state === value && nested?.has(key)) {
+                const changes = child.changesWithin(nested.get(key), undefined, true)
+                if (!changes) return
+                if (changes.size) changed.add(key)
+                continue
+            }
+            const equal =
+                untouched ||
+                value === base[key] ||
+                (child && child.state === value
+                    ? child.unchanged()
+                    : JSON.stringify(value) === JSON.stringify(base[key]))
+            if (equal) continue
+            if (!except?.has(key)) return
+            changed.add(key)
+        }
+        if (i === keys.length) return changed
+    }
     registerDraftView(state, (key) => {
         if (borrowed(key)) return base[key]
         const value = view(key),
             child = branches.get(key)
         return child && child.state === value ? child.projection() : value
     })
-    return { state, unchanged, projection, borrowed, unchangedBranch }
+    return { state, unchanged, projection, borrowed, unchangedBranch, changesWithin }
 }

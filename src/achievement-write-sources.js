@@ -144,11 +144,10 @@ export function checkAchievementWrites(state) {
 const inputs = {
     player: {
         level: (p) => p?.basic_info?.lv,
-        'hero-roster': (p) => readDraftField(p, 'heros_info')?.heros,
+        'hero-roster ornaments': (p) => readDraftField(p, 'heros_info')?.heros,
         'starter-formation': (p) => readDraftField(p, 'group_mgrs'),
         'shared-counter': (p) => readDraftField(p, 'soulessence_infos')?.soulessences,
         'card-stock': (p) => readBag(p)?.items,
-        ornaments: (p) => readDraftField(p, 'heros_info')?.heros,
     },
     combat: { 'starter-formation': (b) => !!b?.npcDuel },
     world: {
@@ -159,20 +158,25 @@ const inputs = {
     home: {
         'home-state': (h) => h != null,
         'state-counter': (h) => h?.level,
-        'building-placement': (h) => h?.builds,
-        'home-precise-station': (h) => [h?.builds, h?.ranches],
+        'building-placement home-precise-station': (h) => h?.builds,
+        'home-precise-station': (h) => h?.ranches,
         'world-collection-restore': (h) => h?.worldCollections,
         'reclaimed-fields': (h) => h?.reclamationProgress,
         'farm-harvest': (h) => h?.farmHarvestProgress,
         'canteen-food': (h) => h?.canteenFoodAdditions,
         forge: (h) => h?.forgeProgress,
-        production: (h) => h?.productionProgress,
-        'production-category': (h) => h?.productionProgress,
-        'cooking-variety': (h) => h?.productionProgress,
+        'production production-category cooking-variety': (h) => h?.productionProgress,
     },
 }
 const identity = (value) => value
-const selectors = new Map(Object.entries(inputs).map(([name, fields]) => [name, Object.entries(fields)]))
+// One observed value can drive several conditions. Compare and checkpoint it
+// once, then fan the same change out to every original source.
+const selectors = new Map(
+    Object.entries(inputs).map(([name, fields]) => [
+        name,
+        Object.entries(fields).map(([keys, get]) => [keys.split(' '), get]),
+    ]),
+)
 const whole = [[null, identity]]
 function watchWorldSources(state, keys, tables) {
     let notified
@@ -219,7 +223,7 @@ export function watchAchievementWrites(state, base, borrowed, sourceTables) {
                 const [key, get] = values[i],
                     current = get(value)
                 if (isDeepStrictEqual(current, old[i])) continue
-                if (key) markAchievementSource(state, key)
+                if (key) for (const source of key) markAchievementSource(state, source)
                 else for (const source of keys) markAchievementSource(state, source)
                 old[i] = structuredClone(current)
             }

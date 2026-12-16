@@ -1,5 +1,6 @@
 import { managedRandomHabitat } from './world-random-habitats.js'
 import { worldView } from './world-object-draft.js'
+import { readDraftField } from './query-draft.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { selectedWorldDifficulty } from './world-difficulty-catalogue.js'
 import { TaskGraphs, asList, nodeConditions } from './tasks.js'
@@ -127,7 +128,7 @@ export function enemyDefinition(tables, state, uuid, report = null, publication)
         rebornSource,
         fixedSpawn
     if (kind === 7) {
-        for (const [key, entry] of Object.entries(state.playableEnemies ?? {})) {
+        for (const [key, entry] of Object.entries(readDraftField(state, 'playableEnemies') ?? {})) {
             if (!key.startsWith(state.world.map_id + ':')) continue
             packId = entry.entities.find((e) => e.uuid === uuid)?.config_id
             if (packId) {

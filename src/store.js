@@ -91,8 +91,7 @@ function connectionField(key, value, scope, ownsSummons) {
 }
 const bossTrace = (value) => Array.isArray(value) && value.length <= 32
 const presenceFields = new Set(['worldObjectAoi', 'combatEnemyPresentations'])
-const admissionRoots = new Set([...presenceFields, 'combat'])
-const admissionFields = new Set(['enemyActivations', 'nextEnemyGeneration'])
+const admissionBranches = new Map([['combat', new Set(['enemyActivations', 'nextEnemyGeneration'])]])
 const calendarFields = new Set([...presenceFields, 'worldObjects', 'worldDailyCollectionClock', 'battlePass'])
 // Private, process-only snapshot. Decode once per reader instead of cloning
 // on both sides of the commit. The base V8 codec copies typed array backing
@@ -494,15 +493,13 @@ export class Store {
     }
     #presenceSnapshot(id, draft, connection, staged, idleClock, calendar = false) {
         let admission = false
-        if (!draft.unchanged(calendar ? calendarFields : presenceFields, calendar)) {
-            if (
-                calendar ||
-                staged ||
-                !draft.unchangedBranch?.('combat', admissionFields) ||
-                !draft.unchanged(admissionRoots)
-            )
-                return
-            admission = true
+        if (calendar) {
+            if (!draft.unchanged(calendarFields, true)) return
+        } else {
+            const changes = draft.changesWithin?.(presenceFields, admissionBranches)
+            if (!changes) return
+            admission = changes.has('combat')
+            if (admission && staged) return
         }
         const input = {
             worldObjectAoi: readDraftField(draft.state, 'worldObjectAoi'),

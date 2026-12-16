@@ -348,19 +348,25 @@ export function recordBattlePassAcquisition(tables, state, type, id, amount) {
         [season]: { ...counts, [key]: Math.min(0xffffffff, (counts[key] ?? 0) + amount) },
     }
 }
-export function publishBattlePassTasks(c, prepared) {
-    const data = battlePassTaskSnapshot(c.tables, c.state, c.now, prepared)
-    prepared.ledger.taskSignature = JSON.stringify([
+function taskSignature(prepared, data) {
+    return JSON.stringify([
         prepared.key,
         prepared.ledger.level,
         prepared.ledger.exp,
         prepared.ledger.curr_week_exp,
         data,
     ])
+}
+function pushTaskSnapshot(c, prepared, data, signature) {
+    prepared.ledger.taskSignature = signature
     c.pushBefore('SCProtoBattlePassBatchTaskSync', {
         one_task: [...data.day_task, ...data.week_task, ...data.forever_task],
         info: battlePassLevelInfo(prepared.season, prepared.ledger),
     })
+}
+export function publishBattlePassTasks(c, prepared) {
+    const data = battlePassTaskSnapshot(c.tables, c.state, c.now, prepared)
+    pushTaskSnapshot(c, prepared, data, taskSignature(prepared, data))
 }
 export function notifyBattlePassTasks(c) {
     const p = prepareBattlePass(c.tables, c.state, c.now)
@@ -395,11 +401,10 @@ export function notifyBattlePassTasks(c) {
     ].join(':')
     if (source === p.ledger.observedSources) return
     const data = battlePassTaskSnapshot(c.tables, c.state, c.now, p),
-        signature = JSON.stringify([p.key, p.ledger.level, p.ledger.exp, p.ledger.curr_week_exp, data])
+        signature = taskSignature(p, data)
     p.ledger.observedSources = source
     if (signature === p.ledger.taskSignature) return
-    p.ledger.taskSignature = signature
-    publishBattlePassTasks(c, p)
+    pushTaskSnapshot(c, p, data, signature)
 }
 function grantTaskExp(c, prepared, row) {
     const { ledger, season } = prepared,
