@@ -110,6 +110,12 @@ In the game's choose-server window, select the local server and matching resourc
 
 The default `api_url=http://127.0.0.1:20001` is suitable when the server and game run on the same machine. For LAN use, edit `api_url` in the game's `LurukaPS-client.ini` to match the server's reachable HTTP address, for example `http://192.168.1.100:20001`, and configure `LURUKAPS_PUBLIC_HOST` as shown above. Camera fading is disabled by default; set `disable_camera_fade=0` to restore it.
 
+## One-click setup (azupro-setup.bat)
+
+`azupro-setup.bat` (repository root) asks for the `Tables` location, the game installation directory, and whether to include Rocket support (`y` = yes; any other key or Enter = no; empty answers are re-asked). It validates both paths, deploys the `known_good` agent DLL (`dwmapi.dll`) into the game directory, copies the 3DMigoto files when Rocket support is enabled, and generates `azupro-start.bat` and `azurpro-hotlayer.bat` next to itself.
+
+`azupro-start.bat` starts the server (TCP 32001), the UDP sink, the HTTP probe (8443), the background helpers and the game (with the in-memory 3DMigoto injection when Rocket support is enabled), then applies the hot layer. `azurpro-hotlayer.bat` re-applies the hot layer.
+
 ## Configuration
 
 | Environment variable | Default | Purpose |
