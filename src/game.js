@@ -44,7 +44,11 @@ import {
 } from './dirty-rows.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { readDraftField } from './query-draft.js'
-import { prepareWorldDailyCollections, worldDailyCollectionsDue } from './world-daily-collections.js'
+import {
+    prepareWorldDailyCollections,
+    worldDailyCollectionsDue,
+    refreshWorldDailyCollections,
+} from './world-daily-collections.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
 import { refreshWorldBossRespawns } from './world-boss-respawn.js'
 import { worldBossRespawnDue } from './world-boss-respawn-state.js'
