@@ -93,6 +93,9 @@ export function configuration({ adminByDefault = false } = {}) {
         serverHotTag: discovery.serverHotTag,
         version: environment('AZUR_VERSION') || discovery.version,
         hotRevision: tableHotRevision(tables) ?? discovery.hotRevision,
+        // K/R4-30（2026-12-17）：/patch 回给客户端的 hot 版本，与 tables 数据集溯源用的 hotRevision 分开。
+        // 对齐口径 = 认大更新（tables 变化）：平时回客户端当前持有的值；tables 换大版本时人工改这一处。
+        clientHotRevision: environment('AZUR_CLIENT_HOT_REVISION'),
         isForceHot:
             environment('AZUR_FORCE_HOT') === undefined ? discovery.isForceHot : environment('AZUR_FORCE_HOT') === '1',
         packageUrl: environment('AZUR_PACKAGE_URL') || discovery.pkgUrl,

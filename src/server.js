@@ -507,7 +507,10 @@ export async function startServer(config, logger = console) {
                     buildPipe = requestInt(requestBody.buildPipe, 1)
                 const jobName = requestString(requestBody.jobName, config.jobName),
                     version = requestString(config.version, requestString(requestBody.version, '')),
-                    hotVersion = requestString(config.hotRevision, requestString(requestBody.hotVersion, ''))
+                    hotVersion = requestString(
+                        config.clientHotRevision || config.hotRevision,
+                        requestString(requestBody.hotVersion, ''),
+                    )
                 const gamePort = Number(tcp.address().port)
                 const slot = {
                     serverInfo: [

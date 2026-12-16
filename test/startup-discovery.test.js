@@ -187,3 +187,34 @@ test('offline startup responses complete version queries without creating accoun
         await server.close()
     }
 })
+
+test('clientHotRevision answers only the patch slot; dataset hotRevision stays table provenance', async () => {
+    const source = configuration(),
+        config = {
+            ...source,
+            clientHotRevision: '3075915.3075915.3075915.3075915.3075915',
+            host: '127.0.0.1',
+            publicHost: '127.0.0.1',
+            gamePort: 0,
+            httpPort: 0,
+            database: ':memory:',
+            diagnostics: false,
+        }
+    const server = await startServer(config, { warn: () => {} })
+    try {
+        assert.notEqual(
+            source.hotRevision,
+            config.clientHotRevision,
+            'test needs the dataset revision to differ from the client-facing one',
+        )
+        const response = await fetch(`http://127.0.0.1:${server.web.address().port}/version/client/v1_0/patch`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ hotVersion: 'untrusted-request-version' }),
+        })
+        const body = await response.json()
+        assert.equal(body.data.hotSlots.releaseHot, config.clientHotRevision)
+    } finally {
+        await server.close()
+    }
+})
