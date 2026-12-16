@@ -135,6 +135,7 @@ export function publishArenaControls(c) {
 }
 
 export function recordArenaControlEvent(c, event) {
+    if (!c.state.combat?.npcDuel) return
     c = arenaContext(c)
     const run = c.state.combat?.npcDuel,
         id = String(event.uniqueId)

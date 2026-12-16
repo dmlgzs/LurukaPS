@@ -92,6 +92,7 @@ function executionProperties(c, run, record) {
 }
 
 export function recordArenaDamageElement(c, event) {
+    if (!c.state.combat?.npcDuel) return
     c = arenaContext(c)
     // Lifetime ownership can outlive the bounded delayed-damage input cache.
     if (event.op === 2) recordArenaSnapshotLifetime(c, event)
@@ -292,7 +293,6 @@ function recordFormulaAttempt(c, id) {
 }
 
 export function arenaDamageRecord(c, hurt) {
-    c = arenaContext(c)
     const run = c.state.combat?.npcDuel
     if (!run || run.map_id !== c.state.world.map_id) return null
     const uid = String(hurt.element_uniqueId ?? '0'),
