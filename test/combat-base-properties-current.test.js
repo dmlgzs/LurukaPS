@@ -61,3 +61,38 @@ test('enemy Break keeps the original float rounding and invalidates either input
     growth.baseAttribute = '1#bad'
     assert.throws(() => enemyBreakBases(base, growth), /Invalid attribute pair/)
 })
+
+test('numeric cache collisions cannot reuse different totals, including signed zero and unsupported sizes', () => {
+    const tables = new Tables(configuration().tables)
+    const convert = (totals) =>
+        arenaBaseProperties(tables, {
+            attrs: Array.from(totals, ([attr_id, value]) => ({ attr_id, attr_val: String(value) })),
+        })
+    // These doubles have equal XOR-folded words; the fingerprint is not equality.
+    const first = new Map([[1, 1]]),
+        other = new Map([[1, 2.000000953208655]])
+    const a = combatBases(tables, first),
+        b = combatBases(tables, other)
+    assert.notEqual(a, b)
+    assert.deepEqual(b, convert(other))
+    assert.deepEqual(combatBases(tables, first), convert(first))
+    const zero = combatBases(tables, new Map([[1, 0]]))
+    assert.equal(combatBases(tables, new Map([[1, -0]])), zero)
+    const large = new Map(Array.from({ length: 257 }, (_, i) => [i + 1, 1]))
+    assert.deepEqual(combatBases(tables, large), convert(large))
+    assert.notEqual(combatBases(tables, large), combatBases(tables, large), 'oversized inputs do not grow the cache')
+    const empty = new Map()
+    assert.notEqual(combatBases(tables, empty), combatBases(tables, empty))
+    assert.throws(() => combatBases(tables, new Map([[1, Infinity]])), /Invalid arena base attribute/)
+    class OrderedMap extends Map {
+        *[Symbol.iterator]() {
+            yield* [...super.entries()].reverse()
+        }
+    }
+    const custom = new OrderedMap([
+        [1, 1],
+        [1001, 2],
+    ])
+    assert.deepEqual(combatBases(tables, custom), convert(custom))
+    assert.equal(combatBases(tables, custom), combatBases(tables, custom))
+})
