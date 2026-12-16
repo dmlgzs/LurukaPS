@@ -95,8 +95,17 @@ export async function startServer(config, logger = console) {
         offlinePayments: config.offlinePayments ?? true,
     }
     new DelayedCrc(config.crcDelay ?? 0) // Validate before opening the database/listeners.
-    const protocol = new Protocol(config.base),
-        store = await Store.openServer(
+    const protocol = new Protocol(config.base)
+    // These appearance messages first occur after loading. Compile their
+    // schema dependencies before listening, rather than in the AOI callback.
+    // Other protocols keep protobufjs's ordinary on-demand setup.
+    protocol.prepare(
+        ['CSProtoTryCreateWorldObj', 'SCProtoObjAppearNtf', 'SCProtoControlChangeByAddNtf'].flatMap((name) => {
+            const entry = protocol.byName.get(name)
+            return [entry?.req, entry?.rsp].filter(Boolean)
+        }),
+    )
+    const store = await Store.openServer(
             config.database,
             {
                 flushIntervalMs: config.stateFlushMs ?? 5000,

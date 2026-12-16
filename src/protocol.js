@@ -32,6 +32,7 @@ function supportsReportReader(type, seen = new Set()) {
 }
 export class Protocol {
     #types = new Map()
+    #prepared = new Set()
     #report
     constructor(base) {
         const protocolBytes = fs.readFileSync(path.join(base, 'configs/protocol.json'))
@@ -158,6 +159,25 @@ export class Protocol {
         const key = name.includes('.') ? name : `cs.${name}`
         if (!this.#types.has(key)) this.#types.set(key, this.root.lookupType(key))
         return this.#types.get(key)
+    }
+    prepare(names = this.entries.flatMap((entry) => [entry.req, entry.rsp]).filter(Boolean)) {
+        const missing = new Set(this.missing.map((entry) => entry.type)),
+            pending = new Set()
+        const visit = (type) => {
+            if (this.#prepared.has(type) || pending.has(type)) return
+            pending.add(type)
+            for (const field of type.fieldsArray)
+                if (field.resolvedType instanceof protobuf.Type) visit(field.resolvedType)
+        }
+        for (const name of names) if (!missing.has(name)) visit(this.type(name))
+        // protobufjs normally generates these functions on first use.
+        // Prepare referenced message types before accepting connections,
+        // without issuing game requests or relaxing any field checks.
+        for (const type of pending) {
+            type.setup()
+            this.#prepared.add(type)
+        }
+        return this.#prepared.size
     }
     encode(name, value) {
         if (!name) return Buffer.alloc(0)
