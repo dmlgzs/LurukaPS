@@ -1,0 +1,13 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "humanApproved": true,
+    "enabled": true,
+    "thresholdTitle": "TASK_DEADLOCK_DETECTION_TIME",
+    "observationIntervalSeconds": 1,
+    "clock": "online-unpaused-active-task-dungeon",
+    "onProgress": "reset-interval",
+    "onStuck": "notify-once-per-interval",
+    "historical": "no-backfill",
+    "todo": "官方后台判定尚未恢复。按当前表时长及服务器观察到的节点进度作本地提示；暂停和离线停计，不自动跳关。"
+}
