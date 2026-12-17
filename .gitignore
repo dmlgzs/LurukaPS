@@ -6,8 +6,3 @@ node_modules/
 
 /proto/lua/proto/*.pb
 /tools/shell/build/*-selftest.exe
-
-# 2026-12-17 azupro-setup 落盘：Tables（zip/文件夹 解压复制进主仓）· 解压暂存 · 旧目录改名
-/Tables/
-/_tables_stage_*/
-/Tables.old-*/
