@@ -112,7 +112,12 @@ The default `api_url=http://127.0.0.1:20001` is suitable when the server and gam
 
 ## One-click setup (azupro-setup.bat)
 
-`azupro-setup.bat` (repository root) asks for the `Tables` location, the game installation directory, and whether to include Rocket support (`y` = yes; any other key or Enter = no; empty answers are re-asked). It validates both paths, deploys the `known_good` agent DLL (`dwmapi.dll`) into the game directory, copies the 3DMigoto files when Rocket support is enabled, and generates `azupro-start.bat` and `azurpro-hotlayer.bat` next to itself.
+`azupro-setup.bat` (repository root) asks for the `Tables` location, the game installation directory, and whether to include Rocket support (`y` = yes; any other key or Enter = no; empty answers are re-asked).
+
+- The `Tables` answer may be a `.zip` archive or a folder. It is unpacked/copied into `Tables/` in this repository (ignored by git); an existing copy with the same `tables_index.json` is reused as-is. The inner `Tables/` directory becomes `LURUKAPS_TABLES`.
+- The game directory accepts both layouts: the JP client (`AzurPromiliaJP.exe` + `AzurPromiliaJP_Data`) and the CN client (`AzurPromilia/` containing `AzurPromilia_Game/AzurPromilia.exe` + `AzurPromilia_Data`). The vstring container is located automatically (known JP name, or MMap header signature for CN).
+
+It then deploys the `known_good` agent DLL (`dwmapi.dll`) into the game directory, copies the 3DMigoto files when Rocket support is enabled, and generates `azupro-start.bat` and `azurpro-hotlayer.bat` next to itself before starting the chain.
 
 `azupro-start.bat` starts the server (TCP 32001), the UDP sink, the HTTP probe (8443), the background helpers and the game (with the in-memory 3DMigoto injection when Rocket support is enabled), then applies the hot layer. `azurpro-hotlayer.bat` re-applies the hot layer.
 

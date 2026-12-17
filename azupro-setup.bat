@@ -24,7 +24,7 @@ echo.
 
 :ask_tables
 set "TABLES="
-set /p "TABLES=[1/3] Tables 位置（例 D:\...\Tables，也接受 ...\Tables\Tables）: "
+set /p "TABLES=[1/3] Tables 位置（zip 文件或文件夹，例 D:\...\Tables3403586.zip 或 D:\...\Tables）: "
 if not defined TABLES (
     echo        不能为空 —— 请重新输入 Tables 位置。
     goto ask_tables
@@ -39,17 +39,19 @@ echo.
 
 :ask_game
 set "GAME="
-set /p "GAME=[2/3] 游戏安装目录（含 AzurPromiliaJP.exe，例 D:\...\AZUPRO_JP）: "
+set /p "GAME=[2/3] 游戏安装目录（日服 AZUPRO_JP / 国服 AzurPromilia，例 D:\...\AZUPRO_JP）: "
 if not defined GAME (
     echo        不能为空 —— 请重新输入游戏安装目录。
     goto ask_game
 )
 set "GAME=%GAME:"=%"
 if not defined GAME goto ask_game
-if not exist "%GAME%\AzurPromiliaJP.exe" (
-    echo        该目录下没有 AzurPromiliaJP.exe：%GAME%
-    goto ask_game
-)
+if exist "%GAME%\AzurPromiliaJP.exe" goto game_ok
+if exist "%GAME%\AzurPromilia.exe" goto game_ok
+if exist "%GAME%\AzurPromilia_Game\AzurPromilia.exe" goto game_ok
+echo        没找到游戏可执行文件（AzurPromiliaJP.exe / AzurPromilia.exe）：%GAME%
+goto ask_game
+:game_ok
 echo.
 
 set "ROCKET="
