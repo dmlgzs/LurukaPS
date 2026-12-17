@@ -110,6 +110,25 @@ In the game's choose-server window, select the local server and matching resourc
 
 The default `api_url=http://127.0.0.1:20001` is suitable when the server and game run on the same machine. For LAN use, edit `api_url` in the game's `LurukaPS-client.ini` to match the server's reachable HTTP address, for example `http://192.168.1.100:20001`, and configure `LURUKAPS_PUBLIC_HOST` as shown above. Camera fading is disabled by default; set `disable_camera_fade=0` to restore it.
 
+## One-click setup (azupro-setup.bat)
+
+`azupro-setup.bat` (repository root) asks for the `Tables` location, the game installation directory, and whether to include Rocket support (`y` = yes; any other key or Enter = no; empty answers are re-asked).
+
+- The `Tables` answer may be a `.zip` archive or a folder. It is unpacked/copied into `Tables/` in this repository (ignored by git); an existing copy with the same `tables_index.json` is reused as-is. The inner `Tables/` directory becomes `LURUKAPS_TABLES`.
+- The game directory accepts both layouts: the JP client (`AzurPromiliaJP.exe` + `AzurPromiliaJP_Data`) and the CN client (`AzurPromilia/` containing `AzurPromilia_Game/AzurPromilia.exe` + `AzurPromilia_Data`). The vstring container is located automatically (known JP name, or MMap header signature for CN).
+
+It then deploys the `known_good` agent DLL (`dwmapi.dll`) into the game directory, copies the 3DMigoto files when Rocket support is enabled, and generates `azupro-start.bat` and `azurpro-hotlayer.bat` next to itself before starting the chain.
+
+`azupro-start.bat` starts the server (TCP 32001), the UDP sink, the HTTP probe (8443), the background helpers and the game (with the in-memory 3DMigoto injection when Rocket support is enabled), then applies the hot layer. `azurpro-hotlayer.bat` re-applies the hot layer.
+
+### International client support
+
+LurukaPS targets the CN client (`AzurPromilia`). The international client (`AZUPRO_JP`, `AzurPromiliaJP.exe`) is not supported by the bundled shell; this fork runs the international client through the azupro chain instead:
+
+- Setup accepts the international client directory and generates the full JP chain: the `dwmapi.dll` agent is deployed into the game directory, the 3DMigoto files are copied when Rocket support is enabled, and `azupro-start.bat` starts the server (TCP 32001), the UDP sink, the HTTP probe (8443), the background helpers, the game with the in-memory 3DMigoto injection, then the hot layer (watermark hiding + live UI translation). `azurpro-hotlayer.bat` re-applies the hot layer.
+- Setup also accepts the CN client (`AzurPromilia/` containing `AzurPromilia_Game/AzurPromilia.exe` + `AzurPromilia_Data`). For the CN client the chain switches to the bundled LurukaPS shell (`tools/shell/build/LurukaPS.exe`): setup copies `LurukaPS.exe` and a generated `LurukaPS-client.ini` beside `AzurPromilia_Data/` (an existing ini is left untouched), and the generated `azupro-start.bat` starts the server (TCP 32001 / HTTP 20001) then the shell, auto-clicking its `启动游戏` dialog. The shell replaces the URL redirection, local-account login, KCP-off, watermark hiding and camera-fade layers; the CN chain does not start the UDP sink, the 8443 probe, the `dwmapi` agent or the hot layer, and Rocket is not wired for that route yet.
+- `tools/k343_azupro_setup.py` is the generator invoked by `azupro-setup.bat`. The runtime scripts it wires (`udp_sink.py`, `probe_server.py`, `live_up.py`, `injector/`, the hot-layer and helper scripts) live in the azupro repository rather than in this repository.
+
 ## Configuration
 
 | Environment variable | Default | Purpose |
@@ -133,7 +152,7 @@ The default `api_url=http://127.0.0.1:20001` is suitable when the server and gam
 | `LURUKAPS_ADMIN_PORT` | `20003` | Separate management HTTP port. |
 | `LURUKAPS_ADMIN_KEY` | generated per server run | Optional fixed key; at least 32 UTF-8 bytes, preferably randomly generated. |
 
-Additional discovery settings include `LURUKAPS_VERSION`, `LURUKAPS_JOB_NAME`, `LURUKAPS_SERVER_TAG`, `LURUKAPS_SERVER_ID`, and `LURUKAPS_CLIENT_LOG`.
+Additional discovery settings include `LURUKAPS_VERSION`, `LURUKAPS_JOB_NAME`, `LURUKAPS_SERVER_TAG`, `LURUKAPS_SERVER_ID`, and `LURUKAPS_CLIENT_LOG`. `LURUKAPS_CLIENT_HOT_REVISION` overrides only the hot revision returned by `/patch`; the dataset `hotRevision` used for table provenance still comes from `tables_index.json` and ignores hot revision overrides.
 
 The corresponding legacy `AZUR_*` variables remain supported. When both namespaces are configured, `LURUKAPS_*` takes precedence.
 
