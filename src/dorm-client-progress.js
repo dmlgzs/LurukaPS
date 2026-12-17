@@ -11,6 +11,11 @@ const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0x
         [15076, 'Sleepwear'],
         [15077, 'SleepwearInteraction'],
     ]),
+    actions = new Map([
+        [1, 15075],
+        [2, 15076],
+        [3, 15077],
+    ]),
     warned = new Set()
 function diagnose(reason, playerId) {
     const key = reason + ':' + playerId
@@ -27,7 +32,7 @@ function diagnose(reason, playerId) {
 }
 function condition(tables, key) {
     const row = tables.find('common_condition', key)
-    return names.has(key) && row?.name === names.get(key) && row.type === 1
+    return names.has(key) && row?.name === names.get(key) && [0, 1].includes(row.type)
 }
 function progress(state) {
     const saved = state.dormClientProgress,
@@ -76,6 +81,9 @@ export function dormClientValue(tables, state, tokens) {
 }
 export function recordDormClientBehaviour(c, request) {
     if (!names.has(request.key)) return false
+    // The current table moved these counters to6218. Old queued9904 reports
+    // must not double count alongside the new producer.
+    if (c.tables.find('common_condition', request.key)?.type !== 1) return false
     ensure(condition(c.tables, request.key), 'Dorm client condition configuration is unavailable', ErrorCode.GameConfig)
     const args = request.args
     ensure(
@@ -95,10 +103,14 @@ export function recordDormClientBehaviour(c, request) {
         'Dorm report role differs from the current resident',
         ErrorCode.InvalidArgument,
     )
+    return recordOccurrence(c, actor, request.key)
+}
+
+function recordOccurrence(c, actor, key) {
     const saved = progress(c.state)
     if (!saved) return true
     const old = saved.byHero[actor.conf_id] ?? { stockings: 0, entries: 0, interactions: 0 },
-        field = request.key === 15075 ? 'stockings' : request.key === 15076 ? 'entries' : 'interactions'
+        field = key === 15075 ? 'stockings' : key === 15076 ? 'entries' : 'interactions'
     // Current native callbacks report one declared occurrence, not a bulk
     // counter. Transport replay protection handles same-session retries; there
     // is no event ID with which to identify cross-connection late replays.
@@ -108,4 +120,28 @@ export function recordDormClientBehaviour(c, request) {
         byHero: { ...saved.byHero, [actor.conf_id]: { ...old, [field]: Math.min(0xffffffff, old[field] + 1) } },
     }
     return true
+}
+
+export function recordHomeDormInteract(c, request) {
+    const key = actions.get(request.action)
+    ensure(key && positive(request.dorm_id), 'Invalid dorm interaction action or identity', ErrorCode.ReqParamsError)
+    ensure(
+        condition(c.tables, key) && c.tables.find('common_condition', key).type === 0,
+        'Dorm interaction condition configuration is unavailable',
+        ErrorCode.GameConfig,
+    )
+    const visit = activeDormVisit(c.tables, c.state)
+    ensure(visit, 'Dorm interaction has no admitted current visit', ErrorCode.InvalidArgument)
+    const actor = ownedDormHero(c.tables, c.state, visit.hero_id),
+        item = c.tables.find('home_dorm_item', request.dorm_id)
+    dormSceneConfig(c.tables, actor)
+    // AchievementStore0601b6f2 maps the resident role through GetIdByRoleId.
+    // This is a catalogue identity,not proof that its paid style is equipped.
+    ensure(item?.heroId === actor.conf_id, 'Dorm interaction belongs to another resident', ErrorCode.InvalidArgument)
+    ensure(
+        request.action !== 1 || item.canRemoveStockings === 1,
+        'Resident does not support stocking interactions',
+        ErrorCode.InvalidArgument,
+    )
+    recordOccurrence(c, actor, key)
 }

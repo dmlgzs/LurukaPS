@@ -12,10 +12,19 @@ import { encodeFrame } from '../src/wire.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { dormClientValue, recordDormClientBehaviour } from '../src/dorm-client-progress.js'
 
+// Historical type1 producer contract remains a controlled fixture. Runtime
+// authority follows the current table(type0 uses6218),never this override.
+const legacyFixture = (name, file) =>
+    achievementFixture(name, file, {
+        prepareTables(tables) {
+            for (const row of tables.get('common_condition')) if ([15075, 15076, 15077].includes(row.id)) row.type = 1
+        },
+    })
+
 test('actual dorm entry and typed9904 reports settle three client achievements without replay, bulk, role or old-tail inflation', () => {
     const name = 'dorm-client-achievements-current',
         file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-dorm-client-goals-')), 'private.sqlite')
-    let f = achievementFixture(name, file)
+    let f = legacyFixture(name, file)
     try {
         const roleId = 101003,
             buildGuid = 9001,
@@ -161,7 +170,7 @@ test('actual dorm entry and typed9904 reports settle three client achievements w
         assert.deepEqual(f.state(), outside)
         const saved = goals.map((r) => structuredClone(achievementLedger(f.state()).entries[r.id]))
         f.store.close()
-        f = achievementFixture(name, file)
+        f = legacyFixture(name, file)
         assert.deepEqual(f.state().dormClientProgress, progress)
         assert.deepEqual(
             goals.map((r) => achievementLedger(f.state()).entries[r.id]),

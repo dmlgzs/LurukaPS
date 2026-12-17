@@ -23,6 +23,7 @@ import { syncBattle } from '../battle.js'
 import { configTime } from '../shops.js'
 import { heroGiftRecipient } from '../hero-favor-ownership.js'
 import { replayHeroGiftRequest, recordHeroGiftProgress } from '../hero-gift-progress.js'
+import { recordHomeDormInteract } from '../dorm-client-progress.js'
 
 function changed(c) {
     c.state.homeRevision = (c.state.homeRevision ?? 0) + 1
@@ -115,6 +116,7 @@ function giftQuota(tables, basic, actor) {
 }
 
 export function registerHomeDorm(on, tables) {
+    on('HomeDormInteract', recordHomeDormInteract)
     on('HomeDormCheckIn', (c, r) => {
         ensureHome(tables, c.state)
         const build = dormBuilding(tables, c.state, r.build_guid)

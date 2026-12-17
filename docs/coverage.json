@@ -1181,7 +1181,7 @@
     "name": "CSProtoHomeDormInteract",
     "req": "cs.HomeInteract",
     "desc": "宿舍特殊交互上报",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 6219,
