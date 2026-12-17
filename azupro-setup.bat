@@ -55,7 +55,7 @@ goto ask_game
 echo.
 
 set "ROCKET="
-set /p "ROCKET=[3/3] 默认接入 Rocket 支持？输入 y 同意，其它键或直接回车 = 不同意: "
+set /p "ROCKET=[3/3] 默认接入 Rocket 支持？（仅日服；国服走 LurukaPS 壳不使用）输入 y 同意，其它键或直接回车 = 不同意: "
 set "ROCKET_FLAG=0"
 if /i "%ROCKET%"=="y" set "ROCKET_FLAG=1"
 echo.

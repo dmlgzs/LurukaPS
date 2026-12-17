@@ -121,6 +121,15 @@ It then deploys the `known_good` agent DLL (`dwmapi.dll`) into the game director
 
 `azupro-start.bat` starts the server (TCP 32001), the UDP sink, the HTTP probe (8443), the background helpers and the game (with the in-memory 3DMigoto injection when Rocket support is enabled), then applies the hot layer. `azurpro-hotlayer.bat` re-applies the hot layer.
 
+### CN client route (LurukaPS shell)
+
+When the game directory is the CN client (`AzurPromilia`), setup switches the chain to the bundled LurukaPS shell (`tools/shell/build/LurukaPS.exe`) instead:
+
+- Setup copies `LurukaPS.exe` and a generated `LurukaPS-client.ini` beside `AzurPromilia_Data/` (defaults: `redirect_api=1`, `local_account=1`, `open_id=azupro`, `api_url=http://127.0.0.1:20001`, `tcp_only=1`, `capture_messages=0`). An existing ini is left untouched.
+- The generated `azupro-start.bat` (`title ... 国服 · LurukaPS 壳`, `AZUPRO_FORM=cn`) only starts the server (TCP 32001 / HTTP 20001) and then `LurukaPS.exe`, auto-clicking the shell's `启动游戏` dialog via `k345_shell_autostart.py`. It pins the client-current version values (`LURUKAPS_VERSION=1.0.0.30`, `LURUKAPS_CLIENT_HOT_REVISION=2868078.2868078.2868078.2868078.2868078`) so `/patch` matches the CN client (same convention as K/R4-30).
+- The shell replaces the URL redirection, local-account login, KCP-off, watermark hiding and camera-fade layers; the CN chain does not start the UDP sink, the 8443 probe, the dwmapi agent or the hot layer (`azurpro-hotlayer.bat` is a no-op note), and Rocket is not wired for this route yet.
+- The JP client keeps the original chain (dwmapi agent + UDP sink + 8443 probe + hot layer + Rocket).
+
 ## Configuration
 
 | Environment variable | Default | Purpose |
