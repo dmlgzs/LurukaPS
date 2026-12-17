@@ -9,7 +9,7 @@ rem 三问（Tables / 游戏安装目录 / Rocket 支持）→ 校验 + 部署 → 生成 azupro-sta
 set "HERE=%~dp0"
 set "PY=D:\Mau\WorkSpace\tools\bench\python\python.exe"
 if not exist "%PY%" set "PY=python"
-set "SETUP=%HERE%raw\azupro\run\k343_azupro_setup.py"
+set "SETUP=%HERE%tools\k343_azupro_setup.py"
 if not exist "%SETUP%" (
     echo [错误] 找不到 %SETUP%
     echo        请把 azupro-setup.bat 放在 azupro 仓库根目录后重试。
