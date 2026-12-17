@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { sealDrawAppend } from './dirty-rows.js'
+import { sealDrawAppend, readDraftField } from './dirty-rows.js'
 import localPolicy from '../configs/gacha-local-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -378,7 +378,8 @@ export class GachaDrawEngine {
     }
     history(state, config, item, now, previousId) {
         const ledger = state.gacha
-        ensure(Array.isArray(ledger.history), 'Invalid saved gacha history', ErrorCode.GameConfig)
+        const history = readDraftField(ledger, 'history')
+        ensure(Array.isArray(history), 'Invalid saved gacha history', ErrorCode.GameConfig)
         const value = ledger.nextRecordId
         ensure(
             (typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value))) &&
@@ -391,7 +392,7 @@ export class GachaDrawEngine {
         // Revalidate after replacement, cache eviction or a sequence gap.
         if (previousId === undefined || id !== BigInt(previousId) + 1n) {
             const seen = new Set()
-            for (const row of ledger.history) {
+            for (const row of history) {
                 ensure(
                     row &&
                         typeof row === 'object' &&
@@ -410,7 +411,7 @@ export class GachaDrawEngine {
                 seen.add(String(prior))
             }
         }
-        if (Object.isFrozen(ledger.history)) ledger.history = ledger.history.slice()
+        if (Object.isFrozen(history)) ledger.history = history.slice()
         ledger.history.push({
             record_id: String(id),
             pool_id: config.gachaId,
@@ -548,7 +549,7 @@ export class GachaDrawEngine {
         )
         payGachaTickets(c, this.tables, type.costItem, fee)
         this.inherit(c.state, config, entry, model.rules)
-        const history = ledger.history
+        const history = readDraftField(ledger, 'history')
         let newHero = false
         for (let i = 0; i < request.draw_count; i++) {
             const roll = random(c.randomInt, model.scale)

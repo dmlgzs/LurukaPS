@@ -2849,7 +2849,14 @@ export class Game {
                         // commits its changes before publication. Borrow the
                         // same private COW view as AOI instead of decoding the
                         // whole saved account solely for this notification.
-                        local: presence || ecology || sceneLoaded,
+                        local:
+                            presence ||
+                            ecology ||
+                            sceneLoaded ||
+                            (this.store.layoutVersion === 5 &&
+                                deferredMessages.has(e.name) &&
+                                !durableProgress.has(e.name) &&
+                                e.name !== 'CSProtoBattleInfoReduce'),
                         // Reusing a COW draft does not require moving this
                         // existing synchronous notification onto the writer.
                         asyncCommit: !sceneLoaded,

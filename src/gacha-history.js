@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 
 function uint64(value, code, message) {
     const text = String(value)
@@ -14,7 +15,7 @@ export function gachaHistoryPage(catalog, state, request, source) {
     ensure(Number.isInteger(limit) && limit >= 1 && limit <= 100, 'Invalid gacha history page size')
     const cursor = uint64(request.cursor ?? '0', ErrorCode.InvalidArgument, 'Invalid gacha history cursor')
     const page = source?.(catalog, request.gacha_type, cursor, limit, validate)
-    const history = page?.rows ?? state.gacha?.history ?? []
+    const history = page?.rows ?? readDraftField(state, 'gacha')?.history ?? []
     ensure(Array.isArray(history), 'Invalid saved gacha history', ErrorCode.GameConfig)
     const seen = new Set(),
         matching = []

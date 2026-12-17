@@ -161,9 +161,9 @@ export function sealDrawAppend(base, next) {
 }
 // Scalar IDs are append-only. Watch events replace a whole flat row.
 export function setHistoryRow(state, field, key, value) {
-    const base = state[field]
+    const base = readDraftField(state, field)
     if (!Object.isFrozen(base)) {
-        base[key] = value
+        state[field][key] = value
         return
     }
     const next = Array.isArray(base) ? base.slice() : { ...base }
@@ -186,8 +186,24 @@ export function replaceCooldown(base, id, row) {
 // Inventory operations append or adjust quantities without removing stacks.
 // Identity repair and wholesale replacement stay on the general diff path.
 export function editStacks(state, apply) {
-    const bag = state.player.sbag_infos,
-        base = bag.items
+    const player = state.player
+    const borrowed = !!Object.getOwnPropertyDescriptor(player, 'sbag_infos')?.get
+    let bag = readBag(player)
+    if (borrowed || Object.isFrozen(bag)) {
+        // Own the header without opening the compatibility getter and copying
+        // the tracked item array. Unknown mutable header children still detach.
+        const items = readDraftField(bag, 'items'),
+            header = {}
+        for (const key of Object.keys(bag))
+            Object.defineProperty(header, key, {
+                value: key === 'items' ? undefined : readDraftField(bag, key),
+                enumerable: true,
+                configurable: true,
+                writable: true,
+            })
+        bag = player.sbag_infos = { ...structuredClone(header), items }
+    }
+    const base = bag.items
     if (!Object.isFrozen(base)) return apply(base, (row) => row)
     const next = base.slice(),
         keys = new Set()
@@ -220,7 +236,7 @@ export function editStacks(state, apply) {
 // The two progress observers replace complete rows and return exactly the
 // changed IDs. Existing rows are frozen so an in-place edit cannot leak.
 export function observeRows(state, root, field, observe) {
-    const source = state[root],
+    const source = readDraftField(state, root),
         base = source?.[field]
     const parent = versions.get(base)
     if (!parent) {
@@ -229,23 +245,28 @@ export function observeRows(state, root, field, observe) {
     }
     const draft = (state[root] = { ...source })
     const ids = observe()
-    if (ids.length) {
-        const next = draft[field]
-        if (next === base) throw Error('Changed progress did not detach')
-        const keys = ids.map(String)
-        for (const key of keys) {
-            const row = next[key]
-            if (row?.leafCounts) Object.freeze(row.leafCounts)
-            Object.freeze(row)
-        }
-        link(parent, next, keys)
-    }
+    sealProgressRows(base, draft[field], ids)
     return ids
+}
+// Share the existing progress finalizer with producers that must retain their
+// caller-owned ledger header. No second journal or comparison pass is needed.
+export function sealProgressRows(base, next, ids) {
+    const parent = versions.get(base)
+    if (!parent || !ids.length) return next
+    if (next === base) throw Error('Changed progress did not detach')
+    const keys = ids.map(String)
+    for (const key of keys) {
+        const row = next[key]
+        if (row?.leafCounts) Object.freeze(row.leafCounts)
+        Object.freeze(row)
+    }
+    link(parent, next, keys)
+    return next
 }
 
 export function writableRows(ledger, field) {
-    const rows = ledger[field]
-    return versions.has(rows) ? (ledger[field] = { ...rows }) : rows
+    const rows = readDraftField(ledger, field)
+    return versions.has(rows) ? (ledger[field] = { ...rows }) : ledger[field]
 }
 
 // Walk back to the exact committed ancestor. Eviction, detached copies or

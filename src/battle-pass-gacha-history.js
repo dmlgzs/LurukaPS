@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
 function u64(value) {
@@ -92,7 +93,12 @@ export function reconcileBattlePassGachaHistory(state, prepared, now, rows) {
         (old.nextEligibleTime === undefined || now < old.nextEligibleTime)
     )
         return false
-    const observed = battlePassGachaHistoryCount(state.gacha?.history, season.start, season.effectiveEnd, now)
+    const observed = battlePassGachaHistoryCount(
+        readDraftField(state, 'gacha')?.history,
+        season.start,
+        season.effectiveEnd,
+        now,
+    )
     const previous = period.counts[15005] ?? 0,
         cap = Math.max(...eligible.map((row) => row.param)),
         count = Math.max(previous, Math.min(cap, observed.count))

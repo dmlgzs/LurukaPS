@@ -1,15 +1,19 @@
 import { trackedRows, registerBagView, registerDraftView } from './dirty-rows.js'
 import { manageWorld, worldView } from './world-object-draft.js'
-import { managePets, petView } from './roster-draft.js'
+import { managePets, petView, petProjection } from './roster-draft.js'
 
 export { readDraftField } from './dirty-rows.js'
 const privateDrafts = new WeakSet()
 export const isQueryDraft = (state) => privateDrafts.has(state)
+const nested = new Map([
+    ['', new Set(['player', 'home', 'combat', 'gacha', 'journey', 'achievements', 'worldObjectAoi'])],
+    ['player', new Set(['sbag_infos'])],
+])
 
 // Synchronous opt-in queries still execute observers and the codec. Defer
 // detaching an object until the callback first touches that domain. Only
 // compare observed/replaced roots, preserving JSON omission and key order.
-export function queryDraft(base, managedRows = false, local = false) {
+export function queryDraft(base, managedRows = false, local = false, scope = '') {
     const state = {},
         unread = new Map(),
         branches = new Map()
@@ -30,12 +34,12 @@ export function queryDraft(base, managedRows = false, local = false) {
             const source = read ? base[key] : value
             if (
                 local &&
-                ['player', 'home', 'combat'].includes(key) &&
+                nested.get(scope)?.has(key) &&
                 source &&
-                Object.getPrototypeOf(source) === Object.prototype
+                [Object.prototype, null].includes(Object.getPrototypeOf(source))
             ) {
                 // A request can update one lease without opening inventory, work queues or hit history.
-                const child = queryDraft(source)
+                const child = queryDraft(source, false, true, scope ? scope + '.' + key : key)
                 if (key === 'player' && child.borrowed('sbag_infos')) registerBagView(child.state, source.sbag_infos)
                 branches.set(key, child)
                 return own(key, child.state)
@@ -84,12 +88,22 @@ export function queryDraft(base, managedRows = false, local = false) {
     }
     // Only the private projection may borrow. A reference retained by the
     // caller keeps its own accessors, never a mutable view into the store.
-    function projection() {
-        const result = Object.create(null)
+    function projection(runtime = false) {
+        // Persistence projections are dictionaries. A deferred runtime image
+        // must retain header prototypes used by the existing combat readers.
+        const result = Object.create(runtime ? Object.getPrototypeOf(base) : null)
         for (const key of Object.keys(state)) {
             const child = branches.get(key)
-            const value = borrowed(key) ? base[key] : view(key)
-            result[key] = child && child.state === value ? child.projection() : value
+            const value = borrowed(key) ? base[key] : key === 'pets' && managedRows ? petProjection(state) : view(key)
+            const next = child && child.state === value ? child.projection(runtime) : value
+            if (runtime)
+                Object.defineProperty(result, key, {
+                    value: next,
+                    writable: true,
+                    configurable: true,
+                    enumerable: true,
+                })
+            else result[key] = next
         }
         return result
     }

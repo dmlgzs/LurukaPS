@@ -176,7 +176,7 @@ function ledger(c, battle) {
 // Read-only admission query for visual relays; never initialize actor state.
 export function worldObjectAoiLeaseState(state, value, token) {
     const id = identity(value),
-        leases = state.worldObjectAoi
+        leases = leaseView(state)
     if (leases === undefined) return { known: false, active: false }
     inspectLedger(leases)
     const receipt = leases.agents[id.guid],

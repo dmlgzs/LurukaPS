@@ -1,7 +1,7 @@
 import { petView } from './roster-draft.js'
 import { readDraftField } from './query-draft.js'
 import { petFruitUseFacts, petFruitUseRule, petFruitUseValue } from './pet-fruit-use-progress.js'
-import { observeRows, writableRows } from './dirty-rows.js'
+import { observeRows, writableRows, sealProgressRows } from './dirty-rows.js'
 import { mutationChoiceRule, mutationChoiceValue, mutationChoiceRevision } from './mutation-choice-progress.js'
 import { heroPhotoRule, heroPhotoValue, heroPhotoRevision } from './hero-photo-progress.js'
 import { crisisClearRule, crisisClearValue } from './crisis-clear-progress.js'
@@ -305,8 +305,8 @@ export function journeyLedger(state) {
 function checkedJourneyLedger(ledger) {
     ensure(
         ledger?.version === 1 &&
-            ledger.targets &&
-            !Array.isArray(ledger.targets) &&
+            readDraftField(ledger, 'targets') &&
+            !Array.isArray(readDraftField(ledger, 'targets')) &&
             ledger.tasks &&
             !Array.isArray(ledger.tasks) &&
             [ledger.traceId, ledger.pointMask, ledger.windowShow, ledger.targetRevision, ledger.claimRevision].every(
@@ -517,7 +517,7 @@ function evaluation(model, state, facts = sourceFacts(model, state)) {
         pendingComplete.add(id)
         const value =
             isUnlocked(id) &&
-            row.ids.reduce((n, target) => n + (ledger.targets[target]?.complete ? 1 : 0), 0) >=
+            row.ids.reduce((n, target) => n + (readDraftField(ledger, 'targets')[target]?.complete ? 1 : 0), 0) >=
                 (row.needCompleteNum || row.ids.length)
         pendingComplete.delete(id)
         completed.set(id, value)
@@ -534,11 +534,12 @@ export function taskComplete(model, state, id) {
 export function observeJourney(tables, state, kinds, now) {
     const model = journeyModel(tables),
         ledger = journeyLedger(state),
+        previous = readDraftField(ledger, 'targets'),
         changed = [],
         facts = new Map()
     const rows = kinds ? [...new Set(kinds)].flatMap((kind) => model.byKind.get(kind) ?? []) : model.targets
     for (const row of rows) {
-        const saved = ledger.targets[row.id]
+        const saved = readDraftField(ledger, 'targets')[row.id]
         if (saved)
             ensure(
                 uint(saved.value) &&
@@ -573,11 +574,15 @@ export function observeJourney(tables, state, kinds, now) {
     }
     if (changed.length) bump(ledger, 'targetRevision')
     if (kinds === undefined) ledger.observedSources = sourceRevisions(state, model, now)
+    sealProgressRows(previous, readDraftField(ledger, 'targets'), changed)
     return changed
 }
 export function journeyPoints(model, state) {
     const ledger = journeyLedger(state)
-    return model.targets.reduce((n, r) => n + (ledger.targets[r.id]?.claimed ? r.completePoint : 0), 0)
+    return model.targets.reduce(
+        (n, r) => n + (readDraftField(ledger, 'targets')[r.id]?.claimed ? r.completePoint : 0),
+        0,
+    )
 }
 export function journeySnapshot(tables, state) {
     const model = journeyModel(tables),
@@ -595,8 +600,14 @@ export function journeySnapshot(tables, state) {
         })),
         journey_target: model.referencedTargets.map((row) => ({
             target_id: row.id,
-            target_progress: [{ condition_id: row.tokens[0], condition_val: ledger.targets[row.id]?.value ?? 0 }],
-            target_reward_status: ledger.targets[row.id]?.claimed ? 2 : ledger.targets[row.id]?.complete ? 1 : 0,
+            target_progress: [
+                { condition_id: row.tokens[0], condition_val: readDraftField(ledger, 'targets')[row.id]?.value ?? 0 },
+            ],
+            target_reward_status: readDraftField(ledger, 'targets')[row.id]?.claimed
+                ? 2
+                : readDraftField(ledger, 'targets')[row.id]?.complete
+                  ? 1
+                  : 0,
         })),
         trace_id: ledger.traceId,
         point_val: journeyPoints(model, state),
@@ -624,7 +635,7 @@ export function claimJourney(c, request) {
     const claims = [],
         selectedTargets = new Set()
     const addTarget = (target, explicit) => {
-        const saved = ledger.targets[target.id]
+        const saved = readDraftField(ledger, 'targets')[target.id]
         if (saved?.claimed || selectedTargets.has(target.id)) return
         if (!explicit && (!target.supported || !saved?.complete)) return
         ensure(target.supported, 'Journey condition event source not implemented', ErrorCode.FunctionClosed)
@@ -655,10 +666,14 @@ export function claimJourney(c, request) {
         c.state,
         claims.flatMap(({ row, target }) => parseRewards(target ? row.reward : row.taskReward)),
     )
+    const previousTargets = readDraftField(ledger, 'targets'),
+        targetIds = claims.filter(({ target }) => target).map(({ id }) => id),
+        targets = targetIds.length ? writableRows(ledger, 'targets') : previousTargets
     for (const { id, target } of claims) {
-        const map = target ? ledger.targets : ledger.tasks
-        map[id] = { ...map[id], ...(target ? {} : { complete: true }), claimed: true }
+        if (target) targets[id] = { ...targets[id], claimed: true }
+        else ledger.tasks[id] = { ...ledger.tasks[id], complete: true, claimed: true }
     }
+    sealProgressRows(previousTargets, targets, targetIds)
     if (claims.length) bump(ledger, 'claimRevision')
     publishJourney(c)
     return { rewards, ...(rewards.length ? { src: rewardSource(c.tables, 'journeyTaskReward') } : {}) }

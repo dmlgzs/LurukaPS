@@ -2,7 +2,7 @@ import { recordStoryCampaignStoryReceipt } from '../story-campaign-story-receipt
 import { settleStoryCampaignStory } from './story-campaign.js'
 import { ensure } from './common.js'
 import { registerStoryBattle } from '../story-battle.js'
-import { setHistoryRow } from '../dirty-rows.js'
+import { setHistoryRow, readDraftField } from '../dirty-rows.js'
 import { flushTaskSyncAfterStories } from '../tasks.js'
 export function registerStory(on, tables) {
     registerStoryBattle(on, tables)
@@ -13,12 +13,13 @@ export function registerStory(on, tables) {
         ensure(Number.isInteger(type) && type >= 0 && type <= 4, 'Unknown story type')
         const map = typeof config.mapId === 'number' ? config.mapId : config.mapId_id
         ensure(!map || map === c.state.world.map_id, 'Story belongs to another map')
-        c.state.storyIds ??= []
-        if (!c.state.storyIds.includes(r.story_id))
-            setHistoryRow(c.state, 'storyIds', c.state.storyIds.length, r.story_id)
-        c.state.storyWatches ??= {}
+        const ids = readDraftField(c.state, 'storyIds') ?? []
+        if (!readDraftField(c.state, 'storyIds')) c.state.storyIds = ids
+        if (!ids.includes(r.story_id)) setHistoryRow(c.state, 'storyIds', ids.length, r.story_id)
+        const watches = readDraftField(c.state, 'storyWatches') ?? {}
+        if (!readDraftField(c.state, 'storyWatches')) c.state.storyWatches = watches
         const key = `${r.story_id}:${type}:${r.tag || 0}`,
-            old = c.state.storyWatches[key]
+            old = watches[key]
         setHistoryRow(c.state, 'storyWatches', key, {
             story_id: r.story_id,
             story_type: type,

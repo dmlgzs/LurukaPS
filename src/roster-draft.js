@@ -10,6 +10,12 @@ function current(state) {
 export function petView(state) {
     return current(state)?.rows ?? state.pets
 }
+export function petProjection(state) {
+    const draft = current(state)
+    if (!draft) return state.pets
+    if (draft.rows !== draft.base) edits.set(draft.rows, { base: draft.base, keys: draft.keys })
+    return draft.rows
+}
 export function hasPetDraft(state) {
     return !!current(state)
 }
@@ -54,7 +60,6 @@ export function managePets(state, copy) {
     })
     return () => {
         if (current(state) !== draft) return
-        if (draft.rows !== base) edits.set(draft.rows, { base, keys: draft.keys })
-        replace(draft.rows)
+        replace(petProjection(state))
     }
 }

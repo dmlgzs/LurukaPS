@@ -860,9 +860,15 @@ export class Store {
                     (movementOnly && fork ? this.#sceneRead(id, row) : undefined) ??
                     this.#decode(id, row, true),
                 revision = pending?.revision ?? row.revision
-            const state = fork ? fork(base) : structuredClone(base)
+            const localDraft = local ? queryDraft(base, managedRows, true) : undefined
+            const state = localDraft?.state ?? (fork ? fork(base) : structuredClone(base))
+            if (localDraft) forkAchievementSources(base, state, true)
             if (!fork && achievementSources) forkAchievementSources(base, state, true)
-            const finishSources = achievementSources ? watchAchievementWrites(state) : undefined
+            const finishSources = achievementSources
+                ? localDraft
+                    ? watchAchievementWrites(state, base, localDraft.borrowed, achievementSources)
+                    : watchAchievementWrites(state)
+                : undefined
             let result
             try {
                 result = fn(state)
@@ -878,7 +884,11 @@ export class Store {
                     const previousLogs = this.pending.get(id)?.logs ?? []
                     const committed = this.db
                         .transaction(() => {
-                            const snap = this.#snapshot(id, state, pending?.revision ?? revision)
+                            const snap = this.#snapshot(
+                                id,
+                                localDraft ? localDraft.projection() : state,
+                                pending?.revision ?? revision,
+                            )
                             this.#sql.save(id, pending?.revision ?? revision, snap)
                             this.#sql.audit(id, previousLogs, messageId)
                             return snap
@@ -915,7 +925,8 @@ export class Store {
             } else {
                 const previousLogs = pending?.logs ?? []
                 const logs = logDeferred ? [...previousLogs, { messageId, createdAt: Date.now() }] : previousLogs
-                const draft = { state, revision, ...(logs.length ? { logs } : {}) }
+                const saved = localDraft ? forkAchievementSources(state, localDraft.projection(true), true) : state
+                const draft = { state: saved, revision, ...(logs.length ? { logs } : {}) }
                 // A mixed generation can never become position-only just
                 // because the final packet happened to be movement.
                 if (this.layoutVersion === 5 && movementOnly && movementOnly(state, base)) {

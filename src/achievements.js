@@ -6,6 +6,7 @@ import {
     readDraftField,
     pendingAchievementSources,
     acceptAchievementSources,
+    sealProgressRows,
 } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { compileCurrentFinishCondition, currentFinishEvaluator } from './finish-condition-service.js'
@@ -218,8 +219,8 @@ function checkedLedger(ledger) {
     ensure(
         ledger &&
             typeof ledger === 'object' &&
-            ledger.entries &&
-            !Array.isArray(ledger.entries) &&
+            readDraftField(ledger, 'entries') &&
+            !Array.isArray(readDraftField(ledger, 'entries')) &&
             Number.isSafeInteger(ledger.lastAwardPoint) &&
             ledger.lastAwardPoint >= 0,
         'Malformed achievement ledger',
@@ -243,12 +244,13 @@ export function observeAchievements(tables, state, now, selection, deadlines) {
     ensure(Number.isFinite(now) && now > 0, 'Invalid achievement clock', ErrorCode.GameConfig)
     const model = achievementCatalogue(tables),
         ledger = achievementLedger(state),
+        previous = readDraftField(ledger, 'entries'),
         changed = []
     const schedule = deadlines && ((key, at) => deadlines.set(key, Math.min(deadlines.get(key) ?? Infinity, at)))
     const evaluate = currentFinishEvaluator({ tables, state, now, schedule }, 'achievement')
     for (const row of observationRows(model, selection)) {
         if (selection && !selection.has(row.id)) continue
-        const saved = ledger.entries[row.id]
+        const saved = readDraftField(ledger, 'entries')[row.id]
         if (saved)
             ensure(
                 Number.isInteger(saved.value) &&
@@ -321,11 +323,12 @@ export function observeAchievements(tables, state, now, selection, deadlines) {
         }
         changed.push(row.id)
     }
+    sealProgressRows(previous, readDraftField(ledger, 'entries'), changed)
     return changed
 }
 
 function wireAchievement(model, ledger, id) {
-    const saved = ledger.entries[id]
+    const saved = readDraftField(ledger, 'entries')[id]
     const rule = model.rules.get(id)
     const conjunction = rule.conditionProgram?.projection === 'all-one-vector' ? rule.conditionProgram : null
     return {
@@ -552,7 +555,7 @@ export function notifyAchievements(c, selection = [], combatNotice = false) {
         return
     }
     const observe = () => observeAchievements(c.tables, c.state, c.now, rows, deadlines)
-    const ids = trackedRows(c.state.achievements?.entries)
+    const ids = trackedRows(readDraftField(c.state, 'achievements')?.entries)
         ? observeRows(c.state, 'achievements', 'entries', observe)
         : observe()
     const changed = new Set([...selection, ...ids])
@@ -599,7 +602,7 @@ export function achievementPoints(tables, state) {
     const model = achievementCatalogue(tables),
         ledger = achievementLedger(state)
     let points = 0
-    for (const [id, saved] of Object.entries(ledger.entries)) {
+    for (const [id, saved] of Object.entries(readDraftField(ledger, 'entries'))) {
         const row = model.byId.get(Number(id))
         ensure(
             row && saved && Number.isSafeInteger(saved.finishTime) && saved.finishTime >= 0,
