@@ -15,6 +15,8 @@ import { clearTaskCultivationWitnesses } from '../task-cultivated-land.js'
 import { reconcileDuelAreaProgress } from '../kibo-duel-progress.js'
 import { WorldObjectCatalog } from '../world-objects.js'
 import { advanceStoryCampaignTask } from './story-campaign.js'
+import { commitTaskCompletion } from '../task-completion.js'
+import { skippedTaskReplay } from '../task-dungeon-skip-receipts.js'
 import {
     TaskGraphs,
     activeTask,
@@ -41,8 +43,26 @@ const taskRewards = (tables, rewards, operation = 'taskNodeComplete') => ({
 export function registerTasks(register, tables) {
     const handlers = new Map()
     const on = (name, fn) => {
-        handlers.set(name, fn)
-        register(name, fn)
+        const wrapped = ['TaskClientBefore', 'TaskClientCondAfter', 'TaskClientAfter', 'TaskRewardNode'].includes(name)
+            ? (c, r) => {
+                  if (!skippedTaskReplay(c.state, r.task_id)) return fn(c, r)
+                  const node = graphs.get(r.task_id).nodes.get(r.node_id)
+                  ensure(node, 'Skipped task callback node is invalid', ErrorCode.TaskNoNodeId)
+                  if (name === 'TaskClientCondAfter')
+                      ensure(
+                          r.indexes?.length > 0 &&
+                              r.indexes.every(
+                                  (index) =>
+                                      Number.isSafeInteger(index) && index >= 0 && index < nodeConditions(node).length,
+                              ),
+                          'Skipped task callback index is invalid',
+                          ErrorCode.TaskNodeIndexLimit,
+                      )
+                  return ['TaskClientAfter', 'TaskRewardNode'].includes(name) ? taskRewards(tables, []) : {}
+              }
+            : fn
+        handlers.set(name, wrapped)
+        register(name, wrapped)
     }
     const graphs = new TaskGraphs(tables)
     const drops = new WorldObjectCatalog(tables)
@@ -141,21 +161,7 @@ export function registerTasks(register, tables) {
         )
         // CBT3 TaskEndNode0601ff10 directly requests TaskFinish once its local
         // actions finish; it never sends TaskClientAfter for the end node.
-        task.final_time ??= c.now
-        const rewards = grantRewards(tables, c.state, parseRewards(graph.config.taskReward))
-        c.state.taskFinishReceipts ??= {}
-        c.state.taskFinishReceipts[key] = rewards
-        c.state.taskRecords ??= []
-        let record = c.state.taskRecords.find((x) => x.task_id === r.u32)
-        if (!record) {
-            record = { task_id: r.u32, count: 0, time: 0 }
-            c.state.taskRecords.push(record)
-        }
-        markAchievementSource(c.state, 'completed-task')
-        record.count++
-        record.time = c.now
-        clearTaskRangeSignals(c.state, r.u32)
-        c.state.tasks = c.state.tasks.filter((t) => t.task_id !== r.u32)
+        const rewards = commitTaskCompletion(c, graph, task)
         reconcileDuelAreaProgress(c)
         advanceStoryCampaignTask(c, r.u32)
         clearWorkFoodTaskWitnesses(c.state, r.u32)

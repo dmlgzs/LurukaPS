@@ -10,6 +10,7 @@ import {
     taskVisibleAtLevel,
 } from './tasks.js'
 import { deliveryKey } from './task-delivery.js'
+import { skippedTaskReplay } from './task-dungeon-skip-receipts.js'
 import { ensure } from './handlers/common.js'
 import {
     validateTaskRangeEvent,
@@ -310,6 +311,7 @@ export function recordTaskBehaviour(c, r) {
     const previousTask = c.state.tasks?.find((task) => task.task_id === taskId)
     if (!previousTask && c.state.taskRecords?.some((record) => record.task_id === taskId && record.count > 0)) {
         const completed = nodeConditions(graph.nodes.get(nodeId))[index]
+        if (completed?.conditionId === r.key && skippedTaskReplay(c.state, taskId)) return true
         if (completed?.conditionId === r.key && isLateOptionalNpc(completed, target)) return true
     }
     const task = activeTask(c.state, taskId),

@@ -39,6 +39,7 @@ import {
     resetCampaignTasks,
 } from '../story-campaign.js'
 import { playableSnapshot } from './playable-lifecycle.js'
+import { skipTaskDungeon } from '../task-dungeon-skip.js'
 
 export function syncStoryCampaignEnemies(c) {
     const run = c.state.storyCampaign
@@ -596,6 +597,12 @@ export function registerStoryCampaign(register, tables) {
             register(name, fn)
         }
     registerTeaching(on, tables)
+    on('OneKeySkipDungeonTask', (c, r) =>
+        skipTaskDungeon(c, r, {
+            credit: creditStoryCampaign,
+            exit: exitStoryCampaign,
+        }),
+    )
     on('CampaignRestart', (c) =>
         c.state.entrust?.run
             ? restartSingleEntrust(c)

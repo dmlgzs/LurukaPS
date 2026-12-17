@@ -3398,7 +3398,7 @@
     "req": "cs.OneKeySkipDungeonTask",
     "rsp": "cs.ProtoNullRsp",
     "desc": "副本任务一键跳过",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 9887,

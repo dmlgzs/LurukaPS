@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { storyCampaignConfig } from '../src/story-campaign.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
+import { committedPlayer } from './helpers/committed-player.js'
 
 test('9887 maintenance notification counts only online unpaused no-progress time and rolls back failed encoding', () => {
     const f = petModelFixture('task-stuck-current'),
@@ -90,6 +91,11 @@ test('9887 maintenance notification counts only online unpaused no-progress time
         const second = f.protocol.decode(entry.rsp, next[0].payload).stuck_record
         assert.equal(second.times, 2)
         assert.equal(second.previous_stuck_time, record.stuck_time)
+        f.store.flushPending()
+        assert.deepEqual(
+            committedPlayer(f.store, f.session.id).persisted.storyCampaign.task_stuck,
+            f.state().storyCampaign.task_stuck,
+        )
         assert.equal(f.state().tasks[0].nodes[0].node_id, graph.start, 'a prompt never skips the task')
         f.store.transact(f.session.id, 0, (s) => {
             s.storyCampaign.status = 3

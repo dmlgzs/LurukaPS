@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { achievementFixture } from './achievement-fixture.js'
+import { petModelFixture } from './pet-model-fixture.js'
+import { committedPlayer } from './helpers/committed-player.js'
 import { grantRewards } from '../src/rewards.js'
 import { homeMapId } from '../src/home-dorm.js'
 import { dormClientValue } from '../src/dorm-client-progress.js'
@@ -8,7 +9,7 @@ import { ReplayWindow } from '../src/replay.js'
 import { encodeFrame } from '../src/wire.js'
 
 test('6218 current dorm actions update shared achievement history without a reply or legacy9904 double counting', () => {
-    const f = achievementFixture('home-dorm-interact-current'),
+    const f = petModelFixture('home-dorm-interact-current'),
         role = 101010,
         item = f.tables.get('home_dorm_item').find((row) => row.heroId === role),
         read = (tokens) => dormClientValue(f.tables, f.state(), tokens)
@@ -77,6 +78,11 @@ test('6218 current dorm actions update shared achievement history without a repl
         assert.equal(read([15077, role, 100]), 1)
         f.call('ClientBehaviourRecord', { key: 15077, args: [role, 1] })
         assert.equal(read([15077, role, 100]), 1)
+        f.store.flushPending()
+        assert.deepEqual(
+            committedPlayer(f.store, f.session.id).persisted.dormClientProgress,
+            f.state().dormClientProgress,
+        )
         f.call('HomeDormQuit')
         const outside = structuredClone(f.state())
         assert.throws(() => interact(2), /no admitted current visit/)

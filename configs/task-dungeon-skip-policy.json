@@ -1,0 +1,12 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "humanApproved": true,
+    "enabled": true,
+    "taskRewards": "unfinished-chain-once-per-epoch",
+    "nodeRewards": "unambiguous-mandatory-nodes-only",
+    "chests": "explicit-current-catalogue-unclaimed-only",
+    "unknownTreasureIds": "preserve-pending",
+    "combatCounters": "no-synthetic-kills-or-playable-victories",
+    "todo": "官方后台跳过结算未恢复；采用用户批准的本地规则。treasureIds中非可唯一核对宝箱的项目只记录待核对，不换ID或编造奖励。9886缺少副本轮次/请求nonce，无法区分跨连接跨新一轮的迟到旧请求。独立奖励汇总弹窗尚待客户端验收，资产通过原有同步即时发布。"
+}
