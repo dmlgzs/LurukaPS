@@ -10,8 +10,18 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { prepareNovicePack } from '../src/novice-pack.js'
 import { ErrorCode } from '../src/error-codes.js'
+// Controlled future-day fixture preserves the observed-login and reset tests.
+// The current hot table now offers all three IDs on day1; it is tested without
+// overrides in novice-pack-current.test.js, not restored to old runtime data.
+class MultiDayFixtureTables extends Tables {
+    get(name) {
+        const rows = super.get(name)
+        if (name !== 'mall_shop_giftpack_login') return rows
+        return (this.fixtureDays ??= rows.map((row, i) => ({ ...row, day: i + 1 })))
+    }
+}
 const cfg = configuration(),
-    tables = new Tables(cfg.tables),
+    tables = new MultiDayFixtureTables(cfg.tables),
     protocol = new Protocol(cfg.base)
 function fixture(file = ':memory:', initial = 1800000000, options) {
     let now = initial,
@@ -301,18 +311,18 @@ test('18041 a corrupt later reward cannot leave a first item granted or mark the
     }
 })
 
-test('18041 request day and already_fetched row ID use separate namespaces', () => {
+test('18041 request uses the reward ID while its day remains an eligibility threshold', () => {
     const row = tables.get('mall_shop_giftpack_login').find((r) => r.groupId === 101 && r.day === 1),
         original = row.id,
         f = fixture()
     try {
         row.id = 101
         buy(f)
-        claim(f, 1)
+        claim(f, 101)
         assert.deepEqual(bonus(f).already_fetched, [101])
-        assert.deepEqual(claim(f, 1).find((p) => p.id === 18041).data.rewards, [])
+        assert.deepEqual(claim(f, 101).find((p) => p.id === 18041).data.rewards, [])
         assert.throws(
-            () => claim(f, 101),
+            () => claim(f, 1),
             (e) => e.code === ErrorCode.InvalidArgument,
         )
     } finally {

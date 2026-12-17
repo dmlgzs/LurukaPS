@@ -169,7 +169,12 @@ export function rollActivityRewardDrop(tables, state, activityId, dropId, catalo
         .filter((row) => row.dropId === dropId)
         .sort((a, b) => a.id - b.id)
     const registered = registry.get(dropId)
-    if (!registered && !pool.some((row) => row.type === policy.sourceType)) {
+    // A historical type-2 registry entry must not reinterpret a current
+    // ordinary type-10 pool. Keep the strict policy only for actual type-2 data.
+    if (
+        (!registered || pool.every((row) => row.type === policy.displayType)) &&
+        !pool.some((row) => row.type === policy.sourceType)
+    ) {
         const rolled = catalog.drops(dropId, randomInt)
         ensure(
             !rolled.some((row) => row.itemtype === policy.sourceType),

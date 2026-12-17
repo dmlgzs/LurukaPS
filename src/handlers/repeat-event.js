@@ -1,6 +1,4 @@
 import { repeatEntryPlan, repeatSnapshot, repeatTaskSnapshot, repeatClaimableTasks } from '../repeat-event.js'
-import { grantRewards, parseRewards } from '../rewards.js'
-import { rewardSource } from '../reward-source.js'
 import { claimRepeatFirstPass } from '../repeat-event-rewards.js'
 import { startEntrust } from './entrust.js'
 import { ensure } from './common.js'
@@ -9,21 +7,24 @@ import { ErrorCode } from '../error-codes.js'
 export function registerRepeatEvent(on) {
     on('RepeatEventGetTaskReward', (c, request) => {
         const rows = repeatClaimableTasks(c, request.u32s ?? [])
-        const rewards = grantRewards(
-            c.tables,
-            c.state,
-            rows.flatMap((row) => parseRewards(row.config.taskReward)),
-        )
+        const result = { rewards: [] },
+            groups = new Map()
         for (const row of rows) {
-            const ledger = (c.state.repeatEvent = {
-                ...c.state.repeatEvent,
-                events: { ...c.state.repeatEvent?.events },
-            })
-            const old = ledger.events[row.event_id]
-            ledger.events[row.event_id] = { ...old, claimed_tasks: [...(old?.claimed_tasks ?? []), row.task_id] }
+            if (!groups.has(row.event_id)) groups.set(row.event_id, [])
+            groups.get(row.event_id).push(row.task_id)
         }
-        c.pushBefore('CSProtoRepeatEventTaskModify', repeatTaskSnapshot(c.tables, c.state))
-        return { rewards, ...(rewards.length ? { src: rewardSource(c.tables, 'repeatEventTask') } : {}) }
+        ensure(
+            typeof c.activityCatalog?.claimRewards === 'function',
+            'Activity reward delivery is unavailable',
+            ErrorCode.FunctionClosed,
+        )
+        for (const [activity_id, reward_id_list] of groups) {
+            const claimed = c.activityCatalog.claimRewards(c, { activity_id, reward_id_list })
+            result.rewards.push(...claimed.rewards)
+            if (claimed.src !== undefined) result.src = claimed.src
+        }
+        c.pushBefore('CSProtoRepeatEventTaskModify', repeatTaskSnapshot(c.tables, c.state, c.activityCatalog, c.now))
+        return result
     })
     on('RepeatEventEnterLevelReq', (c, request) => {
         const plan = repeatEntryPlan(c, request)

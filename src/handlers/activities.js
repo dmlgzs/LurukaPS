@@ -12,6 +12,7 @@ import { rollActivityRewardDrop } from '../activity-drop-currency.js'
 import { activityConditionUnlocked } from '../activity-access.js'
 import { claimVersionSign } from '../activity-version-sign.js'
 import { claimActivityFollow } from '../activity-follow.js'
+import { repeatTaskSnapshot } from '../repeat-event.js'
 
 export function registerActivities(on, tables, options = {}) {
     const catalog = new ActivityCatalog(tables, options),
@@ -125,8 +126,21 @@ export function registerActivities(on, tables, options = {}) {
         publish(c)
         return {}
     })
-    on('ActivityReward', (c, r) => {
-        const { entry } = catalog.require(c.state, c.now, r.activity_id)
+    const claimRewards = (c, r) => {
+        const { row: event, entry } = catalog.require(c.state, c.now, r.activity_id)
+        if (event.type === 100) {
+            const prior = c.state.repeatEvent?.events?.[event.id]?.claimed_tasks ?? []
+            ensure(
+                Array.isArray(prior) && prior.every((id) => Number.isSafeInteger(id) && id > 0),
+                'Invalid repeat task claim history',
+                ErrorCode.GameConfig,
+            )
+            // Both reward interfaces settle the same current table rows.
+            // Keep old unknown IDs in their source ledger without remapping.
+            for (const id of prior)
+                if (catalog.rewardById.get(id)?.groupId === event.id && !entry.claims.includes(id))
+                    entry.claims.push(id)
+        }
         ensure(r.reward_id_list?.length > 0 && r.reward_id_list.length <= 100, 'Missing activity reward selection')
         const rows = [...new Set(r.reward_id_list)].map((id) => {
             const row = catalog.rewardById.get(id)
@@ -205,6 +219,13 @@ export function registerActivities(on, tables, options = {}) {
         }
         publish(c)
         return { rewards, src: rewardSource(tables, 'activityReward') }
+    }
+    catalog.claimRewards = claimRewards
+    on('ActivityReward', (c, r) => {
+        const result = claimRewards(c, r)
+        if (catalog.rows.find((row) => row.id === r.activity_id)?.type === 100)
+            c.pushBefore('CSProtoRepeatEventTaskModify', repeatTaskSnapshot(tables, c.state, catalog, c.now))
+        return result
     })
     on('ActivitySubmitItem', (c, r) => {
         const { row, entry } = catalog.require(c.state, c.now, r.activity_id, [30])

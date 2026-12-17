@@ -153,3 +153,17 @@ message CSTaskNodeTargetWayPointId {
   optional uint32 node_id = 2 [json_name = "nodeId"];
   optional uint32 waypoint_id = 3 [json_name = "waypointId"];
 }
+message OneKeySkipDungeonTask {
+  optional uint32 dungeon_id = 1 [json_name = "dungeonId"];
+}
+message TaskStuckRecord {
+  optional uint32 task_id = 1 [json_name = "taskId"];
+  optional uint32 task_node = 2 [json_name = "taskNode"];
+  optional uint32 times = 3 [json_name = "times"];
+  optional bool is_sync = 4 [json_name = "isSync"];
+  optional uint32 stuck_time = 5 [json_name = "stuckTime"];
+  optional uint32 previous_stuck_time = 6 [json_name = "previousStuckTime"];
+}
+message TaskStuckSync {
+  optional .cs.TaskStuckRecord stuck_record = 1 [json_name = "stuckRecord"];
+}

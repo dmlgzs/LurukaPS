@@ -774,6 +774,7 @@
         "desc": "家园角色话题结束奖励"
     },
     { "id": 6217, "name": "SCProtoHomeDormReEnterNtf", "rsp": "cs.SCDormHeroInfo", "desc": "重连进入宿舍" },
+    {"id": 6218, "name": "CSProtoHomeDormInteract", "req": "cs.HomeInteract", "desc": "宿舍特殊交互上报"},
     { "id": 6219, "name": "CSProtoHomeExchangeNewInfo", "rsp": "cs.HomeExchangeNewInfo", "desc": "推送新闻相关内容" },
     {
         "id": 6220,
@@ -2056,6 +2057,8 @@
         "rsp": "cs.ProtoNullRsp",
         "desc": "任务节点目标路点"
     },
+    {"id": 9886, "name": "CSProtoOneKeySkipDungeonTask", "req": "cs.OneKeySkipDungeonTask", "rsp": "cs.ProtoNullRsp", "desc": "副本任务一键跳过"},
+    {"id": 9887, "name": "CSPrototTaskStuckSync", "rsp": "cs.TaskStuckSync", "desc": "推送任务卡死同步"},
     { "id": 9900, "name": "CSProtoAchievementSync", "rsp": "cs.SCAchievementSync", "desc": "成就数据" },
     {
         "id": 9901,

@@ -3794,7 +3794,7 @@ export class Game {
             this.packet('CSProtoEntrustInfoSync', entrustInfoSnapshot(state)),
             this.packet('CSProtoInstanceInfoSync', entrustInstanceSnapshot(this.tables, state)),
             this.packet('CSProtoRepeatEventSync', repeatSnapshot(state, this.activities, now)),
-            this.packet('CSProtoRepeatEventTaskSync', repeatTaskSnapshot(this.tables, state)),
+            this.packet('CSProtoRepeatEventTaskSync', repeatTaskSnapshot(this.tables, state, this.activities, now)),
             ...repeatRewards,
             this.packet('SCProtoDungeonMaterialInfoSync', materialDungeonSnapshot(state)),
             this.packet('CSProtoMultiCampaignInfoSync', {

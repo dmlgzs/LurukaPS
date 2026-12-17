@@ -1177,6 +1177,13 @@
     "status": "no-request-schema"
   },
   {
+    "id": 6218,
+    "name": "CSProtoHomeDormInteract",
+    "req": "cs.HomeInteract",
+    "desc": "宿舍特殊交互上报",
+    "status": "request-schema-unregistered"
+  },
+  {
     "id": 6219,
     "name": "CSProtoHomeExchangeNewInfo",
     "rsp": "cs.HomeExchangeNewInfo",
@@ -3384,6 +3391,21 @@
     "rsp": "cs.ProtoNullRsp",
     "desc": "任务节点目标路点",
     "status": "registered-local"
+  },
+  {
+    "id": 9886,
+    "name": "CSProtoOneKeySkipDungeonTask",
+    "req": "cs.OneKeySkipDungeonTask",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "副本任务一键跳过",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9887,
+    "name": "CSPrototTaskStuckSync",
+    "rsp": "cs.TaskStuckSync",
+    "desc": "推送任务卡死同步",
+    "status": "no-request-schema"
   },
   {
     "id": 9900,

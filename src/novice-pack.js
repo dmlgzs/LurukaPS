@@ -43,9 +43,9 @@ function catalog(tables) {
     const rows = tables
         .get('mall_shop_giftpack_login')
         .filter((r) => r.groupId === groupId)
-        .sort((a, b) => a.day - b.day)
+        .sort((a, b) => a.id - b.id)
     ensure(
-        rows.length > 0 && rows.every((r, i) => uint(r.id) && r.id > 0 && r.day === i + 1 && r.reward),
+        rows.length > 0 && rows.every((r) => uint(r.id) && r.id > 0 && uint(r.day) && r.day > 0 && r.reward),
         'Invalid novice pack day rewards',
         ErrorCode.MallConfigError,
     )
@@ -60,7 +60,7 @@ function catalog(tables) {
         'Invalid novice pack reset time',
         ErrorCode.GameConfig,
     )
-    const result = { shop, goods, id, groupId, rows, resetHour }
+    const result = { shop, goods, id, groupId, rows, resetHour, maxDay: Math.max(...rows.map((row) => row.day)) }
     catalogs.set(tables, result)
     return result
 }
@@ -159,7 +159,7 @@ export function prepareNovicePack(tables, state, now) {
     )
     // Observe actual signed-in activity, never count untouched offline dates.
     // Old receipts prove the purchase day; missing historical logins are not invented.
-    if (ledger.status === 1 && ledger.loginDays.length < data.rows.length && !ledger.loginDays.includes(key)) {
+    if (ledger.status === 1 && ledger.loginDays.length < data.maxDay && !ledger.loginDays.includes(key)) {
         ledger.loginDays.push(key)
         changed = true
     }
@@ -180,10 +180,10 @@ export function notifyNovicePack(c, name) {
     const result = prepareNovicePack(c.tables, c.state, c.now)
     if (result.changed) c.pushBefore('SCProtoMallNovicePackSync', result.payload)
 }
-export function claimNovicePack(c, day) {
+export function claimNovicePack(c, rewardId) {
     const data = catalog(c.tables),
-        row = data.rows.find((r) => r.day === day)
-    ensure(row, 'Unknown novice pack login day', ErrorCode.InvalidArgument)
+        row = data.rows.find((r) => r.id === rewardId)
+    ensure(row, 'Unknown novice pack reward identity', ErrorCode.InvalidArgument)
     const prepared = prepareNovicePack(c.tables, c.state, c.now)
     ensure(
         prepared.payload.bought && prepared.payload.status === 1,

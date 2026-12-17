@@ -13,7 +13,16 @@ import {
 } from '../src/activity-drop-currency.js'
 
 const config = configuration()
-const tables = new Tables(config.tables)
+// Sealed historical-policy fixture; runtime reads only the current external tables.
+class SealedCurrencyFixtureTables extends Tables {
+    get(name) {
+        const rows = super.get(name)
+        if (name !== 'drop') return rows
+        const ids = new Set(policy.pools.map((row) => row.dropId))
+        return [...rows.filter((row) => !ids.has(row.dropId)), ...policy.pools.flatMap((row) => row.sourcePool)]
+    }
+}
+const tables = new SealedCurrencyFixtureTables(config.tables)
 const world = new WorldObjectCatalog(tables)
 const protocol = new Protocol(config.base)
 const state = () => ({ player: { attr_infos: { attrs: [{ attr_id: 10011, attr_val: '777' }] } } })
@@ -67,7 +76,7 @@ test('unknown2, mismatched pool/namespace/context and multiple currency owners f
             row.maxValue = 0
         },
         (rows) => {
-            rows.find((item) => item.dropId === pool.dropId).type = 10
+            rows.find((item) => item.dropId === pool.dropId).type = 3
         },
         (rows) => {
             const row = rows.find((item) => item.dropId === pool.dropId)
@@ -148,4 +157,19 @@ test('registered PT drops tolerate extra display fields but still enforce the cu
         assert.throws(roll, (error) => error.code === ErrorCode.FunctionClosed)
         rows[0][key]--
     }
+})
+
+test('current type10 pools bypass the historical type2 namespace and preserve activity balances', () => {
+    const current = new Tables(config.tables),
+        catalog = new WorldObjectCatalog(current),
+        saved = state(),
+        before = structuredClone(saved)
+    const pool = policy.pools[0],
+        rows = catalog.get('drop').filter((row) => row.dropId === pool.dropId)
+    assert(rows.length > 0 && rows.every((row) => row.type === 10))
+    const result = rollActivityRewardDrop(current, saved, pool.eventId, pool.dropId, catalog, random)
+    assert.deepEqual(result.activity, [])
+    assert.equal(result.ordinary[0].itemtype, 10)
+    assert.equal(result.ordinary[0].itemnum, rows[0].minValue)
+    assert.deepEqual(saved, before)
 })

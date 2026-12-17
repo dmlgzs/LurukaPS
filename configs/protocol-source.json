@@ -2,13 +2,15 @@
     "schemaVersion": 1,
     "active": true,
     "clientVersion": "1.0.0",
-    "protocolEntries": 1021,
-    "protocolSha256": "9b86dd2bbba3029118d5b7bec6f3a811d28010744eeb5bb717c6166200944731",
+    "protocolEntries": 1024,
+    "protocolSha256": "a88ee63450816ca951dc3e17db14d9aefece9965aba79fa2fd33f95a3a4239c2",
     "source": {
         "idEnum": "AzurPromiliaOBT/1.0.0/dump.cs:CSProtoIDType",
         "lua": "Tables/Lua/src/src/proto/MsgGenCode.lua",
         "descriptors": "Tables/Lua/proto",
-        "generator": "azurjs/scripts/export-protocol-descriptors.mjs"
+        "generator": "azurjs/scripts/export-protocol-descriptors.mjs",
+        "hotRevision": "2868078.35102512.35102511.35102512.35089360",
+        "hotfixAssembly": "azurjs/data/hotfix-1.0.0-35102512/bundle_6/bundle_6.analysis.dll"
     },
     "retiredNames": [
         "CSProtoAITreeInfo",
@@ -268,9 +270,9 @@
         },
         {
             "name": "Home.pb",
-            "sha256": "3dfcf1e63a034f96f16e2897d1e5e79be953b424385b3c69cf2e4d801c0718f1",
+            "sha256": "ca5850a17dc93f8d24082e12d375e7240e0153d4ff352243232a7db12e3bbbe4",
             "files": ["Home.proto"],
-            "bytes": 25392
+            "bytes": 25648
         },
         {
             "name": "Journey.pb",
@@ -346,9 +348,9 @@
         },
         {
             "name": "Task.pb",
-            "sha256": "1d51ccbaf5a9e688377126b67a280910469cc5a88b2f39e61a17bbd7a4955b20",
+            "sha256": "3c6f359ac79350f50d6e64979845bbd7e14c0d60725ab792fb82d2454989c73c",
             "files": ["Task.proto"],
-            "bytes": 3138
+            "bytes": 3467
         },
         {
             "name": "Team.pb",
@@ -378,18 +380,18 @@
     "sourceFingerprints": [
         {
             "path": "Tables/Lua/src/src/proto/MsgGenCode.lua",
-            "bytes": 134194,
-            "sha256": "ab337190349b891ab4ec505043d48663b90b5c8c67fd59e9f47080649dd894a7"
+            "bytes": 134570,
+            "sha256": "e1061fadbdd22c890c914fd57d221667000577056f3b8568c64555e0c2c2902e"
         },
         {
             "path": "Tables/Lua/disassembly/src/proto/MsgGenCode.luasm",
-            "bytes": 668505,
-            "sha256": "7145c9355e2d386290e4ec6b091d17c208c3f54769c2f1d54ebb6c3b807d37bb"
+            "bytes": 670513,
+            "sha256": "d93eb2716b4025a532a8b32bcd1b5820c15bcd13710575513bcbf592c9d0ee65"
         },
         {
             "path": "Tables/Lua/bytecode/src/proto/MsgGenCode.luac",
-            "bytes": 179076,
-            "sha256": "013034ccff95ad36530ede512ed0ca26878489e165dbb49da6701b68163ff488"
+            "bytes": 179608,
+            "sha256": "f7311a78176a7b52272b3c4d33d405079f8de73daa19aad11c414d85dbf894ce"
         },
         {
             "path": "AzurPromiliaOBT/1.0.0/dump.cs",
@@ -508,8 +510,8 @@
         },
         {
             "path": "Tables/Lua/proto/Home.pb",
-            "bytes": 25392,
-            "sha256": "3dfcf1e63a034f96f16e2897d1e5e79be953b424385b3c69cf2e4d801c0718f1"
+            "bytes": 25648,
+            "sha256": "ca5850a17dc93f8d24082e12d375e7240e0153d4ff352243232a7db12e3bbbe4"
         },
         {
             "path": "Tables/Lua/proto/Journey.pb",
@@ -573,8 +575,8 @@
         },
         {
             "path": "Tables/Lua/proto/Task.pb",
-            "bytes": 3138,
-            "sha256": "1d51ccbaf5a9e688377126b67a280910469cc5a88b2f39e61a17bbd7a4955b20"
+            "bytes": 3467,
+            "sha256": "3c6f359ac79350f50d6e64979845bbd7e14c0d60725ab792fb82d2454989c73c"
         },
         {
             "path": "Tables/Lua/proto/Team.pb",
@@ -675,8 +677,8 @@
         },
         {
             "name": "Home.proto",
-            "bytes": 42790,
-            "sha256": "2cee970f6bca14495a98afa3403b7a503dcaa2139812d86c88e5ade07605d3e6"
+            "bytes": 43118,
+            "sha256": "c0ffbf63c3c22cc86947cb37d463d498c1848676ed4f9028b44d5912991800e4"
         },
         {
             "name": "Journey.proto",
@@ -740,8 +742,8 @@
         },
         {
             "name": "Task.proto",
-            "bytes": 5478,
-            "sha256": "39759f909ece4edc8600cf6311e9a8c9978d1d6a448d1a96cd05faa4680fcd56"
+            "bytes": 6055,
+            "sha256": "418445f54d5f449cbad0c81068d9f28b988966c67ba109c301c4d2dca35ea3e2"
         },
         {
             "name": "Team.proto",
@@ -764,9 +766,9 @@
             "sha256": "3c9b8d56db108761512413a0a907a1f87d601b1ddf6c1a881e61deafe7f8a812"
         }
     ],
-    "schemaSha256": "8f76139ef2a5cc0c30cbfb0c3968e2d7bccc2b0e822b83a7a8495ec1224956f0",
-    "schemaOptionsSha256": "9c14e4a9000a3a61fb7f355c9ef7f76fc62a887c587cdc045e0a67f364ed714e",
-    "schemaDefinitions": 2133,
+    "schemaSha256": "a357e9bcdaf75e43eb4a50892784daddf209dc920f8fcb40b1294311d236f986",
+    "schemaOptionsSha256": "9b4b6eea08189e09bc37cde1b7b9da8da9ad82b0761d4aca7fd4303d974ecf4c",
+    "schemaDefinitions": 2138,
     "customOptionCount": 131,
     "textFingerprint": "utf8-lf",
     "requestBindingEvidence": [

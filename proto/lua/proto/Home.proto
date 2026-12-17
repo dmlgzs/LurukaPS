@@ -166,6 +166,12 @@ enum EOrderState {
   EOS_Accept = 1;
   EOS_Complete = 2;
 }
+enum HomeDormInteractAction {
+  HOME_DORM_INTERACT_NONE = 0;
+  HOME_DORM_INTERACT_STOCKING = 1;
+  HOME_DORM_INTERACT_SLEEPWEAR_ENTER = 2;
+  HOME_DORM_INTERACT_SLEEPWEAR = 3;
+}
 message CSQuickAddSeed {
   repeated .cs.CommonItem items = 1 [json_name = "items"];
   optional uint32 build_guid = 2 [json_name = "buildGuid"];
@@ -1092,4 +1098,8 @@ message CSHomePetShowSet {
 message CSCollectSwitchProduct {
   optional uint32 build_guid = 1 [json_name = "buildGuid"];
   optional uint32 product_choose_id = 2 [json_name = "productChooseId"];
+}
+message HomeInteract {
+  optional .cs.HomeDormInteractAction action = 1 [json_name = "action"];
+  optional uint32 dorm_id = 2 [json_name = "dormId"];
 }

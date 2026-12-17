@@ -1,7 +1,9 @@
-import { compileCurrentFinishCondition, evaluateCurrentFinishCondition } from './finish-condition-service.js'
+import { ActivityCatalog } from './activities.js'
+import { disabledFormationHeroCount } from './entrust-challenge-goals.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { repeatStarTrustedCount, repeatStarWireRecord, sealRepeatStarProgress } from './repeat-star-progress.js'
+const taskCatalogues = new WeakMap()
 
 export function repeatEventTables(external) {
     return external
@@ -100,6 +102,8 @@ export function recordRepeatVictory(tables, state, run, { freshRepeatVictory = f
     const conditions = String(route.dungeon.challenge || '')
         .split('|')
         .filter(Boolean)
+    if (freshRepeatVictory && conditions.some((condition) => condition.startsWith('60010#')))
+        run.squad_disabled_count = disabledFormationHeroCount(state)
     let mask = 0
     conditions.forEach((condition, index) => {
         const parts = condition.split('#').map(Number),
@@ -109,7 +113,9 @@ export function recordRepeatVictory(tables, state, run, { freshRepeatVictory = f
                 ? elapsed <= a
                 : kind === 60007 && parts.length === 3 && a === 0 && run.hero_deaths !== undefined
                   ? run.hero_deaths < b
-                  : false
+                  : kind === 60010 && run.squad_disabled_count !== undefined
+                    ? run.squad_disabled_count <= a
+                    : false
         if (met) mask |= 1 << index
     })
     run.star_mask = mask
@@ -145,54 +151,45 @@ export function recordRepeatVictory(tables, state, run, { freshRepeatVictory = f
     }
 }
 
-function repeatTaskRows(tables, eventId) {
+function repeatTaskRows(tables, eventId, catalog) {
     const current = repeatEventTables(tables)
     const activity = current.get('repeat_event_activity').find((row) => row.gameEventsId === eventId)
     ensure(activity, 'Repeat task activity configuration unavailable', ErrorCode.RepeatEventLevelInvalidActivityConf)
-    return current.get('repeat_event_task').filter((row) => row.group === activity.taskGroup)
+    // Current GameActReDungeonStore.IsHaveTaskReward selects this shared
+    // table by event ID; the retained taskGroup field is not its task source.
+    return (
+        catalog?.rewardsByGroup.get(eventId) ??
+        current.get('game_events_reward').filter((row) => row.groupId === eventId)
+    )
 }
-export function repeatTaskSnapshot(tables, state) {
+export function repeatTaskSnapshot(tables, state, catalog, now) {
     const finished_task_data = [],
         current = repeatEventTables(tables)
-    for (const event of repeatEventTables(tables).get('repeat_event_activity')) {
-        const data = state.repeatEvent?.events?.[event.gameEventsId],
-            stamina = data?.total_cost_stamina ?? 0
-        ensure(
-            Number.isSafeInteger(stamina) && stamina >= 0 && stamina <= 0xffffffff,
-            'Invalid repeat stamina ledger',
-            ErrorCode.GameConfig,
-        )
-        for (const task of repeatTaskRows(tables, event.gameEventsId)) {
-            const program = compileCurrentFinishCondition(current, task.finishCondition, {
-                scope: 'repeat-task',
-                activityId: event.gameEventsId,
-                resolveScoped: (parts) => {
-                    const [kind, first, second, third] = parts
-                    const dungeon = kind === 12017 ? current.find('dungeon', second) : null
-                    const target = kind === 11006 ? first : third
-                    return ((kind === 11006 && parts.length === 2) ||
-                        (kind === 12017 && parts.length === 4 && dungeon?.groupId === first)) &&
-                        Number.isSafeInteger(target) &&
-                        target > 0
-                        ? { sourceKey: 'repeat-task-source', target }
-                        : null
-                },
-            })
-            ensure(program.supported, 'Unsupported repeat task condition', ErrorCode.RepeatEventLevelTaskConfigError)
-            const result = evaluateCurrentFinishCondition(program, {
-                    tables: current,
+    if (!catalog) {
+        if (!taskCatalogues.has(tables)) taskCatalogues.set(tables, new ActivityCatalog(tables))
+        catalog = taskCatalogues.get(tables)
+    }
+    for (const event of current.get('repeat_event_activity')) {
+        const data = state.repeatEvent?.events?.[event.gameEventsId]
+        for (const task of repeatTaskRows(tables, event.gameEventsId, catalog)) {
+            const result = catalog.finishConditionResult(
+                    task.finishCondition,
                     state,
-                    activityId: event.gameEventsId,
-                    readScoped: (_, leaf) =>
-                        leaf.tokens[0] === 11006 ? stamina : (state.storyCampaignClears?.[leaf.tokens[2]]?.count ?? 0),
-                }),
-                value = result.rawValue
+                    event.gameEventsId,
+                    undefined,
+                    now,
+                    false,
+                    task.para,
+                ),
+                value = result.wireValue ?? 0
             ensure(
                 Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff,
                 'Invalid repeat dungeon clear receipt',
                 ErrorCode.GameConfig,
             )
-            const claimed = data?.claimed_tasks?.includes(task.id) ?? false
+            const claimed =
+                (data?.claimed_tasks?.includes(task.id) ?? false) ||
+                (state.activities?.[event.gameEventsId]?.claims?.includes(task.id) ?? false)
             finished_task_data.push({
                 event_id: event.gameEventsId,
                 task_id: task.id,
@@ -224,7 +221,8 @@ export function observeRepeatStamina(c, before) {
         ledger.events[event.gameEventsId] = { ...old, total_cost_stamina: total }
         changed = true
     }
-    if (changed) c.pushBefore('CSProtoRepeatEventTaskModify', repeatTaskSnapshot(c.tables, c.state))
+    if (changed)
+        c.pushBefore('CSProtoRepeatEventTaskModify', repeatTaskSnapshot(c.tables, c.state, c.activityCatalog, c.now))
 }
 export function repeatClaimableTasks(c, requested) {
     ensure(
@@ -235,7 +233,7 @@ export function repeatClaimableTasks(c, requested) {
         'Invalid repeat task selection',
         ErrorCode.RepeatEventLevelTaskConfigError,
     )
-    const all = repeatTaskSnapshot(c.tables, c.state).finished_task_data
+    const all = repeatTaskSnapshot(c.tables, c.state, c.activityCatalog, c.now).finished_task_data
     const active = all.filter((row) => {
         const event = c.activityCatalog.rows.find((event) => event.id === row.event_id)
         return event && c.activityCatalog.active(event, c.state, c.now)
@@ -256,6 +254,6 @@ export function repeatClaimableTasks(c, requested) {
         .filter((row) => row.status === 1)
         .map((row) => ({
             ...row,
-            config: repeatTaskRows(c.tables, row.event_id).find((task) => task.id === row.task_id),
+            config: c.activityCatalog.rewardById.get(row.task_id),
         }))
 }
