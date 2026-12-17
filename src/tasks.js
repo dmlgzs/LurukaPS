@@ -225,6 +225,12 @@ export function conditionValue(condition, state, context) {
             readDraftField(state, 'taskEvents')?.[deliveryKey(state, context.taskId, context.nodeId, context.index)] ??
             0
         )
+    if (condition.conditionId === 2789 && context)
+        return condition.contentType === 16500 && base.__type_TaskCondScanCountData
+            ? (readDraftField(state, 'taskEvents')?.[
+                  deliveryKey(state, context.taskId, context.nodeId, context.index)
+              ] ?? 0)
+            : 0
     if ([2501, 2513, 2514].includes(condition.conditionId)) return deliveryComplete(state, condition, context) ? 1 : 0
     if (condition.conditionId === 2519 && base.__type_TaskCondInSceneData) {
         const scene = base.__type_TaskCondInSceneData.sceneId

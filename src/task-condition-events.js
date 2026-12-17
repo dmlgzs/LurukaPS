@@ -137,6 +137,36 @@ export function taskRangeContains(data, positionCm, toleranceMeters = 0) {
     )
 }
 
+// TaskEntityScanCount0602e869/6b reports only after its optional client-side
+// delay and spatial watcher succeed.9904 carries no scan-start timestamp.
+export function validateTaskScanEvent(c, data, alreadyAccepted = 0) {
+    ensure(
+        Number.isSafeInteger(data.delayTime ?? 0) && (data.delayTime ?? 0) >= 0,
+        'Invalid task scan delay',
+        ErrorCode.GameConfig,
+    )
+    const scope = data.spatialScope
+    // The current watcher treats an absent or disabled scope as unrestricted.
+    if (!scope || !scope.enabled) return
+    ensure(
+        scope.enabled === true && Number.isSafeInteger(scope.sceneId) && scope.sceneId > 0,
+        'Invalid task scan scope',
+        ErrorCode.GameConfig,
+    )
+    ensure(c.state.world.map_id === scope.sceneId, 'Task scan is in a different map', ErrorCode.InvalidArgument)
+    if (alreadyAccepted >= 1) return
+    ensure(
+        !scope.areaId && [1, 2, 3].includes(scope.shapeType),
+        'Task scan area definition requires support',
+        ErrorCode.FunctionClosed,
+    )
+    ensure(
+        taskRangeContains(scope, c.state.world.pos, configuredPolicy.player_position_tolerance_meters),
+        'Task scan is outside its configured scope',
+        ErrorCode.InvalidArgument,
+    )
+}
+
 function validateRangeMode(data) {
     ensure(Number.isSafeInteger(data.count) && data.count > 0, 'Invalid task range count', ErrorCode.GameConfig)
     ensure(
