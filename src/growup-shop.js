@@ -5,10 +5,12 @@ import { growupActiveEffects, growupDefinitions } from './growup-definition-inde
 import { growupFinanceState, spendGrowupMoney, growupShopDebtTerms, addGrowupShopDebt } from './growup-finance.js'
 import { growupShopBenefit, growupShopBenefitAvailable, applyGrowupShopBenefits } from './growup-shop-benefits.js'
 import { boundedSet } from './combat-state.js'
+import { localGrowupShopTypes } from './growup-shop-availability.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const ids = (text) => String(text).split('|').filter(Boolean).map(Number)
 const caches = new WeakMap()
+const displayedStock = new WeakMap()
 function definitions(tables, id) {
     let cache = caches.get(tables)
     if (!cache) caches.set(tables, (cache = new Map()))
@@ -116,7 +118,11 @@ function allowed(tables, entry, id, good) {
     const g = entry.growup,
         def = definitions(tables, id),
         shop = def.shops.find((row) => row.id === good.type),
-        unlocked = new Set([...def.defaults, ...(entry.growupRuntime.shopUnlockedTypes ?? [])]),
+        unlocked = new Set([
+            ...def.defaults,
+            ...(entry.growupRuntime.shopUnlockedTypes ?? []),
+            ...localGrowupShopTypes(tables, g, id),
+        ]),
         shopUnlocks = def.shopUnlocks.get(good.type) ?? []
     // Introduction14201 and the current click handler require the deposit.
     // Unresolved benefit/debt references remain unavailable without payment.
@@ -143,6 +149,10 @@ function stockState(tables, entry, id, good, item) {
         return 3
     if (item.is_sold && (good.duration > 0 || item.sold_day === day)) return 2
     return 1
+}
+function displayedStockState(tables, entry, id, good, item) {
+    const state = stockState(tables, entry, id, good, item)
+    return state === 1 && !displayedStock.get(entry.growupShop)?.has(good.id) ? 3 : state
 }
 export function prepareGrowupShop(tables, entry, id) {
     if (!entry.growup?.cur_starting_id || !hasGrowupShop(tables, id)) return null
@@ -182,6 +192,20 @@ export function prepareGrowupShop(tables, entry, id) {
             occupied++
         }
     }
+    // Daily reusable goods can return alongside stock added after yesterday's
+    // purchases. Retain all history but publish/sell at most the table capacity.
+    const selected = new Set()
+    for (const shop of def.shops) {
+        let remaining = shop.maxcount
+        for (const item of ledger.goods) {
+            const good = def.goods.find((row) => row.id === item.id)
+            if (good?.type === shop.id && live(item) && remaining > 0) {
+                selected.add(good.id)
+                remaining--
+            }
+        }
+    }
+    displayedStock.set(ledger, selected)
     return ledger
 }
 export function growupShopSnapshot(tables, entry, id, activityId) {
@@ -201,7 +225,7 @@ export function growupShopSnapshot(tables, entry, id, activityId) {
                 })
                 .map((item) => {
                     const good = def.goods.find((row) => row.id === item.id),
-                        state = stockState(tables, entry, id, good, item)
+                        state = displayedStockState(tables, entry, id, good, item)
                     return {
                         id: good.id,
                         start_sell_day: item.start_sell_day,
@@ -257,7 +281,7 @@ export function buyGrowupShop(c, catalog, request) {
         ErrorCode.FunctionClosed,
     )
     ensure(
-        item && stockState(c.tables, entry, row.systemId, good, item) === 1,
+        item && displayedStockState(c.tables, entry, row.systemId, good, item) === 1,
         'Cultivation shop good is not on sale',
         ErrorCode.ActivityGrowUpInvalidParam,
     )
