@@ -4129,7 +4129,7 @@
     "req": "cs.CSActivityGrowUpTouchHeadReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "千代摸头",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 10441,

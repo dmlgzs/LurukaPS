@@ -31,7 +31,7 @@ test('10435 uses the current LOCAL benefit, cash and daily limits, survives repl
         })
         const { good, item } = activeGood(f, 3),
             before = structuredClone(f.entry()),
-            backpack = structuredClone(f.state().inventory),
+            backpack = structuredClone({ items: f.state().player.sbag_infos, currency: f.state().player.attr_infos }),
             request = f.protocol.byName.get('CSProtoActivityGrowUpShopBuyReq'),
             frame = {
                 id: request.id,
@@ -45,7 +45,8 @@ test('10435 uses the current LOCAL benefit, cash and daily limits, survives repl
         assert(commands.some((command) => command.kind === 'stamina'))
         assert.equal(f.entry().growup.action_count, before.growup.action_count)
         assert.equal(f.entry().growup.cur_cost_expedition_count, before.growup.cur_cost_expedition_count)
-        assert.deepEqual(f.state().inventory, backpack)
+        assert(Array.isArray(backpack.items.items) && Array.isArray(backpack.currency.attrs))
+        assert.deepEqual({ items: f.state().player.sbag_infos, currency: f.state().player.attr_infos }, backpack)
         const sync = (name) => packets.find((packet) => packet.id === f.protocol.byName.get(name).id)
         assert(sync('CSProtoSyncGrowupShopData'))
         assert(sync('CSProtoSyncGrowupCreditCardData'))
