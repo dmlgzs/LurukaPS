@@ -1,6 +1,7 @@
 import policy from '../configs/growup-reward-modifier-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { growupCountModifier } from './growup-status-counts.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 ensure(
@@ -44,7 +45,8 @@ export function growupAttributeReward(tables, g, systemId, source, base) {
             .map(Number)) {
             const effect = tables.get('game_events_cul_effect').find((row) => row.Id === id)
             ensure(effect, 'Cultivation reward status effect is missing', ErrorCode.GameConfig)
-            if (effect.type !== policy.sources[source]) continue
+            const counted = source === 2 && [57, 58].includes(effect.type)
+            if (effect.type !== policy.sources[source] && !counted) continue
             ensure(
                 definition.charge === 0,
                 'Charged cultivation reward modifiers are not implemented',
@@ -58,7 +60,7 @@ export function growupAttributeReward(tables, g, systemId, source, base) {
                 'Cultivation reward modifier is malformed',
                 ErrorCode.GameConfig,
             )
-            modifier += BigInt(effect.param)
+            modifier += BigInt(counted ? growupCountModifier(effect, status) : effect.param)
         }
     }
     const scaled = (BigInt(base) * modifier) / 10000n

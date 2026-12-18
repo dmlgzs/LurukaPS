@@ -82,7 +82,11 @@ export function growupCondition(system, rule, g, expectedSystem = system.runSyst
             else if (kind === 80012) result = (ledger?.unlocked.length ?? 0) >= a
             else if ([80013, 80019].includes(kind)) result = count(data?.train_count, a) >= b
             else if ([80014, 80020].includes(kind)) result = (data?.rest_count ?? 0) >= a
-            else if ([80015, 80021].includes(kind)) result = (data?.event_step_count ?? 0) >= a
+            else if (kind === 80015) result = (data?.event_step_count ?? 0) >= a
+            else if (kind === 80021)
+                result =
+                    entry?.growupRuntime?.eventStepsAtStart !== undefined &&
+                    (g.cond_accum_data?.event_step_count ?? 0) - entry.growupRuntime.eventStepsAtStart >= a
             else if ([80016, 80022].includes(kind)) result = (data?.train_stamina ?? 0) >= a
             else if ([80017, 80023].includes(kind)) result = count(data?.event_money, a) >= b
             else if (kind === 80018) result = g.cur_starting_id === a

@@ -56,9 +56,6 @@ export function gainGrowupMoney(system, g, id, base, source = 0) {
     const amount = previewGrowupMoney(system.tables, g, id, base, source)
     ensure(uint(amount) && uint(wallet.cur_money + amount), 'Cultivation money overflow', ErrorCode.GameConfig)
     wallet.cur_money += amount
-    if (amount > 0)
-        for (const { effect, status } of growupActiveEffects(system.tables, g, id))
-            if (effect.type === 64) status.cur_count = (status.cur_count ?? 0) + 1
     addGrowupCounter(g, 'event_money', amount, source)
     return amount
 }

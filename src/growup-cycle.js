@@ -163,7 +163,7 @@ export function growupCommonTriggers(system, g, id, context, randomInt) {
             done.add(group)
             if (randomInt(10000) >= trigger.triggerchance) continue
             const chosen = pool.length === 1 ? pool[0] : system.weighted(pool, 'weight', randomInt)
-            system.effects(g, id, chosen.triggereffect)
+            system.effects(g, id, chosen.triggereffect, randomInt)
         }
     }
 }

@@ -37,6 +37,7 @@ export function grantGrowupStatus(g, source, entry) {
         g.growup_status.push(status)
     }
     status.cur_duration_time = source.duration
+    status.cur_count = 0
     if (source.charge > 0) {
         // Retain the existing refresh-on-reapplication behavior. This records
         // a new grant; it does not reconstruct uses of old unversioned data.

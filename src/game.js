@@ -77,6 +77,7 @@ import {
 } from './medicine-state.js'
 import { pushPermanent } from './growup-permanent.js'
 import { publishGrowupCredit } from './growup-finance.js'
+import { publishGrowupShop } from './growup-shop.js'
 import { growupArchiveSnapshot } from './growup-archive.js'
 import { notifyBattlePassTasks } from './battle-pass-tasks.js'
 import { registerBattlePass } from './handlers/battle-pass.js'
@@ -3668,6 +3669,11 @@ export class Game {
             this.activities,
         )
         publishGrowupCredit(
+            { state, pushBefore: (name, value) => permanentSync.push(this.packet(name, value)) },
+            this.activities,
+            true,
+        )
+        publishGrowupShop(
             { state, pushBefore: (name, value) => permanentSync.push(this.packet(name, value)) },
             this.activities,
             true,

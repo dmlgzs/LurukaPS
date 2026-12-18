@@ -6,7 +6,9 @@ import { pushPermanent } from '../growup-permanent.js'
 import { ErrorCode } from '../error-codes.js'
 import { growupDayStartPresentation } from '../growup-status-presentation.js'
 import { boundedSet } from '../combat-state.js'
+import { buyGrowupShop } from '../growup-shop.js'
 export function registerGrowup(on, catalog) {
+    on('ActivityGrowUpShopBuyReq', (c, r) => buyGrowupShop(c, catalog, r))
     on('ActivityGrowUpExcultivationReq', (c, r) => upgradePermanent(c, r, catalog))
     on('ArchiveGrowupData', (c, r) => archiveGrowupData(c, r, catalog))
     const system = catalog.growup
@@ -106,7 +108,8 @@ export function registerGrowup(on, catalog) {
     on('ActivityGrowUpResetReq', (c, r) => {
         const { entry, row, g } = context(c, r),
             fresh = system.fresh(row.systemId)
-        for (const key of ['final_wins', 'end_data', 'outside_datas', 'outside_score']) fresh[key] = g[key]
+        for (const key of ['final_wins', 'end_data', 'outside_datas', 'outside_score', 'cond_accum_data'])
+            fresh[key] = g[key]
         entry.growup = fresh
         entry.growupRuntime = {}
         delete entry.growupFinance

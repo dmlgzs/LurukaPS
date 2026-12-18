@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
+import { committedPlayer } from './helpers/committed-player.js'
 
 test('current cultivation two-use food status survives rest across days and expires after exactly two actual trainings', () => {
     const f = petModelFixture('growup-status-charges-current'),
@@ -75,9 +76,8 @@ test('current cultivation two-use food status survives rest across days and expi
         f.call('ActivityGrowUpTrainReq', train)
         assert.equal(attr() - beforeAttr, 24, 'level1 base15 gains the table-defined60% once')
         assert.equal(status().cur_enable_time, 1)
-        const saved = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        f.store.flushPending()
+        const saved = committedPlayer(f.store, f.session.id).persisted
         assert.equal(
             saved.activities[activity].growup.growup_status.find((row) => row.status_id === 10034).cur_enable_time,
             1,

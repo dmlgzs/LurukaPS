@@ -4106,7 +4106,7 @@
     "req": "cs.CSActivityGrowUpShopBuyReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "千代商店购买请求",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 10436,
