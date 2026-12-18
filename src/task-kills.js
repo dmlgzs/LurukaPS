@@ -10,6 +10,8 @@ import { recordWorldBossDeathFact } from './world-boss-death-facts.js'
 import { recordLimitedBossDefeat } from './world-boss-daily.js'
 import { recordWorldBossRespawn } from './world-boss-respawn-state.js'
 import { recordWorldEnemyRetirement } from './world-enemy-respawn-state.js'
+import { mutableTaskEvents } from './task-event-state.js'
+import { readDraftField } from './query-draft.js'
 const catalogs = new WeakMap()
 function catalog(tables) {
     let value = catalogs.get(tables)
@@ -17,8 +19,8 @@ function catalog(tables) {
         catalogs.set(tables, (value = { graphs: new TaskGraphs(tables), world: new WorldObjectCatalog(tables) }))
     return value
 }
-function matches(tables, state, entity, rule, world) {
-    if (entity.captured || entity.hp !== 0 || entity.alive_state !== 1) return false
+export function guidedKillMatchesTarget(tables, state, entity, rule, world) {
+    if (entity.captured) return false
     const pack = tables.find('enemy_pack', entity.pack_id),
         enemy = tables.find('enemy', entity.config_id)
     if (!enemy || pack?.specialCreateType === 1 || pack?.ECampType === 2) return false
@@ -41,6 +43,9 @@ function matches(tables, state, entity, rule, world) {
         if (groupId !== rule.groupId) return false
     }
     return true
+}
+function matches(tables, state, entity, rule, world) {
+    return entity.hp === 0 && entity.alive_state === 1 && guidedKillMatchesTarget(tables, state, entity, rule, world)
 }
 function eachKillGoal(tables, state, fn) {
     const { graphs, world } = catalog(tables)
@@ -85,8 +90,9 @@ export function recordGuidedKill(tables, state, entity, now) {
     }
     eachKillGoal(tables, state, ({ rule, key, world }) => {
         if (!matches(tables, state, entity, rule, world)) return
-        const events = (state.taskEvents ??= {})
-        events[key] = Math.min(rule.count, (events[key] ?? 0) + 1)
+        const previous = readDraftField(state, 'taskEvents')?.[key] ?? 0,
+            next = Math.min(rule.count, previous + 1)
+        if (next !== previous) mutableTaskEvents(state)[key] = next
     })
     if (now !== undefined) recordWorldEnemyRetirement(tables, state, entity, now)
     return activityChanged
@@ -112,7 +118,8 @@ export function recoverInitialDungeonKills(tables, state) {
                 matches(tables, state, entity, rule, world),
         ).length
         if (!count) return
-        const events = (state.taskEvents ??= {})
-        events[key] = Math.min(rule.count, Math.max(events[key] ?? 0, count))
+        const previous = readDraftField(state, 'taskEvents')?.[key] ?? 0,
+            next = Math.min(rule.count, Math.max(previous, count))
+        if (next !== previous) mutableTaskEvents(state)[key] = next
     })
 }
