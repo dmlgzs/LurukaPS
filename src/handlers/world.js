@@ -1,4 +1,5 @@
 import { refreshRandomHabitats } from '../world-random-habitats.js'
+import { retireDepartedEcology } from '../ecology-scene.js'
 import { refreshWorldEnemyRespawns } from '../world-enemy-respawn.js'
 import { reconcileTaskRangeSignals } from '../task-range-signals.js'
 import { worldBossDailySnapshot } from '../world-boss-daily.js'
@@ -259,6 +260,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
     // publishing scene data. Capture mutable state here;resolve the shared
     // roster/encounter only when the prepared publisher actually runs.
     const publish = () => {
+        retireDepartedEcology(c)
         c.rebornDoors?.project(c)
         let normalBorn = false
         refreshWorldEnemyRespawns(c, {
@@ -481,6 +483,11 @@ export function registerWorld(on) {
     on('WorldPoint', (c, r) => {
         const run = c.state.cultTrial
         if (run?.map_id === c.state.world.map_id && (!r.point_id || r.point_id === run.return_world.point_id)) {
+            if (
+                !run.return_world.point_id &&
+                cultPresentationEntry(c, { map_id: run.return_world.map_id, point_id: 0 })?.returningTrial
+            )
+                return exitCultTrial(c)
             const destination = c.tables.find('world_borthpos', run.return_world.point_id)
             ensure(
                 destination?.cityId === run.return_world.map_id,
