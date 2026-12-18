@@ -46,7 +46,8 @@ export function growupStaminaLimit(tables, g, systemId) {
 }
 export function growupTrialAvailable(g, trial) {
     return (
-        String(trial.staring).split('|').map(Number).includes(g.cur_starting_id) &&
+        ((trial.phase === 3 && trial.staring === '') ||
+            String(trial.staring).split('|').map(Number).includes(g.cur_starting_id)) &&
         trial.difficult === (g.cur_starting_difficult_lv ?? 0)
     )
 }

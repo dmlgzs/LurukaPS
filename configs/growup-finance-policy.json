@@ -6,12 +6,21 @@
     "stock": "eligible-id-order-up-to-table-capacity",
     "initialization": "new-run-only-no-backfill",
     "debt": "current-stage-and-due-training-day",
-    "creditPurchase": "unresolved-not-for-sale-no-charge",
+    "creditPurchase": "deposit-now-balance-after-next-examination",
+    "creditDebt": {
+        "value": "current-credit-category-reference-inference",
+        "due": "current-stage-after-next-examination",
+        "depositDiscount": "current-client-shop-price",
+        "deferredDiscount": "table-amount-unchanged",
+        "loanCounter": "new-shop-deferred-amount-no-backfill"
+    },
     "goodsLifetime": "training-days-zero-duration-one-day-latesttime-last-admission",
     "todo": [
         "商店库存和破产结束采用用户批准的本地规则，不冒称官方后台行为。",
         "type34当前三元组按金额/出征阶段/债务分类解释；当前末项均为基础债务1，未扩展未知类型。",
         "破产保留失败快照与账单并回到可重新开局的状态，不伪造成功结局或局外权益；具体客户端破产演出尚待实机验收。",
-        "商店商品效果没有显式外键，另由已审批的LOCAL效果映射控制，无法确定的商品不可购买。"
+        "商店商品效果没有显式外键，另由已审批的LOCAL效果映射控制，无法确定的商品不可购买。",
+        "赊购先扣定金、下次试炼后付余款已由当前14201说明及用户要求确认；debt字典Value映射当前credit分类是表间引用推断，未恢复官服后台赋值代码，未知分类禁售不扣款。",
+        "定金折扣复用当前客户端价格公式；余款沿用表内金额。total_loan_money只累计本次实现后的商店新增余款，历史不回填，官服累计范围尚未确认。"
     ]
 }

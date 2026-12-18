@@ -1,0 +1,268 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { qualifiedGrowupFixture } from './growup-shared-fixture.js'
+import { growupShopSnapshot } from '../src/growup-shop.js'
+import { growupShopDebtTerms } from '../src/growup-finance.js'
+import { recordCultTrialResult } from '../src/cult-trial.js'
+import { committedPlayer } from './helpers/committed-player.js'
+import { grantGrowupStatus } from '../src/growup-status-charges.js'
+import { growupTrialMoneyReward } from '../src/growup-trial-rewards.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+function creditCheckpoint(f, phase = 2) {
+    f.store.transact(f.session.id, 0, (s) => {
+        const entry = s.activities[60002],
+            system = f.game.activities.growup,
+            g = system.ensure(entry, 60002),
+            config = system.config(60002),
+            day =
+                Array.from({ length: phase - 1 }, (_, i) => config[`trainingDayNum${i + 1}`]).reduce(
+                    (a, b) => a + b,
+                    0,
+                ) + 3,
+            wallet = entry.growupFinance.data
+        // Trusted prior examinations already repaid: no full-run replay.
+        g.cur_stage = phase
+        g.cur_growup_stage = day
+        g.cur_growup_trail_stage = 0
+        g.cur_cost_expedition_count = config.expeditionCount
+        g.action_count = 0
+        g.trails = f.tables
+            .get('game_events_cul_trial')
+            .filter(
+                (row) =>
+                    row.systemId === 60002 &&
+                    row.phase < phase &&
+                    row.difficult === 0 &&
+                    row.staring.split('|').includes('201'),
+            )
+            .sort((a, b) => a.phase - b.phase)
+            .map((row) => ({ trail_id: row.trialId, star: 3, score: '6000', rate: 10000, guid: g.guid }))
+        delete g.cur_event_data
+        entry.growupRuntime.eventsDay = day
+        entry.growupRuntime.eventsPreparedDay = day
+        wallet.cur_money = 10000
+        const debt = phase === 2 ? 40000 : 50000
+        wallet.card_base = [{ day: 0, stage: phase, money: debt, type: 1 }]
+        wallet.cur_liability = debt
+        system.effects(g, 60002, '23118', () => 0)
+    })
+    const snapshot = growupShopSnapshot(f.tables, f.entry(), 60002, 60002),
+        item = snapshot.datas
+            .filter((shop) => shop.type === 3)
+            .flatMap((shop) => shop.data)
+            .find(
+                (item) =>
+                    item.state === 1 &&
+                    f.tables.get('game_events_cul_shop').some((row) => row.id === item.id && row.name === '刀架·初级'),
+            )
+    assert(item, 'the first legal equipment can be stocked when its shop category unlocks')
+    const good = f.tables.get('game_events_cul_shop').find((row) => row.systemId === 60002 && row.id === item.id)
+    return { item, good, terms: growupShopDebtTerms(f.tables, 60002, good) }
+}
+const wallet = (f) => f.entry().growupFinance.data
+
+test('10435 credit pays the discounted deposit now, grants equipment once and repays its unscaled balance after the next live examination', () => {
+    const f = qualifiedGrowupFixture('growup-credit-current')
+    try {
+        assert(
+            !growupShopSnapshot(f.tables, f.entry(), 60002, 60002).datas.find((row) => row.type === 3).data.length,
+            'later shop defaults must not fill stock before its authored category unlock',
+        )
+        const { good, terms } = creditCheckpoint(f),
+            system = f.game.activities.growup,
+            type = f.tables
+                .get('game_events_cul_credit')
+                .find((row) => row.eventsid === 60002 && row.desc === '商店债务').id
+        assert.equal(terms.bills[0].type, type)
+        assert.equal(growupShopDebtTerms(f.tables, 60002, { ...good, debt: '600#999999' }), null)
+        assert.equal(growupShopDebtTerms(f.tables, 60002, { ...good, debt: '600#2|600#2' }), null)
+        f.store.transact(f.session.id, 0, (s) => {
+            const entry = s.activities[60002],
+                g = system.ensure(entry, 60002)
+            // Current authored10% shop discount; deferred money stays raw.
+            grantGrowupStatus(
+                g,
+                f.tables.get('game_events_cul_status').find((row) => row.statusID === 20065),
+                entry,
+            )
+            entry.growupFinance.data.cur_money = 1
+        })
+        const beforeInsufficient = structuredClone(f.state())
+        assert.throws(
+            () => f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id: good.id }),
+            (error) => error.code === ErrorCode.ActivityGrowUpShopCostError,
+        )
+        assert.deepEqual(f.state(), beforeInsufficient)
+        f.store.transact(f.session.id, 0, (s) => {
+            s.activities[60002].growupFinance.data.cur_money = 10000
+        })
+        const before = structuredClone(f.state()),
+            encode = f.protocol.encode,
+            entry = f.protocol.byName.get('CSProtoActivityGrowUpShopBuyReq'),
+            frame = {
+                id: entry.id,
+                seq: 61000,
+                payload: f.protocol.encode(entry.req, { activity_id: 60002, good_id: good.id }),
+            }
+        f.protocol.encode = function (type, value, ...args) {
+            if (type === f.protocol.byName.get('CSProtoSyncGrowupCreditCardData').rsp) throw Error('credit-sync-codec')
+            return encode.call(this, type, value, ...args)
+        }
+        try {
+            assert.throws(() => f.game.dispatch(f.session, frame), /credit-sync-codec/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        const packets = f.game.dispatch(f.session, frame),
+            price = Math.floor((good.cost * 9000) / 10000),
+            loan = wallet(f).card_base.find((bill) => bill.type === type)
+        assert.equal(wallet(f).cur_money, 10000 - price)
+        assert.equal(wallet(f).cur_liability, 40000 + terms.total)
+        assert.equal(wallet(f).total_loan_money, terms.total)
+        assert.deepEqual(loan, { day: 0, stage: 2, money: terms.total, type })
+        assert.equal(f.entry().growup.train_options.find((row) => row.train_option_id === 1).train_lv, 2)
+        assert.deepEqual(f.state().player.sbag_infos, before.player.sbag_infos)
+        assert.deepEqual(f.state().player.attr_infos, before.player.attr_infos)
+        assert(packets.some((packet) => packet.id === f.protocol.byName.get('CSProtoSyncGrowUpTrainOptionData').id))
+        const settled = structuredClone(f.entry())
+        f.game.dispatch(f.session, frame)
+        assert.deepEqual(f.entry(), settled)
+        f.store.flushPending()
+        assert.deepEqual(
+            committedPlayer(f.store, f.session.id).persisted.activities[60002].growupFinance.data,
+            wallet(f),
+        )
+        f.store.transact(f.session.id, 0, (s) => {
+            s.activities[60002].growup.cur_growup_trail_stage = 2
+        })
+        f.call('SelectCultTrial', { activity_id: 60002, trial_id: 211 })
+        f.call('EnterCultTrial', { activity_id: 60002, trial_id: 211 })
+        f.store.transact(f.session.id, 0, (s) => {
+            Object.assign(s.cultTrial, {
+                battle_complete: true,
+                star: 3,
+                score: 6000,
+                score_rate: 10000,
+                status: 3,
+                end_time: 1800000000,
+            })
+            recordCultTrialResult(f.tables, s, 1800000000)
+        })
+        const trial = f.tables
+                .get('game_events_cul_trial')
+                .find((row) => row.systemId === 60002 && row.trialId === 211),
+            gross = growupTrialMoneyReward(f.tables, f.entry().growup, trial, 3),
+            available = wallet(f).cur_money
+        f.call('CultTrialSwitchStep', { activity_id: 60002, trial_id: 211 })
+        assert.equal(wallet(f).cur_money, available + gross - 40000 - terms.total)
+        assert(!wallet(f).card_base.some((bill) => bill.type === type))
+        assert(
+            wallet(f).history.some(
+                (row) => row.card_type === 1 && row.history.type === type && row.history.money === terms.total,
+            ),
+        )
+        const paid = structuredClone(wallet(f))
+        f.call('CultTrialSwitchStep', { activity_id: 60002, trial_id: 211 })
+        assert.deepEqual(wallet(f), paid)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('credit debt is also due after a legal final examination sweep and insufficient repayment keeps the failed bill without a successful ending', () => {
+    const f = qualifiedGrowupFixture('growup-credit-bankrupt-final')
+    try {
+        const { good, terms } = creditCheckpoint(f, 3)
+        f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id: good.id })
+        // Two more real stocked purchases make the deferred total exceed the
+        // final prize surplus; do not invent an oversized base-debt fixture.
+        const extra = growupShopSnapshot(f.tables, f.entry(), 60002, 60002)
+            .datas.filter((shop) => shop.type === 3)
+            .flatMap((shop) => shop.data)
+            .filter((item) => item.state === 1)
+            .map((item) =>
+                f.tables.get('game_events_cul_shop').find((row) => row.systemId === 60002 && row.id === item.id),
+            )
+            .filter((row) => row.debt)
+            .sort(
+                (a, b) => growupShopDebtTerms(f.tables, 60002, b).total - growupShopDebtTerms(f.tables, 60002, a).total,
+            )
+            .slice(0, 2)
+        assert.equal(extra.length, 2)
+        for (const row of extra) f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id: row.id })
+        const due = wallet(f).cur_liability
+        assert(due > 60000)
+        const run = f.entry().growup.guid
+        f.store.transact(f.session.id, 0, (s) => {
+            const entry = s.activities[60002],
+                g = entry.growup
+            g.cur_growup_trail_stage = 3
+            for (const attr of g.growup_train_attr) attr.attr_value = 1000
+            entry.growupFinance.data.cur_money = 0
+            entry.growupArchive = {
+                version: 1,
+                archive: [],
+                history_trail_stage: 3,
+                endless_max_score: '0',
+                endless_max_wave: 0,
+                rank_permyriad_max: 0,
+                trails: [{ trail_id: 311, star: 3, score: '6000', guid: g.guid }],
+            }
+        })
+        f.call('SelectCultTrial', { activity_id: 60002, trial_id: 311 })
+        f.call('SweepCultTrial', { activity_id: 60002, trial_id: 311 })
+        assert.equal(f.entry().growup.cur_starting_id, 0)
+        assert.equal(f.entry().growupFailedRuns[run].due, due)
+        assert(
+            f
+                .entry()
+                .growupFailedRuns[run].credit_card.card_base.some(
+                    (bill) => bill.type === terms.bills[0].type && bill.stage === 3,
+                ),
+        )
+        assert.equal(f.entry().growup.end_data.complete_end.length, 0)
+        assert.equal(Object.keys(f.entry().growupPermanent.endings).length, 0)
+        const closed = structuredClone(f.entry())
+        f.call('SweepCultTrial', { activity_id: 60002, trial_id: 311 })
+        assert.deepEqual(f.entry(), closed)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('10435 cash-only stock in the credit-capable shop pays its price without inventing a loan', () => {
+    const f = qualifiedGrowupFixture('growup-credit-shop-cash-good')
+    try {
+        creditCheckpoint(f)
+        const good = f.tables
+            .get('game_events_cul_shop')
+            .find(
+                (row) =>
+                    row.systemId === 60002 && row.type === 3 && !row.debt && row.staringId.split('|').includes('201'),
+            )
+        assert(good)
+        f.store.transact(f.session.id, 0, (s) => {
+            const entry = s.activities[60002]
+            // Existing legal inventory checkpoint: preserved stock may differ
+            // from a newly generated ID-ordered selection. No unknown good is admitted.
+            entry.growupShop.goods = entry.growupShop.goods.filter(
+                (item) =>
+                    f.tables.get('game_events_cul_shop').find((row) => row.systemId === 60002 && row.id === item.id)
+                        .type !== 3,
+            )
+            entry.growupShop.goods.push({ id: good.id, start_sell_day: entry.growup.cur_growup_stage, is_sold: false })
+        })
+        const before = structuredClone(wallet(f)),
+            attributes = f.entry().growup.growup_train_attr.reduce((sum, attr) => sum + attr.attr_value, 0)
+        f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id: good.id })
+        assert.equal(wallet(f).cur_money, before.cur_money - good.cost)
+        assert.equal(wallet(f).cur_liability, before.cur_liability)
+        assert.equal(wallet(f).total_loan_money, before.total_loan_money)
+        assert.deepEqual(wallet(f).card_base, before.card_base)
+        assert(f.entry().growup.growup_train_attr.reduce((sum, attr) => sum + attr.attr_value, 0) > attributes)
+    } finally {
+        f.store.close()
+    }
+})

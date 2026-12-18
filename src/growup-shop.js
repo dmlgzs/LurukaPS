@@ -2,7 +2,7 @@ import policy from '../configs/growup-finance-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { growupActiveEffects, growupDefinitions } from './growup-definition-index.js'
-import { growupFinanceState, spendGrowupMoney } from './growup-finance.js'
+import { growupFinanceState, spendGrowupMoney, growupShopDebtTerms, addGrowupShopDebt } from './growup-finance.js'
 import { growupShopBenefit, growupShopBenefitAvailable, applyGrowupShopBenefits } from './growup-shop-benefits.js'
 import { boundedSet } from './combat-state.js'
 
@@ -29,6 +29,18 @@ function definitions(tables, id) {
             subtypes,
             goods,
             defaults: subtypes.filter((row) => !locked.has(row.id)).map((row) => row.id),
+            shopUnlocks: new Map(
+                shops.map((shop) => [
+                    shop.id,
+                    [
+                        ...new Set(
+                            goods
+                                .filter((good) => good.type === shop.id && locked.has(good.goodstype))
+                                .map((good) => good.goodstype),
+                        ),
+                    ],
+                ]),
+            ),
         })
     }
     return cache.get(id)
@@ -104,14 +116,17 @@ function allowed(tables, entry, id, good) {
     const g = entry.growup,
         def = definitions(tables, id),
         shop = def.shops.find((row) => row.id === good.type),
-        unlocked = new Set([...def.defaults, ...(entry.growupRuntime.shopUnlockedTypes ?? [])])
-    // Missing credit purchase semantics are deliberately disabled pending a
-    // selected LOCAL rule; an ambiguous item never consumes cash or adds debt.
+        unlocked = new Set([...def.defaults, ...(entry.growupRuntime.shopUnlockedTypes ?? [])]),
+        shopUnlocks = def.shopUnlocks.get(good.type) ?? []
+    // Introduction14201 and the current click handler require the deposit.
+    // Unresolved benefit/debt references remain unavailable without payment.
     return (
         shop &&
-        (!shop.iscredit ||
-            policy.creditPurchase === 'table-debt-no-upfront-cash' ||
-            policy.creditPurchase === 'table-debt-plus-upfront-cash') &&
+        (!shopUnlocks.length || shopUnlocks.some((subtype) => unlocked.has(subtype))) &&
+        (!good.debt ||
+            (shop.iscredit &&
+                policy.creditPurchase === 'deposit-now-balance-after-next-examination' &&
+                growupShopDebtTerms(tables, id, good))) &&
         unlocked.has(good.goodstype) &&
         ids(good.staringId).includes(g.cur_starting_id) &&
         g.cur_growup_stage <= good.latesttime &&
@@ -257,24 +272,8 @@ export function buyGrowupShop(c, catalog, request) {
         shop = def.shops.find((s) => s.id === good.type),
         wallet = growupFinanceState(system, g, row.systemId)
     ensure(wallet.cur_money >= price, 'Insufficient cultivation shop money', ErrorCode.ActivityGrowUpShopCostError)
-    if (shop.iscredit) {
-        const parts = good.debt.split('#').map(Number),
-            [amount, days] = parts
-        ensure(
-            parts.length === 2 &&
-                parts.every(uint) &&
-                days > 0 &&
-                uint(wallet.cur_liability + amount) &&
-                uint(wallet.total_loan_money + price),
-            'Cultivation shop debt is malformed',
-            ErrorCode.GameConfig,
-        )
-        wallet.card_base.push({ day: g.cur_growup_stage + days, stage: 0, money: amount, type: 2 })
-        wallet.cur_liability += amount
-        wallet.total_loan_money += price
-    }
-    if (!shop.iscredit || policy.creditPurchase === 'table-debt-plus-upfront-cash')
-        spendGrowupMoney(system, g, row.systemId, price, 3, good.goodstype)
+    spendGrowupMoney(system, g, row.systemId, price, 3, good.goodstype)
+    if (shop.iscredit && good.debt) addGrowupShopDebt(system, g, row.systemId, good)
     const before = new Map(g.growup_train_attr.map((attr) => [attr.attr_id, attr.attr_value]))
     applyGrowupShopBenefits(system, entry, row.systemId, growupShopBenefit(c.tables, good), c.randomInt)
     item.is_sold = true

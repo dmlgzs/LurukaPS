@@ -5,6 +5,73 @@ import { addGrowupCounter, addGrowupSpend } from './growup-counters.js'
 import policy from '../configs/growup-finance-policy.json' with { type: 'json' }
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
+const shopDebtCaches = new WeakMap()
+
+export function growupShopDebtTerms(tables, systemId, good) {
+    let cache = shopDebtCaches.get(tables)
+    if (!cache) shopDebtCaches.set(tables, (cache = new Map()))
+    const key = `${systemId}:${good.id}:${good.debt}`
+    if (cache.has(key)) return cache.get(key)
+    const text = String(good.debt ?? ''),
+        tuples = /^\d+#\d+(?:\|\d+#\d+)*$/.test(text)
+            ? text.split('|').map((tuple) => tuple.split('#').map(Number))
+            : [],
+        definitions = tables.get('game_events_cul_credit'),
+        valid =
+            tuples.length > 0 &&
+            new Set(tuples.map(([money]) => money)).size === tuples.length &&
+            tuples.every(
+                ([money, type]) =>
+                    money > 0 &&
+                    uint(money) &&
+                    uint(type) &&
+                    definitions.some((row) => row.eventsid === systemId && row.id === type),
+            ),
+        total = tuples.reduce((sum, [money]) => sum + money, 0),
+        terms = valid && uint(total) ? { total, bills: tuples.map(([money, type]) => ({ money, type })) } : null
+    cache.set(key, terms)
+    if (!terms)
+        console.warn(
+            '[growup-shop]',
+            JSON.stringify({
+                event: 'unsupported-debt-definition',
+                systemId,
+                goodId: good.id,
+                debt: text,
+                action: 'not-for-sale-no-charge',
+            }),
+        )
+    return terms
+}
+
+export function addGrowupShopDebt(system, g, id, good) {
+    ensure(
+        policy.creditPurchase === 'deposit-now-balance-after-next-examination' &&
+            policy.creditDebt?.value === 'current-credit-category-reference-inference' &&
+            policy.creditDebt?.due === 'current-stage-after-next-examination',
+        'Cultivation shop credit policy is unavailable',
+        ErrorCode.GameConfig,
+    )
+    const wallet = growupFinanceState(system, g, id),
+        terms = growupShopDebtTerms(system.tables, id, good)
+    ensure(
+        wallet &&
+            terms &&
+            uint(g.cur_stage) &&
+            g.cur_stage >= 1 &&
+            g.cur_stage <= 3 &&
+            uint(wallet.cur_liability + terms.total) &&
+            uint(wallet.total_loan_money + terms.total),
+        'Cultivation shop debt is malformed or overflows',
+        ErrorCode.GameConfig,
+    )
+    // Introduction14201 explicitly says to pay the balance after the next
+    // examination. The dictionary value is NOT a number of training days.
+    // Its mapping to the current credit category is recorded as an inference.
+    wallet.card_base.push(...terms.bills.map((bill) => ({ day: 0, stage: g.cur_stage, ...bill })))
+    wallet.cur_liability += terms.total
+    wallet.total_loan_money += terms.total
+}
 export function hasGrowupFinance(tables, systemId) {
     return growupDefinitions(tables).credits.has(systemId)
 }
