@@ -21,6 +21,22 @@ export function cultPresentationEntry(c, request) {
         config = c.tables.get('game_events_cul').find((row) => row.sceneID === request.map_id),
         row = config && catalog.rows.find((row) => row.type === 60 && row.systemId === config.Id)
     if (!row || c.tables.get('world_borthpos').some((point) => point.cityId === request.map_id)) return null
+    const trial = c.state.cultTrial
+    if (trial) {
+        ensure(
+            (!request.creator_id || Number(request.creator_id) === c.id) &&
+                trial.activity_id === row.id &&
+                trial.map_id === c.state.world.map_id &&
+                trial.return_world.map_id === request.map_id &&
+                (trial.switch_step_accepted === true || [1, 4].includes(trial.status)),
+            'Cultivation examination return is not ready',
+            ErrorCode.ActivityGrowUpInvalidStage,
+        )
+        // An accepted insolvent run has already become a fresh inactive run.
+        // The owned terminal trial is the return proof; requiring a new-run
+        // admission here would strand the player after settlement.
+        return { returningTrial: true }
+    }
     const { entry } = catalog.require(c.state, c.now, row.id, [60]),
         g = catalog.growup.ensure(entry, row.systemId),
         receipt = entry.growupRuntime?.presentationEntry
@@ -47,18 +63,6 @@ export function cultPresentationEntry(c, request) {
         'Finish the active dungeon before entering cultivation',
         ErrorCode.ActivityGrowUpInvalidStage,
     )
-    const trial = c.state.cultTrial
-    if (trial) {
-        ensure(
-            trial.activity_id === row.id &&
-                trial.map_id === c.state.world.map_id &&
-                trial.return_world.map_id === request.map_id &&
-                trial.switch_step_accepted === true,
-            'Cultivation examination return is not ready',
-            ErrorCode.ActivityGrowUpInvalidStage,
-        )
-        return { returningTrial: true }
-    }
     // Official9103 line407 uses the neutral origin with point/area/angle0.
     // Scenario's configured spawner owns the actual display actor placement.
     return { position: { map_id: request.map_id, point_id: 0, area_id: 0, pos: { x: 0, y: 0, z: 0 }, angle: 0 } }

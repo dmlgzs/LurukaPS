@@ -50,6 +50,14 @@ test('official60002 uses two dice, retains examination day until victory and the
                 cash = entry.growupFinance.data.cur_money
             entry.growup.cur_growup_stage = 4
             entry.growup.action_count = 0
+            entry.growupRuntime.eventsDay = 4
+            entry.growupRuntime.eventsPreparedDay = 4
+            entry.growup.growup_status.push({
+                status_id: 20065,
+                cur_duration_time: 4,
+                cur_enable_time: 1,
+                cur_count: 0,
+            })
             system.ensure(entry, 60002)
             assert.equal(entry.growup.cur_growup_stage, 3)
             assert.equal(entry.growup.action_count, 3)
@@ -76,6 +84,11 @@ test('official60002 uses two dice, retains examination day until victory and the
         assert.equal(f.entry().growup.cur_growup_stage, 4)
         assert.equal(f.entry().growup.action_count, 0)
         assert.equal(f.entry().growup.is_touch_head, 0)
+        assert.equal(
+            f.entry().growup.growup_status.find((row) => row.status_id === 20065).cur_duration_time,
+            4,
+            'returning from a migrated examination must not age the already-applied next day twice',
+        )
         assert.deepEqual(
             f.protocol.decode(day.rsp, advanced.find((packet) => packet.id === day.id).payload).snapshot.train_attrs,
             before,

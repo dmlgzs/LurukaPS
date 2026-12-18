@@ -491,7 +491,7 @@ export class GrowupSystem {
         // On an examination day the third action closes the day's panel but
         // the official date/clocks stay put until the examination is accepted.
         if (g.cur_growup_trail_stage === g.cur_stage) return
-        if (dayChanged) {
+        if (dayChanged && runtime.eventsDay !== g.cur_growup_stage) {
             for (const event of g.event_datas) event.duration = Math.max(0, event.duration - 1)
             advanceGrowupStatusCounts(this.tables, g, id, 'day')
             for (const status of g.growup_status)
