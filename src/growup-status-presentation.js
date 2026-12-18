@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { growupStaminaLimit } from './growup-definition-index.js'
+import { growupEventPresentation } from './growup-event-presentation.js'
 
 function statusPresentation(tables, statuses = []) {
     return statuses.map((status) => {
@@ -28,6 +29,7 @@ export function growupDayStartPresentation(tables, snapshot) {
 export function growupPresentation(tables, g, systemId) {
     const data = {
         ...g,
+        event_datas: growupEventPresentation(tables, g),
         cur_stage: g.cur_stage === 4 && g.cur_growup_trail_stage === 4 ? 3 : g.cur_stage,
         growup_status: statusPresentation(tables, g.growup_status),
     }
