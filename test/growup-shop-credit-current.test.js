@@ -44,7 +44,8 @@ function creditCheckpoint(f, phase = 2) {
         wallet.cur_money = 10000
         const debt = phase === 2 ? 40000 : 50000
         wallet.card_base = [{ day: 0, stage: phase, money: debt, type: 1 }]
-        wallet.cur_liability = debt
+        wallet.cur_liability = 0
+        wallet.total_loan_money = phase === 2 ? 60000 : 110000
         system.effects(g, 60002, '23118', () => 0)
     })
     const snapshot = growupShopSnapshot(f.tables, f.entry(), 60002, 60002),
@@ -119,8 +120,8 @@ test('10435 credit pays the discounted deposit now, grants equipment once and re
             price = Math.floor((good.cost * 9000) / 10000),
             loan = wallet(f).card_base.find((bill) => bill.type === type)
         assert.equal(wallet(f).cur_money, 10000 - price)
-        assert.equal(wallet(f).cur_liability, 40000 + terms.total)
-        assert.equal(wallet(f).total_loan_money, terms.total)
+        assert.equal(wallet(f).cur_liability, 0)
+        assert.equal(wallet(f).total_loan_money, 60000 + terms.total)
         assert.deepEqual(loan, { day: 0, stage: 2, money: terms.total, type })
         assert.equal(f.entry().growup.train_options.find((row) => row.train_option_id === 1).train_lv, 2)
         assert.deepEqual(f.state().player.sbag_infos, before.player.sbag_infos)
@@ -192,7 +193,7 @@ test('credit debt is also due after a legal final examination sweep and insuffic
             .slice(0, 2)
         assert.equal(extra.length, 2)
         for (const row of extra) f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id: row.id })
-        const due = wallet(f).cur_liability
+        const due = wallet(f).card_base.reduce((sum, bill) => sum + bill.money, 0)
         assert(due > 60000)
         const run = f.entry().growup.guid
         f.store.transact(f.session.id, 0, (s) => {

@@ -16,13 +16,17 @@ export function registerAchievements(on) {
             'Achievement condition source is not implemented',
             ErrorCode.FunctionClosed,
         )
-        observeAchievements(c.tables, c.state, c.now)
+        const newlyFinished = [],
+            changed = observeAchievements(c.tables, c.state, c.now, undefined, undefined, newlyFinished)
         const saved = achievementLedger(c.state).entries[row.id]
         ensure(saved?.finishTime > 0, 'Achievement is still running', ErrorCode.AchievementIsRunning)
-        if (saved.claimed) return { rewards: [] }
+        if (saved.claimed) {
+            if (changed.length) notifyAchievements(c, changed, false, newlyFinished)
+            return { rewards: [] }
+        }
         const rewards = grantRewards(c.tables, c.state, parseRewards(row.reward))
         saved.claimed = true
-        notifyAchievements(c, [row.id])
+        notifyAchievements(c, [...changed, row.id], false, newlyFinished)
         return { rewards, src: rewardSource(c.tables, 'achievementReward') }
     })
 }

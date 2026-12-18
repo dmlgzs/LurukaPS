@@ -1,0 +1,390 @@
+{
+    "sourceSha256": "4fd3897e595b8281e70ab6fff483a3f44fb1b58199bfe01049c955cf07bd0eaa",
+    "authority": "official-capture-user-confirmed",
+    "opening": {
+        "line": 360,
+        "credit": {
+            "cur_money": 10000,
+            "card_base": [
+                {
+                    "day": 0,
+                    "stage": 1,
+                    "money": 20000,
+                    "type": 1
+                }
+            ],
+            "cur_liability": 0,
+            "history": [
+                {
+                    "history": {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    "card_type": 0
+                }
+            ],
+            "total_loan_money": 20000,
+            "type": 0
+        }
+    },
+    "knife": {
+        "line": 3141,
+        "goodId": 87,
+        "before": {
+            "cur_money": 17100,
+            "card_base": [
+                {
+                    "day": 0,
+                    "stage": 2,
+                    "money": 40000,
+                    "type": 1
+                }
+            ],
+            "cur_liability": 0,
+            "history": [
+                {
+                    "history": {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    "card_type": 0
+                },
+                {
+                    "history": {
+                        "day": 0,
+                        "stage": 2,
+                        "money": 40000,
+                        "type": 1
+                    },
+                    "card_type": 0
+                },
+                {
+                    "history": {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    "card_type": 1
+                }
+            ],
+            "total_loan_money": 60000,
+            "type": 0
+        },
+        "after": {
+            "cur_money": 16700,
+            "card_base": [
+                {
+                    "day": 0,
+                    "stage": 2,
+                    "money": 40000,
+                    "type": 1
+                },
+                {
+                    "day": 0,
+                    "stage": 2,
+                    "money": 600,
+                    "type": 2
+                }
+            ],
+            "cur_liability": 0,
+            "history": [
+                {
+                    "history": {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    "card_type": 0
+                },
+                {
+                    "history": {
+                        "day": 0,
+                        "stage": 2,
+                        "money": 40000,
+                        "type": 1
+                    },
+                    "card_type": 0
+                },
+                {
+                    "history": {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    "card_type": 1
+                },
+                {
+                    "history": {
+                        "day": 0,
+                        "stage": 2,
+                        "money": 600,
+                        "type": 2
+                    },
+                    "card_type": 0
+                }
+            ],
+            "total_loan_money": 60600,
+            "type": 0
+        }
+    },
+    "straw": {
+        "line": 3153,
+        "goodId": 91,
+        "before": [
+            {
+                "trainOptionId": 1,
+                "trainLv": 2,
+                "trainExp": 2
+            },
+            {
+                "trainOptionId": 2,
+                "trainLv": 1,
+                "trainExp": 0
+            },
+            {
+                "trainOptionId": 3,
+                "trainLv": 1,
+                "trainExp": 0
+            },
+            {
+                "trainOptionId": 4,
+                "trainLv": 1,
+                "assistCharIds": [200],
+                "trainExp": 0
+            }
+        ],
+        "after": [
+            {
+                "trainOptionId": 1,
+                "trainLv": 2,
+                "trainExp": 2
+            },
+            {
+                "trainOptionId": 2,
+                "trainLv": 2,
+                "trainExp": 2
+            },
+            {
+                "trainOptionId": 3,
+                "trainLv": 1,
+                "trainExp": 0
+            },
+            {
+                "trainOptionId": 4,
+                "trainLv": 1,
+                "assistCharIds": [200],
+                "trainExp": 0
+            }
+        ],
+        "globalExp": 0
+    },
+    "endings": [
+        {
+            "line": 12150,
+            "score": 8522,
+            "attrs": [
+                {
+                    "attr_id": 201,
+                    "attr_value": 1056,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 202,
+                    "attr_value": 517,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 203,
+                    "attr_value": 328,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 204,
+                    "attr_value": 390,
+                    "cur_node": 0
+                }
+            ],
+            "chrs": [
+                {
+                    "assist_char_id": 200,
+                    "bond": 108,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 219,
+                    "bond": 33,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 210,
+                    "bond": 34,
+                    "is_bond_train": true
+                },
+                {
+                    "assist_char_id": 215,
+                    "bond": 50,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 211,
+                    "bond": 10,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 241,
+                    "bond": 13,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 214,
+                    "bond": 10,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 216,
+                    "bond": 10,
+                    "is_bond_train": false
+                }
+            ],
+            "trails": [
+                {
+                    "trail_id": 111,
+                    "star": 3,
+                    "score": 6000,
+                    "rate": 10000
+                },
+                {
+                    "trail_id": 211,
+                    "star": 3,
+                    "score": 6600,
+                    "rate": 11000
+                },
+                {
+                    "trail_id": 311,
+                    "star": 3,
+                    "score": 7800,
+                    "rate": 13000
+                }
+            ],
+            "curStage": 3,
+            "curGrowupTrailStage": 4
+        },
+        {
+            "line": 31009,
+            "score": 8303,
+            "attrs": [
+                {
+                    "attr_id": 201,
+                    "attr_value": 514,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 202,
+                    "attr_value": 889,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 203,
+                    "attr_value": 319,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 204,
+                    "attr_value": 403,
+                    "cur_node": 0
+                }
+            ],
+            "chrs": [
+                {
+                    "assist_char_id": 201,
+                    "bond": 59,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 203,
+                    "bond": 51,
+                    "is_bond_train": true
+                },
+                {
+                    "assist_char_id": 206,
+                    "bond": 52,
+                    "is_bond_train": true
+                },
+                {
+                    "assist_char_id": 208,
+                    "bond": 73,
+                    "is_bond_train": true
+                },
+                {
+                    "assist_char_id": 210,
+                    "bond": 79,
+                    "is_bond_train": true
+                },
+                {
+                    "assist_char_id": 211,
+                    "bond": 65,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 219,
+                    "bond": 15,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 215,
+                    "bond": 43,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 225,
+                    "bond": 19,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 214,
+                    "bond": 21,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 218,
+                    "bond": 32,
+                    "is_bond_train": false
+                },
+                {
+                    "assist_char_id": 230,
+                    "bond": 6,
+                    "is_bond_train": false
+                }
+            ],
+            "trails": [
+                {
+                    "trail_id": 112,
+                    "star": 3,
+                    "score": 6000,
+                    "rate": 10000
+                },
+                {
+                    "trail_id": 212,
+                    "star": 3,
+                    "score": 6600,
+                    "rate": 11000
+                },
+                {
+                    "trail_id": 312,
+                    "star": 3,
+                    "score": 7800,
+                    "rate": 13000
+                }
+            ],
+            "curStage": 3,
+            "curGrowupTrailStage": 4
+        }
+    ]
+}
