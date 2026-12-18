@@ -18,6 +18,7 @@ import { activityRepeatStarValue } from './activity-repeat-star.js'
 import { staticTimeRows, shopTimeDefinitions, mergeCommonTime } from './time-definitions.js'
 import { mallCommonTimeDefinitions } from './mall-time-policy.js'
 import { activityWindow, activityUnlocked, activityGuideIssues } from './activity-access.js'
+import { activityTeachingComplete } from './activity-teaching.js'
 import { versionSignSnapshot } from './activity-version-sign.js'
 import { followActivitySnapshot } from './activity-follow.js'
 import { activityLoginDayValue } from './activity-login-days.js'
@@ -208,7 +209,7 @@ export class ActivityCatalog {
             if (kind === 80004) return Number(ends.some((x) => x.id === b))
             return Math.max(0, ...ends.map((x) => Number(x.top_rating ?? 0)))
         }
-        if (kind === 61014) return Number((state.activityTeachingCompleted ?? []).includes(b))
+        if (kind === 61014) return Number(activityTeachingComplete(this.external, state, a, b, activityId))
         if (kind === 13044) return (state.entrust?.records?.[a]?.entrust_star ?? 0) >= b ? b : 0
         if (kind === 12046)
             return new Set(

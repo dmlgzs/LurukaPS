@@ -6,6 +6,7 @@ import { worldSync } from './world.js'
 import { syncBattle } from '../battle.js'
 import { syncStoryCampaignEnemies } from './story-campaign.js'
 import { assertCurrentTeachingProofCapabilities } from '../teaching-kill-conditions.js'
+import { activityTeachingCourse } from '../activity-teaching.js'
 
 export function registerTeaching(on, tables) {
     on('TeachStart', (c, r) => {
@@ -37,6 +38,11 @@ export function registerTeaching(on, tables) {
             const activity = c.activityCatalog.rows.find((row) => row.id === r.activity_id)
             ensure(activity, 'Teaching activity configuration unavailable', ErrorCode.NoActivityConf)
             ensure(activity.type === 110, 'Teaching activity type mismatch', ErrorCode.ActivityTypeNotEqual)
+            ensure(
+                activityTeachingCourse(tables, r.activity_id, train.taskid),
+                'Teaching course does not belong to the activity',
+                ErrorCode.InvalidArgument,
+            )
             const window = c.activityCatalog.window(activity, c.now)
             ensure(
                 c.now >= window.start_time && c.now <= window.end_time,

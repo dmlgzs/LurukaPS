@@ -99,7 +99,7 @@ export function currentTeachingProofCapability(battleFsmType) {
         rule?.requiredItemSkills?.some(
             (id) =>
                 !rule.ops
-                    .flatMap((op) => (['any-of', 'all-of'].includes(op.kind) ? op.children : [op]))
+                    .flatMap((op) => (['any-of', 'all-of', 'branch-sum'].includes(op.kind) ? op.children : [op]))
                     .some((op) => op.id === id && op.skillProducer),
         )
     )
@@ -121,7 +121,9 @@ const rules = new Map(
     ).rules.map((r) => [r.battleFsmType, r]),
 )
 function assertCurrentProducerBindings(tables, rule, sceneId) {
-    for (const op of rule.ops.flatMap((op) => (['any-of', 'all-of'].includes(op.kind) ? op.children : [op]))) {
+    for (const op of rule.ops.flatMap((op) =>
+        ['any-of', 'all-of', 'branch-sum'].includes(op.kind) ? op.children : [op],
+    )) {
         const binding = op.skillProducer?.sourceBinding ?? op.elementContract?.sourceBinding
         if (!binding) continue
         ensure(
@@ -504,7 +506,7 @@ export function observeTeachingElement(c, e, previous) {
         return
     }
     if (![1, 7, 10].includes(e.op) || !e.buff?.cfg_id || e.uniqueId === '0') return
-    // CBT3 WaitElementAdd.OnElementInjected checks IElement.executor's entity
+    // Current WaitElementAdd.OnElementInjected checks IElement.executor's entity
     // type, not the entity receiving the element. Enemy-targeted effects from
     // the active trial hero must count; enemy-applied effects must not.
     const executor = e.buff.executor_id

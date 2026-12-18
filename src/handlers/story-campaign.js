@@ -14,6 +14,7 @@ import { activateSceneCombatGroup } from '../scene-combat-group-lifecycle.js'
 import { enemyDefinition } from '../enemy-state.js'
 import { localCampaignSatisfied } from '../campaign-playable-route.js'
 import { registerTeaching } from './teaching.js'
+import { creditActivityTeaching } from '../activity-teaching.js'
 import { ErrorCode } from '../error-codes.js'
 import { visibleEnemySlots } from '../enemy-group-visibility.js'
 import { storyCampaignStagePlan } from '../table-wave-campaign.js'
@@ -296,14 +297,19 @@ function settlePlayableCampaign(c) {
 function creditStoryCampaign(c, dungeonId) {
     const teaching = c.state.storyCampaign?.teaching_id
     if (teaching) {
+        const activityChanged = creditActivityTeaching(c.tables, c.state, c.state.storyCampaign)
         const records = (c.state.teachingRecords ??= [])
-        if (records.includes(teaching)) return false
+        if (records.includes(teaching)) {
+            if (activityChanged) c.activityCatalog.notify(c, true)
+            return activityChanged
+        }
         const train = c.tables.get('train_task').find((row) => row.taskid === teaching)
         ensure(train, 'Unknown teaching task', ErrorCode.TrainTaskConfNone)
         c.state.storyCampaign.rewards = grantRewards(c.tables, c.state, parseRewards(train.passReward))
         records.push(teaching)
         c.pushBefore('CSProtoTeachInfoSync', { u32s: records })
         c.pushBefore('CSProtoSyncPlayerData', c.state.player)
+        if (activityChanged) c.activityCatalog.notify(c, true)
         return true
     }
     const clears = (c.state.storyCampaignClears ??= {})
