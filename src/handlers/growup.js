@@ -109,6 +109,8 @@ export function registerGrowup(on, catalog) {
         for (const key of ['final_wins', 'end_data', 'outside_datas', 'outside_score']) fresh[key] = g[key]
         entry.growup = fresh
         entry.growupRuntime = {}
+        delete entry.growupFinance
+        delete entry.growupShop
         publish(c, row.id, fresh)
         return {}
     })

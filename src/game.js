@@ -76,6 +76,7 @@ import {
     validateMedicineLedger,
 } from './medicine-state.js'
 import { pushPermanent } from './growup-permanent.js'
+import { publishGrowupCredit } from './growup-finance.js'
 import { growupArchiveSnapshot } from './growup-archive.js'
 import { notifyBattlePassTasks } from './battle-pass-tasks.js'
 import { registerBattlePass } from './handlers/battle-pass.js'
@@ -3665,6 +3666,11 @@ export class Game {
         pushPermanent(
             { id: session.id, state, now, pushBefore: (name, value) => permanentSync.push(this.packet(name, value)) },
             this.activities,
+        )
+        publishGrowupCredit(
+            { state, pushBefore: (name, value) => permanentSync.push(this.packet(name, value)) },
+            this.activities,
+            true,
         )
         const repeatRewards = []
         claimRepeatFirstPass({

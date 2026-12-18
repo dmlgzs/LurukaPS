@@ -1,10 +1,9 @@
 {
-    "version": 2,
+    "version": 3,
     "officiallyVerified": false,
     "authorizedPolicy": "官服抓包20261208022645及当前表确认：解锁伙伴不赠送等级，从0级按目标等级表付费；用户明确要求已有账号等级保留",
     "unlockAt": "successful-normal-ending-including-legal-sweep",
     "defaultLevel": 0,
-    "supportedSystems": [60001],
     "effectReduction": "latest-row-per-unlocked-type-then-sum",
     "legacyMigration": "validated-complete-ending-snapshots-lower-bound-only",
     "currencyIssuance": "none-existing1002-balance-or-existing-GM-only",
@@ -12,7 +11,11 @@
         "伙伴解锁时点及当前行效果替换仍沿既有本地政策；0级起步和目标等级费用由官服抓包及当前客户端确认",
         "当前1002缔缘结自然发行来源未恢复，不按结局或分数发币，不恢复10415/10416",
         "旧完成快照只证明本地结局伙伴下界，不能证明官方邂逅或恢复已丢周目的伙伴与付费升级",
-        "新永久模块未知系统、未来效果或损坏静态模型仅诊断并保留原普通养成；不发送假永久权益，不自动填补中断期间历史"
+        "未知静态模型在快照中诊断并保留普通展示；实际开局及升级仍需完整受支持结构。不发送假永久权益，不自动补造历史",
+        "新系统按当前静态结构编译，不以活动ID白名单授权；未知解锁语义和效果仍保留能力校验。"
     ],
-    "existingLevels": "preserve-owned-levels-and-payments; version1-free-base1-carried-once"
+    "existingLevels": "preserve-owned-levels-and-payments; version1-free-base1-carried-once",
+    "systemSelection": "validated-current-cultivation-model",
+    "historicalSupportedSystems": [60001],
+    "unlockModel": "table-ending-count-ending-or-assistant"
 }

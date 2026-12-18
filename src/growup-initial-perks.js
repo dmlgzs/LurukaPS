@@ -33,12 +33,14 @@ export function sealPermanentInitial(system, entry, id, owner) {
         ledger = permanentState(system, entry, id, owner),
         attributes = {},
         bonds = {},
-        rows = []
+        rows = [],
+        initialEffectIds = []
     for (const group of model.groups.values()) {
         const level = ledger?.levels[group.type]
         if (level === undefined) continue
         const row = group.rows.get(level)
         rows.push({ type: group.type, level, row_id: row.id })
+        initialEffectIds.push(...row.initialEffectIds)
         for (const [key, value] of Object.entries(row.attribute)) attributes[key] = (attributes[key] ?? 0) + value
         for (const [key, value] of Object.entries(row.bond)) bonds[key] = (bonds[key] ?? 0) + value
     }
@@ -52,6 +54,7 @@ export function sealPermanentInitial(system, entry, id, owner) {
             rows,
             attributes,
             bonds,
+            initial_effect_ids: initialEffectIds,
             applied_assistants: [],
         }
     entry.growupRuntime.initialPerks = sealed
@@ -60,6 +63,7 @@ export function sealPermanentInitial(system, entry, id, owner) {
         fail(attr && uint(attr.attr_value), 'Invalid cultivation initial attribute')
         attr.attr_value = Math.min(model.config.maxAttr, attr.attr_value + value)
     }
+    if (initialEffectIds.length) system.effects(g, id, initialEffectIds.join('|'))
     for (const assistant of g.assist_chars) applyPermanentJoin(system, entry, g, id, assistant)
     return sealed
 }

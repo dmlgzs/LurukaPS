@@ -1,3 +1,5 @@
+import { compileFinishCondition, evaluateFinishCondition } from './finish-condition-engine.js'
+import { normalizeGrowupCondition } from './growup-conditions.js'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
@@ -16,16 +18,15 @@ const list = (v) =>
         .map(Number)
 const digest = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
 fail(
-    policy.version === 2 &&
+    policy.version === 3 &&
         policy.officiallyVerified === false &&
         policy.defaultLevel === 0 &&
-        Array.isArray(policy.supportedSystems) &&
-        policy.supportedSystems.every((x) => uint(x) && x > 0),
+        policy.systemSelection === 'validated-current-cultivation-model' &&
+        policy.unlockModel === 'table-ending-count-ending-or-assistant',
     'Invalid permanent cultivation policy',
 )
 const models = new WeakMap()
 export function permanentModel(system, id) {
-    ensure(policy.supportedSystems.includes(id), 'Unsupported permanent cultivation system', ErrorCode.FunctionClosed)
     let cache = models.get(system)
     if (!cache) models.set(system, (cache = new Map()))
     if (cache.has(id)) return cache.get(id)
@@ -48,16 +49,23 @@ export function permanentModel(system, id) {
         'Missing permanent cultivation model',
     )
     for (const row of system.tables.get('game_events_cul_excultivation').filter((x) => x.eventsid === id)) {
-        const rule = String(row.unlockcondition).split('#').map(Number)
-        ensure(
-            rule.length === 3 && rule[0] === 80010 && rule[1] === id,
-            'Unsupported permanent cultivation unlock rule',
-            ErrorCode.FunctionClosed,
-        )
-        fail(
-            aids.has(rule[2]) && uint(row.type) && row.type > 0 && uint(row.lvl),
-            'Invalid permanent cultivation row identity',
-        )
+        const unlockProgram = compileFinishCondition(normalizeGrowupCondition(row.unlockcondition), {
+            target: 1,
+            scope: 'cultivation-permanent',
+            resolve(tokens) {
+                const [kind, owner, value] = tokens
+                return tokens.length === 3 &&
+                    [80003, 80004, 80010].includes(kind) &&
+                    owner === id &&
+                    uint(value) &&
+                    value > 0 &&
+                    (kind !== 80010 || aids.has(value))
+                    ? { target: 1 }
+                    : null
+            },
+        })
+        ensure(unlockProgram.supported, 'Unsupported permanent cultivation unlock rule', ErrorCode.FunctionClosed)
+        fail(uint(row.type) && row.type > 0 && uint(row.lvl), 'Invalid permanent cultivation row identity')
         // Level0 is a real no-effect, unpaid level even after the companion
         // is unlocked. Official10421 keeps it until the first paid10420.
         if (row.lvl === 0) fail(!row.cost && !row.effect, 'Invalid zero-level cultivation row')
@@ -68,11 +76,20 @@ export function permanentModel(system, id) {
             'Invalid permanent cultivation cost',
         )
         const attribute = {},
-            bond = {}
+            bond = {},
+            initialEffectIds = []
         for (const effectId of list(row.effect)) {
             const effect = system.tables.get('game_events_cul_effect').find((x) => x.Id === effectId)
             fail(effect, 'Missing permanent cultivation effect')
-            ensure([3, 13].includes(effect.type), 'Unsupported permanent cultivation effect', ErrorCode.FunctionClosed)
+            ensure(
+                [1, 3, 10, 13, 32, 53].includes(effect.type),
+                'Unsupported permanent cultivation effect',
+                ErrorCode.FunctionClosed,
+            )
+            if (![3, 13].includes(effect.type)) {
+                initialEffectIds.push(effectId)
+                continue
+            }
             for (const text of String(effect.param).split('|')) {
                 const tuple = text.split('#').map(Number),
                     [target, value, mode] = tuple
@@ -89,18 +106,37 @@ export function permanentModel(system, id) {
             }
         }
         let group = groups.get(row.type)
-        if (!group) groups.set(row.type, (group = { type: row.type, assistant: rule[2], rows: new Map() }))
-        fail(group.assistant === rule[2] && !group.rows.has(row.lvl), 'Ambiguous permanent cultivation level')
-        group.rows.set(row.lvl, { id: row.id, level: row.lvl, cost, attribute, bond, effectIds: list(row.effect) })
+        if (!group) groups.set(row.type, (group = { type: row.type, assistant: 0, rows: new Map() }))
+        fail(!group.rows.has(row.lvl), 'Ambiguous permanent cultivation level')
+        group.rows.set(row.lvl, {
+            id: row.id,
+            level: row.lvl,
+            cost,
+            attribute,
+            bond,
+            initialEffectIds,
+            effectIds: list(row.effect),
+            unlockProgram,
+            unlockCondition: row.unlockcondition,
+        })
     }
     fail(groups.size > 0, 'Missing permanent cultivation levels')
     for (const group of groups.values()) {
         const levels = [...group.rows.keys()].sort((a, b) => a - b)
         fail(levels.length > 1 && levels.every((v, i) => v === i), 'Discontinuous permanent cultivation levels')
         group.max = levels.at(-1)
+        const leaves = group.rows.get(0).unlockProgram.leaves
+        group.assistant = leaves.length === 1 && leaves[0].tokens[0] === 80010 ? leaves[0].tokens[2] : 0
     }
     const model = {
         config,
+        systemId: id,
+        endingIds: new Set(
+            system.tables
+                .get('game_events_cul_end')
+                .filter((row) => row.systemId === id)
+                .map((row) => row.endingId),
+        ),
         aids,
         attrs,
         groups,
@@ -110,6 +146,30 @@ export function permanentModel(system, id) {
     }
     cache.set(id, model)
     return model
+}
+// These are the same table conditions for both activity models. Only trusted
+// committed ending receipts supply permanent eligibility,never UI telemetry.
+export function permanentRowUnlocked(model, ledger, row) {
+    if (!ledger || !row) return false
+    const endings = new Set(
+        Object.values(ledger.endings)
+            .map((entry) => entry.ending_id)
+            .filter((id) => model.endingIds.has(id)),
+    )
+    return (
+        evaluateFinishCondition(row.unlockProgram, ({ tokens: [kind, , value] }) => {
+            const unlocked =
+                kind === 80010
+                    ? ledger.unlocked.includes(value)
+                    : kind === 80003
+                      ? endings.size >= value
+                      : endings.has(value)
+            return unlocked ? 1 : 0
+        }).complete === true
+    )
+}
+export function permanentGroupUnlocked(model, ledger, group) {
+    return permanentRowUnlocked(model, ledger, group.rows.get(0))
 }
 const warnedModels = new WeakMap()
 function optionalModel(system, id) {
@@ -306,7 +366,7 @@ function checkedLedger(system, entry, id, owner) {
         fail(
             String(Number(key)) === key &&
                 group &&
-                ledger.unlocked.includes(group.assistant) &&
+                permanentGroupUnlocked(model, ledger, group) &&
                 uint(level) &&
                 level >= (ledger.version === 1 ? 1 : ledger.base_levels[key]) &&
                 group.rows.has(level),
@@ -323,7 +383,7 @@ function checkedLedger(system, entry, id, owner) {
         )
     for (const group of model.groups.values())
         fail(
-            ledger.unlocked.includes(group.assistant) === Object.hasOwn(ledger.levels, group.type),
+            permanentGroupUnlocked(model, ledger, group) === Object.hasOwn(ledger.levels, group.type),
             'Permanent cultivation default level is inconsistent',
         )
     const payments = new Map()
@@ -400,7 +460,7 @@ function addReceipt(model, ledger, info, source, now) {
     }
     ledger.unlocked = [...new Set([...ledger.unlocked, ...info.assist_ids])].sort((a, b) => a - b)
     for (const group of model.groups.values())
-        if (ledger.unlocked.includes(group.assistant) && !Object.hasOwn(ledger.levels, group.type)) {
+        if (permanentGroupUnlocked(model, ledger, group) && !Object.hasOwn(ledger.levels, group.type)) {
             ledger.levels[group.type] = 0
             ledger.base_levels[group.type] = 0
         }

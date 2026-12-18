@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { growupStaminaLimit } from './growup-definition-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -56,7 +57,8 @@ export function recoverGrowupStamina(tables, g, id, base) {
             }
         }
     }
+    const maximum = growupStaminaLimit(tables, g, id)
     const recovered = (BigInt(base) * BigInt(Math.max(0, modifier))) / 10000n,
         final = BigInt(stamina) + recovered
-    g.growup_stamina.stamina = Number(final > BigInt(config.maxStamina) ? BigInt(config.maxStamina) : final)
+    g.growup_stamina.stamina = Number(final > BigInt(maximum) ? BigInt(maximum) : final)
 }

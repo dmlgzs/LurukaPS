@@ -1,7 +1,13 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { spendCurrency } from './inventory.js'
-import { preparePermanent, permanentModel, permanentPayload } from './growup-permanent.js'
+import {
+    preparePermanent,
+    permanentModel,
+    permanentPayload,
+    permanentGroupUnlocked,
+    permanentRowUnlocked,
+} from './growup-permanent.js'
 
 export function upgradePermanent(c, r, catalog) {
     const { row, entry } = catalog.require(c.state, c.now, r.activity_id, [60])
@@ -19,7 +25,7 @@ export function upgradePermanent(c, r, catalog) {
     let ledger = preparePermanent(catalog.growup, entry, row.systemId, c.id, c.now)
     const group = model.groups.get(r.type)
     ensure(
-        ledger.unlocked.includes(group.assistant),
+        permanentGroupUnlocked(model, ledger, group),
         'Permanent cultivation assistant is locked',
         ErrorCode.ActivityGrowUpExcultivationCondLimit,
     )
@@ -53,6 +59,11 @@ export function upgradePermanent(c, r, catalog) {
     const level = ledger.levels[group.type],
         next = group.rows.get(level + 1)
     ensure(next, 'Permanent cultivation level is already maximal', ErrorCode.ActivityGrowUpInvalidParam)
+    ensure(
+        permanentRowUnlocked(model, ledger, next),
+        'Permanent cultivation target level is locked',
+        ErrorCode.ActivityGrowUpExcultivationCondLimit,
+    )
     const [, currency, amount] = next.cost
     try {
         spendCurrency(c.state, currency, amount)
