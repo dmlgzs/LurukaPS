@@ -17,8 +17,14 @@ import { clearCampaignPlayables, resetCampaignPlayableEntry } from '../src/campa
 import { ErrorCode } from '../src/error-codes.js'
 
 const cfg = configuration(),
-    tables = new Tables(cfg.tables),
-    dungeon = tables.find('dungeon', 10074)
+    tables = new Tables(cfg.tables)
+// Keep every assertion of the historical2525 contract. Current35102512
+// score80101 is covered by the real10074 flow in scene-combat-current.
+tables.cache.set(
+    'dungeon',
+    tables.get('dungeon').map((row) => (row.id === 10074 ? { ...row, victoryCondition: '2525#62071#1' } : row)),
+)
+const dungeon = tables.find('dungeon', 10074)
 function changed(name, transform) {
     return {
         dir: tables.dir,

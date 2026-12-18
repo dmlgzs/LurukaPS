@@ -89,7 +89,7 @@ export function campaignPlayableStagePlan(tables, map) {
     return out
 }
 export function localPlayableCampaignRoute(tables, dungeon) {
-    if (isCurrentPlayableCampaign(dungeon.id)) return currentPlayableCampaignRoute(tables, dungeon)
+    if (isCurrentPlayableCampaign(dungeon.id, tables)) return currentPlayableCampaignRoute(tables, dungeon)
     const condition = dungeon.victoryCondition
     if (!String(condition).startsWith('13060#')) return null
     const parts = localCampaignCondition(condition),
@@ -186,7 +186,7 @@ export function localPlayableCampaignRoute(tables, dungeon) {
 }
 export function localCampaignSatisfied(tables, state) {
     const run = state.storyCampaign
-    if (isCurrentPlayableCampaign(run?.dungeon_id)) return currentPlayableCampaignSatisfied(tables, state)
+    if (isCurrentPlayableCampaign(run?.dungeon_id, tables)) return currentPlayableCampaignSatisfied(tables, state)
     if (!run?.local_playable_condition || state.world.map_id !== run.map_id) return false
     if (!Number.isSafeInteger(run.instance_id) || run.instance_id <= 0) return false
     ensure(
