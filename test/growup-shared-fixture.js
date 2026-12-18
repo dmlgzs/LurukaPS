@@ -4,6 +4,12 @@ export function qualifiedGrowupFixture(name, starting = 201, difficulty = 0) {
     const f = petModelFixture(name)
     f.store.transact(f.session.id, 0, (s) => {
         s.tasks = []
+        // A post-main activity fixture must also stand at a real world return
+        // point; completing task records alone can leave the starter task map.
+        const origin = f.tables
+            .get('world_borthpos')
+            .find((point) => point.mainPoint && f.tables.find('world_city', point.cityId)?.type === 1)
+        Object.assign(s.world, f.tables.position(origin))
         const required = [
             ...f.tables
                 .get('task')
@@ -24,9 +30,7 @@ export function qualifiedGrowupFixture(name, starting = 201, difficulty = 0) {
         starting_difficult_lv: difficulty,
         select_assist_char_ids: [],
     })
-    f.store.transact(f.session.id, 0, (s) => {
-        s.world.map_id = f.game.activities.growup.config(60002).sceneID
-        s.world.client_loaded = true
-    })
+    f.call('ActivityGrowUpEnterReq', { activity_id: 60002 })
+    f.call('EnterWorldMap', { map_id: f.game.activities.growup.config(60002).sceneID, point_id: 0 })
     return { ...f, entry: () => f.state().activities[60002] }
 }

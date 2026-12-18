@@ -7,6 +7,7 @@ import { ErrorCode } from '../error-codes.js'
 import { growupDayStartPresentation } from '../growup-status-presentation.js'
 import { boundedSet } from '../combat-state.js'
 import { buyGrowupShop } from '../growup-shop.js'
+import { armCultPresentation } from '../cult-presentation-entry.js'
 export function registerGrowup(on, catalog) {
     on('ActivityGrowUpShopBuyReq', (c, r) => buyGrowupShop(c, catalog, r))
     on('ActivityGrowUpExcultivationReq', (c, r) => upgradePermanent(c, r, catalog))
@@ -64,6 +65,7 @@ export function registerGrowup(on, catalog) {
         const { row, entry, g } = context(c, r)
         ensure(g.cur_starting_id > 0, 'Cultivation run has not started', ErrorCode.ActivityGrowUpInvalidStage)
         system.prepare(entry, row.systemId, c.randomInt)
+        armCultPresentation(c, row, entry, g)
         pushPermanent(c, catalog)
         catalog.syncGrowupHistory(c, true)
         publish(c, row.id, g)

@@ -66,6 +66,7 @@ import { exitCultTrial } from './cult-trial.js'
 import { clearCultFormation } from '../cult-formation.js'
 import { cultActivityAttrExtra } from '../cult-activity-attributes.js'
 import { takePresentationReturn } from '../presentation-return.js'
+import { cultPresentationEntry } from '../cult-presentation-entry.js'
 import {
     addWorldMark,
     deleteWorldMarks,
@@ -431,6 +432,18 @@ export function registerWorld(on) {
         return {}
     })
     on('EnterWorldMap', (c, r) => {
+        const presentation = cultPresentationEntry(c, r)
+        if (presentation) {
+            if (presentation.returningTrial) return exitCultTrial(c)
+            if (c.state.world.map_id !== presentation.position.map_id) {
+                rememberMap(c, presentation.position.map_id)
+                delete c.state.combat
+            }
+            Object.assign(c.state.world, presentation.position)
+            worldSync(c, r)
+            syncBattle(c)
+            return {}
+        }
         const w = c.state.world,
             taskPoint = validateTaskTransfer(c.tables, c.state, r)
         c.rebornDoors?.transfer(c, r, taskPoint)
