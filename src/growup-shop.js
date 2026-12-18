@@ -133,6 +133,17 @@ function allowed(tables, entry, id, good) {
         growupShopBenefitAvailable(g, growupShopBenefit(tables, good))
     )
 }
+function stockState(tables, entry, id, good, item) {
+    const day = entry.growup.cur_growup_stage
+    if (
+        !allowed(tables, entry, id, good) ||
+        day > good.latesttime ||
+        (good.duration > 0 && day >= item.start_sell_day + good.duration)
+    )
+        return 3
+    if (item.is_sold && (good.duration > 0 || item.sold_day === day)) return 2
+    return 1
+}
 export function prepareGrowupShop(tables, entry, id) {
     if (!entry.growup?.cur_starting_id || !hasGrowupShop(tables, id)) return null
     const ledger = shopLedger(entry, id),
@@ -147,10 +158,15 @@ export function prepareGrowupShop(tables, entry, id) {
     if (ledger.day !== day) {
         for (const row of ledger.counts) row.cur_day_buy_times = 0
         ledger.day = day
+        for (const item of ledger.goods) {
+            const good = def.goods.find((row) => row.id === item.id)
+            if (good?.duration === 0 && item.is_sold && item.sold_day < day && item.start_sell_day <= item.sold_day)
+                item.start_sell_day = day
+        }
     }
     const live = (item) => {
         const row = def.goods.find((good) => good.id === item.id)
-        return row && day < item.start_sell_day + Math.max(1, row.duration) && (!item.is_sold || item.sold_day === day)
+        return row && stockState(tables, entry, id, row, item) === 1
     }
     for (const shop of def.shops) {
         let occupied = ledger.goods.filter(
@@ -160,16 +176,9 @@ export function prepareGrowupShop(tables, entry, id) {
             if (occupied >= shop.maxcount) break
             if (good.type !== shop.id || !allowed(tables, entry, id, good)) continue
             const old = ledger.goods.find((row) => row.id === good.id)
-            if (
-                old &&
-                (live(old) ||
-                    good.duration > 0 ||
-                    growupShopBenefit(tables, good).some((command) => command.kind === 'wanted'))
-            )
-                continue
+            if (old) continue
             const item = { id: good.id, start_sell_day: day, is_sold: false }
-            if (old) Object.assign(old, item)
-            else ledger.goods.push(item)
+            ledger.goods.push(item)
             occupied++
         }
     }
@@ -188,14 +197,11 @@ export function growupShopSnapshot(tables, entry, id, activityId) {
             data: ledger.goods
                 .filter((item) => {
                     const good = def.goods.find((row) => row.id === item.id)
-                    return good?.type === shop.id && (!item.is_sold || item.sold_day === ledger.day)
+                    return good?.type === shop.id
                 })
                 .map((item) => {
                     const good = def.goods.find((row) => row.id === item.id),
-                        expired =
-                            g.cur_growup_stage >= item.start_sell_day + Math.max(1, good.duration) ||
-                            g.cur_growup_stage > good.latesttime,
-                        state = item.is_sold ? 2 : !allowed(tables, entry, id, good) ? 0 : expired ? 3 : 1
+                        state = stockState(tables, entry, id, good, item)
                     return {
                         id: good.id,
                         start_sell_day: item.start_sell_day,
@@ -251,7 +257,7 @@ export function buyGrowupShop(c, catalog, request) {
         ErrorCode.FunctionClosed,
     )
     ensure(
-        item && !item.is_sold && g.cur_growup_stage < item.start_sell_day + Math.max(1, good.duration),
+        item && stockState(c.tables, entry, row.systemId, good, item) === 1,
         'Cultivation shop good is not on sale',
         ErrorCode.ActivityGrowUpInvalidParam,
     )

@@ -177,8 +177,7 @@ test('credit debt is also due after a legal final examination sweep and insuffic
     try {
         const { good, terms } = creditCheckpoint(f, 3)
         f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id: good.id })
-        // Two more real stocked purchases make the deferred total exceed the
-        // final prize surplus; do not invent an oversized base-debt fixture.
+        // Build debt from real stocked purchases, not an invented base bill.
         const extra = growupShopSnapshot(f.tables, f.entry(), 60002, 60002)
             .datas.filter((shop) => shop.type === 3)
             .flatMap((shop) => shop.data)
@@ -193,6 +192,20 @@ test('credit debt is also due after a legal final examination sweep and insuffic
             .slice(0, 2)
         assert.equal(extra.length, 2)
         for (const row of extra) f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id: row.id })
+        // Newly vacant slots are replenished on purchase, without waiting a day.
+        const later = growupShopSnapshot(f.tables, f.entry(), 60002, 60002)
+            .datas.filter((shop) => shop.type === 3)
+            .flatMap((shop) => shop.data)
+            .filter((item) => item.state === 1)
+            .map((item) =>
+                f.tables.get('game_events_cul_shop').find((row) => row.systemId === 60002 && row.id === item.id),
+            )
+            .filter((row) => row.debt)
+            .sort(
+                (a, b) => growupShopDebtTerms(f.tables, 60002, b).total - growupShopDebtTerms(f.tables, 60002, a).total,
+            )[0]
+        assert(later)
+        f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id: later.id })
         const due = wallet(f).card_base.reduce((sum, bill) => sum + bill.money, 0)
         assert(due > 60000)
         const run = f.entry().growup.guid

@@ -15,6 +15,7 @@ import {
     spendGrowupMoney,
     growupTrainingPrice,
     addGrowupStageDebt,
+    growupFinanceState,
 } from './growup-finance.js'
 import { addGrowupCounter } from './growup-counters.js'
 import { ErrorCode } from './error-codes.js'
@@ -77,8 +78,8 @@ export class GrowupSystem {
             cur_starting_id: 0,
             cur_cost_expedition_count: 0,
             action_count: 0,
-            growup_stamina: { stamina: config.defaultStamina },
-            rest_interact_chance: config.diceamount,
+            growup_stamina: { stamina: config.defaultStamina, max_stamina: config.maxStamina },
+            rest_interact_chance: 1,
             growup_mood: { mood_level: config.defaultMood },
             growup_train_attr: this.tables
                 .get('game_events_cul_attr')
@@ -110,6 +111,29 @@ export class GrowupSystem {
         const g = (entry.growup ??= this.fresh(id))
         this.permanentEntries.set(g, entry)
         this.runSystems.set(g, id)
+        if (
+            g.cur_starting_id &&
+            g.cur_stage >= 1 &&
+            g.cur_stage <= 3 &&
+            g.cur_growup_trail_stage === g.cur_stage &&
+            g.action_count === 0 &&
+            entry.growupRuntime?.expeditionRemainingVersion === 1
+        ) {
+            const config = this.config(id),
+                last = Array.from({ length: g.cur_stage }, (_, i) => config[`trainingDayNum${i + 1}`]).reduce(
+                    (a, b) => a + b,
+                    0,
+                )
+            if (g.cur_growup_stage === last + 1) {
+                entry.growupRuntime.pendingDayRecovery = {
+                    original_day: g.cur_growup_stage,
+                    original_action_count: g.action_count,
+                    basis: 'known-local-premature-examination-day-advance-no-clock-refund',
+                }
+                g.cur_growup_stage = last
+                g.action_count = config.actionCount
+            }
+        }
         if (g.cond_round_data && Object.hasOwn(g.cond_round_data, 'event_step_count')) {
             entry.growupRuntime ??= {}
             entry.growupRuntime.eventStepsAtStart = Math.max(
@@ -142,8 +166,7 @@ export class GrowupSystem {
         }
         this.normalizeTrainingExperience(entry, id)
         // No unrecorded interaction budget is backfilled into an old live phase.
-        if (g.rest_interact_chance === undefined)
-            g.rest_interact_chance = g.cur_starting_id ? 0 : this.config(id).diceamount
+        if (g.rest_interact_chance === undefined) g.rest_interact_chance = g.cur_starting_id ? 0 : 1
         // Old saves omitted the step's choices. The current UI reads this
         // list, not the table's option field, to decide between choices/Next.
         for (const event of g.event_datas) {
@@ -176,10 +199,22 @@ export class GrowupSystem {
     normalizeTrainingExperience(entry, id) {
         const g = entry.growup,
             runtime = entry.growupRuntime ?? {}
-        if (runtime.trainingExpVersion === 1) return true
+        if (runtime.trainingExpVersion === 2) return true
+        if (runtime.trainingExpVersion === 1) {
+            const rows = this.tables.get('game_events_cul_train').filter((row) => row.systemId === id)
+            entry.growupRuntime = { ...runtime, trainingExpVersion: 2 }
+            if (rows.length && rows.every((row) => row.addEXP === 0) && g.growup_train_exp > 0) {
+                entry.growupRuntime.optionExperienceTotalMigration = {
+                    original: g.growup_train_exp,
+                    basis: 'current-training-addEXP-is-zero',
+                }
+                g.growup_train_exp = 0
+            }
+            return true
+        }
         if (runtime.trainingExpVersion !== undefined) return false
         if (!g.cur_starting_id) {
-            entry.growupRuntime = { ...runtime, trainingExpVersion: 1 }
+            entry.growupRuntime = { ...runtime, trainingExpVersion: 2 }
             return true
         }
         const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
@@ -239,7 +274,7 @@ export class GrowupSystem {
             trainingExpVersion: 1,
             ...(!cumulative ? { trainingExpMigration: { from: 'level-remainder', original } } : {}),
         }
-        return true
+        return this.normalizeTrainingExperience(entry, id)
     }
     normalizeTrialSelection(g, id) {
         if (!g.cur_starting_id || g.cur_stage < 1 || g.cur_stage > 3) return
@@ -353,7 +388,8 @@ export class GrowupSystem {
                     'Invalid maximum stamina effect',
                     ErrorCode.GameConfig,
                 )
-                g.max_stamina_add = (g.max_stamina_add ?? 0) + amount
+                g.growup_stamina.max_stamina = growupStaminaLimit(this.tables, g, id) + amount
+                delete g.max_stamina_add
             } else if (row.type === 39) {
                 const entry = this.permanentEntries.get(g)
                 ensure(entry, 'Cultivation shop owner is unavailable', ErrorCode.GameConfig)
@@ -395,7 +431,7 @@ export class GrowupSystem {
                     advanceGrowupStatusCounts(this.tables, g, id, 'wanted')
             } else if (row.type === 49) {
                 const [option, amount] = row.param.split('#').map(Number)
-                addGrowupTrainingExperience(this.tables, g, id, option, amount)
+                addGrowupTrainingExperience(this.tables, g, id, option, amount, { countGlobal: false })
             } else if (row.type === 43) {
                 const [key, minimum, maximum] = row.param.split('#').map(Number)
                 ensure(
@@ -452,6 +488,9 @@ export class GrowupSystem {
     afterAction(entry, id, dayChanged, randomInt) {
         const g = entry.growup,
             runtime = (entry.growupRuntime ??= {})
+        // On an examination day the third action closes the day's panel but
+        // the official date/clocks stay put until the examination is accepted.
+        if (g.cur_growup_trail_stage === g.cur_stage) return
         if (dayChanged) {
             for (const event of g.event_datas) event.duration = Math.max(0, event.duration - 1)
             advanceGrowupStatusCounts(this.tables, g, id, 'day')
@@ -532,7 +571,7 @@ export class GrowupSystem {
         entry.growupRuntime = {
             expeditionRemainingVersion: 1,
             eventStepsAtStart: g.cond_accum_data.event_step_count ?? 0,
-            trainingExpVersion: 1,
+            trainingExpVersion: 2,
             eventScheduleVersion: 1,
             eventsPreparedDay: 1,
         }
@@ -591,14 +630,16 @@ export class GrowupSystem {
         g.final_score = String(score.total)
         const owner = this.permanentEntries.get(g)
         if (owner) (owner.growupRuntime ??= {}).finalScoreVersion = score.version
-        const snapshot = {
-            id: ending.endingId,
-            top_rating: g.final_score,
-            chrs: structuredClone(g.assist_chars),
-            attrs: structuredClone(g.growup_train_attr),
-            trails: structuredClone(g.trails),
-            starting_ids: [g.cur_starting_id],
-        }
+        const credit = growupFinanceState(this, g, id),
+            snapshot = {
+                id: ending.endingId,
+                top_rating: g.final_score,
+                chrs: structuredClone(g.assist_chars),
+                attrs: structuredClone(g.growup_train_attr),
+                trails: structuredClone(g.trails),
+                starting_ids: [g.cur_starting_id],
+                ...(credit ? { credit_card: structuredClone(credit) } : {}),
+            }
         const book = g.end_data.complete_end,
             old = book.find((x) => x.id === ending.endingId)
         if (!old) book.push(snapshot)
@@ -638,17 +679,18 @@ export class GrowupSystem {
         const config = this.config(id)
         g.action_count++
         if (g.action_count < config.actionCount) return false
-        g.action_count = 0
-        g.cur_growup_stage++
-        g.cur_cost_expedition_count = config.expeditionCount
         const last = Array.from({ length: g.cur_stage }, (_, i) => config[`trainingDayNum${i + 1}`]).reduce(
             (n, x) => n + x,
             0,
         )
-        if (g.cur_growup_stage > last) {
+        if (g.cur_growup_stage >= last) {
             g.cur_growup_trail_stage = g.cur_stage
             g.cur_cost_expedition_count = 0
             this.normalizeTrialSelection(g, id)
+        } else {
+            g.action_count = 0
+            g.cur_growup_stage++
+            g.cur_cost_expedition_count = config.expeditionCount
         }
         g.day_start_snapshot = {
             train_attrs: structuredClone(g.growup_train_attr),
@@ -656,10 +698,28 @@ export class GrowupSystem {
         }
         return true
     }
+    completeTrialDay(entry, id, randomInt) {
+        const g = entry.growup,
+            config = this.config(id)
+        g.cur_stage++
+        g.cur_growup_stage =
+            Array.from({ length: g.cur_stage - 1 }, (_, i) => config[`trainingDayNum${i + 1}`]).reduce(
+                (a, b) => a + b,
+                0,
+            ) + 1
+        g.action_count = 0
+        g.cur_cost_expedition_count = config.expeditionCount
+        g.is_touch_head = 0
+        this.afterAction(entry, id, true, randomInt)
+        g.day_start_snapshot = {
+            train_attrs: structuredClone(g.growup_train_attr),
+            statuses: structuredClone(g.growup_status),
+        }
+    }
     train(entry, id, optionId, randomInt) {
         const g = this.requireRun(entry, id)
         ensure(
-            entry.growupRuntime?.trainingExpVersion === 1,
+            entry.growupRuntime?.trainingExpVersion === 2,
             'Saved training experience cannot be safely reconciled',
             ErrorCode.FunctionClosed,
         )
@@ -845,6 +905,7 @@ export class GrowupSystem {
                 attrs: x.attrs,
                 trails: x.trails,
                 starting_ids: x.starting_ids,
+                ...(x.credit_card ? { credit_card: structuredClone(x.credit_card) } : {}),
             })),
         }
     }
@@ -966,7 +1027,15 @@ export class GrowupSystem {
                 }
                 traitBonus += Math.max(0, bonus)
             }
-            const roll = randomInt(6) + 1,
+            ensure(
+                Number.isSafeInteger(config.diceamount) && config.diceamount > 0 && config.diceamount <= 32,
+                'Cultivation dice count is unavailable',
+                ErrorCode.GameConfig,
+            )
+            const roll = Array.from({ length: config.diceamount }, () => randomInt(6) + 1).reduce(
+                    (sum, value) => sum + value,
+                    0,
+                ),
                 totalBonus = attrBonus + traitBonus,
                 total = roll + totalBonus
             identified = !option.checkType || total >= option.checkDifficulty

@@ -4,6 +4,7 @@ import samples from './fixtures/growup60002-official-20261218.json' with { type:
 import { qualifiedGrowupFixture } from './growup-shared-fixture.js'
 import { growupFinanceState } from '../src/growup-finance.js'
 import { committedPlayer } from './helpers/committed-player.js'
+import { growupShopSnapshot } from '../src/growup-shop.js'
 
 test('official60002 opening and knife purchase match bill history, future liability and total issued debt', () => {
     const f = qualifiedGrowupFixture('growup-official-credit-contract')
@@ -23,6 +24,9 @@ test('official60002 opening and knife purchase match bill history, future liabil
         })
         f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id: samples.knife.goodId })
         assert.deepEqual(f.entry().growupFinance.data, samples.knife.after)
+        const shop = growupShopSnapshot(f.tables, f.entry(), 60002, 60002).datas.find((row) => row.type === 3)
+        assert.equal(shop.data.find((row) => row.id === 87).state, 3)
+        assert.equal(shop.data.find((row) => row.id === 88).state, 1, 'next grade is stocked immediately on purchase')
         f.store.flushPending()
         assert.deepEqual(
             committedPlayer(f.store, f.session.id).persisted.activities[60002].growupFinance.data,

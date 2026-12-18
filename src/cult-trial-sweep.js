@@ -10,6 +10,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { growupArchiveSnapshot } from './growup-archive.js'
 import { cultTrialAttributeChanges } from './growup-reward-modifiers.js'
+import { growupDayStartPresentation } from './growup-status-presentation.js'
 
 export function sweepCultTrial(c, r, catalog) {
     ensure(!r.archive_id, 'Archived endless cultivation cannot be swept', ErrorCode.CultTrailCannotSweep)
@@ -77,7 +78,11 @@ export function sweepCultTrial(c, r, catalog) {
         'Cultivation sweep settlement configuration unavailable',
         ErrorCode.ActivityInvalidGrowUpConf,
     )
-    const changes = growupTrialAttributeChanges(c.tables, g, trial, 3)
+    const daySnapshot = {
+            train_attrs: structuredClone(g.growup_train_attr),
+            statuses: structuredClone(g.growup_status),
+        },
+        changes = growupTrialAttributeChanges(c.tables, g, trial, 3)
     for (const change of changes)
         g.growup_train_attr.find((x) => x.attr_id === change.attr_id).attr_value += change.attr_value
     // 06005073 uses the table's third skipScore and a three-star UI result.
@@ -108,10 +113,7 @@ export function sweepCultTrial(c, r, catalog) {
         const completed = system.finish(g, row.systemId, trial)
         commitPermanentEnding(c, catalog, row, entry, completed, 'sweep-completion')
     } else {
-        g.cur_stage++
-        g.action_count = 0
-        g.cur_cost_expedition_count = system.config(row.systemId).expeditionCount
-        system.prepare(entry, row.systemId, c.randomInt)
+        system.completeTrialDay(entry, row.systemId, c.randomInt)
     }
     c.pushBefore('CSProtoActivityGrowUpAttrChangeSync', {
         activity_id: row.id,
@@ -119,6 +121,11 @@ export function sweepCultTrial(c, r, catalog) {
         growup_attr_change: changes,
     })
     catalog.notify(c, true)
+    if (trial.phase !== 3)
+        c.pushBefore('CSProtoActivityGrowUpDayChangeSync', {
+            activity_id: row.id,
+            snapshot: growupDayStartPresentation(c.tables, daySnapshot),
+        })
     c.pushBefore('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(catalog, c.state, [row.id]))
     return {}
 }

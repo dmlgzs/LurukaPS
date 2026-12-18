@@ -86,7 +86,7 @@ export function applyGrowupShopBenefits(system, entry, id, commands, randomInt) 
             ensure(row, 'Cultivation shop status is unavailable', ErrorCode.GameConfig)
             grantGrowupStatus(g, row, entry)
         } else if (command.kind === 'train-experience')
-            addGrowupTrainingExperience(system.tables, g, id, command.option, command.amount)
+            addGrowupTrainingExperience(system.tables, g, id, command.option, command.amount, { countGlobal: false })
         else if (command.kind === 'random') {
             ensure(command.outcomes.length, 'Cultivation shop random outcomes are unavailable', ErrorCode.GameConfig)
             applyGrowupShopBenefits(system, entry, id, command.outcomes[randomInt(command.outcomes.length)], randomInt)

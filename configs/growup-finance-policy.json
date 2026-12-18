@@ -16,7 +16,7 @@
         "currentLiability": "exclude-future-bills",
         "history": "zero-issued-one-paid"
     },
-    "goodsLifetime": "training-days-zero-duration-one-day-latesttime-last-admission",
+    "goodsLifetime": "zero-duration-reusable-after-day-reset-positive-duration-training-day-window",
     "todo": [
         "商店库存和破产结束采用用户批准的本地规则，不冒称官方后台行为。",
         "type34当前三元组按金额/出征阶段/债务分类解释；当前末项均为基础债务1，未扩展未知类型。",

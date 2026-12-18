@@ -329,7 +329,7 @@ export class ActivityCatalog {
                 }
             } else if (row.type === 40) data.double_drop = { data: [], reset_time: String(now) }
             else if (row.type === 60)
-                data.grow_up = growupPresentation(this.tables, this.growup.ensure(entry, row.systemId))
+                data.grow_up = growupPresentation(this.tables, this.growup.ensure(entry, row.systemId), row.systemId)
             else if (row.type === 80) data.tour_group = this.tours.snapshot(entry, row, now)
             else if (row.type === 150) data.activity_follow = followActivitySnapshot(this.tables, entry, row)
             else if (row.type === 130) data.kibo_survey = kiboSurveySnapshot(this.external, state, row.id, now, facts)
