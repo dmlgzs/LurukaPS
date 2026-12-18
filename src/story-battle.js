@@ -9,7 +9,9 @@ import { enemyDefinition } from './enemy-state.js'
 import { u64, combatState } from './combat-state.js'
 import { createHash } from 'node:crypto'
 import { guidedKillRule } from './guided-conditions.js'
-import { recordGuidedKill } from './task-kills.js'
+import { recordGuidedKill, guidedKillMatchesTarget } from './task-kills.js'
+import { taskEnemyGroups } from './task-enemy-groups.js'
+import { worldView } from './world-object-draft.js'
 import { recordCombatEnemyDeath } from './combat-enemy-lifecycle.js'
 import { teachingKillReady } from './teaching-kill-conditions.js'
 import { taskOverrideNodeIds } from './task-action-data.js'
@@ -33,24 +35,28 @@ export function activeStoryGroup(tables, state, def, world, graphs) {
                     const row = world.find('worldmap_' + state.world.map_id, def.object_id)
                     return { task, group: row && tables.find('world_enemy_group', row.expandId) }
                 }
+                const scopedDungeon =
+                    state.storyCampaign?.map_id === state.world.map_id &&
+                    state.storyCampaign.status === 2 &&
+                    state.storyCampaign.task_ids?.includes(task.task_id) &&
+                    (!b?.mapData?.sceneId || b.mapData.sceneId === state.world.map_id)
                 if (
                     q.conditionId === 2518 &&
-                    b?.mapData?.sceneId === state.world.map_id &&
-                    b.mapData.targetId === def.object_id
+                    ((b?.mapData?.sceneId === state.world.map_id && b.mapData.targetId === def.object_id) ||
+                        scopedDungeon)
                 ) {
                     const rule = guidedKillRule(b.__type_TaskCondGuidedAchievementsData?.achievId)
                     const row = world.find('worldmap_' + state.world.map_id, def.object_id)
-                    const group = row && tables.find('world_enemy_group', row.expandId)
-                    const enemy = tables.find('enemy', def.config_id)
-                    if (
-                        rule &&
-                        group &&
-                        (!rule.monsterId || rule.monsterId === def.config_id) &&
-                        (!rule.groupId || rule.groupId === group.id) &&
-                        (!rule.monsterType || rule.monsterType === enemy?.enemyType) &&
-                        (![1, 2].includes(rule.sceneType) ||
-                            tables.find('world_city', state.world.map_id)?.type === rule.sceneType)
+                    const runtime =
+                        worldView(state)?.[state.world.map_id + ':' + def.object_id] ??
+                        state.storyCampaign?.scene_objects?.find((item) => item.obj_id === def.object_id)
+                    const actor = runtime?.expand_data?.battle_group?.monsters?.find((item) => item.uid === def.uuid)
+                    const controlled = taskEnemyGroups(tables, state).find(
+                        (item) => item.taskId === task.task_id && item.objectId === def.object_id,
                     )
+                    const groupId = controlled?.groupId ?? actor?.obj_key?.group_id ?? row?.expandId
+                    const group = groupId && tables.find('world_enemy_group', groupId)
+                    if (rule && group && guidedKillMatchesTarget(tables, state, def, rule, world))
                         return { task, group }
                 }
                 const enemies = b?.__type_TaskCondEnemiesGroupData
@@ -134,7 +140,7 @@ export function registerStoryBattle(on, tables) {
                 continue
             const teaching = teachingKillReady(tables, c.state, def.object_id, c.now, c.arena_now_ms)
             const target =
-                    activeStoryGroup(tables, c.state, def, world, graphs) ??
+                    activeStoryGroup(tables, c.state, { ...def, uuid }, world, graphs) ??
                     (teaching ? { group: teaching.group } : null),
                 group = target?.group
             const profile = profiles.find((p) => p.battleFsmType === group?.battleFsmType)
@@ -236,8 +242,9 @@ export function recoverFailedStoryKills(c, protocol, filename, handler) {
                 .digest('hex')
             if (hash !== record.payload_sha256) continue
             const targets = request.guid.map((id) => {
-                const def = enemyDefinition(c.tables, c.state, u64(id))
-                return def && activeStoryGroup(c.tables, c.state, def, world, graphs)
+                const uuid = u64(id),
+                    def = enemyDefinition(c.tables, c.state, uuid)
+                return def && activeStoryGroup(c.tables, c.state, { ...def, uuid }, world, graphs)
             })
             if (targets.some((target) => !target || time < (target.task.start_time ?? Infinity) * 1000)) continue
             if (request.guid.every((id) => c.state.storyKillReceipts?.[`${c.state.world.map_id}:${id}`])) continue
