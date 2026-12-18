@@ -19,6 +19,7 @@ import { staticTimeRows, shopTimeDefinitions, mergeCommonTime } from './time-def
 import { mallCommonTimeDefinitions } from './mall-time-policy.js'
 import { activityWindow, activityUnlocked, activityGuideIssues } from './activity-access.js'
 import { activityTeachingComplete } from './activity-teaching.js'
+import { conditionCommonTimes } from './condition-time.js'
 import { versionSignSnapshot } from './activity-version-sign.js'
 import { followActivitySnapshot } from './activity-follow.js'
 import { activityLoginDayValue } from './activity-login-days.js'
@@ -280,6 +281,7 @@ export class ActivityCatalog {
         for (const source of this.commonTimeSources)
             for (const row of source(now).data_list) mergeCommonTime(times, row)
         for (const row of mallCommonTimeDefinitions(this.tables)) mergeCommonTime(times, row)
+        for (const row of conditionCommonTimes(this.tables, now)) mergeCommonTime(times, row)
         // Unknown mall IDs still need explicit policy or authorized definitions.
         return { data_list: [...times.values()] }
     }

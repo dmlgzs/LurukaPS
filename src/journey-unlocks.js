@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { preparedSystemAccess } from './system-access.js'
+import { conditionTimeRule } from './condition-time.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const parse = (text) =>
@@ -11,6 +12,17 @@ const parse = (text) =>
 export function compileJourneyUnlocks(tables, text) {
     return parse(text).map((rule) => {
         ensure(rule.every(uint), 'Malformed journey unlock configuration', ErrorCode.JourneyConfError)
+        if (rule[0] === 16075)
+            ensure(conditionTimeRule(tables, rule), 'Malformed journey time condition', ErrorCode.JourneyConfError)
+        if (rule[0] === 2008)
+            ensure(
+                rule.length === 2 &&
+                    rule[1] > 0 &&
+                    tables.find('task', rule[1]) &&
+                    tables.find('common_condition', rule[0])?.name === 'GetTask',
+                'Malformed journey active-task condition',
+                ErrorCode.JourneyConfError,
+            )
         if (rule[0] === 15017)
             ensure(
                 rule.length === 2 && rule[1] > 0 && tables.find('home_level', rule[1]),

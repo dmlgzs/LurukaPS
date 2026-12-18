@@ -27,6 +27,7 @@ import { journeyAbyssRule, journeyAbyssValue } from './journey-abyss.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { taskNodeCompleted } from './tasks.js'
+import { conditionTimeValue } from './condition-time.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { guidedConditionValue } from './guided-conditions.js'
 import { grantRewards, parseRewards } from './rewards.js'
@@ -245,12 +246,16 @@ export function journeyModel(tables) {
         sourceNodes = new Map(),
         sourceEntrusts = new Set(),
         sourceReputations = new Set(),
-        sourceSystems = new Set()
+        sourceSystems = new Set(),
+        sourceTimes = new Set(),
+        sourceActiveTasks = new Set()
     const index = ([kind, id, node]) => {
         if (kind === 13044) sourceEntrusts.add(id)
         if (kind === 61001) sourceReputations.add(id)
         if (kind === 12042) sourceSystems.add(id)
         if (kind === 2007) sourceTasks.add(id)
+        if (kind === 2008) sourceActiveTasks.add(id)
+        if (kind === 16075) sourceTimes.add(id)
         if (kind === 12045) {
             sourceTasks.add(id)
             if (!sourceNodes.has(id)) sourceNodes.set(id, new Set())
@@ -279,6 +284,9 @@ export function journeyModel(tables) {
         sourceEntrustIds: [...sourceEntrusts].sort((a, b) => a - b),
         sourceReputationIds: [...sourceReputations].sort((a, b) => a - b),
         sourceSystemIds: [...sourceSystems].sort((a, b) => a - b),
+        sourceTimeIds: [...sourceTimes].sort((a, b) => a - b),
+        sourceActiveTaskIds: [...sourceActiveTasks].sort((a, b) => a - b),
+        timeFacts: (now) => new Map([...sourceTimes].map((id) => [id, conditionTimeValue(tables, id, now)])),
         systemFacts: (state) => journeySystemFacts(tables, [...sourceSystems], state),
         worldPointSignature: (state) => worldPointCompletionSignature(tables, state),
         duelAreaSignature: (state) => journeyDuelAreaSignature(tables, state),
@@ -300,6 +308,7 @@ export function journeyLedger(state) {
     const ledger = (state.journey ??= { version: 1, targets: {}, tasks: {}, traceId: 0, pointMask: 0, windowShow: 0 })
     ledger.targetRevision ??= 0
     ledger.claimRevision ??= 0
+    ledger.unlockRevision ??= 0
     return checkedJourneyLedger(ledger)
 }
 function checkedJourneyLedger(ledger) {
@@ -309,9 +318,14 @@ function checkedJourneyLedger(ledger) {
             !Array.isArray(readDraftField(ledger, 'targets')) &&
             ledger.tasks &&
             !Array.isArray(ledger.tasks) &&
-            [ledger.traceId, ledger.pointMask, ledger.windowShow, ledger.targetRevision, ledger.claimRevision].every(
-                uint,
-            ),
+            [
+                ledger.traceId,
+                ledger.pointMask,
+                ledger.windowShow,
+                ledger.targetRevision,
+                ledger.claimRevision,
+                ledger.unlockRevision ?? 0,
+            ].every(uint),
         'Malformed journey ledger',
         ErrorCode.JourneyTypeDateError,
     )
@@ -435,7 +449,12 @@ function entrustFacts(model, state) {
         }),
     )
 }
-function sourceFacts(model, state) {
+function activeTaskFacts(model, state) {
+    const tasks = state.tasks ?? []
+    ensure(Array.isArray(tasks), 'Malformed active task list', ErrorCode.GameConfig)
+    return new Set(tasks.filter((row) => model.sourceActiveTaskIds.includes(row.task_id)).map((row) => row.task_id))
+}
+function sourceFacts(model, state, now) {
     const completed = new Set()
     for (const record of state.taskRecords ?? [])
         if (record.count > 0 && model.sourceTaskSet.has(record.task_id)) completed.add(record.task_id)
@@ -446,7 +465,9 @@ function sourceFacts(model, state) {
         entrusts = entrustFacts(model, state),
         homeLevel = state.home?.level ?? 0,
         reputations = journeyReputationFacts(model, state),
-        systems = model.systemFacts(state)
+        systems = model.systemFacts(state),
+        activeTasks = activeTaskFacts(model, state),
+        times = model.timeFacts(now)
     ensure(uint(homeLevel), 'Malformed journey home level', ErrorCode.GameConfig)
     const key = [
         level,
@@ -456,8 +477,10 @@ function sourceFacts(model, state) {
         ...model.sourceTaskIds.map((id) => (completed.has(id) ? 1 : 0)),
         ...model.sourceNodePairs.map(([id, node]) => (nodes.has(id + ':' + node) ? 1 : 0)),
         ...model.sourceEntrustIds.map((id) => entrusts.get(id)),
+        ...model.sourceActiveTaskIds.map((id) => Number(activeTasks.has(id))),
+        ...model.sourceTimeIds.map((id) => Number(times.get(id))),
     ].join(',')
-    return { completed, nodes, entrusts, level, homeLevel, reputations, systems, key }
+    return { completed, nodes, entrusts, level, homeLevel, reputations, systems, activeTasks, times, key }
 }
 function syncKey(ledger, facts) {
     return [
@@ -467,13 +490,14 @@ function syncKey(ledger, facts) {
         ledger.traceId,
         ledger.pointMask,
         ledger.windowShow,
+        ledger.unlockRevision,
     ].join('/')
 }
 function bump(ledger, field) {
     ensure(uint(ledger[field] + 1), 'Journey revision overflow', ErrorCode.JourneyTypeDateError)
     ledger[field]++
 }
-function evaluation(model, state, facts = sourceFacts(model, state)) {
+function evaluation(model, state, now, facts = sourceFacts(model, state, now)) {
     const ledger = journeyLedger(state),
         unlocked = new Map(),
         completed = new Map(),
@@ -487,6 +511,8 @@ function evaluation(model, state, facts = sourceFacts(model, state)) {
             if (kind === 61001) return (facts.reputations.get(id) ?? 0) >= node
             if (kind === 12042) return facts.systems.get(id) === true
             if (kind === 2007) return facts.completed.has(id)
+            if (kind === 2008) return facts.activeTasks.has(id)
+            if (kind === 16075) return facts.times.get(id) === true
             if (kind === 12045) return facts.nodes.has(id + ':' + node)
             if (kind === 13044)
                 return uint(id) && id > 0 && uint(node) && node > 0 && (facts.entrusts.get(id) ?? 0) >= node
@@ -503,9 +529,43 @@ function evaluation(model, state, facts = sourceFacts(model, state)) {
         if (pendingUnlock.has(id)) return false
         const row = model.byTask.get(id)
         if (!row) return false
+        const receipt = ledger.tasks[id]?.unlock_receipt
+        if (receipt) {
+            ensure(
+                receipt.version === 1 &&
+                    receipt.origin === 'LOCAL' &&
+                    typeof receipt.condition === 'string' &&
+                    uint(receipt.time),
+                'Journey unlock receipt is malformed',
+                ErrorCode.GameConfig,
+            )
+            if (receipt.condition === row.unlockCondition) {
+                pendingUnlock.add(id)
+                const value = tabUnlocked(row.tabId)
+                pendingUnlock.delete(id)
+                unlocked.set(id, value)
+                return value
+            }
+        }
         pendingUnlock.add(id)
         const value = tabUnlocked(row.tabId) && rules(row.unlockRules)
         pendingUnlock.delete(id)
+        // GetTask is a current-task predicate, not an alias for task history.
+        // Persist first observed eligibility for cards which gate on it so
+        // completing/removing that task cannot revoke the card's reward path.
+        // This is a LOCAL server receipt, never inferred from old completions.
+        if (value && now !== undefined && row.unlockRules.some(([kind]) => kind === 2008)) {
+            ledger.tasks[id] = {
+                ...ledger.tasks[id],
+                unlock_receipt: {
+                    version: 1,
+                    origin: 'LOCAL',
+                    condition: row.unlockCondition,
+                    time: now,
+                },
+            }
+            bump(ledger, 'unlockRevision')
+        }
         unlocked.set(id, value)
         return value
     }
@@ -525,11 +585,11 @@ function evaluation(model, state, facts = sourceFacts(model, state)) {
     }
     return { facts, tabUnlocked, isUnlocked, isComplete }
 }
-export function journeyUnlocked(model, state, task) {
-    return evaluation(model, state).isUnlocked(task.id)
+export function journeyUnlocked(model, state, task, now) {
+    return evaluation(model, state, now).isUnlocked(task.id)
 }
-export function taskComplete(model, state, id) {
-    return evaluation(model, state).isComplete(id)
+export function taskComplete(model, state, id, now) {
+    return evaluation(model, state, now).isComplete(id)
 }
 export function observeJourney(tables, state, kinds, now) {
     const model = journeyModel(tables),
@@ -584,10 +644,10 @@ export function journeyPoints(model, state) {
         0,
     )
 }
-export function journeySnapshot(tables, state) {
+export function journeySnapshot(tables, state, now) {
     const model = journeyModel(tables),
         ledger = journeyLedger(state),
-        resolver = evaluation(model, state)
+        resolver = evaluation(model, state, now)
     const snapshot = {
         journey_group: model.tabs.map((row) => ({
             group_id: row.id,
@@ -649,7 +709,7 @@ export function claimJourney(c, request) {
         ensure(target || task, 'Unknown journey reward target', ErrorCode.JourneyConfError)
         const owner = task ?? model.byTask.get(model.owner.get(id))
         ensure(owner, 'Journey target is not referenced by an active task', ErrorCode.JourneyConfError)
-        ensure(journeyUnlocked(model, c.state, owner), 'Journey stage is locked', ErrorCode.JourneyTypeLock)
+        ensure(journeyUnlocked(model, c.state, owner, c.now), 'Journey stage is locked', ErrorCode.JourneyTypeLock)
         if (target) {
             // Retain explicitly addressed target compatibility; current CBT3
             // UI sends the owning journey_task ID, not this target ID.
@@ -659,7 +719,8 @@ export function claimJourney(c, request) {
         // PageStarJourney.ReqCurPanelReward (0602a11b) sends every displayed
         // task ID. Claim its ready targets even while the card is incomplete.
         for (const targetId of task.ids) addTarget(model.byTarget.get(targetId), false)
-        if (!ledger.tasks[id]?.claimed && taskComplete(model, c.state, id)) claims.push({ id, target: null, row: task })
+        if (!ledger.tasks[id]?.claimed && taskComplete(model, c.state, id, c.now))
+            claims.push({ id, target: null, row: task })
     }
     const rewards = grantRewards(
         c.tables,
@@ -747,6 +808,8 @@ function sourceRevisions(state, model, now) {
         entrust: [...entrustFacts(model, state)].map(([id, stars]) => `${id}:${stars}`).join(','),
         abyss: model.sourceAbyssIds.map((id) => `${id}:${model.abyssPassedValue(state, id)}`).join(','),
         abyssStars: model.abyssStarSignature(state, now),
+        activeTasks: [...activeTaskFacts(model, state)].sort((a, b) => a - b).join(','),
+        conditionTimes: [...model.timeFacts(now)].map(([id, open]) => `${id}:${Number(open)}`).join(','),
     }
 }
 export function notifyJourney(c, protocolName) {
@@ -806,13 +869,16 @@ export function notifyJourney(c, protocolName) {
         if (ledger.observedSources?.crisisClears !== revisions.crisisClears) kinds.push(12253)
         if (ledger.observedSources?.petPuzzle !== revisions.petPuzzle) kinds.push(13110)
         if (ledger.observedSources?.captureTalent !== revisions.captureTalent) kinds.push(15040)
-        if (!kinds.length && !/Journey/.test(protocolName)) return
+        const unlockChanged =
+            ledger.observedSources?.activeTasks !== revisions.activeTasks ||
+            ledger.observedSources?.conditionTimes !== revisions.conditionTimes
+        if (!kinds.length && !/Journey/.test(protocolName) && !unlockChanged) return
         observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds, c.now)
     }
     // Lifetime migration may initialize the chest aggregate during evaluation.
     const current = journeyLedger(c.state)
     current.observedSources = sourceRevisions(c.state, model, c.now)
-    const facts = sourceFacts(model, c.state)
+    const facts = sourceFacts(model, c.state, c.now)
     if (current.sourceSignature === syncKey(current, facts)) return
     publishJourney(c)
 }
@@ -834,8 +900,8 @@ export function notifyCrisisJourney(c) {
 export function publishJourney(c) {
     const model = journeyModel(c.tables),
         ledger = journeyLedger(c.state)
-    if (ledger.sourceSignature === syncKey(ledger, sourceFacts(model, c.state))) return
-    const snapshot = journeySnapshot(c.tables, c.state)
+    if (ledger.sourceSignature === syncKey(ledger, sourceFacts(model, c.state, c.now))) return
+    const snapshot = journeySnapshot(c.tables, c.state, c.now)
     c.pushBefore('SCProtoJourneySync', snapshot)
 }
 

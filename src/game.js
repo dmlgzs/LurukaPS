@@ -3801,7 +3801,7 @@ export class Game {
             this.packet('CSProtoWorldBossChestInfoSync', bossFirstChestInfo(this.tables, state)),
             ...(this.noviceTasks ? [this.packet('CSProtoNoviceTaskInfoSync', this.noviceTasks.initial(state))] : []),
             achievementSlot,
-            this.packet('SCProtoJourneySync', journeySnapshot(this.tables, state)),
+            this.packet('SCProtoJourneySync', journeySnapshot(this.tables, state, now)),
             this.packet('SCProtoBattlePassSync', battlePassSnapshot(this.tables, state, now)),
             this.packet('CSProtoDailyActiveInfoSync', initialActiveSnapshot(this.tables, state, now)),
             this.packet('CSProtoStandPlatesBagInfo', playerCardSnapshot(this.tables, state)),
