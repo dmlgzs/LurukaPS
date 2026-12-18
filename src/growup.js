@@ -4,6 +4,7 @@ import {
     growupStarting,
     growupStaminaLimit,
     growupActiveEffects,
+    growupTrialAvailable,
 } from './growup-definition-index.js'
 import {
     initializeGrowupFinance,
@@ -231,7 +232,12 @@ export class GrowupSystem {
     }
     normalizeTrialSelection(g, id) {
         if (!g.cur_starting_id || g.cur_stage < 1 || g.cur_stage > 3) return
-        const candidates = ids(this.config(id)[`trial${g.cur_stage}`])
+        const candidates = ids(this.config(id)[`trial${g.cur_stage}`]).filter((trialId) => {
+            const row = this.tables
+                .get('game_events_cul_trial')
+                .find((trial) => trial.systemId === id && trial.trialId === trialId)
+            return row && growupTrialAvailable(g, row)
+        })
         // CBT3 GetCurTrialID reads selectTrailId directly on the final day.
         // A previous phase's ID must not survive into the ending-selection page.
         // Zero means pending selection; preserve any valid explicit selection.

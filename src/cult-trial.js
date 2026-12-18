@@ -1,3 +1,4 @@
+import { growupTrialAttributeChanges, growupTrialMoneyReward } from './growup-trial-rewards.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { ErrorCode } from './error-codes.js'
@@ -91,11 +92,8 @@ export function refreshCultTrialResult(tables, state) {
         run.status = run.star > 0 ? 3 : 4
         run.attr_changes = []
         if (run.star) {
-            const effect = current
-                .get('game_events_cul_effect')
-                .find((x) => x.Id === Number(String(trial.effect1).split('|')[run.star - 1]))
-            ensure(effect?.type === 3, 'Cultivation trial reward effect unavailable', ErrorCode.GameConfig)
-            run.attr_changes = cultTrialAttributeChanges(current, growup, trial.systemId, effect.Id)
+            run.attr_changes = growupTrialAttributeChanges(current, growup, trial, run.star)
+            run.money_reward = growupTrialMoneyReward(current, growup, trial, run.star)
         }
     }
     return old !== score
@@ -334,11 +332,12 @@ export function syncCultTrialWave(c) {
     const run = c.state.cultTrial
     if (run.archive_id && run.battle_complete) publishCultTrialResult(c)
     pushCultTrialLiveScore(c)
-    if (run.attr_changes?.length)
+    if (run.attr_changes?.length || run.money_reward)
         c.push('CSProtoActivityGrowUpAttrChangeSync', {
             activity_id: run.activity_id,
             change_type: 3,
             growup_attr_change: run.attr_changes,
+            money: run.money_reward ?? 0,
         })
     publishCultClock(c)
     c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))

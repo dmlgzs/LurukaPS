@@ -1,3 +1,6 @@
+import { growupTrialAttributeChanges, applyGrowupTrialOtherRewards } from '../growup-trial-rewards.js'
+import { settleGrowupExamFinance } from '../growup-finance.js'
+import { growupTrialAvailable } from '../growup-definition-index.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { publishCultClock } from '../cult-trial-clock.js'
 import { acceptCultRankRun, nextCultRankInstance } from '../cult-rank-progress.js'
@@ -96,7 +99,11 @@ export function registerCultTrial(on, tables, catalog) {
                 (g.cur_starting_id > 0 && g.cur_stage === trial.phase && g.cur_growup_trail_stage === trial.phase),
             'Cultivation examination is not ready',
         )
-        ensure(archive || catalog.growup.condition(trial.condition, g), 'Cultivation trial condition is locked')
+        ensure(
+            archive || (growupTrialAvailable(g, trial) && catalog.growup.condition(trial.condition, g)),
+            'Cultivation trial condition or opening is locked',
+            ErrorCode.CultTrailNotUnlock,
+        )
         ensure(!c.state.entrust?.run && !c.state.storyCampaign && !c.state.multiCampaign, 'Another dungeon is active')
         const old = c.state.cultTrial
         if (old && !restart) {
@@ -224,6 +231,7 @@ export function registerCultTrial(on, tables, catalog) {
             'Endless cultivation does not advance normal cultivation',
             ErrorCode.ActivityGrowUpInvalidStage,
         )
+        if (run?.switch_step_accepted && run.activity_id === r.activity_id && run.trial_id === r.trial_id) return {}
         const receipt = g.guid + ':' + r.trial_id
         if (
             c.state.acceptedCultTrials?.[receipt] &&
@@ -239,8 +247,7 @@ export function registerCultTrial(on, tables, catalog) {
         )
         const { trial } = cultTrialRoute(tables, catalog, r.activity_id, r.trial_id)
         ensure(g.cur_stage === trial.phase, 'Cultivation trial does not match current phase')
-        const effectId = Number(String(trial.effect1).split('|')[run.star - 1])
-        run.attr_changes = cultTrialAttributeChanges(c.tables, g, row.systemId, effectId)
+        run.attr_changes = growupTrialAttributeChanges(c.tables, g, trial, run.star)
         for (const change of run.attr_changes) {
             const target = g.growup_train_attr.find((x) => x.attr_id === change.attr_id)
             target.attr_value = Math.min(
@@ -248,7 +255,22 @@ export function registerCultTrial(on, tables, catalog) {
                 target.attr_value + change.attr_value,
             )
         }
+        applyGrowupTrialOtherRewards(catalog.growup, g, trial, run.star, c.randomInt)
+        const financial = settleGrowupExamFinance(
+            catalog.growup,
+            entry,
+            row.systemId,
+            trial.phase,
+            c.now,
+            trial.trialId,
+        )
         c.state.acceptedCultTrials = { ...c.state.acceptedCultTrials, [receipt]: true }
+        run.switch_step_accepted = true
+        if (financial.bankrupt) {
+            catalog.notify(c, true)
+            return {}
+        }
+        applyGrowupTrialOtherRewards(catalog.growup, g, trial, run.star, c.randomInt, true)
         const finalBonus = Number(String(trial.finalscore).split('|')[run.star - 1])
         ensure(
             Number.isSafeInteger(finalBonus) && finalBonus >= 0,
@@ -284,6 +306,7 @@ export function registerCultTrial(on, tables, catalog) {
         ensure(
             g.cur_stage === trial.phase &&
                 g.cur_growup_trail_stage === trial.phase &&
+                growupTrialAvailable(g, trial) &&
                 catalog.growup.condition(trial.condition, g),
             'Cultivation trial is not selectable',
         )

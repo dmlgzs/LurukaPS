@@ -1,3 +1,10 @@
+import {
+    growupTrialAttributeChanges,
+    growupTrialRewardEffects,
+    applyGrowupTrialOtherRewards,
+} from './growup-trial-rewards.js'
+import { settleGrowupExamFinance } from './growup-finance.js'
+import { growupTrialAvailable } from './growup-definition-index.js'
 import { commitPermanentEnding } from './growup-permanent.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -22,6 +29,7 @@ export function sweepCultTrial(c, r, catalog) {
         'Complete cultivation guide first',
         ErrorCode.ActivityGrowUpCondLimit,
     )
+    if (!g.cur_starting_id && entry.growupRuntime?.bankruptcy?.trial_id === trial.trialId) return {}
     const receipt = g.guid + ':' + trial.trialId
     if (c.state.acceptedCultTrials?.[receipt] && g.cur_starting_id > 0) return {}
     ensure(
@@ -35,7 +43,11 @@ export function sweepCultTrial(c, r, catalog) {
         'Cultivation examination selection differs',
         ErrorCode.CultTrailSelectTrialNotEqual,
     )
-    ensure(system.condition(trial.condition, g), 'Cultivation examination is locked', ErrorCode.CultTrailNotUnlock)
+    ensure(
+        growupTrialAvailable(g, trial) && system.condition(trial.condition, g),
+        'Cultivation examination is locked',
+        ErrorCode.CultTrailNotUnlock,
+    )
     ensure(
         !c.state.cultTrial && !c.state.storyCampaign && !c.state.entrust?.run && !c.state.multiCampaign,
         'Finish the active dungeon before sweeping cultivation',
@@ -53,20 +65,19 @@ export function sweepCultTrial(c, r, catalog) {
         ErrorCode.CultTrailNotReachSweep,
     )
     const skips = String(trial.skipScore).split('|').map(Number),
-        effectId = Number(String(trial.effect1).split('|')[2]),
-        effect = catalog.tables.get('game_events_cul_effect').find((x) => x.Id === effectId),
+        effects = growupTrialRewardEffects(catalog.tables, trial, 3),
         bonus = Number(String(trial.finalscore).split('|')[2])
     ensure(
         skips.length >= 3 &&
             Number.isSafeInteger(skips[2]) &&
             skips[2] >= 0 &&
-            effect?.type === 3 &&
+            effects.length > 0 &&
             Number.isSafeInteger(bonus) &&
             bonus >= 0,
         'Cultivation sweep settlement configuration unavailable',
         ErrorCode.ActivityInvalidGrowUpConf,
     )
-    const changes = cultTrialAttributeChanges(c.tables, g, row.systemId, effectId)
+    const changes = growupTrialAttributeChanges(c.tables, g, trial, 3)
     for (const change of changes)
         g.growup_train_attr.find((x) => x.attr_id === change.attr_id).attr_value += change.attr_value
     // 06005073 uses the table's third skipScore and a three-star UI result.
@@ -83,6 +94,14 @@ export function sweepCultTrial(c, r, catalog) {
         rate: coefficient,
         guid: g.guid,
     }
+    applyGrowupTrialOtherRewards(system, g, trial, 3, c.randomInt)
+    const financial = settleGrowupExamFinance(system, entry, row.systemId, trial.phase, c.now, trial.trialId)
+    if (financial.bankrupt) {
+        c.state.acceptedCultTrials = { ...c.state.acceptedCultTrials, [receipt]: true }
+        catalog.notify(c, true)
+        return {}
+    }
+    applyGrowupTrialOtherRewards(system, g, trial, 3, c.randomInt, true)
     g.final_score = String(BigInt(g.final_score ?? '0') + BigInt(bonus))
     c.state.acceptedCultTrials = { ...c.state.acceptedCultTrials, [receipt]: true }
     if (trial.phase === 3) {

@@ -44,3 +44,9 @@ export function growupActiveEffects(tables, g, systemId) {
 export function growupStaminaLimit(tables, g, systemId) {
     return tables.get('game_events_cul').find((row) => row.Id === systemId).maxStamina + (g.max_stamina_add ?? 0)
 }
+export function growupTrialAvailable(g, trial) {
+    return (
+        String(trial.staring).split('|').map(Number).includes(g.cur_starting_id) &&
+        trial.difficult === (g.cur_starting_difficult_lv ?? 0)
+    )
+}
