@@ -2789,8 +2789,14 @@ export class Game {
                                   ? (draft, base) => {
                                         if ((draft.taskItemRevision ?? 0) !== (base.taskItemRevision ?? 0)) return true
                                         // Also cover another task completed by the normal recovery pass.
-                                        return Object.entries(draft.taskAfterReceipts ?? {}).some(
-                                            ([key, rewards]) => !base.taskAfterReceipts?.[key] && rewards.length > 0,
+                                        const before = readDraftField(base, 'taskAfterReceipts'),
+                                            after = readDraftField(draft, 'taskAfterReceipts')
+                                        // Merely classifying durability must not detach the historical ledger.
+                                        return (
+                                            after !== before &&
+                                            Object.entries(after ?? {}).some(
+                                                ([key, rewards]) => !before?.[key] && rewards.length > 0,
+                                            )
                                         )
                                     }
                                   : undefined,
