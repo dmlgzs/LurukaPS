@@ -1,5 +1,5 @@
 import contracts from '../configs/growup-ending-rewards.json' with { type: 'json' }
-import { ensure, GameError } from './handlers/common.js'
+import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { grantRewards } from './rewards.js'
 
@@ -154,47 +154,4 @@ export function awardGrowupEnding(c, catalog, row, entry, receipt, snapshot, com
         receipt,
         growupEndingRewardFacts(catalog.tables, row.systemId, snapshot, completion),
     )
-}
-export function recoverGrowupEndingRewards(c, catalog, row, entry, permanent, validateSnapshot) {
-    if (!systems.has(row.systemId) || !permanent) return
-    for (const receipt of Object.values(permanent.endings)) {
-        const ledger = directory(entry, c.id)
-        if (ledger.receipts[receipt.run_guid]) continue
-        if (!supportedSource(receipt.source)) {
-            pending(c, row, entry, ledger, receipt, 'unverified-imported-history')
-            continue
-        }
-        const facts = ledger.pending[receipt.run_guid]?.facts
-        if (facts) {
-            settle(c, catalog, row, entry, receipt, facts)
-            continue
-        }
-        const snapshots = (entry.growup?.end_data?.complete_end ?? []).filter(
-            (record) =>
-                record.id === receipt.ending_id &&
-                Array.isArray(record.trails) &&
-                record.trails.length === 3 &&
-                record.trails.every((trial) => trial.guid === receipt.run_guid),
-        )
-        if (snapshots.length !== 1) {
-            pending(c, row, entry, ledger, receipt, 'missing-complete-local-snapshot')
-            continue
-        }
-        let identity
-        try {
-            identity = validateSnapshot(snapshots[0])
-        } catch (error) {
-            if (!(error instanceof GameError)) throw error
-            pending(c, row, entry, ledger, receipt, 'unverifiable-historical-ending')
-            continue
-        }
-        if (
-            identity.run_guid !== receipt.run_guid ||
-            JSON.stringify(identity.assist_ids) !== JSON.stringify(receipt.assist_ids)
-        ) {
-            pending(c, row, entry, ledger, receipt, 'historical-snapshot-identity-differs')
-            continue
-        }
-        settle(c, catalog, row, entry, receipt, growupEndingRewardFacts(catalog.tables, row.systemId, snapshots[0]))
-    }
 }
