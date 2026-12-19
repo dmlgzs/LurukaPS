@@ -195,6 +195,12 @@ function evaluate(m, state, existing) {
 }
 
 const invalidProgress = 'Saved system unlock progress is unavailable or malformed'
+function matchesLockProjection(model, locks, open, opaque) {
+    return (
+        locks.length === model.ids.length - open.size + opaque.size &&
+        locks.every((id) => (model.byId.has(id) ? !open.has(id) : opaque.has(id)))
+    )
+}
 function checkedIds(values) {
     valid(Array.isArray(values) && values.every(positive), invalidProgress)
     const ids = new Set(values)
@@ -246,6 +252,23 @@ export class SystemUnlocks {
     }
     inspect(state) {
         return this.#checkDirectory(readProgress(state).row)
+    }
+    isUnlocked(state, id) {
+        valid(positive(id) && this.model.byId.has(id), 'System access configuration is unavailable')
+        const { row, open, opaque } = readProgress(state)
+        this.#checkDirectory(row)
+        const locks = state.player?.basic_info?.lock_system
+        valid(
+            Array.isArray(locks) && locks.every(positive) && new Set(locks).size === locks.length,
+            'Prepared system lock projection is malformed',
+        )
+        // readProgress already constructed and checked these identity sets.
+        // Validate their exact complement without sorting or serializing it.
+        valid(
+            matchesLockProjection(this.model, locks, open, opaque),
+            'Prepared system lock projection differs from its permanent state',
+        )
+        return open.has(id)
     }
     #checkDirectory(row) {
         valid(row.sourceHash === this.model.hash, 'System unlock source needs preparation before current access')
@@ -365,8 +388,7 @@ export class SystemUnlocks {
         // Both sets are unique and directory membership has been validated.
         // Check the exact complement without sorting or hashing mutable data.
         const mismatch = 'System lock projection differs from its saved progression'
-        valid(locks.length === this.model.ids.length - open.size + opaque.size, mismatch)
-        for (const id of locks) valid(this.model.byId.has(id) ? !open.has(id) : opaque.has(id), mismatch)
+        valid(matchesLockProjection(this.model, locks, open, opaque), mismatch)
         if (original.unlocked.length === this.model.ids.length) return null
         const current = signature(this.model, state)
         if (current === original.observedSignature) return null

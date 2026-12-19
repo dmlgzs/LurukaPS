@@ -18,17 +18,5 @@ export function preparedSystemAccess(tables, state, id) {
         reader = new SystemUnlocks(tables)
         readers.set(tables, reader)
     }
-    const row = reader.inspect(state),
-        locks = state.player?.basic_info?.lock_system
-    valid(
-        Array.isArray(locks) &&
-            locks.every((value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff) &&
-            new Set(locks).size === locks.length,
-        'Prepared system lock projection is malformed',
-    )
-    valid(
-        JSON.stringify([...locks].sort((a, b) => a - b)) === JSON.stringify(reader.locked(row)),
-        'Prepared system lock projection differs from its permanent state',
-    )
-    return row.unlocked.includes(id)
+    return reader.isUnlocked(state, id)
 }

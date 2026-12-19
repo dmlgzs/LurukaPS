@@ -10,6 +10,7 @@ import { requireHomeWishlistAccess } from '../src/home-wishlist.js'
 import { newStarterProfile } from '../src/starter-profile.js'
 import { homeCondition } from '../src/home-grid.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { SystemUnlocks } from '../src/system-unlocks.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base),
@@ -62,6 +63,43 @@ function unchanged(f, fn, code) {
     assert.throws(fn, (e) => e.code === code)
     assert.deepEqual(f.raw(), before)
 }
+test('prepared access observes mutable identities and unordered exact projections without retaining prior membership', () => {
+    const state = {
+            starterProfile: newStarterProfile('normal'),
+            player: { basic_info: { lv: 1, lock_system: [] } },
+            tasks: [],
+            taskRecords: [],
+        },
+        systems = new SystemUnlocks(tables)
+    systems.prepare(state)
+    const row = state.systemUnlockProgress,
+        locks = state.player.basic_info.lock_system,
+        closed = locks[0],
+        open = row.unlocked[0],
+        opaque = 0xffffffff
+    assert(closed && open)
+    assert.equal(tables.find('system_unlock', opaque), undefined)
+    locks.reverse()
+    row.opaqueLocked.push(opaque)
+    locks.push(opaque)
+    const source = structuredClone(state)
+    assert.equal(preparedSystemAccess(tables, state, open), true)
+    assert.equal(preparedSystemAccess(tables, state, closed), false)
+    assert.deepEqual(state, source, 'access does not rewrite or sort caller-owned arrays')
+    row.unlocked.push(closed)
+    locks.splice(locks.indexOf(closed), 1)
+    assert.equal(preparedSystemAccess(tables, state, closed), true, 'same objects expose newly changed identities')
+    locks[0] = open
+    assert.throws(() => preparedSystemAccess(tables, state, closed), { code: ErrorCode.GameConfig })
+    state.player.basic_info.lock_system = [...source.player.basic_info.lock_system]
+    state.systemUnlockProgress = structuredClone(source.systemUnlockProgress)
+    locks.push(opaque)
+    assert.equal(preparedSystemAccess(tables, state, closed), false, 'replaced arrays ignore a retained old reference')
+    state.player.basic_info.lock_system.push(opaque)
+    assert.throws(() => preparedSystemAccess(tables, state, closed), { code: ErrorCode.GameConfig })
+    delete state.player.basic_info.lock_system
+    assert.throws(() => preparedSystemAccess(tables, state, closed), { code: ErrorCode.GameConfig })
+})
 test('actual legacy5001 UI-open1504 permits canonical6185 without rechecking unearned195, preserving product/selection/quantity guards', () => {
     const f = fixture('legacy')
     try {
