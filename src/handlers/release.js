@@ -67,8 +67,8 @@ export function registerRelease(on, tables) {
         unique(r.egg_list)
         const eggs = r.egg_list.map((id) => {
             const egg = (c.state.petEggs || []).find((e) => e.guid === id)
-            ensure(egg, 'Egg not owned')
-            ensure(!egg.lock_state, 'Egg is locked')
+            ensure(egg, 'Egg not owned', ErrorCode.EggNotExist)
+            ensure(!egg.lock_state, 'Egg is locked', ErrorCode.EggIsLock)
             ensure(
                 !egg.hatch_state &&
                     !egg.hatch_build_guid &&
@@ -76,6 +76,7 @@ export function registerRelease(on, tables) {
                         jobs.some((j) => j.eggGuid === id),
                     ),
                 'Egg is incubating',
+                ErrorCode.EggInHatch,
             )
             return egg
         })

@@ -7,12 +7,14 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { grantRewards } from '../src/rewards.js'
 import { releaseLedger } from '../src/release-ledger.js'
+import { ErrorCode } from '../src/error-codes.js'
+import { committedPlayer } from './helpers/committed-player.js'
 const c = configuration(),
     t = new Tables(c.tables),
     p = new Protocol(c.base)
-function setup() {
+function setup(layoutVersion) {
     let now = 1800000000
-    const store = new Store(':memory:'),
+    const store = new Store(':memory:', { layoutVersion }),
         game = new Game(p, store, t, { clock: () => now }),
         session = {}
     let seq = 1
@@ -21,6 +23,7 @@ function setup() {
         return game.dispatch(session, { id: e.id, seq: seq++, pushSeq: 0, payload: p.encode(e.req, r) })
     }
     call('EnterGame', { open_id: 'release' })
+    if (layoutVersion === 5) store.setOnline(session.id, true, session.token)
     return {
         store,
         session,
@@ -110,25 +113,79 @@ test('locked, equipped, mounted, stationed and duplicate pet selections are atom
     }
 })
 test('egg release gives no configured bonus and refuses active or locked eggs', () => {
-    const { store, session, call } = setup()
+    const { store, session, call } = setup(5),
+        encode = p.encode
     try {
-        store.transact(session.id, 0, (s) => grantRewards(t, s, [{ itemtype: 14, itemid: 40003007, itemnum: 2 }]))
-        call('PetEggLock', { guid: '1', lock_operate: true })
-        let before = store.load(session.id)
-        assert.throws(() => call('DelEgg', { egg_list: [1, 2] }), /locked/)
-        assert.deepEqual(store.load(session.id), before)
-        call('PetEggLock', { guid: '1', lock_operate: false })
         store.transact(session.id, 0, (s) => {
-            s.petEggs[0].hatch_build_guid = 99
+            grantRewards(t, s, [{ itemtype: 14, itemid: 40003007, itemnum: 2 }])
+            // Imported/trusted locked-egg checkpoint. The current client has
+            // no verified replacement sender for the old PetEggLock request.
+            s.petEggs[0].lock_state = true
         })
-        before = store.load(session.id)
-        assert.throws(() => call('DelEgg', { egg_list: [1] }), /incubating/)
+        store.flushPending()
+        const [locked, idle] = store.load(session.id).state.petEggs.map((egg) => egg.guid)
+        let before = store.load(session.id),
+            sqlBefore = committedPlayer(store, session.id)
+        assert.throws(
+            () => call('DelEgg', { egg_list: [idle, locked] }),
+            (error) => error.code === ErrorCode.EggIsLock,
+        )
         assert.deepEqual(store.load(session.id), before)
-        const result = call('DelEgg', { egg_list: [2] })
+        assert.deepEqual(committedPlayer(store, session.id), sqlBefore)
+        assert.throws(
+            () => call('DelEgg', { egg_list: [Math.max(locked, idle) + 1] }),
+            (error) => error.code === ErrorCode.EggNotExist,
+        )
+        assert.deepEqual(store.load(session.id), before)
+        assert.deepEqual(committedPlayer(store, session.id), sqlBefore)
+        store.transact(session.id, 0, (s) => {
+            const egg = s.petEggs.find((row) => row.guid === locked)
+            egg.lock_state = false
+            egg.hatch_build_guid = 99
+        })
+        store.flushPending()
+        before = store.load(session.id)
+        sqlBefore = committedPlayer(store, session.id)
+        assert.throws(
+            () => call('DelEgg', { egg_list: [idle, locked] }),
+            (error) => error.code === ErrorCode.EggInHatch,
+        )
+        assert.deepEqual(store.load(session.id), before)
+        assert.deepEqual(committedPlayer(store, session.id), sqlBefore)
+        const sync = p.byName.get('CSProtoPetEggInfoSync')
+        let intercepted = false
+        p.encode = function (type, value, ...rest) {
+            if (type === sync.rsp && value.egg_infos?.guid?.includes(idle)) {
+                intercepted = true
+                throw Error('egg-release-sync-codec')
+            }
+            return encode.call(this, type, value, ...rest)
+        }
+        try {
+            assert.throws(() => call('DelEgg', { egg_list: [idle] }), /egg-release-sync-codec/)
+            assert(intercepted, 'the deletion sync was produced before the injected encoding failure')
+        } finally {
+            p.encode = encode
+        }
+        assert.deepEqual(store.load(session.id), before)
+        assert.deepEqual(committedPlayer(store, session.id), sqlBefore)
+        const result = call('DelEgg', { egg_list: [idle] })
         assert.deepEqual(p.decode('Rewards', result.find((x) => x.id === 6513).payload).rewards, [])
-        assert.deepEqual(p.decode('SCPetEggInfoSync', result.find((x) => x.id === 6518).payload).egg_infos.guid, [2])
+        assert.deepEqual(p.decode('SCPetEggInfoSync', result.find((x) => x.id === 6518).payload).egg_infos.guid, [idle])
+        assert(result.findIndex((x) => x.id === sync.id) < result.findIndex((x) => x.id === 6513))
         assert.equal(store.load(session.id).state.petEggs.length, 1)
+        before = store.load(session.id)
+        store.flushPending()
+        sqlBefore = committedPlayer(store, session.id)
+        assert.deepEqual(sqlBefore.persisted.petEggs, before.state.petEggs)
+        assert.throws(
+            () => call('DelEgg', { egg_list: [idle] }),
+            (error) => error.code === ErrorCode.EggNotExist,
+        )
+        assert.deepEqual(store.load(session.id), before)
+        assert.deepEqual(committedPlayer(store, session.id), sqlBefore)
     } finally {
+        p.encode = encode
         store.close()
     }
 })
