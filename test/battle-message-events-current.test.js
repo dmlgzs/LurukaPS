@@ -33,6 +33,7 @@ function fixture(name, file = ':memory:') {
         call = (name, r) => game.dispatch(session, frame(name, r)),
         account = 'battle-message-candidate-' + name
     call('EnterGame', { open_id: account })
+    if (store.layoutVersion === 5) store.setOnline(session.id, true, session.token)
     store.transact(session.id, 0, (state) => {
         Object.assign(state.world, tables.position(tables.find('world_borthpos', 10201)))
         state.tasks = [
@@ -74,7 +75,9 @@ function fixture(name, file = ':memory:') {
             store = fixtureStore(file)
             start()
             session = {}
-            return call('EnterGame', { open_id: account, reconnect: true })
+            const packets = call('EnterGame', { open_id: account, reconnect: true })
+            if (store.layoutVersion === 5) store.setOnline(session.id, true, session.token)
+            return packets
         },
         close: () => store.close(),
     }

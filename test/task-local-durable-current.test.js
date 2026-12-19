@@ -16,6 +16,7 @@ test('current condition and rewardful After callbacks retain original wire, sync
     let f
     try {
         f = petModelFixture('task-local-durable', file)
+        if (f.store.layoutVersion === 5) f.store.setOnline(f.session.id, true, f.session.token)
         f.game.syncOptimization = false
         const graphs = new TaskGraphs(f.tables),
             checkpoint = (taskId, nodeId, pointId, batch = false) => {
