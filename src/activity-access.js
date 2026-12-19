@@ -32,11 +32,15 @@ export function activityConditionUnlocked(condition, state) {
         })
 }
 
-export function activityUnlocked(row, state, tables) {
+export function activitySystemUnlocked(tables, state) {
     const system = tables.find('system_unlock', 34)
     ensure(system, 'Activity system unlock configuration unavailable', ErrorCode.GameConfig)
     const prepared = preparedSystemAccess(tables, state, system.id)
-    if (!(prepared === undefined ? homeCondition(system.unlockCondi, state) : prepared)) return false
+    return prepared === undefined ? homeCondition(system.unlockCondi, state) : prepared
+}
+
+export function activityUnlocked(row, state, tables, systemGate) {
+    if (!(systemGate ? systemGate() : activitySystemUnlocked(tables, state))) return false
     const quick = readDraftField(state, 'activities')?.[row.id]?.quick_unlock_status
     ensure(
         quick === undefined || quick === 0 || quick === 1,
@@ -46,7 +50,7 @@ export function activityUnlocked(row, state, tables) {
     return quick === 1 || activityConditionUnlocked(row.condition, state)
 }
 
-// GameEventData.IsValid (1.0.0 IL 0601b89f) checks unlock and time;
+// GameEventData.IsValid (current IL0601b946) checks unlock and time;
 // IsGuideTaskFinished is a separate gate and must not replace this condition.
 export function activityValid(tables, row, state, now) {
     if (!row) return false

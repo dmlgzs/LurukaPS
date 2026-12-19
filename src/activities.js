@@ -17,7 +17,8 @@ import { activityAbyssStarValue } from './activity-abyss-star.js'
 import { activityRepeatStarValue } from './activity-repeat-star.js'
 import { staticTimeRows, shopTimeDefinitions, mergeCommonTime } from './time-definitions.js'
 import { mallCommonTimeDefinitions } from './mall-time-policy.js'
-import { activityWindow, activityUnlocked, activityGuideIssues } from './activity-access.js'
+import { activityWindow, activityUnlocked, activitySystemUnlocked, activityGuideIssues } from './activity-access.js'
+import { readDraftField } from './dirty-rows.js'
 import { activityTeachingComplete } from './activity-teaching.js'
 import { conditionCommonTimes } from './condition-time.js'
 import { versionSignSnapshot } from './activity-version-sign.js'
@@ -64,8 +65,8 @@ export class ActivityCatalog {
     window(row, now) {
         return activityWindow(this.tables, row, now)
     }
-    unlocked(row, state) {
-        return activityUnlocked(row, state, this.tables)
+    unlocked(row, state, systemGate) {
+        return activityUnlocked(row, state, this.tables, systemGate)
     }
     taskDone(state, id) {
         return (state.taskRecords ?? []).some((r) => r.task_id === id && r.count > 0)
@@ -127,9 +128,9 @@ export class ActivityCatalog {
         }
         return null
     }
-    active(row, state, now) {
+    active(row, state, now, systemGate) {
         const w = this.window(row, now)
-        return now >= w.start_time && now <= w.end_time && this.unlocked(row, state)
+        return now >= w.start_time && now <= w.end_time && this.unlocked(row, state, systemGate)
     }
     entry(state, id) {
         return ((state.activities ??= {})[id] ??= {
@@ -295,11 +296,30 @@ export class ActivityCatalog {
                 .filter((row) => !this.guideIssues.has(row.id))
                 .map((row) => this.tours.presentationWindow(this.window(row, now), state, row)),
             activitys = []
+        // This synchronous observation only initializes activity data; it
+        // never changes the prepared system ledger. Keep the common gate
+        // local to this pass, with ordinary per-row conditions still fresh.
+        let checkedSystem = false,
+            systemOpen
+        const systemGate = () => {
+            // Preserve the existing pre-bootstrap fallback without memoizing
+            // a decision based on raw player/task fields.
+            if (readDraftField(state, 'systemUnlockProgress') === undefined)
+                return activitySystemUnlocked(this.tables, state)
+            if (!checkedSystem) {
+                systemOpen = activitySystemUnlocked(this.tables, state)
+                checkedSystem = true
+            }
+            return systemOpen
+        }
         for (const row of this.rows) {
             // GameEventStore creates entries only from ActivitySync.confs.
             // Neither a current static row nor CommonTime creates the card.
             if (this.guideIssues.has(row.id)) continue
-            if (!this.active(row, state, now) && !(row.type === 80 && this.tours.hasRuns(state.activities?.[row.id])))
+            if (
+                !this.active(row, state, now, systemGate) &&
+                !(row.type === 80 && this.tours.hasRuns(state.activities?.[row.id]))
+            )
                 continue
             const entry = this.entry(state, row.id)
             entry.opened ||= now
