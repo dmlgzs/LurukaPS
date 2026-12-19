@@ -532,6 +532,37 @@ async function loadAsset(id, kind, key) {
         return label
     })
     $('#asset-fields').replaceChildren(...renderedFields.filter(Boolean), ...[...groups.values()].map((g) => g.details))
+    if (item.skillLevels?.length) {
+        const summary = el('section', 'asset-skill-summary'),
+            table = el('table')
+        summary.append(el('h3', '', '技能等级（只读核对）'))
+        const header = el('tr')
+        for (const title of ['技能', '基础等级', '星赐加成', '最终等级']) header.append(el('th', '', title))
+        const head = el('thead'),
+            body = el('tbody')
+        head.append(header)
+        for (const skill of item.skillLevels) {
+            const row = el('tr')
+            for (const value of [skill.name, skill.baseLevel, `+${skill.runeBonus}`, skill.effectiveLevel])
+                row.append(el('td', '', String(value)))
+            body.append(row)
+        }
+        table.append(head, body)
+        summary.append(table)
+        $('#asset-fields').append(summary)
+        for (const skill of item.skillLevels) {
+            const input = form.elements.namedItem('skill' + skill.slot)
+            if (input)
+                input.addEventListener('input', () => {
+                    const value = Number(input.value),
+                        target = body.children[item.skillLevels.indexOf(skill)].lastChild
+                    target.textContent =
+                        Number.isInteger(value) && value >= input.min && value <= input.max
+                            ? String(value + skill.runeBonus)
+                            : '—'
+                })
+        }
+    }
     const special = form.elements.namedItem('special'),
         palette = form.elements.namedItem('colorful')
     if (special && palette)

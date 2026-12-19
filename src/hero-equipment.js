@@ -86,6 +86,18 @@ export function runeBonuses(tables, hero) {
     }
     return { attrs, skills }
 }
+// Persistence and upgrade costs use base levels. Both the current HeroStore
+// presentation and battle skills need the completed/current rune bonuses.
+export function heroSystemSkillLevels(tables, hero, bonuses = runeBonuses(tables, hero).skills) {
+    const count = String(tables.find('hero', hero.conf_id)?.skillSystem ?? '')
+            .split('|')
+            .filter(Boolean).length,
+        saved = hero.system_skill_levels ?? []
+    return Array.from(
+        { length: Math.max(count, saved.length) },
+        (_, slot) => (saved[slot] ?? 1) + (bonuses.get(slot) ?? 0),
+    )
+}
 function wornOrnaments(tables, state, hero) {
     const trial = heroTrialOrnaments(tables, hero)
     if (trial) return trial
