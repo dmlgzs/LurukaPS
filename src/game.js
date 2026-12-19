@@ -1720,6 +1720,11 @@ export class Game {
             const packets = tryReadQuery(this, session, e, r, { now, reply, pushSeq: frame.pushSeq })
             if (packets !== null) return packets
         }
+        // Quick unlock may initialize activity facts. Keep its complete
+        // observer/codec transaction, but borrow the existing local COW view
+        // instead of decoding every unrelated mutable domain. This command
+        // retains synchronous durability rather than opting into the writer.
+        const localInitialization = this.store.layoutVersion === 5 && e.name === 'CSProtoActivityConditionOpen'
         // This local notification has no player-state or task side effects.
         // Keep the existing login guard, and bypass every ordinary observer/write.
         if (e.name === 'CSProtoSetNewerFlag') return [reply(invokeResourceHandler(handler, { id: session.id }, r))]
@@ -2708,6 +2713,7 @@ export class Game {
                         // same private COW view as AOI instead of decoding the
                         // whole saved account solely for this notification.
                         local:
+                            localInitialization ||
                             presence ||
                             ecology ||
                             sceneLoaded ||
@@ -2717,7 +2723,7 @@ export class Game {
                                 e.name !== 'CSProtoBattleInfoReduce'),
                         // Reusing a COW draft does not require moving this
                         // existing synchronous notification onto the writer.
-                        asyncCommit: !sceneLoaded,
+                        asyncCommit: !sceneLoaded && !localInitialization,
                         observation,
                         achievementSources:
                             this.store.layoutVersion === 5 &&

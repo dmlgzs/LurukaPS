@@ -1,7 +1,7 @@
 import { petModelFixture } from './pet-model-fixture.js'
 
-export function qualifiedGrowupFixture(name, starting = 201, difficulty = 0) {
-    const f = petModelFixture(name)
+export function qualifiedGrowupFixture(name, starting = 201, difficulty = 0, file = ':memory:') {
+    const f = petModelFixture(name, file)
     f.store.transact(f.session.id, 0, (s) => {
         s.tasks = []
         // A post-main activity fixture must also stand at a real world return
