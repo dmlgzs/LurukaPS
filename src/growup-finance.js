@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { growupDefinitions, growupActiveEffects } from './growup-definition-index.js'
 import { addGrowupCounter, addGrowupSpend } from './growup-counters.js'
+import { recordGrowupDebtSpent } from './growup-achievement-facts.js'
 import policy from '../configs/growup-finance-policy.json' with { type: 'json' }
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
@@ -268,6 +269,9 @@ export function spendGrowupMoney(system, g, id, amount, way, type = 0) {
             ErrorCode.GameConfig,
         )
         wallet.cur_liability += shortfall
+        // LOCAL16044 counts only accepted new sponsorship spending. Future
+        // bills, existing liability and repayments cannot create this fact.
+        recordGrowupDebtSpent(system.permanentEntries.get(g), shortfall)
     }
     wallet.cur_money = Math.max(0, wallet.cur_money - amount)
     wallet.type = 0
