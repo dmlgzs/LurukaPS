@@ -8,6 +8,7 @@ import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { journeyLedger, journeyModel } from '../src/journey.js'
 import { addItems } from '../src/inventory.js'
 import { starterPetChoice, prepareStarterPetChoice, starterEchoReward } from '../src/starter-pet-choice.js'
+import { committedPlayer } from './helpers/committed-player.js'
 
 test('current initial choice persists its customized identity, syncs6517 and grants actual starter echoes instead of iconless placeholders', () => {
     const name = 'starter-echo-current',
@@ -78,7 +79,7 @@ test('current initial choice persists its customized identity, syncs6517 and gra
         assert.equal(witness.echo_id, relation[0])
         assert(decodePet(selected).some((p) => p.first_choose_pet === reward.itemid))
         assert(selected.findIndex((p) => p.id === 6517) < selected.findIndex((p) => p.id === 9406))
-        assert.equal(JSON.parse(sql().state).starterPetChoice.custom_id, reward.itemid)
+        assert.equal(committedPlayer(f.store, f.session.id).persisted.starterPetChoice.custom_id, reward.itemid)
         f.call('PlayableStep', request)
         assert.deepEqual(f.state().starterPetChoice, witness)
         f.call('PlayableStep', { playId: 60001, is_step: true, finish_step: 10 })

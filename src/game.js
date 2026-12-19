@@ -252,12 +252,9 @@ import {
     taskVisibleAtLevel,
     refreshTaskProgress,
     repairMainTaskTrace,
-    petChoiceBranchTarget,
     nodeConditions,
 } from './tasks.js'
 import { recoverMissingTaskItems, taskItemSnapshot } from './task-items.js'
-import { deliveryKey } from './task-delivery.js'
-import { recoverFailedSpecialNpcEvents } from './task-event-recovery.js'
 import { recoverCachedTaskTimeEvent } from './task-events.js'
 import { repairSoulEssenceStars } from './equipment.js'
 import {
@@ -945,7 +942,6 @@ export class Game {
             gmEnabled = true,
             starterProfile = 'normal',
             offlinePayments = true,
-            taskEventDiagnosticsFile = null,
             syncOptimization = true,
             queryReadOptimization = true,
             gachaPolicy = undefined,
@@ -992,7 +988,6 @@ export class Game {
         this.store = store
         this.tables = tables
         this.systemUnlocks = new SystemUnlocks(tables)
-        this.taskEventDiagnosticsFile = taskEventDiagnosticsFile
         this.handlers = new Map()
         this.unavailableProtocolHandlers = new Map()
         const on = (name, handler) => {
@@ -1128,118 +1123,9 @@ export class Game {
         registerHatchCards(on)
         registerRelease(on, tables)
     }
-    recoverFailedPetChoice(state, accountId, now) {
+    preparePetChoiceState(state) {
         reconcilePetChoiceReceiptGroup(this.tables, state)
         prepareStarterPetChoice(this.tables, state)
-        const task = state.tasks.find((t) => t.task_id === 106010),
-            node = task?.nodes.find((n) => n.node_id === 151),
-            run = state.playableRuns?.[60001]
-        const receipt = state.playableChoiceReceipts?.[`106010:${state.taskEpochs?.[106010] ?? 0}:60001`]
-        if (
-            !node?.client_before ||
-            state.playableFinishes?.[60001] ||
-            run?.map_id !== 100 ||
-            state.world.map_id !== 100 ||
-            run.status !== 2 ||
-            run.finish_step < this.tables.find('playable', 60001)?.stepMax ||
-            !receipt ||
-            receipt.pet_guid !== run.selected_pet_guid ||
-            receipt.pet_group !== run.selected_pet_group ||
-            state.taskPetChoices?.[106010] !== receipt.pet_group ||
-            !state.pets.some((p) => p.guid === receipt.pet_guid) ||
-            !this.store.hasFailedRequestAfter(accountId, 9404, run.time * 1000)
-        )
-            return false
-        // The old server rejected this exact finish request after both steps and
-        // the selected pet had already been committed. Replay the same handlers
-        // during login so rewards and task receipts remain once-only.
-        const c = {
-            id: accountId,
-            state,
-            now,
-            tables: this.tables,
-            randomInt: this.rng,
-            push: () => {},
-            pushBefore: () => {},
-        }
-        const call = (name, request) =>
-            invokeResourceHandler(this.handlers.get(this.protocol.byName.get(`CSProto${name}`).id), c, request)
-        call('PlayableFinish', { playId: 60001, score: 0, pos: {} })
-        call('TaskClientCondAfter', { task_id: 106010, node_id: 151, indexes: [0] })
-        call('TaskClientAfter', { task_id: 106010, node_id: 151 })
-        return true
-    }
-    recoverClosedPetPageAfterChoice(state, accountId) {
-        reconcilePetChoiceReceiptGroup(this.tables, state)
-        const task = state.tasks.find((t) => t.task_id === 106010),
-            group = state.taskPetChoices?.[106010]
-        if (!task || !Number.isSafeInteger(group) || group <= 0) return false
-        const graph = (this.petChoiceRecoveryGraphs ??= new TaskGraphs(this.tables)).get(106010),
-            expected = petChoiceBranchTarget(graph, graph.nodes.get(148), state, 106010)
-        if (expected === null) return false
-        const page = nodeConditions(graph.nodes.get(expected))[0]?.__type_TaskConditionBaseData
-            ?.__type_TaskCondOpenPageData
-        if (page?.openPageName !== 'pageGetPet' || !page.isCloseOver) return false
-        const node = task?.nodes.find((n) => n.node_id === expected),
-            run = state.playableRuns?.[60001],
-            finish = state.playableFinishes?.[60001]
-        const receipt = state.playableChoiceReceipts?.[`106010:${state.taskEpochs?.[106010] ?? 0}:60001`]
-        if (
-            !node?.client_before ||
-            node.node_values?.[0] > 0 ||
-            state.world.map_id !== 100 ||
-            !task.finish_nodes.includes(151) ||
-            !task.finish_nodes.includes(148) ||
-            run?.status !== 3 ||
-            finish?.selected_pet_guid !== run.selected_pet_guid ||
-            finish?.selected_pet_group !== group ||
-            receipt?.pet_guid !== run.selected_pet_guid ||
-            receipt?.pet_group !== group ||
-            !state.pets.some((p) => p.guid === receipt.pet_guid) ||
-            !this.store.hasFailedRequestAfter(accountId, 9404, run.time * 1000)
-        )
-            return false
-        const key = deliveryKey(state, 106010, expected, 0)
-        if (state.taskEvents?.[key]) return false
-        // This page-close condition became active only after login repaired a
-        // previously rejected PlayableFinish. The old UI is already gone on login;
-        // expose the completed condition so the client performs the configured
-        // CondAfter/After callbacks and its following story action itself.
-        ;(state.taskEvents ??= {})[key] = 1
-        return true
-    }
-    recoverFailedInvestigationPlayable(state, accountId, now) {
-        const task = state.tasks.find((t) => t.task_id === 106013),
-            node = task?.nodes.find((n) => n.node_id === 6),
-            run = state.playableRuns?.[62026]
-        if (
-            !node?.client_before ||
-            node.node_values?.[0] > 0 ||
-            state.playableFinishes?.[62026] ||
-            state.world.map_id !== 100 ||
-            run?.map_id !== 100 ||
-            run.status !== 1 ||
-            run.finish_step !== 0 ||
-            !this.store.hasFailedRequestAfter(accountId, 9406, run.time * 1000) ||
-            !this.store.hasFailedRequestAfter(accountId, 9404, run.time * 1000)
-        )
-            return false
-        // The client already completed the five local investigations and sent
-        // step 1 followed by Finish. The old zero-step table check rejected
-        // both; replay those two handlers once during reconnect.
-        const c = {
-            id: accountId,
-            state,
-            now,
-            tables: this.tables,
-            randomInt: this.rng,
-            push: () => {},
-            pushBefore: () => {},
-        }
-        const call = (name, request) => this.handlers.get(this.protocol.byName.get(`CSProto${name}`).id)(c, request)
-        call('PlayableStep', { playId: 62026, is_step: true, finish_step: 1 })
-        call('PlayableFinish', { playId: 62026, score: 0, pos: {} })
-        return true
     }
     clearSoloCampaignMembers(c) {
         // A solo scene's9567 also fills the client's global IsInMultiTeam map.
@@ -1518,20 +1404,13 @@ export class Game {
                 rebaseHistoricalWorldObjects(this.tables, state, now)
                 repairSavedWorldRepairs(this.tables, state)
                 reconcileSceneMountState(state, this.tables)
-                this.recoverFailedPetChoice(state, session.id, now)
-                this.recoverClosedPetPageAfterChoice(state, session.id)
-                this.recoverFailedInvestigationPlayable(state, session.id, now)
+                this.preparePetChoiceState(state)
                 recoverInterruptedFlyTravel(this.tables, state)
                 settleSimpleProducts(this.tables, state, now)
                 settleRanches(this.tables, state, now, this.rng)
                 settleCollections(this.tables, state, now, this.rng)
                 prepareHomeExchange({ state, tables: this.tables, now, randomInt: this.rng }, { publish: false })
                 recoverStoryCampaignClear({ state, tables: this.tables, now, pushBefore: () => {} })
-                recoverFailedSpecialNpcEvents(
-                    { state, tables: this.tables, id: session.id, now },
-                    this.protocol,
-                    this.taskEventDiagnosticsFile,
-                )
                 recoverCachedTaskTimeEvent({ state, tables: this.tables, id: session.id, now })
                 recoverMissingTaskItems(this.tables, new TaskGraphs(this.tables), state)
                 refreshTaskProgress(this.tables, state)
@@ -2428,17 +2307,7 @@ export class Game {
                         refreshProduction(state, now)
                     }
                 }
-                // Older servers persisted the selected pet and final step, then rejected
-                // PlayableFinish. The client keeps requesting Start while that run remains
-                // incomplete, so recover on the next request as well as on login.
-                const recoveredChoice =
-                    e.name === 'CSProtoPlayableStart' &&
-                    r.u32 === 60001 &&
-                    this.recoverFailedPetChoice(state, session.id, now)
-                if (recoveredChoice) {
-                    context.push('CSProtoPlayableSync', playableSnapshot(state))
-                    context.push('CSProtoTaskSync', taskSnapshot(this.tables, state))
-                }
+                if (e.name === 'CSProtoPlayableStart' && r.u32 === 60001) this.preparePetChoiceState(state)
                 if (!battleReport) this.noviceTasks?.observe(state)
                 if (!battleReport) observeActiveSession(this.tables, state, now)
                 const activeCountersBefore = battleReport ? null : activeCounterSample(state)
@@ -2461,7 +2330,7 @@ export class Game {
                 if (!battleReport) observeMountNoFood(context)
                 if (!battleReport && state.homeEmptyWorkProgress?.nextAt)
                     refreshHomeWorkState(this.tables, state, now, session.token)
-                const response = recoveredChoice ? {} : invokeResourceHandler(handler, context, r)
+                const response = invokeResourceHandler(handler, context, r)
                 if (battleReport) flushEntrustCorpses(context)
                 if (!unchangedReadQueries.has(e.name))
                     settleFriendlyPetLife(context, {

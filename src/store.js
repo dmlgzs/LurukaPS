@@ -396,9 +396,6 @@ export class Store {
         )
         this.savePlayer = this.#sql.savePlayer
         this.log = this.#sql.log
-        this.failedRequest = this.db.prepare(
-            `SELECT 1 FROM request_log WHERE account_id=? AND message_id=? AND status='error:${ErrorCode.InvalidArgument}' AND created_at>=? ORDER BY id DESC LIMIT 1`,
-        )
         this.pending = new Map()
         this.savedReadTokens = new Map()
         this.pendingReadTokens = new WeakMap()
@@ -779,9 +776,6 @@ export class Store {
     recordFailure(id, messageId, status, at) {
         this.#finishFlush()
         this.log.run(id, messageId, status, at)
-    }
-    hasFailedRequestAfter(id, messageId, sinceMs) {
-        return !!this.failedRequest.get(id, messageId, sinceMs)
     }
     maxWorldChatRoom() {
         return this.db

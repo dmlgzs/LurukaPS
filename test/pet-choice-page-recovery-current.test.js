@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
-import { Store } from '../src/store.js'
+import { fixtureStore } from './helpers/committed-player.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { grantRewards } from '../src/rewards.js'
@@ -31,7 +31,7 @@ function fixture(step) {
     assert.equal(reward.length, 1)
     assert.equal(reward[0].type, 30)
     const customized = reward[0].itemId
-    const store = new Store(':memory:'),
+    const store = fixtureStore(':memory:'),
         game = new Game(protocol, store, tables, { clock: () => 1800000000 })
     let session = {},
         seq = 1
@@ -86,7 +86,7 @@ function fixture(step) {
 }
 
 for (const step of [1, 2, 3])
-    test(`current pet choice${step} restores only its source-selected closed page after a logged failed finish`, () => {
+    test(`current pet choice${step} keeps its source-selected page pending despite a logged failed finish`, () => {
         const f = fixture(step)
         try {
             f.login()
@@ -96,7 +96,7 @@ for (const step of [1, 2, 3])
             f.failed()
             const packets = f.login()
             assert.equal(f.node().node_id, f.branch)
-            assert.equal(f.node().node_values[0], 1)
+            assert.equal(f.node().node_values[0], 0)
             assert.equal(f.node().client_cond_after[0], false)
             assert.equal(f.state().pets.length, count)
             assert.deepEqual(f.state().playableFinishes, before.playableFinishes)
@@ -104,10 +104,10 @@ for (const step of [1, 2, 3])
                 protocol.byId.get(9853).rsp,
                 packets.find((packet) => packet.id === 9853).payload,
             )
-            assert.equal(sync.tasks.find((task) => task.task_id === 106010).nodes[0].node_values[0], 1)
+            assert.equal(sync.tasks.find((task) => task.task_id === 106010).nodes[0].node_values[0], 0)
             assert(
                 f.state().tasks.find((task) => task.task_id === 106010).nodes[0].node_id === f.branch,
-                'Recovery does not run CondAfter/After or the following story',
+                'Historical errors do not complete page conditions, run callbacks or start the following story',
             )
             const settled = f.state()
             f.login()
@@ -135,7 +135,7 @@ for (const [step, previous] of [
             f.failed()
             f.login()
             assert.equal(f.node().node_id, f.branch)
-            assert.equal(f.node().node_values[0], 1)
+            assert.equal(f.node().node_values[0], 0)
             assert.equal(f.state().taskPetChoices[106010], f.group)
             assert.equal(f.state().playableChoiceReceipts['106010:1:60001'].pet_group, f.group)
             assert.deepEqual(f.state().pets, before.pets)
@@ -175,7 +175,7 @@ test('current closed-page recovery and assets roll back on task-sync encoding fa
         assert.deepEqual(f.state(), before)
         protocol.encode = encode
         f.login()
-        assert.equal(f.node().node_values[0], 1)
+        assert.equal(f.node().node_values[0], 0)
         assert.equal(f.state().pets.length, before.pets.length)
     } finally {
         protocol.encode = encode

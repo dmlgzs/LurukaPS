@@ -7,10 +7,11 @@ import path from 'node:path'
 import { configuration } from '../src/config.js'
 import { Protocol } from '../src/protocol.js'
 import { Tables } from '../src/player.js'
-import { Store } from '../src/store.js'
+import { fixtureStore } from './helpers/committed-player.js'
 import { Game } from '../src/game.js'
+import { ErrorCode } from '../src/error-codes.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
-import { recoverFailedSpecialNpcEvents } from '../src/task-event-recovery.js'
+import { recoverFailedSpecialNpcEvents } from './helpers/historical-task-event-recovery.js'
 const cfg = configuration(),
     protocol = new Protocol(cfg.base),
     tables = new Tables(cfg.tables)
@@ -19,7 +20,7 @@ const hash = createHash('sha256')
     .update(protocol.encode(protocol.byId.get(9904).req, event))
     .digest('hex')
 function fixture() {
-    const store = new Store(':memory:'),
+    const store = fixtureStore(':memory:'),
         game = new Game(protocol, store, tables, { clock: () => 1800000000 }),
         session = {}
     let seq = 1
@@ -92,7 +93,7 @@ test('recover rejected chest interaction only with exact account, active epoch, 
             account_id: f.session.id,
             message_id: 9904,
             request: { key: 2519, args: '[redacted]' },
-            error_code: 1007,
+            error_code: ErrorCode.GameConfig,
             error: 'Task event configuration unavailable',
             time: '2026-09-30T13:44:06.483Z',
             payload_sha256: hash,
@@ -138,7 +139,7 @@ test('recover rejected chest interaction only with exact account, active epoch, 
     }
 })
 
-test('login restores the exact rejected chest event before sending the task snapshot', () => {
+test('login ignores rejected chest logs; the real event still updates the current task', () => {
     const f = fixture(),
         dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azur-special-event-')),
         file = path.join(dir, 'errors.jsonl')
@@ -168,8 +169,10 @@ test('login restores the exact rejected chest event before sending the task snap
             .decode('SCTaskSync', packets.find((packet) => packet.id === 9853).payload)
             .tasks.find((task) => task.task_id === 106015)
         assert.equal(task.nodes[0].node_id, 73)
-        assert.equal(task.nodes[0].node_values[0], 1)
-        assert.equal(f.state().taskEventRecoveries['106015:1:73:0'].payload_sha256, hash)
+        assert.equal(task.nodes[0].node_values[0], 0)
+        assert.equal(f.state().taskEventRecoveries?.['106015:1:73:0'], undefined)
+        f.call('ClientBehaviourRecord', event)
+        assert.equal(f.state().tasks.find((row) => row.task_id === 106015).nodes[0].node_values[0], 1)
     } finally {
         f.store.close()
         fs.unlinkSync(file)
