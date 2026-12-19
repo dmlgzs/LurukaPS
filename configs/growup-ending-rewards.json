@@ -1,0 +1,66 @@
+{
+    "version": 1,
+    "source": "official-capture-observed-contracts",
+    "coverage": "partial-not-a-universal-formula",
+    "unknown": "retain-pending-and-log-without-estimated-currency",
+    "rules": [
+        {
+            "key": "ordinary-opening201-ending201",
+            "systemId": 60002,
+            "startingId": 201,
+            "endingId": 201,
+            "difficulty": 0,
+            "sources": ["trial-completion", "sweep-completion"],
+            "history": "any",
+            "currency": 1004,
+            "amount": 500,
+            "evidence": [
+                {
+                    "sha256": "4fd3897e595b8281e70ab6fff483a3f44fb1b58199bfe01049c955cf07bd0eaa",
+                    "requestLine": 12150,
+                    "currencyLine": 12163,
+                    "note": "实战结算后余额500；此份记录单独不足以证明初始余额为0。"
+                },
+                {
+                    "sha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+                    "requestLine": 4976,
+                    "currencyLine": 4983,
+                    "balance": 1200
+                },
+                {
+                    "sha256": "a9e2690aa4f5dfa781dcac8c582c492a8f03b6f8578bf75f6ea003930c4a8c50",
+                    "requestLine": 2057,
+                    "currencyLine": 2064,
+                    "balance": 1700,
+                    "note": "用户说明连续上一局；普通201重复扫荡余额1200→1700，实增500，评分10884/10173。"
+                }
+            ]
+        },
+        {
+            "key": "ordinary-opening202-first-ending202-live",
+            "systemId": 60002,
+            "startingId": 202,
+            "endingId": 202,
+            "difficulty": 0,
+            "sources": ["trial-completion"],
+            "history": "first",
+            "currency": 1004,
+            "amount": 700,
+            "evidence": [
+                {
+                    "sha256": "4fd3897e595b8281e70ab6fff483a3f44fb1b58199bfe01049c955cf07bd0eaa",
+                    "beforeCurrencyLine": 12421,
+                    "requestLine": 31009,
+                    "currencyLine": 31018,
+                    "note": "余额0→700，普通202首次实战结局，之前只完成201。"
+                }
+            ]
+        }
+    ],
+    "todo": [
+        "这是已观测条件的补充奖励记录，不是已恢复全部官服后台公式；不按rankLevel或finalScore拟合未知奖励。",
+        "普通201的实战500余额与重复扫荡+500相符，未外推其他开局进入201、困难201或其他结局。",
+        "普通202重复、扫荡、困难和203/204/205尚待证据；无匹配规则保留待结算并输出日志，不按500兜底。",
+        "旧档只补本服务真实通关回执且能还原完整周目来源的未发项；导入历史、缺失最佳快照的旧低分周目不猜补。"
+    ]
+}

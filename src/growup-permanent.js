@@ -6,6 +6,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure, GameError } from './handlers/common.js'
 import { cultivationScore } from './growup-score.js'
 import { growupEndingMatchesTrial } from './growup-ending.js'
+import { awardGrowupEnding, recoverGrowupEndingRewards } from './growup-ending-rewards.js'
 
 const policy = JSON.parse(fs.readFileSync(new URL('../configs/growup-permanent-policy.json', import.meta.url)))
 const uint = (v) => Number.isInteger(v) && v >= 0 && v <= 0xffffffff
@@ -532,7 +533,12 @@ export function pushPermanent(c, catalog, { migrate = true } = {}) {
     for (const row of catalog.rows.filter((x) => x.type === 60)) {
         if (!optionalModel(catalog.growup, row.systemId)) continue
         const entry = catalog.entry(c.state, row.id)
-        if (migrate) preparePermanent(catalog.growup, entry, row.systemId, c.id, c.now)
+        const ledger = migrate
+            ? preparePermanent(catalog.growup, entry, row.systemId, c.id, c.now)
+            : checkedLedger(catalog.growup, entry, row.systemId, c.id)
+        recoverGrowupEndingRewards(c, catalog, row, entry, ledger, (record) =>
+            snapshotIdentity(catalog.growup, row.systemId, record, c.id),
+        )
         const value = permanentPayload(catalog.growup, entry, row.systemId, c.id)
         levels.push({ ...value.levels, activity_id: row.id })
         c.pushBefore('CSProtoSyncGrowupExcultivationAssistCharData', { ...value.roster, activity_id: row.id })
@@ -557,6 +563,7 @@ export function commitPermanentEnding(c, catalog, row, entry, snapshot, source) 
     ledger = editableLedger(ledger, c.id)
     addReceipt(model, ledger, info, source, c.now)
     entry.growupPermanent = ledger
+    awardGrowupEnding(c, catalog, row, entry, ledger.endings[info.run_guid], snapshot, completion)
     preparePermanent(catalog.growup, entry, row.systemId, c.id, c.now)
     pushPermanent(c, catalog, { migrate: false })
 }

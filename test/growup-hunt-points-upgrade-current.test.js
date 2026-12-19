@@ -5,6 +5,7 @@ import { recordCultTrialResult } from '../src/cult-trial.js'
 import { grantRewards } from '../src/rewards.js'
 import { committedPlayer } from './helpers/committed-player.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { spendCurrency } from '../src/inventory.js'
 
 const balance = (state, id = 1004) => state.player.attr_infos.attrs.find((row) => row.attr_id === id)?.attr_val ?? '0'
 
@@ -51,10 +52,12 @@ test('60002 actual10420 spends hunting points once and table attribute, money an
         })
         f.call('CultTrialSwitchStep', final)
         f.call('WorldPoint', { point_id: 0 })
+        assert.equal(balance(f.state()), '500', 'the observed ordinary201 ending credits its own reward')
+        f.store.transact(f.session.id, 0, (s) => spendCurrency(s, 1004, 500))
         assert.equal(
             balance(f.state()),
             '0',
-            'natural hunting-point issuance is still unresolved; do not invent a reward',
+            'private spent-balance checkpoint for the existing insufficient-cost case',
         )
         assert.equal(f.entry().growupPermanent.levels[1], 0)
         assert.throws(() => f.call('ActivityGrowUpExcultivationReq', { activity_id: activity, type: 1 }), {
