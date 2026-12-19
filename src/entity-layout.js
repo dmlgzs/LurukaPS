@@ -1212,7 +1212,8 @@ export function packCollections(state, previous, freeze, collect, plan) {
     const changes = [],
         groups = new Map(),
         sizes = {}
-    const rest = { ...state }
+    // This detached dictionary is consumed by the persistence projection.
+    const rest = Object.assign(Object.create(null), state)
     const bindings = compactBindings(state, previous)
     if (rest.gacha?.draw_receipts) {
         if (Array.isArray(rest.gacha.draw_receipts) || typeof rest.gacha.draw_receipts !== 'object')

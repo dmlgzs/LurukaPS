@@ -196,7 +196,8 @@ export class Store {
         if (!connection && (!battle || !Object.hasOwn(battle, 'breakDamageElements')))
             return this.#sections.pack(id, state, revision, baseline)
         const energy = derivedEnergy(state, connection)
-        const saved = { ...state },
+        // Only the persistence projection uses this plain dictionary.
+        const saved = Object.assign(Object.create(null), state),
             session = {}
         if (connection && bossTrace(state.bossBattleTrace)) {
             session.bossBattleTrace = state.bossBattleTrace
