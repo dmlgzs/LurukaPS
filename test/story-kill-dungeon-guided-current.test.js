@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { story600004Fixture, sceneBoss } from './story-600004-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
-import { recoverFailedStoryKills } from '../src/story-battle.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -65,7 +64,7 @@ test('a global guided kill goal outside the admitted dungeon never authorizes a 
     }
 })
 
-test('logged rejected scene-zero story kill recovers only in its current task epoch after the real story prerequisite', () => {
+test('login does not replay old or current-epoch story kill logs; an admitted live request remains idempotent', () => {
     const f = story600004Fixture('story-kill-current-recovery'),
         dir = fs.mkdtempSync(path.join(os.tmpdir(), 'story-kill-current-')),
         file = path.join(dir, 'errors.jsonl'),
@@ -88,36 +87,24 @@ test('logged rejected scene-zero story kill recovers only in its current task ep
                     time: new Date(time * 1000).toISOString(),
                 }) + '\n',
             )
-        const recover = () => {
-            let count
-            f.store.transact(f.session.id, 0, (s) => {
-                count = recoverFailedStoryKills(
-                    {
-                        id: f.session.id,
-                        state: s,
-                        tables: f.tables,
-                        now: 1800000000,
-                        arena_now_ms: 1800000000000,
-                        push: () => {},
-                        pushBefore: () => {},
-                    },
-                    f.protocol,
-                    file,
-                    f.game.handlers.get(10799),
-                )
-            })
-            return count
-        }
+        f.game.taskEventDiagnosticsFile = file
+        const relog = () => f.call('EnterGame', { open_id: f.name }, {})
         write(1800000000)
-        assert.equal(recover(), 0, 'a failed log is not permission to skip an unplayed story')
+        relog()
+        assert.equal(f.progress(), 0, 'a failed log is not permission to skip an unplayed story')
         f.call('SetStoryId', { story_id: 440441, story_type: 3, is_skip: true })
         write(1799999999)
-        assert.equal(recover(), 0, 'an older attempt cannot kill a newly admitted boss')
+        relog()
+        assert.equal(f.progress(), 0, 'an older attempt cannot kill a newly admitted boss')
         write(1800000000)
-        assert.equal(recover(), 1)
+        relog()
+        assert.equal(f.progress(), 0, 'even a matching current-epoch log is diagnostic data, not a live request')
+        assert.notEqual(f.state().combat?.entities[sceneBoss]?.hp, 0)
+        f.call('StoryKill', request)
         assert.equal(f.state().combat.entities[sceneBoss].hp, 0)
         assert.equal(f.progress(), 1)
-        assert.equal(recover(), 0)
+        f.call('StoryKill', request)
+        assert.equal(f.progress(), 1)
     } finally {
         f.store.close()
         if (fs.existsSync(file)) fs.unlinkSync(file)

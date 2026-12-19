@@ -7,7 +7,6 @@ import { TaskGraphs, nodeConditions, asList } from './tasks.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { enemyDefinition } from './enemy-state.js'
 import { u64, combatState } from './combat-state.js'
-import { createHash } from 'node:crypto'
 import { guidedKillRule } from './guided-conditions.js'
 import { recordGuidedKill, guidedKillMatchesTarget } from './task-kills.js'
 import { taskEnemyGroups } from './task-enemy-groups.js'
@@ -201,74 +200,4 @@ export function registerStoryBattle(on, tables) {
         }
         return {}
     })
-}
-export function recoverFailedStoryKills(c, protocol, filename, handler) {
-    let records
-    try {
-        if (!filename || !fs.existsSync(filename) || fs.statSync(filename).size > 8 * 1024 * 1024) return 0
-        records = fs
-            .readFileSync(filename, 'utf8')
-            .split(/\r?\n/)
-            .flatMap((line) => {
-                try {
-                    return [JSON.parse(line)]
-                } catch {
-                    return []
-                }
-            })
-    } catch {
-        return 0
-    }
-    const graphs = new TaskGraphs(c.tables),
-        world = new WorldObjectCatalog(c.tables)
-    let count = 0
-    for (const record of records) {
-        if (
-            record.phase !== 'dispatch' ||
-            record.account_id !== c.id ||
-            record.message_id !== 10799 ||
-            record.error_code !== ErrorCode.InvalidArgument ||
-            record.error !== 'Enemy group has no configured story kill' ||
-            !Array.isArray(record.request?.guid)
-        )
-            continue
-        const request = { guid: record.request.guid },
-            time = Date.parse(record.time)
-        try {
-            if (!request.guid.length || request.guid.length > 64 || !Number.isFinite(time) || time > c.now * 1000)
-                continue
-            const hash = createHash('sha256')
-                .update(protocol.encode(protocol.byId.get(10799).req, request))
-                .digest('hex')
-            if (hash !== record.payload_sha256) continue
-            const targets = request.guid.map((id) => {
-                const uuid = u64(id),
-                    def = enemyDefinition(c.tables, c.state, uuid)
-                return def && activeStoryGroup(c.tables, c.state, { ...def, uuid }, world, graphs)
-            })
-            if (targets.some((target) => !target || time < (target.task.start_time ?? Infinity) * 1000)) continue
-            if (request.guid.every((id) => c.state.storyKillReceipts?.[`${c.state.world.map_id}:${id}`])) continue
-            // Reuse normal story/canForceKill/active-target checks; only restore
-            // the exact request already rejected in this account's current run.
-            const draft = {
-                ...c.state,
-                combat: c.state.combat
-                    ? {
-                          ...c.state.combat,
-                          entities: { ...c.state.combat.entities },
-                      }
-                    : undefined,
-                storyKillReceipts: { ...c.state.storyKillReceipts },
-                taskEvents: { ...c.state.taskEvents },
-            }
-            handler({ ...c, state: draft, push: () => {} }, request)
-            c.state.combat = draft.combat
-            c.state.storyKillReceipts = draft.storyKillReceipts
-            c.state.taskEvents = draft.taskEvents
-            count++
-        } catch {
-            continue
-        }
-    }
-    return count
 }

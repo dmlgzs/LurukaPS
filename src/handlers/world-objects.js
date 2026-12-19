@@ -16,7 +16,6 @@ import { isCurrentDynamicWorldObjectId, worldItemInteractionSource } from '../wo
 import { grantRewards, parseRewards } from '../rewards.js'
 import { spend, spendCurrency } from '../inventory.js'
 import { applyRepairVisuals } from '../world-repairs.js'
-import { randomInt } from 'node:crypto'
 import { completeEntrustObject, validateEntrustObjectInteraction, beginMaterialStoryInteraction } from './entrust.js'
 import { taskNodeCompleted } from '../tasks.js'
 import { isFieldChest, recordWorldChestOpen } from '../world-chest-progress.js'
@@ -129,46 +128,6 @@ function collectionReward(catalog, spawner, collecting) {
           ? { itemtype: collecting[0].itemType, itemid: collecting[0].itemId, itemnum: 1 }
           : null
     return { dropId, ordinary }
-}
-export function reconcileWorldCollectionFinalDrops(tables, state) {
-    const catalog = new WorldObjectCatalog(tables)
-    let changed = false
-    for (const [key, record] of Object.entries(worldView(state) ?? {})) {
-        if (!record.complete) continue
-        const [map, id] = key.split(':').map(Number)
-        if (!Number.isInteger(map) || !Number.isInteger(id)) continue
-        let row
-        try {
-            row = catalog.find('worldmap_' + map, id)
-        } catch (error) {
-            if (error.code === 'ENOENT') continue
-            throw error
-        }
-        const spawner = row && catalog.find('world_spawner', row.spawnerId)
-        if (!spawner) continue
-        if (spawner.objectType === 12 && row.keepOnComplete === 0 && record.active !== false) {
-            editWorld(state, key).active = false
-            changed = true
-        }
-        if (!record.claims?.complete || row.statusReward) continue
-        const collecting = collectingRows(catalog, spawner.id)
-        const { dropId } = collectionReward(catalog, spawner, collecting)
-        if (!dropId) continue
-        if (!record.claims.finalDrop_v2) {
-            grantRewards(tables, state, catalog.drops(dropId, randomInt))
-            editWorld(state, key).claims.finalDrop_v2 = true
-            changed = true
-        }
-        const lastStage = Math.min(4, Math.max(0, record.state_data?.step ?? 0))
-        for (let step = 1; step <= lastStage; step++) {
-            const stageKey = `step:${step}`
-            if (record.claims[stageKey]) continue
-            grantRewards(tables, state, catalog.drops(dropId, randomInt))
-            editWorld(state, key).claims[stageKey] = true
-            changed = true
-        }
-    }
-    return changed
 }
 export function registerWorldObjects(on, tables) {
     registerWorldElevator(on, tables)

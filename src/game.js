@@ -307,7 +307,7 @@ import {
 import { registerProfileQueries } from './handlers/profile-queries.js'
 import { registerPlayerCard } from './handlers/player-card.js'
 import { registerSceneShowcase } from './handlers/scene-showcase.js'
-import { registerWorldObjects, reconcileWorldCollectionFinalDrops } from './handlers/world-objects.js'
+import { registerWorldObjects } from './handlers/world-objects.js'
 import { registerWorldObjectAoi } from './handlers/world-object-aoi.js'
 import { resetWorldObjectAoiSession } from './world-object-aoi.js'
 import { sceneObservation, recordEntryWork } from './scene-observation.js'
@@ -402,7 +402,6 @@ import { registerClientSettings } from './client-settings.js'
 import { registerPhotoTextCheck } from './photo-text-check.js'
 import { registerAIHeroes } from './handlers/ai-heroes.js'
 import { repairSavedWorldRepairs } from './world-repairs.js'
-import { recoverFailedStoryKills } from './story-battle.js'
 import { ensureAppearance, clothesSnapshot, heroSkinsSnapshot } from './appearance.js'
 import { registerCollection } from './handlers/collection.js'
 import { registerWorld, repairLegacyMountState } from './handlers/world.js'
@@ -1520,7 +1519,6 @@ export class Game {
                 upgradeInventory(state)
                 repairHeroAccessorySlots(this.tables, state)
                 rebaseHistoricalWorldObjects(this.tables, state, now)
-                reconcileWorldCollectionFinalDrops(this.tables, state)
                 repairSavedWorldRepairs(this.tables, state)
                 repairSavedElevatorVisibility(this.tables, state)
                 repairSavedPetPuzzleVisibility(this.tables, state)
@@ -1541,12 +1539,6 @@ export class Game {
                     this.taskEventDiagnosticsFile,
                 )
                 recoverCachedTaskTimeEvent({ state, tables: this.tables, id: session.id, now })
-                recoverFailedStoryKills(
-                    { state, tables: this.tables, id: session.id, now },
-                    this.protocol,
-                    this.taskEventDiagnosticsFile,
-                    this.handlers.get(10799),
-                )
                 recoverMissingTaskItems(this.tables, new TaskGraphs(this.tables), state)
                 refreshTaskProgress(this.tables, state)
                 this.recoverCompletedCampaignTasks({
