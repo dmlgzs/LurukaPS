@@ -1,4 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
+import { worldElevatorFloors } from '../world-elevators.js'
 import { worldView, editWorld, putWorld } from '../world-object-draft.js'
 import fs from 'node:fs'
 import { ensure } from './common.js'
@@ -19,8 +20,25 @@ export function registerWorldElevator(on, tables) {
     on('WorldMapTakeElevator', (c, r) => {
         const map = c.state.world.map_id
         const { row, spawner } = catalog.object(map, r.obj_id)
+        const floors = worldElevatorFloors(row, spawner)
         const controllers = worldVirtualStateRule(tables, row, spawner)
-        if (controllers) {
+        if (floors) {
+            ensure(floors.length, 'World elevator floor configuration unavailable', ErrorCode.GameConfig)
+            ensure(
+                Number.isInteger(r.floor) && floors.includes(r.floor),
+                'Elevator target is not configured',
+                ErrorCode.InvalidArgument,
+            )
+            const repair = tables
+                    .get('common_world_repair')
+                    .find((rule) => rule.cityId === map && rule.worldmapId === r.obj_id),
+                saved = worldView(c.state)?.[map + ':' + r.obj_id]
+            ensure(
+                !repair || saved?.complete || saved?.claims?.repair?.id === repair.id,
+                'Elevator has not been repaired',
+                ErrorCode.InvalidArgument,
+            )
+        } else if (controllers) {
             ensure(
                 validVirtualStateCode(controllers, r.floor),
                 'Virtual-state packed target is not configured',
@@ -74,6 +92,11 @@ export function repairSavedElevatorVisibility(tables, state) {
         const [map, id] = key.split(':').map(Number)
         try {
             const { row, spawner } = catalog.object(map, id)
+            const floors = worldElevatorFloors(row, spawner)
+            if (floors) {
+                if (floors.includes(record.state_data?.step)) editWorld(state, key).active = true
+                continue
+            }
             const controllers = worldVirtualStateRule(tables, row, spawner)
             if (controllers) {
                 if (validVirtualStateCode(controllers, record.state_data?.step)) editWorld(state, key).active = true

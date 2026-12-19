@@ -1,4 +1,5 @@
 import { catalogIds } from './catalog-ids.js'
+import { worldElevatorFloors } from './world-elevators.js'
 import { worldView, hasWorldDraft, putWorld } from './world-object-draft.js'
 import { isDeepStrictEqual } from 'node:util'
 import { WorldObjectCatalog } from './world-objects.js'
@@ -44,9 +45,13 @@ export function applyRepairVisuals(tables, state, map, objectId, catalog = new W
     const managed = hasWorldDraft(state),
         root = managed && Object.isFrozen(saved) ? { ...saved } : saved
     const { row, spawner } = catalog.object(map, objectId)
+    // Repair completion and the current elevator floor share one WorldObj.
+    // Replaying a repair receipt must not move an already repaired elevator.
+    const floor = root.state_data?.step,
+        step = worldElevatorFloors(row, spawner)?.includes(floor) ? floor : 1
     root.active = true
     root.complete = true
-    root.state_data = { ...root.state_data, step: 1, complete: true }
+    root.state_data = { ...root.state_data, step, complete: true }
     const repairTime = root.claims.repair.time
     retainUntimedRepairState(root, spawner, repairTime)
     if (root !== saved && !isDeepStrictEqual(root, saved)) putWorld(state, rootKey, root)
