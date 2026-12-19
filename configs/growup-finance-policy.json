@@ -17,6 +17,19 @@
         "history": "zero-issued-one-paid"
     },
     "goodsLifetime": "zero-duration-reusable-after-day-reset-positive-duration-training-day-window",
+    "immediateLiability": {
+        "debit": "scripted-event-shortfall-only",
+        "credit": "repay-before-spendable-income",
+        "counter": "net-spendable-income",
+        "loanCounter": "unchanged-no-scheduled-bill",
+        "source": {
+            "sha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
+            "eventRequestLines": [199, 243],
+            "incomeRequestLine": 259,
+            "incomeSyncLine": 260,
+            "note": "游历两次扣费不足产生550再1050当前欠款；休息毛收入2400先抵1050，资金与休息收入计数净增1350，累计借款和未来账单未变。"
+        }
+    },
     "todo": [
         "商店库存和破产结束采用用户批准的本地规则，不冒称官方后台行为。",
         "type34当前三元组按金额/出征阶段/债务分类解释；当前末项均为基础债务1，未扩展未知类型。",

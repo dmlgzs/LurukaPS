@@ -170,11 +170,25 @@ export function previewGrowupMoney(tables, g, id, base, source = 0) {
 export function gainGrowupMoney(system, g, id, base, source = 0) {
     const wallet = growupFinanceState(system, g, id)
     ensure(wallet, 'Cultivation money gain has no current run', ErrorCode.GameConfig)
-    const amount = previewGrowupMoney(system.tables, g, id, base, source)
-    ensure(uint(amount) && uint(wallet.cur_money + amount), 'Cultivation money overflow', ErrorCode.GameConfig)
-    wallet.cur_money += amount
-    addGrowupCounter(g, 'event_money', amount, source)
-    return amount
+    const amount = previewGrowupMoney(system.tables, g, id, base, source),
+        currentSchema = system.permanentEntries.get(g)?.growupFinance.version === 2,
+        repaid = currentSchema ? Math.min(wallet.cur_liability, amount) : 0,
+        available = amount - repaid
+    if (repaid)
+        ensure(
+            policy.immediateLiability?.credit === 'repay-before-spendable-income' &&
+                policy.immediateLiability.counter === 'net-spendable-income',
+            'Cultivation immediate liability policy is unavailable',
+            ErrorCode.GameConfig,
+        )
+    ensure(uint(amount) && uint(wallet.cur_money + available), 'Cultivation money overflow', ErrorCode.GameConfig)
+    wallet.cur_liability -= repaid
+    wallet.cur_money += available
+    wallet.type = source
+    // Unclassified version1 accounting retains its prior behavior; never
+    // reinterpret a saved future-bill total as current debt on a new receipt.
+    addGrowupCounter(g, 'event_money', available, source)
+    return available
 }
 
 export function settleGrowupExamFinance(system, entry, id, stage, now, trialId) {
@@ -234,8 +248,10 @@ export function spendGrowupMoney(system, g, id, amount, way, type = 0) {
     if (!amount && !hasGrowupFinance(system.tables, id)) return
     const wallet = growupFinanceState(system, g, id)
     ensure(wallet && uint(amount), 'Invalid cultivation money payment', ErrorCode.GameConfig)
+    const shortfall = Math.max(0, amount - wallet.cur_money),
+        eventDebt = way === 2 && system.permanentEntries.get(g)?.growupFinance.version === 2
     ensure(
-        wallet.cur_money >= amount,
+        !shortfall || eventDebt,
         'Insufficient cultivation money',
         way === 1
             ? ErrorCode.ActivityGrowUpTrainCostError
@@ -243,7 +259,18 @@ export function spendGrowupMoney(system, g, id, amount, way, type = 0) {
               ? ErrorCode.ActivityGrowUpShopCostError
               : ErrorCode.ItemNotEnough,
     )
-    wallet.cur_money -= amount
+    if (shortfall) {
+        ensure(
+            policy.immediateLiability?.debit === 'scripted-event-shortfall-only' &&
+                policy.immediateLiability.loanCounter === 'unchanged-no-scheduled-bill' &&
+                uint(wallet.cur_liability + shortfall),
+            'Cultivation immediate liability overflows or is unsupported',
+            ErrorCode.GameConfig,
+        )
+        wallet.cur_liability += shortfall
+    }
+    wallet.cur_money = Math.max(0, wallet.cur_money - amount)
+    wallet.type = 0
     addGrowupSpend(g, way, type, amount)
 }
 export function growupTrainingPrice(system, g, id, base) {

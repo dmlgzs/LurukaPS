@@ -777,7 +777,7 @@ export class GrowupSystem {
                 else if (effect.type === 3)
                     for (const [attr, amount] of pairs(effect.param))
                         additions.set(attr, (additions.get(attr) ?? 0) + amount)
-                else if (![36, 37, 38, 45, 46, 48, 56, 57, 58, 61, 64].includes(effect.type)) {
+                else if (![16, 36, 37, 38, 45, 46, 48, 56, 57, 58, 61, 64].includes(effect.type)) {
                     const unknown = (entry.growupRuntime.unimplementedStatusTypes ??= [])
                     if (!unknown.includes(effect.type)) {
                         unknown.push(effect.type)
@@ -868,7 +868,7 @@ export class GrowupSystem {
                     const [restId, value] = effect.param.split('#').map(Number)
                     if (restId === row.rest) amount = value
                 }
-            gainGrowupMoney(this, g, id, amount, 1)
+            gainGrowupMoney(this, g, id, amount, 4) // ACTIVITY_MONEY_REST, not TRAIN.
         }
         addGrowupCounter(g, 'rest_count')
         this.effects(g, id, row.effect, randomInt)
