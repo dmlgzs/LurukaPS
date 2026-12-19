@@ -861,6 +861,13 @@ main {
     padding-top: 1rem;
     min-width: 0;
 }
+.asset-skill-summary {
+    grid-column: 1 / -1;
+    overflow-x: auto;
+}
+.asset-skill-summary h3 {
+    margin: 0 0 0.5rem;
+}
 .asset-field-group summary {
     cursor: pointer;
     font-weight: 600;

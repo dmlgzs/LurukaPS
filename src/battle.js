@@ -4,7 +4,7 @@ import { petView } from './roster-draft.js'
 import { geneStartupSkills } from './pet-dna-skills.js'
 import { vehicleBattleAttributes } from './vehicles.js'
 import { petSoulAttributes } from './pet-star-soul.js'
-import { runeBonuses, ornamentAttributes, ornamentSkills } from './hero-equipment.js'
+import { runeBonuses, heroSystemSkillLevels, ornamentAttributes, ornamentSkills } from './hero-equipment.js'
 import { temporaryHeroes, temporaryPets, activeFormationManager } from './trial-actors.js'
 import { heroTrialSoulEssence } from './trial-equipment.js'
 import { soulEssenceGrade } from './equipment.js'
@@ -101,6 +101,7 @@ function heroSkills(
     grade = heroGradeEffects(hero),
     runeSkills = runeBonuses(tables, hero).skills,
 ) {
+    const levels = heroSystemSkillLevels(tables, hero, runeSkills)
     const gradeSources = new Map([...grade.switches].map(([source, target]) => [target, source]))
     const battleInfo = heroBattleConfig(tables, hero)
     const selected = battleInfo || config
@@ -116,7 +117,7 @@ function heroSkills(
         const index = system.indexOf(gradeSources.get(canonical) ?? canonical)
         skills.set(`${slot}:${id}`, {
             skill_id: id,
-            skill_lv: (index < 0 ? 1 : hero.system_skill_levels[index] || 1) + (runeSkills.get(index) ?? 0),
+            skill_lv: index < 0 ? 1 : (levels[index] ?? 1),
             skill_slot: slot,
             type: 0,
         })

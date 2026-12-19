@@ -4,6 +4,7 @@ import { textValue } from './handlers/common.js'
 import { upgradeInventory } from './inventory.js'
 import { pruneAutoCropShortcuts } from './home.js'
 import { heroSkillUpgrade } from './hero-skill-upgrades.js'
+import { heroSystemSkillLevels } from './hero-equipment.js'
 import { syncBattle } from './battle.js'
 import { petGrade } from './pets.js'
 import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
@@ -227,24 +228,49 @@ export class AdminAssets {
                             .filter((r) => r.skillId === id)
                             .map((r) => r.level)
                         add(
-                            numberField('skill' + slot, `技能${slot + 1}等级`, 1, Math.max(1, ...levels)),
+                            numberField('skill' + slot, `技能${slot + 1}基础等级`, 1, Math.max(1, ...levels)),
                             row.system_skill_levels?.[slot] ?? 1,
                         )
                     }
             }
         }
         if (kind === 'pets') petEditFields(this.tables, row, add)
+        const skillLevels = kind === 'heroes' ? heroSystemSkillLevels(this.tables, row) : null
         const canEdit = !((kind === 'heroes' && (row.trail || row.type === 2)) || (kind === 'pets' && row.type === 2))
         return {
             ...brief,
             values,
             fields,
+            ...(skillLevels
+                ? {
+                      skillLevels: String(this.tables.find('hero', row.conf_id)?.skillSystem ?? '')
+                          .split('|')
+                          .filter(Boolean)
+                          .map(Number)
+                          .flatMap((skillId, slot) =>
+                              skillId > 0
+                                  ? [
+                                        {
+                                            slot,
+                                            skillId,
+                                            name: this.tables.find('skill', skillId)?.name ?? `技能${slot + 1}`,
+                                            baseLevel: row.system_skill_levels?.[slot] ?? 1,
+                                            runeBonus: skillLevels[slot] - (row.system_skill_levels?.[slot] ?? 1),
+                                            effectiveLevel: skillLevels[slot],
+                                        },
+                                    ]
+                                  : [],
+                          ),
+                  }
+                : {}),
             canEdit,
             deleteReason: this.deleteReason(state, kind, row),
             note:
                 kind === 'items'
                     ? '数量修正不重放获得或消耗记录；到期时间保持不变。'
-                    : '仅修改列出的属性，实例身份和装备关系保持不变。',
+                    : kind === 'heroes'
+                      ? '技能设置修改基础等级；最终等级为基础等级加星赐加成。下次登录生效。'
+                      : '仅修改列出的属性，实例身份和装备关系保持不变。',
         }
     }
     level(state, kind, row, changes) {

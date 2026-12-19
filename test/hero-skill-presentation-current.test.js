@@ -1,0 +1,184 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { configuration } from '../src/config.js'
+import { Tables, heroData, seedPlayer } from '../src/player.js'
+import { Protocol } from '../src/protocol.js'
+import { fixtureStore } from './helpers/committed-player.js'
+import { Game } from '../src/game.js'
+import { heroPublishedSkills, pairs } from '../src/battle.js'
+import { playerDataWire } from '../src/player-data-wire.js'
+import { AdminAssets } from '../src/admin-assets.js'
+import { syncCurrencyMirrors } from '../src/currency.js'
+
+const cfg = configuration(),
+    tables = new Tables(cfg.tables)
+const actor = () => ({
+    ...heroData(101010, 1),
+    hero_lv: 30,
+    hero_rank: 3,
+    rune_ids: [11, 0, 0, 16, 0],
+    hero_skin: 1010101,
+})
+const expected = [3, 3, 1, 2, 1, 1]
+
+test('current owned hero player-data projection matches battle levels without changing saved base levels', () => {
+    const hero = actor(),
+        player = { heros_info: { heros: [hero], battle_infos: [] } }
+    const saved = structuredClone(player),
+        context = { tables }
+    for (const schema of ['cs.PlayerData', 'cs.SCEnterGame', 'cs.SCCreatePlayer']) {
+        const wrapped = schema === 'cs.PlayerData' ? player : { data: player }
+        for (let count = 0; count < 2; count++) {
+            const projected = playerDataWire(schema, wrapped, context)
+            assert.deepEqual((projected.data ?? projected).heros_info.heros[0].system_skill_levels, expected)
+            assert.deepEqual(player, saved)
+        }
+    }
+    const battle = heroPublishedSkills(tables, { player }, hero)
+    for (const [slot, id] of tables.find('hero', hero.conf_id).skillSystem.split('|').map(Number).entries())
+        assert.equal(battle.find((row) => row.skill_id === id).skill_lv, expected[slot])
+    assert.equal(battle.find((row) => row.skill_id === 1010100113).skill_lv, expected[2])
+    const sparse = { heros_info: { heros: [{ guid: hero.guid }], battle_infos: [] } }
+    assert.deepEqual(playerDataWire('cs.PlayerData', sparse, context), sparse)
+    for (const marker of [{ trail: true }, { type: 2 }, { abyss: true }]) {
+        const snapshot = { heros_info: { heros: [{ ...hero, ...marker }] } }
+        assert.deepEqual(playerDataWire('cs.PlayerData', snapshot, context), snapshot)
+    }
+    assert.equal(playerDataWire('cs.UnrelatedActor', player, context), player)
+})
+
+test('rune equip, base upgrade, rank transition and relog publish final levels exactly once', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hero-skill-presentation-'))
+    const filename = path.join(dir, 'save.sqlite'),
+        protocol = new Protocol(cfg.base)
+    let store = fixtureStore(filename),
+        game = new Game(protocol, store, tables),
+        session = {},
+        seq = 1
+    const call = (name, data = {}) => {
+        const entry = protocol.byName.get('CSProto' + name)
+        return game.dispatch(session, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, data) })
+    }
+    const state = () => store.load(session.id).state
+    const hero = () => state().player.heros_info.heros.find((h) => h.conf_id === 101010)
+    const published = (packets, name) => {
+        const entry = protocol.byName.get('CSProto' + name)
+        const h = packets
+            .filter((p) => p.id === entry.id)
+            .flatMap((packet) => {
+                const body = protocol.decode(entry.rsp, packet.payload)
+                return (body.data ?? body).heros_info?.heros ?? []
+            })
+            .find((h) => h.conf_id === 101010)
+        assert(h, name)
+        return h
+    }
+    try {
+        call('EnterGame', { open_id: 'hero-skill-presentation' })
+        call('GMCommand', { command: Buffer.from('give 1 101010 1').toString('base64') })
+        store.transact(session.id, 0, (s) => {
+            Object.assign(
+                s.player.heros_info.heros.find((h) => h.conf_id === 101010),
+                actor(),
+            )
+            s.player.basic_info.gold = 500000
+            syncCurrencyMirrors(s.player)
+        })
+        session = {}
+        assert.deepEqual(
+            published(call('EnterGame', { open_id: 'hero-skill-presentation' }), 'EnterGame').system_skill_levels,
+            expected,
+        )
+        const gold = state().player.basic_info.gold
+        const upgrade = call('LvUpSkill', { hero_id: hero().guid, skill_id: 1 })
+        assert.deepEqual(published(upgrade, 'SyncPlayerData').system_skill_levels, [3, 4, 1, 2, 1, 1])
+        assert.equal(hero().system_skill_levels[1], 2)
+        assert.equal(state().player.basic_info.gold, gold - 2000, 'Upgrade costs use the saved base level')
+        const rune = tables.find('talent_rune', 13)
+        const costs = [
+            { item_type: 3, item_id: rune.runeItem, item_num: 1 },
+            ...[...pairs(rune.equipRuneCoin)].map(([item_id, item_num]) => ({ item_type: 10, item_id, item_num })),
+            { item_type: 10, item_id: 2, item_num: rune.equipRuneThroughCoin },
+        ]
+        for (const item of costs.filter((item) => item.item_id !== 2))
+            call('GMCommand', {
+                command: Buffer.from(`give ${item.item_type} ${item.item_id} ${item.item_num}`).toString('base64'),
+            })
+        const equipped = call('HeroRuneEquip', {
+            hero_id: hero().guid,
+            slot_ids: [1],
+            costItems: costs,
+            useGiftItem: false,
+        })
+        assert.deepEqual(published(equipped, 'SyncPlayerData').system_skill_levels, [3, 4, 1, 3, 1, 1])
+        const before = structuredClone(hero())
+        call('HeroRuneEquip', { hero_id: hero().guid, slot_ids: [1] })
+        assert.deepEqual(hero(), before)
+        store.transact(session.id, 0, (s) => {
+            const h = s.player.heros_info.heros.find((h) => h.conf_id === 101010)
+            h.rune_ids = tables
+                .get('talent_rank')
+                .find((r) => r.heroId === h.conf_id && r.rank === 3)
+                .rankBreakthroughItem.split('|')
+                .map(Number)
+            h.hero_lv = 100
+        })
+        const rank = call('HeroRuneLevelUp', { hero_id: hero().guid })
+        assert.deepEqual(published(rank, 'SyncPlayerData').system_skill_levels, [3, 4, 2, 3, 1, 1])
+        assert.deepEqual(hero().rune_ids, [0, 0, 0, 0, 0])
+        assert.deepEqual(hero().system_skill_levels, [1, 2, 1, 1, 1, 1])
+        store.close()
+        store = fixtureStore(filename)
+        game = new Game(protocol, store, tables)
+        session = {}
+        assert.deepEqual(
+            published(call('EnterGame', { open_id: 'hero-skill-presentation' }), 'EnterGame').system_skill_levels,
+            [3, 4, 2, 3, 1, 1],
+        )
+        assert.deepEqual(hero().system_skill_levels, [1, 2, 1, 1, 1, 1])
+    } finally {
+        store.close()
+        fs.rmSync(dir, { recursive: true, force: true })
+    }
+})
+
+test('GM separates editable base levels from read-only rune bonus and final levels', () => {
+    const protocol = new Protocol(cfg.base),
+        store = fixtureStore(':memory:'),
+        game = new Game(protocol, store, tables)
+    try {
+        const state = seedPlayer(tables, 1, 'hero-skill-admin')
+        const h = actor()
+        state.player.heros_info.heros.push(h)
+        const assets = new AdminAssets({ game, protocol }),
+            before = structuredClone(state)
+        const detail = assets.detail(state, 'heroes', h.guid)
+        assert.deepEqual(
+            detail.skillLevels.map((s) => s.baseLevel),
+            [1, 1, 1, 1, 1, 1],
+        )
+        assert.deepEqual(
+            detail.skillLevels.map((s) => s.runeBonus),
+            [2, 2, 0, 1, 0, 0],
+        )
+        assert.deepEqual(
+            detail.skillLevels.map((s) => s.effectiveLevel),
+            expected,
+        )
+        assert(detail.fields.find((f) => f.key === 'skill1').label.includes('基础'))
+        assert.deepEqual(state, before)
+        assets.apply(state, { kind: 'heroes', key: h.guid, action: 'update', changes: { skill1: 2 } })
+        assert.equal(h.system_skill_levels[1], 2)
+        assert.equal(assets.detail(state, 'heroes', h.guid).skillLevels[1].effectiveLevel, 4)
+        const unchanged = structuredClone(state)
+        assert.throws(() =>
+            assets.apply(state, { kind: 'heroes', key: h.guid, action: 'update', changes: { effectiveLevel: 9 } }),
+        )
+        assert.deepEqual(state, unchanged)
+    } finally {
+        store.close()
+    }
+})
