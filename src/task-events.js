@@ -1,6 +1,7 @@
 import { deferTaskNpcRangeReport } from './task-npc-range-reports.js'
 import { receiveTaskRangeReport } from './task-range-signals.js'
 import { ErrorCode } from './error-codes.js'
+import { mutableTaskEvents } from './task-event-state.js'
 import {
     TaskGraphs,
     activeTask,
@@ -101,7 +102,7 @@ function recordScopedEvent(c, r, graphs) {
     ensure(!map || map === c.state.world.map_id, 'Task event is in a different map')
     if (fractal && a[3] === 2) ensure(ownsFractalPet(c, d), 'Required task pet is not owned')
     const key = deliveryKey(c.state, task.task_id, node.node_id, index),
-        events = (c.state.taskEvents ??= {})
+        events = mutableTaskEvents(c.state)
     events[key] = Math.max(events[key] ?? 0, fractal ? a[3] : 1)
     node.node_values[index] = conditionValue(q, c.state, { taskId: task.task_id, nodeId: node.node_id, index })
     if (taskVisibleAtLevel(c.tables, c.state, task)) c.push('CSProtoTaskSync', { tasks: [task] })
@@ -185,7 +186,7 @@ function recordIndexedTimeEvent(c, r, graphs) {
     // Current TimeTrigger0602e7c6 checks local days/hour/delay before sending
     // TaskStore0601c6ad [task,node,index,1]. No hour or day is present on wire;
     // do not infer either from WorldTimeSync or guess a unique active timer.
-    ;(c.state.taskEvents ??= {})[key] = 1
+    mutableTaskEvents(c.state)[key] = 1
     ;(c.state.taskTimeReports ??= {})[key] = {
         format: 'indexed',
         task_id: taskId,
@@ -229,7 +230,7 @@ function recordTimeEvent(c, r, graphs) {
     // ReqDoTaskStep carries only [passHour,1], not taskId/day; route it only
     // when one active configured time condition matches. WorldTimeSync alone
     // cannot attest that tomorrow was selected or the local delay elapsed.
-    ;(c.state.taskEvents ??= {})[key] = 1
+    mutableTaskEvents(c.state)[key] = 1
     ;(c.state.taskTimeReports ??= {})[key] = { hour, time: c.now }
     node.node_values[index] = conditionValue(q, c.state, { taskId: task.task_id, nodeId: node.node_id, index })
     if (taskVisibleAtLevel(c.tables, c.state, task)) c.push('CSProtoTaskSync', { tasks: [task] })
@@ -462,7 +463,7 @@ export function recordTaskBehaviour(c, r) {
     // These reports attest client-owned interactions. They cannot grant items or
     // bypass exact-item submission, account-level or other server-owned conditions.
     const key = deliveryKey(c.state, taskId, nodeId, index),
-        events = (c.state.taskEvents ??= {})
+        events = mutableTaskEvents(c.state)
     const required = Math.max(1, Number(data.count) || 1)
     ensure(
         Number.isSafeInteger(required) && required <= 0xffffffff,

@@ -1,0 +1,50 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "humanApproved": true,
+    "source": {
+        "kind": "official-capture-user-confirmed",
+        "sha256": "4fd3897e595b8281e70ab6fff483a3f44fb1b58199bfe01049c955cf07bd0eaa",
+        "observedStartingId": 201,
+        "requestLines": [500, 631, 2933],
+        "shopSyncLines": [504, 2940],
+        "guideCompletionLine": 3139
+    },
+    "systems": {
+        "60002": {
+            "days": [
+                { "minimumDay": 2, "subtypes": [2, 4] },
+                { "minimumDay": 3, "subtypes": [3] }
+            ],
+            "examinations": [{ "phase": 1, "subtypes": [5, 6, 7, 8] }],
+            "scenarioDays": [
+                {
+                    "startingIds": [202, 203],
+                    "difficulty": 0,
+                    "minimumDay": 2,
+                    "subtypes": [3, 5, 6, 7, 8],
+                    "evidence": [
+                        {
+                            "sha256": "4fd3897e595b8281e70ab6fff483a3f44fb1b58199bfe01049c955cf07bd0eaa",
+                            "shopSyncLine": 13680,
+                            "startingId": 202
+                        },
+                        {
+                            "sha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
+                            "shopSyncLine": 133,
+                            "startingId": 203
+                        }
+                    ]
+                }
+            ]
+        }
+    },
+    "todo": [
+        "后台初始商品解锁表未恢复；按用户批准的本地时序补足引导需要的商品类型，不冒充官服通用公式。",
+        "首次出征后的日期从当前cul.trainingDayNum计算，不固定为4；已赚取的更早解锁仍保留。",
+        "普通201保留原时序，重复201也未观察到第2天提前开放；普通202/203由独立官服记录确认第2天开放额外类型。204/205及困难仍待样本，不据此外推。",
+        "继续采用已批准的合法候选按ID排序和表内容量选品；随机库存权重及最初商品数量仍未恢复。",
+        "旧档仅增加当前已到阶段的可售资格与库存，不回填错过日期的商品、不补发物品、不扣旧款，不重放已跳过引导。",
+        "旧库存因次日料理恢复而超过容量时，保留所有记录，按原库存顺序只展示并允许购买表内容量的可售项，空位释放后递补。"
+    ]
+}

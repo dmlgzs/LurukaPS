@@ -546,10 +546,72 @@
                 "type": 3,
                 "goodstype": 5
             },
-            "commands": [],
-            "basis": [],
-            "dependencies": [],
-            "supported": false
+            "commands": [
+                {
+                    "kind": "train-experience",
+                    "option": 2,
+                    "amount": 2,
+                    "requiresLevel": 1
+                }
+            ],
+            "basis": ["official-captured-upgrade-current-training-reference"],
+            "evidence": {
+                "option": 2,
+                "level": 1,
+                "amount": 2,
+                "sourceSha256": "4fd3897e595b8281e70ab6fff483a3f44fb1b58199bfe01049c955cf07bd0eaa",
+                "line": 3153,
+                "observedGoodId": 91
+            },
+            "dependencies": [
+                {
+                    "table": "game_events_cul_train",
+                    "identity": {
+                        "Id": 26
+                    },
+                    "row": {
+                        "Id": 26,
+                        "trainOption": 2,
+                        "name": "修习居合",
+                        "icon": "UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_big.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_small.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_off.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_glow.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_shop.png",
+                        "amb": "Play_System_Activity_104001_JuHe_AMB",
+                        "trainLevel": 1,
+                        "systemId": 60002,
+                        "needEXP": 0,
+                        "addTrainAttr": "201#2|202#12|203#2|204#0",
+                        "costStamina": 20,
+                        "addEXP": 0,
+                        "addBond": 8,
+                        "addBondkibo": "1|5",
+                        "cost": 600,
+                        "name_id": "111669150208"
+                    }
+                },
+                {
+                    "table": "game_events_cul_train",
+                    "identity": {
+                        "Id": 27
+                    },
+                    "row": {
+                        "Id": 27,
+                        "trainOption": 2,
+                        "name": "修习居合",
+                        "icon": "UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_big.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_small.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_off.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_glow.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_shop.png",
+                        "amb": "Play_System_Activity_104001_JuHe_AMB",
+                        "trainLevel": 2,
+                        "systemId": 60002,
+                        "needEXP": 2,
+                        "addTrainAttr": "201#3|202#14|203#3|204#1",
+                        "costStamina": 22,
+                        "addEXP": 0,
+                        "addBond": 8,
+                        "addBondkibo": "1|5",
+                        "cost": 700,
+                        "name_id": "115964117504"
+                    }
+                }
+            ],
+            "supported": true
         },
         "60002:13": {
             "origin": "LOCAL",
@@ -1667,10 +1729,25 @@
                     "kind": "attributes",
                     "values": {
                         "201": 25
-                    }
+                    },
+                    "observed": [
+                        {
+                            "startingId": 203,
+                            "difficulty": 0,
+                            "source": 2,
+                            "evidence": {
+                                "sha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
+                                "requestLine": 1669,
+                                "syncLine": 1675
+                            }
+                        }
+                    ]
                 }
             ],
-            "basis": ["displayed-direct-attribute-current-name-to-ID"],
+            "basis": [
+                "displayed-direct-attribute-current-name-to-ID",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [],
             "supported": true
         },
@@ -1749,10 +1826,25 @@
             "commands": [
                 {
                     "kind": "stamina",
-                    "amount": 30
+                    "amount": 30,
+                    "observed": [
+                        {
+                            "startingId": 203,
+                            "difficulty": 0,
+                            "amount": 25,
+                            "evidence": {
+                                "sha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
+                                "requestLine": 187,
+                                "syncLine": 192
+                            }
+                        }
+                    ]
                 }
             ],
-            "basis": ["displayed-direct-recovery"],
+            "basis": [
+                "displayed-direct-recovery",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [],
             "supported": true
         },
@@ -1768,14 +1860,30 @@
             "commands": [
                 {
                     "kind": "stamina",
-                    "amount": 30
+                    "amount": 30,
+                    "observed": [
+                        {
+                            "startingId": 203,
+                            "difficulty": 0,
+                            "amount": 25,
+                            "evidence": {
+                                "sha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
+                                "requestLine": 793,
+                                "syncLine": 798
+                            }
+                        }
+                    ]
                 },
                 {
                     "kind": "status",
                     "id": 20119
                 }
             ],
-            "basis": ["displayed-direct-recovery", "LOCAL-displayed-name-to-current-status"],
+            "basis": [
+                "displayed-direct-recovery",
+                "LOCAL-displayed-name-to-current-status",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [
                 {
                     "table": "game_events_cul_status",
@@ -1834,14 +1942,30 @@
             "commands": [
                 {
                     "kind": "stamina",
-                    "amount": 30
+                    "amount": 30,
+                    "observed": [
+                        {
+                            "startingId": 203,
+                            "difficulty": 0,
+                            "amount": 25,
+                            "evidence": {
+                                "sha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
+                                "requestLine": 1446,
+                                "syncLine": 1451
+                            }
+                        }
+                    ]
                 },
                 {
                     "kind": "status",
                     "id": 20120
                 }
             ],
-            "basis": ["displayed-direct-recovery", "LOCAL-displayed-name-to-current-status"],
+            "basis": [
+                "displayed-direct-recovery",
+                "LOCAL-displayed-name-to-current-status",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [
                 {
                     "table": "game_events_cul_status",
@@ -4441,10 +4565,72 @@
                 "type": 3,
                 "goodstype": 5
             },
-            "commands": [],
-            "basis": [],
-            "dependencies": [],
-            "supported": false
+            "commands": [
+                {
+                    "kind": "train-experience",
+                    "option": 2,
+                    "amount": 2,
+                    "requiresLevel": 1
+                }
+            ],
+            "basis": ["official-captured-upgrade-current-training-reference"],
+            "evidence": {
+                "option": 2,
+                "level": 1,
+                "amount": 2,
+                "sourceSha256": "4fd3897e595b8281e70ab6fff483a3f44fb1b58199bfe01049c955cf07bd0eaa",
+                "line": 3153,
+                "observedGoodId": 91
+            },
+            "dependencies": [
+                {
+                    "table": "game_events_cul_train",
+                    "identity": {
+                        "Id": 26
+                    },
+                    "row": {
+                        "Id": 26,
+                        "trainOption": 2,
+                        "name": "修习居合",
+                        "icon": "UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_big.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_small.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_off.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_glow.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_shop.png",
+                        "amb": "Play_System_Activity_104001_JuHe_AMB",
+                        "trainLevel": 1,
+                        "systemId": 60002,
+                        "needEXP": 0,
+                        "addTrainAttr": "201#2|202#12|203#2|204#0",
+                        "costStamina": 20,
+                        "addEXP": 0,
+                        "addBond": 8,
+                        "addBondkibo": "1|5",
+                        "cost": 600,
+                        "name_id": "111669150208"
+                    }
+                },
+                {
+                    "table": "game_events_cul_train",
+                    "identity": {
+                        "Id": 27
+                    },
+                    "row": {
+                        "Id": 27,
+                        "trainOption": 2,
+                        "name": "修习居合",
+                        "icon": "UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_big.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_small.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_off.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_glow.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_shop.png",
+                        "amb": "Play_System_Activity_104001_JuHe_AMB",
+                        "trainLevel": 2,
+                        "systemId": 60002,
+                        "needEXP": 2,
+                        "addTrainAttr": "201#3|202#14|203#3|204#1",
+                        "costStamina": 22,
+                        "addEXP": 0,
+                        "addBond": 8,
+                        "addBondkibo": "1|5",
+                        "cost": 700,
+                        "name_id": "115964117504"
+                    }
+                }
+            ],
+            "supported": true
         },
         "60002:92": {
             "origin": "LOCAL",

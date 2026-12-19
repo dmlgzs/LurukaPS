@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { growupDefinitions, growupActiveEffects } from './growup-definition-index.js'
 import { addGrowupCounter, addGrowupSpend } from './growup-counters.js'
+import { recordGrowupDebtSpent } from './growup-achievement-facts.js'
 import policy from '../configs/growup-finance-policy.json' with { type: 'json' }
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
@@ -47,7 +48,7 @@ export function growupShopDebtTerms(tables, systemId, good) {
 export function addGrowupShopDebt(system, g, id, good) {
     ensure(
         policy.creditPurchase === 'deposit-now-balance-after-next-examination' &&
-            policy.creditDebt?.value === 'current-credit-category-reference-inference' &&
+            policy.creditDebt?.value === 'current-credit-category-reference-capture-verified' &&
             policy.creditDebt?.due === 'current-stage-after-next-examination',
         'Cultivation shop credit policy is unavailable',
         ErrorCode.GameConfig,
@@ -60,17 +61,66 @@ export function addGrowupShopDebt(system, g, id, good) {
             uint(g.cur_stage) &&
             g.cur_stage >= 1 &&
             g.cur_stage <= 3 &&
-            uint(wallet.cur_liability + terms.total) &&
             uint(wallet.total_loan_money + terms.total),
         'Cultivation shop debt is malformed or overflows',
         ErrorCode.GameConfig,
     )
     // Introduction14201 explicitly says to pay the balance after the next
     // examination. The dictionary value is NOT a number of training days.
-    // Its mapping to the current credit category is recorded as an inference.
-    wallet.card_base.push(...terms.bills.map((bill) => ({ day: 0, stage: g.cur_stage, ...bill })))
-    wallet.cur_liability += terms.total
-    wallet.total_loan_money += terms.total
+    // Official capture20261218212110 lines3141/3153/3163/3173 confirms type2.
+    issueGrowupBills(
+        wallet,
+        terms.bills.map((bill) => ({ day: 0, stage: g.cur_stage, ...bill })),
+    )
+}
+
+function issueGrowupBills(wallet, bills) {
+    const amount = bills.reduce((sum, bill) => sum + bill.money, 0)
+    ensure(
+        uint(amount) && uint(wallet.total_loan_money + amount),
+        'Cultivation issued debt overflow',
+        ErrorCode.GameConfig,
+    )
+    wallet.card_base.push(...bills)
+    wallet.history.push(...bills.map((bill) => ({ history: { ...bill }, card_type: 0 })))
+    wallet.total_loan_money += amount
+    // Official pending bills are not curLiability. Positive arrears were not
+    // observed; insolvency continues to use the separately approved LOCAL rule.
+}
+
+function upgradeFinance(saved) {
+    if (saved.version !== 1) return
+    const data = saved.data
+    ensure(
+        Array.isArray(data?.card_base) && Array.isArray(data.history),
+        'Legacy cultivation bills are malformed',
+        ErrorCode.GameConfig,
+    )
+    const bills = [...data.card_base, ...data.history.filter((row) => row.card_type === 1).map((row) => row.history)],
+        pending = data.card_base.reduce((sum, bill) => sum + bill.money, 0),
+        total = bills.reduce((sum, bill) => sum + bill.money, 0)
+    ensure(
+        bills.every((bill) => bill && [bill.day, bill.stage, bill.money, bill.type].every(uint)) &&
+            uint(pending) &&
+            uint(total),
+        'Legacy cultivation finance cannot be reconciled from known bills',
+        ErrorCode.GameConfig,
+    )
+    if (data.cur_liability !== pending || !data.history.every((row) => row.card_type === 1)) {
+        if (!saved.migrationBlocked) {
+            saved.migrationBlocked = 'unknown-legacy-accounting-preserved'
+            console.warn(
+                '[growup-finance]',
+                JSON.stringify({ event: saved.migrationBlocked, action: 'preserve-no-guessed-backfill' }),
+            )
+        }
+        return
+    }
+    saved.migration = { from: 1, original: structuredClone(data), basis: 'known-local-future-bill-schema' }
+    data.cur_liability = 0
+    data.total_loan_money = total
+    data.history.push(...bills.map((bill) => ({ history: { ...bill }, card_type: 0 })))
+    saved.version = 2
 }
 export function hasGrowupFinance(tables, systemId) {
     return growupDefinitions(tables).credits.has(systemId)
@@ -78,7 +128,7 @@ export function hasGrowupFinance(tables, systemId) {
 export function initializeGrowupFinance(system, entry, id) {
     if (!hasGrowupFinance(system.tables, id)) return
     entry.growupFinance = {
-        version: 1,
+        version: 2,
         system_id: id,
         run_guid: entry.growup.guid,
         data: { cur_money: 0, cur_liability: 0, card_base: [], history: [], total_loan_money: 0, type: 0 },
@@ -88,7 +138,7 @@ export function growupFinanceState(system, g, id) {
     if (!hasGrowupFinance(system.tables, id)) return null
     const saved = system.permanentEntries.get(g)?.growupFinance
     ensure(
-        saved?.version === 1 &&
+        [1, 2].includes(saved?.version) &&
             saved.system_id === id &&
             saved.run_guid === g.guid &&
             uint(saved.data?.cur_money) &&
@@ -99,6 +149,7 @@ export function growupFinanceState(system, g, id) {
         'Cultivation finance has no valid current-run provenance',
         ErrorCode.GameConfig,
     )
+    upgradeFinance(saved)
     return saved.data
 }
 export function previewGrowupMoney(tables, g, id, base, source = 0) {
@@ -120,11 +171,25 @@ export function previewGrowupMoney(tables, g, id, base, source = 0) {
 export function gainGrowupMoney(system, g, id, base, source = 0) {
     const wallet = growupFinanceState(system, g, id)
     ensure(wallet, 'Cultivation money gain has no current run', ErrorCode.GameConfig)
-    const amount = previewGrowupMoney(system.tables, g, id, base, source)
-    ensure(uint(amount) && uint(wallet.cur_money + amount), 'Cultivation money overflow', ErrorCode.GameConfig)
-    wallet.cur_money += amount
-    addGrowupCounter(g, 'event_money', amount, source)
-    return amount
+    const amount = previewGrowupMoney(system.tables, g, id, base, source),
+        currentSchema = system.permanentEntries.get(g)?.growupFinance.version === 2,
+        repaid = currentSchema ? Math.min(wallet.cur_liability, amount) : 0,
+        available = amount - repaid
+    if (repaid)
+        ensure(
+            policy.immediateLiability?.credit === 'repay-before-spendable-income' &&
+                policy.immediateLiability.counter === 'net-spendable-income',
+            'Cultivation immediate liability policy is unavailable',
+            ErrorCode.GameConfig,
+        )
+    ensure(uint(amount) && uint(wallet.cur_money + available), 'Cultivation money overflow', ErrorCode.GameConfig)
+    wallet.cur_liability -= repaid
+    wallet.cur_money += available
+    wallet.type = source
+    // Unclassified version1 accounting retains its prior behavior; never
+    // reinterpret a saved future-bill total as current debt on a new receipt.
+    addGrowupCounter(g, 'event_money', available, source)
+    return available
 }
 
 export function settleGrowupExamFinance(system, entry, id, stage, now, trialId) {
@@ -178,15 +243,16 @@ export function settleGrowupExamFinance(system, entry, id, stage, now, trialId) 
         wallet.history.push({ history: { ...bill }, card_type: 1 })
     }
     wallet.card_base = wallet.card_base.filter((bill) => !dueBills.includes(bill))
-    wallet.cur_liability = wallet.card_base.reduce((sum, bill) => sum + bill.money, 0)
     return { bankrupt: false, paid: due }
 }
 export function spendGrowupMoney(system, g, id, amount, way, type = 0) {
     if (!amount && !hasGrowupFinance(system.tables, id)) return
     const wallet = growupFinanceState(system, g, id)
     ensure(wallet && uint(amount), 'Invalid cultivation money payment', ErrorCode.GameConfig)
+    const shortfall = Math.max(0, amount - wallet.cur_money),
+        eventDebt = way === 2 && system.permanentEntries.get(g)?.growupFinance.version === 2
     ensure(
-        wallet.cur_money >= amount,
+        !shortfall || eventDebt,
         'Insufficient cultivation money',
         way === 1
             ? ErrorCode.ActivityGrowUpTrainCostError
@@ -194,7 +260,21 @@ export function spendGrowupMoney(system, g, id, amount, way, type = 0) {
               ? ErrorCode.ActivityGrowUpShopCostError
               : ErrorCode.ItemNotEnough,
     )
-    wallet.cur_money -= amount
+    if (shortfall) {
+        ensure(
+            policy.immediateLiability?.debit === 'scripted-event-shortfall-only' &&
+                policy.immediateLiability.loanCounter === 'unchanged-no-scheduled-bill' &&
+                uint(wallet.cur_liability + shortfall),
+            'Cultivation immediate liability overflows or is unsupported',
+            ErrorCode.GameConfig,
+        )
+        wallet.cur_liability += shortfall
+        // LOCAL16044 counts only accepted new sponsorship spending. Future
+        // bills, existing liability and repayments cannot create this fact.
+        recordGrowupDebtSpent(system.permanentEntries.get(g), shortfall)
+    }
+    wallet.cur_money = Math.max(0, wallet.cur_money - amount)
+    wallet.type = 0
     addGrowupSpend(g, way, type, amount)
 }
 export function growupTrainingPrice(system, g, id, base) {
@@ -214,9 +294,7 @@ export function addGrowupStageDebt(system, g, id, text) {
         'Unsupported cultivation stage debt tuple',
         ErrorCode.GameConfig,
     )
-    ensure(uint(wallet.cur_liability + amount), 'Cultivation liability overflow', ErrorCode.GameConfig)
-    wallet.card_base.push({ day: 0, stage, money: amount, type: kind })
-    wallet.cur_liability += amount
+    issueGrowupBills(wallet, [{ day: 0, stage, money: amount, type: kind }])
 }
 export function growupCreditSnapshot(tables, entry, systemId, activityId) {
     if (!hasGrowupFinance(tables, systemId)) return null
@@ -228,6 +306,7 @@ export function growupCreditSnapshot(tables, entry, systemId, activityId) {
             },
         }
     if (!entry.growupFinance || entry.growupFinance.run_guid !== entry.growup.guid) return null
+    upgradeFinance(entry.growupFinance)
     return { data: { activity_id: activityId, datas: structuredClone(entry.growupFinance.data) } }
 }
 export function publishGrowupCredit(c, catalog, force = false) {

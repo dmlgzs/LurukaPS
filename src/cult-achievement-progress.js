@@ -4,17 +4,51 @@ import { growupAssistantCount, hasGrowupAssistant } from './growup-assistant-sta
 import { cultRankOwnValue } from './activity-cult-rank.js'
 import { observedCultRank } from './cult-rank-context.js'
 import { nextCultRankBoundary } from './cult-rank-progress.js'
+import { growupDebtSpent, requireGrowupAchievementPolicy } from './growup-achievement-facts.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
 
 export function compileCultCondition(tables, tokens) {
     const [kind, system, selector, rank] = tokens ?? []
-    if (![80003, 80005, 80008, 80009, 80011].includes(kind) || !positive(system)) return null
+    if (![16044, 16045, 80003, 80005, 80008, 80009, 80011].includes(kind) || !positive(system)) return null
     const activities = tables.get('game_events').filter((r) => r.type === 60 && r.systemId === system)
     if (activities.length !== 1) return null
     const config = tables.get('game_events_cul').find((r) => r.Id === system)
     if (!config) return null
+    if ([16044, 16045].includes(kind)) {
+        if (tokens.length !== 3 || !positive(selector)) return null
+        requireGrowupAchievementPolicy()
+        const name = kind === 16044 ? 'GrowUpDebtNum' : 'GrowUpSkillLevel'
+        if (tables.find('common_condition', kind)?.name !== name) return null
+        if (kind === 16044)
+            return tables.get('game_events_cul_credit').some((r) => r.eventsid === system)
+                ? { kind, activity: activities[0].id, target: selector }
+                : null
+        const grades = tables
+            .get('game_events_cul_attrRate')
+            .filter((r) => r.eventid === system && r.ratingText === 'SSS')
+        const attrs = tables.get('game_events_cul_attr').filter((r) => r.systemId === system)
+        if (
+            grades.length !== 1 ||
+            !positive(grades[0].needAttr) ||
+            !positive(config.maxAttr) ||
+            grades[0].needAttr > config.maxAttr ||
+            !attrs.length ||
+            !attrs.every((r) => positive(r.AttrId)) ||
+            new Set(attrs.map((r) => r.AttrId)).size !== attrs.length ||
+            selector > attrs.length
+        )
+            return null
+        return {
+            kind,
+            activity: activities[0].id,
+            target: selector,
+            attrs: new Set(attrs.map((r) => r.AttrId)),
+            threshold: grades[0].needAttr,
+            maximum: config.maxAttr,
+        }
+    }
     if (kind === 80003 && tokens.length === 3 && positive(selector)) {
         const endings = tables.get('game_events_cul_end').filter((r) => r.systemId === system)
         if (!endings.length || !endings.every((r) => positive(r.endingId))) return null
@@ -68,7 +102,7 @@ export function compileCultCondition(tables, tokens) {
 export function compileCultAchievement(tables, ast, param) {
     if (ast?.type === 'leaf') {
         const leaf = compileCultCondition(tables, ast.tokens)
-        return [80003, 80005, 80008, 80011].includes(leaf?.kind) && leaf.target === param
+        return [16044, 16045, 80003, 80005, 80008, 80011].includes(leaf?.kind) && leaf.target === param
             ? { leaves: [leaf], alternative: false }
             : null
     }
@@ -116,7 +150,22 @@ export function cultAchievementValue(state, rule, { tables, now, facts, schedule
             return Number(current.qualification <= leaf.threshold)
         }
         const g = state.activities?.[leaf.activity]?.growup
+        if (leaf.kind === 16044) return growupDebtSpent(state.activities?.[leaf.activity])
         if (!g) return 0
+        if (leaf.kind === 16045) {
+            if (!g.cur_starting_id) return 0
+            const attrs = g.growup_train_attr
+            ensure(
+                Array.isArray(attrs) &&
+                    new Set(attrs.map((r) => r?.attr_id)).size === attrs.length &&
+                    attrs.every(
+                        (r) => leaf.attrs.has(r?.attr_id) && uint(r.attr_value) && r.attr_value <= leaf.maximum,
+                    ),
+                'Cultivation current ability attributes are damaged',
+                ErrorCode.GameConfig,
+            )
+            return attrs.filter((r) => r.attr_value >= leaf.threshold).length
+        }
         if (leaf.kind === 80011) return growupAssistantCount(g, leaf.definitions)
         if (leaf.kind === 80005) {
             return Number(hasGrowupAssistant(g, leaf.assistant))

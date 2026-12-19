@@ -6,7 +6,7 @@ import { ensure } from './common.js'
 import { ActivityCatalog } from '../activities.js'
 import { grantRewards, parseRewards } from '../rewards.js'
 import { WorldObjectCatalog } from '../world-objects.js'
-import { spend, spendCurrency } from '../inventory.js'
+import { submitActivityItems } from '../activity-submit-items.js'
 import { rewardSource } from '../reward-source.js'
 import { rollActivityRewardDrop } from '../activity-drop-currency.js'
 import { activityConditionUnlocked } from '../activity-access.js'
@@ -228,25 +228,7 @@ export function registerActivities(on, tables, options = {}) {
         return result
     })
     on('ActivitySubmitItem', (c, r) => {
-        const { row, entry } = catalog.require(c.state, c.now, r.activity_id, [30])
-        const submission = activityTables.find('game_events_subitem', r.submit_id)
-        ensure(submission?.groupId === row.systemId, 'Submission does not belong to activity')
-        if (entry.submissions?.includes(submission.id)) return { rewards: [] }
-        ensure(catalog.day(c.now) - catalog.day(entry.opened) + 1 >= submission.unlockTime, 'Submission day is locked')
-        const costs = parseRewards(submission.subItem),
-            items = new Map()
-        for (const cost of costs) {
-            if (cost.itemtype === 3) items.set(cost.itemid, (items.get(cost.itemid) ?? 0) + cost.itemnum)
-            else {
-                ensure(cost.itemtype === 10, 'Unsupported activity submission resource', ErrorCode.GameConfig)
-                spendCurrency(c.state, cost.itemid, cost.itemnum)
-            }
-        }
-        if (items.size) spend(c.state, items, 0, c.now)
-        const rewards = grant(c, parseRewards(submission.reward))
-        ;(entry.submissions ??= []).push(submission.id)
-        publish(c)
-        return { rewards, src: rewardSource(tables, 'activityReward') }
+        return { rewards: submitActivityItems(c, catalog, r, grant), src: rewardSource(tables, 'activityReward') }
     })
     on('GetNDayReward', (c, r) => {
         const snapshot = catalog.nday(c.state, c.now)

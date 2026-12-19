@@ -1,5 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { growupStaminaLimit } from './growup-definition-index.js'
+import { growupEventPresentation } from './growup-event-presentation.js'
 
 function statusPresentation(tables, statuses = []) {
     return statuses.map((status) => {
@@ -24,8 +26,16 @@ export function growupDayStartPresentation(tables, snapshot) {
     return { ...snapshot, statuses: statusPresentation(tables, snapshot.statuses) }
 }
 
-export function growupPresentation(tables, g) {
-    const data = { ...g, growup_status: statusPresentation(tables, g.growup_status) }
+export function growupPresentation(tables, g, systemId) {
+    const data = {
+        ...g,
+        event_datas: growupEventPresentation(tables, g),
+        cur_stage: g.cur_stage === 4 && g.cur_growup_trail_stage === 4 ? 3 : g.cur_stage,
+        growup_status: statusPresentation(tables, g.growup_status),
+    }
+    delete data.max_stamina_add
+    if (systemId !== undefined)
+        data.growup_stamina = { ...g.growup_stamina, max_stamina: growupStaminaLimit(tables, g, systemId) }
     if (g.day_start_snapshot) data.day_start_snapshot = growupDayStartPresentation(tables, g.day_start_snapshot)
     return data
 }

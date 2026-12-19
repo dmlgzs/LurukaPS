@@ -118,7 +118,6 @@ export async function startServer(config, logger = console) {
             crcDelay: config.crcDelay ?? 0,
             gmEnabled: config.gmEnabled ?? true,
             offlinePayments: config.offlinePayments ?? true,
-            taskEventDiagnosticsFile: config.diagnosticsFile,
             gachaPolicy: config.gachaPolicy,
             productionWorkPolicy: config.productionWorkPolicy,
         })

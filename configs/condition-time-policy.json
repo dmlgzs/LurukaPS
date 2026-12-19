@@ -1,0 +1,9 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "humanApproved": true,
+    "strategy": "existing-offline-missing-time-policy",
+    "approvedMissingTimeIds": [100013],
+    "source": "User approved retaining time ID100013 and using activity-policy.missingTimeEndTime",
+    "todo": "Official calendar for missing time IDs is unavailable; unknown unapproved IDs remain closed"
+}

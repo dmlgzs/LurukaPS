@@ -8,19 +8,35 @@
     "debt": "current-stage-and-due-training-day",
     "creditPurchase": "deposit-now-balance-after-next-examination",
     "creditDebt": {
-        "value": "current-credit-category-reference-inference",
+        "value": "current-credit-category-reference-capture-verified",
         "due": "current-stage-after-next-examination",
         "depositDiscount": "current-client-shop-price",
         "deferredDiscount": "table-amount-unchanged",
-        "loanCounter": "new-shop-deferred-amount-no-backfill"
+        "loanCounter": "all-issued-base-and-shop-debt",
+        "currentLiability": "exclude-future-bills",
+        "history": "zero-issued-one-paid"
     },
-    "goodsLifetime": "training-days-zero-duration-one-day-latesttime-last-admission",
+    "goodsLifetime": "zero-duration-reusable-after-day-reset-positive-duration-training-day-window",
+    "immediateLiability": {
+        "debit": "scripted-event-shortfall-only",
+        "credit": "repay-before-spendable-income",
+        "counter": "net-spendable-income",
+        "loanCounter": "unchanged-no-scheduled-bill",
+        "source": {
+            "sha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
+            "eventRequestLines": [199, 243],
+            "incomeRequestLine": 259,
+            "incomeSyncLine": 260,
+            "note": "游历两次扣费不足产生550再1050当前欠款；休息毛收入2400先抵1050，资金与休息收入计数净增1350，累计借款和未来账单未变。"
+        }
+    },
     "todo": [
         "商店库存和破产结束采用用户批准的本地规则，不冒称官方后台行为。",
         "type34当前三元组按金额/出征阶段/债务分类解释；当前末项均为基础债务1，未扩展未知类型。",
         "破产保留失败快照与账单并回到可重新开局的状态，不伪造成功结局或局外权益；具体客户端破产演出尚待实机验收。",
         "商店商品效果没有显式外键，另由已审批的LOCAL效果映射控制，无法确定的商品不可购买。",
-        "赊购先扣定金、下次试炼后付余款已由当前14201说明及用户要求确认；debt字典Value映射当前credit分类是表间引用推断，未恢复官服后台赋值代码，未知分类禁售不扣款。",
-        "定金折扣复用当前客户端价格公式；余款沿用表内金额。total_loan_money只累计本次实现后的商店新增余款，历史不回填，官服累计范围尚未确认。"
+        "官服抓包20261218212110已确认当前debt值2生成type2商店账单；当前样本外的分类仍需按表引用校验。",
+        "累计借款包括基础和商店已发放债务，还款不减少累计值。未来账单不加到curLiability；样本无正数逾期，资金不足仍按已批准的LOCAL破产策略。",
+        "旧本地v1仅从已保存的当前账单和已付款记录恢复发行历史/总额，保留原始快照；不从背包余额或未知历史猜算。"
     ]
 }

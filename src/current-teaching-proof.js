@@ -12,6 +12,13 @@ const positive = (n) => uint(n) && n > 0
 const uuid = (value) =>
     typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value) && BigInt(value) <= 0xffffffffffffffffn
 const retryElements = (rule) => new Set(rule.ops.filter((op) => op.retry).map((op) => op.retry.absentElementId))
+const composite = (op) => ['any-of', 'all-of', 'branch-sum'].includes(op.kind)
+const minimumReceipts = (op) =>
+    op.kind === 'wait'
+        ? 0
+        : op.kind === 'branch-sum'
+          ? Math.ceil(op.count / Math.max(...op.children.map((child) => child.increment)))
+          : op.count
 
 function controllingId(state) {
     const manager = activeFormationManager(state)
@@ -107,6 +114,15 @@ function elementProducerAvailable(op) {
     )
         return false
     const operations = JSON.stringify(op.networkOperations)
+    if (contract.shape === 'current-instant-local-layer-control-add-v1')
+        return (
+            contract.runtimeIsLasting === false &&
+            contract.serializedIsLasting === false &&
+            contract.elementType === 14 &&
+            contract.combineType === 3 &&
+            contract.sourceType === 'Azur.Core.MMap.ConfigTLayerControlElementParams' &&
+            operations === '[1]'
+        )
     if (contract.shape === 'current-instant-local-freeze-frame-add-v1')
         return (
             contract.runtimeIsLasting === false &&
@@ -243,7 +259,7 @@ function validate(rule) {
         ErrorCode.GameConfig,
     )
     if (rule.requiredItemSkills !== undefined) {
-        const skillOps = rule.ops.flatMap((op) => (['any-of', 'all-of'].includes(op.kind) ? op.children : [op]))
+        const skillOps = rule.ops.flatMap((op) => (composite(op) ? op.children : [op]))
         ensure(
             Array.isArray(rule.requiredItemSkills) &&
                 rule.requiredItemSkills.length > 0 &&
@@ -305,7 +321,31 @@ function validate(rule) {
                     'Current teaching skill producer is unavailable',
                     ErrorCode.GameConfig,
                 )
-        } else if (op.kind === 'all-of')
+        } else if (op.kind === 'branch-sum')
+            ensure(
+                op.count <= 32 &&
+                    Array.isArray(op.children) &&
+                    op.children.length >= 2 &&
+                    op.children.length <= 16 &&
+                    op.children.every(
+                        (child) =>
+                            child?.kind === 'element' &&
+                            positive(child.id) &&
+                            child.count === 1 &&
+                            positive(child.increment) &&
+                            child.increment <= 32 &&
+                            child.window === undefined &&
+                            child.retry === undefined &&
+                            Array.isArray(child.executorTypes) &&
+                            child.executorTypes.length > 0 &&
+                            child.executorTypes.every(positive) &&
+                            elementProducerAvailable(child),
+                    ) &&
+                    new Set(op.children.map((child) => child.id)).size === op.children.length,
+                'Current teaching branch counter contract is malformed',
+                ErrorCode.GameConfig,
+            )
+        else if (op.kind === 'all-of')
             ensure(
                 Array.isArray(op.children) &&
                     op.children.length >= 2 &&
@@ -440,8 +480,7 @@ function proof(state, row, rule) {
             p.receipts.length <= policy.maxReceipts &&
             p.receipts.every((key) => typeof key === 'string') &&
             new Set(p.receipts).size === p.receipts.length &&
-            p.receipts.length >=
-                rule.ops.slice(0, p.op).reduce((n, op) => n + (op.kind === 'wait' ? 0 : op.count), 0) + p.count &&
+            p.receipts.length >= rule.ops.slice(0, p.op).reduce((n, op) => n + minimumReceipts(op), 0) + p.count &&
             (p.op === rule.ops.length ? p.count === 0 : p.count < rule.ops[p.op].count),
         'Current teaching proof state is malformed',
         ErrorCode.GameConfig,
@@ -462,13 +501,22 @@ function proof(state, row, rule) {
         'Current teaching conditional retry state is malformed',
         ErrorCode.GameConfig,
     )
-    const parallel = rule.ops[p.op]?.kind === 'all-of' ? rule.ops[p.op] : null
+    const parallel = ['all-of', 'branch-sum'].includes(rule.ops[p.op]?.kind) ? rule.ops[p.op] : null
     ensure(
         parallel
             ? Array.isArray(p.child_counts) &&
                   p.child_counts.length === parallel.children.length &&
-                  p.child_counts.every((count, index) => uint(count) && count <= parallel.children[index].count) &&
-                  p.child_counts.reduce((total, count) => total + count, 0) === p.count
+                  p.child_counts.every(
+                      (count, index) =>
+                          uint(count) &&
+                          count <= (parallel.kind === 'branch-sum' ? parallel.count : parallel.children[index].count),
+                  ) &&
+                  p.child_counts.reduce((total, count) => total + count, 0) === p.count &&
+                  (parallel.kind !== 'branch-sum' ||
+                      p.child_counts.reduce(
+                          (total, count, index) => total + count * parallel.children[index].increment,
+                          0,
+                      ) < parallel.count)
             : p.child_counts === undefined,
         'Current teaching parallel skill state is malformed',
         ErrorCode.GameConfig,
@@ -488,8 +536,7 @@ function proof(state, row, rule) {
 }
 
 function matches(c, actor, event, op, rule, actorId) {
-    if (op.kind === 'any-of' || op.kind === 'all-of')
-        return op.children.some((child) => matches(c, actor, event, child, rule, actorId))
+    if (composite(op)) return op.children.some((child) => matches(c, actor, event, child, rule, actorId))
     if (op.kind === 'skill') {
         if (event.kind !== 'skill' || event.id !== op.id || event.index !== op.index) return false
         if (op.skillProducer) return itemSkillMatches(c, actorId, event, op)
@@ -709,15 +756,22 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
         }
     }
     if (!refreshed && ms >= deadline && matches(c, actor, event, rule.ops[op] ?? {}, rule, actorId)) {
-        if (rule.ops[op].kind === 'all-of') {
+        if (['all-of', 'branch-sum'].includes(rule.ops[op].kind)) {
             childCounts ??= rule.ops[op].children.map(() => 0)
             const index = rule.ops[op].children.findIndex((child) => matches(c, actor, event, child, rule, actorId))
-            if (childCounts[index] < rule.ops[op].children[index].count) {
+            if (rule.ops[op].kind === 'branch-sum' || childCounts[index] < rule.ops[op].children[index].count) {
                 childCounts[index]++
                 count++
             }
         } else count++
-        if (count === rule.ops[op].count) {
+        const completed =
+            rule.ops[op].kind === 'branch-sum'
+                ? childCounts.reduce(
+                      (total, value, index) => total + value * rule.ops[op].children[index].increment,
+                      0,
+                  ) >= rule.ops[op].count
+                : count === rule.ops[op].count
+        if (completed) {
             count = 0
             childCounts = undefined
             op++
@@ -728,7 +782,7 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
         }
     }
     if (rule.ops[op]?.retry) retryAt ??= ms + rule.ops[op].retry.milliseconds
-    if (rule.ops[op]?.kind === 'all-of') childCounts ??= rule.ops[op].children.map(() => 0)
+    if (['all-of', 'branch-sum'].includes(rule.ops[op]?.kind)) childCounts ??= rule.ops[op].children.map(() => 0)
     ensure(uint(deadline), 'Current teaching wait exceeds clock range', ErrorCode.GameConfig)
     ensure(retryAt === undefined || uint(retryAt), 'Current teaching retry exceeds clock range', ErrorCode.GameConfig)
     ensure(

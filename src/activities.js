@@ -18,10 +18,13 @@ import { activityRepeatStarValue } from './activity-repeat-star.js'
 import { staticTimeRows, shopTimeDefinitions, mergeCommonTime } from './time-definitions.js'
 import { mallCommonTimeDefinitions } from './mall-time-policy.js'
 import { activityWindow, activityUnlocked, activityGuideIssues } from './activity-access.js'
+import { activityTeachingComplete } from './activity-teaching.js'
+import { conditionCommonTimes } from './condition-time.js'
 import { versionSignSnapshot } from './activity-version-sign.js'
 import { followActivitySnapshot } from './activity-follow.js'
 import { activityLoginDayValue } from './activity-login-days.js'
 import { kiboSurveySnapshot } from './activity-kibo-survey.js'
+import { activitySubmissionSnapshot } from './activity-submit-items.js'
 
 export class ActivityCatalog {
     constructor(tables, { tourPolicy, cultRankReader } = {}) {
@@ -208,7 +211,7 @@ export class ActivityCatalog {
             if (kind === 80004) return Number(ends.some((x) => x.id === b))
             return Math.max(0, ...ends.map((x) => Number(x.top_rating ?? 0)))
         }
-        if (kind === 61014) return Number((state.activityTeachingCompleted ?? []).includes(b))
+        if (kind === 61014) return Number(activityTeachingComplete(this.external, state, a, b, activityId))
         if (kind === 13044) return (state.entrust?.records?.[a]?.entrust_star ?? 0) >= b ? b : 0
         if (kind === 12046)
             return new Set(
@@ -279,6 +282,7 @@ export class ActivityCatalog {
         for (const source of this.commonTimeSources)
             for (const row of source(now).data_list) mergeCommonTime(times, row)
         for (const row of mallCommonTimeDefinitions(this.tables)) mergeCommonTime(times, row)
+        for (const row of conditionCommonTimes(this.tables, now)) mergeCommonTime(times, row)
         // Unknown mall IDs still need explicit policy or authorized definitions.
         return { data_list: [...times.values()] }
     }
@@ -321,14 +325,10 @@ export class ActivityCatalog {
             } else if (row.type === 4) {
                 data.version_sign = versionSignSnapshot(this.tables, entry, row, now, (time) => this.day(time))
             } else if (row.type === 30) {
-                data.submit_item_task = {
-                    cur_order: 1,
-                    finish: false,
-                    data_list: (entry.submissions ?? []).map((id) => ({ id, state: 2 })),
-                }
+                data.submit_item_task = activitySubmissionSnapshot(this, entry, row, now)
             } else if (row.type === 40) data.double_drop = { data: [], reset_time: String(now) }
             else if (row.type === 60)
-                data.grow_up = growupPresentation(this.tables, this.growup.ensure(entry, row.systemId))
+                data.grow_up = growupPresentation(this.tables, this.growup.ensure(entry, row.systemId), row.systemId)
             else if (row.type === 80) data.tour_group = this.tours.snapshot(entry, row, now)
             else if (row.type === 150) data.activity_follow = followActivitySnapshot(this.tables, entry, row)
             else if (row.type === 130) data.kibo_survey = kiboSurveySnapshot(this.external, state, row.id, now, facts)

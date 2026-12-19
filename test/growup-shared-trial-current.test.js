@@ -37,10 +37,11 @@ test('shared live examination accepts compound rewards once, pays due debt and s
         const before = credit().cur_money
         f.call('CultTrialSwitchStep', { activity_id: 60002, trial_id: 111 })
         assert.equal(credit().cur_money, before + grossFor(f.tables, 111) - 20000)
-        assert.equal(credit().cur_liability, 40000)
+        assert.equal(credit().cur_liability, 0)
+        assert.equal(credit().total_loan_money, 60000)
         assert.equal(credit().card_base.length, 1)
         assert.equal(credit().card_base[0].stage, 2)
-        assert.equal(credit().history[0].card_type, 1)
+        assert(credit().history.some((row) => row.card_type === 1 && row.history.stage === 1))
         assert.equal(f.entry().growup.cur_stage, 2)
         const settled = structuredClone(credit())
         f.call('CultTrialSwitchStep', { activity_id: 60002, trial_id: 111 })
@@ -75,8 +76,7 @@ test('shared legal sweep with insufficient repayment ends in LOCAL bankruptcy wi
             // Prior earned sweep history and exhausted shop-credit checkpoint.
             wallet.cur_money = 0
             wallet.card_base.push({ day: 2, stage: 0, money: 50000, type: 2 })
-            wallet.cur_liability += 50000
-            wallet.total_loan_money = 50000
+            wallet.total_loan_money += 50000
         })
         f.call('SelectCultTrial', { activity_id: 60002, trial_id: 111 })
         f.call('SweepCultTrial', { activity_id: 60002, trial_id: 111 })

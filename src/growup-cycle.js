@@ -120,11 +120,20 @@ export function populateGrowupEvents(system, g, id, randomInt) {
         system.setEventStep(event, first)
         return event
     }
-    for (const row of available.filter((x) => x.eventType === 2)) {
-        if (!old.some((x) => x.event_id === row.id && x.finish) && !offered.some((x) => x.event_id === row.id))
-            offered.push(wire(row))
-    }
     const occupied = new Set(offered.map((x) => rows.find((r) => r.id === x.event_id)?.postype))
+    const fixed = new Map()
+    for (const row of available.filter((x) => x.eventType === 2 && !occupied.has(x.postype))) {
+        if (old.some((x) => x.event_id === row.id && x.finish)) continue
+        const pool = fixed.get(row.postype) ?? []
+        pool.push(row)
+        fixed.set(row.postype, pool)
+    }
+    // Fixed events also share authored map anchors. Keep their existing
+    // priority, but select one table-weighted offer for each vacant location.
+    for (const [position, pool] of fixed) {
+        offered.push(wire(pool.length === 1 ? pool[0] : system.weighted(pool, 'randweight', randomInt)))
+        occupied.add(position)
+    }
     const pools = new Map()
     for (const row of available.filter((x) => x.eventType === 3 && x.randweight > 0 && !occupied.has(x.postype))) {
         const unlocked =

@@ -7,7 +7,7 @@ import { Tables } from '../src/player.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
-import { recoverFailedSpecialNpcEvents } from '../src/task-event-recovery.js'
+import { recoverFailedSpecialNpcEvents } from './helpers/historical-task-event-recovery.js'
 
 const cfg = configuration(),
     tables = new Tables(cfg.tables),

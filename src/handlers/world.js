@@ -1,4 +1,5 @@
 import { refreshRandomHabitats } from '../world-random-habitats.js'
+import { retireDepartedEcology } from '../ecology-scene.js'
 import { refreshWorldEnemyRespawns } from '../world-enemy-respawn.js'
 import { reconcileTaskRangeSignals } from '../task-range-signals.js'
 import { worldBossDailySnapshot } from '../world-boss-daily.js'
@@ -32,9 +33,7 @@ import { registerExplorationRewards } from './exploration-rewards.js'
 import { registerAstraxiom } from '../astraxiom.js'
 import { recordNpcArenaMovement } from '../npc-kibo-battle.js'
 import { expireArenaTrialTrainer } from '../npc-kibo-trainer.js'
-import { repairSavedPetPuzzleVisibility } from '../pet-puzzles.js'
 import { activeDormVisit } from '../home-dorm.js'
-import { repairSavedElevatorVisibility } from './world-elevator.js'
 import { recordWorldDiscovery } from '../world-discovery.js'
 import { expireTaskTrialGroup, trialPayload } from './trial-groups.js'
 import { currentTaskTransferPoint, validateTaskTransfer } from '../task-scenes.js'
@@ -66,6 +65,7 @@ import { exitCultTrial } from './cult-trial.js'
 import { clearCultFormation } from '../cult-formation.js'
 import { cultActivityAttrExtra } from '../cult-activity-attributes.js'
 import { takePresentationReturn } from '../presentation-return.js'
+import { cultPresentationEntry } from '../cult-presentation-entry.js'
 import {
     addWorldMark,
     deleteWorldMarks,
@@ -144,19 +144,14 @@ function teleportFromTestMark(c, mark) {
     syncBattle(c)
     return { ...mark, guid }
 }
-export function repairLegacyMountState(state, tables) {
+export function reconcileSceneMountState(state, tables) {
     const w = state.world
     if (w.pendingMountExit) delete w.pendingMountExit
     delete w.lastMountMetadata
-    // CBT3 MountUtil.CheckSceneCanMount reads world_city.mountAvailable.
-    // Recover saves already transferred before scene-local riding was cleared.
+    // Current scene policy still applies on reconnect. The retired
+    // mountSyncVersion marker is not permission to discard valid riding.
     if (tables?.find('world_city', w.map_id)?.mountAvailable === 0) return clearSceneMount(state)
-    if (w.status !== 1 || w.mountSyncVersion || !w.mount || w.mount === '0') return false
-    w.status = 0
-    w.status_arg = '0'
-    w.mount = '0'
-    w.mount_status = 0
-    return true
+    return false
 }
 export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = true, options = {}) {
     // Retire only cultivation's player effects before CutWorld, then install
@@ -186,8 +181,6 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
     }
     // A task/GM/home transfer may leave a dorm without using protocol 6213.
     if (c.state.home?.dormVisit && !activeDormVisit(c.tables, c.state)) delete c.state.home.dormVisit
-    repairSavedElevatorVisibility(c.tables, c.state)
-    repairSavedPetPuzzleVisibility(c.tables, c.state)
     const restoredFormation = restoreLegacyHomeFormation(c.state),
         repairedMainHero = repairMainHeroType(c.tables, c.state)
     if (restoredFormation || repairedMainHero)
@@ -258,6 +251,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
     // publishing scene data. Capture mutable state here;resolve the shared
     // roster/encounter only when the prepared publisher actually runs.
     const publish = () => {
+        retireDepartedEcology(c)
         c.rebornDoors?.project(c)
         let normalBorn = false
         refreshWorldEnemyRespawns(c, {
@@ -431,6 +425,18 @@ export function registerWorld(on) {
         return {}
     })
     on('EnterWorldMap', (c, r) => {
+        const presentation = cultPresentationEntry(c, r)
+        if (presentation) {
+            if (presentation.returningTrial) return exitCultTrial(c)
+            if (c.state.world.map_id !== presentation.position.map_id) {
+                rememberMap(c, presentation.position.map_id)
+                delete c.state.combat
+            }
+            Object.assign(c.state.world, presentation.position)
+            worldSync(c, r)
+            syncBattle(c)
+            return {}
+        }
         const w = c.state.world,
             taskPoint = validateTaskTransfer(c.tables, c.state, r)
         c.rebornDoors?.transfer(c, r, taskPoint)
@@ -468,6 +474,11 @@ export function registerWorld(on) {
     on('WorldPoint', (c, r) => {
         const run = c.state.cultTrial
         if (run?.map_id === c.state.world.map_id && (!r.point_id || r.point_id === run.return_world.point_id)) {
+            if (
+                !run.return_world.point_id &&
+                cultPresentationEntry(c, { map_id: run.return_world.map_id, point_id: 0 })?.returningTrial
+            )
+                return exitCultTrial(c)
             const destination = c.tables.find('world_borthpos', run.return_world.point_id)
             ensure(
                 destination?.cityId === run.return_world.map_id,

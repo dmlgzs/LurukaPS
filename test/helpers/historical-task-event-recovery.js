@@ -1,9 +1,10 @@
-import { ErrorCode } from './error-codes.js'
+// Historical migration oracle for retained boundary tests only. Never imported by runtime source.
+import { ErrorCode } from '../../src/error-codes.js'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
-import { TaskGraphs, nodeConditions } from './tasks.js'
-import { deliveryKey } from './task-delivery.js'
-import { recordTaskBehaviour, virtualStateReportTarget } from './task-events.js'
+import { TaskGraphs, nodeConditions } from '../../src/tasks.js'
+import { deliveryKey } from '../../src/task-delivery.js'
+import { recordTaskBehaviour, virtualStateReportTarget } from '../../src/task-events.js'
 
 const catalogs = new WeakMap()
 export function recoverFailedSpecialNpcEvents(c, protocol, filename, records) {

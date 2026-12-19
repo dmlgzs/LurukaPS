@@ -6,6 +6,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure, GameError } from './handlers/common.js'
 import { cultivationScore } from './growup-score.js'
 import { growupEndingMatchesTrial } from './growup-ending.js'
+import { awardGrowupEnding } from './growup-ending-rewards.js'
 
 const policy = JSON.parse(fs.readFileSync(new URL('../configs/growup-permanent-policy.json', import.meta.url)))
 const uint = (v) => Number.isInteger(v) && v >= 0 && v <= 0xffffffff
@@ -557,6 +558,7 @@ export function commitPermanentEnding(c, catalog, row, entry, snapshot, source) 
     ledger = editableLedger(ledger, c.id)
     addReceipt(model, ledger, info, source, c.now)
     entry.growupPermanent = ledger
+    awardGrowupEnding(c, catalog, row, entry, ledger.endings[info.run_guid], snapshot, completion)
     preparePermanent(catalog.growup, entry, row.systemId, c.id, c.now)
     pushPermanent(c, catalog, { migrate: false })
 }

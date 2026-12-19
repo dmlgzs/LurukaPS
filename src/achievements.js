@@ -240,7 +240,7 @@ function observationRows(model, selection) {
         .sort((a, b) => model.rowOrder.get(a.id) - model.rowOrder.get(b.id))
 }
 
-export function observeAchievements(tables, state, now, selection, deadlines) {
+export function observeAchievements(tables, state, now, selection, deadlines, newlyFinished) {
     ensure(Number.isFinite(now) && now > 0, 'Invalid achievement clock', ErrorCode.GameConfig)
     const model = achievementCatalogue(tables),
         ledger = achievementLedger(state),
@@ -305,6 +305,7 @@ export function observeAchievements(tables, state, now, selection, deadlines) {
                 claimed: false,
             }
             changed.push(row.id)
+            if (complete) newlyFinished?.push(row.id)
             continue
         }
         if (saved?.finishTime || !rule.supported) continue
@@ -322,6 +323,7 @@ export function observeAchievements(tables, state, now, selection, deadlines) {
             claimed: false,
         }
         changed.push(row.id)
+        if (evaluated.complete === true) newlyFinished?.push(row.id)
     }
     sealProgressRows(previous, readDraftField(ledger, 'entries'), changed)
     return changed
@@ -355,6 +357,18 @@ function buildSnapshot(tables, state, selection) {
         last_achievement_award_point: ledger.lastAwardPoint,
         achievement_medals: [],
     }
+}
+
+function publishAchievementChanges(c, selection, newlyFinished) {
+    // Current AchievementStore.RspSyncAchievementTip0601b6ed enqueues
+    // achievement_flyMsg only for9901. Supply the updated9900 data first.
+    c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, selection))
+    for (const id of new Set(newlyFinished)) c.pushBefore('CSProtoAchievementFinishNotice', { id })
+}
+
+export function notifyAchievementSnapshot(c, newlyFinished = []) {
+    observeAchievements(c.tables, c.state, c.now, undefined, undefined, newlyFinished)
+    publishAchievementChanges(c, undefined, newlyFinished)
 }
 
 export function achievementSnapshot(tables, state, now, selection, entry = false) {
@@ -536,7 +550,7 @@ function noticeSelection(model, dirty, ordinary = false) {
     return selected
 }
 
-export function notifyAchievements(c, selection = [], combatNotice = false) {
+export function notifyAchievements(c, selection = [], combatNotice = false, newlyFinished = []) {
     const ordinary = hasAchievementWriteTracking(c.state)
     checkAchievementWrites(c.state)
     const incremental = combatNotice || ordinary
@@ -548,18 +562,18 @@ export function notifyAchievements(c, selection = [], combatNotice = false) {
               ordinary,
           )
         : undefined
-    if (ordinary && rows?.size === 0 && selection.length === 0) {
+    if (ordinary && rows?.size === 0 && selection.length === 0 && newlyFinished.length === 0) {
         ensure(Number.isFinite(c.now) && c.now > 0, 'Invalid achievement clock', ErrorCode.GameConfig)
         checkedLedger(readDraftField(c.state, 'achievements'))
         acceptAchievementSources(c.state, c.tables, c.now, deadlines)
         return
     }
-    const observe = () => observeAchievements(c.tables, c.state, c.now, rows, deadlines)
+    const observe = () => observeAchievements(c.tables, c.state, c.now, rows, deadlines, newlyFinished)
     const ids = trackedRows(readDraftField(c.state, 'achievements')?.entries)
         ? observeRows(c.state, 'achievements', 'entries', observe)
         : observe()
-    const changed = new Set([...selection, ...ids])
-    if (changed.size) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, [...changed]))
+    const changed = new Set([...selection, ...ids, ...newlyFinished])
+    if (changed.size) publishAchievementChanges(c, [...changed], newlyFinished)
     if (incremental) acceptAchievementSources(c.state, c.tables, c.now, deadlines)
 }
 
@@ -572,10 +586,11 @@ export function notifyConditionAchievements(c, sourceKey) {
     if (!selection?.size) return
     // A deferred combat draft borrows the ledger. Own it only when this
     // source actually changed, then use the same generic observer and wire.
+    const newlyFinished = []
     const changed = observeRows(c.state, 'achievements', 'entries', () =>
-        observeAchievements(c.tables, c.state, c.now, selection),
+        observeAchievements(c.tables, c.state, c.now, selection, undefined, newlyFinished),
     )
-    if (changed.length) c.pushBefore('CSProtoAchievementSync', buildSnapshot(c.tables, c.state, changed))
+    if (changed.length) publishAchievementChanges(c, changed, newlyFinished)
 }
 
 export function notifyCultRankAchievements(c) {

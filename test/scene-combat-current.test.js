@@ -14,6 +14,7 @@ import { abyssFixture } from './abyss-fixture.js'
 import { ensureAbyssScene } from '../src/abyss-scene.js'
 import { fixture as cultFixture } from './cult-archive-fixture.js'
 import { ensureCultTrialScene } from '../src/cult-trial.js'
+import { currentPlayableCampaignRoute } from '../src/campaign-playable-current-route.js'
 
 function fixture(name) {
     const config = configuration(),
@@ -353,10 +354,18 @@ test('current sparse6230 stage route advances only its three hostile groups whil
 test('current local-playable10074 creates its real scene and roster, accepts62071 once and clears only run facts on exit', () => {
     const f = fixture('current-full10074')
     try {
+        const clone = { ...f.tables.find('dungeon', 10074), id: 990074, victoryCondition: '80101#16#7' }
+        const source = Object.create(f.tables)
+        source.find = (name, id) => (name === 'dungeon' && Number(id) === clone.id ? clone : f.tables.find(name, id))
+        assert.deepEqual(
+            currentPlayableCampaignRoute(source, clone).local_condition,
+            [80101, 16, 7],
+            'the route derives both dungeon identity and score threshold from data',
+        )
         enterStory(f, 222)
         let s = f.state()
         assert.equal(s.world.map_id, 6226)
-        assert.deepEqual(s.storyCampaign.local_playable_condition, [2525, 62071, 1])
+        assert.deepEqual(s.storyCampaign.local_playable_condition, [80101, 16, 5])
         const owned = structuredClone(s.player.heros_info.heros),
             bag = structuredClone(s.player.sbag_infos)
         f.call('TrialGroupChange', { open: true, trial_id: 6226 })
@@ -365,7 +374,30 @@ test('current local-playable10074 creates its real scene and roster, accepts6207
         f.call('ClientBehaviourRecord', { key: 1004, args: [s.storyCampaign.opening_story, 1] })
         f.call('PlayableStart', { u32: 62071 })
         f.call('PlayableStep', { playId: 62071, is_step: true, finish_step: 1 })
-        f.call('PlayableFinish', { playId: 62071, score: 0 })
+        f.call('PlayableFinish', { playId: 62071, score: 4 })
+        assert.equal(
+            f.state().storyCampaign.status,
+            2,
+            'a completed attempt below the table score cannot clear the dungeon',
+        )
+        f.call('PlayableFinish', { playId: 62071, score: 5 })
+        assert.equal(f.state().storyCampaign.status, 2, 'replaying Finish cannot replace a settled attempt score')
+        f.call('PlayableStart', { u32: 62071 })
+        f.call('PlayableStep', { playId: 62071, is_step: true, finish_step: 1 })
+        const beforeScore = structuredClone(f.state()),
+            encode = f.protocol.encode
+        const campaignType = f.protocol.byName.get('CSProtoCampaignInfoSync').rsp
+        f.protocol.encode = function (type, value) {
+            if (type === campaignType && value.status === 3) throw Error('stack-score-codec')
+            return encode.call(this, type, value)
+        }
+        try {
+            assert.throws(() => f.call('PlayableFinish', { playId: 62071, score: 5 }), /stack-score-codec/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), beforeScore, 'score receipt and dungeon clear roll back together')
+        f.call('PlayableFinish', { playId: 62071, score: 5 })
         s = f.state()
         assert.equal(s.storyCampaign.status, 3)
         assert.equal(s.storyCampaignClears[10074].count, 1)

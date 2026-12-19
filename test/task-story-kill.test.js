@@ -7,16 +7,17 @@ import { createHash } from 'node:crypto'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
-import { Store } from '../src/store.js'
+import { fixtureStore } from './helpers/committed-player.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
+import { ErrorCode } from '../src/error-codes.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
 const request = { guid: ['288230376258727760'] },
     hash = '9dd1bccf3fc37f0d4ca3a2c0544f9142af665c21d416b0ed8263707588856fc0'
 function fixture() {
-    const store = new Store(':memory:'),
+    const store = fixtureStore(':memory:'),
         game = new Game(protocol, store, tables, { clock: () => 1800000000 }),
         session = {}
     let seq = 1
@@ -67,7 +68,7 @@ test('configured boss FSM requires story101230, accepts exact task StoryKill pac
         f.store.close()
     }
 })
-test('relogin restores only the logged rejected story kill after its played-story prerequisite', () => {
+test('relogin never replays a rejected story kill; the current request still needs and uses its played-story prerequisite', () => {
     const f = fixture(),
         dir = fs.mkdtempSync(path.join(os.tmpdir(), 'luruka-story-kill-')),
         file = path.join(dir, 'errors.jsonl')
@@ -78,7 +79,7 @@ test('relogin restores only the logged rejected story kill after its played-stor
                 phase: 'dispatch',
                 account_id: f.session.id,
                 message_id: 10799,
-                error_code: 1024,
+                error_code: ErrorCode.InvalidArgument,
                 error: 'Enemy group has no configured story kill',
                 request,
                 payload_sha256: hash,
@@ -103,8 +104,11 @@ test('relogin restores only the logged rejected story kill after its played-stor
         const task = protocol
             .decode('SCTaskSync', packets.find((p) => p.id === 9853).payload)
             .tasks.find((t) => t.task_id === 107016)
+        assert.notEqual(f.state().combat?.entities[request.guid[0]]?.hp, 0)
+        assert.equal(task.nodes[0].node_values[0], 0, 'login does not replay the historical request')
+        f.call('StoryKill', request)
         assert.equal(f.state().combat.entities[request.guid[0]].hp, 0)
-        assert.equal(task.nodes[0].node_values[0], 1)
+        assert.equal(f.state().tasks.find((row) => row.task_id === 107016).nodes[0].node_values[0], 1)
     } finally {
         f.store.close()
         fs.unlinkSync(file)

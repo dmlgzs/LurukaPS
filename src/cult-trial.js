@@ -470,6 +470,10 @@ export function publishCultTrialResult(c) {
                 growupArchiveSnapshot(c.activityCatalog, c.state, [c.state.cultTrial.activity_id]),
             )
         } else {
+            // History/event normalization visits every visible activity, not
+            // only this trial's growup row detached by recordCultTrialResult.
+            // Detach once on result publication; ordinary hits keep sharing.
+            c.state.activities = structuredClone(c.state.activities)
             c.activityCatalog.notify({ ...c, pushBefore: c.push }, true)
             c.push(
                 'CSProtoSyncArchiveGrowupData',

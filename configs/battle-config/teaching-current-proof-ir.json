@@ -41,7 +41,19 @@
             "LivePetToBattleNoop": "bf9c858890cbf88f49bc2c7459b427fcc0934f1fbd216c5cdac3a748d69bebcd",
             "AbsentControllingElement": "dc185de32452f718b42c13c400e5839f3edb1cdcebf1d44ceb83799482ec5514",
             "RetryConditionAnd": "c9a8c62b1f9c3755be60899c3ae929476f55aa25a28bd1fb0911921a2e3a437d",
-            "ImmediateStoryKillReq": "a371cfbf0c7f156de07ce8fe360fc80899f25ba95926f8215480c3933934e97f"
+            "ImmediateStoryKillReq": "a371cfbf0c7f156de07ce8fe360fc80899f25ba95926f8215480c3933934e97f",
+            "branch-sum:WaitElementAdd.il": "0ac0cb57cf2ba63685c057592dc148cd8c2d1f29921dd2347d02dfcacd56da1b",
+            "branch-sum:WaitTriggerBase.il": "e66d8d0073252a65e9929bb1003691e914fc4a9057198ad93d45002f3299d0b1",
+            "branch-sum:WaitReleaseSkill.il": "89b735ceee3b7dc9f490eae2f1d76facb94f57322a6024f1727aced6c5fc4957",
+            "branch-sum:CustomTriggerGuide.il": "16be2a53f4395517ca8435bfb7c86c307c8b7ab7e64d1d64d6eef376ed248abe",
+            "branch-sum:SetInt.il": "22269ac877df41f56578fad20382b67ad8a25810f7008428a37b85c285262e1a",
+            "branch-sum:SetBoolean.il": "17ada530b23cfa4692d5ee9673491f6ab76e526ae0577f6902475fb5125ec2fc",
+            "branch-sum:CheckInt.il": "959b81256761aaf5c8531d00bf814acfd4e2f26fe51f105f840df5330f2149d2",
+            "branch-sum:CheckBoolean.il": "5c9915d684cf34dc7f52c83359b4a2218f5c132aa11a5da7d12d2c38d712ec1b",
+            "branch-sum:OperationTools.il": "3c013cfa1068834eb3b7c416e28a17bf75b710b6fbd1a4c9a6a0c28ecbe8b21b",
+            "branch-sum:ActionList.il": "f05f88870d33048b06e89272a95b1ada57044a8e30e50238d6d4774aaac275be",
+            "branch-sum:FSMState.il": "b30c44c86f8a3e95c610b9ed4e0c9b41cea7d1e8cdc23ed3136df964079fd69d",
+            "branch-sum:FSM.il": "e9773180f34c2eb9cd1d46bdde9da3a921a10cf66af781ba440a4a9f1f4c5ec8"
         }
     },
     "profiles": [
@@ -708,6 +720,285 @@
                 },
                 { "kind": "wait", "milliseconds": 2000 },
                 { "kind": "skill", "id": 10300204, "index": 2, "count": 1, "stage": 3, "challengeId": 10300216 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1040011,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1040011",
+            "sourceSha256": "706cd08435638ede81d4df87193a3a07f30ef4f3aa68e2354121c8465ea06704",
+            "proofPolicy": "local-server-clock-v1",
+            "producerContractsRequired": true,
+            "ops": [
+                {
+                    "kind": "branch-sum",
+                    "count": 6,
+                    "children": [
+                        {
+                            "kind": "element",
+                            "id": 104001580,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 3
+                        },
+                        {
+                            "kind": "element",
+                            "id": 104001582,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 3
+                        },
+                        {
+                            "kind": "element",
+                            "id": 104001583,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 4
+                        },
+                        {
+                            "kind": "element",
+                            "id": 104001593,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 2
+                        },
+                        {
+                            "kind": "element",
+                            "id": 104001594,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 2
+                        },
+                        {
+                            "kind": "element",
+                            "id": 104001599,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 3
+                        },
+                        {
+                            "kind": "element",
+                            "id": 104001629,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 3
+                        }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 2000 },
+                {
+                    "kind": "element",
+                    "id": 310010053,
+                    "executorTypes": [1],
+                    "count": 6,
+                    "stage": 1,
+                    "challengeId": 10400121,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 4,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                            "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                            "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                            "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                            "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                            "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                            "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                            "graph": "706cd08435638ede81d4df87193a3a07f30ef4f3aa68e2354121c8465ea06704",
+                            "installation": "ad8e1d66d28373bc3c189e9d19fe0b6780038564ed77cb4d86c83ecf48fa5af0",
+                            "trigger": "683a5ffa4327b92443469629ef96f405ff28b8c0275956519ba90a0ea53af9c0",
+                            "effectFactory": "967e8cce47a5e1fabf010df2436f0ef34bc4a8bb64ea4d36c9df69b75eda2835",
+                            "producer": "bf23dbf258d8c112a84b33414e7a96fe53d349f189dea217abe2ec6bc7841777",
+                            "parse": "c4059dae3d23923416c5fbe09133686233d725937e8feb2f328edaa7ede0d769"
+                        },
+                        "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                    }
+                },
+                { "kind": "skill", "id": 10400105, "index": 0, "count": 1, "stage": 2, "challengeId": 10400122 },
+                { "kind": "wait", "milliseconds": 2000 }
             ],
             "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
         },
@@ -1667,6 +1958,14 @@
                 { "kind": "wait", "milliseconds": 2000 }
             ],
             "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        }
+    ],
+    "additionalEvidence": [
+        {
+            "battleFsmType": 1040011,
+            "graphSha256": "706cd08435638ede81d4df87193a3a07f30ef4f3aa68e2354121c8465ea06704",
+            "packageVersion": "35089360",
+            "evidenceSha256": "bfd06765cbfbb56c1b8a7584a824a58e90e4289e9d01fe261a33ca6fd5785aa4"
         }
     ]
 }

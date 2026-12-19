@@ -24,6 +24,7 @@ import { selectCultArchive } from '../cult-archive-trial.js'
 import { growupArchiveSnapshot } from '../growup-archive.js'
 import { sweepCultTrial } from '../cult-trial-sweep.js'
 import { cultTrialAttributeChanges } from '../growup-reward-modifiers.js'
+import { growupDayStartPresentation } from '../growup-status-presentation.js'
 export function enterCultTrialScene(c, r = {}) {
     const run = c.state.cultTrial
     ensure(
@@ -247,6 +248,10 @@ export function registerCultTrial(on, tables, catalog) {
         )
         const { trial } = cultTrialRoute(tables, catalog, r.activity_id, r.trial_id)
         ensure(g.cur_stage === trial.phase, 'Cultivation trial does not match current phase')
+        const daySnapshot = {
+            train_attrs: structuredClone(g.growup_train_attr),
+            statuses: structuredClone(g.growup_status),
+        }
         run.attr_changes = growupTrialAttributeChanges(c.tables, g, trial, run.star)
         for (const change of run.attr_changes) {
             const target = g.growup_train_attr.find((x) => x.attr_id === change.attr_id)
@@ -282,11 +287,7 @@ export function registerCultTrial(on, tables, catalog) {
             const completed = catalog.growup.finish(g, row.systemId, trial)
             commitPermanentEnding(c, catalog, row, entry, completed, 'trial-completion')
         } else {
-            g.cur_stage++
-            g.rest_interact_chance = catalog.growup.config(row.systemId).diceamount
-            g.action_count = 0
-            g.cur_cost_expedition_count = catalog.growup.config(row.systemId).expeditionCount
-            catalog.growup.prepare(entry, row.systemId, c.randomInt)
+            catalog.growup.completeTrialDay(entry, row.systemId, c.randomInt)
             c.pushBefore('CSProtoSyncGrowupTrainAssistCharData', {
                 activity_id: row.id,
                 starting_id: g.cur_starting_id,
@@ -294,6 +295,11 @@ export function registerCultTrial(on, tables, catalog) {
             })
         }
         catalog.notify(c, true)
+        if (trial.phase !== 3)
+            c.pushBefore('CSProtoActivityGrowUpDayChangeSync', {
+                activity_id: row.id,
+                snapshot: growupDayStartPresentation(c.tables, daySnapshot),
+            })
         // OnClickExitSuccess's ACK callback calls RequestTransfer. Keep the
         // trial context until that transfer arrives rather than disposing the
         // client's ScenarioStage while it is still constructing the request.

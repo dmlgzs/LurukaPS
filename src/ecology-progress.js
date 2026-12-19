@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import timeoutPolicy from '../configs/ecology-timeout-policy.json' with { type: 'json' }
+import { discardDepartedEcologyStep } from './ecology-scene.js'
 
 ensure(
     timeoutPolicy.version === 1 && typeof timeoutPolicy.enabled === 'boolean',
@@ -124,6 +125,7 @@ export function sweepExpiredEcology(c) {
         c.pushBefore('CSProtoWorldEcologySync', { event_data: [], del_event: expired, group_data: [], del_group: [] })
 }
 export function advanceEcology(c, request) {
+    if (discardDepartedEcologyStep(c, request)) return {}
     const { template, event, progress } = ecologyEvent(c, request.id),
         step = request.step ?? 0
     ensure(

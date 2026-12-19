@@ -1,0 +1,2980 @@
+{
+    "authority": "official-capture-user-confirmed",
+    "sourceSha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
+    "startingId": 203,
+    "difficulty": 0,
+    "completedBefore": [201, 202],
+    "reward": {
+        "requestLine": 8154,
+        "currencyLine": 8163,
+        "currency": 1004,
+        "before": 1700,
+        "after": 2400,
+        "amount": 700,
+        "beforeBalanceUserConfirmed": true,
+        "source": "trial-completion",
+        "endingId": 203
+    },
+    "ending": {
+        "id": 203,
+        "top_rating": 10302,
+        "attrs": [
+            {
+                "attr_id": 201,
+                "attr_value": 768,
+                "cur_node": 0
+            },
+            {
+                "attr_id": 202,
+                "attr_value": 524,
+                "cur_node": 0
+            },
+            {
+                "attr_id": 203,
+                "attr_value": 1063,
+                "cur_node": 0
+            },
+            {
+                "attr_id": 204,
+                "attr_value": 424,
+                "cur_node": 0
+            }
+        ],
+        "chrs": [
+            {
+                "assist_char_id": 201,
+                "bond": 76,
+                "is_bond_train": false
+            },
+            {
+                "assist_char_id": 204,
+                "bond": 116,
+                "is_bond_train": true
+            },
+            {
+                "assist_char_id": 210,
+                "bond": 56,
+                "is_bond_train": true
+            },
+            {
+                "assist_char_id": 211,
+                "bond": 16,
+                "is_bond_train": false
+            },
+            {
+                "assist_char_id": 212,
+                "bond": 40,
+                "is_bond_train": false
+            },
+            {
+                "assist_char_id": 217,
+                "bond": 74,
+                "is_bond_train": true
+            },
+            {
+                "assist_char_id": 219,
+                "bond": 22,
+                "is_bond_train": false
+            },
+            {
+                "assist_char_id": 229,
+                "bond": 5,
+                "is_bond_train": false
+            },
+            {
+                "assist_char_id": 225,
+                "bond": 5,
+                "is_bond_train": false
+            },
+            {
+                "assist_char_id": 230,
+                "bond": 5,
+                "is_bond_train": false
+            }
+        ],
+        "trails": [
+            {
+                "trail_id": 112,
+                "star": 3,
+                "score": 6000,
+                "rate": 0
+            },
+            {
+                "trail_id": 212,
+                "star": 3,
+                "score": 6000,
+                "rate": 0
+            },
+            {
+                "trail_id": 313,
+                "star": 3,
+                "score": 8400,
+                "rate": 14000
+            }
+        ],
+        "starting_ids": [203]
+    },
+    "shopObservations": [
+        {
+            "goodId": 36,
+            "requestLine": 187,
+            "syncLine": 192,
+            "startingId": 203,
+            "difficulty": 0,
+            "before": {
+                "growup_train_attr": [
+                    {
+                        "attr_id": 201,
+                        "attr_value": 67,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 202,
+                        "attr_value": 60,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 203,
+                        "attr_value": 119,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 204,
+                        "attr_value": 66,
+                        "cur_node": 0
+                    }
+                ],
+                "growup_status": [],
+                "growup_stamina": {
+                    "stamina": 40,
+                    "max_stamina": 100
+                },
+                "growup_mood": {
+                    "mood_level": 2
+                },
+                "train_options": [
+                    {
+                        "train_option_id": 1,
+                        "train_lv": 1,
+                        "assist_char_ids": [204, 212],
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 2,
+                        "train_lv": 1,
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 3,
+                        "train_lv": 5,
+                        "assist_char_ids": [201],
+                        "train_exp": 12
+                    },
+                    {
+                        "train_option_id": 4,
+                        "train_lv": 1,
+                        "assist_char_ids": [210, 211],
+                        "train_exp": 0
+                    }
+                ]
+            },
+            "after": {
+                "growup_train_attr": [
+                    {
+                        "attr_id": 201,
+                        "attr_value": 67,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 202,
+                        "attr_value": 60,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 203,
+                        "attr_value": 119,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 204,
+                        "attr_value": 66,
+                        "cur_node": 0
+                    }
+                ],
+                "growup_status": [],
+                "growup_stamina": {
+                    "stamina": 65,
+                    "max_stamina": 100
+                },
+                "growup_mood": {
+                    "mood_level": 2
+                },
+                "train_options": [
+                    {
+                        "train_option_id": 1,
+                        "train_lv": 1,
+                        "assist_char_ids": [204, 212],
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 2,
+                        "train_lv": 1,
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 3,
+                        "train_lv": 5,
+                        "assist_char_ids": [201],
+                        "train_exp": 12
+                    },
+                    {
+                        "train_option_id": 4,
+                        "train_lv": 1,
+                        "assist_char_ids": [210, 211],
+                        "train_exp": 0
+                    }
+                ]
+            },
+            "kind": "stamina",
+            "amount": 25,
+            "day": 2,
+            "stage": 1,
+            "actionCount": 0,
+            "creditBefore": {
+                "cur_money": 1800,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 600,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 1800,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 3000,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 4200,
+                        "type": 2
+                    }
+                ],
+                "cur_liability": 0,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    }
+                ],
+                "total_loan_money": 29600,
+                "type": 0
+            },
+            "creditAfter": {
+                "cur_money": 1050,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 600,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 1800,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 3000,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 4200,
+                        "type": 2
+                    }
+                ],
+                "cur_liability": 0,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    }
+                ],
+                "total_loan_money": 29600,
+                "type": 0
+            }
+        },
+        {
+            "goodId": 37,
+            "requestLine": 793,
+            "syncLine": 798,
+            "startingId": 203,
+            "difficulty": 0,
+            "before": {
+                "growup_train_attr": [
+                    {
+                        "attr_id": 201,
+                        "attr_value": 245,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 202,
+                        "attr_value": 173,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 203,
+                        "attr_value": 310,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 204,
+                        "attr_value": 141,
+                        "cur_node": 0
+                    }
+                ],
+                "growup_status": [
+                    {
+                        "status_id": 20045,
+                        "cur_duration_time": 3,
+                        "cur_enable_time": 5,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20090,
+                        "cur_duration_time": 2,
+                        "cur_enable_time": 1,
+                        "cur_count": 0
+                    }
+                ],
+                "growup_stamina": {
+                    "stamina": 60,
+                    "max_stamina": 100
+                },
+                "growup_mood": {
+                    "mood_level": 3
+                },
+                "train_options": [
+                    {
+                        "train_option_id": 1,
+                        "train_lv": 1,
+                        "assist_char_ids": [219],
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 2,
+                        "train_lv": 1,
+                        "assist_char_ids": [201],
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 3,
+                        "train_lv": 5,
+                        "assist_char_ids": [204, 210, 212, 217],
+                        "train_exp": 12
+                    },
+                    {
+                        "train_option_id": 4,
+                        "train_lv": 1,
+                        "assist_char_ids": [211],
+                        "train_exp": 0
+                    }
+                ]
+            },
+            "after": {
+                "growup_train_attr": [
+                    {
+                        "attr_id": 201,
+                        "attr_value": 245,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 202,
+                        "attr_value": 173,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 203,
+                        "attr_value": 310,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 204,
+                        "attr_value": 141,
+                        "cur_node": 0
+                    }
+                ],
+                "growup_status": [
+                    {
+                        "status_id": 20045,
+                        "cur_duration_time": 3,
+                        "cur_enable_time": 5,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20090,
+                        "cur_duration_time": 2,
+                        "cur_enable_time": 1,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20119,
+                        "cur_duration_time": 0,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    }
+                ],
+                "growup_stamina": {
+                    "stamina": 85,
+                    "max_stamina": 100
+                },
+                "growup_mood": {
+                    "mood_level": 3
+                },
+                "train_options": [
+                    {
+                        "train_option_id": 1,
+                        "train_lv": 1,
+                        "assist_char_ids": [219],
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 2,
+                        "train_lv": 1,
+                        "assist_char_ids": [201],
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 3,
+                        "train_lv": 5,
+                        "assist_char_ids": [204, 210, 212, 217],
+                        "train_exp": 12
+                    },
+                    {
+                        "train_option_id": 4,
+                        "train_lv": 1,
+                        "assist_char_ids": [211],
+                        "train_exp": 0
+                    }
+                ]
+            },
+            "kind": "stamina",
+            "amount": 25,
+            "day": 5,
+            "stage": 2,
+            "actionCount": 0,
+            "creditBefore": {
+                "cur_money": 5750,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 2,
+                        "money": 40000,
+                        "type": 1
+                    }
+                ],
+                "cur_liability": 0,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 2,
+                            "money": 40000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 1
+                    }
+                ],
+                "total_loan_money": 69600,
+                "type": 0
+            },
+            "creditAfter": {
+                "cur_money": 4850,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 2,
+                        "money": 40000,
+                        "type": 1
+                    }
+                ],
+                "cur_liability": 0,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 2,
+                            "money": 40000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 1
+                    }
+                ],
+                "total_loan_money": 69600,
+                "type": 0
+            }
+        },
+        {
+            "goodId": 38,
+            "requestLine": 1446,
+            "syncLine": 1451,
+            "startingId": 203,
+            "difficulty": 0,
+            "before": {
+                "growup_train_attr": [
+                    {
+                        "attr_id": 201,
+                        "attr_value": 475,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 202,
+                        "attr_value": 324,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 203,
+                        "attr_value": 793,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 204,
+                        "attr_value": 273,
+                        "cur_node": 0
+                    }
+                ],
+                "growup_status": [
+                    {
+                        "status_id": 20045,
+                        "cur_duration_time": 7,
+                        "cur_enable_time": 14,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20090,
+                        "cur_duration_time": 6,
+                        "cur_enable_time": 2,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20107,
+                        "cur_duration_time": 3,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20118,
+                        "cur_duration_time": 3,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20094,
+                        "cur_duration_time": 2,
+                        "cur_enable_time": 2,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20023,
+                        "cur_duration_time": 0,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    }
+                ],
+                "growup_stamina": {
+                    "stamina": 25,
+                    "max_stamina": 100
+                },
+                "growup_mood": {
+                    "mood_level": 3
+                },
+                "train_options": [
+                    {
+                        "train_option_id": 1,
+                        "train_lv": 1,
+                        "assist_char_ids": [212],
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 2,
+                        "train_lv": 1,
+                        "assist_char_ids": [201, 210, 211, 217],
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 3,
+                        "train_lv": 5,
+                        "assist_char_ids": [204],
+                        "train_exp": 12
+                    },
+                    {
+                        "train_option_id": 4,
+                        "train_lv": 1,
+                        "train_exp": 0
+                    }
+                ]
+            },
+            "after": {
+                "growup_train_attr": [
+                    {
+                        "attr_id": 201,
+                        "attr_value": 475,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 202,
+                        "attr_value": 324,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 203,
+                        "attr_value": 793,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 204,
+                        "attr_value": 273,
+                        "cur_node": 0
+                    }
+                ],
+                "growup_status": [
+                    {
+                        "status_id": 20045,
+                        "cur_duration_time": 7,
+                        "cur_enable_time": 14,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20090,
+                        "cur_duration_time": 6,
+                        "cur_enable_time": 2,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20107,
+                        "cur_duration_time": 3,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20118,
+                        "cur_duration_time": 3,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20094,
+                        "cur_duration_time": 2,
+                        "cur_enable_time": 2,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20023,
+                        "cur_duration_time": 0,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20120,
+                        "cur_duration_time": 0,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    }
+                ],
+                "growup_stamina": {
+                    "stamina": 50,
+                    "max_stamina": 100
+                },
+                "growup_mood": {
+                    "mood_level": 3
+                },
+                "train_options": [
+                    {
+                        "train_option_id": 1,
+                        "train_lv": 1,
+                        "assist_char_ids": [212],
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 2,
+                        "train_lv": 1,
+                        "assist_char_ids": [201, 210, 211, 217],
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 3,
+                        "train_lv": 5,
+                        "assist_char_ids": [204],
+                        "train_exp": 12
+                    },
+                    {
+                        "train_option_id": 4,
+                        "train_lv": 1,
+                        "train_exp": 0
+                    }
+                ]
+            },
+            "kind": "stamina",
+            "amount": 25,
+            "day": 9,
+            "stage": 3,
+            "actionCount": 0,
+            "creditBefore": {
+                "cur_money": 21730,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 3,
+                        "money": 50000,
+                        "type": 1
+                    }
+                ],
+                "cur_liability": 0,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 2,
+                            "money": 40000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 3,
+                            "money": 50000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 2,
+                            "money": 40000,
+                            "type": 1
+                        },
+                        "card_type": 1
+                    }
+                ],
+                "total_loan_money": 119600,
+                "type": 2
+            },
+            "creditAfter": {
+                "cur_money": 20830,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 3,
+                        "money": 50000,
+                        "type": 1
+                    }
+                ],
+                "cur_liability": 0,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 2,
+                            "money": 40000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 3,
+                            "money": 50000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 2,
+                            "money": 40000,
+                            "type": 1
+                        },
+                        "card_type": 1
+                    }
+                ],
+                "total_loan_money": 119600,
+                "type": 0
+            }
+        },
+        {
+            "goodId": 32,
+            "requestLine": 1669,
+            "syncLine": 1675,
+            "startingId": 203,
+            "difficulty": 0,
+            "before": {
+                "growup_train_attr": [
+                    {
+                        "attr_id": 201,
+                        "attr_value": 558,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 202,
+                        "attr_value": 402,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 203,
+                        "attr_value": 960,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 204,
+                        "attr_value": 328,
+                        "cur_node": 0
+                    }
+                ],
+                "growup_status": [
+                    {
+                        "status_id": 20045,
+                        "cur_duration_time": 9,
+                        "cur_enable_time": 17,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20090,
+                        "cur_duration_time": 8,
+                        "cur_enable_time": 2,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20107,
+                        "cur_duration_time": 5,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20118,
+                        "cur_duration_time": 5,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20094,
+                        "cur_duration_time": 4,
+                        "cur_enable_time": 5,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20023,
+                        "cur_duration_time": 2,
+                        "cur_enable_time": 3,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20046,
+                        "cur_duration_time": 1,
+                        "cur_enable_time": 1,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20047,
+                        "cur_duration_time": 1,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    }
+                ],
+                "growup_stamina": {
+                    "stamina": 68,
+                    "max_stamina": 100
+                },
+                "growup_mood": {
+                    "mood_level": 3
+                },
+                "train_options": [
+                    {
+                        "train_option_id": 1,
+                        "train_lv": 5,
+                        "assist_char_ids": [201, 210],
+                        "train_exp": 12
+                    },
+                    {
+                        "train_option_id": 2,
+                        "train_lv": 1,
+                        "assist_char_ids": [212],
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 3,
+                        "train_lv": 5,
+                        "assist_char_ids": [204],
+                        "train_exp": 12
+                    },
+                    {
+                        "train_option_id": 4,
+                        "train_lv": 1,
+                        "assist_char_ids": [211, 217],
+                        "train_exp": 0
+                    }
+                ]
+            },
+            "after": {
+                "growup_train_attr": [
+                    {
+                        "attr_id": 201,
+                        "attr_value": 584,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 202,
+                        "attr_value": 402,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 203,
+                        "attr_value": 960,
+                        "cur_node": 0
+                    },
+                    {
+                        "attr_id": 204,
+                        "attr_value": 328,
+                        "cur_node": 0
+                    }
+                ],
+                "growup_status": [
+                    {
+                        "status_id": 20045,
+                        "cur_duration_time": 9,
+                        "cur_enable_time": 17,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20090,
+                        "cur_duration_time": 8,
+                        "cur_enable_time": 2,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20107,
+                        "cur_duration_time": 5,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20118,
+                        "cur_duration_time": 5,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20094,
+                        "cur_duration_time": 4,
+                        "cur_enable_time": 5,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20023,
+                        "cur_duration_time": 2,
+                        "cur_enable_time": 3,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20046,
+                        "cur_duration_time": 1,
+                        "cur_enable_time": 1,
+                        "cur_count": 0
+                    },
+                    {
+                        "status_id": 20047,
+                        "cur_duration_time": 1,
+                        "cur_enable_time": 0,
+                        "cur_count": 0
+                    }
+                ],
+                "growup_stamina": {
+                    "stamina": 68,
+                    "max_stamina": 100
+                },
+                "growup_mood": {
+                    "mood_level": 3
+                },
+                "train_options": [
+                    {
+                        "train_option_id": 1,
+                        "train_lv": 5,
+                        "assist_char_ids": [201, 210],
+                        "train_exp": 12
+                    },
+                    {
+                        "train_option_id": 2,
+                        "train_lv": 1,
+                        "assist_char_ids": [212],
+                        "train_exp": 0
+                    },
+                    {
+                        "train_option_id": 3,
+                        "train_lv": 5,
+                        "assist_char_ids": [204],
+                        "train_exp": 12
+                    },
+                    {
+                        "train_option_id": 4,
+                        "train_lv": 1,
+                        "assist_char_ids": [211, 217],
+                        "train_exp": 0
+                    }
+                ]
+            },
+            "kind": "attributes",
+            "source": 2,
+            "base": 25,
+            "actual": 26,
+            "status": 20118,
+            "day": 11,
+            "stage": 3,
+            "actionCount": 0,
+            "creditBefore": {
+                "cur_money": 15390,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 3,
+                        "money": 50000,
+                        "type": 1
+                    },
+                    {
+                        "day": 0,
+                        "stage": 3,
+                        "money": 600,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 3,
+                        "money": 1800,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 3,
+                        "money": 3000,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 3,
+                        "money": 4200,
+                        "type": 2
+                    }
+                ],
+                "cur_liability": 0,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 2,
+                            "money": 40000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 3,
+                            "money": 50000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 2,
+                            "money": 40000,
+                            "type": 1
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 3,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 3,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 3,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 3,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    }
+                ],
+                "total_loan_money": 129200,
+                "type": 0
+            },
+            "creditAfter": {
+                "cur_money": 12190,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 3,
+                        "money": 50000,
+                        "type": 1
+                    },
+                    {
+                        "day": 0,
+                        "stage": 3,
+                        "money": 600,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 3,
+                        "money": 1800,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 3,
+                        "money": 3000,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 3,
+                        "money": 4200,
+                        "type": 2
+                    }
+                ],
+                "cur_liability": 0,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 2,
+                            "money": 40000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 3,
+                            "money": 50000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 2,
+                            "money": 40000,
+                            "type": 1
+                        },
+                        "card_type": 1
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 3,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 3,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 3,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 3,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    }
+                ],
+                "total_loan_money": 129200,
+                "type": 0
+            }
+        }
+    ],
+    "liability": [
+        {
+            "line": 199,
+            "request": {
+                "activity_id": 60002,
+                "event_id": 3452,
+                "optional_id": 3452003
+            },
+            "stage": 1,
+            "day": 2,
+            "actionCount": 0,
+            "currentEvent": {
+                "activity_id": 0,
+                "event_id": 3452,
+                "cur_step": 3452001,
+                "event_option_infos": [
+                    {
+                        "optional_id": 3452000,
+                        "is_identify_success": true,
+                        "check_result": {
+                            "roll": 10,
+                            "attrBonus": 0,
+                            "traitBonus": 0,
+                            "totalBonus": 0,
+                            "total": 10,
+                            "optionId": 3452000,
+                            "difficulty": 0,
+                            "success": true
+                        }
+                    }
+                ]
+            },
+            "events": [
+                {
+                    "event_id": 3001,
+                    "cur_step": 3001000,
+                    "finish": false,
+                    "event_option_ids": [3001000, 999],
+                    "duration": 999
+                },
+                {
+                    "event_id": 3411,
+                    "cur_step": 3411000,
+                    "finish": false,
+                    "event_option_ids": [3411000, 999],
+                    "duration": 2
+                },
+                {
+                    "event_id": 3452,
+                    "cur_step": 3452001,
+                    "finish": false,
+                    "event_option_ids": [3452004, 3452001, 3452003],
+                    "duration": 2
+                },
+                {
+                    "event_id": 3408,
+                    "cur_step": 3408000,
+                    "finish": false,
+                    "event_option_ids": [3408000, 999],
+                    "duration": 1
+                },
+                {
+                    "event_id": 3409,
+                    "cur_step": 3409000,
+                    "finish": false,
+                    "event_option_ids": [3409000, 999],
+                    "duration": 1
+                },
+                {
+                    "event_id": 3439,
+                    "cur_step": 3439000,
+                    "finish": false,
+                    "event_option_ids": [3439000, 999],
+                    "duration": 2
+                },
+                {
+                    "event_id": 3451,
+                    "cur_step": 3451000,
+                    "finish": false,
+                    "event_option_ids": [3451000, 999],
+                    "duration": 1
+                },
+                {
+                    "event_id": 3447,
+                    "cur_step": 3447000,
+                    "finish": false,
+                    "event_option_ids": [3447000, 999],
+                    "duration": 2
+                }
+            ],
+            "attrs": [
+                {
+                    "attr_id": 201,
+                    "attr_value": 67,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 202,
+                    "attr_value": 60,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 203,
+                    "attr_value": 119,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 204,
+                    "attr_value": 66,
+                    "cur_node": 0
+                }
+            ],
+            "stamina": {
+                "stamina": 65,
+                "max_stamina": 100
+            },
+            "mood": {
+                "mood_level": 2
+            },
+            "creditBefore": {
+                "cur_money": 1050,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 600,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 1800,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 3000,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 4200,
+                        "type": 2
+                    }
+                ],
+                "cur_liability": 0,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    }
+                ],
+                "total_loan_money": 29600,
+                "type": 0
+            },
+            "creditAfter": {
+                "cur_money": 0,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 600,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 1800,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 3000,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 4200,
+                        "type": 2
+                    }
+                ],
+                "cur_liability": 550,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    }
+                ],
+                "total_loan_money": 29600,
+                "type": 0
+            },
+            "countsBefore": {
+                "train_count": [
+                    {
+                        "key": 1,
+                        "value": 53
+                    },
+                    {
+                        "key": 4,
+                        "value": 13
+                    },
+                    {
+                        "key": 2,
+                        "value": 26
+                    },
+                    {
+                        "key": 3,
+                        "value": 7
+                    }
+                ],
+                "rest_count": 48,
+                "event_step_count": 132,
+                "train_stamina": 1993,
+                "event_money": [
+                    {
+                        "key": 0,
+                        "value": 50000
+                    },
+                    {
+                        "key": 4,
+                        "value": 87200
+                    },
+                    {
+                        "key": 2,
+                        "value": 104800
+                    },
+                    {
+                        "key": 3,
+                        "value": 619000
+                    }
+                ]
+            },
+            "countsAfter": {
+                "train_count": [
+                    {
+                        "key": 1,
+                        "value": 53
+                    },
+                    {
+                        "key": 4,
+                        "value": 13
+                    },
+                    {
+                        "key": 2,
+                        "value": 26
+                    },
+                    {
+                        "key": 3,
+                        "value": 7
+                    }
+                ],
+                "rest_count": 48,
+                "event_step_count": 132,
+                "train_stamina": 1993,
+                "event_money": [
+                    {
+                        "key": 0,
+                        "value": 50000
+                    },
+                    {
+                        "key": 4,
+                        "value": 87200
+                    },
+                    {
+                        "key": 2,
+                        "value": 104800
+                    },
+                    {
+                        "key": 3,
+                        "value": 619000
+                    }
+                ]
+            }
+        },
+        {
+            "line": 243,
+            "request": {
+                "activity_id": 60002,
+                "event_id": 3447,
+                "optional_id": 3447001
+            },
+            "stage": 1,
+            "day": 2,
+            "actionCount": 0,
+            "currentEvent": {
+                "activity_id": 0,
+                "event_id": 3447,
+                "cur_step": 3447002,
+                "event_option_infos": [
+                    {
+                        "optional_id": 3447000,
+                        "is_identify_success": true,
+                        "check_result": {
+                            "roll": 5,
+                            "attrBonus": 0,
+                            "traitBonus": 0,
+                            "totalBonus": 0,
+                            "total": 5,
+                            "optionId": 3447000,
+                            "difficulty": 0,
+                            "success": true
+                        }
+                    }
+                ]
+            },
+            "events": [
+                {
+                    "event_id": 3001,
+                    "cur_step": 3001000,
+                    "finish": false,
+                    "event_option_ids": [3001000, 999],
+                    "duration": 999
+                },
+                {
+                    "event_id": 3411,
+                    "cur_step": 3411000,
+                    "finish": false,
+                    "event_option_ids": [3411000, 999],
+                    "duration": 2
+                },
+                {
+                    "event_id": 3452,
+                    "cur_step": 3452006,
+                    "finish": true,
+                    "duration": 2
+                },
+                {
+                    "event_id": 3408,
+                    "cur_step": 3408000,
+                    "finish": false,
+                    "event_option_ids": [3408000, 999],
+                    "duration": 1
+                },
+                {
+                    "event_id": 3409,
+                    "cur_step": 3409005,
+                    "finish": true,
+                    "duration": 1
+                },
+                {
+                    "event_id": 3439,
+                    "cur_step": 3439000,
+                    "finish": false,
+                    "event_option_ids": [3439000, 999],
+                    "duration": 2
+                },
+                {
+                    "event_id": 3451,
+                    "cur_step": 3451000,
+                    "finish": false,
+                    "event_option_ids": [3451000, 999],
+                    "duration": 1
+                },
+                {
+                    "event_id": 3447,
+                    "cur_step": 3447002,
+                    "finish": false,
+                    "event_option_ids": [3447001, 3447002],
+                    "duration": 2
+                }
+            ],
+            "attrs": [
+                {
+                    "attr_id": 201,
+                    "attr_value": 67,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 202,
+                    "attr_value": 60,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 203,
+                    "attr_value": 139,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 204,
+                    "attr_value": 66,
+                    "cur_node": 0
+                }
+            ],
+            "stamina": {
+                "stamina": 65,
+                "max_stamina": 100
+            },
+            "mood": {
+                "mood_level": 2
+            },
+            "creditBefore": {
+                "cur_money": 0,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 600,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 1800,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 3000,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 4200,
+                        "type": 2
+                    }
+                ],
+                "cur_liability": 550,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    }
+                ],
+                "total_loan_money": 29600,
+                "type": 0
+            },
+            "creditAfter": {
+                "cur_money": 0,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 600,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 1800,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 3000,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 4200,
+                        "type": 2
+                    }
+                ],
+                "cur_liability": 1050,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    }
+                ],
+                "total_loan_money": 29600,
+                "type": 0
+            },
+            "countsBefore": {
+                "train_count": [
+                    {
+                        "key": 1,
+                        "value": 53
+                    },
+                    {
+                        "key": 4,
+                        "value": 13
+                    },
+                    {
+                        "key": 2,
+                        "value": 26
+                    },
+                    {
+                        "key": 3,
+                        "value": 7
+                    }
+                ],
+                "rest_count": 48,
+                "event_step_count": 134,
+                "train_stamina": 1993,
+                "event_money": [
+                    {
+                        "key": 0,
+                        "value": 50000
+                    },
+                    {
+                        "key": 4,
+                        "value": 87200
+                    },
+                    {
+                        "key": 2,
+                        "value": 104800
+                    },
+                    {
+                        "key": 3,
+                        "value": 619000
+                    }
+                ]
+            },
+            "countsAfter": {
+                "train_count": [
+                    {
+                        "key": 1,
+                        "value": 53
+                    },
+                    {
+                        "key": 4,
+                        "value": 13
+                    },
+                    {
+                        "key": 2,
+                        "value": 26
+                    },
+                    {
+                        "key": 3,
+                        "value": 7
+                    }
+                ],
+                "rest_count": 48,
+                "event_step_count": 134,
+                "train_stamina": 1993,
+                "event_money": [
+                    {
+                        "key": 0,
+                        "value": 50000
+                    },
+                    {
+                        "key": 4,
+                        "value": 87200
+                    },
+                    {
+                        "key": 2,
+                        "value": 104800
+                    },
+                    {
+                        "key": 3,
+                        "value": 619000
+                    }
+                ]
+            }
+        },
+        {
+            "line": 259,
+            "request": {
+                "activity_id": 60002
+            },
+            "stage": 1,
+            "day": 2,
+            "actionCount": 0,
+            "currentEvent": null,
+            "events": [
+                {
+                    "event_id": 3001,
+                    "cur_step": 3001000,
+                    "finish": false,
+                    "event_option_ids": [3001000, 999],
+                    "duration": 999
+                },
+                {
+                    "event_id": 3411,
+                    "cur_step": 3411000,
+                    "finish": false,
+                    "event_option_ids": [3411000, 999],
+                    "duration": 2
+                },
+                {
+                    "event_id": 3452,
+                    "cur_step": 3452006,
+                    "finish": true,
+                    "duration": 2
+                },
+                {
+                    "event_id": 3408,
+                    "cur_step": 3408000,
+                    "finish": false,
+                    "event_option_ids": [3408000, 999],
+                    "duration": 1
+                },
+                {
+                    "event_id": 3409,
+                    "cur_step": 3409005,
+                    "finish": true,
+                    "duration": 1
+                },
+                {
+                    "event_id": 3439,
+                    "cur_step": 3439000,
+                    "finish": false,
+                    "event_option_ids": [3439000, 999],
+                    "duration": 2
+                },
+                {
+                    "event_id": 3451,
+                    "cur_step": 3451000,
+                    "finish": false,
+                    "event_option_ids": [3451000, 999],
+                    "duration": 1
+                },
+                {
+                    "event_id": 3447,
+                    "cur_step": 3447005,
+                    "finish": true,
+                    "duration": 2
+                }
+            ],
+            "attrs": [
+                {
+                    "attr_id": 201,
+                    "attr_value": 67,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 202,
+                    "attr_value": 80,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 203,
+                    "attr_value": 139,
+                    "cur_node": 0
+                },
+                {
+                    "attr_id": 204,
+                    "attr_value": 66,
+                    "cur_node": 0
+                }
+            ],
+            "stamina": {
+                "stamina": 65,
+                "max_stamina": 100
+            },
+            "mood": {
+                "mood_level": 2
+            },
+            "creditBefore": {
+                "cur_money": 0,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 600,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 1800,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 3000,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 4200,
+                        "type": 2
+                    }
+                ],
+                "cur_liability": 1050,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    }
+                ],
+                "total_loan_money": 29600,
+                "type": 0
+            },
+            "creditAfter": {
+                "cur_money": 1350,
+                "card_base": [
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 20000,
+                        "type": 1
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 600,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 1800,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 3000,
+                        "type": 2
+                    },
+                    {
+                        "day": 0,
+                        "stage": 1,
+                        "money": 4200,
+                        "type": 2
+                    }
+                ],
+                "cur_liability": 0,
+                "history": [
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 20000,
+                            "type": 1
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 600,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 1800,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 3000,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    },
+                    {
+                        "history": {
+                            "day": 0,
+                            "stage": 1,
+                            "money": 4200,
+                            "type": 2
+                        },
+                        "card_type": 0
+                    }
+                ],
+                "total_loan_money": 29600,
+                "type": 4
+            },
+            "countsBefore": {
+                "train_count": [
+                    {
+                        "key": 1,
+                        "value": 53
+                    },
+                    {
+                        "key": 4,
+                        "value": 13
+                    },
+                    {
+                        "key": 2,
+                        "value": 26
+                    },
+                    {
+                        "key": 3,
+                        "value": 7
+                    }
+                ],
+                "rest_count": 48,
+                "event_step_count": 135,
+                "train_stamina": 1993,
+                "event_money": [
+                    {
+                        "key": 0,
+                        "value": 50000
+                    },
+                    {
+                        "key": 4,
+                        "value": 87200
+                    },
+                    {
+                        "key": 2,
+                        "value": 104800
+                    },
+                    {
+                        "key": 3,
+                        "value": 619000
+                    }
+                ]
+            },
+            "countsAfter": {
+                "train_count": [
+                    {
+                        "key": 1,
+                        "value": 53
+                    },
+                    {
+                        "key": 4,
+                        "value": 13
+                    },
+                    {
+                        "key": 2,
+                        "value": 26
+                    },
+                    {
+                        "key": 3,
+                        "value": 7
+                    }
+                ],
+                "rest_count": 49,
+                "event_step_count": 135,
+                "train_stamina": 1993,
+                "event_money": [
+                    {
+                        "key": 0,
+                        "value": 50000
+                    },
+                    {
+                        "key": 4,
+                        "value": 88550
+                    },
+                    {
+                        "key": 2,
+                        "value": 104800
+                    },
+                    {
+                        "key": 3,
+                        "value": 619000
+                    }
+                ]
+            }
+        }
+    ]
+}

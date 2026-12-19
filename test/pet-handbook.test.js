@@ -353,6 +353,7 @@ test('all eligible tiers are granted once and reward encoding failures roll back
 
 test('world handbook flat and first-element bonuses follow earned levels and never depend on claiming loot', () => {
     const state = {
+        player: { basic_info: { id: 1 } },
         recordPets: [500001],
         pets: [{ guid: 'earned', config_id: 500001, type: 1, lv: 100 }],
         petRevision: 1,

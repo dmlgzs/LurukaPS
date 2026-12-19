@@ -53,9 +53,13 @@ export function teachingProfileFixture(profile) {
             .map((row) => ({ task_id: row.id, count: 1 }))
         s.player.basic_info.lv = 60
         Object.assign(s.world, tables.position(tables.find('world_borthpos', 10045)))
+        if (profile.activity) game.systemUnlocks.prepare(s)
     })
     const initialAssets = teachingProfileAssets(state())
-    const entryPackets = call('TeachStart', { id: profile.train })
+    const entryPackets = call('TeachStart', {
+        id: profile.train,
+        ...(profile.activity ? { activity_id: profile.activity } : {}),
+    })
     assert.equal(state().world.map_id, profile.scenes[0])
     assert.deepEqual(state().storyCampaign.scenes, profile.scenes)
     assert.deepEqual(teachingProfileAssets(state()), initialAssets, 'TeachStart has no configured resource cost')

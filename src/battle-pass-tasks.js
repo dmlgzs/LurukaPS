@@ -5,6 +5,7 @@ import {
     materialClearPeriodValue,
 } from './material-clear-progress.js'
 import { taskNodeCompleted } from './tasks.js'
+import { conditionTimeRule, conditionTimeValue } from './condition-time.js'
 import { preparedSystemAccess } from './system-access.js'
 import { repeatClearRule, repeatClearMatches, repeatClearKey, repeatClearPeriodValue } from './repeat-event-progress.js'
 import { mainEntrustClearRule, mainEntrustClearKey, mainEntrustClearPeriodValue } from './main-entrust-progress.js'
@@ -44,6 +45,10 @@ function showRules(tables, text) {
     const result = []
     for (const token of String(text).split('|')) {
         const [kind, id, ...extra] = token.split('#').map(Number)
+        if (conditionTimeRule(tables, [kind, id, ...extra])) {
+            result.push([kind, id])
+            continue
+        }
         if (kind !== 12042 || !Number.isSafeInteger(id) || id <= 0 || id > 0xffffffff || extra.length) return null
         const system = tables.find('system_unlock', id)
         if (!system || system.homeUnlock) return null
@@ -68,8 +73,12 @@ function systemReady(tables, state, id) {
             return kind === 2004 && rule.length === 2 && state.player.basic_info.lv >= a
         })
 }
-function showReady(tables, row, state) {
-    return row.showRules?.every(([, id]) => systemReady(tables, state, id)) ?? false
+function showReady(tables, row, state, now) {
+    return (
+        row.showRules?.every(([kind, id]) =>
+            kind === 16075 ? conditionTimeValue(tables, id, now) : systemReady(tables, state, id),
+        ) ?? false
+    )
 }
 export function battlePassTaskModel(tables) {
     if (!catalogues.has(tables)) {
@@ -139,7 +148,7 @@ export function battlePassTaskModel(tables) {
             surveyIds = new Set(),
             systemIds = new Set()
         for (const row of rows) {
-            for (const [, id] of row.showRules ?? []) systemIds.add(id)
+            for (const [kind, id] of row.showRules ?? []) if (kind === 12042) systemIds.add(id)
             if (row.event) {
                 if (!byEventKind.has(row.kind)) byEventKind.set(row.kind, [])
                 byEventKind.get(row.kind).push(row)
@@ -266,7 +275,7 @@ export function battlePassTaskSnapshot(tables, state, now, prepared = prepareBat
     const p = periods(tables, state, prepared, now),
         out = { day_task: [], week_task: [], forever_task: [], weekEnd: p.weekEnd }
     for (const row of seasonTasks(p.model, prepared.season)) {
-        if (row.showRules && !showReady(tables, row, state)) continue
+        if (row.showRules && !showReady(tables, row, state, now)) continue
         const shown = row.showTime ? DateTime(row.showTime) : 0
         if (shown > now) continue
         const t = period(p.tasks, row.type),
@@ -318,7 +327,7 @@ export function recordBattlePassProgress(tables, state, kind, amount, now) {
     let changed = false
     const caps = new Map()
     for (const row of rows) {
-        if (teams[row.type - 1] !== row.teamId || !showReady(tables, row, state)) continue
+        if (teams[row.type - 1] !== row.teamId || !showReady(tables, row, state, now)) continue
         caps.set(row.type, Math.max(caps.get(row.type) ?? 0, row.param))
     }
     // One event increments each period+kind once, even when future tables
@@ -386,6 +395,9 @@ export function notifyBattlePassTasks(c) {
         c.state.dailyActive?.week?.active ?? 0,
         model.visibilityTimes.filter((time) => time <= c.now).length,
         ...model.systemIds.map((id) => Number(systemReady(c.tables, c.state, id))),
+        ...model.rows
+            .filter((row) => row.showRules?.some(([kind]) => kind === 16075))
+            .map((row) => Number(showReady(c.tables, row, c.state, c.now))),
         ...model.taskIds.map((id) => Number((c.state.taskRecords ?? []).some((r) => r.task_id === id && r.count > 0))),
         ...model.growupIds.map(
             (id) =>
@@ -492,7 +504,7 @@ export function recordBattlePassConsumption(tables, state, type, id, amount, now
     for (const row of rows) {
         if (
             teams[row.type - 1] !== row.teamId ||
-            !showReady(tables, row, state) ||
+            !showReady(tables, row, state, now) ||
             (row.showTime && DateTime(row.showTime) > now) ||
             (row.endTime && DateTime(row.endTime) <= now)
         )
@@ -553,7 +565,7 @@ export function recordBattlePassProductionOutput(tables, state, build, rewards, 
     const eligible = rows.filter(
         (row) =>
             row.teamId === prepared.season.row.taskIdWeek &&
-            showReady(tables, row, state) &&
+            showReady(tables, row, state, now) &&
             (!row.showTime || DateTime(row.showTime) <= now) &&
             (!row.endTime || now < DateTime(row.endTime)),
     )
@@ -607,7 +619,7 @@ export function recordBattlePassMaterialClear(tables, state, tuple, now) {
         (row) =>
             row.type === 2 &&
             row.teamId === prepared.season.row.taskIdWeek &&
-            showReady(tables, row, state) &&
+            showReady(tables, row, state, now) &&
             (!row.showTime || DateTime(row.showTime) <= now) &&
             (!row.endTime || now < DateTime(row.endTime)),
     )
@@ -648,7 +660,7 @@ export function recordBattlePassMainEntrustClear(tables, state, now) {
     const eligible = rows.filter(
         (row) =>
             row.teamId === prepared.season.row.taskIdWeek &&
-            showReady(tables, row, state) &&
+            showReady(tables, row, state, now) &&
             (!row.showTime || DateTime(row.showTime) <= now) &&
             (!row.endTime || now < DateTime(row.endTime)),
     )
@@ -688,7 +700,7 @@ export function recordBattlePassRepeatClear(tables, state, tuple, now) {
     const eligible = rows.filter(
         (row) =>
             row.teamId === prepared.season.row.taskIdForever &&
-            showReady(tables, row, state) &&
+            showReady(tables, row, state, now) &&
             (!row.showTime || DateTime(row.showTime) <= now) &&
             (!row.endTime || now < DateTime(row.endTime)),
     )

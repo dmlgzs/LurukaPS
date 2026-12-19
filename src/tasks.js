@@ -5,6 +5,7 @@ import { verifiedStoryCampaignStoryClear } from './story-campaign-story-receipts
 import { hasHistoricalParentDungeonClear } from './story-clear-proof-migration.js'
 import { ErrorCode } from './error-codes.js'
 import { readDraftField } from './query-draft.js'
+import { mutableTaskEvents } from './task-event-state.js'
 import { guideGroupComplete } from './guide-progress.js'
 import { cultivatedLandTaskValue, clearTaskCultivationWitnesses } from './task-cultivated-land.js'
 import { WorldObjectCatalog } from './world-objects.js'
@@ -792,8 +793,7 @@ export function reconcileTaskBefore(tables, graph, task, node, state) {
 
 function recordTaskEvent(state, key) {
     if (readDraftField(state, 'taskEvents')?.[key] === 1) return
-    if (!state.taskEvents || Object.isFrozen(state.taskEvents)) state.taskEvents = { ...state.taskEvents }
-    state.taskEvents[key] = 1
+    mutableTaskEvents(state)[key] = 1
 }
 export function refreshTaskProgress(tables, state) {
     let graphs = automaticGraphs.get(tables)

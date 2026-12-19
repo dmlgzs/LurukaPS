@@ -94,12 +94,34 @@ export function acceptCampaignPlayableFinish(state, playId, run, finish) {
         ErrorCode.InvalidLogic,
     )
     const receipts = (campaign.playable_successes ??= {})
-    if (receipts[playId]) return false
+    const scored = campaign.local_playable_condition[0] === 80101
+    if (scored)
+        ensure(
+            Number.isSafeInteger(finish.score) && finish.score >= 0 && finish.score <= 0xffffffff,
+            'Campaign playable score is malformed',
+            ErrorCode.GameConfig,
+        )
+    const prior = receipts[playId]
+    if (prior) {
+        ensure(
+            prior.instance_id === campaign.instance_id && prior.map_id === run.map_id && prior.play_id === playId,
+            'Campaign playable receipt belongs to another instance',
+            ErrorCode.GameConfig,
+        )
+        if (!scored) return false
+        ensure(
+            Number.isSafeInteger(prior.score) && prior.score >= 0 && prior.score <= 0xffffffff,
+            'Campaign playable score receipt is malformed',
+            ErrorCode.GameConfig,
+        )
+        if (prior.score >= finish.score) return false
+    }
     receipts[playId] = {
         instance_id: campaign.instance_id,
         attempt_id: run.campaign_attempt_id,
         map_id: run.map_id,
         play_id: playId,
+        ...(scored ? { score: finish.score } : {}),
     }
     return true
 }
