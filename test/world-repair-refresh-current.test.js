@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
+import { grantRewards } from '../src/rewards.js'
+import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 
 test('current bridge repair keeps hidden untimed props out of the client expiry queue using its real receipt time', () => {
     const f = petModelFixture('world-repair-refresh-current'),
@@ -33,10 +35,11 @@ test('current bridge repair keeps hidden untimed props out of the client expiry 
         f.store.transact(f.session.id, 0, (s) => {
             // Controlled visible repair site with actual materials. No quest
             // completion or repair receipt is prefilled in this protocol test.
-            s.tasks = []
+            qualifyCurrentCombatWorld(f.tables, s)
             s.world.map_id = 100
             s.world.pos = source.pos
-            s.player.sbag_infos.items = [{ itemid: 300000, itemnum: 40 }]
+            s.player.sbag_infos.items = []
+            grantRewards(f.tables, s, [{ itemtype: 3, itemid: 300000, itemnum: 40 }])
         })
         const before = f.state()
         let intercepted = false

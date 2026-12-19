@@ -33,9 +33,7 @@ import { registerExplorationRewards } from './exploration-rewards.js'
 import { registerAstraxiom } from '../astraxiom.js'
 import { recordNpcArenaMovement } from '../npc-kibo-battle.js'
 import { expireArenaTrialTrainer } from '../npc-kibo-trainer.js'
-import { repairSavedPetPuzzleVisibility } from '../pet-puzzles.js'
 import { activeDormVisit } from '../home-dorm.js'
-import { repairSavedElevatorVisibility } from './world-elevator.js'
 import { recordWorldDiscovery } from '../world-discovery.js'
 import { expireTaskTrialGroup, trialPayload } from './trial-groups.js'
 import { currentTaskTransferPoint, validateTaskTransfer } from '../task-scenes.js'
@@ -146,19 +144,14 @@ function teleportFromTestMark(c, mark) {
     syncBattle(c)
     return { ...mark, guid }
 }
-export function repairLegacyMountState(state, tables) {
+export function reconcileSceneMountState(state, tables) {
     const w = state.world
     if (w.pendingMountExit) delete w.pendingMountExit
     delete w.lastMountMetadata
-    // CBT3 MountUtil.CheckSceneCanMount reads world_city.mountAvailable.
-    // Recover saves already transferred before scene-local riding was cleared.
+    // Current scene policy still applies on reconnect. The retired
+    // mountSyncVersion marker is not permission to discard valid riding.
     if (tables?.find('world_city', w.map_id)?.mountAvailable === 0) return clearSceneMount(state)
-    if (w.status !== 1 || w.mountSyncVersion || !w.mount || w.mount === '0') return false
-    w.status = 0
-    w.status_arg = '0'
-    w.mount = '0'
-    w.mount_status = 0
-    return true
+    return false
 }
 export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = true, options = {}) {
     // Retire only cultivation's player effects before CutWorld, then install
@@ -188,8 +181,6 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
     }
     // A task/GM/home transfer may leave a dorm without using protocol 6213.
     if (c.state.home?.dormVisit && !activeDormVisit(c.tables, c.state)) delete c.state.home.dormVisit
-    repairSavedElevatorVisibility(c.tables, c.state)
-    repairSavedPetPuzzleVisibility(c.tables, c.state)
     const restoredFormation = restoreLegacyHomeFormation(c.state),
         repairedMainHero = repairMainHeroType(c.tables, c.state)
     if (restoredFormation || repairedMainHero)

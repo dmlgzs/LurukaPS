@@ -179,7 +179,6 @@ import { killExplorationSnapshot } from './kill-exploration.js'
 import { observeRegionalPlayableExploration } from './regional-playable-exploration.js'
 import { observeRegionalPuzzleExploration } from './regional-puzzle-exploration.js'
 import { observePhotoExploration } from './photo-exploration.js'
-import { repairSavedWorldPointVisibility } from './world-point-activation.js'
 import { astraxiomSnapshot } from './astraxiom.js'
 import { registerNoviceTasks } from './handlers/novice-tasks.js'
 import { registerPetEvolution } from './handlers/pet-evolution.js'
@@ -201,8 +200,6 @@ import {
     cultTrialPreparationAttributes,
     cultTrialPreparationDue,
 } from './cult-trial-query.js'
-import { repairSavedPetPuzzleVisibility } from './pet-puzzles.js'
-import { repairSavedElevatorVisibility } from './handlers/world-elevator.js'
 import { hiddenTaskPetGuids } from './task-pet-presentation.js'
 import { petSyncPresentation } from './pet-model-presentation.js'
 import { migratePetGuidIdentity } from './pet-guid-migration.js'
@@ -404,7 +401,7 @@ import { registerAIHeroes } from './handlers/ai-heroes.js'
 import { repairSavedWorldRepairs } from './world-repairs.js'
 import { ensureAppearance, clothesSnapshot, heroSkinsSnapshot } from './appearance.js'
 import { registerCollection } from './handlers/collection.js'
-import { registerWorld, repairLegacyMountState } from './handlers/world.js'
+import { registerWorld, reconcileSceneMountState } from './handlers/world.js'
 import { registerMail } from './handlers/mail.js'
 import { registerBulletRebounds } from './bullet-rebound.js'
 import { registerVehicles, vehicleSnapshot, vehicleBattleAttributes } from './vehicles.js'
@@ -1520,10 +1517,7 @@ export class Game {
                 repairHeroAccessorySlots(this.tables, state)
                 rebaseHistoricalWorldObjects(this.tables, state, now)
                 repairSavedWorldRepairs(this.tables, state)
-                repairSavedElevatorVisibility(this.tables, state)
-                repairSavedPetPuzzleVisibility(this.tables, state)
-                repairSavedWorldPointVisibility(this.tables, state)
-                repairLegacyMountState(state, this.tables)
+                reconcileSceneMountState(state, this.tables)
                 this.recoverFailedPetChoice(state, session.id, now)
                 this.recoverClosedPetPageAfterChoice(state, session.id)
                 this.recoverFailedInvestigationPlayable(state, session.id, now)

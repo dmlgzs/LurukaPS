@@ -33,7 +33,9 @@ function fixture() {
         // Settle that ordinary invariant before testing reward-free snapshots.
         reconcileHomeStage(tables, s)
         delete s.pendingTaskStorySync
+        delete s.pendingTaskScene
     })
+    call('EnterGame', { open_id: 'puzzle-regression' }, {})
     return { store, session, call, state: () => store.load(session.id).state }
 }
 
@@ -88,26 +90,38 @@ test('nine table-bound puzzle families retain intermediate visibility and revers
     }
 })
 
-test('solving a rewarded puzzle leaves its chest available; claiming pays once and migration preserves the solved state', () => {
-    const f = fixture()
+test('solving a rewarded puzzle leaves its chest available; login does not fill historical visibility and claiming pays once', () => {
+    const f = fixture(),
+        object = tables.get('worldmap_100').find((row) => {
+            const spawner = tables.find('world_spawner', row.spawnerId)
+            return (
+                !row.appearCond &&
+                !row.disappearCond &&
+                row.statusReward &&
+                row.keepOnComplete === 1 &&
+                petPuzzleRule(tables, row, spawner)?.path?.toLowerCase().endsWith('ast_level_pet_puzzle_spkibo.asset')
+            )
+        })
+    assert(object)
     try {
         f.store.transact(f.session.id, 0, (s) => {
             s.tasks = []
             s.world.map_id = 100
-            s.world.pos = catalog.object(100, 300064).pos
+            s.world.pos = catalog.object(100, object.id).pos
             s.taskRecords = tables
                 .get('task')
                 .filter((r) => r.type === 1)
                 .map((r) => ({ task_id: r.id, count: 1, time: 1 }))
         })
-        const req = { objs: [{ obj: { obj_id: 300064, state_data: { step: 4, complete: true } } }] }
+        const req = { objs: [{ obj: { obj_id: object.id, state_data: { step: 4, complete: true } } }] }
         const solved = f.call('WorldObjInteract', req).find((p) => p.id === 9133).data.objs[0]
         assert.deepEqual(solved.rewards.rewards, [])
+        assert.equal(solved.obj.active, true)
         f.store.transact(f.session.id, 0, (s) => {
-            delete s.worldObjects['100:300064'].active
+            delete s.worldObjects['100:' + object.id].active
         })
         f.call('EnterGame', { open_id: 'puzzle-regression' }, {})
-        assert.equal(f.state().worldObjects['100:300064'].active, true)
+        assert.equal(f.state().worldObjects['100:' + object.id].active, undefined)
         req.objs[0].obj.complete = true
         const claim = f.call('WorldObjInteract', req).find((p) => p.id === 9133).data.objs[0]
         assert.ok(claim.rewards.rewards.length > 0)

@@ -223,6 +223,16 @@ test('actual Game leaf checkpoint main+secondary activation emits one9105 before
         const session = {}
         f.login(session)
         assert.ok(f.state().world.points.includes(10050) && f.state().world.points.includes(1001453))
+        f.edit((state) => {
+            state.worldObjects['100:' + main.request.objs[0].obj.obj_id].active = false
+        })
+        f.login({})
+        assert.equal(
+            f.state().worldObjects['100:' + main.request.objs[0].obj.obj_id].active,
+            false,
+            'an existing point receipt is not permission for login to rewrite historical visibility',
+        )
+        assert.equal(f.state().worldPointRewardRevision, revision + 1)
     } finally {
         f.store.close()
     }

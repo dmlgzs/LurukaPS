@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
-import { repairSavedElevatorVisibility } from '../src/handlers/world-elevator.js'
 import { worldVirtualStateRule } from '../src/world-virtual-state.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 
 test('current blueprint-free switch and door persist packed state through9138 without collecting a chest', () => {
     const f = petModelFixture('current-virtual-state-switch'),
@@ -20,7 +20,11 @@ test('current blueprint-free switch and door persist packed state through9138 wi
         assert.equal(spawner.blueprint, 0)
         assert.match(row.expandParams, /switch#graph_3600014_3600013:0/)
         f.store.transact(f.session.id, 0, (s) => {
-            s.tasks = []
+            qualifyCurrentCombatWorld(f.tables, s)
+            s.taskRecords = f.tables
+                .get('task')
+                .filter((task) => task.type === 1)
+                .map((task) => ({ task_id: task.id, count: 1, time: 1 }))
             s.world.map_id = 100
             s.worldObjects = {
                 [key]: {
@@ -31,6 +35,9 @@ test('current blueprint-free switch and door persist packed state through9138 wi
                 },
             }
         })
+        // Settle the independent post-tutorial system/home projections once.
+        // Their legitimate first-open writes are not mechanism rewards.
+        f.call('EnterGame', { open_id: f.name }, {})
         const player = structuredClone(f.state().player),
             world = structuredClone(f.state().world),
             packets = call({ obj_id: row.id, floor: 2 }),
@@ -68,12 +75,16 @@ test('current blueprint-free switch and door persist packed state through9138 wi
         for (const objectKey of [key, '100:3600013'])
             assert.deepEqual(f.state().worldObjects[objectKey], objects[objectKey])
 
-        const sparse = { worldObjects: { [key]: { obj_id: row.id, state_data: { step: 2 } } } }
-        repairSavedElevatorVisibility(f.tables, sparse)
-        assert.equal(sparse.worldObjects[key].active, true)
-        sparse.worldObjects[key].active = false
-        repairSavedElevatorVisibility(f.tables, sparse)
-        assert.equal(sparse.worldObjects[key].active, false)
+        f.store.transact(f.session.id, 0, (state) => {
+            delete state.worldObjects[key].active
+            state.worldObjects['100:3600013'].active = false
+        })
+        f.call('EnterGame', { open_id: f.name }, {})
+        assert.equal(f.state().worldObjects[key].active, undefined, 'login does not migrate sparse historical data')
+        assert.equal(f.state().worldObjects['100:3600013'].active, false)
+        const acknowledged = call({ obj_id: row.id, floor: 2 }).find((p) => p.id === 9138)
+        assert.equal(acknowledged.data.obj.active, true, 'the current interaction still saves complete state')
+        assert.equal(acknowledged.data.obj.state_data.step, 2)
     } finally {
         f.store.close()
     }
