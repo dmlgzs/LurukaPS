@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
-import { Store } from '../src/store.js'
+import { fixtureStore } from './helpers/committed-player.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { ErrorCode } from '../src/error-codes.js'
@@ -17,7 +17,7 @@ const cfg = configuration(),
 const request = { guid: ['288230376258727760'] },
     hash = '9dd1bccf3fc37f0d4ca3a2c0544f9142af665c21d416b0ed8263707588856fc0'
 function fixture() {
-    const store = new Store(':memory:'),
+    const store = fixtureStore(':memory:'),
         game = new Game(protocol, store, tables, { clock: () => 1800000000 }),
         session = {}
     let seq = 1
