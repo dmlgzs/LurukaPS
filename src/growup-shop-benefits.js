@@ -7,6 +7,7 @@ import { grantGrowupStatus } from './growup-status-charges.js'
 import { recoverGrowupStamina } from './growup-recovery.js'
 import { addGrowupTrainingExperience } from './growup-training-exp.js'
 import { offerGrowupEvent } from './growup-event-offer.js'
+import { growupAttributeReward } from './growup-reward-modifiers.js'
 
 const caches = new WeakMap()
 export function growupShopBenefit(tables, good) {
@@ -62,9 +63,37 @@ export function growupShopBenefitAvailable(g, commands) {
     )
 }
 
+function observedBenefit(g, command) {
+    if (command.observed === undefined) return command
+    const rows = command.observed,
+        uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
+    ensure(
+        Array.isArray(rows) &&
+            rows.length <= 32 &&
+            rows.every(
+                (row) =>
+                    row &&
+                    uint(row.startingId) &&
+                    row.startingId > 0 &&
+                    uint(row.difficulty) &&
+                    (command.kind === 'stamina'
+                        ? uint(row.amount) && row.source === undefined
+                        : command.kind === 'attributes' && row.source === 2 && row.amount === undefined),
+            ) &&
+            new Set(rows.map((row) => `${row.startingId}:${row.difficulty}`)).size === rows.length,
+        'Observed cultivation shop benefit scope is malformed',
+        ErrorCode.GameConfig,
+    )
+    const row = rows.find(
+        (row) => row.startingId === g.cur_starting_id && row.difficulty === (g.cur_starting_difficult_lv ?? 0),
+    )
+    return row ? { ...command, ...row } : command
+}
+
 export function applyGrowupShopBenefits(system, entry, id, commands, randomInt) {
     const g = entry.growup
-    for (const command of commands) {
+    for (const configured of commands) {
+        const command = observedBenefit(g, configured)
         if (command.kind === 'stamina') recoverGrowupStamina(system.tables, g, id, command.amount)
         else if (command.kind === 'mood') {
             const levels = system.tables
@@ -77,7 +106,8 @@ export function applyGrowupShopBenefits(system, entry, id, commands, randomInt) 
             for (const [key, value] of Object.entries(command.values)) {
                 const target = g.growup_train_attr.find((row) => row.attr_id === Number(key))
                 ensure(target, 'Cultivation shop attribute is unavailable', ErrorCode.GameConfig)
-                target.attr_value = Math.min(system.config(id).maxAttr, target.attr_value + value)
+                const amount = growupAttributeReward(system.tables, g, id, command.source ?? 0, value)
+                target.attr_value = Math.min(system.config(id).maxAttr, target.attr_value + amount)
             }
         } else if (command.kind === 'status') {
             const row = system.tables

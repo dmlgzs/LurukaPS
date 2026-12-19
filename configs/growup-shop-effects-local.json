@@ -1729,10 +1729,25 @@
                     "kind": "attributes",
                     "values": {
                         "201": 25
-                    }
+                    },
+                    "observed": [
+                        {
+                            "startingId": 203,
+                            "difficulty": 0,
+                            "source": 2,
+                            "evidence": {
+                                "sha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
+                                "requestLine": 1669,
+                                "syncLine": 1675
+                            }
+                        }
+                    ]
                 }
             ],
-            "basis": ["displayed-direct-attribute-current-name-to-ID"],
+            "basis": [
+                "displayed-direct-attribute-current-name-to-ID",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [],
             "supported": true
         },
@@ -1811,10 +1826,25 @@
             "commands": [
                 {
                     "kind": "stamina",
-                    "amount": 30
+                    "amount": 30,
+                    "observed": [
+                        {
+                            "startingId": 203,
+                            "difficulty": 0,
+                            "amount": 25,
+                            "evidence": {
+                                "sha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
+                                "requestLine": 187,
+                                "syncLine": 192
+                            }
+                        }
+                    ]
                 }
             ],
-            "basis": ["displayed-direct-recovery"],
+            "basis": [
+                "displayed-direct-recovery",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [],
             "supported": true
         },
@@ -1830,14 +1860,30 @@
             "commands": [
                 {
                     "kind": "stamina",
-                    "amount": 30
+                    "amount": 30,
+                    "observed": [
+                        {
+                            "startingId": 203,
+                            "difficulty": 0,
+                            "amount": 25,
+                            "evidence": {
+                                "sha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
+                                "requestLine": 793,
+                                "syncLine": 798
+                            }
+                        }
+                    ]
                 },
                 {
                     "kind": "status",
                     "id": 20119
                 }
             ],
-            "basis": ["displayed-direct-recovery", "LOCAL-displayed-name-to-current-status"],
+            "basis": [
+                "displayed-direct-recovery",
+                "LOCAL-displayed-name-to-current-status",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [
                 {
                     "table": "game_events_cul_status",
@@ -1896,14 +1942,30 @@
             "commands": [
                 {
                     "kind": "stamina",
-                    "amount": 30
+                    "amount": 30,
+                    "observed": [
+                        {
+                            "startingId": 203,
+                            "difficulty": 0,
+                            "amount": 25,
+                            "evidence": {
+                                "sha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
+                                "requestLine": 1446,
+                                "syncLine": 1451
+                            }
+                        }
+                    ]
                 },
                 {
                     "kind": "status",
                     "id": 20120
                 }
             ],
-            "basis": ["displayed-direct-recovery", "LOCAL-displayed-name-to-current-status"],
+            "basis": [
+                "displayed-direct-recovery",
+                "LOCAL-displayed-name-to-current-status",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [
                 {
                     "table": "game_events_cul_status",
