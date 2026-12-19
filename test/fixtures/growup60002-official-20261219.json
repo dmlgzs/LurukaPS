@@ -3,10 +3,7 @@
     "sourceSha256": "e332599cd1d00db5cbe7e906674e329668024fbce57f7b1955b0201d247d5ce0",
     "startingId": 203,
     "difficulty": 0,
-    "completedBefore": [
-        201,
-        202
-    ],
+    "completedBefore": [201, 202],
     "reward": {
         "requestLine": 8154,
         "currencyLine": 8163,
@@ -115,9 +112,7 @@
                 "rate": 14000
             }
         ],
-        "starting_ids": [
-            203
-        ]
+        "starting_ids": [203]
     },
     "shopObservations": [
         {
@@ -161,10 +156,7 @@
                     {
                         "train_option_id": 1,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            204,
-                            212
-                        ],
+                        "assist_char_ids": [204, 212],
                         "train_exp": 0
                     },
                     {
@@ -175,18 +167,13 @@
                     {
                         "train_option_id": 3,
                         "train_lv": 5,
-                        "assist_char_ids": [
-                            201
-                        ],
+                        "assist_char_ids": [201],
                         "train_exp": 12
                     },
                     {
                         "train_option_id": 4,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            210,
-                            211
-                        ],
+                        "assist_char_ids": [210, 211],
                         "train_exp": 0
                     }
                 ]
@@ -226,10 +213,7 @@
                     {
                         "train_option_id": 1,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            204,
-                            212
-                        ],
+                        "assist_char_ids": [204, 212],
                         "train_exp": 0
                     },
                     {
@@ -240,18 +224,13 @@
                     {
                         "train_option_id": 3,
                         "train_lv": 5,
-                        "assist_char_ids": [
-                            201
-                        ],
+                        "assist_char_ids": [201],
                         "train_exp": 12
                     },
                     {
                         "train_option_id": 4,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            210,
-                            211
-                        ],
+                        "assist_char_ids": [210, 211],
                         "train_exp": 0
                     }
                 ]
@@ -486,36 +465,25 @@
                     {
                         "train_option_id": 1,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            219
-                        ],
+                        "assist_char_ids": [219],
                         "train_exp": 0
                     },
                     {
                         "train_option_id": 2,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            201
-                        ],
+                        "assist_char_ids": [201],
                         "train_exp": 0
                     },
                     {
                         "train_option_id": 3,
                         "train_lv": 5,
-                        "assist_char_ids": [
-                            204,
-                            210,
-                            212,
-                            217
-                        ],
+                        "assist_char_ids": [204, 210, 212, 217],
                         "train_exp": 12
                     },
                     {
                         "train_option_id": 4,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            211
-                        ],
+                        "assist_char_ids": [211],
                         "train_exp": 0
                     }
                 ]
@@ -574,36 +542,25 @@
                     {
                         "train_option_id": 1,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            219
-                        ],
+                        "assist_char_ids": [219],
                         "train_exp": 0
                     },
                     {
                         "train_option_id": 2,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            201
-                        ],
+                        "assist_char_ids": [201],
                         "train_exp": 0
                     },
                     {
                         "train_option_id": 3,
                         "train_lv": 5,
-                        "assist_char_ids": [
-                            204,
-                            210,
-                            212,
-                            217
-                        ],
+                        "assist_char_ids": [204, 210, 212, 217],
                         "train_exp": 12
                     },
                     {
                         "train_option_id": 4,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            211
-                        ],
+                        "assist_char_ids": [211],
                         "train_exp": 0
                     }
                 ]
@@ -922,28 +879,19 @@
                     {
                         "train_option_id": 1,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            212
-                        ],
+                        "assist_char_ids": [212],
                         "train_exp": 0
                     },
                     {
                         "train_option_id": 2,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            201,
-                            210,
-                            211,
-                            217
-                        ],
+                        "assist_char_ids": [201, 210, 211, 217],
                         "train_exp": 0
                     },
                     {
                         "train_option_id": 3,
                         "train_lv": 5,
-                        "assist_char_ids": [
-                            204
-                        ],
+                        "assist_char_ids": [204],
                         "train_exp": 12
                     },
                     {
@@ -1031,28 +979,19 @@
                     {
                         "train_option_id": 1,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            212
-                        ],
+                        "assist_char_ids": [212],
                         "train_exp": 0
                     },
                     {
                         "train_option_id": 2,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            201,
-                            210,
-                            211,
-                            217
-                        ],
+                        "assist_char_ids": [201, 210, 211, 217],
                         "train_exp": 0
                     },
                     {
                         "train_option_id": 3,
                         "train_lv": 5,
-                        "assist_char_ids": [
-                            204
-                        ],
+                        "assist_char_ids": [204],
                         "train_exp": 12
                     },
                     {
@@ -1424,35 +1363,25 @@
                     {
                         "train_option_id": 1,
                         "train_lv": 5,
-                        "assist_char_ids": [
-                            201,
-                            210
-                        ],
+                        "assist_char_ids": [201, 210],
                         "train_exp": 12
                     },
                     {
                         "train_option_id": 2,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            212
-                        ],
+                        "assist_char_ids": [212],
                         "train_exp": 0
                     },
                     {
                         "train_option_id": 3,
                         "train_lv": 5,
-                        "assist_char_ids": [
-                            204
-                        ],
+                        "assist_char_ids": [204],
                         "train_exp": 12
                     },
                     {
                         "train_option_id": 4,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            211,
-                            217
-                        ],
+                        "assist_char_ids": [211, 217],
                         "train_exp": 0
                     }
                 ]
@@ -1541,35 +1470,25 @@
                     {
                         "train_option_id": 1,
                         "train_lv": 5,
-                        "assist_char_ids": [
-                            201,
-                            210
-                        ],
+                        "assist_char_ids": [201, 210],
                         "train_exp": 12
                     },
                     {
                         "train_option_id": 2,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            212
-                        ],
+                        "assist_char_ids": [212],
                         "train_exp": 0
                     },
                     {
                         "train_option_id": 3,
                         "train_lv": 5,
-                        "assist_char_ids": [
-                            204
-                        ],
+                        "assist_char_ids": [204],
                         "train_exp": 12
                     },
                     {
                         "train_option_id": 4,
                         "train_lv": 1,
-                        "assist_char_ids": [
-                            211,
-                            217
-                        ],
+                        "assist_char_ids": [211, 217],
                         "train_exp": 0
                     }
                 ]
@@ -2007,81 +1926,56 @@
                     "event_id": 3001,
                     "cur_step": 3001000,
                     "finish": false,
-                    "event_option_ids": [
-                        3001000,
-                        999
-                    ],
+                    "event_option_ids": [3001000, 999],
                     "duration": 999
                 },
                 {
                     "event_id": 3411,
                     "cur_step": 3411000,
                     "finish": false,
-                    "event_option_ids": [
-                        3411000,
-                        999
-                    ],
+                    "event_option_ids": [3411000, 999],
                     "duration": 2
                 },
                 {
                     "event_id": 3452,
                     "cur_step": 3452001,
                     "finish": false,
-                    "event_option_ids": [
-                        3452004,
-                        3452001,
-                        3452003
-                    ],
+                    "event_option_ids": [3452004, 3452001, 3452003],
                     "duration": 2
                 },
                 {
                     "event_id": 3408,
                     "cur_step": 3408000,
                     "finish": false,
-                    "event_option_ids": [
-                        3408000,
-                        999
-                    ],
+                    "event_option_ids": [3408000, 999],
                     "duration": 1
                 },
                 {
                     "event_id": 3409,
                     "cur_step": 3409000,
                     "finish": false,
-                    "event_option_ids": [
-                        3409000,
-                        999
-                    ],
+                    "event_option_ids": [3409000, 999],
                     "duration": 1
                 },
                 {
                     "event_id": 3439,
                     "cur_step": 3439000,
                     "finish": false,
-                    "event_option_ids": [
-                        3439000,
-                        999
-                    ],
+                    "event_option_ids": [3439000, 999],
                     "duration": 2
                 },
                 {
                     "event_id": 3451,
                     "cur_step": 3451000,
                     "finish": false,
-                    "event_option_ids": [
-                        3451000,
-                        999
-                    ],
+                    "event_option_ids": [3451000, 999],
                     "duration": 1
                 },
                 {
                     "event_id": 3447,
                     "cur_step": 3447000,
                     "finish": false,
-                    "event_option_ids": [
-                        3447000,
-                        999
-                    ],
+                    "event_option_ids": [3447000, 999],
                     "duration": 2
                 }
             ],
@@ -2403,20 +2297,14 @@
                     "event_id": 3001,
                     "cur_step": 3001000,
                     "finish": false,
-                    "event_option_ids": [
-                        3001000,
-                        999
-                    ],
+                    "event_option_ids": [3001000, 999],
                     "duration": 999
                 },
                 {
                     "event_id": 3411,
                     "cur_step": 3411000,
                     "finish": false,
-                    "event_option_ids": [
-                        3411000,
-                        999
-                    ],
+                    "event_option_ids": [3411000, 999],
                     "duration": 2
                 },
                 {
@@ -2429,10 +2317,7 @@
                     "event_id": 3408,
                     "cur_step": 3408000,
                     "finish": false,
-                    "event_option_ids": [
-                        3408000,
-                        999
-                    ],
+                    "event_option_ids": [3408000, 999],
                     "duration": 1
                 },
                 {
@@ -2445,30 +2330,21 @@
                     "event_id": 3439,
                     "cur_step": 3439000,
                     "finish": false,
-                    "event_option_ids": [
-                        3439000,
-                        999
-                    ],
+                    "event_option_ids": [3439000, 999],
                     "duration": 2
                 },
                 {
                     "event_id": 3451,
                     "cur_step": 3451000,
                     "finish": false,
-                    "event_option_ids": [
-                        3451000,
-                        999
-                    ],
+                    "event_option_ids": [3451000, 999],
                     "duration": 1
                 },
                 {
                     "event_id": 3447,
                     "cur_step": 3447002,
                     "finish": false,
-                    "event_option_ids": [
-                        3447001,
-                        3447002
-                    ],
+                    "event_option_ids": [3447001, 3447002],
                     "duration": 2
                 }
             ],
@@ -2768,20 +2644,14 @@
                     "event_id": 3001,
                     "cur_step": 3001000,
                     "finish": false,
-                    "event_option_ids": [
-                        3001000,
-                        999
-                    ],
+                    "event_option_ids": [3001000, 999],
                     "duration": 999
                 },
                 {
                     "event_id": 3411,
                     "cur_step": 3411000,
                     "finish": false,
-                    "event_option_ids": [
-                        3411000,
-                        999
-                    ],
+                    "event_option_ids": [3411000, 999],
                     "duration": 2
                 },
                 {
@@ -2794,10 +2664,7 @@
                     "event_id": 3408,
                     "cur_step": 3408000,
                     "finish": false,
-                    "event_option_ids": [
-                        3408000,
-                        999
-                    ],
+                    "event_option_ids": [3408000, 999],
                     "duration": 1
                 },
                 {
@@ -2810,20 +2677,14 @@
                     "event_id": 3439,
                     "cur_step": 3439000,
                     "finish": false,
-                    "event_option_ids": [
-                        3439000,
-                        999
-                    ],
+                    "event_option_ids": [3439000, 999],
                     "duration": 2
                 },
                 {
                     "event_id": 3451,
                     "cur_step": 3451000,
                     "finish": false,
-                    "event_option_ids": [
-                        3451000,
-                        999
-                    ],
+                    "event_option_ids": [3451000, 999],
                     "duration": 1
                 },
                 {
