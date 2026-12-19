@@ -334,7 +334,7 @@ function registry() {
 export function compileRegisteredFinishSource(ctx, tokens, root) {
     // Cultivation is one canonical source for all finishCondition consumers.
     // In particular80003 keeps only current configured endings, as selected.
-    if ([16044, 16045, 80003, 80005, 80008, 80009, 80011].includes(tokens[0])) {
+    if ([16044, 16045, 80003, 80005, 80008, 80009, 80011, 80013, 80014, 80015].includes(tokens[0])) {
         const definition = compileCultCondition(ctx.tables, tokens)
         if (!definition || (ctx.activityId !== undefined && definition.activity !== ctx.activityId)) return null
         return {

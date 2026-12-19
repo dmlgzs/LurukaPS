@@ -5,17 +5,42 @@ import { cultRankOwnValue } from './activity-cult-rank.js'
 import { observedCultRank } from './cult-rank-context.js'
 import { nextCultRankBoundary } from './cult-rank-progress.js'
 import { growupDebtSpent, requireGrowupAchievementPolicy } from './growup-achievement-facts.js'
+import { readDraftField } from './dirty-rows.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
+const counterNames = new Map([
+    [80013, 'GrowUpTrainCount'],
+    [80014, 'GrowUpRestCount'],
+    [80015, 'GrowUpEventStepCount'],
+])
 
 export function compileCultCondition(tables, tokens) {
     const [kind, system, selector, rank] = tokens ?? []
-    if (![16044, 16045, 80003, 80005, 80008, 80009, 80011].includes(kind) || !positive(system)) return null
+    if (
+        (!counterNames.has(kind) && ![16044, 16045, 80003, 80005, 80008, 80009, 80011].includes(kind)) ||
+        !positive(system)
+    )
+        return null
     const activities = tables.get('game_events').filter((r) => r.type === 60 && r.systemId === system)
     if (activities.length !== 1) return null
     const config = tables.get('game_events_cul').find((r) => r.Id === system)
     if (!config) return null
+    if (counterNames.has(kind)) {
+        if (tables.find('common_condition', kind)?.name !== counterNames.get(kind)) return null
+        if (kind === 80013) {
+            if (tokens.length !== 4 || !uint(selector) || !positive(rank)) return null
+            if (
+                selector &&
+                !tables
+                    .get('game_events_cul_train')
+                    .some((row) => row.systemId === system && row.trainOption === selector)
+            )
+                return null
+            return { kind, activity: activities[0].id, training: selector, target: rank }
+        }
+        return tokens.length === 3 && positive(selector) ? { kind, activity: activities[0].id, target: selector } : null
+    }
     if ([16044, 16045].includes(kind)) {
         if (tokens.length !== 3 || !positive(selector)) return null
         requireGrowupAchievementPolicy()
@@ -149,9 +174,39 @@ export function cultAchievementValue(state, rule, { tables, now, facts, schedule
             )
             return Number(current.qualification <= leaf.threshold)
         }
-        const g = state.activities?.[leaf.activity]?.growup
-        if (leaf.kind === 16044) return growupDebtSpent(state.activities?.[leaf.activity])
+        const entry = readDraftField(state, 'activities')?.[leaf.activity],
+            g = entry?.growup
+        if (leaf.kind === 16044) return growupDebtSpent(entry)
         if (!g) return 0
+        if (leaf.kind === 80013) {
+            const key = `finish-cult-train-counts:${leaf.activity}`
+            let counts = facts?.get(key)
+            if (!counts) {
+                counts = new Map()
+                let total = 0
+                const rows = g.cond_accum_data?.train_count ?? []
+                ensure(Array.isArray(rows), 'Cultivation accumulated training counts are damaged', ErrorCode.GameConfig)
+                for (const row of rows) {
+                    ensure(
+                        positive(row?.key) && uint(row?.value) && !counts.has(row.key),
+                        'Cultivation accumulated training count is damaged',
+                        ErrorCode.GameConfig,
+                    )
+                    counts.set(row.key, row.value)
+                    total += row.value
+                    ensure(uint(total), 'Cultivation accumulated training total is damaged', ErrorCode.GameConfig)
+                }
+                counts.set(0, total)
+                facts?.set(key, counts)
+            }
+            return counts.get(leaf.training) ?? 0
+        }
+        if (leaf.kind === 80014 || leaf.kind === 80015) {
+            const field = leaf.kind === 80014 ? 'rest_count' : 'event_step_count',
+                value = g.cond_accum_data?.[field] ?? 0
+            ensure(uint(value), 'Cultivation accumulated action count is damaged', ErrorCode.GameConfig)
+            return value
+        }
         if (leaf.kind === 16045) {
             if (!g.cur_starting_id) return 0
             const attrs = g.growup_train_attr
