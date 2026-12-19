@@ -1726,6 +1726,7 @@ export class Game {
         const localDurable =
             this.store.layoutVersion === 5 &&
             (e.name === 'CSProtoActivityConditionOpen' ||
+                e.name === 'CSProtoClientBehaviourRecord' ||
                 (deferredTaskProgress.has(e.name) && durableProgress.has(e.name)))
         // This local notification has no player-state or task side effects.
         // Keep the existing login guard, and bypass every ordinary observer/write.

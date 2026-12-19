@@ -33,8 +33,9 @@ test('current condition and rewardful After callbacks retain original wire, sync
                 )
             },
             wire = (packets) => packets.map((p) => ({ id: p.id, seq: p.seq, bytes: p.payload.toString('hex') })),
-            equivalent = (name, request, sqlFault = false) => {
-                f.store.flushPending()
+            equivalent = (name, request, sqlFault = false, keepPending = false) => {
+                if (!keepPending) f.store.flushPending()
+                const hadPending = f.store.pending.has(f.session.id)
                 const before = copy(f.state()),
                     disk = committedPlayer(f.store, f.session.id),
                     entry = f.protocol.byName.get('CSProto' + name),
@@ -66,6 +67,7 @@ test('current condition and rewardful After callbacks retain original wire, sync
                 const unchanged = () => {
                     assert.deepEqual(copy(f.state()), before)
                     assert.deepEqual(committedPlayer(f.store, f.session.id), disk)
+                    assert.equal(f.store.pending.has(f.session.id), hadPending)
                 }
                 unchanged()
                 const encode = f.protocol.encode
@@ -99,12 +101,32 @@ test('current condition and rewardful After callbacks retain original wire, sync
                 assert.deepEqual(copy(saved.persisted.tasks), expectedState.tasks)
                 assert.deepEqual(copy(saved.persisted.taskAfterReceipts), expectedState.taskAfterReceipts)
                 assert.deepEqual(copy(saved.persisted.player.heros_info), expectedState.player.heros_info)
+                assert.deepEqual(copy(saved.persisted.taskEvents), expectedState.taskEvents)
+                assert.deepEqual(copy(saved.persisted.world.pos), expectedState.world.pos)
+                assert.deepEqual(copy(saved.persisted.clientBehaviour), expectedState.clientBehaviour)
+                assert.equal(f.store.pending.has(f.session.id), false)
                 return packets
             }
         checkpoint(203003, 2, 10101, true)
         const condition = graphs.get(203003).nodes.get(2).__type_TaskConditionNodeData.conditionList[0],
             data = condition.__type_TaskConditionBaseData.__type_TaskCondActiveNPCTriggerData
-        f.call('ClientBehaviourRecord', { key: condition.conditionId, args: [data.createNpcId, 203003, 2, 0, 1] })
+        // A controlled acknowledged position-only draft exercises the pending
+        // handoff. The large-account diagnostic separately uses real StateUpdate.
+        f.store.transact(
+            f.session.id,
+            0,
+            (state) => {
+                state.world.pos = { ...state.world.pos, x: state.world.pos.x + 1 }
+            },
+            { defer: true, local: true, managedRows: true, movementOnly: () => true },
+        )
+        assert(f.store.pending.has(f.session.id))
+        equivalent(
+            'ClientBehaviourRecord',
+            { key: condition.conditionId, args: [data.createNpcId, 203003, 2, 0, 1] },
+            true,
+            true,
+        )
         equivalent('TaskClientCondAfter', { task_id: 203003, node_id: 2, indexes: [0] })
         assert.equal(f.state().tasks.find((row) => row.task_id === 203003).nodes[0].client_cond_after[0], true)
         equivalent('MultiTaskClientCondAfter', { task_params: [{ task_id: 203003, node_id: 2, indexes: [0] }] })
@@ -129,6 +151,8 @@ test('current condition and rewardful After callbacks retain original wire, sync
             )
         assert(response.rewards.some((row) => row.itemtype === 1 && row.itemid === 108001))
         assert.equal(f.state().player.heros_info.heros.filter((hero) => hero.conf_id === 108001).length, 1)
+        equivalent('ClientBehaviourRecord', { key: 0, args: [42] })
+        assert.deepEqual(f.state().clientBehaviour.at(-1), { key: 0, args: [42], time: f.game.clock() })
         const retry = f.call('MultiTaskClientAfter', rewardRequest)
         assert.deepEqual(
             f.protocol.decode(
