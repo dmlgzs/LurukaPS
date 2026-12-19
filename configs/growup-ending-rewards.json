@@ -93,12 +93,29 @@
             "referenceContract": "ordinary-opening203-first-ending203-live",
             "basis": "用户明确要求204参照203配置700；当前普通最终试炼314与313同档且局内奖励组相同，狩猎积分金额尚无204官服净增记录。",
             "todo": "取得普通204首次实战结局的官服积分净增记录后核对；不外推重复、扫荡、困难、205或不存在的206。"
+        },
+        {
+            "key": "local-ordinary-opening205-first-ending205-live",
+            "systemId": 60002,
+            "startingId": 205,
+            "endingId": 205,
+            "difficulty": 0,
+            "sources": ["trial-completion"],
+            "history": "first",
+            "currency": 1004,
+            "amount": 700,
+            "origin": "LOCAL",
+            "humanApproved": true,
+            "officiallyVerified": false,
+            "referenceContract": "ordinary-opening203-first-ending203-live",
+            "basis": "用户明确要求普通205首次实战暂发700；315与313的试炼档位和局内奖励组不同，同额仅为用户批准的LOCAL规则，尚无205官服积分净增记录。",
+            "todo": "取得普通205首次实战结局的官服抓包后核对；不外推重复、扫荡、困难或不存在的206，不自动补发旧局。"
         }
     ],
     "todo": [
         "这是官服已观测条件与用户批准LOCAL规则的补充奖励记录，不是已恢复全部后台公式；不按rankLevel或finalScore拟合未知奖励。",
         "普通201的实战500余额与重复扫荡+500相符，未外推其他开局进入201、困难201或其他结局。",
-        "普通204首次实战按用户批准的LOCAL规则暂发700，待官服验证；普通202/203/204重复、扫荡、困难和205尚待证据，无匹配规则保留诊断记录并输出日志，不按500兜底。",
+        "普通204/205首次实战按用户批准的LOCAL规则暂发700，待官服验证；普通202/203/204/205重复、扫荡和困难尚待证据，无匹配规则保留诊断记录并输出日志，不按500兜底。",
         "按用户要求不扫描历史、不自动补发或重试旧记录；已有发奖回执及诊断数据保留，当次正常结算仍防止重复到账。"
     ]
 }
