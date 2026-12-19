@@ -5,6 +5,7 @@ import { activityWindow } from './activity-access.js'
 import { parseFinishCondition } from './finish-condition-parser.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 
 const models = new WeakMap(),
     uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
@@ -114,9 +115,10 @@ function snapshot(tables, state, group, now, facts) {
     if (facts.has(key)) return facts.get(key)
     const window = activityWindow(tables, group.activity, now),
         calendar = kiboSurveyCalendar(window.start_time, now, group.hour, group.days.length),
-        counts = new Map()
+        counts = new Map(),
+        handbook = readDraftField(state, 'petHandbook')
     for (const id of group.pets) {
-        const row = state.petHandbook?.[id]
+        const row = handbook?.[id]
         ensure(
             row === undefined || (row && typeof row === 'object' && !Array.isArray(row) && row.pet_id === id),
             'Kibo survey handbook source is malformed',

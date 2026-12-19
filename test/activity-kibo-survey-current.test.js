@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { loginDayFixture } from './login-day-fixture.js'
+import { loginDayFixture, loginTables } from './login-day-fixture.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { createPets } from '../src/pets.js'
 import {
@@ -11,7 +11,9 @@ import {
     kiboSurveyTaskRule,
     kiboSurveyTaskValue,
     kiboSurveyScoreValue,
+    kiboSurveySnapshot,
 } from '../src/activity-kibo-survey.js'
+import { queryDraft } from '../src/query-draft.js'
 import { battlePassTaskModel } from '../src/battle-pass-tasks.js'
 import { ErrorCode } from '../src/error-codes.js'
 
@@ -22,6 +24,28 @@ test('survey calendar follows the advertised +8 reset day without inventing a pe
     assert.equal(kiboSurveyCalendar(start, start - 10, 4, 7).day, 1)
     assert.equal(kiboSurveyCalendar(start, start + 9 * 86400, 4, 7).day, 7)
     assert.equal(kiboSurveyCalendar(start, start, 4, 7).refresh, start + 10)
+})
+
+test('survey observes current transaction acquisitions and replacement without altering the published handbook', () => {
+    const activity = loginTables.get('game_events').find((row) => row.type === 130),
+        day = loginTables.get('game_events_kibo_survey').find((row) => row.groupId === activity.systemId),
+        [petId, , weight] = day.kiboMission.split('|')[0].split('#').map(Number),
+        handbook = Object.freeze({
+            [petId]: Object.freeze({ pet_id: petId, obtain_count: 0 }),
+        }),
+        base = { petHandbook: handbook },
+        draft = queryDraft(base, false, true),
+        score = () =>
+            kiboSurveySnapshot(loginTables, draft.state, activity.id, 1800000000).data.find(
+                (row) => row.survey_id === day.id,
+            ).score
+    assert.equal(score(), 0)
+    draft.state.petHandbook[petId].obtain_count = 1
+    assert.equal(score(), weight, 'readers see this transaction rather than a retained old snapshot')
+    draft.state.petHandbook = {}
+    assert.equal(score(), 0, 'a replaced branch is visible immediately')
+    assert.equal(base.petHandbook, handbook)
+    assert.equal(base.petHandbook[petId].obtain_count, 0, 'published source remains unchanged')
 })
 
 test('current survey uses trusted acquisitions before unlock, publishes score immediately, pays10405 once and retains state on rollback and cold login', () => {
@@ -115,11 +139,9 @@ test('current survey uses trusted acquisitions before unlock, publishes score im
             '81012 counts completed missions, not score',
         )
         assert.equal(kiboSurveyTaskRule(f.tables, [81012, activityId, 25]), true)
-        assert.equal(
-            battlePassTaskModel(f.tables).rows.find((r) => r.id === 1001310).supported,
-            false,
-            'missing16075/100014 visibility stays closed; no invented alias',
-        )
+        const surveyTask = battlePassTaskModel(f.tables).rows.find((r) => r.id === 1001310)
+        assert.equal(surveyTask.supported, true, 'current time-condition support keeps the real survey task')
+        assert.deepEqual(surveyTask.showRules, [[16075, 100014]], 'time gate is preserved, not aliased to a system')
         const capped = gm(third)
         assert.equal(
             activity(capped),
