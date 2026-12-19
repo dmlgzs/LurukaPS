@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { syncLinkPower } from '../src/currency.js'
+import { committedPlayer } from './helpers/committed-player.js'
 
 test('current initial20 plus level20 grants41 and migrates v1 technology and extra credits once with rollback', () => {
     const f = petModelFixture('link-power-base-current'),
@@ -66,9 +67,7 @@ test('current initial20 plus level20 grants41 and migrates v1 technology and ext
         assert.equal(power(unversioned), '41')
         assert.equal(unversioned.linkPowerLedger.extraTotal, '0')
         f.store.flushPending()
-        const saved = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const saved = committedPlayer(f.store, f.session.id).persisted
         assert.equal(power(saved), '56')
         assert.equal(saved.linkPowerLedger.initialTotal, '20')
     } finally {

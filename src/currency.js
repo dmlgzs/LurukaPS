@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 export function restoreMissingStamina(tables, state) {
     const attrs = state.player.attr_infos.attrs
     if (attrs.some((attr) => attr.attr_id === 3)) return false
@@ -11,10 +12,11 @@ export function restoreMissingStamina(tables, state) {
 // Current MyPlayerData.GetCurrencyNum06029d82 reads resource attributes.
 // Keep legacy wallet fields and resource attributes in sync for old saves and UI.
 export function syncCurrencyMirrors(player) {
-    if (!player.attr_infos?.attrs) return false
-    const attrs = player.attr_infos.attrs,
-        basic = player.basic_info
-    let changed = false
+    const attrs = readDraftField(player, 'attr_infos')?.attrs
+    if (!attrs) return false
+    const basic = readDraftField(player, 'basic_info')
+    let changed = false,
+        writable
     for (const [id, key] of [
         [1, 'diamond'],
         [2, 'gold'],
@@ -25,10 +27,12 @@ export function syncCurrencyMirrors(player) {
         const old = attrs.find((a) => a.attr_id === id),
             text = String(value)
         if (!old) {
-            attrs.push({ attr_id: id, attr_val: text })
+            writable ??= player.attr_infos.attrs
+            writable.push({ attr_id: id, attr_val: text })
             changed = true
         } else if (old.attr_val !== text) {
-            old.attr_val = text
+            writable ??= player.attr_infos.attrs
+            writable.find((row) => row.attr_id === id).attr_val = text
             changed = true
         }
     }
@@ -131,9 +135,10 @@ export function technologyLinkPower(tables, state) {
         }
         linkPowerTechnologies.set(rows, definitions)
     }
+    const learned = readDraftField(readDraftField(state, 'home'), 'technology')?.levels
     let total = 0
     for (const [type, levels] of definitions) {
-        const level = state.home?.technology?.levels?.[type]?.level ?? 0
+        const level = learned?.[type]?.level ?? 0
         ensure(Number.isSafeInteger(level) && level >= 0, 'Invalid learned link-power technology', ErrorCode.GameConfig)
         if (!level) continue
         ensure(levels.has(level), 'Learned link-power technology unavailable', ErrorCode.GameConfig)
@@ -159,15 +164,16 @@ function linkPowerValue(value) {
 // acquired credits. Recalculating a level/technology never absorbs those credits.
 export function syncLinkPower(tables, state) {
     const initialTotal = initialLinkPower(tables),
-        levelTotal = playerLevelLinkPower(tables, state.player.basic_info.lv),
+        player = readDraftField(state, 'player'),
+        levelTotal = playerLevelLinkPower(tables, readDraftField(player, 'basic_info').lv),
         technologyTotal = String(technologyLinkPower(tables, state)),
         base = BigInt(initialTotal) + BigInt(levelTotal) + BigInt(technologyTotal),
-        attrs = state.player.attr_infos.attrs,
+        attrs = readDraftField(player, 'attr_infos').attrs,
         matches = attrs.filter((row) => row.attr_id === 22)
     ensure(matches.length <= 1, 'Duplicate link-power attribute', ErrorCode.GameConfig)
     const attr = matches[0],
         oldBalance = linkPowerValue(attr?.attr_val ?? '0'),
-        old = state.linkPowerLedger
+        old = readDraftField(state, 'linkPowerLedger')
     let extraTotal, legacyBalance
     if (old === undefined) {
         // A legacy mixed balance has no source history. Preserve its surplus
@@ -208,8 +214,8 @@ export function syncLinkPower(tables, state) {
         extraTotal: String(extraTotal),
         legacyBalance,
     }
-    if (attr) attr.attr_val = value
-    else attrs.push({ attr_id: 22, attr_val: value })
+    if (!attr) state.player.attr_infos.attrs.push({ attr_id: 22, attr_val: value })
+    else if (attr.attr_val !== value) state.player.attr_infos.attrs.find((row) => row.attr_id === 22).attr_val = value
     return changed
 }
 
