@@ -11,6 +11,7 @@ import {
 } from './tasks.js'
 import { taskPackageEligible, taskPackageRestoreRequired } from './task-package-scope.js'
 import { deliveryKey } from './task-delivery.js'
+import { taskStepRows } from './task-step-rows.js'
 
 const types = { 1: '主线', 2: '支线', 3: '引导', 4: '活动', 7: '每日随机', 9: '历程', 11: '副本' }
 const nodeTypes = {
@@ -171,7 +172,7 @@ export class AdminTasks {
             return { ...result, editable: false, reason: error.message, nodes: [], suggestedActive: [] }
         }
         const active = (state.tasks ?? []).find((t) => t.task_id === id)
-        const steps = this.tables.get('task_step').filter((r) => r.taskId === id)
+        const steps = taskStepRows(this.tables, id)
         let unlocked = false
         try {
             unlocked = taskUnlocked(graph, state, { tables: this.tables, accepting: true })

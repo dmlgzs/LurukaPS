@@ -17,6 +17,7 @@ import { WorldObjectCatalog } from '../world-objects.js'
 import { advanceStoryCampaignTask } from './story-campaign.js'
 import { commitTaskCompletion } from '../task-completion.js'
 import { skippedTaskReplay } from '../task-dungeon-skip-receipts.js'
+import { taskStepRows } from '../task-step-rows.js'
 import {
     TaskGraphs,
     activeTask,
@@ -109,9 +110,7 @@ export function registerTasks(register, tables) {
     const rewardNode = (c, task, nodeId) => {
         task.reward_nodes ??= []
         if (task.reward_nodes.includes(nodeId)) return []
-        const steps = tables
-            .get('task_step')
-            .filter((s) => s.taskId === task.task_id && s.nodeId === nodeId && s.reward)
+        const steps = taskStepRows(tables, task.task_id).filter((s) => s.nodeId === nodeId && s.reward)
         if (!steps.length) return []
         const rewards = grantRewards(
             tables,

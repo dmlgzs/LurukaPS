@@ -9,6 +9,7 @@ import { reconcileDuelAreaProgress } from './kibo-duel-progress.js'
 import { grantRewards } from './rewards.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { worldView, putWorld } from './world-object-draft.js'
+import { taskStepRows } from './task-step-rows.js'
 
 const catalogues = new WeakMap(),
     positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
@@ -68,7 +69,7 @@ function mandatoryNodes(graph) {
     return new Set([...graph.nodes.keys()].filter((id) => !reachesEnd(id)))
 }
 function nodeRewards(c, cat, graph, task, pending) {
-    const rows = c.tables.get('task_step').filter((row) => row.taskId === task.task_id && row.reward),
+    const rows = taskStepRows(c.tables, task.task_id).filter((row) => row.reward),
         rewards = [],
         required = rows.length ? mandatoryNodes(graph) : new Set(),
         groups = new Map()
