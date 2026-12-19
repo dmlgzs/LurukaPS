@@ -19,7 +19,12 @@ import { enemyDefinition } from '../enemy-state.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
 import { serverBreakSnapshot } from '../combat-break.js'
 import { noDamageBossRelationSnapshot, observeNoDamageBossRelations } from '../world-boss-no-damage.js'
-import { combatEntityStates, combatEnemyRoot, rememberCombatEnemyPresentation } from '../combat-enemy-lifecycle.js'
+import {
+    combatEntityStates,
+    combatEntityView,
+    combatEnemyRoot,
+    rememberCombatEnemyPresentation,
+} from '../combat-enemy-lifecycle.js'
 import {
     beginCombatSnapshotPublication,
     plannedCombatInitialization,
@@ -191,13 +196,24 @@ export function replayCombatEnemyTerminals(c) {
     if (battle?.map_id !== c.state.world.map_id) return 0
     const terminals = battle && readDraftField(battle, 'enemyTerminals')
     if (!terminals) return 0
-    const states = combatEntityStates(battle, { readOnly: true }),
-        infos = []
+    const infos = [],
+        definitions = new Map(),
+        publication = {}
     for (const [id, terminal] of Object.entries(terminals)) {
         const activation = readDraftField(battle, 'enemyActivations')?.[combatEnemyRoot(id)]
-        if (!activation?.active || activation.generation !== terminal.generation || states[id]?.hp !== 0) continue
-        const current = enemyDefinition(c.tables, c.state, id)
+        // Only terminal candidates need a life view; unrelated hot entities
+        // must not be copied just to replay already accepted deaths.
+        if (
+            !activation?.active ||
+            activation.generation !== terminal.generation ||
+            combatEntityView(battle, id)?.hp !== 0
+        )
+            continue
+        // No task transition occurs while collecting this output. Reuse the
+        // same active bindings, retaining live HP/pack/generation validation.
+        const current = enemyDefinition(c.tables, c.state, id, null, publication)
         if (!current || current.npc_duel || current.pack_id !== terminal.pack_id) continue
+        definitions.set(id, current)
         infos.push({
             uuid: id,
             hp: 0,
@@ -208,7 +224,7 @@ export function replayCombatEnemyTerminals(c) {
         })
     }
     for (let index = 0; index < infos.length; index += 256)
-        pushEnemyBattleInfo(c, { infos: infos.slice(index, index + 256) }, { before: true })
+        pushEnemyBattleInfo(c, { infos: infos.slice(index, index + 256) }, { before: true, definitions })
     return infos.length
 }
 // Call after destination WorldMapSync/SceneMode in the same output stream:

@@ -2,14 +2,12 @@ import { enemyDefinition } from './enemy-state.js'
 import { enemyHpView } from './enemy-hp-phases.js'
 import { combatEnemyRoot } from './combat-enemy-lifecycle.js'
 
-export function enemyWireHp(c, id, hp) {
+export function enemyWireHp(c, id, hp, knownDefinition) {
     if (c.sharedBattle || c.state.sharedTeamRun) return { hp }
     const cached = c.state.combat?.entities?.[id],
         definition = cached?.hp_phases
             ? cached
-            : c.tables
-              ? enemyDefinition(c.tables, c.state, id, c.fixedSpawns)
-              : null
+            : (knownDefinition ?? (c.tables ? enemyDefinition(c.tables, c.state, id, c.fixedSpawns) : null))
     return enemyHpView(definition, hp)
 }
 
@@ -25,14 +23,16 @@ function phaseInfo(id, view, from) {
 // Keep aggregate producer rows untouched: scene snapshot pairing compares
 // those rows before emission.10010 replaces the phase base and clears native
 // prediction indexes, so publish it only on initialization or a real edge.
-export function pushEnemyBattleInfo(c, value, { before = false, transitions } = {}) {
+export function pushEnemyBattleInfo(c, value, { before = false, transitions, definitions } = {}) {
     const push = before ? c.pushBefore : c.push,
         battle = c.state.combat,
         phases = []
     let singlePhase
     const infos = value.infos.map((info) => {
         if (info.hp === undefined) return info
-        const view = enemyWireHp(c, info.uuid, info.hp)
+        // A scene publisher can pass the definitions it just validated while
+        // collecting this synchronous batch, avoiding a second source walk.
+        const view = enemyWireHp(c, info.uuid, info.hp, definitions?.get(info.uuid))
         const phase = phaseInfo(info.uuid, view, transitions?.get(info.uuid) ?? '0')
         if (!phase) return info
         if (value.infos.length === 1) singlePhase = phase

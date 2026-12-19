@@ -628,10 +628,114 @@ test('a legacy cached corpse with a different actual pack cannot poison the firs
     }
 })
 
+test('terminal replay reads only current dead actors and scopes task bindings to one publication', () => {
+    const f = fixture()
+    try {
+        const state = f.state(),
+            tasks = [{ task_id: 206001, nodes: [{ node_id: 4 }] }],
+            ids = [0n, 1n, 2n].map((slot) => ((4n << 56n) | (slot << 32n) | 206001003n).toString())
+        state.world.map_id = 100
+        state.tasks = tasks
+        const battle = combatState(state, f.now()),
+            definitions = ids.map((id) => enemyDefinition(tables, state, id))
+        assert(
+            definitions.every((row) => row?.group_size === 3),
+            'current inline task defines three slots',
+        )
+        activateCombatGroup(state, {
+            root: ids[0],
+            scopeKey: 'terminal-replay-current-task',
+            packIds: definitions.map((row) => row.pack_id),
+            activatedAtMs: f.now() * 1000,
+        })
+        const generation = battle.enemyActivations[ids[0]].generation
+        battle.entities = {}
+        battle.enemyTerminals = {}
+        for (const [index, id] of ids.entries()) {
+            battle.entities[id] = { ...definitions[index], uuid: id, hp: 0, alive_state: 1, sp: index }
+            battle.enemyTerminals[id] = {
+                ...battle.entities[id],
+                generation,
+                final_blow_guid: f.hero,
+            }
+        }
+        Object.defineProperty(battle.entities, 'unrelated-hot-actor', {
+            enumerable: true,
+            configurable: true,
+            get() {
+                assert.fail('terminal replay must not read unrelated live actor rows')
+            },
+        })
+        let taskReads = 0,
+            currentTasks = tasks
+        Object.defineProperty(state, 'tasks', {
+            get() {
+                taskReads++
+                return currentTasks
+            },
+            set(value) {
+                currentTasks = value
+            },
+        })
+        const frames = [],
+            context = { state, tables, pushBefore: (name, value) => frames.push({ name, value }) }
+        assert.equal(replayCombatEnemyTerminals(context), 3)
+        const batchReads = taskReads
+        assert(batchReads > 0, 'the current task bindings were actually resolved')
+        const infos = frames
+            .filter((frame) => frame.name === 'CSProtoObjBattleInfoSync')
+            .flatMap(
+                (frame) =>
+                    protocol.decode('cs.SCObjBattleInfoSync', protocol.encode('cs.SCObjBattleInfoSync', frame.value))
+                        .infos,
+            )
+        assert.deepEqual(
+            infos.map((row) => row.uuid),
+            ids,
+            'configured death order is preserved',
+        )
+        assert(infos.every((row) => row.hp === 0 && row.alive_state === 1 && row.final_blow_guid === f.hero))
+        assert.deepEqual(
+            infos.map((row) => row.sp),
+            [0, 1, 2],
+        )
+        const allTerminals = battle.enemyTerminals
+        battle.enemyTerminals = { [ids[0]]: allTerminals[ids[0]] }
+        taskReads = 0
+        frames.length = 0
+        assert.equal(replayCombatEnemyTerminals(context), 1)
+        assert.equal(taskReads, batchReads, 'three task deaths cost the same task-source reads as one death')
+        battle.enemyTerminals = allTerminals
+        frames.length = 0
+        state.tasks = []
+        assert.equal(replayCombatEnemyTerminals(context), 0, 'the next publication resolves current task bindings')
+        assert.deepEqual(frames, [])
+        state.tasks = tasks
+        delete battle.entities['unrelated-hot-actor']
+        activateCombatGroup(state, {
+            root: ids[0],
+            scopeKey: 'terminal-replay-new-task-admission',
+            packIds: definitions.map((row) => row.pack_id),
+            activatedAtMs: f.now() * 1000 + 1,
+        })
+        assert.equal(replayCombatEnemyTerminals(context), 0, 'a new generation must not replay old deaths')
+        assert.deepEqual(frames, [])
+    } finally {
+        f.store.close()
+    }
+})
+
 test('the real scene-ready callback replays terminal HP even after its preceding packet was cached by the send optimizer', () => {
     const f = fixture()
     try {
-        for (const id of f.ids) f.hit(f.pet, id, -enemyDefinition(tables, f.state(), id).max_hp)
+        for (const id of f.ids) {
+            const definition = enemyDefinition(tables, f.state(), id)
+            for (const hp of definition.hp_phases ?? [definition.max_hp]) {
+                f.hit(f.pet, id, -hp)
+                f.advance(1)
+            }
+            assert.equal(f.state().combat.entities[id].hp, 0, 'all configured HP phases are exhausted before replay')
+        }
         const packets = f.call('MapLoadFinish')
         const infos = packets
             .filter((packet) => packet.id === 10009)
