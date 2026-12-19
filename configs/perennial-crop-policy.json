@@ -20,6 +20,6 @@
         "Official watering quantity/duration and dry-tree penalties remain unverified",
         "Fruit-tree star experience, upgrade formula and surprise rewards are not implemented",
         "Additional farming talents and technology yield bonuses including1049 need a dedicated perennial contract",
-        "DNA trees harvestType3 remain a separate unimplemented lifecycle"
+        "DNA trees harvestType3 already use the separate approved dna-fruit-trees lifecycle; advanced star progression remains pending"
     ]
 }
