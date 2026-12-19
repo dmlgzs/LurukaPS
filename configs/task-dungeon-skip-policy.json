@@ -6,7 +6,8 @@
     "taskRewards": "unfinished-chain-once-per-epoch",
     "nodeRewards": "unambiguous-mandatory-nodes-only",
     "chests": "explicit-current-catalogue-unclaimed-only",
+    "treasureGroups": "task-id-then-chest-ids",
     "unknownTreasureIds": "preserve-pending",
     "combatCounters": "no-synthetic-kills-or-playable-victories",
-    "todo": "官方后台跳过结算未恢复；采用用户批准的本地规则。treasureIds中非可唯一核对宝箱的项目只记录待核对，不换ID或编造奖励。9886缺少副本轮次/请求nonce，无法区分跨连接跨新一轮的迟到旧请求。独立奖励汇总弹窗尚待客户端验收，资产通过原有同步即时发布。"
+    "todo": "官方后台跳过结算及阶段补领时机未恢复；沿用用户批准的整体跳过规则，先完成副本任务链，再结算分组中的未领宝箱。treasureIds按二维列表解析，组首校验为同一副本任务链中的任务ID，不作为宝箱或额外奖励；后续无法唯一核对的真实宝箱仍保留pending，不换ID或编造奖励。9886缺少副本轮次/请求nonce，无法区分跨连接跨新一轮的迟到旧请求。独立奖励汇总弹窗尚待客户端验收，资产通过原有同步即时发布。"
 }

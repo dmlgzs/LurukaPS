@@ -23,6 +23,7 @@ function catalogue(tables) {
             policy.taskRewards === 'unfinished-chain-once-per-epoch' &&
             policy.nodeRewards === 'unambiguous-mandatory-nodes-only' &&
             policy.chests === 'explicit-current-catalogue-unclaimed-only' &&
+            policy.treasureGroups === 'task-id-then-chest-ids' &&
             policy.unknownTreasureIds === 'preserve-pending',
         'LOCAL dungeon skip policy is unavailable',
         ErrorCode.GameConfig,
@@ -92,19 +93,38 @@ function nodeRewards(c, cat, graph, task, pending) {
     }
     return rewards
 }
-function chestRewards(c, cat, run, pending) {
+export function taskDungeonSkipTreasureGroups(tables, dungeonId, taskIds) {
+    const tasks = new Set(taskIds),
+        groups = []
+    for (const entry of tables.get('dungeon_task_skip').filter((row) => row.dungeonId === dungeonId)) {
+        ensure(positive(entry.cityId), 'Skip treasure scene is malformed', ErrorCode.GameConfig)
+        // Current TDDungeonTaskSkip.get_treasureIds returns List<List<int>>;
+        // Lua compositeList also preserves | groups and # fields. Each
+        // current group starts with a task in this dungeon's admitted chain.
+        for (const text of String(entry.treasureIds ?? '').split('|')) {
+            const [taskId, ...ids] = text.split('#').map(Number)
+            ensure(
+                positive(taskId) && tasks.has(taskId) && ids.length > 0 && ids.every(positive),
+                'Skip treasure task group is malformed or outside the dungeon chain',
+                ErrorCode.GameConfig,
+            )
+            groups.push({ cityId: entry.cityId, taskId, ids })
+        }
+    }
+    return groups
+}
+
+function chestRewards(c, cat, run, pending, groups) {
     const rewards = [],
         accepted = [],
         visited = new Set()
-    for (const entry of c.tables.get('dungeon_task_skip').filter((row) => row.dungeonId === run.dungeon_id)) {
+    for (const entry of groups) {
         ensure(
-            run.scenes.includes(entry.cityId),
-            'Skip treasure scene is outside the current route',
+            c.state.taskRecords?.some((row) => row.task_id === entry.taskId && row.count > 0),
+            'Skip treasure group has no completed task in the admitted chain',
             ErrorCode.GameConfig,
         )
-        const ids = String(entry.treasureIds).split(/[|#]/).map(Number)
-        ensure(ids.length && ids.every(positive), 'Skip treasure identities are malformed', ErrorCode.GameConfig)
-        for (const id of ids) {
+        for (const id of entry.ids) {
             const key = `${entry.cityId}:${id}`
             if (visited.has(key)) continue
             visited.add(key)
@@ -139,7 +159,11 @@ function chestRewards(c, cat, run, pending) {
                     ...prior?.claims,
                     [`drop:${index}`]: true,
                     complete: true,
-                    dungeon_skip: { dungeon_id: run.dungeon_id, instance_id: run.instance_id },
+                    dungeon_skip: {
+                        dungeon_id: run.dungeon_id,
+                        instance_id: run.instance_id,
+                        task_id: entry.taskId,
+                    },
                 },
             })
             accepted.push(key)
@@ -179,6 +203,12 @@ export function skipTaskDungeon(c, request, { credit, exit }) {
         ErrorCode.GameConfig,
     )
     if (run.status === 3) return exit(c)
+    const groups = taskDungeonSkipTreasureGroups(c.tables, run.dungeon_id, mapping.ids)
+    ensure(
+        groups.every((entry) => run.scenes.includes(entry.cityId)),
+        'Skip treasure scene is outside the current route',
+        ErrorCode.GameConfig,
+    )
     const rewards = [],
         pending = [],
         completed = [],
@@ -197,7 +227,7 @@ export function skipTaskDungeon(c, request, { credit, exit }) {
         clearWorkFoodTaskWitnesses(c.state, id)
         completed.push(id)
     }
-    const boxes = chestRewards(c, cat, run, pending)
+    const boxes = chestRewards(c, cat, run, pending, groups)
     rewards.push(...boxes.rewards)
     run.completed_scenes = [...run.scenes]
     run.status = 3
