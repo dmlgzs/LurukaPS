@@ -24,6 +24,7 @@ import { versionSignSnapshot } from './activity-version-sign.js'
 import { followActivitySnapshot } from './activity-follow.js'
 import { activityLoginDayValue } from './activity-login-days.js'
 import { kiboSurveySnapshot } from './activity-kibo-survey.js'
+import { activitySubmissionSnapshot } from './activity-submit-items.js'
 
 export class ActivityCatalog {
     constructor(tables, { tourPolicy, cultRankReader } = {}) {
@@ -324,11 +325,7 @@ export class ActivityCatalog {
             } else if (row.type === 4) {
                 data.version_sign = versionSignSnapshot(this.tables, entry, row, now, (time) => this.day(time))
             } else if (row.type === 30) {
-                data.submit_item_task = {
-                    cur_order: 1,
-                    finish: false,
-                    data_list: (entry.submissions ?? []).map((id) => ({ id, state: 2 })),
-                }
+                data.submit_item_task = activitySubmissionSnapshot(this, entry, row, now)
             } else if (row.type === 40) data.double_drop = { data: [], reset_time: String(now) }
             else if (row.type === 60)
                 data.grow_up = growupPresentation(this.tables, this.growup.ensure(entry, row.systemId), row.systemId)
