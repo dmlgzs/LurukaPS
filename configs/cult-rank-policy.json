@@ -8,6 +8,12 @@
             "key": "local-cult-60001-v1",
             "start": "",
             "end": "20301231-235959"
+        },
+        {
+            "activityId": 60002,
+            "key": "local-cult-60002-v1",
+            "start": "",
+            "end": "20301231-235959"
         }
     ],
     "participation": "仅新版接受的phase4保存档案试炼真实结算，包含超时及result4真实已打分；旧run/旧最大分不迁移；每账号本期最高分",
