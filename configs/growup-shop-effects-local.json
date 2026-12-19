@@ -622,10 +622,72 @@
                 "type": 3,
                 "goodstype": 5
             },
-            "commands": [],
-            "basis": [],
-            "dependencies": [],
-            "supported": false
+            "commands": [
+                {
+                    "kind": "train-experience",
+                    "option": 2,
+                    "amount": 3,
+                    "requiresLevel": 2
+                }
+            ],
+            "basis": ["official-captured-upgrade-current-training-reference"],
+            "evidence": {
+                "option": 2,
+                "level": 2,
+                "amount": 3,
+                "sourceSha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+                "line": 4274,
+                "observedGoodId": 92
+            },
+            "dependencies": [
+                {
+                    "table": "game_events_cul_train",
+                    "identity": {
+                        "Id": 27
+                    },
+                    "row": {
+                        "Id": 27,
+                        "trainOption": 2,
+                        "name": "修习居合",
+                        "icon": "UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_big.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_small.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_off.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_glow.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_shop.png",
+                        "amb": "Play_System_Activity_104001_JuHe_AMB",
+                        "trainLevel": 2,
+                        "systemId": 60002,
+                        "needEXP": 2,
+                        "addTrainAttr": "201#3|202#14|203#3|204#1",
+                        "costStamina": 22,
+                        "addEXP": 0,
+                        "addBond": 8,
+                        "addBondkibo": "1|5",
+                        "cost": 700,
+                        "name_id": "115964117504"
+                    }
+                },
+                {
+                    "table": "game_events_cul_train",
+                    "identity": {
+                        "Id": 28
+                    },
+                    "row": {
+                        "Id": 28,
+                        "trainOption": 2,
+                        "name": "修习居合",
+                        "icon": "UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_big.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_small.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_off.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_glow.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_shop.png",
+                        "amb": "Play_System_Activity_104001_JuHe_AMB",
+                        "trainLevel": 3,
+                        "systemId": 60002,
+                        "needEXP": 5,
+                        "addTrainAttr": "201#4|202#14|203#4|204#2",
+                        "costStamina": 23,
+                        "addEXP": 0,
+                        "addBond": 8,
+                        "addBondkibo": "1|5",
+                        "cost": 800,
+                        "name_id": "120259084800"
+                    }
+                }
+            ],
+            "supported": true
         },
         "60002:14": {
             "origin": "LOCAL",
@@ -3880,10 +3942,53 @@
                 "type": 2,
                 "goodstype": 7
             },
-            "commands": [],
-            "basis": ["unresolved-benefit-or-outcome-set"],
-            "dependencies": [],
-            "supported": false
+            "commands": [
+                {
+                    "kind": "status",
+                    "id": 20071
+                }
+            ],
+            "basis": ["official-captured-status-current-definition-reference"],
+            "evidence": {
+                "statusId": 20071,
+                "sourceSha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+                "line": 4225,
+                "observedGoodId": 148
+            },
+            "dependencies": [
+                {
+                    "table": "game_events_cul_status",
+                    "identity": {
+                        "activityid": 60002,
+                        "statusID": 20071
+                    },
+                    "row": {
+                        "statusID": 20071,
+                        "activityid": 60002,
+                        "statusName": "娴熟的技艺",
+                        "statusDesc": "听了这位冒险者的传奇故事，千代受益良多。修行时专注消耗-50%。",
+                        "isNegative": 0,
+                        "effect": "20071",
+                        "duration": 1,
+                        "charge": 0,
+                        "showtype": "trait",
+                        "statusName_id": "86204288598528",
+                        "statusDesc_id": "86204288598784"
+                    }
+                },
+                {
+                    "table": "game_events_cul_effect",
+                    "identity": {
+                        "Id": 20071
+                    },
+                    "row": {
+                        "Id": 20071,
+                        "type": 24,
+                        "param": "5000"
+                    }
+                }
+            ],
+            "supported": true
         },
         "60002:70": {
             "origin": "LOCAL",
@@ -4098,10 +4203,53 @@
                 "type": 2,
                 "goodstype": 7
             },
-            "commands": [],
-            "basis": ["unresolved-benefit-or-outcome-set"],
-            "dependencies": [],
-            "supported": false
+            "commands": [
+                {
+                    "kind": "status",
+                    "id": 20076
+                }
+            ],
+            "basis": ["official-captured-status-current-definition-reference"],
+            "evidence": {
+                "statusId": 20076,
+                "sourceSha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+                "line": 4188,
+                "observedGoodId": 153
+            },
+            "dependencies": [
+                {
+                    "table": "game_events_cul_status",
+                    "identity": {
+                        "activityid": 60002,
+                        "statusID": 20076
+                    },
+                    "row": {
+                        "statusID": 20076,
+                        "activityid": 60002,
+                        "statusName": "蓄势待发",
+                        "statusDesc": "兽人们捕猎的故事让千代热血沸腾。下1次修行时，获得属性额外+50%。",
+                        "isNegative": 0,
+                        "effect": "20076",
+                        "duration": 0,
+                        "charge": 1,
+                        "showtype": "trait",
+                        "statusName_id": "86225763435008",
+                        "statusDesc_id": "86225763435264"
+                    }
+                },
+                {
+                    "table": "game_events_cul_effect",
+                    "identity": {
+                        "Id": 20076
+                    },
+                    "row": {
+                        "Id": 20076,
+                        "type": 15,
+                        "param": "201#5000|202#5000|203#5000|204#5000"
+                    }
+                }
+            ],
+            "supported": true
         },
         "60002:75": {
             "origin": "LOCAL",
@@ -4163,10 +4311,47 @@
                 "type": 2,
                 "goodstype": 7
             },
-            "commands": [],
-            "basis": ["unresolved-benefit-or-outcome-set"],
-            "dependencies": [],
-            "supported": false
+            "commands": [
+                {
+                    "kind": "status",
+                    "id": 20078
+                }
+            ],
+            "basis": ["LOCAL-complete-training-benefit-lifetime-and-effect-match"],
+            "dependencies": [
+                {
+                    "table": "game_events_cul_status",
+                    "identity": {
+                        "activityid": 60002,
+                        "statusID": 20078
+                    },
+                    "row": {
+                        "statusID": 20078,
+                        "activityid": 60002,
+                        "statusName": "精湛的技艺",
+                        "statusDesc": "看了这位传奇冒险者为原型的表演，千代受益良多。修行时不再消耗专注。",
+                        "isNegative": 0,
+                        "effect": "20078",
+                        "duration": 1,
+                        "charge": 0,
+                        "showtype": "trait",
+                        "statusName_id": "86234353369600",
+                        "statusDesc_id": "86234353369856"
+                    }
+                },
+                {
+                    "table": "game_events_cul_effect",
+                    "identity": {
+                        "Id": 20078
+                    },
+                    "row": {
+                        "Id": 20078,
+                        "type": 24,
+                        "param": "0"
+                    }
+                }
+            ],
+            "supported": true
         },
         "60002:77": {
             "origin": "LOCAL",
@@ -4279,10 +4464,47 @@
                 "type": 2,
                 "goodstype": 7
             },
-            "commands": [],
-            "basis": ["unresolved-benefit-or-outcome-set"],
-            "dependencies": [],
-            "supported": false
+            "commands": [
+                {
+                    "kind": "status",
+                    "id": 20081
+                }
+            ],
+            "basis": ["LOCAL-complete-training-benefit-lifetime-and-effect-match"],
+            "dependencies": [
+                {
+                    "table": "game_events_cul_status",
+                    "identity": {
+                        "activityid": 60002,
+                        "statusID": 20081
+                    },
+                    "row": {
+                        "statusID": 20081,
+                        "activityid": 60002,
+                        "statusName": "蓄势突破",
+                        "statusDesc": "观看兽人们捕猎的表演，让千代获益匪浅。下1次修行时，获得属性额外+100%。",
+                        "isNegative": 0,
+                        "effect": "20081",
+                        "duration": 0,
+                        "charge": 1,
+                        "showtype": "trait",
+                        "statusName_id": "86247238271488",
+                        "statusDesc_id": "86247238271744"
+                    }
+                },
+                {
+                    "table": "game_events_cul_effect",
+                    "identity": {
+                        "Id": 20081
+                    },
+                    "row": {
+                        "Id": 20081,
+                        "type": 15,
+                        "param": "201#10000|202#10000|203#10000|204#10000"
+                    }
+                }
+            ],
+            "supported": true
         },
         "60002:87": {
             "origin": "LOCAL",
@@ -4641,10 +4863,72 @@
                 "type": 3,
                 "goodstype": 5
             },
-            "commands": [],
-            "basis": [],
-            "dependencies": [],
-            "supported": false
+            "commands": [
+                {
+                    "kind": "train-experience",
+                    "option": 2,
+                    "amount": 3,
+                    "requiresLevel": 2
+                }
+            ],
+            "basis": ["official-captured-upgrade-current-training-reference"],
+            "evidence": {
+                "option": 2,
+                "level": 2,
+                "amount": 3,
+                "sourceSha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+                "line": 4274,
+                "observedGoodId": 92
+            },
+            "dependencies": [
+                {
+                    "table": "game_events_cul_train",
+                    "identity": {
+                        "Id": 27
+                    },
+                    "row": {
+                        "Id": 27,
+                        "trainOption": 2,
+                        "name": "修习居合",
+                        "icon": "UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_big.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_small.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_off.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_glow.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_shop.png",
+                        "amb": "Play_System_Activity_104001_JuHe_AMB",
+                        "trainLevel": 2,
+                        "systemId": 60002,
+                        "needEXP": 2,
+                        "addTrainAttr": "201#3|202#14|203#3|204#1",
+                        "costStamina": 22,
+                        "addEXP": 0,
+                        "addBond": 8,
+                        "addBondkibo": "1|5",
+                        "cost": 700,
+                        "name_id": "115964117504"
+                    }
+                },
+                {
+                    "table": "game_events_cul_train",
+                    "identity": {
+                        "Id": 28
+                    },
+                    "row": {
+                        "Id": 28,
+                        "trainOption": 2,
+                        "name": "修习居合",
+                        "icon": "UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_big.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_small.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_off.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_glow.png,UI/Icon/ScenarioIcon/tex_cul104001_simu_skillicon01_shop.png",
+                        "amb": "Play_System_Activity_104001_JuHe_AMB",
+                        "trainLevel": 3,
+                        "systemId": 60002,
+                        "needEXP": 5,
+                        "addTrainAttr": "201#4|202#14|203#4|204#2",
+                        "costStamina": 23,
+                        "addEXP": 0,
+                        "addBond": 8,
+                        "addBondkibo": "1|5",
+                        "cost": 800,
+                        "name_id": "120259084800"
+                    }
+                }
+            ],
+            "supported": true
         },
         "60002:93": {
             "origin": "LOCAL",
@@ -7044,10 +7328,53 @@
                 "type": 2,
                 "goodstype": 7
             },
-            "commands": [],
-            "basis": ["unresolved-benefit-or-outcome-set"],
-            "dependencies": [],
-            "supported": false
+            "commands": [
+                {
+                    "kind": "status",
+                    "id": 20071
+                }
+            ],
+            "basis": ["official-captured-status-current-definition-reference"],
+            "evidence": {
+                "statusId": 20071,
+                "sourceSha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+                "line": 4225,
+                "observedGoodId": 148
+            },
+            "dependencies": [
+                {
+                    "table": "game_events_cul_status",
+                    "identity": {
+                        "activityid": 60002,
+                        "statusID": 20071
+                    },
+                    "row": {
+                        "statusID": 20071,
+                        "activityid": 60002,
+                        "statusName": "娴熟的技艺",
+                        "statusDesc": "听了这位冒险者的传奇故事，千代受益良多。修行时专注消耗-50%。",
+                        "isNegative": 0,
+                        "effect": "20071",
+                        "duration": 1,
+                        "charge": 0,
+                        "showtype": "trait",
+                        "statusName_id": "86204288598528",
+                        "statusDesc_id": "86204288598784"
+                    }
+                },
+                {
+                    "table": "game_events_cul_effect",
+                    "identity": {
+                        "Id": 20071
+                    },
+                    "row": {
+                        "Id": 20071,
+                        "type": 24,
+                        "param": "5000"
+                    }
+                }
+            ],
+            "supported": true
         },
         "60002:149": {
             "origin": "LOCAL",
@@ -7262,10 +7589,53 @@
                 "type": 2,
                 "goodstype": 7
             },
-            "commands": [],
-            "basis": ["unresolved-benefit-or-outcome-set"],
-            "dependencies": [],
-            "supported": false
+            "commands": [
+                {
+                    "kind": "status",
+                    "id": 20076
+                }
+            ],
+            "basis": ["official-captured-status-current-definition-reference"],
+            "evidence": {
+                "statusId": 20076,
+                "sourceSha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+                "line": 4188,
+                "observedGoodId": 153
+            },
+            "dependencies": [
+                {
+                    "table": "game_events_cul_status",
+                    "identity": {
+                        "activityid": 60002,
+                        "statusID": 20076
+                    },
+                    "row": {
+                        "statusID": 20076,
+                        "activityid": 60002,
+                        "statusName": "蓄势待发",
+                        "statusDesc": "兽人们捕猎的故事让千代热血沸腾。下1次修行时，获得属性额外+50%。",
+                        "isNegative": 0,
+                        "effect": "20076",
+                        "duration": 0,
+                        "charge": 1,
+                        "showtype": "trait",
+                        "statusName_id": "86225763435008",
+                        "statusDesc_id": "86225763435264"
+                    }
+                },
+                {
+                    "table": "game_events_cul_effect",
+                    "identity": {
+                        "Id": 20076
+                    },
+                    "row": {
+                        "Id": 20076,
+                        "type": 15,
+                        "param": "201#5000|202#5000|203#5000|204#5000"
+                    }
+                }
+            ],
+            "supported": true
         }
     },
     "todo": "用户批准的本地映射，非官服后台收益表；原表未修改。展示或关联定义变化时重新生成并审查，不猜发歧义商品。"

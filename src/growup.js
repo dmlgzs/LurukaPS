@@ -766,11 +766,17 @@ export class GrowupSystem {
                 // types to the ordinary training attribute preview/result.
                 else if ([26, 27, 28].includes(effect.type)) continue
                 else if (effect.type === 23) failureModifier += Number(effect.param) - 10000
-                else if (effect.type === 24) staminaModifier += Number(effect.param) - 10000
+                // Current ModifyStaminaMul composes each factor, truncating
+                // after it; two discounts must not become their sum.
+                else if (effect.type === 24)
+                    staminaModifier = Math.trunc((staminaModifier * Number(effect.param)) / 10000)
                 else if ([59, 60, 62].includes(effect.type)) {
                     for (const attr of statusModifiers.keys())
                         statusModifiers.set(attr, statusModifiers.get(attr) + growupCountModifier(effect, status))
-                } else if (effect.type === 63) staminaModifier -= growupCountModifier(effect, status)
+                } else if (effect.type === 63)
+                    staminaModifier = Math.trunc(
+                        (staminaModifier * Math.max(0, 10000 - growupCountModifier(effect, status))) / 10000,
+                    )
                 else if (effect.type === 25) bondPointsModifier += Number(effect.param.split('#').at(-1))
                 else if (effect.type === 1 || effect.type === 2)
                     staminaAddition += Number(effect.param) * (effect.type === 1 ? 1 : -1)

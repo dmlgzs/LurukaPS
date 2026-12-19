@@ -33,7 +33,9 @@ export function grantGrowupStatus(g, source, entry) {
     )
     let status = g.growup_status.find((row) => row.status_id === source.statusID)
     if (!status) {
-        status = { status_id: source.statusID, cur_enable_time: g.cur_growup_stage }
+        // This is a used-count field, not the acquisition day. Official shop
+        // grants also initialize it to zero for finite day-based statuses.
+        status = { status_id: source.statusID, cur_enable_time: 0 }
         g.growup_status.push(status)
     }
     status.cur_duration_time = source.duration
