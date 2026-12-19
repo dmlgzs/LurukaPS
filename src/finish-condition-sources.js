@@ -1,5 +1,6 @@
 // Reuse verified source validators/getters; boolean syntax belongs to the engine.
 import { specialMissRule, specialMissValue } from './special-miss-progress.js'
+import { handbookCountRule, handbookCountValue } from './pet-handbook-count.js'
 import { captureProbabilityRule, captureProbabilityValue } from './capture-probability-progress.js'
 import { captureTalentProgressRule, captureTalentProgressValue } from './capture-talent-progress.js'
 import { canteenFoodAdditionRule, canteenFoodAdditionValue } from './canteen-food-additions.js'
@@ -143,6 +144,7 @@ function registry() {
         }
     }
     const all = ['achievement', 'daily', 'event-reward']
+    bind('pet-handbook-count', [33001], handbookCountRule, handbookCountValue, tail, ['event-reward'])
     bind(
         'kibo-survey-score',
         [81011],
