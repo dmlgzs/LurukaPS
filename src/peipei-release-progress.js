@@ -151,8 +151,8 @@ export function recordPeipeiRelease(c, hero, request) {
                 row?.op !== 7 &&
                 row?.tar_id === hero.guid &&
                 buff?.cfg_id === policy.buffId &&
-                uint(buff.layer ?? 1) &&
-                (buff.layer ?? 1) > 0 &&
+                uint(buff.layer ?? 0) &&
+                (buff.layer ?? 0) > 0 &&
                 buff.attacker_id === hero.guid &&
                 buff.executor_id === hero.guid &&
                 buff.source_id === hero.guid &&

@@ -37,7 +37,8 @@ test('current Peipei releases require an active receiver and remember nonqualify
         clock = '1800000001000',
         native = (n) => String((BigInt(f.session.id) << 32n) | BigInt(n)),
         live = native(6553601),
-        incoming = native(6553602)
+        incoming = native(6553602),
+        empty = native(6553603)
     let hero
     const start = (n, skill = 10100843) => ({
         unit_id: hero,
@@ -66,7 +67,7 @@ test('current Peipei releases require an active receiver and remember nonqualify
                                       from_type: 1,
                                       from_params: 10100812,
                                       begin_time: '0',
-                                      layer,
+                                      ...(layer === null ? {} : { layer }),
                                   },
                               }
                             : op === 3
@@ -96,33 +97,37 @@ test('current Peipei releases require an active receiver and remember nonqualify
         element(incoming, 7)
         f.call('SkillStart', start(2))
         assert.equal(total(), '0', 'a temporary incoming Combine cannot create active buff presence')
+        element(empty, 1, null)
+        f.call('SkillStart', start(3))
+        assert.equal(total(), '0', 'an omitted native layer field is zero, not an implicit positive layer')
+        element(empty, 2)
         element(live, 1)
         f.call('SkillStart', unqualified)
         assert.equal(total(), '0', 'an old nonqualifying release cannot qualify when replayed after gaining the buff')
-        f.call('SkillStart', start(3, 10100842))
+        f.call('SkillStart', start(4, 10100842))
         assert.equal(total(), '0', 'charging is not releasing')
         const saved = disk(),
-            first = start(4)
+            first = start(5)
         f.call('SkillStart', first)
         assert.equal(total(), '1')
         assert.deepEqual(disk(), saved, 'ordinary releases retain the original deferred save cadence')
         f.call('SkillStart', first)
         assert.equal(total(), '1')
         element(live, 3, 0)
-        f.call('SkillStart', start(5))
+        f.call('SkillStart', start(6))
         assert.equal(total(), '1', 'zero layers cannot satisfy the native selector')
         element(live, 3, 1)
-        f.call('SkillStart', start(6))
+        f.call('SkillStart', start(7))
         assert.equal(total(), '2')
         element(live, 2)
-        f.call('SkillStart', start(7))
+        f.call('SkillStart', start(8))
         assert.equal(total(), '2', 'removing the actual receiver ends presence even if an old incoming row remains')
         element(live, 1)
         f.store.transact(f.session.id, 0, (s) => {
             // Trusted near-target checkpoint, not a replay of one hundred casts.
             s.peipeiReleaseProgress = { ...s.peipeiReleaseProgress, counts: { 16069: '99' } }
         })
-        const request = start(8),
+        const request = start(9),
             before = state(),
             sql = disk(),
             pending = f.store.pending.get(f.session.id),
