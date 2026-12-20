@@ -1,0 +1,22 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 16052,
+    "conditionName": "MorwynUseBuff",
+    "heroId": 109001,
+    "resourceId": 250,
+    "childId": 407,
+    "source": "qualified-parent-linked-immune-child-and-canonical-pool-debit",
+    "clock": "accepted-native-now-millisecond",
+    "boundary": "inclusive",
+    "maxDurationSeconds": 3600,
+    "maxSamples": 256,
+    "TODO": [
+        "Official private16052 attribution is unrecovered. LOCAL requires a current configured hit-confirmed ConsumePack source, its explicitly linked407 child, and the actual same-UID Player pool250 layer debit. Do not count check-only286, wind361, HUD copies, casts, planned AttributeEntry9 or arbitrary layer losses.",
+        "Current single-player MultipleSyncElement does not collect AttributeEntry extensions; those fields are not required. Canonical ownership follows current FightObjType24 and the low32 player ID, not the full PlayerEntity GUID equalling an account ID.",
+        "Use native unscaled operation timestamps and the existing inclusive window calculation. Pause time is included; unfinished samples reset across connection/map/entry changes while lifetime best and completed claims remain. No history is backfilled.",
+        "Unknown direct-source variants, absent canonical snapshots, ambiguous pools and incomplete or reordered evidence are logged and do not manufacture progress. Source windows and replay receipts are bounded; natural Morwyn execution and achievement display still need client verification."
+    ]
+}

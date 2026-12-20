@@ -2,6 +2,7 @@ import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/pet-signature-window-policy.json' with { type: 'json' }
 import { finishConditionLeaves } from './finish-condition-engine.js'
 import { sameBulletSourceScope } from './bullet-source-scope.js'
+import { advanceNativeCountWindow } from './native-count-window.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     safe = (n) => Number.isSafeInteger(n) && n >= 0,
@@ -131,19 +132,10 @@ export function recordPetSignatureWindow(c, event) {
             diagnose('backward-native-time')
             return false
         }
-        const samples = (same ? saved.samples : [])
-            .filter((value) => event.time - BigInt(value) <= config.maxMillis)
-            .concat(String(event.time))
-            .slice(-config.capacity)
-        const best = { ...saved.best }
-        let notify = false
-        for (const [seconds, targets] of config.windows) {
-            const count = samples.filter((value) => event.time - BigInt(value) <= BigInt(seconds) * 1000n).length
-            const previous = best[seconds] ?? 0,
-                next = Math.max(previous, count)
-            if ([...targets].some((target) => previous < target && next >= target)) notify = true
-            best[seconds] = next
-        }
+        const { samples, best, notify } = advanceNativeCountWindow(
+            { ...config, samples: same ? saved.samples : [], best: saved.best },
+            event.time,
+        )
         markAchievementSource(c.state, 'pet-signature-window')
         c.state.petSkillWindowProgress = {
             version: 1,

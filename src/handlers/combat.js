@@ -12,6 +12,7 @@ import { prepareDirectSp } from '../combat-direct-sp.js'
 import { resetHitSpOnSkillStart, prepareHitSp, applySpRecovery } from '../combat-hit-sp.js'
 import { recordAcceptedCharacterSkill } from '../character-skill-progress.js'
 import { recordPeipeiRelease } from '../peipei-release-progress.js'
+import { clearMorwynConsumeSource, morwynConsumeCandidate, morwynConsumeObserver } from '../morwyn-consume-progress.js'
 import { recordCathbelleRelease } from '../cathbelle-release-progress.js'
 import { rubyConsumeObserver, clearRubyConsumeSource } from '../ruby-consume-progress.js'
 import { overlimitDamageElement, recordOverlimitDamageReport } from '../overlimit-damage-progress.js'
@@ -220,6 +221,7 @@ export function registerCombat(on) {
         if (cultPreviewSkill(c, r)) return
         const id = skillActorKey(c, r, r.skill?.skill_id)
         clearRubyConsumeSource(c, id, r)
+        clearMorwynConsumeSource(c, r)
         if (currentCaptureResult(c.state, id)) return
         ensure(r.skill?.skill_id > 0, 'Missing skill')
         const battle = combatState(c.state, c.now)
@@ -430,6 +432,7 @@ export function registerCombat(on) {
             automaticGuards,
             secondStages,
             rubyConsumption,
+            morwynConsumption,
             characterBreaks,
             continuousHits,
             characterDamageCounts,
@@ -974,6 +977,10 @@ export function registerCombat(on) {
                     rubyConsumption ??= rubyConsumeObserver(c)
                     rubyConsumption.element(e, priorTeachingElement)
                 }
+                if (morwynConsumption || morwynConsumeCandidate(e) || c.state.combat.morwynConsumeRuntime?.pending) {
+                    morwynConsumption ??= morwynConsumeObserver(c)
+                    morwynConsumption.element(e, priorTeachingElement)
+                }
                 observeNpcWeatherExecution(c, e)
                 observeTeachingElement(c, e, priorTeachingElement)
                 observeServerBreakElement(c, e, priorTeachingElement)
@@ -1070,6 +1077,7 @@ export function registerCombat(on) {
         automaticGuards?.finish()
         secondStages?.finish()
         if (rubyConsumption?.finish()) notifyConditionAchievements(c, 'ruby-consume')
+        if (morwynConsumption?.finish()) notifyConditionAchievements(c, 'morwyn-consume')
         characterBreaks?.finish()
         continuousHits?.finish()
         if (characterHealingCounts)

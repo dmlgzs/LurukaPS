@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
+import { committedPlayer } from './helpers/committed-player.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
@@ -140,7 +141,7 @@ test('accepted pet signatures satisfy the native millisecond window without repl
             'SkillStart remains a no-reply report',
         )
         assert.equal(
-            JSON.parse(sql().state).petSkillWindowProgress.best[5],
+            committedPlayer(f.store, session.id).persisted.petSkillWindowProgress.best[5],
             3,
             'the first achieved window is durable immediately',
         )

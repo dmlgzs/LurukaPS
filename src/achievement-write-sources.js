@@ -105,6 +105,7 @@ for (const [field, key] of [
     ['mapleSecondStageProgress', 'maple-second-stage'],
     ['cathbelleReleaseProgress', 'cathbelle-release'],
     ['peipeiReleaseProgress', 'peipei-release'],
+    ['morwynConsumeProgress', 'morwyn-consume'],
     ['rubyConsumeProgress', 'ruby-consume'],
 ])
     sources(field, key)

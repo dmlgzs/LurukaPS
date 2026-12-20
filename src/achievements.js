@@ -28,6 +28,7 @@ const verifiedSources = new Set([
     'hero-skill-use',
     'character-skill',
     'peipei-release',
+    'morwyn-consume',
     'character-summon-damage',
     'lumi-damage',
     'xiangzi-summon-damage',
@@ -118,9 +119,14 @@ function projectFromSource(rule) {
     return (
         Boolean(rule.terminalMessage) ||
         (rule.supported &&
-            (['capture-talent', 'mount-no-food', 'ruby-consume', 'cathbelle-release', 'peipei-release'].includes(
-                rule.sourceKey,
-            ) ||
+            ([
+                'capture-talent',
+                'mount-no-food',
+                'ruby-consume',
+                'cathbelle-release',
+                'peipei-release',
+                'morwyn-consume',
+            ].includes(rule.sourceKey) ||
                 [13036, 15039, 15081, 13093, 16020, 15043, 13005, 15041].includes(rule.tokens?.[0])))
     )
 }
@@ -399,6 +405,7 @@ const progressSources = new Map([
     ['characterSkillUseProgress', 'character-skill'],
     ['cathbelleReleaseProgress', 'cathbelle-release'],
     ['peipeiReleaseProgress', 'peipei-release'],
+    ['morwynConsumeProgress', 'morwyn-consume'],
     ['faridahPursuitProgress', 'faridah-pursuit'],
     ['mittySpawnProgress', 'mitty-spawn'],
     ['characterSummonDamageProgress', 'character-summon-damage'],
