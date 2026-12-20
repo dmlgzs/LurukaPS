@@ -377,11 +377,13 @@ export function canBreakTarget(c, id) {
     const view = effectValues(c.state.combat, c)
     if (!view) return true
     const { token, rows } = view
-    if (rows.every((row) => row && configFor(row.buff?.cfg_id)?.canBreak !== false)) {
+    // Native Combine reports the incoming object before merging and freeing
+    // it. Keep its provenance, but only active receivers can block Break.
+    if (rows.every((row) => row && (row.op === 7 || configFor(row.buff?.cfg_id)?.canBreak !== false))) {
         c.unrestrictedElements = token
         return true
     }
-    return !rows.some((row) => row.tar_id === id && configFor(row.buff?.cfg_id)?.canBreak === false)
+    return !rows.some((row) => row.tar_id === id && row.op !== 7 && configFor(row.buff?.cfg_id)?.canBreak === false)
 }
 export function observeServerBreakHurt(c, hurt) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
