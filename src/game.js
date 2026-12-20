@@ -1731,6 +1731,11 @@ export class Game {
                 e.name === 'CSProtoShopBuyItems' ||
                 e.name === 'CSProtoClientBehaviourRecord' ||
                 (deferredTaskProgress.has(e.name) && durableProgress.has(e.name)))
+        // These ordinary reports keep their existing commit/observer path.
+        // A local COW draft retains untouched collections by identity instead
+        // of restoring a mutable account and comparing all of it on save.
+        const localCombatBoundary =
+            this.store.layoutVersion === 5 && ['CSProtoComboStart', 'CSProtoComboEnd'].includes(e.name)
         // This local notification has no player-state or task side effects.
         // Keep the existing login guard, and bypass every ordinary observer/write.
         if (e.name === 'CSProtoSetNewerFlag') return [reply(invokeResourceHandler(handler, { id: session.id }, r))]
@@ -2723,6 +2728,7 @@ export class Game {
                         // whole saved account solely for this notification.
                         local:
                             localDurable ||
+                            localCombatBoundary ||
                             presence ||
                             ecology ||
                             sceneLoaded ||

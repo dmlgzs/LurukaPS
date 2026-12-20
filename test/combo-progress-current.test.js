@@ -4,6 +4,8 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { parseRewards } from '../src/rewards.js'
+import { committedPlayer } from './helpers/committed-player.js'
+import { isQueryDraft } from '../src/query-draft.js'
 
 test('matched native combo reports record lifetime peaks with exact uint64 damage and atomic achievement settlement', () => {
     const f = petModelFixture('combo-progress-current'),
@@ -13,6 +15,20 @@ test('matched native combo reports record lifetime peaks with exact uint64 damag
         state = () => f.state(),
         decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
     const sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id)
+    if (f.store.layoutVersion === 5) {
+        const transact = f.store.transact
+        f.store.transact = function (id, message, apply, options) {
+            if ([11231, 11232].includes(message)) {
+                assert.equal(options.local, true)
+                const run = apply
+                apply = (draft, tx) => {
+                    assert(isQueryDraft(draft))
+                    return run(draft, tx)
+                }
+            }
+            return transact.call(this, id, message, apply, options)
+        }
+    }
     try {
         const model = achievementCatalogue(f.tables),
             ids = [5030043, 5030044, 5030045, 5030046, 5030047, 5030048]
@@ -71,7 +87,7 @@ test('matched native combo reports record lifetime peaks with exact uint64 damag
         )
         assert.equal(state().comboProgress.maxCount, 100)
         assert.equal(state().comboProgress.maxDamage, '50000')
-        assert.equal(JSON.parse(sql().state).comboProgress.maxDamage, '50000')
+        assert.equal(committedPlayer(f.store, session.id).persisted.comboProgress.maxDamage, '50000')
         const notices = packets
             .filter((p) => p.id === 9900)
             .map(decode)
