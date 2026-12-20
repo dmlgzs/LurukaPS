@@ -1,0 +1,190 @@
+{
+  "version": 1,
+  "model": "qualified-avatar-copy-and-canonical-receiver-gain",
+  "direct": [
+    {
+      "hero": 199001,
+      "skill": 19900112,
+      "element": 199001260,
+      "overflow": 199001261,
+      "skillIndex": 0,
+      "behavior": -1226408973,
+      "amount": 1,
+      "compare": 5,
+      "asset": "Assets/Program/Battle/Character/Config/Hero/199001/SubSkill/ast_17200661103030001.asset"
+    },
+    {
+      "hero": 199002,
+      "skill": 19900212,
+      "element": 199001260,
+      "overflow": 199001261,
+      "skillIndex": 0,
+      "behavior": 360099505,
+      "amount": 1,
+      "compare": 5,
+      "asset": "Assets/Program/Battle/Character/Config/Hero/199002/SubSkill/ast_17200659803060001.asset"
+    }
+  ],
+  "receivers": [
+    {
+      "id": 150,
+      "attribute": "Fire",
+      "maximum": 5,
+      "type": "ConfigTStackElementParams",
+      "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_150.asset",
+      "combineType": 4,
+      "snapshot": false
+    },
+    {
+      "id": 250,
+      "attribute": "Thunder",
+      "maximum": 5,
+      "type": "ConfigTStackElementParams",
+      "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_250.asset",
+      "combineType": 4,
+      "snapshot": false
+    },
+    {
+      "id": 350,
+      "attribute": "Ice",
+      "maximum": 5,
+      "type": "ConfigTStackElementParams",
+      "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_350.asset",
+      "combineType": 4,
+      "snapshot": false
+    },
+    {
+      "id": 450,
+      "attribute": "Dark",
+      "maximum": 5,
+      "type": "ConfigTStackElementParams",
+      "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_450.asset",
+      "combineType": 4,
+      "snapshot": false
+    },
+    {
+      "id": 550,
+      "attribute": "Wood",
+      "maximum": 5,
+      "type": "ConfigTStackElementParams",
+      "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_550.asset",
+      "combineType": 4,
+      "snapshot": false
+    },
+    {
+      "id": 650,
+      "attribute": "Earth",
+      "maximum": 5,
+      "type": "ConfigTStackElementParams",
+      "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_650.asset",
+      "combineType": 4,
+      "snapshot": false
+    },
+    {
+      "id": 750,
+      "attribute": "Wind",
+      "maximum": 5,
+      "type": "ConfigTStackElementParams",
+      "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_750.asset",
+      "combineType": 4,
+      "snapshot": false
+    },
+    {
+      "id": 850,
+      "attribute": "Aqua",
+      "maximum": 5,
+      "type": "ConfigTStackElementParams",
+      "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_850.asset",
+      "combineType": 4,
+      "snapshot": false
+    },
+    {
+      "id": 950,
+      "attribute": "Lumiere",
+      "maximum": 5,
+      "type": "ConfigTStackElementParams",
+      "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_950.asset",
+      "combineType": 4,
+      "snapshot": false
+    }
+  ],
+  "sources": {
+    "azurconfig": {
+      "packageVersion": "35418184",
+      "sha256": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102"
+    },
+    "vstring": {
+      "packageVersion": "35418184",
+      "sha256": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192"
+    }
+  },
+  "assemblySha256": "f1210c3b4f47ca1112ab0287de037cfcabf911ef2b966e50883fb1c478a99dcc",
+  "schemaSha256": "2763cd1ac6e5e203b4001de91eafb93b5bd2abfcdb5d3ece0fe0d8d57a715f15",
+  "evidence": [
+    {
+      "file": "starborn-199001-special-elements.json",
+      "sha256": "d9ef1213bb452b1b9ac1526c19d27ad1fbaab0170a612a4ab4fc811a4588b49e"
+    },
+    {
+      "file": "starborn-199002-special-elements.json",
+      "sha256": "41bf31684b3592db7df34f2b4af1d61ee8e7bdab85b76c868e5d25cb6222c9dd"
+    }
+  ],
+  "unrelatedTraceIssues": [
+    {
+      "hero": 199001,
+      "skill": 19900142,
+      "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_19900142.asset', 0)"
+    },
+    {
+      "hero": 199001,
+      "skill": 19900143,
+      "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_19900143.asset', 0)"
+    },
+    {
+      "hero": 199001,
+      "skill": 19900144,
+      "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_19900144.asset', 0)"
+    },
+    {
+      "hero": 199001,
+      "skill": 19900145,
+      "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_19900145.asset', 0)"
+    },
+    {
+      "hero": 199001,
+      "skill": 19900146,
+      "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_19900146.asset', 0)"
+    },
+    {
+      "hero": 199001,
+      "skill": 19900147,
+      "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_19900147.asset', 0)"
+    },
+    {
+      "hero": 199002,
+      "skill": 19900243,
+      "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_19900243.asset', 0)"
+    },
+    {
+      "hero": 199002,
+      "skill": 19900244,
+      "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_19900244.asset', 0)"
+    },
+    {
+      "hero": 199002,
+      "skill": 19900245,
+      "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_19900245.asset', 0)"
+    },
+    {
+      "hero": 199002,
+      "skill": 19900246,
+      "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_19900246.asset', 0)"
+    },
+    {
+      "hero": 199002,
+      "skill": 19900247,
+      "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_19900247.asset', 0)"
+    }
+  ]
+}

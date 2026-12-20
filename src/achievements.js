@@ -22,6 +22,7 @@ import {
 const verifiedSources = new Set([
     'chat-behavior',
     'youyou-heavy-hit',
+    'starborn-copy',
     'birthday-mail',
     'weekly-clears',
     'duel-victories',
@@ -404,6 +405,7 @@ export function achievementSnapshot(tables, state, now, selection, entry = false
 // time windows and mixed conditions keep their ordinary observation.
 // Shared skill and damage writers receive a ledger field, not a condition ID.
 const progressSources = new Map([
+    ['starbornCopyProgress', 'starborn-copy'],
     ['petSignatureUseProgress', 'pet-signature-use'],
     ['heroSkillUseProgress', 'hero-skill-use'],
     ['characterSkillUseProgress', 'character-skill'],

@@ -29,6 +29,7 @@ const notices = [
     ['bossRageProgress', 'boss-rage'],
     ['pengpengHitProgress', 'pengpeng-hit'],
     ['youyouHeavyHitProgress', 'youyou-heavy-hit'],
+    ['starbornCopyProgress', 'starborn-copy'],
     ['metsaPickupProgress', 'metsa-pickup'],
     ['faridahPursuitProgress', 'faridah-pursuit'],
     ['lilyGuardProgress', 'lily-guard'],

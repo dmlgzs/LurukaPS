@@ -13,6 +13,7 @@ import { resetHitSpOnSkillStart, prepareHitSp, applySpRecovery } from '../combat
 import { recordAcceptedCharacterSkill } from '../character-skill-progress.js'
 import { recordPeipeiRelease } from '../peipei-release-progress.js'
 import { clearMorwynConsumeSource, morwynConsumeCandidate, morwynConsumeObserver } from '../morwyn-consume-progress.js'
+import { clearStarbornCopySource, starbornCopyCandidate, starbornCopyObserver } from '../starborn-copy-progress.js'
 import { recordCathbelleRelease } from '../cathbelle-release-progress.js'
 import { rubyConsumeObserver, clearRubyConsumeSource } from '../ruby-consume-progress.js'
 import { overlimitDamageElement, recordOverlimitDamageReport } from '../overlimit-damage-progress.js'
@@ -225,6 +226,7 @@ export function registerCombat(on) {
         const id = skillActorKey(c, r, r.skill?.skill_id)
         clearRubyConsumeSource(c, id, r)
         clearMorwynConsumeSource(c, r)
+        clearStarbornCopySource(c, r)
         if (currentCaptureResult(c.state, id)) return
         ensure(r.skill?.skill_id > 0, 'Missing skill')
         const battle = combatState(c.state, c.now)
@@ -436,6 +438,7 @@ export function registerCombat(on) {
             secondStages,
             rubyConsumption,
             morwynConsumption,
+            copiedMarks,
             characterBreaks,
             dragonBreaks,
             continuousHits,
@@ -994,6 +997,10 @@ export function registerCombat(on) {
                     morwynConsumption ??= morwynConsumeObserver(c)
                     morwynConsumption.element(e, priorTeachingElement)
                 }
+                if (copiedMarks || starbornCopyCandidate(e) || c.state.combat.starbornCopyRuntime?.pending) {
+                    copiedMarks ??= starbornCopyObserver(c)
+                    copiedMarks.element(e, priorTeachingElement)
+                }
                 observeNpcWeatherExecution(c, e)
                 observeTeachingElement(c, e, priorTeachingElement)
                 observeServerBreakElement(c, e, priorTeachingElement)
@@ -1091,6 +1098,7 @@ export function registerCombat(on) {
         secondStages?.finish()
         if (rubyConsumption?.finish()) notifyConditionAchievements(c, 'ruby-consume')
         if (morwynConsumption?.finish()) notifyConditionAchievements(c, 'morwyn-consume')
+        copiedMarks?.finish()
         characterBreaks?.finish()
         dragonBreaks?.finish()
         continuousHits?.finish()
