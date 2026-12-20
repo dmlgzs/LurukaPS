@@ -6,8 +6,9 @@ import { npc501Fixture } from './npc-arena-501-fixture.js'
 import { arenaElementMetadata, arenaConfiguredInjections } from '../src/npc-kibo-elements.js'
 
 test('element relationship catalogue uses actual current sources and changed bindings while real501 enters and exits with no legacy fallback', () => {
-    const f = npc501Fixture('npc-elements-source-current')
+    const f = npc501Fixture('npc-elements-source-current', { layoutVersion: 5 })
     try {
+        assert.equal(f.store.layoutVersion, 5)
         const catalogue = JSON.parse(
                 fs.readFileSync(new URL('../configs/npc-arena-elements.json', import.meta.url), 'utf8'),
             ),
@@ -23,6 +24,20 @@ test('element relationship catalogue uses actual current sources and changed bin
         assert.equal(arenaElementMetadata(109001394).status, 'resolved')
         assert.equal(arenaElementMetadata(109001394).type, 'ConfigTBuffElementParams')
         assert.equal(arenaElementMetadata(112001302).status, 'resolved')
+        // Current resources agree on this formerly conflicting ID. Both
+        // aliases now have no children; do not retain its old injection edge.
+        assert.equal(arenaElementMetadata(111001054).status, 'resolved')
+        assert.deepEqual(arenaElementMetadata(111001054).injections, [])
+        assert.equal(arenaConfiguredInjections(111001054, 111001059).status, 'not-listed')
+        // The current trigger adds an SP child before its existing child.
+        assert.equal(arenaElementMetadata(533810003).type, 'ConfigTSpElementParams')
+        const spChild = arenaConfiguredInjections(533810001, 533810003),
+            priorChild = arenaConfiguredInjections(533810001, 533810002)
+        assert.equal(spChild.status, 'configured')
+        assert.equal(spChild.paths[0].policy, 'parent-before-parse')
+        assert.equal(spChild.paths[0].path, 'triggerEffectList[0]')
+        assert.equal(priorChild.status, 'configured')
+        assert.equal(priorChild.paths[0].path, 'triggerEffectList[1]')
         const relation = arenaConfiguredInjections(600030, 600083)
         assert.equal(relation.status, 'configured')
         assert.equal(relation.paths[0].policy, 'parent-after-parse')

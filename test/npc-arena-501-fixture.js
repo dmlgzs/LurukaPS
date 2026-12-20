@@ -6,11 +6,11 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { group } from '../src/handlers/common.js'
 
-export function npcArenaFixture(openId, duelId = 501) {
+export function npcArenaFixture(openId, duelId = 501, storeOptions) {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),
         protocol = new Protocol(cfg.base),
-        store = new Store(':memory:')
+        store = new Store(':memory:', storeOptions)
     let nowMs = 1800000000000,
         sequence = 1,
         session = {}
@@ -136,6 +136,6 @@ export function npcArenaFixture(openId, duelId = 501) {
     }
 }
 
-export function npc501Fixture(openId) {
-    return npcArenaFixture(openId, 501)
+export function npc501Fixture(openId, storeOptions) {
+    return npcArenaFixture(openId, 501, storeOptions)
 }

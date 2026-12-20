@@ -1,31 +1,31 @@
 {
     "schema": 1,
     "origin": "CURRENT_CLIENT_STATIC",
-    "object_assets": 28526,
-    "root_assets": 24936,
+    "object_assets": 28552,
+    "root_assets": 24962,
     "sources": {
         "azurconfig": {
-            "packageVersion": "3217420",
-            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+            "packageVersion": "35418184",
+            "sha256": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102"
         },
         "vstring": {
-            "packageVersion": "3217420",
-            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+            "packageVersion": "35418184",
+            "sha256": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192"
         }
     },
-    "azurconfig_sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
-    "vstring_sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
-    "schema_sha256": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
-    "assembly_sha256": "7caa834e06c6b4bdc6a2d0300f20cc88314102895a9abbfd5342c339b3d74ae0",
+    "azurconfig_sha256": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+    "vstring_sha256": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+    "schema_sha256": "2763cd1ac6e5e203b4001de91eafb93b5bd2abfcdb5d3ece0fe0d8d57a715f15",
+    "assembly_sha256": "f1210c3b4f47ca1112ab0287de037cfcabf911ef2b966e50883fb1c478a99dcc",
     "generator_sha256": "9abbbd0d22971308a4fa0ae627e96f250d8e800901be6c55e143dbb4eac04dd3",
     "collector_sha256": "ea225fce7aaba0c3104a2cc301e4595a38d2577ea4d331afe0d9e279ed09cba4",
     "policy_il_sha256": {
-        "BuffElement.il": "614b2daf80d2461d71029749660caac9d25c8aa357f8f574c00866d18f70f66a",
-        "StackElement.il": "ad807a51d49f71c14a52bb44365981a42ea9dbb6cd5849a5180fcf452acc9177",
-        "WeatherControlElement.il": "8345020bdbaff022c3291f9eda4e8ce4e4f153bb9bf150566bf87194aad5719e",
-        "TriggerElement.il": "2de06ca7110e1e342ee2fc8e0d00cafeea6d2bb4609c85935fe5155a9ed8289f",
-        "ElementInjectorExecutor.il": "77c009e8b435bae496558584b356956fa7a5a58421d9748acd0ff3a7cf126a5f",
-        "EffectExecutorFactory.il": "0b3528510ec9e8c383d049c37e9ae31018455aafa37aaa8f25635c20aadc4371"
+        "BuffElement.il": "c4059dae3d23923416c5fbe09133686233d725937e8feb2f328edaa7ede0d769",
+        "StackElement.il": "38f4b1a85d94a8d7b62af6ee253a77fd9a72945695aa95793e8c74abaa09a59f",
+        "WeatherControlElement.il": "08d2cdf7ff2ef4a9b62f35ccfb7899b28a2f2ac65a5de7e2f39708f99c7946eb",
+        "TriggerElement.il": "683a5ffa4327b92443469629ef96f405ff28b8c0275956519ba90a0ea53af9c0",
+        "ElementInjectorExecutor.il": "bf23dbf258d8c112a84b33414e7a96fe53d349f189dea217abe2ec6bc7841777",
+        "EffectExecutorFactory.il": "967e8cce47a5e1fabf010df2436f0ef34bc4a8bb64ea4d36c9df69b75eda2835"
     },
     "invalid": [
         {
@@ -11959,6 +11959,7 @@
         "111001051": {"config":{"type":"ConfigTFxElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001051.asset","local_id":"0"},{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Hero/111001.asset","local_id":"5711277221556162935"}]},
         "111001052": {"config":{"type":"ConfigTBuffElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001052.asset","local_id":"0"},{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Hero/111001.asset","local_id":"16513746601144812282"}]},
         "111001053": {"config":{"type":"ConfigTTriggerElementParams","snapshot":false,"isLasting":false,"injections":[],"trigger":{"time_first_frame":false,"zero_effect_count":0}},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001053.asset","local_id":"0"}]},
+        "111001054": {"config":{"type":"ConfigTBuffElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001054.asset","local_id":"0"},{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Hero/111001.asset","local_id":"816174406083634978"}]},
         "111001055": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001055.asset","local_id":"0"},{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Hero/111001.asset","local_id":"10880767183609998246"}]},
         "111001057": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001057.asset","local_id":"0"},{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Hero/111001.asset","local_id":"7361889221114195829"}]},
         "111001059": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001059.asset","local_id":"0"},{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Hero/111001.asset","local_id":"269147520863330231"}]},
@@ -23924,7 +23925,7 @@
         "533808002": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533808002.asset","local_id":"0"}]},
         "533809001": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533809001.asset","local_id":"0"}]},
         "533809002": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533809002.asset","local_id":"0"}]},
-        "533810001": {"config":{"type":"ConfigTTriggerElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"triggerEffectList[0]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533810002.asset","local_id":"0","status":"resolved","config_id":533810002}],"trigger":{"time_first_frame":false,"zero_effect_count":0}},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533810001.asset","local_id":"0"}]},
+        "533810001": {"config":{"type":"ConfigTTriggerElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"triggerEffectList[0]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533810003.asset","local_id":"0","status":"resolved","config_id":533810003},{"path":"triggerEffectList[1]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533810002.asset","local_id":"0","status":"resolved","config_id":533810002}],"trigger":{"time_first_frame":false,"zero_effect_count":0}},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533810001.asset","local_id":"0"}]},
         "533810002": {"config":{"type":"ConfigTSpElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533810002.asset","local_id":"0"}]},
         "533811001": {"config":{"type":"ConfigTTriggerElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"triggerEffectList[0]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533811002.asset","local_id":"0","status":"resolved","config_id":533811002}],"trigger":{"time_first_frame":false,"zero_effect_count":0}},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533811001.asset","local_id":"0"}]},
         "533811002": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533811002.asset","local_id":"0"}]},
@@ -25158,6 +25159,32 @@
         "310001010": {"config":{"type":"ConfigTBuffElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Enemy/310001.asset","local_id":"1944218674976459434"}]},
         "500007058": {"config":{"type":"ConfigTBuffElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Pet/500007.asset","local_id":"2698200625935555785"}]},
         "50030027": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Common/5003.asset","local_id":"3965324185198465095"}]},
+        "101014155": {"config":{"type":"ConfigTConditionalSelectionElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_101014155.asset","local_id":"0"}]},
+        "103002462": {"config":{"type":"ConfigTConditionalSelectionElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_103002462.asset","local_id":"0"}]},
+        "111001590": {"config":{"type":"ConfigTBuffElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"injectElementDataList[0]","policy":"parent-after-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001591.asset","local_id":"0","status":"resolved","config_id":111001591},{"path":"injectElementDataList[1]","policy":"parent-after-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001592.asset","local_id":"0","status":"resolved","config_id":111001592},{"path":"injectElementDataList[2]","policy":"parent-after-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001593.asset","local_id":"0","status":"resolved","config_id":111001593},{"path":"injectElementDataList[3]","policy":"parent-after-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001594.asset","local_id":"0","status":"resolved","config_id":111001594},{"path":"injectElementDataList[4]","policy":"parent-after-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001595.asset","local_id":"0","status":"resolved","config_id":111001595},{"path":"injectElementDataList[5]","policy":"parent-after-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001596.asset","local_id":"0","status":"resolved","config_id":111001596}]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001590.asset","local_id":"0"}]},
+        "111001591": {"config":{"type":"ConfigTTriggerElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"triggerEffectList[0]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001603.asset","local_id":"0","status":"resolved","config_id":111001603},{"path":"triggerEffectList[1]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001054.asset","local_id":"0","status":"resolved","config_id":111001054},{"path":"triggerEffectList[2]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001610.asset","local_id":"0","status":"resolved","config_id":111001610}],"trigger":{"time_first_frame":false,"zero_effect_count":0}},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001591.asset","local_id":"0"}]},
+        "111001592": {"config":{"type":"ConfigTTriggerElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"triggerEffectList[0]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001609.asset","local_id":"0","status":"resolved","config_id":111001609},{"path":"triggerEffectList[1]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001604.asset","local_id":"0","status":"resolved","config_id":111001604},{"path":"triggerEffectList[2]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001054.asset","local_id":"0","status":"resolved","config_id":111001054},{"path":"triggerEffectList[3]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001610.asset","local_id":"0","status":"resolved","config_id":111001610}],"trigger":{"time_first_frame":false,"zero_effect_count":0}},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001592.asset","local_id":"0"}]},
+        "111001593": {"config":{"type":"ConfigTTriggerElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"triggerEffectList[0]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001609.asset","local_id":"0","status":"resolved","config_id":111001609},{"path":"triggerEffectList[1]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001605.asset","local_id":"0","status":"resolved","config_id":111001605},{"path":"triggerEffectList[2]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001054.asset","local_id":"0","status":"resolved","config_id":111001054},{"path":"triggerEffectList[3]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001610.asset","local_id":"0","status":"resolved","config_id":111001610}],"trigger":{"time_first_frame":false,"zero_effect_count":0}},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001593.asset","local_id":"0"}]},
+        "111001594": {"config":{"type":"ConfigTTriggerElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"triggerEffectList[0]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001609.asset","local_id":"0","status":"resolved","config_id":111001609},{"path":"triggerEffectList[1]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001606.asset","local_id":"0","status":"resolved","config_id":111001606},{"path":"triggerEffectList[2]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001054.asset","local_id":"0","status":"resolved","config_id":111001054},{"path":"triggerEffectList[3]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001610.asset","local_id":"0","status":"resolved","config_id":111001610}],"trigger":{"time_first_frame":false,"zero_effect_count":0}},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001594.asset","local_id":"0"}]},
+        "111001595": {"config":{"type":"ConfigTTriggerElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"triggerEffectList[0]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001609.asset","local_id":"0","status":"resolved","config_id":111001609},{"path":"triggerEffectList[1]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001607.asset","local_id":"0","status":"resolved","config_id":111001607},{"path":"triggerEffectList[2]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001054.asset","local_id":"0","status":"resolved","config_id":111001054},{"path":"triggerEffectList[3]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001610.asset","local_id":"0","status":"resolved","config_id":111001610}],"trigger":{"time_first_frame":false,"zero_effect_count":0}},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001595.asset","local_id":"0"}]},
+        "111001596": {"config":{"type":"ConfigTTriggerElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"triggerEffectList[0]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001609.asset","local_id":"0","status":"resolved","config_id":111001609},{"path":"triggerEffectList[1]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001608.asset","local_id":"0","status":"resolved","config_id":111001608},{"path":"triggerEffectList[2]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001054.asset","local_id":"0","status":"resolved","config_id":111001054},{"path":"triggerEffectList[3]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001610.asset","local_id":"0","status":"resolved","config_id":111001610}],"trigger":{"time_first_frame":false,"zero_effect_count":0}},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001596.asset","local_id":"0"}]},
+        "111001597": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001597.asset","local_id":"0"}]},
+        "111001598": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001598.asset","local_id":"0"}]},
+        "111001599": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001599.asset","local_id":"0"}]},
+        "111001600": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001600.asset","local_id":"0"}]},
+        "111001601": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001601.asset","local_id":"0"}]},
+        "111001602": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001602.asset","local_id":"0"}]},
+        "111001603": {"config":{"type":"ConfigTBuffElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"injectElementDataList[0]","policy":"parent-after-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001597.asset","local_id":"0","status":"resolved","config_id":111001597}]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001603.asset","local_id":"0"}]},
+        "111001604": {"config":{"type":"ConfigTBuffElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"injectElementDataList[0]","policy":"parent-after-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001598.asset","local_id":"0","status":"resolved","config_id":111001598}]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001604.asset","local_id":"0"}]},
+        "111001605": {"config":{"type":"ConfigTBuffElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"injectElementDataList[0]","policy":"parent-after-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001599.asset","local_id":"0","status":"resolved","config_id":111001599}]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001605.asset","local_id":"0"}]},
+        "111001606": {"config":{"type":"ConfigTBuffElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"injectElementDataList[0]","policy":"parent-after-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001600.asset","local_id":"0","status":"resolved","config_id":111001600}]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001606.asset","local_id":"0"}]},
+        "111001607": {"config":{"type":"ConfigTBuffElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"injectElementDataList[0]","policy":"parent-after-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001601.asset","local_id":"0","status":"resolved","config_id":111001601}]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001607.asset","local_id":"0"}]},
+        "111001608": {"config":{"type":"ConfigTBuffElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"injectElementDataList[0]","policy":"parent-after-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001602.asset","local_id":"0","status":"resolved","config_id":111001602}]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001608.asset","local_id":"0"}]},
+        "111001609": {"config":{"type":"ConfigTImmuneElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001609.asset","local_id":"0"}]},
+        "111001610": {"config":{"type":"ConfigTBuffElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001610.asset","local_id":"0"}]},
+        "111001611": {"config":{"type":"ConfigTTriggerElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"triggerEffectList[0]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001609.asset","local_id":"0","status":"resolved","config_id":111001609},{"path":"triggerEffectList[1]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001608.asset","local_id":"0","status":"resolved","config_id":111001608},{"path":"triggerEffectList[2]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001054.asset","local_id":"0","status":"resolved","config_id":111001054},{"path":"triggerEffectList[3]","policy":"parent-before-parse","asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001610.asset","local_id":"0","status":"resolved","config_id":111001610}],"trigger":{"time_first_frame":false,"zero_effect_count":0}},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001611.asset","local_id":"0"}]},
+        "480141037": {"config":{"type":"ConfigTDamageElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_480141037.asset","local_id":"0"}]},
+        "533810003": {"config":{"type":"ConfigTSpElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_533810003.asset","local_id":"0"}]},
         "111001036": {"config":{"type":"ConfigTLayerControlElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Hero/111001.asset","local_id":"8186537721709983795"}]},
         "50030044": {"config":{"type":"ConfigTTriggerElementParams","snapshot":false,"isLasting":false,"injections":[{"path":"triggerEffectList[0]","policy":"parent-before-parse","status":"null"}],"trigger":{"time_first_frame":false,"zero_effect_count":0}},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Common/5003.asset","local_id":"2967183637434068861"}]},
         "50030059": {"config":{"type":"ConfigTChangePropertyElementParams","snapshot":false,"isLasting":false,"injections":[]},"sources":[{"asset":"Assets/ResourcesAssets/Config/Battle/Element/Common/5003.asset","local_id":"4750428829308452001"}]},
@@ -31523,45 +31550,6 @@
                 {
                     "asset": "Assets/ResourcesAssets/Config/Battle/Element/Hero/102001.asset",
                     "local_id": "12900760928419919128"
-                }
-            ]
-        }
-    ],
-    "111001054": [
-        {
-            "config": {
-                "type": "ConfigTBuffElementParams",
-                "snapshot": false,
-                "isLasting": false,
-                "injections": [
-                    {
-                        "path": "injectElementDataList[0]",
-                        "policy": "parent-after-parse",
-                        "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001059.asset",
-                        "local_id": "0",
-                        "status": "resolved",
-                        "config_id": 111001059
-                    }
-                ]
-            },
-            "sources": [
-                {
-                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_111001054.asset",
-                    "local_id": "0"
-                }
-            ]
-        },
-        {
-            "config": {
-                "type": "ConfigTBuffElementParams",
-                "snapshot": false,
-                "isLasting": false,
-                "injections": []
-            },
-            "sources": [
-                {
-                    "asset": "Assets/ResourcesAssets/Config/Battle/Element/Hero/111001.asset",
-                    "local_id": "816174406083634978"
                 }
             ]
         }
