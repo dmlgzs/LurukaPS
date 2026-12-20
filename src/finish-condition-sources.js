@@ -116,6 +116,7 @@ import { teraraHealRule, teraraHealValue } from './terara-heal-progress.js'
 import { xiaoyuBuffRule, xiaoyuBuffValue } from './xiaoyu-buff-progress.js'
 import { nonoBreakRule, nonoBreakValue } from './nono-break-progress.js'
 import { abbyBreakRule, abbyBreakValue } from './abby-break-progress.js'
+import { bossRageRule, bossRageValue } from './boss-rage-progress.js'
 import { pengpengHitRule, pengpengHitValue } from './pengpeng-hit-progress.js'
 import { mittySpawnRule, mittySpawnValue } from './mitty-spawn-progress.js'
 import { metsaPickupRule, metsaPickupValue } from './metsa-pickup-progress.js'
@@ -235,6 +236,7 @@ function registry() {
     bind('xiaoyu-buff', [16065], xiaoyuBuffRule, xiaoyuBuffValue)
     bind('nono-break', [16054], nonoBreakRule, nonoBreakValue)
     bind('abby-break', [16063], abbyBreakRule, abbyBreakValue)
+    bind('boss-rage', [16026], bossRageRule, bossRageValue)
     bind('pengpeng-hit', [16061], pengpengHitRule, pengpengHitValue)
     bind('mitty-spawn', [16062], mittySpawnRule, mittySpawnValue)
     bind('metsa-pickup', [16064], metsaPickupRule, metsaPickupValue)

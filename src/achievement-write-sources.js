@@ -98,6 +98,7 @@ for (const [field, key] of [
     ['xiaoyuBuffProgress', 'xiaoyu-buff'],
     ['nonoBreakProgress', 'nono-break'],
     ['abbyBreakProgress', 'abby-break'],
+    ['bossRageProgress', 'boss-rage'],
     ['pengpengHitProgress', 'pengpeng-hit'],
     ['mittySpawnProgress', 'mitty-spawn'],
     ['metsaPickupProgress', 'metsa-pickup'],

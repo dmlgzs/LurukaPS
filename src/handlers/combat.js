@@ -31,6 +31,7 @@ import { noDamageHeroLossObserver, settleNoDamageBossDeaths } from '../world-bos
 import { xiaoyuBuffAddCandidate, xiaoyuBuffObserver } from '../xiaoyu-buff-progress.js'
 import { nonoBreakObserver } from '../nono-break-progress.js'
 import { abbyBreakObserver } from '../abby-break-progress.js'
+import { bossRageCandidate, recordBossRage } from '../boss-rage-progress.js'
 import { pengpengHitCandidate, pengpengHitObserver } from '../pengpeng-hit-progress.js'
 import { mittySpawnCandidate, mittySpawnObserver } from '../mitty-spawn-progress.js'
 import { metsaPickupCandidate, metsaPickupObserver } from '../metsa-pickup-progress.js'
@@ -974,6 +975,7 @@ export function registerCombat(on) {
                     )
                 }
                 recordArenaControlEvent(c, e)
+                if (bossRageCandidate(e)) recordBossRage(c, e, priorTeachingElement, r.base_time)
                 recordArenaElementOrigin(c, e)
                 recordArenaDamageElement(c, e)
                 recordArenaGuideCost(c, e)

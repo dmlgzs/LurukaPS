@@ -26,6 +26,7 @@ const notices = [
     ['xiaoyuBuffProgress', 'xiaoyu-buff'],
     ['nonoBreakProgress', 'nono-break'],
     ['abbyBreakProgress', 'abby-break'],
+    ['bossRageProgress', 'boss-rage'],
     ['pengpengHitProgress', 'pengpeng-hit'],
     ['metsaPickupProgress', 'metsa-pickup'],
     ['faridahPursuitProgress', 'faridah-pursuit'],
