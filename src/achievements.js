@@ -20,6 +20,7 @@ import {
 // Compile static policy once per Tables instance. Only condition values and
 // receipt validity depend on the player or clock.
 const verifiedSources = new Set([
+    'chat-behavior',
     'birthday-mail',
     'weekly-clears',
     'duel-victories',

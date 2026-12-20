@@ -5,6 +5,7 @@ import { isChatMuted, legacyChatBans, chatRoutingInfo } from '../chat-shields.js
 import { selectedChatBubble } from '../chat-cosmetics.js'
 import { prepareChatEmojiUse } from '../chat-emoji.js'
 import { privateHistory, visibleConversation, reopenConversation, deleteConversation } from '../chat-conversations.js'
+import { recordAcceptedChatBehavior } from '../chat-behavior-progress.js'
 function peerId(value) {
     const id = Number(value)
     ensure(Number.isInteger(id) && id > 0 && id <= 0xffffffff, 'Invalid chat recipient')
@@ -119,6 +120,7 @@ export function registerChat(on, store, { runGM } = {}) {
             c.state.chatEmoji = { ...c.state.chatEmoji, recent: [...emojiSync.lately_collects] }
             c.pushBefore('CSProtoChatEmojiSync', emojiSync)
         }
+        recordAcceptedChatBehavior(c, type, info)
         const value = { target: { tid: target, chat_type: type }, chat: info }
         c.push('CSProtoChatInfoChange', value)
         for (const recipient of recipients)

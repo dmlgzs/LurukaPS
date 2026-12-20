@@ -1,6 +1,7 @@
 // Reuse verified source validators/getters; boolean syntax belongs to the engine.
 import { specialMissRule, specialMissValue } from './special-miss-progress.js'
 import { activityRepeatClearRule, activityRepeatClearValue } from './activity-repeat-clear.js'
+import { chatBehaviorRule, chatBehaviorValue } from './chat-behavior-progress.js'
 import { handbookCountRule, handbookCountValue } from './pet-handbook-count.js'
 import { captureProbabilityRule, captureProbabilityValue } from './capture-probability-progress.js'
 import { captureTalentProgressRule, captureTalentProgressValue } from './capture-talent-progress.js'
@@ -149,6 +150,7 @@ function registry() {
         }
     }
     const all = ['achievement', 'daily', 'event-reward']
+    bind('chat-behavior', [15086], chatBehaviorRule, chatBehaviorValue)
     bind(
         'activity-repeat-clear',
         [81000],
