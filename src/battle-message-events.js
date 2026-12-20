@@ -7,6 +7,7 @@ import { TaskGraphs, nodeConditions } from './tasks.js'
 import { taskPackageEligible } from './task-package-scope.js'
 import { enemyDefinition } from './enemy-state.js'
 import { observeArtifactSource } from './source-diagnostics.js'
+import { readDraftField } from './dirty-rows.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     positive = (n) => uint(n) && n > 0,
@@ -48,7 +49,9 @@ for (const row of source.fsms) {
 }
 const known = new Set(source.fsms.flatMap((row) => row.messages.map((m) => m.args[0])))
 function progress(state) {
-    const p = state.battleMessageProgress
+    // Readers only validate/count; the writer below replaces the whole ledger
+    // and both maps, so an immutable borrowed receipt never becomes writable.
+    const p = readDraftField(state, 'battleMessageProgress')
     if (p === undefined) return null
     ensure(
         object(p) && p.version === 1 && object(p.values) && object(p.sources),

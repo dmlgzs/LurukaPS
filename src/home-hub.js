@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 const catalogs = new WeakMap()
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 function tabs(tables) {
@@ -8,12 +9,13 @@ function tabs(tables) {
     return catalogs.get(tables)
 }
 export function homeHubStationPets(state) {
-    const stationed = state.home?.stationPets ?? []
+    const home = readDraftField(state, 'home'),
+        stationed = readDraftField(home, 'stationPets') ?? []
     ensure(Array.isArray(stationed), 'Invalid home-hub stationed pets', ErrorCode.GameConfig)
     // 1.0 keeps the hub list and each ranch's productPets in separate capacity
     // domains. Project old overlapping memberships without cancelling jobs.
     const producers = new Set()
-    for (const ranch of Object.values(state.home?.ranches ?? {})) {
+    for (const ranch of Object.values(readDraftField(home, 'ranches') ?? {})) {
         ensure(Array.isArray(ranch.product_pets), 'Invalid ranch producer list', ErrorCode.GameConfig)
         for (const row of ranch.product_pets) producers.add(String(row.pet_guid))
     }

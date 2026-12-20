@@ -1,6 +1,8 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeHubStationPets } from './home-hub.js'
+import { petView } from './roster-draft.js'
+import { readDraftField } from './dirty-rows.js'
 
 const catalogs = new WeakMap(),
     homeStatuses = new Set([1, 2, 5, 6, 7]),
@@ -44,7 +46,9 @@ function identity(value) {
 function counts(tables, state) {
     const model = catalog(tables),
         hub = new Set(homeHubStationPets(state).map(identity)),
-        ranches = Object.values(state.home?.ranches ?? {}).filter((row) => model.blocks.has(row.block_id)),
+        ranches = Object.values(readDraftField(readDraftField(state, 'home'), 'ranches') ?? {}).filter((row) =>
+            model.blocks.has(row.block_id),
+        ),
         pasture = new Set(),
         slots = []
     for (const ranch of ranches) {
@@ -68,11 +72,11 @@ function counts(tables, state) {
             [1, 0],
             [2, 0],
         ])
-    for (const list of [state.trialGroup?.pets, state.cultTrial?.pets, state.abyssRun?.pets]) {
+    for (const list of ['trialGroup', 'cultTrial', 'abyssRun'].map((key) => readDraftField(state, key)?.pets)) {
         ensure(list === undefined || Array.isArray(list), 'Invalid temporary home pet roster', ErrorCode.GameConfig)
         for (const pet of list ?? []) temporary.add(identity(pet.guid))
     }
-    for (const pet of state.pets ?? []) {
+    for (const pet of petView(state) ?? []) {
         if (!/^\d{1,20}$/.test(String(pet.guid)) || (typeof pet.guid === 'number' && !Number.isSafeInteger(pet.guid)))
             continue
         if (!wanted.has(BigInt(pet.guid).toString())) continue
