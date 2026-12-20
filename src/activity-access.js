@@ -26,7 +26,8 @@ export function activityConditionUnlocked(condition, state) {
         .every((text) => {
             const [kind, a, b] = text.split('#').map(Number)
             if (kind === 2004) return state.player.basic_info.lv >= a
-            if (kind === 2007) return (state.taskRecords ?? []).some((r) => r.task_id === a && r.count > 0)
+            if (kind === 2007)
+                return (readDraftField(state, 'taskRecords') ?? []).some((r) => r.task_id === a && r.count > 0)
             if (kind === 12045) return taskNodeCompleted(state, a, b)
             return false
         })

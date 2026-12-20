@@ -69,7 +69,7 @@ export class ActivityCatalog {
         return activityUnlocked(row, state, this.tables, systemGate)
     }
     taskDone(state, id) {
-        return (state.taskRecords ?? []).some((r) => r.task_id === id && r.count > 0)
+        return (readDraftField(state, 'taskRecords') ?? []).some((r) => r.task_id === id && r.count > 0)
     }
     ensureGuideTasks(state, now) {
         const added = []
@@ -79,7 +79,7 @@ export class ActivityCatalog {
                 this.guideIssues.has(row.id) ||
                 !this.active(row, state, now) ||
                 this.taskDone(state, row.guideTaskId) ||
-                (state.tasks ?? []).some((t) => t.task_id === row.guideTaskId)
+                (readDraftField(state, 'tasks') ?? []).some((t) => t.task_id === row.guideTaskId)
             )
                 continue
             const graph = this.graphs.get(row.guideTaskId)

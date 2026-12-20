@@ -9,6 +9,7 @@ import { wildEggReward, recordWildEggAward } from '../wild-eggs.js'
 import { petPuzzleRule } from '../pet-puzzles.js'
 import { registerWorldElevator } from './world-elevator.js'
 import { rewardSource } from '../reward-source.js'
+import { readDraftField } from '../dirty-rows.js'
 import { ensure, syncPlayer } from './common.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
 import { WorldObjectCatalog } from '../world-objects.js'
@@ -64,7 +65,7 @@ export function worldCondition(value, state, tables) {
                     'Invalid task-node range appearance condition',
                     ErrorCode.GameConfig,
                 )
-                const task = state.tasks?.find((entry) => entry.task_id === a)
+                const task = readDraftField(state, 'tasks')?.find((entry) => entry.task_id === a)
                 if (!task) return false
                 const executing = (id) => task.nodes.some((node) => node.node_id === id),
                     finished = (id) => task.finish_nodes.includes(id)
@@ -88,7 +89,9 @@ export function worldCondition(value, state, tables) {
             }
             if (kind === 2004) return state.player.basic_info.lv >= a
             if (kind === 2007)
-                return (state.taskRecords ?? []).some((record) => record.task_id === a && record.count > 0)
+                return (readDraftField(state, 'taskRecords') ?? []).some(
+                    (record) => record.task_id === a && record.count > 0,
+                )
             if (kind === 12045) {
                 ensure(Number.isInteger(b) && b > 0, 'Invalid task-step appearance condition', ErrorCode.GameConfig)
                 return taskNodeCompleted(state, a, b)

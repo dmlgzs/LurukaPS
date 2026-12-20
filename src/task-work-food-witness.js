@@ -4,6 +4,7 @@ import { ensure } from './handlers/common.js'
 import { deliveryKey } from './task-delivery.js'
 import { guidedConditionValue, guidedWorkFoodRule } from './guided-conditions.js'
 import { workFraction, workCompare, workSerialize } from './production-work-fractions.js'
+import { readDraftField } from './dirty-rows.js'
 
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -30,7 +31,7 @@ function ruleOf(condition) {
     return rule && { ...rule, id, fingerprint: fingerprint(condition, rule) }
 }
 function activeNode(state, context) {
-    const task = state.tasks?.find((entry) => entry.task_id === context.taskId)
+    const task = readDraftField(state, 'tasks')?.find((entry) => entry.task_id === context.taskId)
     if (!task || task.finish_nodes?.includes(context.nodeId)) return null
     const node = task.nodes?.find((entry) => entry.node_id === context.nodeId)
     return node?.client_before === true ? node : null

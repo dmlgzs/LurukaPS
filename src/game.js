@@ -2266,8 +2266,8 @@ export class Game {
                     ? null
                     : (saddlesBefore ?? ownedMountSaddles(this.tables, state))
                 const booksBefore = readDraftField(state, 'readingBooks')
-                const basicBefore = JSON.stringify(state.player.basic_info),
-                    attrsBefore = JSON.stringify(state.player.attr_infos)
+                const basicBefore = JSON.stringify(readDraftField(state.player, 'basic_info')),
+                    attrsBefore = JSON.stringify(readDraftField(state.player, 'attr_infos'))
                 // Repair a stale level-derived link power before pet validators
                 // consume it; the existing attribute delta publishes the change.
                 syncLinkPower(this.tables, state)
@@ -2301,7 +2301,7 @@ export class Game {
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = state.petHandbookBonuses
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
-                const playerLevelBefore = state.player.basic_info.lv
+                const playerLevelBefore = readDraftField(state.player, 'basic_info').lv
                 const taskItemRevision = state.taskItemRevision ?? 0
                 const homeBuildIdsBefore = priorIds((state.home && readDraftField(state.home, 'builds')) || [])
                 const homeWishIdsBefore = priorIds((state.home && readDraftField(state.home, 'wishlist')) || [], 'uid')
@@ -2430,7 +2430,7 @@ export class Game {
                         task.task_id !== state.pendingTaskStorySync?.task_id,
                 )
                 if (visibleUpdates.length) context.push('CSProtoTaskSync', { tasks: visibleUpdates })
-                const levelChanged = state.player.basic_info.lv !== playerLevelBefore
+                const levelChanged = readDraftField(state.player, 'basic_info').lv !== playerLevelBefore
                 const activityGuides = notifySystems ? this.activities.ensureGuideTasks(state, now) : []
                 const newTasks =
                     battleReport && !levelChanged
@@ -2631,9 +2631,9 @@ export class Game {
                         del_pos: previous.filter((item) => !current.has(item.guid)).map((item) => item.guid),
                     }
                 }
-                if (JSON.stringify(state.player.basic_info) !== basicBefore)
+                if (JSON.stringify(readDraftField(state.player, 'basic_info')) !== basicBefore)
                     playerDelta.basic_info = state.player.basic_info
-                if (JSON.stringify(state.player.attr_infos) !== attrsBefore)
+                if (JSON.stringify(readDraftField(state.player, 'attr_infos')) !== attrsBefore)
                     playerDelta.attr_infos = state.player.attr_infos
                 const playerSync = Object.keys(playerDelta).length
                     ? [this.packet('CSProtoSyncPlayerData', playerDelta)]
@@ -2662,7 +2662,10 @@ export class Game {
                 const medicineCleanup = personalBuffFrames(takeMedicineCleanupPayload(state)).map((value) =>
                     this.packet('CSProtoWorldBuffSync', value),
                 )
-                const systemPlan = state.systemUnlockProgress === undefined ? null : this.systemUnlocks.observe(state)
+                const systemPlan =
+                    readDraftField(state, 'systemUnlockProgress') === undefined
+                        ? null
+                        : this.systemUnlocks.observe(state)
                 const battleNotices = progressBefore && publishBattleProgress(this, context, progressBefore)
                 const systemPackets = [
                     ...medicineCleanup,
@@ -3496,7 +3499,10 @@ export class Game {
                         now,
                         pushBefore: (name, value) => packets.push(this.packet(name, value)),
                     })
-                const systemPlan = state.systemUnlockProgress === undefined ? null : this.systemUnlocks.observe(state)
+                const systemPlan =
+                    readDraftField(state, 'systemUnlockProgress') === undefined
+                        ? null
+                        : this.systemUnlocks.observe(state)
                 const delivered = this.systemUnlocks.deliver(state, packets, systemPlan, (name, value) =>
                     this.packet(name, value),
                 )

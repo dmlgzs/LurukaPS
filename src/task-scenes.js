@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { TaskGraphs, asList } from './tasks.js'
 import { ensure } from './handlers/common.js'
 import { taskActionData, taskOverrideNodeIds } from './task-action-data.js'
+import { readDraftField } from './dirty-rows.js'
 const graphsByTables = new WeakMap()
 function catalog(tables) {
     let graphs = graphsByTables.get(tables)
@@ -62,13 +63,17 @@ export function moveTaskScene(tables, state, point, remember = true) {
 // Server-side TeamChange has no network request in CBT3. Apply once per node
 // before the client starts its story queue. Legacy wrong-scene saves recover here.
 export function prepareTaskScenes(tables, state, { login = false } = {}) {
-    const graphs = catalog(tables),
-        receipts = (state.taskSceneReceipts ??= {})
+    const graphs = catalog(tables)
+    let receipts = readDraftField(state, 'taskSceneReceipts') ?? (state.taskSceneReceipts = {})
+    function acknowledge(key) {
+        receipts = state.taskSceneReceipts
+        receipts[key] = true
+    }
     let changed = false
-    for (const task of state.tasks ?? []) {
+    for (const task of readDraftField(state, 'tasks') ?? []) {
         if (tables.find('task', task.task_id)?.type !== 1) continue
         for (const node of task.nodes) {
-            const key = `${task.task_id}:${state.taskEpochs?.[task.task_id] ?? 0}:${node.node_id}`
+            const key = `${task.task_id}:${readDraftField(state, 'taskEpochs')?.[task.task_id] ?? 0}:${node.node_id}`
             if (receipts[key]) continue
             const graph = graphs.get(task.task_id),
                 config = graph.nodes.get(node.node_id),
@@ -83,7 +88,7 @@ export function prepareTaskScenes(tables, state, { login = false } = {}) {
                 // The client can transfer during After before reporting the
                 // node complete. A missing legacy receipt must not rewind it
                 // to the earlier Before scene on login or the next request.
-                receipts[key] = true
+                acknowledge(key)
                 continue
             }
             const team = actions.find((a) => a.__type_TaskTeamChangeData?.changeScene > 0)?.__type_TaskTeamChangeData
@@ -129,7 +134,7 @@ export function prepareTaskScenes(tables, state, { login = false } = {}) {
                     }
                 changed = true
             }
-            receipts[key] = true
+            acknowledge(key)
         }
     }
     return changed

@@ -1,4 +1,6 @@
 // Reuse verified source validators/getters; boolean syntax belongs to the engine.
+import { readDraftField } from './dirty-rows.js'
+import { taskIdIndex } from './task-id-index.js'
 import { specialMissRule, specialMissValue } from './special-miss-progress.js'
 import { activityRepeatClearRule, activityRepeatClearValue } from './activity-repeat-clear.js'
 import { chatBehaviorRule, chatBehaviorValue } from './chat-behavior-progress.js'
@@ -204,8 +206,7 @@ function registry() {
         all,
         (c, l) => {
             const key = 'finish-completed-task-ids'
-            if (!c.facts.has(key))
-                c.facts.set(key, new Set((c.state.taskRecords ?? []).filter((r) => r.count > 0).map((r) => r.task_id)))
+            if (!c.facts.has(key)) c.facts.set(key, taskIdIndex(readDraftField(c.state, 'taskRecords'), true))
             return Number(c.facts.get(key).has(l.tokens[1]))
         },
     )

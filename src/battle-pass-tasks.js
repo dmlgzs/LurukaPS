@@ -69,7 +69,7 @@ function systemReady(tables, state, id) {
                 [kind, a, b] = rule
             if (kind === 12045 && rule.length === 3) return taskNodeCompleted(state, a, b)
             if (kind === 2007 && rule.length === 2)
-                return (state.taskRecords ?? []).some((r) => r.task_id === a && r.count > 0)
+                return (readDraftField(state, 'taskRecords') ?? []).some((r) => r.task_id === a && r.count > 0)
             return kind === 2004 && rule.length === 2 && state.player.basic_info.lv >= a
         })
 }
@@ -261,7 +261,9 @@ function value(tables, state, row, taskPeriod, now) {
     if (row.kind === 13111) return battlePassAbyssValue(tables, state, row.args[0], now)
     if (row.kind === 81012) return kiboSurveyTaskValue(tables, state, row.args[0], now)
     if (row.kind === 2007)
-        return Number((state.taskRecords ?? []).some((r) => r.task_id === row.args[0] && r.count > 0))
+        return Number(
+            (readDraftField(state, 'taskRecords') ?? []).some((r) => r.task_id === row.args[0] && r.count > 0),
+        )
     if (row.kind === 80003) {
         const activity = tables.get('game_events').find((r) => r.type === 60 && r.systemId === row.args[0])
         return new Set((state.activities?.[activity?.id]?.growup?.end_data?.complete_end ?? []).map((x) => x.id)).size
@@ -398,7 +400,9 @@ export function notifyBattlePassTasks(c) {
         ...model.rows
             .filter((row) => row.showRules?.some(([kind]) => kind === 16075))
             .map((row) => Number(showReady(c.tables, row, c.state, c.now))),
-        ...model.taskIds.map((id) => Number((c.state.taskRecords ?? []).some((r) => r.task_id === id && r.count > 0))),
+        ...model.taskIds.map((id) =>
+            Number((readDraftField(c.state, 'taskRecords') ?? []).some((r) => r.task_id === id && r.count > 0)),
+        ),
         ...model.growupIds.map(
             (id) =>
                 new Set(

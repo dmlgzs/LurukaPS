@@ -403,7 +403,8 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (kind === 12070) return homeKiboProgressValue(tables, state, row.tokens, facts)
     if ([12212, 12275, 13005, 13036, 15033, 16018].includes(kind))
         return ornamentProgressValue(tables, state, row.tokens, facts)
-    if (kind === 2007) return state.taskRecords?.some((r) => r.task_id === p[0] && r.count > 0) ? 1 : 0
+    if (kind === 2007)
+        return readDraftField(state, 'taskRecords')?.some((r) => r.task_id === p[0] && r.count > 0) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
     if (kind === 13002) return heroes.filter((h) => h.hero_lv >= p[0]).length
     if (kind === 13006)
@@ -450,13 +451,13 @@ function entrustFacts(model, state) {
     )
 }
 function activeTaskFacts(model, state) {
-    const tasks = state.tasks ?? []
+    const tasks = readDraftField(state, 'tasks') ?? []
     ensure(Array.isArray(tasks), 'Malformed active task list', ErrorCode.GameConfig)
     return new Set(tasks.filter((row) => model.sourceActiveTaskIds.includes(row.task_id)).map((row) => row.task_id))
 }
 function sourceFacts(model, state, now) {
     const completed = new Set()
-    for (const record of state.taskRecords ?? [])
+    for (const record of readDraftField(state, 'taskRecords') ?? [])
         if (record.count > 0 && model.sourceTaskSet.has(record.task_id)) completed.add(record.task_id)
     const nodes = new Set()
     for (const [id, node] of model.sourceNodePairs)

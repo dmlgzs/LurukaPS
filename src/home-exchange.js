@@ -3,7 +3,7 @@ import { ensure } from './handlers/common.js'
 import { homeCondition } from './home-grid.js'
 import { randomInt } from 'node:crypto'
 import { spend } from './inventory.js'
-import { editStacks } from './dirty-rows.js'
+import { editStacks, readDraftField } from './dirty-rows.js'
 import { refreshAutoCropShortcut } from './home.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
@@ -496,8 +496,8 @@ function exchangeEligibleEvents(tables, state) {
     const config = exchangeCatalogue(tables)
     const firstActive =
         config.first.length &&
-        (state.tasks ?? []).some((task) => task.task_id === config.first[0]) &&
-        !(state.taskRecords ?? []).some((task) => task.task_id === config.first[0] && task.count > 0)
+        (readDraftField(state, 'tasks') ?? []).some((task) => task.task_id === config.first[0]) &&
+        !(readDraftField(state, 'taskRecords') ?? []).some((task) => task.task_id === config.first[0] && task.count > 0)
     return config.events.filter(
         (row) =>
             exchangeEventUnlocked(tables, state, row) &&
@@ -508,9 +508,9 @@ function exchangeEligibleEvents(tables, state) {
 function exchangeMarketKey(tables, state, now) {
     const first = exchangeCatalogue(tables).first[0]
     const active =
-        (state.tasks ?? []).some((task) => task.task_id === first) &&
-        !(state.taskRecords ?? []).some((task) => task.task_id === first && task.count > 0)
-    return `${exchangeClock(tables, now).businessDay}:${exchangePolicy.eventUnlock}:${state.home?.level ?? 1}:${state.player.basic_info.lv}:${active}`
+        (readDraftField(state, 'tasks') ?? []).some((task) => task.task_id === first) &&
+        !(readDraftField(state, 'taskRecords') ?? []).some((task) => task.task_id === first && task.count > 0)
+    return `${exchangeClock(tables, now).businessDay}:${exchangePolicy.eventUnlock}:${readDraftField(state, 'home')?.level ?? 1}:${readDraftField(readDraftField(state, 'player'), 'basic_info').lv}:${active}`
 }
 export function exchangeEventUnlocked(tables, state, row) {
     if (!exchangeCatalogue(tables).currentRanges) return homeCondition(row.EventUnlock, state)

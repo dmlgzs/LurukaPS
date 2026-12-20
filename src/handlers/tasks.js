@@ -1,4 +1,4 @@
-import { markAchievementSource } from '../dirty-rows.js'
+import { markAchievementSource, readDraftField } from '../dirty-rows.js'
 import { reconcileTaskNpcRangeReports } from '../task-npc-range-reports.js'
 import { clearTaskRangeSignals } from '../task-range-signal-state.js'
 import { reconcileTaskRangeSignals } from '../task-range-signals.js'
@@ -464,6 +464,18 @@ export function registerTasks(register, tables) {
     }
     const recoverCompletedCampaignTasks = (c) => {
         if (c.state.storyCampaign || c.state.entrust?.run || c.state.multiCampaign) return []
+        // A negative recovery scan is read-only. Request the original writable
+        // task list only when a configured cleared-dungeon candidate exists;
+        // keep its established mutation/handler ordering for the recovery path.
+        const tasks = readDraftField(c.state, 'tasks')
+        if (
+            !tasks.some((task) => {
+                if (c.state.pendingTaskStorySync?.task_id === task.task_id) return false
+                const graph = graphs.get(task.task_id)
+                return task.nodes.some((node) => canRecoverClearedDungeonNode(tables, graph, node, c.state))
+            })
+        )
+            return []
         const recovered = []
         for (const task of [...c.state.tasks]) {
             if (c.state.pendingTaskStorySync?.task_id === task.task_id) continue

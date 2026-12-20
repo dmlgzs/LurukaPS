@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { configuration } from './config.js'
+import { readDraftField } from './dirty-rows.js'
 
 // This reader never infers or installs a marker on an
 // existing save, and never changes ownership, unlocks, progress or balances.
@@ -11,7 +12,7 @@ export function starterProfileMode(state) {
         ErrorCode.GameConfig,
     )
     if (!Object.hasOwn(state, 'starterProfile')) return 'legacy'
-    const marker = state.starterProfile
+    const marker = readDraftField(state, 'starterProfile')
     ensure(
         marker &&
             typeof marker === 'object' &&

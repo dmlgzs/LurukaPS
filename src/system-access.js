@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { SystemUnlocks } from './system-unlocks.js'
 import { starterProfileMode } from './starter-profile.js'
+import { readDraftField } from './dirty-rows.js'
 const readers = new WeakMap()
 const valid = (value, message) => ensure(value, message, ErrorCode.GameConfig)
 // undefined means no prepared authority exists yet. It never means open.
@@ -12,7 +13,7 @@ export function preparedSystemAccess(tables, state, id) {
         'System access configuration is unavailable',
     )
     starterProfileMode(state)
-    if (state.systemUnlockProgress === undefined) return undefined
+    if (readDraftField(state, 'systemUnlockProgress') === undefined) return undefined
     let reader = readers.get(tables)
     if (!reader) {
         reader = new SystemUnlocks(tables)

@@ -11,7 +11,10 @@ const cfg = configuration(),
     protocol = new Protocol(cfg.base)
 function fixture(name) {
     const store = new Store(':memory:'),
-        game = new Game(protocol, store, tables, { clock: () => 1795629881, rng: (min) => min })
+        game = new Game(protocol, store, tables, {
+            clock: () => 1795629881,
+            rng: (min, max) => (max === undefined ? 0 : min),
+        })
     let seq = 1,
         session = {}
     const call = (name, value = {}) => {

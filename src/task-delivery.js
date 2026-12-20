@@ -5,8 +5,9 @@ import { syncCurrencyMirrors } from './currency.js'
 import { observeCurrencySpend } from './currency-spending-context.js'
 import { taskItemCount, changeTaskItem } from './task-items.js'
 import { instanceTaskTypes, taskInstanceGuid, taskResourcePlan } from './task-resource-consumption.js'
+import { readDraftField } from './dirty-rows.js'
 export function deliveryKey(state, taskId, nodeId, index) {
-    return `${taskId}:${state.taskEpochs?.[taskId] || 0}:${nodeId}:${index}`
+    return `${taskId}:${readDraftField(state, 'taskEpochs')?.[taskId] || 0}:${nodeId}:${index}`
 }
 function instanceReceipt(items) {
     if (!items?.length || items.some((item) => !instanceTaskTypes.has(item.item_type))) return null

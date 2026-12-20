@@ -7,6 +7,8 @@ import { TaskGraphs } from './tasks.js'
 import { battleMessageCount } from './battle-message-events.js'
 import { projectCurrentHeroes } from './hero-compatibility.js'
 import { noticeSourceFingerprint } from './source-diagnostics.js'
+import { readDraftField } from './dirty-rows.js'
+const basicInfo = (state) => readDraftField(readDraftField(state, 'player'), 'basic_info')
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
@@ -124,7 +126,7 @@ function model(tables) {
     return result
 }
 function savedLockList(state) {
-    const values = state.player.basic_info.lock_system ?? []
+    const values = basicInfo(state).lock_system ?? []
     valid(
         Array.isArray(values) && values.every(positive) && new Set(values).size === values.length,
         'Saved system lock list is malformed',
@@ -137,12 +139,12 @@ function projectLocks(state, values) {
     state.player = { ...state.player, basic_info: { ...state.player.basic_info, lock_system: [...values] } }
 }
 function star(state, id) {
-    const value = state.entrust?.records?.[id]?.entrust_star ?? 0
+    const value = readDraftField(state, 'entrust')?.records?.[id]?.entrust_star ?? 0
     valid(uint(value), 'Saved commission star progress is malformed')
     return value
 }
 function completedTask(state, id) {
-    const records = state.taskRecords ?? []
+    const records = readDraftField(state, 'taskRecords') ?? []
     valid(Array.isArray(records), 'Saved system unlock task history is malformed')
     const matching = records.filter((row) => row.task_id === id)
     valid(
@@ -152,7 +154,7 @@ function completedTask(state, id) {
     return matching.some((row) => row.count > 0)
 }
 function signature(m, state) {
-    const level = state.player.basic_info.lv
+    const level = basicInfo(state).lv
     valid(positive(level), 'Saved system unlock player level is malformed')
     return hash({
         level,
@@ -208,7 +210,7 @@ function checkedIds(values) {
     return ids
 }
 function readProgress(state) {
-    const row = state.systemUnlockProgress,
+    const row = readDraftField(state, 'systemUnlockProgress'),
         mode = starterProfileMode(state)
     valid(
         object(row) &&
@@ -251,13 +253,14 @@ export class SystemUnlocks {
         this.model = model(tables)
     }
     inspect(state) {
-        return this.#checkDirectory(readProgress(state).row)
+        this.#checkDirectory(readProgress(state).row)
+        return state.systemUnlockProgress
     }
     isUnlocked(state, id) {
         valid(positive(id) && this.model.byId.has(id), 'System access configuration is unavailable')
         const { row, open, opaque } = readProgress(state)
         this.#checkDirectory(row)
-        const locks = state.player?.basic_info?.lock_system
+        const locks = basicInfo(state)?.lock_system
         valid(
             Array.isArray(locks) && locks.every(positive) && new Set(locks).size === locks.length,
             'Prepared system lock projection is malformed',
@@ -433,7 +436,7 @@ export class SystemUnlocks {
     }
 }
 export function systemUnlockRevision(state) {
-    return state.systemUnlockProgress?.revision ?? 0
+    return readDraftField(state, 'systemUnlockProgress')?.revision ?? 0
 }
 export function systemUnlockPersistence(options = {}) {
     const previous = options.persistWhen
@@ -447,8 +450,8 @@ export function systemUnlockPersistence(options = {}) {
 // Call only in an own-player packet context. A foreign profile must keep its
 // owner's data; an absent basic payload must not be invented for attr/bag deltas.
 export function systemUnlockPlayerPacket(state, value) {
-    if (!value?.basic_info || !state.systemUnlockProgress) return value
-    const owner = state.player.basic_info.id,
+    if (!value?.basic_info || !readDraftField(state, 'systemUnlockProgress')) return value
+    const owner = basicInfo(state).id,
         peer = value.basic_info.id
     if (peer !== undefined && String(peer) !== String(owner)) return value
     return { ...value, basic_info: { ...value.basic_info, lock_system: [...savedLockList(state)] } }
