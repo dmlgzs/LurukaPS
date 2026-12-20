@@ -7,11 +7,11 @@
     "conditionName": "BossAngry",
     "bossEnemyType": 1,
     "source": "accepted-native-buff-rage-zero-to-positive",
-    "hp": "current-bar-at-most-configured-percent",
+    "hp": "aggregate-hp-at-most-configured-percent",
     "history": "new-accepted-entries-only",
     "TODO": [
         "Official private16026 predicate is unrecovered. LOCAL follows the current client isRage flag, not element labels: BuffElement tag203 increases rageCounter; ImmuneElement tag203 does not.",
-        "Compare accepted positive current-bar HP/maxHP at the add row, before later rows; use the literal at-most threshold from finishCondition. Do not invent a final-bar prerequisite or UI-rounded percentage.",
+        "Compare accepted positive aggregate monster HP/maxHP at the add row, following the existing server statistic/capture vital model. Phase-local client wire HP is not the denominator. Use the literal at-most finishCondition threshold; do not invent a final-bar prerequisite or UI-rounded percentage.",
         "Only new active current-generation entries count. No casts, layer changes, temporary Combine inputs, dead/captured actors, shared modes or historical backfill. Natural client and official backend agreement remain TODO."
     ]
 }

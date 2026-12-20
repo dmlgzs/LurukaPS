@@ -9,6 +9,8 @@ import { achievementCatalogue } from '../src/achievements.js'
 import { bossRageRule, bossRageValue } from '../src/boss-rage-progress.js'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
+import { createHash } from 'node:crypto'
+import { enemyHpPhases, enemyHpView } from '../src/enemy-hp-phases.js'
 
 test('rage histogram preserves exact thresholds and treats malformed committed data as unknown', () => {
     const tables = new Tables(configuration().tables),
@@ -49,7 +51,7 @@ function fixture() {
         else process.env.LURUKAPS_TEST_LAYOUT = previous
     }
 }
-test('native Buff rage entry uses exact current HP, ignores other tag families and repeated active buffs, and rolls back its milestone', () => {
+test('native Buff rage entry uses exact aggregate HP, ignores other tag families and repeated active buffs, and rolls back its milestone', () => {
     const f = fixture(),
         state = () => f.state(),
         saved = () => committedPlayer(f.store, f.session.id),
@@ -101,6 +103,9 @@ test('native Buff rage entry uses exact current HP, ignores other tag families a
                         uuid: boss,
                         hp: n,
                         max_hp: 100,
+                        ...(definition.hp_phases
+                            ? { hp_phases: enemyHpPhases(100, definition.hp_phases.join('|')) }
+                            : {}),
                         alive_state: 0,
                     }
                 }),
@@ -144,6 +149,8 @@ test('native Buff rage entry uses exact current HP, ignores other tag families a
         remove(first)
         remove(second, 400011218)
         hp(10)
+        const phaseView = enemyHpView(state().combat.entities[boss], 10)
+        assert(phaseView.hp * 100 > phaseView.max_hp * 10, 'the current bar is above10% while aggregate HP is10%')
         call(frame(hero.guid, uid()))
         assert.equal(value(), 0, 'a hero with the same native flag is not a boss')
         call(frame(boss, uid(), 400075520))
@@ -185,6 +192,11 @@ test('native Buff rage entry uses exact current HP, ignores other tag families a
         const packets = call(request)
         assert.equal(value(), 1, 'exactly10 percent and a zero-layer live Buff use the native flag semantics')
         assert.equal(state().bossRageProgress.buckets[10], '1')
+        assert(
+            state().combat.bossRageReceipts[id].startsWith(
+                createHash('sha256').update(f.session.token).digest('hex') + ':',
+            ),
+        )
         assert.equal(saved().persisted.bossRageProgress.buckets[10], '1')
         assert(
             packets.some(
@@ -205,12 +217,28 @@ test('native Buff rage entry uses exact current HP, ignores other tag families a
         call(frame(boss, id))
         assert.equal(value(), 1, 'reusing an old native UID is still a replay after deletion')
         remove(id)
-        call(frame(boss, uid(), 600030, 10))
+        const remote = uid()
+        call(frame(boss, remote, 600030, 10))
         assert.equal(value(), 2, 'a new RemoteExecute Buff follows the same native counter contract')
         f.call('AchievementReward', { u32: goal })
-        f.call('EnterGame', { open_id: f.name }, {})
+        remove(remote)
+        const nextSession = {}
+        f.call('Login', { open_id: f.name }, nextSession)
+        f.store.setOnline(nextSession.id, true, nextSession.token)
+        f.call('EnterGame', { open_id: f.name }, nextSession)
+        f.call('MapLoadFinish', {}, nextSession)
         assert.equal(value(), 2)
         assert(state().achievements.entries[goal].claimed)
+        assert.notEqual(nextSession.token, f.session.token)
+        hp(10)
+        ms += 10
+        f.call('BattleInfoReduce', frame(boss, id), nextSession)
+        assert.equal(value(), 3, 'an admitted new connection can reuse a retired native UID for a new entry')
+        assert(
+            state().combat.bossRageReceipts[id].startsWith(
+                createHash('sha256').update(nextSession.token).digest('hex') + ':',
+            ),
+        )
     } finally {
         f.protocol.encode = encode
         f.store.close()

@@ -6,6 +6,7 @@ import { finishConditionLeaves } from './finish-condition-engine.js'
 import { findEffect } from './damage-journal.js'
 import { combatEnemyRoot, combatEnemyReportIsCurrent } from './combat-enemy-lifecycle.js'
 import { boundedSet } from './combat-state.js'
+import { combatSessionScope } from './combat-hurt-receipts.js'
 
 observeArtifactSources('boss-rage-sources', sources.sources)
 const maximum = 0xffffffffffffffffn,
@@ -35,7 +36,7 @@ function binding(tables) {
         policy.conditionName === 'BossAngry' &&
         policy.bossEnemyType === 1 &&
         policy.source === 'accepted-native-buff-rage-zero-to-positive' &&
-        policy.hp === 'current-bar-at-most-configured-percent' &&
+        policy.hp === 'aggregate-hp-at-most-configured-percent' &&
         policy.history === 'new-accepted-entries-only' &&
         sources.format === 1 &&
         sources.tag === 203 &&
@@ -167,11 +168,11 @@ export function recordBossRage(c, e, previous, baseTime) {
             return false
         const storedReceipts = readDraftField(battle, 'bossRageReceipts'),
             receipts = storedReceipts === undefined ? {} : storedReceipts,
-            scope = `${battle.runtimeEpoch}:${activation.generation}:${id}`
+            scope = `${combatSessionScope(c)}:${battle.runtimeEpoch}:${activation.generation}:${id}`
         if (
             !object(receipts) ||
             Object.keys(receipts).length > 512 ||
-            !Object.values(receipts).every((value) => typeof value === 'string' && value.length <= 100)
+            !Object.values(receipts).every((value) => typeof value === 'string' && value.length <= 160)
         ) {
             diagnose('invalid-current-rage-receipts')
             return false
