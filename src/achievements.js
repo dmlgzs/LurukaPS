@@ -22,6 +22,7 @@ import {
 const verifiedSources = new Set([
     'chat-behavior',
     'chat-special-meme',
+    'friend-acquisition',
     'youyou-heavy-hit',
     'starborn-copy',
     'birthday-mail',
@@ -432,6 +433,7 @@ const progressSources = new Map([
     ['xiaoyuBuffProgress', 'xiaoyu-buff'],
 ])
 const notifiedSources = new Set([
+    'friend-acquisition',
     'chat-behavior',
     'chat-special-meme',
     'pet-labor',

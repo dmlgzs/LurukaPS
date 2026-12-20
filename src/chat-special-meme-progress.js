@@ -1,10 +1,10 @@
 import policy from '../configs/chat-special-meme-policy.json' with { type: 'json' }
 import { finishConditionLeaves } from './finish-condition-engine.js'
 import { markAchievementSource, readDraftField } from './dirty-rows.js'
+import { createOwnedPeerSetReader } from './peer-set-progress.js'
 
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff,
     positive = (v) => uint(v) && v > 0,
-    object = (v) => !!v && typeof v === 'object' && !Array.isArray(v),
     models = new WeakMap(),
     warned = new Set()
 function diagnose(reason) {
@@ -69,25 +69,16 @@ function model(tables) {
     models.set(tables, result)
     return result
 }
+const readPeers = createOwnedPeerSetReader({
+    field: 'chatSpecialMemeProgress',
+    maximum: policy.maximumTrackedPeers,
+    initial: { last_order: 0 },
+    invalid: (reason) => diagnose(reason === 'owner' ? 'invalid-statistic-owner' : 'invalid-special-meme-progress'),
+})
 function progress(state) {
-    const r = readDraftField(state, 'chatSpecialMemeProgress'),
-        owner = state.player.basic_info.id
-    if (!positive(owner)) {
-        diagnose('invalid-statistic-owner')
-        return null
-    }
-    if (r === undefined) return { version: 1, owner_id: owner, peers: [], last_order: 0 }
-    if (
-        !object(r) ||
-        r.version !== 1 ||
-        r.owner_id !== owner ||
-        !uint(r.last_order) ||
-        !Array.isArray(r.peers) ||
-        r.peers.length > policy.maximumTrackedPeers ||
-        r.peers.some((id) => !positive(id) || id === owner) ||
-        new Set(r.peers).size !== r.peers.length ||
-        (r.peers.length > 0 && r.last_order === 0)
-    ) {
+    const r = readPeers(state)
+    if (!r) return null
+    if (!uint(r.last_order) || (r.peers.length > 0 && r.last_order === 0)) {
         diagnose('invalid-special-meme-progress')
         return null
     }

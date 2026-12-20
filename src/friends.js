@@ -2,6 +2,8 @@ import { friendRemarkFields, forgetFriendRemark } from './friend-remarks.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { legacyChatBans } from './chat-shields.js'
+import { recordAcceptedFriendAdditions } from './friend-acquisition-progress.js'
+import { notifyConditionAchievements } from './achievements.js'
 
 function peerId(value) {
     ensure(
@@ -237,6 +239,18 @@ export function operateFriend(c, r, store) {
     for (const [owner, datalist] of changes) {
         if (owner === c.id) c.pushBefore('CSProtoFriendIncChange', { datalist })
         else c.pushTo(owner, 'CSProtoFriendIncChange', { datalist })
+        const additions = datalist.filter((entry) => (entry.type & 1) !== 0).map((entry) => entry.friendItem.id)
+        if (!additions.length) continue
+        const state = owner === c.id ? c.state : c.editPlayer(owner)
+        const changed = recordAcceptedFriendAdditions({ tables: c.tables, state, id: owner }, additions)
+        if (changed && owner !== c.id) {
+            // Only the dispatch owner gets the ordinary final observer. The
+            // edited peer must receive its own progress in this same transaction.
+            notifyConditionAchievements(
+                { tables: c.tables, state, now: c.now, pushBefore: (name, value) => c.pushTo(owner, name, value) },
+                'friend-acquisition',
+            )
+        }
     }
     return {}
 }
