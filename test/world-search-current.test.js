@@ -6,6 +6,10 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
+import { combatState } from '../src/combat-state.js'
+import { activateCombatGroup, recordCombatEnemyDeath } from '../src/combat-enemy-lifecycle.js'
+import { enemyDefinition } from '../src/enemy-state.js'
+import { configuredEnemyGroupAppearance } from '../src/world-enemy-appearance.js'
 
 test('current11077 searches a current visible egg from deferred position without completing it or flushing SQL', () => {
     const cfg = configuration(),
@@ -78,6 +82,129 @@ test('current11077 searches a current visible egg from deferred position without
         assert.deepEqual(sql(), saved)
         assert.equal(store.db.prepare('SELECT total_changes() AS n').get().n, changes)
         assert.equal(protocol.decode(entry.rsp, call()[0].payload).results[0].obj_id, target.row.id)
+    } finally {
+        store.close()
+    }
+})
+
+test('current11077 v5 finds the fixed customized appearance without sync and respects the current enemy life', () => {
+    const cfg = configuration(),
+        tables = new Tables(cfg.tables),
+        protocol = new Protocol(cfg.base),
+        catalog = new WorldObjectCatalog(tables),
+        store = new Store(':memory:', { layoutVersion: 5 }),
+        game = new Game(protocol, store, tables),
+        account = store.login('world-search-special-current', (id, openId) => seedPlayer(tables, id, openId)),
+        session = { id: account.id },
+        entry = protocol.byName.get('CSProtoWorldObjSearch'),
+        target = catalog.object(100, 4500137),
+        root = ((3n << 56n) | BigInt(target.row.id)).toString(),
+        key = '100:' + target.row.id,
+        request = { search_type: 2, search_count: 1, search_range: 1 }
+    let seq = 1
+    const call = () =>
+            game.dispatch(session, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, request) }),
+        result = () => protocol.decode(entry.rsp, call()[0].payload).results,
+        checkpoint = (fn) => store.transact(account.id, 0, fn)
+    try {
+        assert.equal(store.layoutVersion, 5)
+        assert.equal(entry.id, 11077)
+        assert.equal(target.spawner.objectType, 50)
+        assert.equal(target.row.expandId, 713)
+        assert.deepEqual(configuredEnemyGroupAppearance(tables, target.row.expandId), {
+            special: 4,
+            color: 0,
+            colorful: 1007,
+            index: 0,
+            packId: 40311145,
+            enemyId: 311145,
+            displayCount: 1,
+        })
+        checkpoint((s) => {
+            s.world.map_id = 100
+            s.world.pos = { ...target.pos, x: target.pos.x + 200 }
+            s.worldObjects = {}
+        })
+        assert.equal(result().length, 0)
+        store.transact(
+            account.id,
+            0,
+            (s) => {
+                s.world.pos = { ...target.pos }
+            },
+            { defer: true },
+        )
+        const pending = store.pending.get(account.id),
+            before = structuredClone(pending.state),
+            changes = store.db.prepare('SELECT total_changes() AS n').get().n,
+            packets = call(),
+            expected = {
+                obj_id: target.row.id,
+                pos: target.pos,
+                search_type: 2,
+                special_type: 4,
+                pet_id: 500134,
+                color: 0,
+            }
+        assert.equal(packets.length, 1)
+        assert.equal(packets[0].id, entry.id)
+        assert.deepEqual(protocol.decode(entry.rsp, packets[0].payload).results, [expected])
+        assert.strictEqual(store.pending.get(account.id), pending)
+        assert.deepEqual(pending.state, before)
+        assert.equal(store.db.prepare('SELECT total_changes() AS n').get().n, changes)
+        const encode = protocol.encode
+        protocol.encode = function (type, data) {
+            if (type === entry.rsp) throw Error('world-search-special-codec')
+            return encode.call(this, type, data)
+        }
+        try {
+            assert.throws(call, /world-search-special-codec/)
+        } finally {
+            protocol.encode = encode
+        }
+        assert.deepEqual(pending.state, before)
+        assert.equal(store.db.prepare('SELECT total_changes() AS n').get().n, changes)
+        assert.deepEqual(result(), [expected])
+
+        checkpoint((s) => {
+            s.worldObjects[key] = {
+                map_id: 100,
+                obj_id: target.row.id,
+                pos: { ...target.pos },
+                expand_data: {
+                    battle_group: {
+                        special_type: 2,
+                        special_index: 0,
+                        color: 8,
+                        world_indexes: [0],
+                        monsters: [{ uid: root, enemy_pack: 40311145, id: 311145, hp: 10, alive_state: 0 }],
+                    },
+                },
+            }
+        })
+        assert.deepEqual(result(), [expected], 'fixed client appearance overrides the server special fields')
+        checkpoint((s) => {
+            s.worldObjects[key].expand_data.battle_group.world_indexes = []
+        })
+        assert.equal(result().length, 0, 'the visible slot list still controls presence')
+        checkpoint((s) => {
+            s.worldObjects[key].expand_data.battle_group.world_indexes = [0]
+            const battle = combatState(s, 1)
+            activateCombatGroup(s, { root, scopeKey: 'search-current', packIds: [40311145] })
+            const enemy = enemyDefinition(tables, s, root)
+            recordCombatEnemyDeath(s, root, { ...enemy, uuid: root, hp: 0, alive_state: 1, updated_at: 1 })
+            delete battle.entities[root]
+        })
+        assert.equal(store.load(account.id).state.combat.entities[root], undefined)
+        assert.equal(result().length, 0, 'a current terminal survives entity-cache eviction')
+        checkpoint((s) => {
+            const battle = s.combat,
+                old = structuredClone(battle.enemyTerminals[root])
+            activateCombatGroup(s, { root, scopeKey: 'search-next', packIds: [40311145] })
+            // A retained stale fact cannot hide the new authoritative life.
+            battle.enemyTerminals[root] = old
+        })
+        assert.deepEqual(result(), [expected])
     } finally {
         store.close()
     }

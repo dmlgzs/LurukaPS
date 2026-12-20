@@ -4,9 +4,19 @@ import { ensure } from './common.js'
 import { worldSearchVisible as visible } from '../world-search-visible.js'
 import { findUncompletedWorldObject } from '../world-detectors.js'
 import { WorldObjectCatalog } from '../world-objects.js'
+import { configuredEnemyGroupAppearance, enemyBasePetId } from '../world-enemy-appearance.js'
+import { combatEntityView } from '../combat-enemy-lifecycle.js'
+import { worldView } from '../world-object-draft.js'
+import { readDraftField } from '../dirty-rows.js'
 
 const positionValid = (pos) => pos && ['x', 'y', 'z'].every((axis) => Number.isFinite(pos[axis]))
 const distanceSquared = (a, b) => ['x', 'y', 'z'].reduce((n, axis) => n + (a[axis] - b[axis]) ** 2, 0)
+function configuredPosition(value) {
+    const [x, y, z] = String(value)
+        .split('|')
+        .map((n) => Math.round(Number(n) * 100))
+    return { x, y, z }
+}
 function specialPet(tables, state, record, row, spawner) {
     const group =
         spawner.objectType === 50
@@ -14,34 +24,69 @@ function specialPet(tables, state, record, row, spawner) {
             : spawner.objectType === 51
               ? record?.expand_data?.random_battle_group
               : null
-    if (!(group?.special_type > 0)) return null
-    const slot = group.special_index ?? 0
-    if (group.world_indexes && !group.world_indexes.includes(slot)) return null
-    const monster = group.monsters?.find((entry, index) => (entry.obj_key?.obj_index ?? index) === slot)
-    if (!monster?.uid || currentCaptureResult(state, monster.uid)) return null
-    const runtime = state.combat?.map_id === state.world.map_id ? state.combat.entities?.[monster.uid] : null
+    const fixed = spawner.objectType === 50 ? configuredEnemyGroupAppearance(tables, row.expandId) : null,
+        appearance =
+            fixed ??
+            (group?.special_type > 0
+                ? {
+                      special: group.special_type,
+                      index: group.special_index ?? 0,
+                      color: group.color ?? 0,
+                  }
+                : null)
+    if (!appearance) return null
+    const slot = appearance.index
+    if (group?.world_indexes && !group.world_indexes.includes(slot)) return null
+    if (!group && !(fixed?.displayCount > slot)) return null
+    const monster = group?.monsters?.find((entry, index) => (entry.obj_key?.obj_index ?? index) === slot),
+        uid = monster?.uid ?? (fixed ? ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(row.id)).toString() : null)
+    if (!uid || currentCaptureResult(state, uid)) return null
+    const battle = readDraftField(state, 'combat'),
+        runtime = battle?.map_id === state.world.map_id ? combatEntityView(battle, uid) : null
     if (
         runtime?.captured ||
-        (runtime?.hp ?? monster.hp) === 0 ||
-        (runtime?.alive_state ?? monster.alive_state ?? 0) !== 0
+        (runtime?.hp ?? monster?.hp) === 0 ||
+        (runtime?.alive_state ?? monster?.alive_state ?? 0) !== 0
     )
         return null
-    const pack = tables.find('enemy_pack', monster.enemy_pack),
-        enemy = tables.find('enemy', pack?.enemyId ?? monster.id)
-    if (!enemy?.petId) return null
+    const pack = tables.find('enemy_pack', monster?.enemy_pack ?? fixed?.packId),
+        enemy = tables.find('enemy', pack?.enemyId ?? monster?.id ?? fixed?.enemyId),
+        petId = enemyBasePetId(tables, enemy)
+    if (!petId || !tables.find('pet', petId)) return null
     return {
         obj_id: row.id,
-        pos: runtime?.pos ?? monster.move?.pos ?? record.pos,
+        pos: runtime?.pos ?? monster?.move?.pos ?? record?.pos ?? configuredPosition(row.position),
         search_type: 2,
-        special_type: group.special_type,
-        pet_id: enemy.petId,
-        color: group.color ?? 0,
+        special_type: appearance.special,
+        pet_id: petId,
+        color: appearance.color,
     }
 }
 export function registerWorldSearch(on, tables) {
     on('FindUnCompletedWorldObj', findUncompletedWorldObject)
     const catalog = new WorldObjectCatalog(tables),
-        eggs = new Map()
+        eggs = new Map(),
+        fixedRows = new Map()
+    function configuredSpecialRows(map) {
+        if (!fixedRows.has(map)) {
+            let rows
+            try {
+                rows = catalog.get('worldmap_' + map)
+            } catch (error) {
+                if (error.code !== 'ENOENT') throw error
+                rows = []
+            }
+            fixedRows.set(
+                map,
+                rows.filter(
+                    (row) =>
+                        catalog.find('world_spawner', row.spawnerId)?.objectType === 50 &&
+                        configuredEnemyGroupAppearance(tables, row.expandId),
+                ),
+            )
+        }
+        return fixedRows.get(map)
+    }
     const maxRange = Number(tables.get('game').find((row) => row.title === 'SKILL_SEARCHSKILL_MAX_RANGE')?.value)
     ensure(Number.isFinite(maxRange) && maxRange > 0, 'Search range configuration unavailable', ErrorCode.GameConfig)
     on('WorldObjSearch', ({ state }, request) => {
@@ -91,10 +136,13 @@ export function registerWorldSearch(on, tables) {
                     add({ obj_id: row.id, pos: record?.pos ?? catalog.object(map, row.id).pos, search_type: 1 })
             }
         }
-        if (type !== 1)
-            for (const [key, record] of Object.entries(state.worldObjects ?? {})) {
+        if (type !== 1) {
+            const records = worldView(state) ?? {},
+                candidates = new Map(
+                    configuredSpecialRows(map).map((row) => [row.id, { row, record: records[map + ':' + row.id] }]),
+                )
+            for (const [key, record] of Object.entries(records)) {
                 if (!key.startsWith(map + ':') || !record.expand_data) continue
-                const dynamicSpawner = record.expand_data.dynamic_obj?.spawner_id
                 let row
                 try {
                     row = catalog.find('worldmap_' + map, record.obj_id)
@@ -102,11 +150,16 @@ export function registerWorldSearch(on, tables) {
                     if (error.code !== 'ENOENT') throw error
                     continue
                 }
-                if (!row || !visible(row, record, state, { tables })) continue
+                if (row) candidates.set(row.id, { row, record })
+            }
+            for (const { row, record } of candidates.values()) {
+                if (!visible(row, record, state, { tables })) continue
+                const dynamicSpawner = record?.expand_data?.dynamic_obj?.spawner_id
                 const spawner = catalog.find('world_spawner', dynamicSpawner || row.spawnerId)
                 const result = spawner && specialPet(tables, state, record, row, spawner)
                 if (result) add(result)
             }
+        }
         return {
             search_type: type,
             results: [...results.values()]
