@@ -1,6 +1,8 @@
 import { acceptTask, taskNodeCompleted, taskUnlocked, TaskGraphs } from './tasks.js'
 import { taskPackageEligible, taskPackageRestoreRequired } from './task-package-scope.js'
 import { duelAreaLevel } from './kibo-duel-progress.js'
+import { readDraftField } from './dirty-rows.js'
+import { taskIdIndex } from './task-id-index.js'
 
 const catalogues = new WeakMap()
 const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
@@ -108,10 +110,12 @@ export function taskTriggerCatalogue(tables, graphs) {
 export function unlockTriggeredTasks(tables, state, now, graphs = new TaskGraphs(tables)) {
     const added = [],
         levels = new Map()
+    let active, completed, accepted
     for (const trigger of taskTriggerCatalogue(tables, graphs).valid) {
         if (
-            state.tasks.some((task) => task.task_id === trigger.targetTask) ||
-            (state.taskRecords ?? []).some((record) => record.task_id === trigger.targetTask && record.count > 0)
+            (active ??= taskIdIndex(readDraftField(state, 'tasks'))).has(trigger.targetTask) ||
+            accepted?.has(trigger.targetTask) ||
+            (completed ??= taskIdIndex(readDraftField(state, 'taskRecords'), true)).has(trigger.targetTask)
         )
             continue
         if (trigger.condition === 12045) {
@@ -126,6 +130,8 @@ export function unlockTriggeredTasks(tables, state, now, graphs = new TaskGraphs
         }
         if (!taskUnlocked(trigger.targetGraph, state, { tables, accepting: true })) continue
         acceptTask(trigger.targetGraph, state, now)
+        accepted ??= new Set()
+        accepted.add(trigger.targetTask)
         added.push(trigger.targetTask)
     }
     return added

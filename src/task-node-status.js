@@ -1,10 +1,11 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 
 // 1.0 CheckTaskNodeIsFinished0602f31d checks the active attempt first.
 // Callers validate condition arguments; this leaf reads no graphs and changes no state.
 export function taskNodeFinishedCurrentAttempt(state, taskId, nodeId) {
-    const tasks = state.tasks ?? []
+    const tasks = readDraftField(state, 'tasks') ?? []
     ensure(Array.isArray(tasks), 'Invalid active task state', ErrorCode.GameConfig)
     const task = tasks.find((entry) => entry.task_id === taskId)
     if (task) {
@@ -16,7 +17,7 @@ export function taskNodeFinishedCurrentAttempt(state, taskId, nodeId) {
         )
         return finished.includes(nodeId)
     }
-    const records = state.taskRecords ?? []
+    const records = readDraftField(state, 'taskRecords') ?? []
     ensure(Array.isArray(records), 'Invalid task completion records', ErrorCode.GameConfig)
     const record = records.find((entry) => entry.task_id === taskId)
     if (!record) return false

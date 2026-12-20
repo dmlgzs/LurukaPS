@@ -1092,7 +1092,7 @@ export function restoreCollections(state, index, borrow, managedRows, freeze, lo
         if (!Object.hasOwn(sizes, name)) throw Error('Orphan collection ' + name)
 }
 const progressFields = ['journey.targets', 'achievements.entries']
-const tracked = [...progressFields, ...managedFields, 'worldObjectAoi.agents']
+const tracked = [...progressFields, ...managedFields, 'worldObjectAoi.agents', 'tasks']
 // The combat notice validator has compared every collection except the
 // independently updated achievement entries. Preserve identity across its
 // detached draft, without sharing mutable shells or reordering string keys.
@@ -1192,6 +1192,10 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
         }
         input = sealCollection(value)
     }
+    if (name === 'tasks') {
+        if (!patch.size) return old
+        input = sealCollection(input.map((row, i) => patch.get(keyOf(spec, row, i))?.value ?? row))
+    }
     return { value: input, rows: old.rows, patch, chars, count, nextOrdinal, stackMax }
 }
 // A detached read can be equal without retaining the published identity.
@@ -1251,7 +1255,21 @@ export function packCollections(state, previous, freeze, collect, plan) {
                 : name === 'pets'
                   ? petDelta(old.value, input)
                   : changedRows(old.value, input))
-        if (dirty && (name === 'worldObjects' || Array.from(dirty).every((k) => Object.hasOwn(input, k)))) {
+        const taskOrder =
+            !dirty ||
+            name !== 'tasks' ||
+            (Array.isArray(input) &&
+                input.length >= old.value.length &&
+                Object.keys(input).length === input.length &&
+                !Object.getOwnPropertySymbols(input).length &&
+                input.every((row, i) =>
+                    i < old.value.length ? row?.task_id === old.value[i]?.task_id : !old.rows.has(String(row?.task_id)),
+                ))
+        if (
+            dirty &&
+            taskOrder &&
+            (name === 'worldObjects' || Array.from(dirty).every((k) => Object.hasOwn(input, k)))
+        ) {
             group = sparseGroup(name, spec, old, input, dirty, changes, freeze)
         } else if (old?.value !== input && old?.view !== input && !sameCollection(input, old?.view ?? old?.value)) {
             group = empty(spec)

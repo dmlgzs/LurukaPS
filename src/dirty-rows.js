@@ -1,6 +1,20 @@
 // Revision tokens never retain a save or a previous row. Only immutable
 // dictionaries originating in the published index qualify for sparse writes.
 const versions = new WeakMap()
+// Private row-list edits join the existing sparse publication path. The token
+// holds only the immutable ancestor token and positions, not previous saves.
+const rowEdits = new WeakMap()
+export function recordRowEdit(base, next, position) {
+    const previous = rowEdits.get(base),
+        parent = versions.get(base) ?? previous?.parent
+    if (!parent || !Array.isArray(next)) return
+    let edit = rowEdits.get(next)
+    if (!edit || edit.parent !== parent) {
+        edit = { parent, keys: new Set(previous?.keys) }
+        rowEdits.set(next, edit)
+    }
+    edit.keys.add(String(position))
+}
 // Trusted observers may inspect a branch without requesting an editable copy.
 // A borrowed field belongs to this transaction only. Never mutate or retain it.
 const views = new WeakMap()
@@ -274,6 +288,15 @@ export function writableRows(ledger, field) {
 // not advance the ancestor, so G2 includes both generations on retry.
 export function changedRows(base, current) {
     const stop = versions.get(base)
+    const edit = rowEdits.get(current)
+    if (stop && edit?.parent === stop && Array.isArray(base) && Array.isArray(current)) {
+        const keys = new Set(edit.keys)
+        // Later producers may replace/append rows on this private list. Frozen
+        // untouched ancestor rows cannot change in place; include every other
+        // identity change, including deletions and reordering for caller fallback.
+        for (let i = 0; i < Math.max(base.length, current.length); i++) if (base[i] !== current[i]) keys.add(String(i))
+        return keys
+    }
     let token = versions.get(current)
     if (!stop || !token) return
     const chain = []

@@ -5,6 +5,8 @@ import { verifiedStoryCampaignStoryClear } from './story-campaign-story-receipts
 import { hasHistoricalParentDungeonClear } from './story-clear-proof-migration.js'
 import { ErrorCode } from './error-codes.js'
 import { readDraftField } from './query-draft.js'
+import { trackedRows, recordRowEdit } from './dirty-rows.js'
+import { taskIdIndex } from './task-id-index.js'
 import { mutableTaskEvents } from './task-event-state.js'
 import { guideGroupComplete } from './guide-progress.js'
 import { cultivatedLandTaskValue, clearTaskCultivationWitnesses } from './task-cultivated-land.js'
@@ -376,7 +378,8 @@ export function taskUnlocked(graph, state, context) {
             if (kind === 2527) return rest.length === 0 && taskAcceptOwnedPetGroup(context?.tables, state, id)
             if (rest.length || !Number.isInteger(id) || id <= 0) return false
             if (kind === 2004) return state.player.basic_info.lv >= id
-            if (kind === 2007) return (state.taskRecords ?? []).some((t) => t.task_id === id && t.count > 0)
+            if (kind === 2007)
+                return (readDraftField(state, 'taskRecords') ?? []).some((t) => t.task_id === id && t.count > 0)
             return false
         }) && graph.requirements.every((req) => conditionValue(req, state, context) > 0)
     )
@@ -489,9 +492,9 @@ export function unlockAutomaticTasks(tables, state, now) {
         graphs = new TaskGraphs(tables)
         automaticGraphs.set(tables, graphs)
     }
-    state.tasks ??= []
+    if (readDraftField(state, 'tasks') == null) state.tasks = []
     const added = []
-    let active, completed
+    let active, completed, accepted
     for (const config of tables.get('task')) {
         if (
             config.autoAccept !== 1 ||
@@ -500,15 +503,14 @@ export function unlockAutomaticTasks(tables, state, now) {
             taskPackageRestoreRequired(state, config.id)
         )
             continue
-        active ??= new Set(state.tasks.map((task) => task.task_id))
-        completed ??= new Set(
-            (state.taskRecords ?? []).filter((record) => record.count > 0).map((record) => record.task_id),
-        )
-        if (active.has(config.id) || completed.has(config.id)) continue
+        active ??= taskIdIndex(readDraftField(state, 'tasks'))
+        completed ??= taskIdIndex(readDraftField(state, 'taskRecords'), true)
+        if (active.has(config.id) || accepted?.has(config.id) || completed.has(config.id)) continue
         const graph = graphs.get(config.id)
         if (!taskUnlocked(graph, state)) continue
         const task = acceptTask(graph, state, now)
-        active.add(task.task_id)
+        accepted ??= new Set()
+        accepted.add(task.task_id)
         added.push(config.id)
     }
     return [...added, ...unlockTriggeredTasks(tables, state, now, graphs)]
@@ -801,17 +803,20 @@ export function refreshTaskProgress(tables, state) {
         graphs = new TaskGraphs(tables)
         automaticGraphs.set(tables, graphs)
     }
-    const changed = []
-    for (let i = 0; i < state.tasks.length; i++) {
-        let task = state.tasks[i]
+    const changed = [],
+        source = readDraftField(state, 'tasks')
+    let rows = trackedRows(source) ? source : state.tasks
+    for (let i = 0; i < rows.length; i++) {
+        let task = rows[i]
         const graph = graphs.get(task.task_id)
         // v5 combat drafts can borrow completed snapshot rows. Detach the
         // specific task before a graph transition or a verified node edit.
         function edit() {
+            if (Object.isFrozen(rows)) state.tasks = rows = rows.slice()
             if (Object.isFrozen(task)) {
-                if (Object.isFrozen(state.tasks)) state.tasks = state.tasks.slice()
-                task = state.tasks[i] = structuredClone(task)
+                task = rows[i] = structuredClone(task)
             }
+            recordRowEdit(source, rows, i)
             return task
         }
         let dirty = advanceStartNodes(graph, task, state, edit)
