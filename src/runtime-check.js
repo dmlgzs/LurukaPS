@@ -4,11 +4,16 @@ import path from 'node:path'
 import os from 'node:os'
 import { Store } from './store.js'
 import { sealSession, openSession, sessionSnapshotCodec } from './session-snapshot.js'
-import { standalone } from './runtime-paths.js'
+import { standalone, runtimeBase } from './runtime-paths.js'
+import { Protocol } from './protocol.js'
 import resourceProbe from '../configs/reward-sources.json' with { type: 'json' }
 
 // Explicit CLI self-check only. Never consult configuration().database.
 export async function checkRuntime() {
+    const protocol = new Protocol(runtimeBase),
+        message = { objs: ['216172782113783809', '18446744073709551615'] },
+        wire = protocol.encode('cs.CSTryCreateWorldObj', message)
+    assert.deepEqual(protocol.decode('cs.CSTryCreateWorldObj', wire), message)
     const bytes = new Uint8Array([1, 2, 3])
     const snapshot = sealSession({ wire: bytes, large: 9007199254740993n })
     bytes[0] = 9
@@ -53,6 +58,7 @@ export async function checkRuntime() {
             sqlite: true,
             writer: true,
             rollback: true,
+            protocolCodecs: protocol.staticCodecs,
             resourceProbe: resourceProbe.taskComplete,
         }
     } finally {

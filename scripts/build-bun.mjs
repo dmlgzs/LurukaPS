@@ -4,8 +4,11 @@ import { fileURLToPath } from 'node:url'
 import { externalResources, dynamicEntrypoints } from './bun-resources.mjs'
 import { sourceRevision } from '../src/build-info.js'
 import { sqliteNative } from './bun-sqlite.mjs'
+import { Protocol } from '../src/protocol.js'
+import { generateProtocolCodecs } from './protocol-codecs.mjs'
 
 if (!process.versions.bun) throw Error('Run this build with Bun')
+const functionSource = !process.argv.includes('--no-function-source')
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const index = process.argv.indexOf('--outdir')
 const output = path.resolve(
@@ -17,6 +20,7 @@ fs.mkdirSync(output, { recursive: true })
 const rewritten = []
 const sqlite = sqliteNative(root)
 const revision = sourceRevision(root)
+const codecs = generateProtocolCodecs(new Protocol(root, { codecs: null }))
 const entries = new Set([path.join(root, 'src/main.js')])
 function scan(directory) {
     for (const item of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -44,6 +48,8 @@ const result = await Bun.build({
                 build.onResolve({ filter: /^better-sqlite3$/ }, () => ({ path: sqlite.entry }))
                 build.onLoad({ filter: /[/\\](src|scripts)[/\\].*\.m?js$/, namespace: 'file' }, (args) => {
                     const relative = path.relative(root, args.path)
+                    if (relative === path.join('src', 'protocol-codecs.js'))
+                        return { contents: codecs.source, loader: 'js' }
                     if (!['src', 'scripts'].some((name) => relative.startsWith(name + path.sep))) return
                     const contents = externalResources(fs.readFileSync(args.path, 'utf8'), args.path, root)
                     if (contents === undefined) return
@@ -56,6 +62,7 @@ const result = await Bun.build({
     compile: {
         aot: true,
         trim: true,
+        functionSource,
         outfile: path.join(output, executable),
     },
 })
@@ -72,10 +79,12 @@ fs.writeFileSync(
     JSON.stringify(
         {
             aot: true,
+            functionSource,
             bun: process.versions.bun,
             platform: process.platform,
             arch: process.arch,
             sourceRevision: revision,
+            protocolCodecs: { count: codecs.count, signature: codecs.signature },
             sqlite: { target: sqlite.target, binary: path.basename(sqlite.binary), sha256: sqlite.sha256 },
             rewrittenResources: rewritten.sort(),
             runtimeEntries: [...entries].map((file) => path.relative(root, file).replaceAll('\\', '/')),

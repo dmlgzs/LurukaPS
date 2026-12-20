@@ -3,6 +3,8 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import protobuf from 'protobufjs'
 import { protocolSchemaShape, protocolSchemaOptions } from './protocol-schema.js'
+import compiledCodecs from './protocol-codecs.js'
+import { bindProtocolCodecs } from './protocol-static.js'
 const sourceTextBytes = (bytes, source) =>
     source?.textFingerprint === 'utf8-lf' ? Buffer.from(bytes.toString('utf8').replaceAll('\r\n', '\n')) : bytes
 // Keep protobufjs responsible for wire parsing. Convert decoded Long values
@@ -34,7 +36,7 @@ export class Protocol {
     #types = new Map()
     #prepared = new Set()
     #report
-    constructor(base) {
+    constructor(base, { codecs = compiledCodecs } = {}) {
         const protocolBytes = fs.readFileSync(path.join(base, 'configs/protocol.json'))
         this.entries = JSON.parse(protocolBytes)
         if (!Array.isArray(this.entries)) throw Error('Invalid protocol entries')
@@ -119,11 +121,23 @@ export class Protocol {
                     throw Error(`Conflicting protobuf definition ${prefix}.${name}`)
             }
         }
-        for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.proto'))) {
-            const parsed = protobuf.parse(fs.readFileSync(path.join(dir, f), 'utf8'), { keepCase: true }).root.toJSON()
+        const signature = crypto.createHash('sha256')
+        for (const f of fs
+            .readdirSync(dir)
+            .filter((f) => f.endsWith('.proto'))
+            .sort()) {
+            const text = fs.readFileSync(path.join(dir, f), 'utf8')
+            signature.update(f).update('\0').update(text.replaceAll('\r\n', '\n')).update('\0')
+            const parsed = protobuf.parse(text, { keepCase: true }).root.toJSON()
             merge(merged.nested, parsed.nested)
         }
-        this.root = protobuf.Root.fromJSON(merged)
+        this.codecSignature = signature.digest('hex')
+        // Root.fromJSON resolves eagerly and generates constructors. Bind the
+        // static constructors first so resolution populates their defaults.
+        this.root = new protobuf.Root().addJSON(merged.nested)
+        const activate =
+            codecs?.signature === this.codecSignature ? bindProtocolCodecs(this.root, codecs.entries) : undefined
+        if (codecs && !activate) console.warn('[protocol-codecs] IDL changed; using reflection codecs')
         this.root.resolveAll()
         for (const [key, schema] of [
             ['schemaSha256', protocolSchemaShape],
@@ -151,6 +165,8 @@ export class Protocol {
                 }
             }
         if (this.source && this.missing.length) throw Error('Active protocol has missing message definitions')
+        if (activate) this.#prepared = activate()
+        this.staticCodecs = activate ? this.#prepared.size : 0
         const report = this.root.lookup('cs.BattleInfoReduce')
         if (report instanceof protobuf.Type && protobuf.util.Long?.prototype.toBigInt && supportsReportReader(report))
             this.#report = report
