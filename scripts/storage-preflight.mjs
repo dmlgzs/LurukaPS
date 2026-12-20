@@ -2,17 +2,15 @@
 import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { sharedProof, checkSharedLinks } from './shared-storage.mjs'
 import { CombatLayout } from '../src/combat-layout.js'
 import { PlayerSections } from '../src/player-sections.js'
+import { tableDirectory } from '../src/config.js'
 
-const tablesRoot =
-    process.env.LURUKAPS_TABLES ||
-    process.env.AZUR_TABLES ||
-    fileURLToPath(new URL('../../Tables/Tables/', import.meta.url))
+const tablesRoot = tableDirectory()
 export function checkDatabase(db) {
     if (db.pragma('integrity_check', { simple: true }) !== 'ok' || db.pragma('foreign_key_check').length)
         throw Error('Database integrity check failed')

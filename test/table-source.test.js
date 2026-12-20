@@ -5,7 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readTable } from '../src/table-source.js'
-import { configuration, base } from '../src/config.js'
+import { configuration, tableDirectory, tableHotRevision } from '../src/config.js'
+import { TaskGraphs } from '../src/tasks.js'
 import { activityTables } from '../src/activity-tables.js'
 import { productionTables } from '../src/production-tables.js'
 import { ornamentValueTables } from '../src/ornament-values.js'
@@ -15,21 +16,63 @@ import { WorldObjectCatalog } from '../src/world-objects.js'
 import { mallTableRow } from '../src/mall-schedule.js'
 import { battlePassRow } from '../src/battle-pass.js'
 
-test('default table location is the sibling 1.0.0 export and explicit environment overrides remain supported', () => {
+test('explicit table environment overrides retain their precedence and never fall back to detected exports', () => {
     const previous = [process.env.LURUKAPS_TABLES, process.env.AZUR_TABLES]
     try {
         delete process.env.LURUKAPS_TABLES
         delete process.env.AZUR_TABLES
-        assert.equal(configuration().tables, path.resolve(base, '../Tables/Tables'))
         process.env.AZUR_TABLES = 'legacy-explicit-directory'
         assert.equal(configuration().tables, 'legacy-explicit-directory')
         process.env.LURUKAPS_TABLES = 'current-explicit-directory'
         assert.equal(configuration().tables, 'current-explicit-directory')
+        assert.equal(tableDirectory(os.tmpdir()), 'current-explicit-directory')
     } finally {
         for (const [index, name] of ['LURUKAPS_TABLES', 'AZUR_TABLES'].entries()) {
             if (previous[index] === undefined) delete process.env[name]
             else process.env[name] = previous[index]
         }
+    }
+})
+
+test('table exports prefer the executable directory, retain the parent layout and keep data, graphs and version together', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-table-layout-')),
+        application = path.join(root, 'application'),
+        local = path.join(application, 'Tables'),
+        parent = path.join(root, 'Tables'),
+        previous = [process.env.LURUKAPS_TABLES, process.env.AZUR_TABLES],
+        cwd = process.cwd()
+    try {
+        delete process.env.LURUKAPS_TABLES
+        delete process.env.AZUR_TABLES
+        fs.mkdirSync(application)
+        assert.equal(tableDirectory(application), path.join(local, 'Tables'))
+        fs.mkdirSync(path.join(parent, 'Tables'), { recursive: true })
+        fs.writeFileSync(path.join(parent, 'Tables/sentinel.json'), '[{"id":1}]')
+        fs.writeFileSync(path.join(parent, 'tables_index.json'), '{"hotRevision":"1.1.1.1.1"}')
+        assert.equal(tableDirectory(application), path.join(parent, 'Tables'))
+        assert.equal(readTable('sentinel', tableDirectory(application))[0].id, 1)
+        fs.mkdirSync(local)
+        assert.equal(tableDirectory(application), path.join(local, 'Tables'))
+        assert.throws(() => readTable('sentinel', tableDirectory(application)), { code: 'ENOENT' })
+        fs.mkdirSync(path.join(local, 'Tables'))
+        fs.mkdirSync(path.join(local, 'Config/Task'), { recursive: true })
+        fs.writeFileSync(path.join(local, 'Tables/sentinel.json'), '[{"id":2}]')
+        fs.writeFileSync(path.join(local, 'tables_index.json'), '{"hotRevision":"2.2.2.2.2"}')
+        process.chdir(root)
+        const selected = tableDirectory(application)
+        assert.equal(selected, path.join(local, 'Tables'))
+        assert.equal(readTable('sentinel', selected)[0].id, 2)
+        assert.equal(tableHotRevision(selected), '2.2.2.2.2')
+        assert.equal(new TaskGraphs({ dir: selected }).directory, path.join(local, 'Config/Task'))
+        assert.throws(() => readTable('missing', selected), { code: 'ENOENT' })
+    } finally {
+        process.chdir(cwd)
+        for (const [index, name] of ['LURUKAPS_TABLES', 'AZUR_TABLES'].entries()) {
+            if (previous[index] === undefined) delete process.env[name]
+            else process.env[name] = previous[index]
+        }
+        assert.equal(path.dirname(root), path.resolve(os.tmpdir()))
+        fs.rmSync(root, { recursive: true, force: true })
     }
 })
 

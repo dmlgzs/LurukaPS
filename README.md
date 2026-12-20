@@ -28,7 +28,7 @@ AzurJS was the project's former internal name.
 
 ## Game Data
 
-Use a complete external data export matching the Azur Promilia 1.0.0 client. Place the exported `Tables/` directory beside `LurukaPS/` and keep its contents together. LurukaPS includes its internal static configuration in `configs/`, but requires the external game tables, task graphs, decoded configuration resources, and export manifests.
+Use a complete external data export matching the Azur Promilia 1.0.0 client and keep its contents together. For a standalone build, place the exported `Tables/` directory beside the executable. Source runs also support placing it beside the `LurukaPS/` project directory, as shown below. LurukaPS includes its internal static configuration in `configs/`, but requires the external game tables, task graphs, decoded configuration resources, and export manifests.
 
 ```text
 workspace/
@@ -50,7 +50,20 @@ workspace/
     └── source-manifests.json
 ```
 
-The default table path is `../Tables/Tables`, resolved relative to the LurukaPS project directory. `LURUKAPS_TABLES` can point to the inner `Tables/` directory of a custom export. Task graphs are resolved relative to that directory at `../Config/Task`; keep the sibling resources and manifests in place.
+The default table path is `Tables/Tables`, resolved relative to the executable directory for standalone builds or the project directory for source runs, independently of the current working directory. If no local `Tables/` export exists, the existing `../Tables/Tables` layout is used. If neither exists, the expected default remains `Tables/Tables`. A selected export with missing or damaged files fails validation instead of borrowing files from another location.
+
+Startup failures print the selected table path and error details. Interactive console launches wait for Enter before exiting so the message stays visible. Scripts and services with noninteractive input return a failure exit code without waiting.
+
+`LURUKAPS_TABLES` takes precedence over automatic detection and points to the inner `Tables/` directory of a custom export; the legacy `AZUR_TABLES` setting remains supported. Task graphs are resolved relative to the selected table directory at `../Config/Task`, and version metadata comes from the same export. Keep the sibling resources and manifests together.
+
+```text
+standalone/
+├── LurukaPS-server.exe             # LurukaPS-server on Linux/macOS
+└── Tables/
+    ├── Tables/                    # Game table JSON files
+    ├── Config/Task/               # Matching task graphs
+    └── tables_index.json          # Keep the other export resources here too
+```
 
 ## Quick Start
 
@@ -118,7 +131,7 @@ The default `api_url=http://127.0.0.1:20001` is suitable when the server and gam
 | `LURUKAPS_PUBLIC_HOST` | `127.0.0.1` | Connection address advertised to the client |
 | `LURUKAPS_GAME_PORT` | `20002` | Game TCP port |
 | `LURUKAPS_HTTP_PORT` | `20001` | HTTP port |
-| `LURUKAPS_TABLES` | `../Tables/Tables` | External game table directory |
+| `LURUKAPS_TABLES` | `Tables/Tables`, then `../Tables/Tables` | External game table directory; overrides automatic selection |
 | `LURUKAPS_DB` | `data/azur.sqlite` | SQLite file; the existing path preserves saved state |
 | `LURUKAPS_DIAGNOSTICS_FILE` | `data/protocol-errors.jsonl` | Protocol diagnostics; an empty string disables logging |
 | `LURUKAPS_SERVER_NAME` | `ob1.0_LurukaPS` | Server name; derived from the discovery channel |

@@ -5,6 +5,15 @@ import { randomBytes } from 'node:crypto'
 export const base = runtimeBase
 // Prefer the project namespace while retaining existing deployment settings.
 const environment = (name) => process.env[name.replace(/^AZUR_/, 'LURUKAPS_')] ?? process.env[name]
+export function tableDirectory(root = base) {
+    const configured = environment('AZUR_TABLES')
+    if (configured) return configured
+    const local = path.resolve(root, 'Tables'),
+        parent = path.resolve(root, '../Tables')
+    // Select a whole export, including its sibling Config/Task and manifest.
+    // An incomplete local export must fail validation, not borrow parent data.
+    return path.join(fs.existsSync(local) || !fs.existsSync(parent) ? local : parent, 'Tables')
+}
 const tableVersions = new Map()
 export function tableHotRevision(directory) {
     const root = path.resolve(directory),
@@ -75,11 +84,9 @@ export function loadProductionWorkPolicy(file, { optional = false } = {}) {
     return policy
 }
 export function configuration({ adminByDefault = false } = {}) {
-    const discoveryProfile = environment('AZUR_DISCOVERY_PROFILE') || 'obt'
-    const discovery = discoverySettings(
-        discoveryProfile,
-        environment('AZUR_TABLES') || path.resolve(base, '../Tables/Tables'),
-    )
+    const discoveryProfile = environment('AZUR_DISCOVERY_PROFILE') || 'obt',
+        tables = tableDirectory()
+    const discovery = discoverySettings(discoveryProfile, tables)
     const policyFile = environment('AZUR_PRODUCTION_WORK_POLICY_FILE'),
         productionWorkPolicy = loadProductionWorkPolicy(
             policyFile ?? resourcePath('configs/production-work-policy.json'),
@@ -90,8 +97,7 @@ export function configuration({ adminByDefault = false } = {}) {
     const adminSetting = environment('AZUR_ADMIN_ENABLED'),
         adminEnabled = adminSetting === undefined ? adminByDefault : adminSetting === '1',
         configuredAdminKey = environment('AZUR_ADMIN_KEY') || '',
-        adminKeyGenerated = adminEnabled && !configuredAdminKey,
-        tables = environment('AZUR_TABLES') || path.resolve(base, '../Tables/Tables')
+        adminKeyGenerated = adminEnabled && !configuredAdminKey
     return {
         base,
         ...(productionWorkPolicy ? { productionWorkPolicy } : {}),
