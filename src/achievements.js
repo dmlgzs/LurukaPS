@@ -21,6 +21,7 @@ import {
 // receipt validity depend on the player or clock.
 const verifiedSources = new Set([
     'chat-behavior',
+    'youyou-heavy-hit',
     'birthday-mail',
     'weekly-clears',
     'duel-victories',

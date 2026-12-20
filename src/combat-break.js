@@ -624,6 +624,14 @@ export function observeServerBreakElement(c, e, previous) {
                 target: e.tar_id,
                 attacker: buff.attacker_id,
                 source: buff.source_id,
+                // Distinct native creators prove spawned damage whose final
+                // attacker/source may both resolve to the owning hero.
+                ...(buff.creator_id &&
+                buff.creator_id !== '0' &&
+                buff.creator_id !== buff.attacker_id &&
+                buff.creator_id !== buff.source_id
+                    ? { creator: buff.creator_id }
+                    : {}),
                 skill: buff.from_params ?? 0,
                 source_param: buff.source_behavior_id,
                 ...(c.combatSessionId ? { source_scope: combatSessionScope(c) } : {}),

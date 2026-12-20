@@ -24,6 +24,7 @@ import { characterSummonDamageSource } from '../character-summon-damage.js'
 import { lumiDamageSource } from '../lumi-damage.js'
 import { xiangziSummonDamageSource } from '../xiangzi-summon-damage.js'
 import { characterDamageSourceMatcher } from '../character-damage-core.js'
+import { youyouHeavyHitCandidate, youyouHeavyHitObserver } from '../youyou-heavy-hit-progress.js'
 import { characterHealSource } from '../character-heal-progress.js'
 import { teraraHealSource } from '../terara-heal-progress.js'
 import { characterHealingSourceMatcher } from '../character-heal-core.js'
@@ -438,6 +439,7 @@ export function registerCombat(on) {
             characterBreaks,
             dragonBreaks,
             continuousHits,
+            fireworkHits,
             characterDamageCounts,
             effectiveDamagePeak = 0,
             nativeDamagePeak = 0
@@ -817,6 +819,10 @@ export function registerCombat(on) {
                     continuousHits ??= pengpengHitObserver(c)
                     continuousHits.hit(h, targetDefinition, prior ?? targetDefinition?.max_hp)
                 }
+                if (youyouHeavyHitCandidate(h)) {
+                    fireworkHits ??= youyouHeavyHitObserver(c)
+                    fireworkHits.hit(h, targetDefinition, prior ?? targetDefinition?.max_hp)
+                }
                 const dummy =
                     damageRecord &&
                     arenaDamageElement(damageRecord.config_id)?.damageType ===
@@ -976,6 +982,7 @@ export function registerCombat(on) {
                 }
                 recordArenaControlEvent(c, e)
                 if (bossRageCandidate(e)) recordBossRage(c, e, priorTeachingElement, r.base_time)
+                fireworkHits?.element(e, priorTeachingElement)
                 recordArenaElementOrigin(c, e)
                 recordArenaDamageElement(c, e)
                 recordArenaGuideCost(c, e)
@@ -1087,6 +1094,7 @@ export function registerCombat(on) {
         characterBreaks?.finish()
         dragonBreaks?.finish()
         continuousHits?.finish()
+        fireworkHits?.finish()
         if (characterHealingCounts)
             for (const program of characterHealingPrograms)
                 if (characterHealingCounts.has(program.condition))

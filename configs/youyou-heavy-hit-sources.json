@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "hero": 101003,
+  "marker": 101003079,
+  "heavySkills": [
+    10100310,
+    10100341
+  ],
+  "createdItems": [
+    {
+      "skill": 10100310,
+      "element": 101003103,
+      "item": 480124
+    },
+    {
+      "skill": 10100341,
+      "element": 101003107,
+      "item": 480125
+    }
+  ],
+  "routes": [
+    {
+      "skill": 10100310,
+      "element": 101003066,
+      "damageType": 2,
+      "item": 0,
+      "sourceAsset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_101003066.asset"
+    },
+    {
+      "skill": 10100341,
+      "element": 101003017,
+      "damageType": 2,
+      "item": 0,
+      "sourceAsset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_101003017.asset"
+    },
+    {
+      "skill": 48012401,
+      "element": 101003104,
+      "damageType": 2,
+      "item": 480124,
+      "sourceAsset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_101003104.asset"
+    },
+    {
+      "skill": 48012401,
+      "element": 101003110,
+      "damageType": 2,
+      "item": 480124,
+      "sourceAsset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_101003110.asset"
+    },
+    {
+      "skill": 48012501,
+      "element": 101003105,
+      "damageType": 2,
+      "item": 480125,
+      "sourceAsset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_101003105.asset"
+    },
+    {
+      "skill": 48012501,
+      "element": 101003111,
+      "damageType": 2,
+      "item": 480125,
+      "sourceAsset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_101003111.asset"
+    }
+  ],
+  "markerConditionWitnesses": [
+    101003110,
+    101003111
+  ],
+  "excluded": [
+    {
+      "config": 152,
+      "reason": "secondary-element-side-effect-not-an-independent-heavy-hit"
+    }
+  ],
+  "unrelatedTraceIssues": [
+    {
+      "skill": 10100317,
+      "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_10100317.asset', 0)"
+    }
+  ],
+  "sources": {
+    "azurconfig": {
+      "packageVersion": "35418184",
+      "sha256": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102"
+    },
+    "vstring": {
+      "packageVersion": "35418184",
+      "sha256": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192"
+    }
+  },
+  "evidence": [
+    {
+      "file": "trace-after.json",
+      "sha256": "e91fb6b31451498bdd7487423ca89652cdde5ebbee6451cd772b902098cbc6b3"
+    },
+    {
+      "file": "item-480124.json",
+      "sha256": "ac30b5f3e16a960ba1bf273b4d001c3740b808c581a183579ea4ae00d2627da0"
+    },
+    {
+      "file": "item-480125.json",
+      "sha256": "62c82aac85726991328f4f700bedd66da90917020af1bf7012568df9e8d2f598"
+    }
+  ]
+}

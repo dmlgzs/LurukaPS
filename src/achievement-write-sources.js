@@ -101,6 +101,7 @@ for (const [field, key] of [
     ['abbyBreakProgress', 'abby-break'],
     ['bossRageProgress', 'boss-rage'],
     ['pengpengHitProgress', 'pengpeng-hit'],
+    ['youyouHeavyHitProgress', 'youyou-heavy-hit'],
     ['mittySpawnProgress', 'mitty-spawn'],
     ['metsaPickupProgress', 'metsa-pickup'],
     ['faridahPursuitProgress', 'faridah-pursuit'],
