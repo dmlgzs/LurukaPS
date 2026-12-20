@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { runtimeBase } from './runtime-paths.js'
 import { randomBytes } from 'node:crypto'
-export const base = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+export const base = runtimeBase
 // Prefer the project namespace while retaining existing deployment settings.
 const environment = (name) => process.env[name.replace(/^AZUR_/, 'LURUKAPS_')] ?? process.env[name]
 const tableVersions = new Map()

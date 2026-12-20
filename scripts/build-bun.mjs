@@ -1,0 +1,95 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { externalResources, dynamicEntrypoints } from './bun-resources.mjs'
+import { sourceRevision } from '../src/build-info.js'
+
+if (!process.versions.bun) throw Error('Run this build with Bun')
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const index = process.argv.indexOf('--outdir')
+const output = path.resolve(
+    index < 0 ? path.join(root, 'dist', `bun-${process.platform}-${process.arch}`) : process.argv[index + 1],
+)
+if (output === root || output === path.dirname(root)) throw Error('Build output must be a separate directory')
+if (fs.existsSync(output) && fs.readdirSync(output).length) throw Error('Build output must be empty: ' + output)
+fs.mkdirSync(output, { recursive: true })
+const rewritten = []
+const entries = new Set([path.join(root, 'src/main.js')])
+function scan(directory) {
+    for (const item of fs.readdirSync(directory, { withFileTypes: true })) {
+        const file = path.join(directory, item.name)
+        if (item.isDirectory()) scan(file)
+        else if (/\.m?js$/.test(item.name))
+            for (const entry of dynamicEntrypoints(fs.readFileSync(file, 'utf8'), file, root)) {
+                if (!fs.existsSync(entry)) throw Error('Missing runtime module: ' + entry)
+                entries.add(entry)
+            }
+    }
+}
+for (const directory of ['src', 'scripts']) scan(path.join(root, directory))
+const executable = process.platform === 'win32' ? 'LurukaPS-server.exe' : 'LurukaPS-server'
+const result = await Bun.build({
+    root,
+    entrypoints: [...entries],
+    target: 'bun',
+    plugins: [
+        {
+            name: 'lurukaps-external-resources',
+            setup(build) {
+                build.onLoad({ filter: /[/\\](src|scripts)[/\\].*\.m?js$/, namespace: 'file' }, (args) => {
+                    const relative = path.relative(root, args.path)
+                    if (!['src', 'scripts'].some((name) => relative.startsWith(name + path.sep))) return
+                    const contents = externalResources(fs.readFileSync(args.path, 'utf8'), args.path, root)
+                    if (contents === undefined) return
+                    rewritten.push(relative.replaceAll('\\', '/'))
+                    return { contents, loader: 'js' }
+                })
+            },
+        },
+    ],
+    compile: {
+        aot: true,
+        // Raw source supports the existing source revision diagnostic. The
+        // application and its literal Worker URL are compiled, not loaded
+        // from arbitrary application code on disk.
+        assets: [path.join(root, 'src'), path.join(root, 'node_modules/better-sqlite3')],
+        outfile: path.join(output, executable),
+    },
+})
+for (const log of result.logs) console.log(log)
+if (!result.success) throw Error('Bun AOT compilation failed')
+for (const directory of ['configs', 'proto', 'web', 'images'])
+    fs.cpSync(path.join(root, directory), path.join(output, directory), {
+        recursive: true,
+        filter: (file) => !file.endsWith('.pb'),
+    })
+fs.copyFileSync(path.join(root, 'LICENSE'), path.join(output, 'LICENSE'))
+fs.writeFileSync(
+    path.join(output, 'build-info.json'),
+    JSON.stringify(
+        {
+            aot: true,
+            bun: process.versions.bun,
+            platform: process.platform,
+            arch: process.arch,
+            sourceRevision: sourceRevision(root),
+            rewrittenResources: rewritten.sort(),
+            runtimeEntries: [...entries].map((file) => path.relative(root, file).replaceAll('\\', '/')),
+        },
+        null,
+        2,
+    ) + '\n',
+)
+fs.writeFileSync(
+    path.join(output, 'RUN.txt'),
+    [
+        'LurukaPS Bun AOT',
+        `Start ${executable} from this directory. No Node or Bun installation is needed.`,
+        'Keep configs, proto, web and images beside the executable. Changes apply after restart.',
+        'Keep the current external Tables directory beside this application directory, or set LURUKAPS_TABLES.',
+        'The external table export must include its original tables_index.json.',
+        'Runtime databases and logs default to data beside the executable. Existing environment overrides remain supported.',
+        `Use ${executable} --check-runtime to test isolated snapshots, SQLite and the writer without opening a real save.`,
+    ].join('\n') + '\n',
+)
+console.log(JSON.stringify({ executable: path.join(output, executable), aot: true, resourceModules: rewritten.length }))

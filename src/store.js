@@ -15,7 +15,8 @@ import {
     forkCombatJournal,
     journalCount,
 } from './damage-journal.js'
-import { serialize, Serializer, Deserializer } from 'node:v8'
+import { serialize } from 'node:v8'
+import { sealSession, openSession } from './session-snapshot.js'
 import { isDeepStrictEqual } from 'node:util'
 import { matchesEnergyRoster } from './roster-index.js'
 import { playerWriter, batchCommitted } from './player-writer.js'
@@ -93,20 +94,6 @@ const bossTrace = (value) => Array.isArray(value) && value.length <= 32
 const presenceFields = new Set(['worldObjectAoi', 'combatEnemyPresentations'])
 const admissionBranches = new Map([['combat', new Set(['enemyActivations', 'nextEnemyGeneration'])]])
 const calendarFields = new Set([...presenceFields, 'worldObjects', 'worldDailyCollectionClock', 'battlePass'])
-// Private, process-only snapshot. Decode once per reader instead of cloning
-// on both sides of the commit. The base V8 codec copies typed array backing
-// stores on read, so a detached draft cannot modify the saved bytes.
-function sealSession(session) {
-    const writer = new Serializer()
-    writer.writeHeader()
-    writer.writeValue(session)
-    return writer.releaseBuffer()
-}
-function openSession(bytes) {
-    const reader = new Deserializer(bytes)
-    reader.readHeader()
-    return reader.readValue()
-}
 // A detached synchronous draft may have cloned a previously sealed cache.
 // Never infer provenance from the shape of a legacy row alone.
 function derivedEnergy(state, connection) {

@@ -10,6 +10,8 @@
   },
   "scripts": {
     "start": "node src/main.js",
+    "start:bun": "bun src/main.js",
+    "build:bun": "bun scripts/build-bun.mjs",
     "coverage:protocol": "node scripts/coverage.js",
     "test": "node --test",
     "format": "prettier --write .",
