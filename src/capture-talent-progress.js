@@ -83,7 +83,7 @@ function model(tables) {
 
 // Current petState.lua uses effective comprehension.level, not init_level,
 // pet.grade, species rarity, evolution stars, home talents or gene rarity.
-export function captureTalentSnapshot(tables, pet) {
+function calculateTalent(tables, pet) {
     const rules = model(tables),
         species = tables.find('pet', pet.config_id)
     ensure(
@@ -130,6 +130,15 @@ export function captureTalentSnapshot(tables, pet) {
     ensure(Number.isSafeInteger(total), 'Captured pet potential score exceeds integer range', ErrorCode.GameConfig)
     const tier = rules.tiers.find((row) => total >= row.range[0] && total <= row.range[1])
     ensure(tier, 'Captured pet potential tier is unavailable', ErrorCode.GameConfig)
+    return { rules, recommended, tier, total }
+}
+// Read-only condition inputs need only the current tier, not detached capture
+// history. Both readers retain the same validation and six-dimension formula.
+export function captureTalentTier(tables, pet) {
+    return calculateTalent(tables, pet).tier.id
+}
+export function captureTalentSnapshot(tables, pet) {
+    const { rules, recommended, tier, total } = calculateTalent(tables, pet)
     return {
         talent_id: tier.id,
         total_iv: total,

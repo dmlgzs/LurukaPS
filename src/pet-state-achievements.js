@@ -1,5 +1,5 @@
 import { petView } from './roster-draft.js'
-import { captureTalentSnapshot } from './capture-talent-progress.js'
+import { captureTalentTier } from './capture-talent-progress.js'
 import { effectiveFormationManager } from './formation-scope.js'
 import { parsePetGuid } from './pet-guid.js'
 
@@ -141,22 +141,37 @@ export function petStateAchievementValue(tables, state, tokens, facts = new Map(
                 tables.get('pet_favorability').some((row) => row.level === pet.favor_lv) &&
                 pet.favor_lv >= tokens[1],
         ).length
-    const manager = effectiveFormationManager(state),
-        group = manager?.groups?.find((row) => row.id === manager.cur_group),
-        heroes = new Map((state.player.heros_info?.heros ?? []).map((hero) => [hero.guid, hero])),
-        carried = new Set()
-    for (const slot of group?.heros ?? []) {
-        const pet = pets.get(slot.pet_id),
-            hero = heroes.get(slot.hero_id)
-        if (!pet || !hero || ![0, 1].includes(hero.type ?? 0) || hero.pet_id !== pet.guid || pet.hero_id !== hero.guid)
-            continue
-        try {
-            // Pure current six-dimension calculation; capture-only archived
-            // snapshots, species rarity and innate init_level are not used.
-            if (captureTalentSnapshot(tables, pet).talent_id === tokens[1]) carried.add(pet.guid)
-        } catch {
-            diagnose('invalid-carried-pet-potential', pet.guid)
+    const key = 'current-carried-pet-potential-tiers'
+    if (!facts.has(key)) {
+        const manager = effectiveFormationManager(state),
+            group = manager?.groups?.find((row) => row.id === manager.cur_group),
+            heroes = new Map((state.player.heros_info?.heros ?? []).map((hero) => [hero.guid, hero])),
+            carried = new Map(),
+            counts = new Map()
+        for (const slot of group?.heros ?? []) {
+            const pet = pets.get(slot.pet_id),
+                hero = heroes.get(slot.hero_id)
+            if (
+                !pet ||
+                !hero ||
+                ![0, 1].includes(hero.type ?? 0) ||
+                hero.pet_id !== pet.guid ||
+                pet.hero_id !== hero.guid ||
+                carried.has(pet.guid)
+            )
+                continue
+            try {
+                // One fixed observation can contain several display targets.
+                // Retain only scalar current tiers, never player references or
+                // an archived capture snapshot across observations.
+                const tier = captureTalentTier(tables, pet)
+                carried.set(pet.guid, tier)
+                counts.set(tier, (counts.get(tier) ?? 0) + 1)
+            } catch {
+                diagnose('invalid-carried-pet-potential', pet.guid)
+            }
         }
+        facts.set(key, counts)
     }
-    return carried.size
+    return facts.get(key).get(tokens[1]) ?? 0
 }
