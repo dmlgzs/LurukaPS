@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { runtimeBase } from './runtime-paths.js'
+import { runtimeBase, resourcePath } from './runtime-paths.js'
 import { randomBytes } from 'node:crypto'
 export const base = runtimeBase
 // Prefer the project namespace while retaining existing deployment settings.
@@ -33,7 +33,7 @@ function integer(name, fallback) {
 export const discoveryProfiles = Object.freeze(['cbt3', 'obt', 'jp-pc'])
 export function discoveryConfiguration(profile = 'obt') {
     if (!discoveryProfiles.includes(profile)) throw Error('Invalid discovery profile')
-    return JSON.parse(fs.readFileSync(path.join(base, `configs/discovery-${profile}.json`), 'utf8'))
+    return JSON.parse(fs.readFileSync(resourcePath(`configs/discovery-${profile}.json`), 'utf8'))
 }
 export function discoveryHotRevision(profile) {
     return discoveryConfiguration(profile).hotRevision
@@ -82,7 +82,7 @@ export function configuration({ adminByDefault = false } = {}) {
     )
     const policyFile = environment('AZUR_PRODUCTION_WORK_POLICY_FILE'),
         productionWorkPolicy = loadProductionWorkPolicy(
-            policyFile ?? path.join(base, 'configs/production-work-policy.json'),
+            policyFile ?? resourcePath('configs/production-work-policy.json'),
             { optional: policyFile === undefined },
         )
     // The CLI opts into the default listener; embedded callers retain explicit

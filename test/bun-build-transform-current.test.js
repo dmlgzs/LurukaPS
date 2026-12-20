@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { externalResources, dynamicEntrypoints } from '../scripts/bun-resources.mjs'
-import { runtimeBase, sourceBase, resourceUrl, resourceJson } from '../src/runtime-paths.js'
+import { externalResources, dynamicEntrypoints, runtimeAssets } from '../scripts/bun-resources.mjs'
+import { runtimeBase, sourceBase, resourcePath, resourceUrl, resourceJson } from '../src/runtime-paths.js'
 import { sqliteNative } from '../scripts/bun-sqlite.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -38,7 +38,7 @@ test('AOT resolves the current SQLite platform export and fingerprints its nativ
     assert(native.target.endsWith('-' + process.arch))
     assert.match(native.sha256, /^[a-f0-9]{64}$/)
 })
-test('compiled resources keep static JSON, nested policies and web templates external', () => {
+test('compiled resources route static JSON, nested policies and web templates through the resource resolver', () => {
     const source = [
         "import policy from '../../configs/test.json' with { type: 'json' }",
         "const file = new URL('../../configs/battle-config/' + filename, import.meta.url)",
@@ -76,4 +76,29 @@ test('unbundled Node and Bun use the existing project resources and one cached J
     assert.equal(sourceBase, root)
     assert.equal(fileURLToPath(resourceUrl('configs/protocol.json')), path.join(root, 'configs/protocol.json'))
     assert.equal(resourceJson('configs/protocol.json'), resourceJson('configs/protocol.json'))
+    assert.equal(resourcePath('data/test.sqlite'), path.join(root, 'data/test.sqlite'))
+    assert.equal(resourcePath('configs/protocol.json', os.tmpdir()), path.join(os.tmpdir(), 'configs/protocol.json'))
+})
+
+test('embedded assets include nested runtime resources and exclude data, tables and raw protobuf binaries', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-runtime-assets-'))
+    try {
+        for (const name of ['configs/nested', 'proto/lua/proto', 'web/assets', 'data', 'Tables'])
+            fs.mkdirSync(path.join(directory, name), { recursive: true })
+        const files = [
+            'configs/nested/policy.json',
+            'proto/lua/proto/test.proto',
+            'proto/lua/proto/raw.pb',
+            'web/assets/icon.svg',
+            'data/test.sqlite',
+            'Tables/table.json',
+        ]
+        for (const file of files) fs.writeFileSync(path.join(directory, file), 'test')
+        assert.deepEqual(
+            runtimeAssets(directory).map((file) => path.relative(directory, file).replaceAll('\\', '/')),
+            ['configs/nested/policy.json', 'proto/lua/proto/test.proto', 'web/assets/icon.svg'],
+        )
+    } finally {
+        fs.rmSync(directory, { recursive: true, force: true })
+    }
 })

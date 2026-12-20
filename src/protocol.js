@@ -5,6 +5,7 @@ import protobuf from 'protobufjs'
 import { protocolSchemaShape, protocolSchemaOptions } from './protocol-schema.js'
 import compiledCodecs from './protocol-codecs.js'
 import { bindProtocolCodecs } from './protocol-static.js'
+import { resourcePath } from './runtime-paths.js'
 const sourceTextBytes = (bytes, source) =>
     source?.textFingerprint === 'utf8-lf' ? Buffer.from(bytes.toString('utf8').replaceAll('\r\n', '\n')) : bytes
 // Keep protobufjs responsible for wire parsing. Convert decoded Long values
@@ -37,10 +38,10 @@ export class Protocol {
     #prepared = new Set()
     #report
     constructor(base, { codecs = compiledCodecs } = {}) {
-        const protocolBytes = fs.readFileSync(path.join(base, 'configs/protocol.json'))
+        const protocolBytes = fs.readFileSync(resourcePath('configs/protocol.json', base))
         this.entries = JSON.parse(protocolBytes)
         if (!Array.isArray(this.entries)) throw Error('Invalid protocol entries')
-        const sourceFile = path.join(base, 'configs/protocol-source.json')
+        const sourceFile = resourcePath('configs/protocol-source.json', base)
         this.source = fs.existsSync(sourceFile) ? JSON.parse(fs.readFileSync(sourceFile)) : undefined
         this.clientVersion = this.source?.active ? this.source.clientVersion : undefined
         this.retiredNames = new Set(this.source?.active ? this.source.retiredNames : [])
@@ -87,7 +88,7 @@ export class Protocol {
             )
                 throw Error('Invalid active protocol source metadata')
         }
-        const dir = path.join(base, 'proto/lua/proto')
+        const dir = resourcePath('proto/lua/proto', base)
         if (this.source?.idlFiles !== undefined) {
             const files = this.source.idlFiles
             const actualNames = fs

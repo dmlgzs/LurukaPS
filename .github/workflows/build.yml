@@ -68,10 +68,10 @@ jobs:
               run: bun test --aot ./test/session-snapshot-current.test.js
             - name: Build native AOT package
               run: bun run build:bun --outdir dist/package --no-function-source
-            - name: Verify the standalone executable without source or installed dependencies
+            - name: Verify embedded resources without source or installed dependencies
               shell: bash
               run: |
-                  node --input-type=module -e "import fs from 'node:fs'; import path from 'node:path'; const root = process.cwd(); for (const name of ['src', 'node_modules']) { const from = path.resolve(root, name), to = path.resolve(root, '.bun-check-' + name); if (path.dirname(from) !== root || path.dirname(to) !== root) throw Error('Invalid isolated checkout path'); fs.renameSync(from, to); }"
+                  node --input-type=module -e "import fs from 'node:fs'; import path from 'node:path'; const root = process.cwd(); for (const name of ['src', 'node_modules', 'configs', 'proto', 'web']) { const from = path.resolve(root, name), to = path.resolve(root, '.bun-check-' + name); if (path.dirname(from) !== root || path.dirname(to) !== root) throw Error('Invalid isolated checkout path'); fs.renameSync(from, to); }"
                   ./dist/package/${{ matrix.executable }} --version
                   ./dist/package/${{ matrix.executable }} --check-runtime
             - name: Upload AOT package

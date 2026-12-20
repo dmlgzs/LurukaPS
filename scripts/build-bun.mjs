@@ -1,11 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { externalResources, dynamicEntrypoints } from './bun-resources.mjs'
+import { externalResources, dynamicEntrypoints, runtimeAssets } from './bun-resources.mjs'
 import { sourceRevision } from '../src/build-info.js'
 import { sqliteNative } from './bun-sqlite.mjs'
 import { Protocol } from '../src/protocol.js'
 import { generateProtocolCodecs } from './protocol-codecs.mjs'
+import { windowsMetadata, setWindowsVersion } from './bun-windows.mjs'
 
 if (!process.versions.bun) throw Error('Run this build with Bun')
 const functionSource = !process.argv.includes('--no-function-source')
@@ -21,6 +22,7 @@ const rewritten = []
 const sqlite = sqliteNative(root)
 const revision = sourceRevision(root)
 const codecs = generateProtocolCodecs(new Protocol(root, { codecs: null }))
+const assets = runtimeAssets(root)
 const entries = new Set([path.join(root, 'src/main.js')])
 function scan(directory) {
     for (const item of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -35,6 +37,8 @@ function scan(directory) {
 }
 for (const directory of ['src', 'scripts']) scan(path.join(root, directory))
 const executable = process.platform === 'win32' ? 'LurukaPS-server.exe' : 'LurukaPS-server'
+const metadata = process.platform === 'win32' ? windowsMetadata(root) : undefined
+const { productVersion, ...windows } = metadata ?? {}
 const result = await Bun.build({
     root,
     entrypoints: [...entries],
@@ -43,7 +47,7 @@ const result = await Bun.build({
     define: { __LURUKAPS_SOURCE_REVISION__: JSON.stringify(revision) },
     plugins: [
         {
-            name: 'lurukaps-external-resources',
+            name: 'lurukaps-runtime-resources',
             setup(build) {
                 build.onResolve({ filter: /^better-sqlite3$/ }, () => ({ path: sqlite.entry }))
                 build.onLoad({ filter: /[/\\](src|scripts)[/\\].*\.m?js$/, namespace: 'file' }, (args) => {
@@ -63,16 +67,14 @@ const result = await Bun.build({
         aot: true,
         trim: true,
         functionSource,
+        assets,
         outfile: path.join(output, executable),
+        ...(metadata ? { windows } : {}),
     },
 })
 for (const log of result.logs) console.log(log)
 if (!result.success) throw Error('Bun AOT compilation failed')
-for (const directory of ['configs', 'proto', 'web'])
-    fs.cpSync(path.join(root, directory), path.join(output, directory), {
-        recursive: true,
-        filter: (file) => !file.endsWith('.pb'),
-    })
+if (metadata) setWindowsVersion(root, path.join(output, executable), metadata)
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(output, 'LICENSE'))
 fs.writeFileSync(
     path.join(output, 'build-info.json'),
@@ -83,8 +85,18 @@ fs.writeFileSync(
             bun: process.versions.bun,
             platform: process.platform,
             arch: process.arch,
+            ...(metadata
+                ? {
+                      windows: {
+                          ...windows,
+                          icon: path.relative(root, windows.icon).replaceAll('\\', '/'),
+                          productVersion,
+                      },
+                  }
+                : {}),
             sourceRevision: revision,
             protocolCodecs: { count: codecs.count, signature: codecs.signature },
+            embeddedResources: assets.map((file) => path.relative(root, file).replaceAll('\\', '/')),
             sqlite: { target: sqlite.target, binary: path.basename(sqlite.binary), sha256: sqlite.sha256 },
             rewrittenResources: rewritten.sort(),
             runtimeEntries: [...entries].map((file) => path.relative(root, file).replaceAll('\\', '/')),
@@ -99,7 +111,8 @@ fs.writeFileSync(
         'LurukaPS Bun AOT',
         ...(process.platform === 'win32' ? [] : [`After extracting an artifact ZIP: chmod +x ${executable}`]),
         `Start ${executable} from this directory. No Node or Bun installation is needed.`,
-        'Keep configs, proto and web beside the executable. Changes apply after restart.',
+        'Default configs, proto and web are embedded. No external copies are required.',
+        'An external configs, proto or web directory overrides that entire directory after restart; supply a complete matching set of files.',
         'Keep the current external Tables directory beside this application directory, or set LURUKAPS_TABLES.',
         'The external table export must include its original tables_index.json.',
         'Runtime databases and logs default to data beside the executable. Existing environment overrides remain supported.',

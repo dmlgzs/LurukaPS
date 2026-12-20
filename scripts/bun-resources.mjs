@@ -1,4 +1,18 @@
 import path from 'node:path'
+import fs from 'node:fs'
+
+export function runtimeAssets(root) {
+    const files = []
+    function visit(directory) {
+        for (const item of fs.readdirSync(directory, { withFileTypes: true })) {
+            const file = path.join(directory, item.name)
+            if (item.isDirectory()) visit(file)
+            else if (item.isFile() && !item.name.toLowerCase().endsWith('.pb')) files.push(file)
+        }
+    }
+    for (const directory of ['configs', 'proto', 'web']) visit(path.join(root, directory))
+    return files.sort()
+}
 
 export function dynamicEntrypoints(source, filename, root) {
     const entries = new Set()
@@ -15,8 +29,8 @@ export function dynamicEntrypoints(source, filename, root) {
     return entries
 }
 
-// Keep user policies and web resources beside the executable. Only compiler
-// loader output is rewritten; the Node sources retain their native imports.
+// Redirect compiled reads to the resource resolver. Only compiler loader
+// output is rewritten; Node sources retain their native imports and URLs.
 export function externalResources(source, filename, root) {
     let changed = false
     function target(relative) {
