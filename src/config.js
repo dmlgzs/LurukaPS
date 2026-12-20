@@ -30,12 +30,35 @@ function integer(name, fallback) {
     if (!Number.isInteger(v)) throw Error(`Invalid ${name}`)
     return v
 }
-function discoveryConfiguration(profile = 'obt') {
-    if (!['obt', 'cbt3'].includes(profile)) throw Error('Invalid discovery profile')
+export const discoveryProfiles = Object.freeze(['cbt3', 'obt', 'jp-pc'])
+export function discoveryConfiguration(profile = 'obt') {
+    if (!discoveryProfiles.includes(profile)) throw Error('Invalid discovery profile')
     return JSON.parse(fs.readFileSync(path.join(base, `configs/discovery-${profile}.json`), 'utf8'))
 }
 export function discoveryHotRevision(profile) {
     return discoveryConfiguration(profile).hotRevision
+}
+export function discoverySettings(profile, tables, { useTableVersion = true } = {}) {
+    const discovery = discoveryConfiguration(profile)
+    return {
+        discoveryProfile: profile,
+        zoneId: discovery.zoneId,
+        buildPipe: discovery.buildPipe,
+        serverState: discovery.serverState ?? 0,
+        clientChannel: discovery.channel ?? '',
+        serverHotTag: discovery.serverHotTag,
+        version: environment('AZUR_VERSION') || discovery.version,
+        hotRevision: (useTableVersion ? tableHotRevision(tables) : undefined) ?? discovery.hotRevision,
+        isForceHot:
+            environment('AZUR_FORCE_HOT') === undefined ? discovery.isForceHot : environment('AZUR_FORCE_HOT') === '1',
+        packageUrl: environment('AZUR_PACKAGE_URL') || discovery.pkgUrl,
+        cdnUrl: environment('AZUR_CDN_URL') || discovery.cdn,
+        cdnBackupUrls: discovery.cdnBak,
+        releaseHotHistory: discovery.releaseHotHis,
+        jobName: environment('AZUR_JOB_NAME') || discovery.jobName,
+        serverName:
+            environment('AZUR_SERVER_NAME') || (discovery.channel ? `${discovery.channel}_LurukaPS` : 'LurukaPS'),
+    }
 }
 export function loadProductionWorkPolicy(file, { optional = false } = {}) {
     if (typeof file !== 'string' || !file.trim()) throw Error('Invalid production work policy file')
@@ -53,7 +76,10 @@ export function loadProductionWorkPolicy(file, { optional = false } = {}) {
 }
 export function configuration({ adminByDefault = false } = {}) {
     const discoveryProfile = environment('AZUR_DISCOVERY_PROFILE') || 'obt'
-    const discovery = discoveryConfiguration(discoveryProfile)
+    const discovery = discoverySettings(
+        discoveryProfile,
+        environment('AZUR_TABLES') || path.resolve(base, '../Tables/Tables'),
+    )
     const policyFile = environment('AZUR_PRODUCTION_WORK_POLICY_FILE'),
         productionWorkPolicy = loadProductionWorkPolicy(
             policyFile ?? path.join(base, 'configs/production-work-policy.json'),
@@ -88,21 +114,7 @@ export function configuration({ adminByDefault = false } = {}) {
         publicHost: environment('AZUR_PUBLIC_HOST') || '127.0.0.1',
         database: environment('AZUR_DB') || path.join(base, 'data/azur.sqlite'),
         tables,
-        discoveryProfile,
-        serverState: discovery.serverState ?? 0,
-        clientChannel: discovery.channel ?? '',
-        serverHotTag: discovery.serverHotTag,
-        version: environment('AZUR_VERSION') || discovery.version,
-        hotRevision: tableHotRevision(tables) ?? discovery.hotRevision,
-        isForceHot:
-            environment('AZUR_FORCE_HOT') === undefined ? discovery.isForceHot : environment('AZUR_FORCE_HOT') === '1',
-        packageUrl: environment('AZUR_PACKAGE_URL') || discovery.pkgUrl,
-        cdnUrl: environment('AZUR_CDN_URL') || discovery.cdn,
-        cdnBackupUrls: discovery.cdnBak,
-        releaseHotHistory: discovery.releaseHotHis,
-        jobName: environment('AZUR_JOB_NAME') || discovery.jobName,
-        serverName:
-            environment('AZUR_SERVER_NAME') || (discovery.channel ? `${discovery.channel}_LurukaPS` : 'LurukaPS'),
+        ...discovery,
         serverTag: environment('AZUR_SERVER_TAG') || '2001',
         serverId: integer('AZUR_SERVER_ID', 320229),
         serverDescription: environment('AZUR_SERVER_DESC') || 'LurukaPS server',

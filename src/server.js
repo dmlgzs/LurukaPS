@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { tableHotRevision, discoveryHotRevision } from './config.js'
+import { createDiscoverySelector, discoveryPaths, logDiscoveryVersion } from './discovery-selection.js'
 import { startAdminServer, validateAdminConfig } from './admin-server.js'
 import { releaseGmBattleSession } from './gm-session-battle.js'
 import { serverChatNotice } from './server-chat.js'
@@ -85,6 +86,7 @@ export async function startServer(config, logger = console) {
         ...config,
         hotRevision: tableHotRevision(config.tables) ?? discoveryHotRevision(config.discoveryProfile),
     }
+    const selectDiscovery = createDiscoverySelector(config)
     validateAdminConfig(config)
     configureSourceDiagnostics(config, logger, { summarize: true })
     validateProductionWorkPolicy(config.productionWorkPolicy)
@@ -642,6 +644,12 @@ export async function startServer(config, logger = console) {
             res.end(JSON.stringify({ code: 400, message: err.message }))
             return
         }
+        const clientVersion = requestBody.version ?? url.searchParams.get('version') ?? undefined,
+            clientHotVersion = requestBody.hotVersion ?? url.searchParams.get('hotVersion') ?? undefined
+        const discoverySelection = discoveryPaths.has(url.pathname) ? selectDiscovery(clientHotVersion) : null
+        const discovery = discoverySelection?.config ?? config
+        if (discoverySelection)
+            logDiscoveryVersion(logger, url.pathname, clientVersion, clientHotVersion, discoverySelection)
         switch (url.pathname) {
             case '/version/client/ClientGachaPoolDetailReq': {
                 if (req.method !== 'POST') {
@@ -672,22 +680,22 @@ export async function startServer(config, logger = console) {
             case '/version/client/v1_0/patch':
             case '/version/client/patchV1': {
                 api = 'PatchV1'
-                const zoneId = requestInt(requestBody.zoneId, 22),
-                    buildPipe = requestInt(requestBody.buildPipe, 1)
-                const jobName = requestString(requestBody.jobName, config.jobName),
-                    version = requestString(config.version, requestString(requestBody.version, '')),
-                    hotVersion = requestString(config.hotRevision, requestString(requestBody.hotVersion, ''))
+                const zoneId = requestInt(requestBody.zoneId, discovery.zoneId ?? 22),
+                    buildPipe = requestInt(requestBody.buildPipe, discovery.buildPipe ?? 1)
+                const jobName = requestString(discovery.jobName, requestString(requestBody.jobName, '')),
+                    version = requestString(discovery.version, requestString(requestBody.version, '')),
+                    hotVersion = requestString(discovery.hotRevision, requestString(requestBody.hotVersion, ''))
                 const gamePort = Number(tcp.address().port)
                 const slot = {
                     serverInfo: [
                         {
-                            name: config.serverName,
+                            name: discovery.serverName,
                             type: 4,
                             addr: config.publicHost,
                             port: gamePort,
                             bakGate: JSON.stringify([{ addr: config.publicHost, port: gamePort }]),
-                            state: config.serverState ?? 0,
-                            ...(config.serverHotTag === undefined ? {} : { hotTag: config.serverHotTag }),
+                            state: discovery.serverState ?? 0,
+                            ...(discovery.serverHotTag === undefined ? {} : { hotTag: discovery.serverHotTag }),
                             version: '',
                             tag: config.serverTag,
                             tls: false,
@@ -703,7 +711,7 @@ export async function startServer(config, logger = console) {
                 }
                 data = {
                     status: 4,
-                    pkgUrl: config.packageUrl ?? `http://${config.publicHost}:${web.address().port}/`,
+                    pkgUrl: discovery.packageUrl ?? `http://${config.publicHost}:${web.address().port}/`,
                     zoneId,
                     buildPipe,
                     jobName,
@@ -714,9 +722,9 @@ export async function startServer(config, logger = console) {
                     hotSlots: { releaseHot: hotVersion },
                     returnAll: 0,
                     isWhite: 0,
-                    isForceHot: config.isForceHot ?? false,
+                    isForceHot: discovery.isForceHot ?? false,
                     ...(url.pathname === '/version/client/patchV1'
-                        ? { releaseHotHis: config.releaseHotHistory ?? [] }
+                        ? { releaseHotHis: discovery.releaseHotHistory ?? [] }
                         : {}),
                 }
                 break
@@ -725,8 +733,8 @@ export async function startServer(config, logger = console) {
             case '/version/client/getCdnV1':
                 api = 'GetCdnV1'
                 data = {
-                    cdn: config.cdnUrl || `http://${config.publicHost}:${web.address().port}/`,
-                    cdnBak: config.cdnBackupUrls ?? [],
+                    cdn: discovery.cdnUrl || `http://${config.publicHost}:${web.address().port}/`,
+                    cdnBak: discovery.cdnBackupUrls ?? [],
                 }
                 break
             case '/version/client/v1_0/getaccount':
@@ -738,7 +746,7 @@ export async function startServer(config, logger = console) {
                 data = {
                     ...(url.pathname === '/version/client/v1_0/getaccount'
                         ? {
-                              zoneId: requestInt(requestBody.zoneId, 22),
+                              zoneId: requestInt(requestBody.zoneId, discovery.zoneId ?? 22),
                               serverTag: requestInt(requestBody.serverTag, 0),
                               account: requestString(requestBody.account, ''),
                           }
@@ -752,7 +760,7 @@ export async function startServer(config, logger = console) {
                 // PreDownloadSlot 0x61F5490 only completes for code0/non-null
                 // data. A historical10018 response silently leaves it waiting.
                 // Both resource tracks are explicitly absent, not active jobs.
-                data = { jobName: config.jobName, gray: null, formal: null }
+                data = { jobName: discovery.jobName, gray: null, formal: null }
                 break
             case '/version/client/cdntoken':
                 // This local server has no cloud-storage credentials. Use an
