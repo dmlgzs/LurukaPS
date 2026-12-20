@@ -50,7 +50,14 @@ static volatile LONG ui_language_preference=UI_LANG_AUTO;
     X(TXT_ERROR_ACCOUNT_INPUT,L"请输入本地账号：1～128 个 UTF-8 字节，首尾不要空白。",L"Enter a local account ID of 1-128 UTF-8 bytes, without leading or trailing spaces.") \
     X(TXT_ERROR_SAVE_INPUT,L"无法保存设置，请检查 INI 所在目录的写入权限。",L"Cannot save settings. Check write access to the INI folder.") \
     X(TXT_ERROR_SAVE_TITLE,L"保存失败",L"Save Failed") \
-    X(TXT_ERROR_LANGUAGE_SAVE,L"语言保存失败，界面语言未更改。",L"Cannot save the language. Your previous language is still active.")
+    X(TXT_ERROR_LANGUAGE_SAVE,L"语言保存失败，界面语言未更改。",L"Cannot save the language. Your previous language is still active.") \
+    X(TXT_ERROR_CLIENT_DATA_MISSING,L"未找到游戏数据文件夹。请将 LurukaPS.exe 和 LurukaPS-client.ini 放在游戏安装目录，与 AzurPromilia_Data 或 AzurPromiliaJP_Data 等 AzurPromilia*_Data 文件夹同级。",L"Game data folder not found. Place LurukaPS.exe and LurukaPS-client.ini in the game installation directory, beside AzurPromilia_Data or an AzurPromilia*_Data folder such as AzurPromiliaJP_Data.") \
+    X(TXT_ERROR_CLIENT_DATA_AMBIGUOUS,L"发现多个 AzurPromilia*_Data 游戏数据文件夹，无法确定使用哪个。请将外壳放入仅包含一个对应数据文件夹的游戏安装目录；候选名称见日志。",L"Multiple AzurPromilia*_Data game data folders were found. Place the shell in the game installation directory containing only the intended data folder. See the log for candidate names.") \
+    X(TXT_ERROR_CLIENT_DATA_NOT_DIRECTORY,L"AzurPromilia_Data 存在，但不是文件夹。请检查游戏安装目录或修复游戏文件。",L"AzurPromilia_Data exists but is not a folder. Check the game installation directory or repair the game files.") \
+    X(TXT_ERROR_CLIENT_DATA_SCAN,L"无法访问或扫描游戏数据目录。请检查下方路径是否存在，以及当前用户是否有读取权限。",L"Cannot access or scan the game data directory. Check that the path below exists and that you have read permission.") \
+    X(TXT_ERROR_CLIENT_PATH_LENGTH,L"游戏数据路径过长。请将游戏移至较短的目录后重试。",L"The game data path is too long. Move the game to a shorter path and try again.") \
+    X(TXT_ERROR_CLIENT_MANIFEST,L"游戏数据中的 ScriptingAssemblies.json 缺失、无法读取或格式无效。请检查下方文件路径，修复或重新解压完整客户端。",L"ScriptingAssemblies.json in the game data is missing, unreadable or invalid. Check the file path below and repair or extract the complete client again.") \
+    X(TXT_ERROR_CLIENT_METADATA,L"游戏数据中的 global-metadata.dat 缺失或无法读取。请检查下方文件路径，修复或重新解压完整客户端。",L"global-metadata.dat in the game data is missing or unreadable. Check the file path below and repair or extract the complete client again.")
 #define UI_TEXT_ENUM(id,zh,en) id,
 typedef enum { SHELL_UI_TEXTS(UI_TEXT_ENUM) TXT_COUNT } TextId;
 #undef UI_TEXT_ENUM

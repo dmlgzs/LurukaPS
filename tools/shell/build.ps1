@@ -23,11 +23,25 @@ $compilerArgs = @('-std=c11', '-Wall', '-Wextra', '-Werror', '-municode', '-mwin
     '-lshell32', '-luser32', '-lgdi32', '-lmsimg32', '-lcomctl32', '-luxtheme', '-lole32', '-lwindowscodecs', '-luuid')
 if ($SelfTest) { $compilerArgs += @('-DSHELL_SELF_TEST', '-ladvapi32') }
 if ($Debug) { $compilerArgs += @('-O0', '-g') } else { $compilerArgs += @('-O2', '-s') }
+$specsFile = $null
+# Newer MinGW GCC specs add a default manifest even though shell.rc supplies one.
+# Preserve every other endfile setting and the shell's existing DPI/OS policy.
+$compilerSpecs = @(& $Compiler '-dumpspecs')
+if ($LASTEXITCODE -ne 0) { throw 'Cannot read compiler specs' }
+$endfileIndex = [Array]::IndexOf($compilerSpecs, '*endfile:')
+$defaultManifest = '%{!shared:%:if-exists(default-manifest.o%s)}'
+if ($endfileIndex -ge 0 -and $compilerSpecs[$endfileIndex + 1].Contains($defaultManifest)) {
+    $specsFile = Join-Path $outputDirectory 'shell-endfile.specs'
+    $endfile = $compilerSpecs[$endfileIndex + 1].Replace($defaultManifest, '')
+    [IO.File]::WriteAllText($specsFile, "*endfile:`n$endfile`n`n", [Text.Encoding]::ASCII)
+    $compilerArgs += "-specs=$specsFile"
+}
 try {
     & $Compiler @compilerArgs
     if ($LASTEXITCODE -ne 0) { throw "C compiler failed with exit code $LASTEXITCODE" }
 } finally {
     Remove-Item -LiteralPath $manifestObject -Force -ErrorAction SilentlyContinue
+    if ($specsFile) { Remove-Item -LiteralPath $specsFile -Force -ErrorAction SilentlyContinue }
 }
 # Reject accidentally reintroduced dynamic compiler runtimes in either build.
 $binaryInspector = & $Compiler '-print-prog-name=objdump'

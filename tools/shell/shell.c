@@ -161,6 +161,7 @@ static int join_path(wchar_t *out, size_t count, const wchar_t *dir, const wchar
     int n = _snwprintf(out, count, L"%ls\\%ls", dir, name);
     return n >= 0 && (size_t)n < count;
 }
+#include "client_paths.h"
 static int executable_directory(wchar_t *out,DWORD capacity) {
     DWORD length=GetModuleFileNameW(NULL,out,capacity); wchar_t *slash;
     if (!length || length>=capacity) return 0;
@@ -735,6 +736,7 @@ static int read_config(const wchar_t *path) {
 #include "live_settings.h"
 #include "launcher_ui.h"
 #ifdef SHELL_SELF_TEST
+#include "client_paths_tests.h"
 static DWORD WINAPI log_test_worker(void *value) {
     int i; DWORD expected=0x1234+(DWORD)(uintptr_t)value;
     for (i=0;i<16;++i) {
@@ -993,7 +995,7 @@ static int self_test(void) {
 }
 #endif
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int show) {
-    wchar_t dir[32768], path[32768]; wchar_t **argv; int argc,i,rc=1;
+    wchar_t dir[32768], path[32768],data_dir[32768]; wchar_t **argv; int argc,i,rc=1;
     Image image={INVALID_HANDLE_VALUE,NULL,NULL,0}, metadata={INVALID_HANDLE_VALUE,NULL,NULL,0};
     HMODULE unity=NULL,game=NULL; FARPROC procedure;
     UnityMainFn unity_main=NULL; (void)previous;
@@ -1009,6 +1011,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     for (i=1;i<argc;++i) {
         if (!wcscmp(argv[i],L"--dpi-check")) { rc=report_dpi_awareness()?0:1; goto done; }
 #ifdef SHELL_SELF_TEST
+        if (!wcscmp(argv[i],L"--client-paths-test")) { rc=i+1<argc && client_paths_test(argv[i+1])?0:1; goto done; }
         if (!wcscmp(argv[i],L"--localization-test")) { rc=i+1<argc && localization_test(argv[i+1])?0:1; goto done; }
         if (!wcscmp(argv[i],L"--live-settings-test")) { rc=i+1<argc && live_settings_test(argv[i+1])?0:1; goto done; }
         if (!wcscmp(argv[i],L"--live-ui-smoke-test")) { rc=i+1<argc && live_ui_smoke_test(argv[i+1])?0:1; goto done; }
@@ -1071,11 +1074,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             log_line("Self-tests are not included in this build; use build.ps1 -SelfTest"); goto done;
         }
 #endif
+        if (!wcscmp(argv[i],L"--client-paths-test")) {
+            log_line("Self-tests are not included in this build; use build.ps1 -SelfTest"); goto done;
+        }
         if (!wcscmp(argv[i],L"--touch-mode-test") || !wcscmp(argv[i],L"--optimization-test")) {
             log_line("Self-tests are not included in this build; use build.ps1 -SelfTest"); goto done;
         }
         if (!wcscmp(argv[i],L"--help")) {
-            log_line("Place LurukaPS.exe and LurukaPS-client.ini beside AzurPromilia_Data.\nAppData I/O is redirected into LuruksPSData in this directory.\n--check <game-directory>: validate without loading/executing DLLs\n--dpi-check: verify DPI awareness without loading Unity\n--console: show log console");
+            log_line("Place LurukaPS.exe and LurukaPS-client.ini beside AzurPromilia_Data (preferred), or a single AzurPromilia*_Data folder such as AzurPromiliaJP_Data.\nAppData I/O is redirected into LuruksPSData in this directory.\n--check <game-directory>: validate without loading/executing DLLs\n--dpi-check: verify DPI awareness without loading Unity\n--console: show log console");
 #ifdef SHELL_SELF_TEST
             log_line("--self-test: patch engine test\n--ui-smoke-test: native account dialog test, no Unity\n--portable-test: isolated native filesystem redirection test, no Unity\n--registry-test: temporary registry redirection test, no Unity");
 #endif
@@ -1095,15 +1101,24 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     (void)report_dpi_awareness();
     log_line("Hybrid-GPU high-performance hints: NVIDIA=1 AMD=1; actual adapter is reported in Player.log");
     if (!join_path(path,32768,dir,L"LurukaPS-client.ini") || !read_config(path)) { error("Invalid LurukaPS-client.ini"); goto done; }
+    {
+        TextId result=find_client_data_directory(dir,data_dir,32768);
+        if (result!=TXT_NONE) { client_path_error(result,dir); goto done; }
+        log_client_path("Client data directory",data_dir);
+    }
     if (!join_path(path,32768,dir,L"GameAssembly.dll") || !open_image(&image,path)) { error("Cannot open GameAssembly.dll"); goto done; }
     if (!verify_il2cpp_image(&image)) { error("Unsupported IL2CPP PE/exports; no patches applied"); goto done; }
-    if (!join_path(path,32768,dir,L"AzurPromilia_Data\\ScriptingAssemblies.json") || !read_assembly_manifest(path)) {
-        error("Cannot read client ScriptingAssemblies.json names"); goto done;
+    if (!join_path(path,32768,data_dir,L"ScriptingAssemblies.json")) {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE); client_path_error(TXT_ERROR_CLIENT_PATH_LENGTH,data_dir); goto done;
+    }
+    if (!read_assembly_manifest(path)) {
+        client_path_error(TXT_ERROR_CLIENT_MANIFEST,path); goto done;
     }
     {
-        int valid=join_path(path,32768,dir,L"AzurPromilia_Data\\il2cpp_data\\Metadata\\global-metadata.dat") &&
-            open_image(&metadata,path);
-        if (!valid) { error("Missing global-metadata.dat"); goto done; }
+        if (!join_path(path,32768,data_dir,L"il2cpp_data\\Metadata\\global-metadata.dat")) {
+            SetLastError(ERROR_FILENAME_EXCED_RANGE); client_path_error(TXT_ERROR_CLIENT_PATH_LENGTH,data_dir); goto done;
+        }
+        if (!open_image(&metadata,path)) { client_path_error(TXT_ERROR_CLIENT_METADATA,path); goto done; }
     }
     {
         Image player={INVALID_HANDLE_VALUE,NULL,NULL,0};
@@ -1148,8 +1163,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     if (!join_path(path,32768,dir,L"LurukaPS-client.ini") || !start_runtime_settings_window(path)) {
         error("Cannot open runtime settings window"); goto done;
     }
-    if (!join_path(path,32768,dir,L"AzurPromilia_Data")) goto done;
-    rc=unity_main(instance,path,command,show);
+    rc=unity_main(instance,data_dir,command,show);
     if (!InterlockedCompareExchange(&patches_ready,0,0)) { error("Unity returned without completing runtime patch initialization"); rc=1; }
     log_line("UnityMain returned %d",rc);
 done:
