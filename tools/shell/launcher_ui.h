@@ -297,8 +297,8 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
         SendDlgItemMessageW(dialog,UI_URL,EM_SETLIMITTEXT,1023,0);
         SendDlgItemMessageW(dialog,UI_ACCOUNT,EM_SETLIMITTEXT,128,0);
         SendDlgItemMessageW(dialog,UI_URL,EM_SETCUEBANNER,0,(LPARAM)L"http://127.0.0.1:20001");
-        SendMessageW(dialog,WM_SETICON,ICON_BIG,(LPARAM)LoadImageW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(1),IMAGE_ICON,0,0,LR_DEFAULTSIZE|LR_SHARED));
-        SendMessageW(dialog,WM_SETICON,ICON_SMALL,(LPARAM)LoadImageW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(1),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
+        SendMessageW(dialog,WM_SETICON,ICON_BIG,(LPARAM)LoadImageW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(SHELL_ICON_RESOURCE),IMAGE_ICON,0,0,LR_DEFAULTSIZE|LR_SHARED));
+        SendMessageW(dialog,WM_SETICON,ICON_SMALL,(LPARAM)LoadImageW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(SHELL_ICON_RESOURCE),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
         if (ui->runtime) {
             ui->expanded=1;
             EnableWindow(GetDlgItem(dialog,UI_LOCAL),FALSE); EnableWindow(GetDlgItem(dialog,UI_DATA),FALSE);
@@ -440,6 +440,9 @@ static INT_PTR CALLBACK launcher_dialog_proc(HWND dialog,UINT message,WPARAM wpa
     if (message==WM_TIMER && wparam==1 && account_dialog_smoke && !ui->runtime) {
         static const int switches[]={UI_API,UI_LOCAL,UI_DATA,UI_REGISTRY,UI_FADE,UI_ANTI_HX,UI_TCP,UI_CAPTURE,UI_TOUCH,UI_SERVER_SELECT}; size_t i; RECT a,b;
         KillTimer(dialog,1); SetActiveWindow(dialog);
+        if (!SendMessageW(dialog,WM_GETICON,ICON_BIG,0) || !SendMessageW(dialog,WM_GETICON,ICON_SMALL,0)) {
+            ui_finish_dialog(dialog,ui,-1); return TRUE;
+        }
         GetWindowRect(GetDlgItem(dialog,UI_API),&a); GetWindowRect(GetDlgItem(dialog,UI_LOCAL),&b);
         if (a.left!=b.left || ui_checked(dialog,UI_ANTI_HX)) { ui_finish_dialog(dialog,ui,-1); return TRUE; }
         { static const int other[]={UI_DATA,UI_REGISTRY,UI_FADE,UI_ANTI_HX},advanced[]={UI_TCP,UI_CAPTURE,UI_TOUCH,UI_SERVER_SELECT};

@@ -28,6 +28,7 @@
 #include <string.h>
 #include <wchar.h>
 #include <wctype.h>
+#include "resource_ids.h"
 
 _Static_assert(sizeof(void *) == 8, "Build for Windows x64");
 _Static_assert(sizeof(wchar_t) == 2, "Windows UTF-16 required");
@@ -923,6 +924,20 @@ static int identity_self_test(void) {
 #include "localization_tests.h"
 #include "touch_mode_tests.h"
 #include "optimization_tests.h"
+static int unity_icon_resource_test(void) {
+    HINSTANCE host=GetModuleHandleW(NULL);
+    HICON ansi=LoadIconA(host,MAKEINTRESOURCEA(103)),wide=LoadIconW(host,MAKEINTRESOURCEW(103));
+    HICON small=(HICON)LoadImageW(host,MAKEINTRESOURCEW(103),IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED);
+    HICON large=(HICON)LoadImageW(host,MAKEINTRESOURCEW(103),IMAGE_ICON,0,0,LR_DEFAULTSIZE|LR_SHARED);
+    HICON fallback96=(HICON)LoadImageW(host,MAKEINTRESOURCEW(103),IMAGE_ICON,96,96,LR_SHARED);
+    HICON fallback192=(HICON)LoadImageW(host,MAKEINTRESOURCEW(103),IMAGE_ICON,192,192,LR_SHARED);
+    ICONINFO info={0}; int ok=ansi && wide && small && large && fallback96 && fallback192 && GetIconInfo(wide,&info);
+    if (info.hbmMask) DeleteObject(info.hbmMask);
+    if (info.hbmColor) DeleteObject(info.hbmColor);
+    log_line("Unity icon resource 103: ANSI/Unicode, launcher icons and 96/192px fallback: %s",ok?"PASS":"FAIL");
+    return ok;
+}
 static int self_test(void) {
     BYTE *page=VirtualAlloc(NULL,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
     Patch patches[2]; DWORD previous; MEMORY_BASIC_INFORMATION info; int ok;
@@ -939,6 +954,7 @@ static int self_test(void) {
         if (nv_value!=1 || amd_value!=1) { VirtualFree(page,0,MEM_RELEASE); return 1; }
         log_line("Hybrid-GPU EXE exports: PASS");
     }
+    if (!unity_icon_resource_test()) { VirtualFree(page,0,MEM_RELEASE); return 1; }
     memset(patches,0,sizeof(patches));
     page[0]=0xb8; page[1]=7; page[5]=0xc3;
     page[32]=0xb8; page[33]=9; page[37]=0xc3;

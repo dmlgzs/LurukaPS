@@ -1,5 +1,6 @@
+#include "resource_ids.h"
 // Process manifest: CREATEPROCESS_MANIFEST_RESOURCE_ID=1, RT_MANIFEST=24.
 1 24 "shell.manifest"
 // Application icon, including 16 through 256 pixel PNG-compressed images.
-1 ICON "shell.ico"
+SHELL_ICON_RESOURCE ICON "shell.ico"
 2 RCDATA "banner.jpg"
