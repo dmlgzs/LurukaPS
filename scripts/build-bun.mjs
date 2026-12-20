@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { externalResources, dynamicEntrypoints } from './bun-resources.mjs'
 import { sourceRevision } from '../src/build-info.js'
+import { sqliteNative } from './bun-sqlite.mjs'
 
 if (!process.versions.bun) throw Error('Run this build with Bun')
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -14,6 +15,7 @@ if (output === root || output === path.dirname(root)) throw Error('Build output 
 if (fs.existsSync(output) && fs.readdirSync(output).length) throw Error('Build output must be empty: ' + output)
 fs.mkdirSync(output, { recursive: true })
 const rewritten = []
+const sqlite = sqliteNative(root)
 const entries = new Set([path.join(root, 'src/main.js')])
 function scan(directory) {
     for (const item of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -36,6 +38,7 @@ const result = await Bun.build({
         {
             name: 'lurukaps-external-resources',
             setup(build) {
+                build.onResolve({ filter: /^better-sqlite3$/ }, () => ({ path: sqlite.entry }))
                 build.onLoad({ filter: /[/\\](src|scripts)[/\\].*\.m?js$/, namespace: 'file' }, (args) => {
                     const relative = path.relative(root, args.path)
                     if (!['src', 'scripts'].some((name) => relative.startsWith(name + path.sep))) return
@@ -52,7 +55,7 @@ const result = await Bun.build({
         // Raw source supports the existing source revision diagnostic. The
         // application and its literal Worker URL are compiled, not loaded
         // from arbitrary application code on disk.
-        assets: [path.join(root, 'src'), path.join(root, 'node_modules/better-sqlite3')],
+        assets: [path.join(root, 'src')],
         outfile: path.join(output, executable),
     },
 })
@@ -73,6 +76,7 @@ fs.writeFileSync(
             platform: process.platform,
             arch: process.arch,
             sourceRevision: sourceRevision(root),
+            sqlite: { target: sqlite.target, binary: path.basename(sqlite.binary), sha256: sqlite.sha256 },
             rewrittenResources: rewritten.sort(),
             runtimeEntries: [...entries].map((file) => path.relative(root, file).replaceAll('\\', '/')),
         },
@@ -92,4 +96,11 @@ fs.writeFileSync(
         `Use ${executable} --check-runtime to test isolated snapshots, SQLite and the writer without opening a real save.`,
     ].join('\n') + '\n',
 )
-console.log(JSON.stringify({ executable: path.join(output, executable), aot: true, resourceModules: rewritten.length }))
+console.log(
+    JSON.stringify({
+        executable: path.join(output, executable),
+        aot: true,
+        sqlite: sqlite.target,
+        resourceModules: rewritten.length,
+    }),
+)

@@ -4,8 +4,20 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { externalResources, dynamicEntrypoints } from '../scripts/bun-resources.mjs'
 import { runtimeBase, sourceBase, resourceUrl, resourceJson } from '../src/runtime-paths.js'
+import { sqliteNative } from '../scripts/bun-sqlite.mjs'
+import fs from 'node:fs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+test('AOT resolves the current SQLite platform export and fingerprints its native addon', () => {
+    const native = sqliteNative(root)
+    assert(fs.statSync(native.entry).isFile())
+    assert(fs.statSync(native.binary).isFile())
+    assert.equal(path.basename(native.entry), native.target + '.js')
+    assert.equal(path.basename(native.binary), native.target + '.node')
+    assert(native.target.endsWith('-' + process.arch))
+    assert.match(native.sha256, /^[a-f0-9]{64}$/)
+})
 test('compiled resources keep static JSON, nested policies and web templates external', () => {
     const source = [
         "import policy from '../../configs/test.json' with { type: 'json' }",
