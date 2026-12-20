@@ -206,6 +206,7 @@ function watchWorldSources(state, keys, tables) {
 export function watchAchievementWrites(state, base, borrowed, sourceTables) {
     const restore = [],
         check = []
+    let terminal = false
     for (const [field, keys] of roots) {
         const descriptor = Object.getOwnPropertyDescriptor(state, field)
         const worldChanged = field === 'worldObjects' && watchWorldSources(state, keys, sourceTables)
@@ -236,7 +237,8 @@ export function watchAchievementWrites(state, base, borrowed, sourceTables) {
                 else for (const source of keys) markAchievementSource(state, source)
                 // Published tracked rows are immutable, as at initial capture.
                 // Retain that identity; escaped mutable values still detach.
-                old[i] = trackedRows(current) && Object.isFrozen(current) ? current : structuredClone(current)
+                if (!terminal)
+                    old[i] = trackedRows(current) && Object.isFrozen(current) ? current : structuredClone(current)
             }
         }
         if (managed) {
@@ -301,6 +303,7 @@ export function watchAchievementWrites(state, base, borrowed, sourceTables) {
         for (const run of check) run()
     })
     return () => {
+        terminal = true
         try {
             checkAchievementWrites(state)
         } finally {

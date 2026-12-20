@@ -1,0 +1,65 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+    watchAchievementWrites,
+    checkAchievementWrites,
+    hasAchievementWriteTracking,
+} from '../src/achievement-write-sources.js'
+import { acceptAchievementSources, pendingAchievementSources } from '../src/dirty-rows.js'
+
+test('terminal achievement checks still notify retained writes without copying a discarded checkpoint', () => {
+    const state = {
+            player: { basic_info: { id: 1 } },
+            home: { builds: [{ id: 1 }] },
+            achievements: { entries: {} },
+        },
+        tables = {},
+        reset = () => acceptAchievementSources(state, tables, 1, new Map()),
+        dirty = () => pendingAchievementSources(state, tables, 1, new Map(), true),
+        clone = globalThis.structuredClone,
+        builds = state.home.builds
+    let checkpoints = 0
+    globalThis.structuredClone = (value, ...args) => {
+        if (value === builds) checkpoints++
+        return clone(value, ...args)
+    }
+    reset()
+    const finish = watchAchievementWrites(state)
+    try {
+        const held = state.home.builds
+        held.push({ id: 2 })
+        checkAchievementWrites(state)
+        assert.equal(checkpoints, 2, 'one initial snapshot and one intermediate checkpoint')
+        assert(dirty().has('building-placement'))
+        reset()
+        checkAchievementWrites(state)
+        assert.equal(dirty().size, 0, 'the intermediate checkpoint prevents repeated notifications')
+        held.push({ id: 3 })
+        finish()
+        assert(dirty().has('building-placement'))
+        assert.equal(checkpoints, 2, 'the terminal observation has no next checkpoint')
+        assert.equal(hasAchievementWriteTracking(state), false)
+        assert.equal(Object.getOwnPropertyDescriptor(state, 'home').get, undefined)
+        finish()
+        assert.equal(checkpoints, 2)
+    } finally {
+        globalThis.structuredClone = clone
+        finish()
+    }
+})
+
+test('terminal observer failures restore descriptors and remove transaction tracking', () => {
+    const home = { builds: [{ id: 1 }] },
+        state = { home },
+        finish = watchAchievementWrites(state)
+    void state.home
+    Object.defineProperty(home, 'builds', {
+        enumerable: true,
+        get() {
+            throw Error('terminal read failed')
+        },
+    })
+    assert.throws(finish, /terminal read failed/)
+    assert.equal(hasAchievementWriteTracking(state), false)
+    assert.equal(Object.getOwnPropertyDescriptor(state, 'home').value, home)
+})
