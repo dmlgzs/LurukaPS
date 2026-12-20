@@ -227,7 +227,9 @@ export function watchAchievementWrites(state, base, borrowed, sourceTables) {
                 if (isDeepStrictEqual(current, old[i])) continue
                 if (key) for (const source of key) markAchievementSource(state, source)
                 else for (const source of keys) markAchievementSource(state, source)
-                old[i] = structuredClone(current)
+                // Published tracked rows are immutable, as at initial capture.
+                // Retain that identity; escaped mutable values still detach.
+                old[i] = trackedRows(current) && Object.isFrozen(current) ? current : structuredClone(current)
             }
         }
         if (managed) {
