@@ -33,6 +33,7 @@ import {
     validateSharedConnections,
 } from './team-v2-participants.js'
 import { currentTimeoutFailure, currentTimeoutDeadline } from './current-dungeon-failure.js'
+import { deadlineQuery } from './deadline-query.js'
 import { syncEntrust, exitEntrust, startEntrust } from './handlers/entrust.js'
 import { restoreDungeonRestartHeroes } from './actor-revival.js'
 import {
@@ -74,6 +75,11 @@ export class TeamV2RunLedger {
         this.pendingEntries = new Map()
         this.timersInitialized = false
         this.timerDiagnostics = new Set()
+        this.deadlines = deadlineQuery(
+            this.db,
+            'SELECT run_id,due_at FROM team_v2_run_timers WHERE due_at<=? ORDER BY due_at,run_id',
+            'SELECT MIN(due_at) FROM team_v2_run_timers',
+        )
     }
     read(id) {
         ensure(
@@ -793,6 +799,7 @@ export class TeamV2RunLedger {
         return saved
     }
     #armTimeout(run) {
+        this.deadlines.invalidate()
         const compiled = compileSharedTeamTarget(this.teams.tables, { typ: run.typ, target: run.target }),
             due =
                 run.phase === 'playing' && run.encounter?.battle_start_time !== undefined
@@ -836,10 +843,10 @@ export class TeamV2RunLedger {
                 }
             this.timersInitialized = true
         }
-        const packets = []
-        for (const timer of this.db
-            .prepare('SELECT run_id,due_at FROM team_v2_run_timers WHERE due_at<=? ORDER BY due_at,run_id')
-            .all(now)) {
+        const packets = [],
+            timers = this.deadlines.read(now)
+        if (!timers) return packets
+        for (const timer of timers) {
             try {
                 const initial = this.read(timer.run_id)
                 if (!initial || initial.phase !== 'playing') {
@@ -890,6 +897,7 @@ export class TeamV2RunLedger {
                 this.#timerError(timer.run_id, error)
             }
         }
+        this.deadlines.refresh()
         return packets
     }
     #allocatePlayerAgents(run) {

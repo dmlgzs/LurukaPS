@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { compileSharedTeamTarget } from './team-v2-run-target.js'
+import { deadlineQuery } from './deadline-query.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     ms = (now) => {
@@ -23,6 +24,11 @@ export class TeamV2Preparation {
         this.db.exec(`CREATE TABLE IF NOT EXISTS team_v2_preparations (
             team_id INTEGER PRIMARY KEY,status TEXT NOT NULL,deadline_ms INTEGER NOT NULL,payload TEXT NOT NULL
         );CREATE INDEX IF NOT EXISTS team_v2_preparation_deadline ON team_v2_preparations(status,deadline_ms);`)
+        this.deadlines = deadlineQuery(
+            this.db,
+            "SELECT team_id FROM team_v2_preparations WHERE status IN ('preparing','countdown') AND deadline_ms<=?",
+            "SELECT MIN(deadline_ms) FROM team_v2_preparations WHERE status IN ('preparing','countdown')",
+        )
     }
     durations() {
         const get = (title) => {
@@ -106,6 +112,7 @@ export class TeamV2Preparation {
         return p
     }
     save(p) {
+        this.deadlines.invalidate()
         this.teams.requireTransaction()
         this.db
             .prepare(
@@ -311,12 +318,9 @@ export class TeamV2Preparation {
         )
     }
     maintenance(now) {
-        const rows = this.db
-                .prepare(
-                    "SELECT team_id FROM team_v2_preparations WHERE status IN ('preparing','countdown') AND deadline_ms<=?",
-                )
-                .all(ms(now)),
+        const rows = this.deadlines.read(ms(now)),
             packets = []
+        if (!rows) return packets
         for (const row of rows) {
             const room = this.teams.getRoom(row.team_id)
             if (!room) continue
@@ -366,6 +370,7 @@ export class TeamV2Preparation {
             }
             packets.push(...batch)
         }
+        this.deadlines.refresh()
         return packets
     }
 }
