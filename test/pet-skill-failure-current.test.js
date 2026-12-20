@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { isQueryDraft } from '../src/query-draft.js'
 
 test('current owned pet failure queries return asynchronous success or fresh bounded batches with rollback and cold login', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-skill-failure-current-')),
@@ -17,6 +18,21 @@ test('current owned pet failure queries return asynchronous success or fresh bou
             f.protocol.decode(f.protocol.byId.get(11151).rsp, packets.find((p) => p.id === 11151).payload),
         query = (guid) => f.call('SkillFailVec', { unit_id: guid }),
         disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+    const transact = f.store.transact
+    f.store.transact = function (id, message, apply, options) {
+        if (message === f.protocol.byName.get('CSProtoSkillFailVec').id) {
+            assert.equal(options.asyncCommit, false)
+            if (this.layoutVersion === 5) {
+                assert.equal(options.local, true)
+                const run = apply
+                apply = (draft, tx) => {
+                    assert(isQueryDraft(draft))
+                    return run(draft, tx)
+                }
+            }
+        }
+        return transact.call(this, id, message, apply, options)
+    }
     try {
         assert.equal(state().starterProfile.mode, 'normal')
         assert.equal(state().pets.length, 0)

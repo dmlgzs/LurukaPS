@@ -382,26 +382,34 @@ export function registerCombat(on) {
     on('BulletActionChange', (c, r) =>
         c.state.sharedTeamRun ? c.sharedTeamRuns.changeBullets(c, r) : changeBullets(c, r),
     )
-    on('ComboStart', (c) => {
-        const scope = playerComboStartScope(c)
-        combatState(c.state, c.now).combo = {
-            active: true,
-            started_at: c.now,
-            ...(scope ? { source_scope: scope } : {}),
-        }
-    })
-    on('ComboEnd', (c, r) => {
-        const battle = combatState(c.state, c.now)
-        const previous = battle.combo
-        battle.combo = {
-            ...battle.combo,
-            active: false,
-            ended_at: c.now,
-            count: r.combo_num ?? 0,
-            reported_damage: u64(r.combo_damage),
-        }
-        if (recordPlayerComboCompletion(c, previous, battle.combo)) notifyConditionAchievements(c, 'player-combo')
-    })
+    on(
+        'ComboStart',
+        (c) => {
+            const scope = playerComboStartScope(c)
+            combatState(c.state, c.now).combo = {
+                active: true,
+                started_at: c.now,
+                ...(scope ? { source_scope: scope } : {}),
+            }
+        },
+        { local: true },
+    )
+    on(
+        'ComboEnd',
+        (c, r) => {
+            const battle = combatState(c.state, c.now)
+            const previous = battle.combo
+            battle.combo = {
+                ...battle.combo,
+                active: false,
+                ended_at: c.now,
+                count: r.combo_num ?? 0,
+                reported_damage: u64(r.combo_damage),
+            }
+            if (recordPlayerComboCompletion(c, previous, battle.combo)) notifyConditionAchievements(c, 'player-combo')
+        },
+        { local: true },
+    )
     const reduceBattleInfo = (c, r) => {
         // The configured boss intro is a cinematic barrier, not a kill report.
         // Ignore stale HP reports until the issued story's 11468 callback.

@@ -26,39 +26,47 @@ import { reconcileHeroCooldownPause } from '../hero-cooldowns.js'
 import { recordWorldTime } from '../world-time.js'
 import { ErrorCode } from '../error-codes.js'
 export function registerClientState(on, store) {
-    on('GamePause', (c, r) => {
-        const gameTime = String(r.game_time ?? '0')
-        const arena = c.state.combat?.npcDuel
-        if (r.operate && arena?.map_id === c.state.world.map_id)
-            ensure(
-                !arena.result &&
-                    [3, 4].includes(c.state.multiCampaign?.arena_status) &&
-                    (!arena.summon_perform || arena.pause),
-                'NPC arena presentation or settlement cannot be paused',
-                ErrorCode.PlayerPauseErr,
-            )
-        settleCombatEnergy(c)
-        const accepted = () => {
+    on(
+        'GamePause',
+        (c, r) => {
+            const gameTime = String(r.game_time ?? '0')
+            const arena = c.state.combat?.npcDuel
+            if (r.operate && arena?.map_id === c.state.world.map_id)
+                ensure(
+                    !arena.result &&
+                        [3, 4].includes(c.state.multiCampaign?.arena_status) &&
+                        (!arena.summon_perform || arena.pause),
+                    'NPC arena presentation or settlement cannot be paused',
+                    ErrorCode.PlayerPauseErr,
+                )
             settleCombatEnergy(c)
-            reconcileHeroCooldownPause(c)
-            acceptHeroFoodPause(c)
-            return { operate: c.state.world.pause.operate, game_time: c.state.world.pause.game_time }
-        }
-        if (updateNpcArenaPause(c, r)) return accepted()
-        // Settle the final partial interval under the old pause state. This
-        // also covers a resume after no periodic tick ran during the pause.
-        tickServerBreaks(c, true)
-        if (updateAbyssPause(c, r)) return accepted()
-        if (updateMaterialCampaignPause(c, r)) return accepted()
-        if (updateCultPause(c, r)) return accepted()
-        if (updateWorldCampaignPause(c, r)) return accepted()
-        c.state.world.pause = { operate: !!r.operate, game_time: gameTime, updated_at: c.now }
-        return accepted()
-    })
-    on('WorldTimeSync', (c, r) => {
-        if (recordWorldTime(c.state, r.world_time)) c.state.world.world_time_updated_at = c.now
-        return {}
-    })
+            const accepted = () => {
+                settleCombatEnergy(c)
+                reconcileHeroCooldownPause(c)
+                acceptHeroFoodPause(c)
+                return { operate: c.state.world.pause.operate, game_time: c.state.world.pause.game_time }
+            }
+            if (updateNpcArenaPause(c, r)) return accepted()
+            // Settle the final partial interval under the old pause state. This
+            // also covers a resume after no periodic tick ran during the pause.
+            tickServerBreaks(c, true)
+            if (updateAbyssPause(c, r)) return accepted()
+            if (updateMaterialCampaignPause(c, r)) return accepted()
+            if (updateCultPause(c, r)) return accepted()
+            if (updateWorldCampaignPause(c, r)) return accepted()
+            c.state.world.pause = { operate: !!r.operate, game_time: gameTime, updated_at: c.now }
+            return accepted()
+        },
+        { local: true, asyncCommit: false },
+    )
+    on(
+        'WorldTimeSync',
+        (c, r) => {
+            if (recordWorldTime(c.state, r.world_time)) c.state.world.world_time_updated_at = c.now
+            return {}
+        },
+        { local: true, asyncCommit: false },
+    )
     on('MultiCampaignPlayerLoaded', (c) => {
         endSceneTransition(c.state)
         c.state.world.client_loaded = true

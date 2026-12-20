@@ -35,25 +35,29 @@ export function registerPetSkill(on) {
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
         return {}
     })
-    on('SkillFailVec', (c, r) => {
-        if (isRetiredTrialActor(c.state, r.unit_id)) return
-        const p =
-                temporaryPets(c.state).find((p) => p.guid === r.unit_id) ??
-                cultPreviewRoster(c)?.pets.find((p) => p.guid === r.unit_id) ??
-                pet(c.state, r.unit_id),
-            rate = skillFailureRate(c.tables, c.state, p),
-            records = (c.state.petSkillRolls ??= {})
-        let record = records[p.guid]
-        if (!c.requestKey || record?.request_key !== c.requestKey || record.rate !== rate) {
-            // The wire format leaves the batch size to the server; 32 is local policy.
-            record = {
-                request_key: c.requestKey,
-                rate,
-                success: rate === 0,
-                fail_vec: rate === 0 ? [] : Array.from({ length: 32 }, () => c.randomInt(10000) < rate),
+    on(
+        'SkillFailVec',
+        (c, r) => {
+            if (isRetiredTrialActor(c.state, r.unit_id)) return
+            const p =
+                    temporaryPets(c.state).find((p) => p.guid === r.unit_id) ??
+                    cultPreviewRoster(c)?.pets.find((p) => p.guid === r.unit_id) ??
+                    pet(c.state, r.unit_id),
+                rate = skillFailureRate(c.tables, c.state, p),
+                records = (c.state.petSkillRolls ??= {})
+            let record = records[p.guid]
+            if (!c.requestKey || record?.request_key !== c.requestKey || record.rate !== rate) {
+                // The wire format leaves the batch size to the server; 32 is local policy.
+                record = {
+                    request_key: c.requestKey,
+                    rate,
+                    success: rate === 0,
+                    fail_vec: rate === 0 ? [] : Array.from({ length: 32 }, () => c.randomInt(10000) < rate),
+                }
+                records[p.guid] = record
             }
-            records[p.guid] = record
-        }
-        c.push('SCProtoSkillFailVec', { unit_id: p.guid, success: record.success, fail_vec: record.fail_vec })
-    })
+            c.push('SCProtoSkillFailVec', { unit_id: p.guid, success: record.success, fail_vec: record.fail_vec })
+        },
+        { local: true, asyncCommit: false },
+    )
 }

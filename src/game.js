@@ -990,8 +990,9 @@ export class Game {
         this.tables = tables
         this.systemUnlocks = new SystemUnlocks(tables)
         this.handlers = new Map()
+        this.transactionPolicies = new Map()
         this.unavailableProtocolHandlers = new Map()
-        const on = (name, handler) => {
+        const on = (name, handler, transaction) => {
             const registration = protocolHandlerEntry(protocol, name)
             if (registration.status !== 'active') {
                 this.unavailableProtocolHandlers.set(registration.name, registration)
@@ -1000,6 +1001,7 @@ export class Game {
             const e = registration.entry
             if (this.handlers.has(e.id)) throw Error(`Duplicate handler ${name}`)
             this.handlers.set(e.id, handler)
+            if (transaction) this.transactionPolicies.set(e.id, Object.freeze(transaction))
         }
         registerTrialGroups(on, tables)
         registerAbyssData(on, tables)
@@ -1731,11 +1733,10 @@ export class Game {
                 e.name === 'CSProtoShopBuyItems' ||
                 e.name === 'CSProtoClientBehaviourRecord' ||
                 (deferredTaskProgress.has(e.name) && durableProgress.has(e.name)))
-        // These ordinary reports keep their existing commit/observer path.
-        // A local COW draft retains untouched collections by identity instead
-        // of restoring a mutable account and comparing all of it on save.
-        const localCombatBoundary =
-            this.store.layoutVersion === 5 && ['CSProtoComboStart', 'CSProtoComboEnd'].includes(e.name)
+        // The handler declares its isolation policy; unconverted handlers and
+        // legacy layouts retain the original transaction. Durability is a
+        // separate option, never inferred merely from borrowing a local draft.
+        const transactionPolicy = this.store.layoutVersion === 5 && this.transactionPolicies.get(e.id)
         // This local notification has no player-state or task side effects.
         // Keep the existing login guard, and bypass every ordinary observer/write.
         if (e.name === 'CSProtoSetNewerFlag') return [reply(invokeResourceHandler(handler, { id: session.id }, r))]
@@ -2728,7 +2729,7 @@ export class Game {
                         // whole saved account solely for this notification.
                         local:
                             localDurable ||
-                            localCombatBoundary ||
+                            transactionPolicy?.local ||
                             presence ||
                             ecology ||
                             sceneLoaded ||
@@ -2738,7 +2739,7 @@ export class Game {
                                 e.name !== 'CSProtoBattleInfoReduce'),
                         // Reusing a COW draft does not require moving this
                         // existing synchronous notification onto the writer.
-                        asyncCommit: !sceneLoaded && !localDurable,
+                        asyncCommit: transactionPolicy?.asyncCommit ?? (!sceneLoaded && !localDurable),
                         observation,
                         achievementSources:
                             this.store.layoutVersion === 5 &&
