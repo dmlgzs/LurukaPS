@@ -16,6 +16,7 @@ if (fs.existsSync(output) && fs.readdirSync(output).length) throw Error('Build o
 fs.mkdirSync(output, { recursive: true })
 const rewritten = []
 const sqlite = sqliteNative(root)
+const revision = sourceRevision(root)
 const entries = new Set([path.join(root, 'src/main.js')])
 function scan(directory) {
     for (const item of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -34,6 +35,8 @@ const result = await Bun.build({
     root,
     entrypoints: [...entries],
     target: 'bun',
+    minify: true,
+    define: { __LURUKAPS_SOURCE_REVISION__: JSON.stringify(revision) },
     plugins: [
         {
             name: 'lurukaps-external-resources',
@@ -52,16 +55,13 @@ const result = await Bun.build({
     ],
     compile: {
         aot: true,
-        // Raw source supports the existing source revision diagnostic. The
-        // application and its literal Worker URL are compiled, not loaded
-        // from arbitrary application code on disk.
-        assets: [path.join(root, 'src')],
+        trim: true,
         outfile: path.join(output, executable),
     },
 })
 for (const log of result.logs) console.log(log)
 if (!result.success) throw Error('Bun AOT compilation failed')
-for (const directory of ['configs', 'proto', 'web', 'images'])
+for (const directory of ['configs', 'proto', 'web'])
     fs.cpSync(path.join(root, directory), path.join(output, directory), {
         recursive: true,
         filter: (file) => !file.endsWith('.pb'),
@@ -75,7 +75,7 @@ fs.writeFileSync(
             bun: process.versions.bun,
             platform: process.platform,
             arch: process.arch,
-            sourceRevision: sourceRevision(root),
+            sourceRevision: revision,
             sqlite: { target: sqlite.target, binary: path.basename(sqlite.binary), sha256: sqlite.sha256 },
             rewrittenResources: rewritten.sort(),
             runtimeEntries: [...entries].map((file) => path.relative(root, file).replaceAll('\\', '/')),
@@ -88,8 +88,9 @@ fs.writeFileSync(
     path.join(output, 'RUN.txt'),
     [
         'LurukaPS Bun AOT',
+        ...(process.platform === 'win32' ? [] : [`After extracting an artifact ZIP: chmod +x ${executable}`]),
         `Start ${executable} from this directory. No Node or Bun installation is needed.`,
-        'Keep configs, proto, web and images beside the executable. Changes apply after restart.',
+        'Keep configs, proto and web beside the executable. Changes apply after restart.',
         'Keep the current external Tables directory beside this application directory, or set LURUKAPS_TABLES.',
         'The external table export must include its original tables_index.json.',
         'Runtime databases and logs default to data beside the executable. Existing environment overrides remain supported.',

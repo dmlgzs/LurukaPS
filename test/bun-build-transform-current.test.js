@@ -6,8 +6,28 @@ import { externalResources, dynamicEntrypoints } from '../scripts/bun-resources.
 import { runtimeBase, sourceBase, resourceUrl, resourceJson } from '../src/runtime-paths.js'
 import { sqliteNative } from '../scripts/bun-sqlite.mjs'
 import fs from 'node:fs'
+import os from 'node:os'
+import { sourceRevision } from '../src/build-info.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+test('source runs fingerprint nested JavaScript changes without depending on packaged source paths', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-source-revision-'))
+    try {
+        fs.mkdirSync(path.join(directory, 'src/nested'), { recursive: true })
+        const file = path.join(directory, 'src/nested/example.js')
+        fs.writeFileSync(file, 'export const value = 1\n')
+        const first = sourceRevision(directory)
+        assert.match(first, /^[a-f0-9]{12}$/)
+        assert.equal(sourceRevision(directory), first)
+        fs.writeFileSync(path.join(directory, 'src/note.txt'), 'not executable source')
+        assert.equal(sourceRevision(directory), first)
+        fs.writeFileSync(file, 'export const value = 2\n')
+        assert.notEqual(sourceRevision(directory), first)
+    } finally {
+        fs.rmSync(directory, { recursive: true, force: true })
+    }
+})
 
 test('AOT resolves the current SQLite platform export and fingerprints its native addon', () => {
     const native = sqliteNative(root)

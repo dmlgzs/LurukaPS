@@ -1,10 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { sourceBase, standalone } from './runtime-paths.js'
 // Snapshot once at process startup so edits on disk do not relabel a running server.
 export function sourceRevision(base) {
-    const root = path.join(standalone ? sourceBase : base, 'src'),
+    if (typeof __LURUKAPS_SOURCE_REVISION__ !== 'undefined') return __LURUKAPS_SOURCE_REVISION__
+    const root = path.join(base, 'src'),
         hash = createHash('sha256')
     function walk(dir) {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {

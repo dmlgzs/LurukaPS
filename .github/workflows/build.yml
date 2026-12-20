@@ -74,14 +74,11 @@ jobs:
                   node --input-type=module -e "import fs from 'node:fs'; import path from 'node:path'; const root = process.cwd(); for (const name of ['src', 'node_modules']) { const from = path.resolve(root, name), to = path.resolve(root, '.bun-check-' + name); if (path.dirname(from) !== root || path.dirname(to) !== root) throw Error('Invalid isolated checkout path'); fs.renameSync(from, to); }"
                   ./dist/package/${{ matrix.executable }} --version
                   ./dist/package/${{ matrix.executable }} --check-runtime
-            - name: Pack executable permissions and runtime resources
-              shell: bash
-              run: tar -czf dist/LurukaPS-server-bun-aot-${{ matrix.platform }}.tar.gz -C dist/package .
             - name: Upload AOT package
               uses: actions/upload-artifact@v6
               with:
                   name: LurukaPS-server-bun-aot-${{ matrix.platform }}-${{ github.sha }}
-                  path: dist/*.tar.gz
+                  path: dist/package/
                   if-no-files-found: error
                   retention-days: 14
-                  compression-level: 0
+                  compression-level: 6
