@@ -51,6 +51,10 @@ export function chatEmojiSnapshot(tables, state) {
 
 // CHAT_EMOJI sends tostring(configId) as bytes, not arbitrary chat text.
 export function prepareChatEmojiUse(tables, state, bytes) {
+    return prepareChatEmojiUseDetails(tables, state, bytes).sync
+}
+
+export function prepareChatEmojiUseDetails(tables, state, bytes) {
     ensure(
         bytes.length > 0 && bytes.length <= 10 && bytes[0] !== 48 && bytes.every((byte) => byte >= 48 && byte <= 57),
         'Chat emoji message must be a canonical decimal ID',
@@ -70,8 +74,11 @@ export function prepareChatEmojiUse(tables, state, bytes) {
     // Local LRU policy: latest successful use first, unique IDs, table capacity.
     // TODO: the official backend's recent ordering algorithm is not recovered.
     return {
-        ...snapshot,
-        lately_collects: [id, ...snapshot.lately_collects.filter((other) => other !== id)].slice(0, limit),
+        id,
+        sync: {
+            ...snapshot,
+            lately_collects: [id, ...snapshot.lately_collects.filter((other) => other !== id)].slice(0, limit),
+        },
     }
 }
 

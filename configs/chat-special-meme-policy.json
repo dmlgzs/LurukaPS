@@ -1,0 +1,20 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officialPredicateVerified": false,
+    "condition": 16025,
+    "conditionName": "SendSpecialMemes",
+    "emojiGroup": 3,
+    "resourcePrefix": "UI/Texture/Emoji/tex_chat_emoji_ani_caiji",
+    "source": "accepted-private-chat-emoji-to-current-friend",
+    "amount": "distinct-recipients-at-accepted-message-time",
+    "history": "new-accepted-messages-only-no-backfill",
+    "capacity": "current-condition-target",
+    "maximumTrackedPeers": 1024,
+    "TODO": [
+        "按当前文案的菜鸡表情与不同好友解释16025；群聊归因未恢复，按既有多人范围暂缓，不能据此声称官服全部后台谓词已恢复。",
+        "当前group3九项资源均为caiji，group4为gululu、group5不是本分组；不把任意表情或最近使用列表当作成功发送。",
+        "保留已完成记录，不从旧私聊、当前好友库存或近期表情补算；删除好友不撤销之前成功发送的事实。"
+    ]
+}

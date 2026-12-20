@@ -21,6 +21,7 @@ import {
 // receipt validity depend on the player or clock.
 const verifiedSources = new Set([
     'chat-behavior',
+    'chat-special-meme',
     'youyou-heavy-hit',
     'starborn-copy',
     'birthday-mail',
@@ -431,6 +432,8 @@ const progressSources = new Map([
     ['xiaoyuBuffProgress', 'xiaoyu-buff'],
 ])
 const notifiedSources = new Set([
+    'chat-behavior',
+    'chat-special-meme',
     'pet-labor',
     'pet-area',
     'state-counter',

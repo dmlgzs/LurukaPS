@@ -3,9 +3,10 @@ import { publicProfile } from '../public-profile.js'
 import { ErrorCode } from '../error-codes.js'
 import { isChatMuted, legacyChatBans, chatRoutingInfo } from '../chat-shields.js'
 import { selectedChatBubble } from '../chat-cosmetics.js'
-import { prepareChatEmojiUse } from '../chat-emoji.js'
+import { prepareChatEmojiUseDetails } from '../chat-emoji.js'
 import { privateHistory, visibleConversation, reopenConversation, deleteConversation } from '../chat-conversations.js'
 import { recordAcceptedChatBehavior } from '../chat-behavior-progress.js'
+import { recordAcceptedSpecialMeme } from '../chat-special-meme-progress.js'
 function peerId(value) {
     const id = Number(value)
     ensure(Number.isInteger(id) && id > 0 && id <= 0xffffffff, 'Invalid chat recipient')
@@ -103,7 +104,8 @@ export function registerChat(on, store, { runGM } = {}) {
             target = String(c.state.world.map_id)
             broadcast = { kind: 'map', map: c.state.world.map_id, sender: c.id }
         }
-        const emojiSync = r.type === 2 ? prepareChatEmojiUse(c.tables, c.state, bytes) : null
+        const emojiUse = r.type === 2 ? prepareChatEmojiUseDetails(c.tables, c.state, bytes) : null,
+            emojiSync = emojiUse?.sync
         const info = store.appendChat(c.id, type, target, c.state.world.map_id, {
             msg: bytes.toString('base64'),
             time: c.now,
@@ -121,6 +123,7 @@ export function registerChat(on, store, { runGM } = {}) {
             c.pushBefore('CSProtoChatEmojiSync', emojiSync)
         }
         recordAcceptedChatBehavior(c, type, info)
+        if (emojiUse && type === 0) recordAcceptedSpecialMeme(c, type, Number(target), info, emojiUse.id)
         const value = { target: { tid: target, chat_type: type }, chat: info }
         c.push('CSProtoChatInfoChange', value)
         for (const recipient of recipients)

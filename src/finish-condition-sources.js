@@ -2,6 +2,7 @@
 import { specialMissRule, specialMissValue } from './special-miss-progress.js'
 import { activityRepeatClearRule, activityRepeatClearValue } from './activity-repeat-clear.js'
 import { chatBehaviorRule, chatBehaviorValue } from './chat-behavior-progress.js'
+import { chatSpecialMemeRule, chatSpecialMemeValue } from './chat-special-meme-progress.js'
 import { youyouHeavyHitRule, youyouHeavyHitValue } from './youyou-heavy-hit-progress.js'
 import { starbornCopyRule, starbornCopyValue } from './starborn-copy-progress.js'
 import { handbookCountRule, handbookCountValue } from './pet-handbook-count.js'
@@ -153,6 +154,7 @@ function registry() {
     }
     const all = ['achievement', 'daily', 'event-reward']
     bind('chat-behavior', [15086], chatBehaviorRule, chatBehaviorValue)
+    bind('chat-special-meme', [16025], chatSpecialMemeRule, chatSpecialMemeValue)
     bind('youyou-heavy-hit', [16058], youyouHeavyHitRule, youyouHeavyHitValue)
     bind('starborn-copy', [16051], starbornCopyRule, starbornCopyValue)
     bind(
