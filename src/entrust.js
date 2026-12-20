@@ -7,6 +7,7 @@ import { currentMapMember } from './current-map-member.js'
 import { currentMapMemberAttribute } from './current-map-attributes.js'
 import { recordMainEntrustVictory } from './main-entrust-progress.js'
 import { recordRepeatClear } from './repeat-event-progress.js'
+import { recordActivityRepeatClear } from './activity-repeat-clear.js'
 import { recordBattlePassMainEntrustClear, recordBattlePassRepeatClear } from './battle-pass-tasks.js'
 import { applyMaterialStoryVisibility, materialStoryPending } from './multiple-material-story.js'
 import { ErrorCode } from './error-codes.js'
@@ -267,7 +268,10 @@ export function settleEntrustVictory(
     if (run.kind === 'repeat') {
         recordRepeatVictory(tables, state, run, { freshRepeatVictory })
         const tuple = recordRepeatClear(tables, state, run, config, now, freshRepeatVictory)
-        if (tuple) recordBattlePassRepeatClear(tables, state, tuple, now)
+        if (tuple) {
+            recordBattlePassRepeatClear(tables, state, tuple, now)
+            recordActivityRepeatClear(tables, state, tuple, run, now)
+        }
         return true
     }
     if (run.kind === 'material') {

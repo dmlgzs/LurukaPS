@@ -6,7 +6,8 @@ import { captureRepeatFormation } from '../repeat-formation.js'
 import { captureDungeonFavorEntry } from '../dungeon-favor-entry.js'
 import { dungeonFavorRewardContext } from '../hero-favor-rewards.js'
 import { claimRepeatChest, claimRepeatFirstPass } from '../repeat-event-rewards.js'
-import { repeatSnapshot } from '../repeat-event.js'
+import { repeatSnapshot, repeatTaskSnapshot } from '../repeat-event.js'
+import { readDraftField } from '../dirty-rows.js'
 import {
     prepareMaterialStory,
     beginMaterialStory,
@@ -190,12 +191,17 @@ export function syncEntrustStage(
         freshActiveDungeonVictory = false,
     } = {},
 ) {
+    const repeatActivityBefore = freshRepeatVictory && readDraftField(c.state, 'repeatActivityClearProgress')
     ensureEntrustSceneObjects(c.tables, c.state, c.now, {
         freshMaterialVictory,
         freshMainVictory,
         freshRepeatVictory,
         freshActiveDungeonVictory,
     })
+    if (freshRepeatVictory && repeatActivityBefore !== readDraftField(c.state, 'repeatActivityClearProgress')) {
+        c.pushBefore('CSProtoRepeatEventTaskModify', repeatTaskSnapshot(c.tables, c.state, c.activityCatalog, c.now))
+        c.activityCatalog?.notify(c)
+    }
     // The interaction reply completes the marker/chest locally. Publish the
     // next wave only after that reply so the client cannot apply the old
     // marker state after the new world-object snapshot.

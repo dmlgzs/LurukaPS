@@ -164,7 +164,8 @@ function repeatTaskRows(tables, eventId, catalog) {
 }
 export function repeatTaskSnapshot(tables, state, catalog, now) {
     const finished_task_data = [],
-        current = repeatEventTables(tables)
+        current = repeatEventTables(tables),
+        facts = new Map()
     if (!catalog) {
         if (!taskCatalogues.has(tables)) taskCatalogues.set(tables, new ActivityCatalog(tables))
         catalog = taskCatalogues.get(tables)
@@ -180,6 +181,7 @@ export function repeatTaskSnapshot(tables, state, catalog, now) {
                     now,
                     false,
                     task.para,
+                    facts,
                 ),
                 value = result.wireValue ?? 0
             ensure(

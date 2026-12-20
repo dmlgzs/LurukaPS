@@ -98,6 +98,15 @@ export function repeatClearRule(tables, tokens) {
     return catalogue(tables).get(tokens[1])?.singleNormal ?? false
 }
 
+// Static membership for the separately approved activity wildcard. Battle-pass
+// selectors continue to use repeatClearRule and their original season scope.
+export function repeatClearActivityLevels(tables, activityId) {
+    const event = tables.find('game_events', activityId)
+    if (event?.type !== 100 || event.loopType !== 0) return null
+    const members = [...catalogue(tables).values()].filter((row) => row.event === activityId)
+    return members.length && members.every((row) => row.singleNormal) ? members.map((row) => row.row.id) : null
+}
+
 export function repeatClearRevision(state) {
     const value = state.repeatClearRevision === undefined ? 0 : state.repeatClearRevision
     ensure(uint(value), 'Invalid repeat clear revision', ErrorCode.GameConfig)

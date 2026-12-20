@@ -1,5 +1,6 @@
 // Reuse verified source validators/getters; boolean syntax belongs to the engine.
 import { specialMissRule, specialMissValue } from './special-miss-progress.js'
+import { activityRepeatClearRule, activityRepeatClearValue } from './activity-repeat-clear.js'
 import { handbookCountRule, handbookCountValue } from './pet-handbook-count.js'
 import { captureProbabilityRule, captureProbabilityValue } from './capture-probability-progress.js'
 import { captureTalentProgressRule, captureTalentProgressValue } from './capture-talent-progress.js'
@@ -148,6 +149,23 @@ function registry() {
         }
     }
     const all = ['achievement', 'daily', 'event-reward']
+    bind(
+        'activity-repeat-clear',
+        [81000],
+        (tables, tokens, context) => activityRepeatClearRule(tables, tokens, context.activityId),
+        null,
+        tail,
+        ['event-reward'],
+        (context, leaf) =>
+            activityRepeatClearValue(
+                context.tables,
+                context.state,
+                leaf.tokens,
+                context.activityId,
+                context.now,
+                context.facts,
+            ),
+    )
     bind('pet-handbook-count', [33001], handbookCountRule, handbookCountValue, tail, ['event-reward'])
     bind(
         'kibo-survey-score',

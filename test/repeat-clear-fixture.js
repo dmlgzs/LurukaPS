@@ -10,11 +10,12 @@ export function repeatClearFixture(name, filename = ':memory:', options = {}) {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),
         protocol = new Protocol(cfg.base),
-        store = new Store(filename)
+        store = new Store(filename, options.storeOptions)
     options.configureTables?.(tables)
     let now = options.now ?? 1800000000,
         seq = 1,
-        session = {}
+        session = {},
+        reportTime = 0n
     const game = new Game(protocol, store, tables, { clock: () => now })
     const call = (name, request = {}) => {
         const entry = protocol.byName.get('CSProto' + name)
@@ -85,9 +86,13 @@ export function repeatClearFixture(name, filename = ':memory:', options = {}) {
                 .filter((row) => row.object_id === id)
                 .map(({ uuid, hp }) => ({ uuid, hp })),
         }))
+        if (options.currentReportClock) {
+            const wall = BigInt(now) * 1000n
+            reportTime = wall > reportTime ? wall : reportTime + 1n
+        }
         return call('BattleInfoReduce', {
             uint64_dic: [actors.from, ...actors.enemies.map((row) => row.uuid)],
-            base_time: '0',
+            base_time: options.currentReportClock ? String(reportTime) : '0',
             battle_info: actors.enemies.map((row, index) => ({
                 hurt_info: { from_id: '1', tar_id: String(index + 2), hp_change: damage ?? -row.hp },
             })),
