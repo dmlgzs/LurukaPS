@@ -1,11 +1,11 @@
 {
     "source": "https://prod-version-all-p3-cn.manjuu.com/version/client/v1_0/patch",
-    "fetchedAt": "2026-12-19T11:12:15.410Z",
+    "fetchedAt": "2026-12-20T08:49:14.154Z",
     "zoneId": 22,
     "buildPipe": 1,
     "jobName": "OB1-Client-AllPlatform-Release-V1.0.0",
     "version": "1.0.0.30",
-    "hotRevision": "2868078.35418184.35418184.35418184.35418184",
+    "hotRevision": "2868078.35614636.35614636.35614636.35614636",
     "isForceHot": false,
     "pkgUrl": "",
     "cdn": "https://prod-patch-all-p3-cn.manjuu.com/project-3/",
