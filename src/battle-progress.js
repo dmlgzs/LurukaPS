@@ -25,6 +25,7 @@ const notices = [
     ['teraraHealProgress', 'terara-heal'],
     ['xiaoyuBuffProgress', 'xiaoyu-buff'],
     ['nonoBreakProgress', 'nono-break'],
+    ['abbyBreakProgress', 'abby-break'],
     ['pengpengHitProgress', 'pengpeng-hit'],
     ['metsaPickupProgress', 'metsa-pickup'],
     ['faridahPursuitProgress', 'faridah-pursuit'],

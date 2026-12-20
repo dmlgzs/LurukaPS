@@ -97,6 +97,7 @@ for (const [field, key] of [
     ['teraraHealProgress', 'terara-heal'],
     ['xiaoyuBuffProgress', 'xiaoyu-buff'],
     ['nonoBreakProgress', 'nono-break'],
+    ['abbyBreakProgress', 'abby-break'],
     ['pengpengHitProgress', 'pengpeng-hit'],
     ['mittySpawnProgress', 'mitty-spawn'],
     ['metsaPickupProgress', 'metsa-pickup'],

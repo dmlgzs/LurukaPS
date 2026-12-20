@@ -30,6 +30,7 @@ import { characterHealingSourceMatcher } from '../character-heal-core.js'
 import { noDamageHeroLossObserver, settleNoDamageBossDeaths } from '../world-boss-no-damage.js'
 import { xiaoyuBuffAddCandidate, xiaoyuBuffObserver } from '../xiaoyu-buff-progress.js'
 import { nonoBreakObserver } from '../nono-break-progress.js'
+import { abbyBreakObserver } from '../abby-break-progress.js'
 import { pengpengHitCandidate, pengpengHitObserver } from '../pengpeng-hit-progress.js'
 import { mittySpawnCandidate, mittySpawnObserver } from '../mitty-spawn-progress.js'
 import { metsaPickupCandidate, metsaPickupObserver } from '../metsa-pickup-progress.js'
@@ -434,6 +435,7 @@ export function registerCombat(on) {
             rubyConsumption,
             morwynConsumption,
             characterBreaks,
+            dragonBreaks,
             continuousHits,
             characterDamageCounts,
             effectiveDamagePeak = 0,
@@ -835,6 +837,8 @@ export function registerCombat(on) {
                 if (breakEdge) {
                     characterBreaks ??= nonoBreakObserver(c)
                     characterBreaks.edge(breakEdge)
+                    dragonBreaks ??= abbyBreakObserver(c)
+                    dragonBreaks.edge(breakEdge)
                 }
                 reportSp(h.tar_id, h.tar_sp, h.delta_sp)
                 applySpRecovery(c, hitSp, energy)
@@ -1079,6 +1083,7 @@ export function registerCombat(on) {
         if (rubyConsumption?.finish()) notifyConditionAchievements(c, 'ruby-consume')
         if (morwynConsumption?.finish()) notifyConditionAchievements(c, 'morwyn-consume')
         characterBreaks?.finish()
+        dragonBreaks?.finish()
         continuousHits?.finish()
         if (characterHealingCounts)
             for (const program of characterHealingPrograms)

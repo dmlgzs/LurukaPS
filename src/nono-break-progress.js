@@ -1,9 +1,7 @@
 import policy from '../configs/nono-break-policy.json' with { type: 'json' }
 import { createCharacterAmountProgress } from './character-amount-progress.js'
-import { matchesAcceptedHurtBreakEdge } from './combat-break.js'
+import { characterBreakObserver } from './character-break-observer.js'
 import { heroSkillSlotBindings } from './battle.js'
-import { activeFormationManager, temporaryHeroes } from './trial-actors.js'
-import { boundedSet } from './combat-state.js'
 
 const caches = new WeakMap(),
     warned = new Set()
@@ -50,65 +48,18 @@ export const nonoBreakRule = progress.rule
 export const nonoBreakValue = progress.value
 
 export function nonoBreakObserver(c) {
-    let amount = 0n,
-        receipts,
-        heroes,
-        slots
-    function edge(value) {
-        if (!value || c.state.sharedTeamRun || c.state.combat?.npcDuel) return
-        try {
-            if (!binding(c.tables) || !matchesAcceptedHurtBreakEdge(c, value)) return
-            const hurt = value.hurt,
-                definition = c.state.combat.entities[value.id],
-                pack = c.tables.find('enemy_pack', definition?.pack_id)
-            if (
-                !pack ||
-                pack.ECampType === 2 ||
-                pack.specialCreateType === 1 ||
-                (pack.enemyId || pack.id) !== definition.config_id ||
-                !Number.isSafeInteger(hurt.skill_id) ||
-                hurt.skill_id <= 0
-            )
-                return
-            if (!heroes) {
-                const manager = activeFormationManager(c.state),
-                    group = manager?.groups.find((g) => g.id === manager.cur_group),
-                    ids = new Set(group?.heros.map((row) => row.hero_id) ?? [])
-                heroes = new Map()
-                for (const hero of [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)])
-                    if (ids.has(hero.guid)) heroes.set(hero.guid, heroes.has(hero.guid) ? null : hero)
-            }
-            const hero = heroes.get(hurt.from_id)
-            if (hero?.conf_id !== policy.heroId) return
+    let slots
+    return characterBreakObserver(c, {
+        binding,
+        progress,
+        diagnose,
+        heroId: policy.heroId,
+        receiptField: 'nonoBreakReceipts',
+        accept({ hurt }, hero) {
             slots ??= new Map()
             if (!slots.has(hero.guid)) slots.set(hero.guid, heroSkillSlotBindings(c.tables, c.state, hero))
             const bound = slots.get(hero.guid).get(hurt.skill_id)
-            if (bound?.size !== 1 || !bound.has(2)) return
-            if (!receipts) {
-                const saved = c.state.combat.nonoBreakReceipts
-                if (
-                    saved !== undefined &&
-                    (!saved ||
-                        typeof saved !== 'object' ||
-                        Array.isArray(saved) ||
-                        Object.keys(saved).length > 512 ||
-                        !Object.values(saved).every((v) => typeof v === 'string' && v.length <= 160))
-                ) {
-                    diagnose('invalid-current-receipts')
-                    return
-                }
-                receipts = { ...saved }
-            }
-            const key = `${c.state.combat.runtimeEpoch}:${value.next.generation}:${value.next.start_ms}`
-            if (receipts[value.id] === key) return
-            boundedSet(receipts, value.id, key, 512)
-            amount++
-        } catch {
-            diagnose('current-break-attribution-unavailable')
-        }
-    }
-    function finish() {
-        if (amount && progress.record(c, amount)) c.state.combat.nonoBreakReceipts = receipts
-    }
-    return { edge, finish }
+            return bound?.size === 1 && bound.has(2)
+        },
+    })
 }
