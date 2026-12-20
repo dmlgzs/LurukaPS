@@ -6,7 +6,7 @@ import { ensureStoryCampaignScene } from '../src/story-campaign.js'
 import { breakProperty } from '../src/combat-break-properties.js'
 
 test('current ordinary Break resolves skillId and uses the attacker efficiency rather than the target', () => {
-    const f = achievementFixture('break-skill-factor-current'),
+    const f = achievementFixture('break-skill-factor-current', ':memory:', { storeOptions: { layoutVersion: 5 } }),
         { tables } = f,
         boss = ((3n << 56n) | 600001n).toString(),
         now = 1800000000,
@@ -16,6 +16,7 @@ test('current ordinary Break resolves skillId and uses the attacker efficiency r
                 .filter((packet) => packet.id === 10797)
                 .flatMap((packet) => f.protocol.decode(f.protocol.byId.get(10797).rsp, packet.payload).infos)
     try {
+        assert.equal(f.store.layoutVersion, 5)
         f.store.transact(f.session.id, 0, (state) => {
             // Trusted current battle leaf; this does not replay its story or AI.
             state.tasks = []

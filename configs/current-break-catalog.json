@@ -2,12 +2,12 @@
   "format": 1,
   "sources": {
     "azurconfig": {
-      "packageVersion": "3403586",
-      "sha256": "e4304d39186920e5d65900ea3fd2952c44d9226120a8b9329344805d575f1d41"
+      "packageVersion": "35418184",
+      "sha256": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102"
     },
     "vstring": {
-      "packageVersion": "3403586",
-      "sha256": "720996dfa07cc9a70fb03931d746b9da7bdadde3351afd20d2b90e001740420d"
+      "packageVersion": "35418184",
+      "sha256": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192"
     }
   },
   "elements": {
@@ -329918,7 +329918,7 @@
         "types": [
           22,
           35,
-          300
+          302
         ],
         "damageElementalType": 5,
         "damageType": 2,
@@ -329966,7 +329966,7 @@
         "types": [
           22,
           35,
-          300
+          302
         ],
         "damageElementalType": 5,
         "damageType": 2,
@@ -330014,7 +330014,7 @@
         "types": [
           22,
           39,
-          300
+          302
         ],
         "damageElementalType": 9,
         "damageType": 2,
@@ -330120,7 +330120,7 @@
         "types": [
           22,
           35,
-          300
+          302
         ],
         "damageElementalType": 5,
         "damageType": 2,
@@ -330168,7 +330168,7 @@
         "types": [
           22,
           39,
-          300
+          302
         ],
         "damageElementalType": 9,
         "damageType": 2,
@@ -330216,7 +330216,7 @@
         "types": [
           22,
           39,
-          300
+          302
         ],
         "damageElementalType": 9,
         "damageType": 2,
@@ -330264,7 +330264,7 @@
         "types": [
           22,
           35,
-          300
+          303
         ],
         "damageElementalType": 5,
         "damageType": 2,
@@ -330312,7 +330312,7 @@
         "types": [
           22,
           35,
-          300
+          303
         ],
         "damageElementalType": 5,
         "damageType": 2,
@@ -330408,7 +330408,7 @@
         "types": [
           22,
           39,
-          300
+          302
         ],
         "damageElementalType": 9,
         "damageType": 2,
@@ -330456,7 +330456,7 @@
         "types": [
           22,
           35,
-          300
+          302
         ],
         "damageElementalType": 5,
         "damageType": 2,
@@ -330466,6 +330466,54 @@
         "family": "ConfigTDamageElementParams"
       },
       "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_480141031.asset"
+    },
+    "480141037": {
+      "config": {
+        "functionParams": [
+          5000,
+          0,
+          0,
+          0,
+          0,
+          0,
+          10000,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "baseIntParams": [
+          1,
+          2
+        ],
+        "types": [
+          22,
+          35,
+          303
+        ],
+        "damageElementalType": 5,
+        "damageType": 2,
+        "weakBreakDamageRate": 361,
+        "snapshot": false,
+        "useOneBreak": false,
+        "family": "ConfigTDamageElementParams"
+      },
+      "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_480141037.asset"
     },
     "480144001": {
       "config": {
