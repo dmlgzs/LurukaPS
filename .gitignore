@@ -7,3 +7,4 @@ node_modules/
 
 /proto/lua/proto/*.pb
 /tools/shell/build/*-selftest.exe
+.bun-resources-*/

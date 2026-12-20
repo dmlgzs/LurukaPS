@@ -5,6 +5,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 export const sourceBase = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const standalone = typeof Bun !== 'undefined' && Bun.isStandaloneExecutable === true
 export const runtimeBase = standalone ? path.dirname(process.execPath) : sourceBase
+const embeddedBase =
+    typeof __LURUKAPS_EMBEDDED_RESOURCE_DIR__ === 'string'
+        ? path.join(sourceBase, __LURUKAPS_EMBEDDED_RESOURCE_DIR__)
+        : sourceBase
 const bundled = new Set(['configs', 'proto', 'web']),
     directories = new Map()
 
@@ -17,7 +21,7 @@ export function resourcePath(name, base = runtimeBase) {
         return path.join(base, name)
     if (!directories.has(directory)) {
         const external = path.join(runtimeBase, directory)
-        directories.set(directory, fs.existsSync(external) ? external : path.join(sourceBase, directory))
+        directories.set(directory, fs.existsSync(external) ? external : path.join(embeddedBase, directory))
     }
     return path.join(directories.get(directory), ...rest)
 }

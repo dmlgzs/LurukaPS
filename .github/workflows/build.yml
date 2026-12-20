@@ -61,9 +61,9 @@ jobs:
                   bun -e "if (process.platform !== '${{ matrix.runtime }}' || process.arch !== '${{ matrix.arch }}') throw Error('Bun runner architecture mismatch')"
             - run: npm ci
             - name: Check Node snapshot and resource contracts
-              run: node --test test/session-snapshot-current.test.js test/bun-build-transform-current.test.js test/protocol-static-current.test.js test/config.test.js
+              run: node --test test/session-snapshot-current.test.js test/bun-build-transform-current.test.js test/bun-resource-projection-current.test.js test/protocol-static-current.test.js test/config.test.js
             - name: Check Bun JIT snapshot contracts
-              run: bun test ./test/session-snapshot-current.test.js ./test/bun-build-transform-current.test.js ./test/protocol-static-current.test.js
+              run: bun test ./test/session-snapshot-current.test.js ./test/bun-build-transform-current.test.js ./test/bun-resource-projection-current.test.js ./test/protocol-static-current.test.js
             - name: Check Bun AOT snapshot contracts
               run: bun test --aot ./test/session-snapshot-current.test.js
             - name: Build native AOT package
