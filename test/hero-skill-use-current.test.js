@@ -6,6 +6,7 @@ import { activeFormationManager } from '../src/trial-actors.js'
 import { heroBattleConfig, pairs } from '../src/battle.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { parseRewards } from '../src/rewards.js'
+import { committedPlayer } from './helpers/committed-player.js'
 
 test('current accepted hero star skills use configured slots and unique verification counters with atomic achievements', () => {
     const f = petModelFixture('hero-skill-use-current'),
@@ -105,7 +106,10 @@ test('current accepted hero star skills use configured slots and unique verifica
         assert.deepEqual(decode(reward).rewards, parseRewards(model.byId.get(5030012).reward))
         assert(state().achievements.entries[5030012].claimed)
         f.store.flushPending()
-        assert.deepEqual(JSON.parse(sql().state).heroSkillUseProgress.counts, { 3: '100', 4: '1' })
+        assert.deepEqual(committedPlayer(f.store, f.session.id).persisted.heroSkillUseProgress.counts, {
+            3: '100',
+            4: '1',
+        })
         f.call('EnterGame', { open_id: f.name }, {})
         assert.deepEqual(counts(), { 3: '100', 4: '1' })
         // A new client/service entry may legitimately start its native counter at1.
