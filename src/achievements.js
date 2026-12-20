@@ -405,6 +405,7 @@ export function achievementSnapshot(tables, state, now, selection, entry = false
 // time windows and mixed conditions keep their ordinary observation.
 // Shared skill and damage writers receive a ledger field, not a condition ID.
 const progressSources = new Map([
+    ['youyouHeavyHitProgress', 'youyou-heavy-hit'],
     ['starbornCopyProgress', 'starborn-copy'],
     ['petSignatureUseProgress', 'pet-signature-use'],
     ['heroSkillUseProgress', 'hero-skill-use'],
