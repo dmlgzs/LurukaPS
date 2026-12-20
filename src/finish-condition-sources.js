@@ -94,6 +94,7 @@ import { npcFastKillRule, npcFastKillValue } from './npc-fast-kill-progress.js'
 import { mountNoFoodRule, mountNoFoodValue } from './mount-no-food-progress.js'
 import { homeEmptyWorkRule, homeEmptyWorkValue } from './home-empty-work-progress.js'
 import { cathbelleReleaseRule, cathbelleReleaseValue } from './cathbelle-release-progress.js'
+import { peipeiReleaseRule, peipeiReleaseValue } from './peipei-release-progress.js'
 import { rubyConsumeRule, rubyConsumeValue } from './ruby-consume-progress.js'
 import { npcSingleKiboKillRule, npcSingleKiboKillValue } from './npc-single-kibo-kill-progress.js'
 import { overlimitDamageRule, overlimitDamageValue } from './overlimit-damage-progress.js'
@@ -246,6 +247,7 @@ function registry() {
     bind('mount-no-food', [15083], mountNoFoodRule, mountNoFoodValue)
     bind('home-empty-work', [15091], homeEmptyWorkRule, homeEmptyWorkValue)
     bind('cathbelle-release', [16067], cathbelleReleaseRule, cathbelleReleaseValue)
+    bind('peipei-release', [16069], peipeiReleaseRule, peipeiReleaseValue)
     bind('ruby-consume', [16066], rubyConsumeRule, rubyConsumeValue)
     bind('npc-single-kibo-kill', [15065], npcSingleKiboKillRule, npcSingleKiboKillValue, one)
     bind('overlimit-damage', [15052], overlimitDamageRule, overlimitDamageValue)

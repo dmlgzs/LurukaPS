@@ -225,6 +225,17 @@ export function writeEffect(battle, id, row, cursor) {
         }
     }
 }
+// Presence readers need no flattened compatibility dictionary or report-local
+// Break proof. Raw Combine inputs remain available to the caller's predicate.
+export function findEffect(battle, predicate) {
+    const journal = effects.active(battle)
+    if (journal) {
+        for (const block of journal.blocks) for (const value of block.values()) if (predicate(value)) return value
+    } else {
+        const rows = battle?.elements ?? {}
+        for (const key in rows) if (Object.hasOwn(rows, key) && predicate(rows[key])) return rows[key]
+    }
+}
 export function effectValues(battle, context) {
     const journal = effects.active(battle)
     const token = journal ?? battle.elements

@@ -11,6 +11,7 @@ import { advanceCombatEnergy, settleCombatEnergy } from '../combat-energy.js'
 import { prepareDirectSp } from '../combat-direct-sp.js'
 import { resetHitSpOnSkillStart, prepareHitSp, applySpRecovery } from '../combat-hit-sp.js'
 import { recordAcceptedCharacterSkill } from '../character-skill-progress.js'
+import { recordPeipeiRelease } from '../peipei-release-progress.js'
 import { recordCathbelleRelease } from '../cathbelle-release-progress.js'
 import { rubyConsumeObserver, clearRubyConsumeSource } from '../ruby-consume-progress.js'
 import { overlimitDamageElement, recordOverlimitDamageReport } from '../overlimit-damage-progress.js'
@@ -274,6 +275,7 @@ export function registerCombat(on) {
         recordHeroCooldown(c, hero, r, heroSkillProof)
         if (recordAcceptedHeroSkill(c, hero, r, heroSkillProof)) notifyConditionAchievements(c, 'hero-skill-use')
         if (recordAcceptedCharacterSkill(c, hero, r, heroSkillProof)) notifyConditionAchievements(c, 'character-skill')
+        if (recordPeipeiRelease(c, hero, r)) notifyConditionAchievements(c, 'peipei-release')
         if (recordCathbelleRelease(c, hero, r)) notifyConditionAchievements(c, 'cathbelle-release')
     }
     on('SkillStart', (c, r) =>

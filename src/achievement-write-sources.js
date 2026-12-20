@@ -104,6 +104,7 @@ for (const [field, key] of [
     ['lilyGuardProgress', 'lily-guard'],
     ['mapleSecondStageProgress', 'maple-second-stage'],
     ['cathbelleReleaseProgress', 'cathbelle-release'],
+    ['peipeiReleaseProgress', 'peipei-release'],
     ['rubyConsumeProgress', 'ruby-consume'],
 ])
     sources(field, key)

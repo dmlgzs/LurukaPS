@@ -27,8 +27,15 @@ export function readSkillUseProgress(state, field, initial, diagnose) {
     }
     return saved
 }
-export function countAcceptedSkillUse(c, { field, actor, request, slot, slots, readProgress, diagnose, onAccepted }) {
+export function countAcceptedSkillUse(
+    c,
+    { field, actor, request, slot, slots, readProgress, diagnose, onAccepted, increment = true },
+) {
     try {
+        if (typeof increment !== 'boolean') {
+            diagnose('invalid-cast-count-decision')
+            return false
+        }
         const categories = slots ?? [slot]
         if (
             !Array.isArray(categories) ||
@@ -77,14 +84,17 @@ export function countAcceptedSkillUse(c, { field, actor, request, slot, slots, r
                 return false
             }
         }
-        const counts = { ...saved.counts }
+        // A conditional source must also remember an accepted nonqualifying
+        // cast. Replaying it after the condition changes cannot earn progress.
+        const counts = increment ? { ...saved.counts } : saved.counts
         let changed = false
-        for (const category of categories) {
-            const previous = BigInt(counts[category] ?? '0'),
-                next = previous < maximum ? previous + 1n : previous
-            counts[category] = String(next)
-            changed ||= next !== previous
-        }
+        if (increment)
+            for (const category of categories) {
+                const previous = BigInt(counts[category] ?? '0'),
+                    next = previous < maximum ? previous + 1n : previous
+                counts[category] = String(next)
+                changed ||= next !== previous
+            }
         markAchievementSource(c.state, field)
         c.state[field] = {
             ...saved,
