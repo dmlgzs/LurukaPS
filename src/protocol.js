@@ -190,12 +190,18 @@ export class Protocol {
         return Buffer.from(type.encode(msg).finish())
     }
     checkFields(type, value) {
-        for (const [key, v] of Object.entries(value)) {
-            const f = type.fields[key]
+        // Preserve eager value reads before walking children, without per-entry
+        // destructuring or a temporary array for each singular message.
+        const entries = Object.entries(value)
+        for (let i = 0; i < entries.length; i++) {
+            const key = entries[i][0],
+                v = entries[i][1],
+                f = type.fields[key]
             if (!f) throw Error(`Unknown field ${type.fullName}.${key}`)
             if (f.resolvedType instanceof protobuf.Type && v != null) {
-                for (const item of f.repeated ? v : f.map ? Object.values(v) : [v])
-                    this.checkFields(f.resolvedType, item)
+                if (f.repeated || f.map)
+                    for (const item of f.repeated ? v : Object.values(v)) this.checkFields(f.resolvedType, item)
+                else this.checkFields(f.resolvedType, v)
             }
         }
     }
