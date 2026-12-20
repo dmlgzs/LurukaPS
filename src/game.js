@@ -24,6 +24,7 @@ import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
 import { crisisRevision, crisisDungeonSnapshot } from './crisis-dungeons.js'
 import { preparePerennialCrops, perennialWaterDue, refreshPerennialWater } from './perennial-crops.js'
 import { prepareDnaTrees, dnaTreesDue, refreshDnaTrees, dnaTreePersistence } from './dna-fruit-trees.js'
+import { prepareFruitTreeStars, refreshPendingFruitTreeStars } from './fruit-tree-star-runtime.js'
 import { recoverSupersededStoryCampaign } from './story-campaign-source-recovery.js'
 import { restoreWorldTimeProjection } from './world-time.js'
 import { playerDataWire } from './player-data-wire.js'
@@ -1488,6 +1489,7 @@ export class Game {
                 prepareCropOutcomes(this.tables, state, this.rng)
                 preparePerennialCrops(this.tables, state, now)
                 prepareDnaTrees(this.tables, state, now)
+                prepareFruitTreeStars(this.tables, state)
                 ensureHomeDormitories(this.tables, state)
                 syncDormResidents(state)
                 dormTopics(this.tables, state, now)
@@ -2580,6 +2582,7 @@ export class Game {
                     (state.homeRevision || 0) !== homeRevision
                         ? observeCollectionExploration(this.tables, state, now)
                         : null
+                if (!battleReport) refreshPendingFruitTreeStars(this.tables, state)
                 const homeSync =
                     (state.homeRevision || 0) !== homeRevision
                         ? [
@@ -3475,6 +3478,10 @@ export class Game {
                         }),
                     )
                 }
+                // A real maintenance producer can also grant home EXP. Reuse
+                // the level edge; do not add a per-frame root/build scan.
+                const starBuilds = durable ? refreshPendingFruitTreeStars(this.tables, state) : null
+                if (starBuilds) packets.push(this.packet('CSProtoHomeSync', { home_builds: starBuilds }))
                 if (achievementReady)
                     notifyAchievements({
                         state,

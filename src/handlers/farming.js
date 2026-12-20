@@ -1,4 +1,5 @@
 import { recordSuccessfulTreePlantings } from '../tree-plant-progress.js'
+import { clearFruitTreeStars } from '../fruit-tree-stars.js'
 import {
     dnaTreeDefinition,
     initializeDnaTree,
@@ -107,7 +108,7 @@ function harvest(tables, c, home, build, isPet = false) {
         granted = grantRewards(tables, c.state, plan.rewards)
         recordManualFarmHarvest(tables, c.state, build, plan.rewards)
     }
-    if (dna) advanceDnaTree(tables, c.state, build, c.now)
+    if (dna) advanceDnaTree(tables, c.state, build, c.now, c.randomInt)
     else if (perennial) advancePerennialHarvest(tables, c.state, build, c.now, c.randomInt)
     else {
         clearCrop(build)
@@ -188,6 +189,7 @@ export function registerFarming(on, tables) {
         if (home.cropOutcomes) delete home.cropOutcomes[build.guid]
         clearPerennialRoot(c.state, build.guid)
         clearDnaTree(c.state, build.guid)
+        clearFruitTreeStars(c.state, build.guid)
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return { rewards: [] }
     })
@@ -339,6 +341,7 @@ export function registerFarming(on, tables) {
         for (const target of fields) clearCrop(target)
         clearPerennialRoot(c.state, build.guid)
         clearDnaTree(c.state, build.guid)
+        clearFruitTreeStars(c.state, build.guid)
         if (home.cropOutcomes) delete home.cropOutcomes[build.guid]
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return { rewards: granted }

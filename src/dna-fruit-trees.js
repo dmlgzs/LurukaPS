@@ -3,6 +3,12 @@ import { ensure, GameError } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { cropGrowth } from './crop-rewards.js'
 import policy from '../configs/dna-fruit-tree-policy.json' with { type: 'json' }
+import {
+    fruitTreeStarsEnabled,
+    initializeFruitTreeStars,
+    recordFruitTreeHarvest,
+    fruitTreeStarsRevision,
+} from './fruit-tree-stars.js'
 
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
 const positive = (v) => uint(v) && v > 0
@@ -31,7 +37,7 @@ function enabled() {
             policy.generation === 'first-observed-ready-deadline-guid-order' &&
             policy.entropy === 'accepted-plant-root-cycle' &&
             policy.cancel === 'table-refund-no-generated-quality-credit-refund' &&
-            !policy.starUpgrade &&
+            policy.starUpgrade === fruitTreeStarsEnabled &&
             !policy.waterPenalty &&
             !policy.additionalYield,
         'DNA fruit tree policy is unavailable',
@@ -142,6 +148,7 @@ function marker(state, build) {
         r?.version === 1 &&
             r.seed_id === build.crop_info.seed_id &&
             uint(r.cycle) &&
+            (r.cycle_seed_id === undefined || (positive(r.cycle_seed_id) && r.cycle > 0)) &&
             uint(r.entropy) &&
             uint(r.ready) &&
             uint(r.water_at),
@@ -181,6 +188,7 @@ export function initializeDnaTree(tables, state, build, rng = randomInt) {
     }
     delete state.home.cropOutcomes?.[build.guid]
     delete build.crop_info.dna_fruit_drop_result
+    initializeFruitTreeStars(tables, state, build, true)
     schedule(state)
 }
 function randomFor(state, build, r) {
@@ -301,8 +309,9 @@ function begin(state, build, now, timing, water, initial) {
         'DNA tree clock overflow',
         ErrorCode.GameConfig,
     )
+    const { cycle_seed_id, ...next } = old
     ledger(state).roots[build.guid] = {
-        ...old,
+        ...next,
         cycle: old.cycle + 1,
         ready,
         water_at: now + water[0] + 1,
@@ -353,8 +362,10 @@ export function waterDnaTree(tables, state, build, now) {
         schedule(state)
     }
 }
-export function advanceDnaTree(tables, state, build, now) {
+export function advanceDnaTree(tables, state, build, now, rng = randomInt) {
     verifiedPlan(tables, state, build)
+    const before = marker(state, build)
+    recordFruitTreeHarvest(tables, state, build, before.cycle, rng, dnaTreeStarAdapter, before.cycle_seed_id)
     const d = dnaTreeDefinition(tables, tables.find('home_seeds', build.crop_info.seed_id))
     begin(
         state,
@@ -391,6 +402,7 @@ export function dnaTreePersistence(options) {
         ...options,
         persistWhen: (draft, base) =>
             (draft.home?.dnaTrees?.revision ?? 0) !== (base.home?.dnaTrees?.revision ?? 0) ||
+            fruitTreeStarsRevision(draft) !== fruitTreeStarsRevision(base) ||
             (typeof original === 'function' ? original(draft, base) : !!original),
     }
 }
@@ -434,7 +446,8 @@ export function refreshDnaTrees(tables, state, now) {
         if (now >= r.ready && !r.generated) {
             let p
             try {
-                p = generate(draft, build, r, dnaTreeDefinition(tables, tables.find('home_seeds', r.seed_id)))
+                const source = r.cycle_seed_id ? { ...r, seed_id: r.cycle_seed_id } : r
+                p = generate(draft, build, source, dnaTreeDefinition(tables, tables.find('home_seeds', source.seed_id)))
             } catch (error) {
                 if (!(error instanceof GameError)) throw error
                 next.dnaTrees.roots[e.guid] = { ...r, suspended: true }
@@ -461,6 +474,21 @@ export function refreshDnaTrees(tables, state, now) {
     state.home = next
     if (changed.size) state.homeRevision = (state.homeRevision ?? 0) + 1
     return [...changed.values()]
+}
+
+export const dnaTreeStarAdapter = {
+    validate: dnaTreeDefinition,
+    apply(tables, state, build, target) {
+        const record = marker(state, build)
+        if (record.generated) verifiedPlan(tables, state, build)
+        ledger(state).roots[build.guid] = {
+            ...record,
+            seed_id: target.id,
+            ...(record.cycle > 0 ? { cycle_seed_id: record.cycle_seed_id ?? record.seed_id } : {}),
+        }
+        build.crop_info.seed_id = target.id
+        schedule(state)
+    },
 }
 export function prepareDnaTrees(tables, state, now) {
     if (!state.home) return false

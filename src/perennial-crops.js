@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { cropGrowth } from './crop-rewards.js'
 import policy from '../configs/perennial-crop-policy.json' with { type: 'json' }
+import { fruitTreeStarsEnabled, initializeFruitTreeStars, recordFruitTreeHarvest } from './fruit-tree-stars.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
@@ -21,7 +22,7 @@ ensure(
         policy.replant === 'new-planting-new-clock-new-cycle' &&
         policy.legacy === 'archive-old-clock-and-plan-restart-waiting-first-water-no-catchup' &&
         !policy.waterPenalty &&
-        !policy.starUpgrade &&
+        policy.starUpgrade === fruitTreeStarsEnabled &&
         !policy.surpriseDrops &&
         !policy.additionalYieldBonuses &&
         policy.growthReduction === 'shared-cropGrowth-current1048' &&
@@ -90,7 +91,11 @@ function ledger(state) {
 function marker(state, build) {
     const value = ledger(state)[build.guid]
     ensure(
-        object(value) && value.version === 1 && value.seed_id === build.crop_info.seed_id && uint(value.cycle),
+        object(value) &&
+            value.version === 1 &&
+            value.seed_id === build.crop_info.seed_id &&
+            uint(value.cycle) &&
+            (value.cycle_seed_id === undefined || (positive(value.cycle_seed_id) && value.cycle > 0)),
         'Ordinary perennial root has no valid lifecycle',
         ErrorCode.GameConfig,
     )
@@ -118,6 +123,7 @@ function waiting(state, build) {
 export function initializePerennialPlant(tables, state, build) {
     perennialDefinition(tables, tables.find('home_seeds', build.crop_info.seed_id))
     waiting(state, build)
+    initializeFruitTreeStars(tables, state, build, true)
 }
 
 function draw(rng, max) {
@@ -173,7 +179,8 @@ function beginCycle(tables, state, build, now, rng, initial) {
     state.home.cropOutcomes ??= {}
     ensure(object(state.home.cropOutcomes), 'Malformed sealed crop outcome ledger', ErrorCode.GameConfig)
     state.home.cropOutcomes[build.guid] = plan
-    ledger(state)[build.guid] = { ...previous, cycle: plan.cycle, water_reset_at: 0, water_suspended: false }
+    const { cycle_seed_id, ...next } = previous
+    ledger(state)[build.guid] = { ...next, cycle: plan.cycle, water_reset_at: 0, water_suspended: false }
     Object.assign(build.crop_info, {
         state: initial ? 2 : 3,
         state_start_time: now,
@@ -196,7 +203,7 @@ function currentPlan(state, build) {
             object(plan) &&
             plan.version === 1 &&
             plan.kind === 'ordinary-perennial' &&
-            plan.seed_id === crop.seed_id &&
+            plan.seed_id === (record.cycle_seed_id ?? crop.seed_id) &&
             plan.cycle === record.cycle &&
             uint(plan.started) &&
             positive(plan.ready) &&
@@ -229,17 +236,20 @@ export function perennialReady(state, build, now) {
     return now >= currentPlan(state, build).ready
 }
 export function perennialHarvestPlan(tables, state, build, now) {
-    perennialDefinition(tables, tables.find('home_seeds', build.crop_info.seed_id))
+    const record = marker(state, build)
+    perennialDefinition(tables, tables.find('home_seeds', record.cycle_seed_id ?? record.seed_id))
     ensure(perennialReady(state, build, now), 'Crop is not ready to harvest', ErrorCode.InvalidArgument)
     return currentPlan(state, build)
 }
 export function advancePerennialHarvest(tables, state, build, now, rng) {
+    const before = marker(state, build)
+    recordFruitTreeHarvest(tables, state, build, before.cycle, rng, perennialStarAdapter, before.cycle_seed_id)
     beginCycle(tables, state, build, now, rng, false)
 }
 export function waterPerennialCrop(tables, state, build, now, rng) {
-    const config = tables.find('home_seeds', build.crop_info.seed_id),
+    const record = marker(state, build),
+        config = tables.find('home_seeds', record.cycle_seed_id ?? record.seed_id),
         definition = perennialDefinition(tables, config),
-        record = marker(state, build),
         crop = build.crop_info
     if (record.cycle === 0) {
         perennialReady(state, build, now)
@@ -355,7 +365,7 @@ export function refreshPerennialWater(tables, state, now) {
         const root = marker(draft, build),
             plan = currentPlan(draft, build),
             crop = build.crop_info,
-            config = tables.find('home_seeds', crop.seed_id)
+            config = tables.find('home_seeds', plan.seed_id)
         ensure(
             root.cycle === entry.cycle && root.seed_id === entry.seed_id && root.water_reset_at === entry.at,
             'Perennial watering event belongs to another cycle',
@@ -459,7 +469,7 @@ export function preparePerennialCrops(tables, state, now) {
             )
         } else if (marker(state, build).cycle > 0) {
             const plan = currentPlan(state, build),
-                definition = perennialDefinition(tables, config)
+                definition = perennialDefinition(tables, tables.find('home_seeds', plan.seed_id))
             present(build, plan)
             let resetAt = 0
             if (crop.state === 3 && crop.fruit_grow_water_num > 0) {
@@ -480,4 +490,19 @@ export function preparePerennialCrops(tables, state, now) {
         updateWaterSchedule(state)
         refreshPerennialWater(tables, state, now)
     }
+}
+
+export const perennialStarAdapter = {
+    validate: perennialDefinition,
+    apply(tables, state, build, target) {
+        const record = marker(state, build)
+        if (record.cycle > 0) currentPlan(state, build)
+        ledger(state)[build.guid] = {
+            ...record,
+            seed_id: target.id,
+            ...(record.cycle > 0 ? { cycle_seed_id: record.cycle_seed_id ?? record.seed_id } : {}),
+        }
+        build.crop_info.seed_id = target.id
+        updateWaterSchedule(state)
+    },
 }

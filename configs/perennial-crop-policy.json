@@ -8,7 +8,7 @@
     "water": "fill-current-request-to-configured-maximum",
     "waterCycle": "reopen-within-the-same-fruit-round-after-each-needWaterCycle",
     "waterPenalty": false,
-    "starUpgrade": false,
+    "starUpgrade": true,
     "surpriseDrops": false,
     "growthReduction": "shared-cropGrowth-current1048",
     "additionalYieldBonuses": false,
@@ -18,8 +18,8 @@
     "legacy": "archive-old-clock-and-plan-restart-waiting-first-water-no-catchup",
     "todo": [
         "Official watering quantity/duration and dry-tree penalties remain unverified",
-        "Fruit-tree star experience, upgrade formula and surprise rewards are not implemented",
+        "Fruit-tree stars use the approved separate LOCAL fruit-tree-star-policy; official formula and surprise rewards remain unverified",
         "Additional farming talents and technology yield bonuses including1049 need a dedicated perennial contract",
-        "DNA trees harvestType3 already use the separate approved dna-fruit-trees lifecycle; advanced star progression remains pending"
+        "DNA trees harvestType3 already use the separate approved dna-fruit-trees lifecycle; LOCAL stars are shared with fruit-tree-stars; official formula remains unverified"
     ]
 }
