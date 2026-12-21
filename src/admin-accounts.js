@@ -9,6 +9,9 @@ import { requirePetModel } from './pet-model-eligibility.js'
 import { AdminAssets } from './admin-assets.js'
 import { upgradeInventory } from './inventory.js'
 import { AdminTasks } from './admin-tasks.js'
+import { liveAttributeEditReason, liveAssetFieldReason } from './admin-live-edits.js'
+import { syncBattle } from './battle.js'
+import { markAchievementSource } from './dirty-rows.js'
 
 export const ACCOUNT_BACKUP_LIMIT = 16 * 1024 * 1024
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -66,25 +69,82 @@ export class AdminAccounts {
             diamond: b.diamond ?? 0,
         }
     }
+    editVersion(state, kind, operation) {
+        if (kind === 'edit') return hash(this.values(state))
+        return hash(
+            this.assets.rows(state, operation.kind).map((row, index) => {
+                const key = this.assets.key(row, index, state, operation.kind)
+                const detail = this.assets.detail(state, operation.kind, key)
+                return [key, detail.configId, detail.values]
+            }),
+        )
+    }
+    editTarget(state, kind, changes) {
+        if (kind === 'asset') return hash(this.assets.find(state, changes.kind, changes.key).row)
+        const keys = new Set(Object.keys(changes))
+        if (keys.has('level') || keys.has('experience')) {
+            keys.add('level')
+            keys.add('experience')
+        }
+        const values = this.values(state)
+        return hash([...keys].sort().map((key) => [key, values[key]]))
+    }
+    allowLiveEdit(id, kind, operation, state, changes) {
+        check(this.gm.gmEnabled, '服务端 GM 已关闭', 403)
+        const live = this.gm.connection(id)
+        if (!live) return null
+        check(
+            kind === 'edit' || (kind === 'asset' && operation?.action === 'update'),
+            '删除资产、任务编辑和存档恢复仍要求玩家离线',
+            409,
+        )
+        if (kind === 'edit') {
+            if (Object.keys(changes ?? {}).some((key) => ['level', 'experience'].includes(key))) {
+                const reason = liveAttributeEditReason(this.gm, state)
+                check(!reason, reason, 409)
+            }
+        } else {
+            const { row } = this.assets.find(state, operation.kind, operation.key)
+            for (const field of Object.keys(operation.changes ?? {})) {
+                const reason = liveAssetFieldReason(this.gm, state, operation.kind, row, field)
+                check(!reason, reason, 409)
+            }
+        }
+        return live
+    }
     profile(id) {
         const state = this.snapshot(id)
         return {
             playerId: id,
-            version: hash(state),
+            version: this.gm.online(id) ? this.editVersion(state, 'edit') : hash(state),
             online: this.gm.online(id),
             values: this.values(state),
+            fieldReasons: this.gm.online(id)
+                ? {
+                      level: liveAttributeEditReason(this.gm, state),
+                      experience: liveAttributeEditReason(this.gm, state),
+                  }
+                : {},
             maxLevel: Math.max(...this.gm.game.tables.get('player_level').map((r) => r.id)),
         }
     }
     assetList(id, kind, query, page, key) {
         const state = this.snapshot(id)
+        const online = this.gm.online(id)
+        const result =
+            key === null ? this.assets.list(state, kind, query, page) : { item: this.assets.detail(state, kind, key) }
+        if (online && result.item) {
+            const { row } = this.assets.find(state, kind, key)
+            result.item.fields = result.item.fields.map((field) => ({
+                ...field,
+                onlineReason: liveAssetFieldReason(this.gm, state, kind, row, field.key),
+            }))
+        }
         return {
             playerId: id,
-            version: hash(state),
-            online: this.gm.online(id),
-            ...(key === null
-                ? this.assets.list(state, kind, query, page)
-                : { item: this.assets.detail(state, kind, key) }),
+            version: online ? this.editVersion(state, 'asset', { kind }) : hash(state),
+            online,
+            ...result,
         }
     }
     taskList(id, options, taskId) {
@@ -314,9 +374,16 @@ export class AdminAccounts {
             if (Date.now() >= preview.expiresAt || (owner && preview.owner === owner)) this.previews.delete(token)
     }
     preview(id, kind, input, owner) {
-        this.offline(id)
         const current = this.snapshot(id),
-            version = hash(current)
+            live = this.allowLiveEdit(id, kind, input.operation, current, input.changes),
+            online = !!live,
+            version = online ? this.editVersion(current, kind, input.operation) : hash(current)
+        const randomDraws = []
+        const rng = (max) => {
+            const value = this.gm.game.rng(max)
+            randomDraws.push({ max, value })
+            return value
+        }
         let replacement,
             summary,
             warnings = [],
@@ -339,10 +406,10 @@ export class AdminAccounts {
             warnings = result.warnings
             actionLabel = result.label
         } else if (kind === 'asset') {
-            this.independent(id, current)
+            if (!online) this.independent(id, current)
             replacement = structuredClone(current)
             changes = structuredClone(input.operation)
-            const result = this.assets.apply(replacement, changes)
+            const result = this.assets.apply(replacement, changes, null, online ? rng : undefined)
             this.validateState(replacement, id, current.schema)
             summary = result.summary
             actionLabel = result.label
@@ -418,7 +485,7 @@ export class AdminAccounts {
                 ['覆盖范围', '当前UID的个人存档；共享组队、聊天与全局记录不回滚'],
             ]
         }
-        const rollbackBackup = kind !== 'edit' ? this.backup(id, current) : undefined
+        const rollbackBackup = kind !== 'edit' || online ? this.backup(id, current) : undefined
         this.prune(owner)
         const bytes = Buffer.byteLength(JSON.stringify(replacement))
         check(bytes <= ACCOUNT_BACKUP_LIMIT, '存档过大', 413)
@@ -432,7 +499,11 @@ export class AdminAccounts {
             kind,
             version,
             binding: this.binding(id),
-            replacement,
+            replacement: online ? undefined : replacement,
+            online,
+            session: live?.session,
+            target: online ? this.editTarget(current, kind, changes) : undefined,
+            randomDraws,
             changes,
             actionLabel,
             expiresAt,
@@ -445,6 +516,7 @@ export class AdminAccounts {
             expiresAt,
             summary,
             warnings,
+            online,
             ...(actionLabel ? { actionLabel } : {}),
             ...(rollbackBackup ? { rollbackBackup } : {}),
         }
@@ -466,6 +538,13 @@ export class AdminAccounts {
         const preview = this.previews.get(input.token)
         check(preview && preview.owner === owner && preview.id === id, '预览已失效，请重新预览', 409)
         check(input.confirmed === true, '请确认目标与覆盖内容')
+        const live = this.gm.connection(id)
+        check(
+            !!live === preview.online && (!live || live.session === preview.session),
+            '玩家在线状态或连接已变化，请重新预览',
+            409,
+        )
+        if (live) return this.commitOnline(id, input, preview, fingerprint, live)
         this.offline(id)
         const current = this.snapshot(id)
         check(hash(current) === preview.version, '玩家数据已变化，请刷新后重新预览', 409)
@@ -521,6 +600,91 @@ export class AdminAccounts {
                 }),
         )
         this.previews.delete(input.token)
+        return result
+    }
+    commitOnline(id, input, preview, fingerprint, live) {
+        const result = {
+            requestId: input.requestId,
+            playerId: id,
+            persisted: true,
+            sync: 'pending',
+            mode: 'online',
+            message: preview.kind === 'edit' ? '玩家资料已修改' : `${preview.actionLabel}已保存`,
+        }
+        let packets
+        try {
+            packets = this.gm.store.withCommitHook(
+                id,
+                () =>
+                    this.gm.insert.run(
+                        input.requestId,
+                        fingerprint,
+                        id,
+                        'online',
+                        'account-' + preview.kind,
+                        JSON.stringify([JSON.stringify(preview.changes)]),
+                        Date.now(),
+                        200,
+                        JSON.stringify(result),
+                    ),
+                () =>
+                    this.gm.game.dispatchAdminEdit(live.session, (context) => {
+                        check(
+                            this.gm.connection(id)?.session === preview.session && this.binding(id) === preview.binding,
+                            '玩家连接或登录绑定已变化，请重新预览',
+                            409,
+                        )
+                        this.allowLiveEdit(id, preview.kind, preview.changes, context.state, preview.changes)
+                        check(
+                            this.editTarget(context.state, preview.kind, preview.changes) === preview.target,
+                            '目标资料或实例已变化，请重新预览',
+                            409,
+                        )
+                        if (preview.kind === 'edit') {
+                            this.patch(context.state, preview.changes)
+                            if (Object.hasOwn(preview.changes, 'level')) {
+                                markAchievementSource(context.state, 'level')
+                                syncBattle(context)
+                            }
+                        } else {
+                            let draw = 0
+                            this.assets.apply(context.state, preview.changes, context, (max) => {
+                                const saved = preview.randomDraws[draw++]
+                                check(saved?.max === max, '配色配置已变化，请重新预览', 409)
+                                return saved.value
+                            })
+                            check(draw === preview.randomDraws.length, '配色配置已变化，请重新预览', 409)
+                            this.validateState(context.state, id, context.state.schema)
+                        }
+                    }),
+            )
+        } catch (error) {
+            if (!this.gm.find.get(input.requestId)) throw error
+            result.sync = 'failed'
+        }
+        this.previews.delete(input.token)
+        if (packets) {
+            try {
+                const command = this.gm.protocol.byName.get('CSProtoGMCommand').id
+                check(
+                    this.gm.deliver(
+                        live,
+                        packets.filter((packet) => packet.id !== command),
+                    ),
+                    '在线连接不可用',
+                    409,
+                )
+                result.sync = 'enqueued'
+            } catch {
+                result.sync = 'failed'
+            }
+        }
+        if (result.sync === 'failed') result.message += '\n已保存，同步失败；请重新登录，勿重复执行。'
+        try {
+            this.gm.update.run(JSON.stringify(result), input.requestId)
+        } catch {
+            result.sync = 'unknown'
+        }
         return result
     }
 }

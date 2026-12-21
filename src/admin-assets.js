@@ -269,7 +269,7 @@ export class AdminAssets {
                 kind === 'items'
                     ? '数量修正不重放获得或消耗记录；到期时间保持不变。'
                     : kind === 'heroes'
-                      ? '技能设置修改基础等级；最终等级为基础等级加星赐加成。下次登录生效。'
+                      ? '技能设置修改基础等级；最终等级为基础等级加星赐加成。'
                       : '仅修改列出的属性，实例身份和装备关系保持不变。',
         }
     }
@@ -331,7 +331,7 @@ export class AdminAssets {
             '好感经验超出当前等级范围',
         )
     }
-    apply(state, operation) {
+    apply(state, operation, context = null, rng) {
         check(object(operation) && ['update', 'delete'].includes(operation.action), '资产操作无效')
         check(
             Object.keys(operation).every((key) => ['kind', 'key', 'action', 'changes'].includes(key)),
@@ -385,7 +385,7 @@ export class AdminAssets {
                         row.is_lock = changes.locked
                     }
                     if (Object.hasOwn(changes, 'special')) check(integer(changes.special, 0, 5), '特殊类型无效')
-                    const genesChanged = applyPetEdits(this.tables, state, row, changes, before.fields)
+                    const genesChanged = applyPetEdits(this.tables, state, row, changes, before.fields, rng)
                     if (Object.hasOwn(changes, 'level') || genesChanged) row.grade = petGrade(this.tables, row)
                 } else {
                     const count = String(this.tables.find('hero', row.conf_id)?.skillSystem ?? '')
@@ -440,14 +440,19 @@ export class AdminAssets {
         if (kind === 'items') pruneAutoCropShortcuts(state)
         else {
             if (kind === 'pets') state.petRevision = (state.petRevision ?? 0) + 1
-            syncBattle({
-                id: state.player.basic_info.id,
-                state,
-                tables: this.tables,
-                now: this.gm.game.clock(),
-                push() {},
-                pushBefore() {},
-            })
+            if (!context || kind === 'heroes')
+                syncBattle(
+                    context ?? {
+                        id: state.player.basic_info.id,
+                        state,
+                        tables: this.tables,
+                        now: this.gm.game.clock(),
+                        push() {},
+                        pushBefore() {},
+                    },
+                )
+            if (context && kind === 'heroes')
+                context.pushBefore('CSProtoSyncPlayerData', { heros_info: state.player.heros_info })
         }
         return { summary, label: `${action === 'delete' ? '删除' : '修改'}${titles[kind]}` }
     }

@@ -232,15 +232,21 @@ function renderPlayer() {
                 $('#asset-error').textContent = error.message
             })
     }
-    $('#edit-player').disabled = $('#import-backup').disabled = !player || player.online || state.accountBusy
+    $('#edit-player').disabled = !player || state.accountBusy
+    $('#import-backup').disabled = !player || player.online || state.accountBusy
     $('#export-backup').disabled = !player || state.accountBusy
     for (const node of document.querySelectorAll('#account-editor input,#account-editor textarea')) {
-        node.disabled = !player || player.online
+        const reason = player?.online ? state.accountProfile?.fieldReasons?.[node.name] : ''
+        node.disabled = !player || !!reason
+        node.title = reason || ''
         node.readOnly = state.accountBusy
     }
-    for (const node of document.querySelectorAll('#account-editor button'))
-        node.disabled = !player || player.online || state.accountBusy
-    $('#asset-save').disabled = !player || player.online || state.accountBusy || !state.assetSelection?.item.canEdit
+    for (const node of document.querySelectorAll('#account-editor button')) node.disabled = !player || state.accountBusy
+    $('#asset-save').disabled =
+        !player ||
+        state.accountBusy ||
+        !state.assetSelection?.item.canEdit ||
+        (player.online && state.assetSelection.item.fields.every((field) => field.onlineReason))
     $('#task-save').disabled = $('#task-release').disabled =
         !player || player.online || state.accountBusy || !state.taskSelection?.item.editable
     $('#asset-delete').disabled =
@@ -249,12 +255,16 @@ function renderPlayer() {
         state.accountBusy ||
         !state.assetSelection ||
         !!state.assetSelection.item.deleteReason
-    for (const node of document.querySelectorAll('#asset-fields input,#asset-fields select'))
-        node.disabled = !player || player.online || state.accountBusy || !state.assetSelection?.item.canEdit
+    for (const node of document.querySelectorAll('#asset-fields input,#asset-fields select')) {
+        const field = state.assetSelection?.item.fields.find((field) => field.key === node.name)
+        const reason = player?.online ? field?.onlineReason : ''
+        node.disabled = !player || state.accountBusy || !state.assetSelection?.item.canEdit || !!reason
+        node.title = reason || ''
+    }
     const palette = $('#asset-editor').elements.namedItem('colorful')
     if (palette) palette.disabled ||= ![4, 5].includes(Number($('#asset-editor').elements.special.value))
     $('#account-status').textContent = player?.online
-        ? '玩家在线，可导出实时备份；编辑与恢复需先退出游戏。'
+        ? '玩家在线，支持资料和资产属性修改；删除、任务编辑与存档恢复需先退出游戏。'
         : '编辑与恢复下次登录生效。备份仅恢复到当前UID。'
     if (!player) return
     const detail = el('div', 'detail-grid')
@@ -337,16 +347,16 @@ async function accountPreview(id, kind, input) {
         ],
         ...result.summary,
         ...result.warnings.map((text) => [kind === 'task' ? '影响' : '来源提示', text]),
-        ['生效方式', '保存后，下次登录同步；预览5分钟有效'],
+        ['生效方式', result.online ? '保存后向在线客户端推送；预览5分钟有效' : '保存后，下次登录同步；预览5分钟有效'],
     ])
     $('#download-rollback').hidden = !state.rollbackBackup
-    $('#download-rollback').textContent = ['asset', 'task'].includes(kind) ? '下载修改前备份' : '下载覆盖前备份'
+    $('#download-rollback').textContent = kind === 'restore' ? '下载覆盖前备份' : '下载修改前备份'
     $('#risk-row').hidden = false
     $('#risk-check').checked = false
     $('#risk-check').required = true
     $('#risk-check').disabled = !!state.rollbackBackup
     $('#risk-label').textContent = state.rollbackBackup
-        ? ['asset', 'task'].includes(kind)
+        ? kind !== 'restore'
             ? '我已保存修改前备份，确认目标玩家与本次修改'
             : '我已保存覆盖前备份，确认覆盖该玩家的个人存档'
         : '确认目标玩家与修改内容'
@@ -484,7 +494,10 @@ async function loadAsset(id, kind, key) {
     $('#asset-title').textContent = item.name
     $('#asset-identity').textContent = `配置ID ${item.configId} · 实例 ${item.key}`
     $('#asset-note').textContent =
-        item.note + (result.online ? ' 玩家在线，仅可查看。' : ' 保存需下载修改前备份，下次登录生效。')
+        item.note +
+        (result.online
+            ? ' 保存前需下载备份，保存后推送更新；受限字段请查看提示。'
+            : ' 保存需下载修改前备份，下次登录生效。')
     $('#asset-delete-reason').textContent = item.deleteReason
     const groups = new Map()
     const renderedFields = item.fields.map((field) => {
@@ -517,7 +530,8 @@ async function loadAsset(id, kind, key) {
             input.value = String(item.values[field.key])
             input.required = true
         }
-        input.disabled = !item.canEdit || result.online
+        input.disabled = !item.canEdit || (result.online && !!field.onlineReason)
+        input.title = result.online ? field.onlineReason || '' : ''
         label.append(input)
         if (field.group) {
             if (!groups.has(field.group)) {
@@ -594,6 +608,7 @@ async function previewAsset(action) {
         if (action === 'update') {
             const changes = {}
             for (const field of selected.item.fields) {
+                if (state.player.online && field.onlineReason) continue
                 const node = $('#asset-editor').elements.namedItem(field.key)
                 const value =
                     field.type === 'boolean'
@@ -1270,10 +1285,7 @@ $('#backup-file').addEventListener('change', () => {
 })
 $('#download-rollback').addEventListener('click', () => {
     if (!state.rollbackBackup) return
-    downloadBackup(
-        state.rollbackBackup,
-        ['asset', 'task'].includes(state.draft?.accountKind) ? 'before-change' : 'before-restore',
-    )
+    downloadBackup(state.rollbackBackup, state.draft?.accountKind === 'restore' ? 'before-restore' : 'before-change')
     $('#risk-check').disabled = false
     $('#execute-button').disabled = false
 })

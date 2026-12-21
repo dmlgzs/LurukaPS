@@ -89,7 +89,7 @@ export function petEditFields(tables, pet, add) {
         )
     }
 }
-export function applyPetEdits(tables, state, pet, changes, fields) {
+export function applyPetEdits(tables, state, pet, changes, fields, rng) {
     for (const field of fields.filter((f) => f.group && owns(changes, f.key))) {
         const n = changes[field.key]
         check(
@@ -169,7 +169,7 @@ export function applyPetEdits(tables, state, pet, changes, fields) {
             applyGMPetAppearance(tables, pet, parseGMPetSpecial(String(special)), () => 0)
             pet.colorful = palette
         } else if (special !== (pet.special ?? 0) || owns(changes, 'colorful'))
-            applyGMPetAppearance(tables, pet, parseGMPetSpecial(String(special)))
+            applyGMPetAppearance(tables, pet, parseGMPetSpecial(String(special)), rng)
     }
     return genomeChanged
 }

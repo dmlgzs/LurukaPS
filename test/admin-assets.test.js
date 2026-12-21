@@ -386,10 +386,14 @@ test('hero properties persist to login, protected heroes and equipment reference
         const entry = client.trace.find((p) => p.id === f.server.protocol.byName.get('CSProtoEnterGame').id)
         const data = f.server.protocol.decode(f.server.protocol.byId.get(entry.id).rsp, entry.payload).data
         assert.equal(data.heros_info.heros.find((h) => h.guid === hero.guid).system_skill_levels[0], 2)
+        const online = await f.preview({ kind: 'heroes', key: hero.guid, action: 'update', changes: { level: 3 } })
+        assert.equal(online.status, 200, JSON.stringify(online.data))
+        assert.equal((await f.commit(online.data.token)).data.sync, 'enqueued')
         assert.equal(
-            (await f.preview({ kind: 'heroes', key: hero.guid, action: 'update', changes: { level: 3 } })).status,
-            409,
+            f.server.store.load(f.id).state.player.heros_info.heros.find((h) => h.guid === hero.guid).hero_lv,
+            3,
         )
+        assert.equal((await f.preview({ kind: 'heroes', key: hero.guid, action: 'delete' })).status, 409)
         await client.close()
         client = null
         const remove = await f.preview({ kind: 'heroes', key: hero.guid, action: 'delete' })

@@ -1,0 +1,325 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { configuration } from '../src/config.js'
+import { startServer } from '../src/server.js'
+import { seedPlayer } from '../src/player.js'
+import { connectObtClient } from './helpers/obt-tcp-client.js'
+
+async function fixture() {
+    const key = 'online-edit-test-only-administrator-key'
+    const server = await startServer(
+        {
+            ...configuration(),
+            host: '127.0.0.1',
+            publicHost: '127.0.0.1',
+            gamePort: 0,
+            httpPort: 0,
+            adminEnabled: true,
+            adminHost: '127.0.0.1',
+            adminPort: 0,
+            adminKey: key,
+            database: ':memory:',
+            diagnosticsFile: '',
+            entryWorldChatNoticeDelayMs: 3600000,
+        },
+        { info() {}, warn() {} },
+    )
+    const id = server.store.login('online-edit-player', (id, open) =>
+        seedPlayer(server.game.tables, id, open, { mode: 'normal' }),
+    ).id
+    const origin = 'http://127.0.0.1:' + server.admin.server.address().port
+    const login = await fetch(origin + '/api/admin/login', {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ key }),
+    })
+    const cookie = login.headers.get('set-cookie').split(';')[0],
+        csrf = (await login.json()).csrf
+    const request = async (route, body) => {
+        const response = await fetch(origin + '/api/admin/' + route, {
+            method: body === undefined ? 'GET' : 'POST',
+            headers: { origin, cookie, 'x-csrf-token': csrf, 'content-type': 'application/json', connection: 'close' },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        })
+        return { status: response.status, data: await response.json() }
+    }
+    const player = (route, body) => request(`players/${id}/${route}`, body)
+    const grant = (type, config, count = 1) => {
+        const result = server.admin.gm.execute({
+            playerId: id,
+            expectedOnline: false,
+            command: 'give',
+            args: [type, config, count].map(String),
+            requestId: randomUUID(),
+        })
+        assert.equal(result.status, 200, JSON.stringify(result.body))
+    }
+    const client = await connectObtClient(server)
+    return {
+        server,
+        id,
+        client,
+        player,
+        grant,
+        state: () => server.store.load(id).state,
+        edit: (fn) => server.store.transact(id, 0, fn, { defer: true }),
+        profilePreview: async (changes) =>
+            player('edit-preview', { version: (await player('profile')).data.version, changes }),
+        assetPreview: async (operation) =>
+            player('asset-preview', {
+                version: (await player(`assets?kind=${operation.kind}&key=${operation.key}`)).data.version,
+                operation,
+            }),
+        commit: (token, requestId = randomUUID()) => player('account-commit', { token, confirmed: true, requestId }),
+        frames: (start, name) =>
+            client.trace
+                .slice(start)
+                .filter((packet) => packet.id === server.protocol.byName.get(name).id)
+                .map((packet) => server.protocol.decode(server.protocol.byId.get(packet.id).rsp, packet.payload)),
+        close: async () => {
+            await client.close()
+            await server.close()
+        },
+    }
+}
+
+test('online profile editing merges current state, commits audit atomically and distinguishes delivery from persistence', async () => {
+    const f = await fixture()
+    try {
+        await f.client.login('online-edit-player')
+        const profile = (await f.player('profile')).data
+        f.edit((state) => {
+            state.world.pos.x += 17
+        })
+        const preview = await f.player('edit-preview', {
+            version: profile.version,
+            changes: { name: '在线面板', sign: '在线签名', level: 20, experience: 0, gold: 1234, diamond: 321 },
+        })
+        assert.equal(preview.status, 200, JSON.stringify(preview.data))
+        assert.equal(preview.data.online, true)
+        assert(preview.data.rollbackBackup)
+        f.edit((state) => {
+            state.world.pos.y += 23
+            state.adminConcurrentProgress = { retained: true }
+        })
+        const before = structuredClone(f.state()),
+            start = f.client.trace.length,
+            requestId = randomUUID()
+        const packet = f.server.game.packet
+        f.server.game.packet = function (name, value, ...args) {
+            if (name === 'CSProtoSyncPlayerData' && value?.basic_info?.gold === 1234) throw Error('online-edit-codec')
+            return packet.call(this, name, value, ...args)
+        }
+        try {
+            assert.equal((await f.commit(preview.data.token, requestId)).status, 500)
+            assert.deepEqual(f.state(), before)
+            assert.equal(f.server.admin.gm.find.get(requestId), undefined)
+        } finally {
+            f.server.game.packet = packet
+        }
+        f.server.store.db.exec(
+            "CREATE TEMP TRIGGER admin_edit_abort BEFORE INSERT ON admin_operations BEGIN SELECT RAISE(ABORT,'online-edit-audit'); END",
+        )
+        assert.equal((await f.commit(preview.data.token, requestId)).status, 500)
+        assert.deepEqual(f.state(), before)
+        assert.equal(f.server.admin.gm.find.get(requestId), undefined)
+        f.server.store.db.exec('DROP TRIGGER admin_edit_abort')
+        const committed = await f.commit(preview.data.token, requestId)
+        assert.equal(committed.status, 200, JSON.stringify(committed.data))
+        assert.equal(committed.data.sync, 'enqueued')
+        assert.equal(committed.data.mode, 'online')
+        await f.client.barrier()
+        const wire = f.frames(start, 'CSProtoSyncPlayerData').find((packet) => packet.basic_info?.gold === 1234)
+        assert(wire)
+        assert.equal(Buffer.from(wire.basic_info.name, 'base64').toString(), '在线面板')
+        assert.equal(wire.basic_info.lv, 20)
+        assert.equal(wire.basic_info.diamond, 321)
+        assert.equal(f.state().player.attr_infos.attrs.find((row) => row.attr_id === 2).attr_val, '1234')
+        assert.deepEqual(f.state().world.pos, before.world.pos)
+        assert.deepEqual(f.state().adminConcurrentProgress, before.adminConcurrentProgress)
+        const stateAfter = structuredClone(f.state())
+        assert.equal((await f.commit(preview.data.token, requestId)).data.repeated, true)
+        assert.deepEqual(f.state(), stateAfter)
+
+        const stale = await f.profilePreview({ gold: 2000 })
+        f.edit((state) => {
+            state.player.basic_info.gold++
+        })
+        assert.equal((await f.commit(stale.data.token)).status, 409)
+        const failure = await f.profilePreview({ sign: '同步失败仍保存' })
+        const deliver = f.server.admin.gm.deliver
+        f.server.admin.gm.deliver = () => false
+        const failedId = randomUUID()
+        try {
+            const saved = await f.commit(failure.data.token, failedId)
+            assert.equal(saved.status, 200)
+            assert.equal(saved.data.persisted, true)
+            assert.equal(saved.data.sync, 'failed')
+            assert.equal((await f.commit(failure.data.token, failedId)).data.repeated, true)
+            assert.equal(Buffer.from(f.state().player.basic_info.sign, 'base64').toString(), '同步失败仍保存')
+        } finally {
+            f.server.admin.gm.deliver = deliver
+        }
+        assert.equal((await f.player('task-preview', {})).status, 409)
+        assert.equal((await f.player('restore-preview', {})).status, 409)
+
+        const disconnect = await f.profilePreview({ sign: '旧连接预览' })
+        await f.client.close()
+        assert.equal((await f.commit(disconnect.data.token)).status, 409)
+    } finally {
+        await f.close()
+    }
+})
+
+test('online quantity correction publishes current item instances and rejects a changed target without replacing other progress', async () => {
+    const f = await fixture()
+    try {
+        f.grant(3, 300000, 3)
+        f.server.store.transact(f.id, 0, (state) => {
+            const original = state.player.sbag_infos.items.find((row) => row.itemid === 300000)
+            state.player.sbag_infos.items.push({
+                ...original,
+                guid: state.nextItemGuid,
+                itemnum: 4,
+                deadtime: f.server.game.clock() + 3600,
+            })
+            state.nextItemGuid = String(BigInt(state.nextItemGuid) + 1n)
+        })
+        await f.client.login('online-edit-player')
+        const items = f.state().player.sbag_infos.items.filter((row) => row.itemid === 300000)
+        const operation = { kind: 'items', key: items[0].guid, action: 'update', changes: { quantity: 9 } }
+        const preview = await f.assetPreview(operation)
+        assert.equal(preview.status, 200, JSON.stringify(preview.data))
+        f.edit((state) => {
+            state.world.pos.x += 31
+            state.player.basic_info.gold += 100
+        })
+        const before = structuredClone(f.state()),
+            start = f.client.trace.length
+        const saved = await f.commit(preview.data.token)
+        assert.equal(saved.status, 200, JSON.stringify(saved.data))
+        await f.client.barrier()
+        const wire = f.frames(start, 'CSProtoSyncPlayerData').flatMap((packet) => packet.sbag_infos?.items ?? [])
+        assert.equal(wire.find((row) => row.guid === operation.key).itemnum, 9)
+        const state = f.state()
+        assert.equal(state.player.sbag_infos.items.find((row) => row.guid === items[1].guid).itemnum, 4)
+        assert.equal(
+            state.player.sbag_infos.items.find((row) => row.guid === items[1].guid).deadtime,
+            items[1].deadtime,
+        )
+        assert.equal(state.player.basic_info.gold, before.player.basic_info.gold)
+        assert.deepEqual(state.world.pos, before.world.pos)
+        assert.deepEqual(state.resourceSpendingProgress, before.resourceSpendingProgress)
+        const stale = await f.assetPreview({ ...operation, changes: { quantity: 8 } })
+        f.edit((state) => {
+            state.player.sbag_infos.items.find((row) => row.guid === operation.key).itemnum--
+        })
+        assert.equal((await f.commit(stale.data.token)).status, 409)
+        assert.equal((await f.assetPreview({ ...operation, action: 'delete', changes: undefined })).status, 409)
+    } finally {
+        await f.close()
+    }
+})
+
+test('online actor edits publish profiles and derived attributes, retain preview palettes, and recheck live restrictions', async () => {
+    const f = await fixture()
+    try {
+        f.grant(1, 101003)
+        f.grant(5, 500023)
+        f.server.store.transact(f.id, 0, (state) => {
+            state.player.basic_info.lv = 30
+        })
+        await f.client.login('online-edit-player')
+        const hero = f.state().player.heros_info.heros.find((row) => row.conf_id === 101003)
+        const heroPreview = await f.assetPreview({
+            kind: 'heroes',
+            key: hero.guid,
+            action: 'update',
+            changes: { level: 2, experience: 1, favor: 2, favorExperience: 1, skill0: 2 },
+        })
+        assert.equal(heroPreview.status, 200, JSON.stringify(heroPreview.data))
+        let start = f.client.trace.length
+        assert.equal((await f.commit(heroPreview.data.token)).status, 200)
+        await f.client.barrier()
+        const heroes = f.frames(start, 'CSProtoSyncPlayerData').flatMap((packet) => packet.heros_info?.heros ?? [])
+        assert.equal(heroes.find((row) => row.guid === hero.guid).system_skill_levels[0], 2)
+        assert(
+            f
+                .frames(start, 'CSProtoHeroAttrInfoSync')
+                .some((packet) => packet.heros.some((row) => row.hero_guid === hero.guid)),
+        )
+
+        const pet = f.state().pets[0],
+            detail = (await f.player(`assets?kind=pets&key=${pet.guid}`)).data.item
+        const gene = detail.fields
+            .find((field) => field.key === 'gene1')
+            .options.find(
+                (option) =>
+                    option.enabled &&
+                    option.id &&
+                    !pet.gene_infos.some((row) => row.gene_id === option.id) &&
+                    f.server.game.tables.find('pet_dna', option.id)?.nestCoopTag !== 1,
+            ).id
+        const changes = {
+            level: 2,
+            favor: 2,
+            name: '在线奇波',
+            locked: false,
+            special: 5,
+            gene1: gene,
+            potential1: 9,
+            petSkill206: 2,
+        }
+        const preview = await f.assetPreview({ kind: 'pets', key: pet.guid, action: 'update', changes })
+        assert.equal(preview.status, 200, JSON.stringify(preview.data))
+        const expectedPalette = Number(
+            preview.data.summary.find(([label]) => label === '保存配色')[1].match(/星彩 (\d+)/)[1],
+        )
+        start = f.client.trace.length
+        assert.equal((await f.commit(preview.data.token)).status, 200)
+        await f.client.barrier()
+        const wire = f
+            .frames(start, 'CSProtoPetInfoSync')
+            .flatMap((packet) => packet.pet_infos?.pets ?? [])
+            .find((row) => row.guid === pet.guid)
+        assert(wire)
+        assert.equal(wire.colorful, expectedPalette)
+        assert.equal(wire.special, 5)
+        assert.equal(wire.gene_infos.find((row) => row.pos === 1).gene_id, gene)
+        assert.equal(wire.comprehension.find((row) => row.attr_id === 1).level, 9)
+        assert.equal(wire.inherent_skills.find((row) => row.skill_slot === 206).skill_lv, 2)
+        assert(
+            f
+                .frames(start, 'CSProtoHeroAttrInfoSync')
+                .some((packet) => packet.heros.some((row) => row.hero_guid === pet.guid)),
+        )
+
+        const restricted = await f.assetPreview({
+            kind: 'pets',
+            key: pet.guid,
+            action: 'update',
+            changes: { level: 3 },
+        })
+        assert.equal(restricted.status, 200)
+        f.edit((state) => {
+            state.world.mount = pet.guid
+            state.world.status = 1
+        })
+        assert.equal((await f.commit(restricted.data.token)).status, 409)
+        assert.equal(f.state().pets[0].lv, 2)
+        const fields = (await f.player(`assets?kind=pets&key=${pet.guid}`)).data.item.fields
+        assert(fields.find((row) => row.key === 'level').onlineReason)
+        assert.equal(fields.find((row) => row.key === 'name').onlineReason, '')
+        const rename = await f.assetPreview({
+            kind: 'pets',
+            key: pet.guid,
+            action: 'update',
+            changes: { name: '骑乘中改名' },
+        })
+        assert.equal(rename.status, 200)
+        assert.equal((await f.commit(rename.data.token)).status, 200)
+    } finally {
+        await f.close()
+    }
+})

@@ -903,6 +903,10 @@ function requireProductionWorkModel(state, policy, inspectEpochs = true) {
     )
 }
 
+// Only an in-process administrative caller can attach a mutation to a frame.
+// No network protocol, command string or decoded request can supply a handler.
+const administrativeEdits = new WeakMap()
+
 export class Game {
     reviewProduction(state, now, phase = 'settle', revisionBase) {
         if (!this.productionWorkPolicy) return { changed: false, homeChanged: false, petChanged: false }
@@ -1257,6 +1261,24 @@ export class Game {
         if (this.store.layoutVersion === 5 && durableProgress.has(name)) return false
         if (this.store.requiresDrain(session.id) || this.store.deferredFull(session.id)) return false
         return deferredMessages.has(name) || fastCombatTelemetry.has(name) || fastCombatReplies.has(name)
+    }
+    dispatchAdminEdit(session, mutate) {
+        ensure(
+            session.entered && typeof mutate === 'function',
+            'Administrative player session is unavailable',
+            ErrorCode.InvalidArgument,
+        )
+        const entry = this.protocol.byName.get('CSProtoGMCommand')
+        const frame = {
+            id: entry.id,
+            seq: 0,
+            payload: this.protocol.encode(entry.req, { command: Buffer.from('help').toString('base64') }),
+        }
+        administrativeEdits.set(frame, (context) => {
+            mutate(context)
+            return {}
+        })
+        return this.dispatch(session, frame)
     }
     dispatch(session, frame, commitOwner) {
         return withCultRankSource(this.activities.cultRankReader, () =>
@@ -1718,7 +1740,7 @@ export class Game {
             return []
         }
         if (e.name === 'CSProtoRecycle') return [reply({})]
-        const handler = this.handlers.get(e.id)
+        const handler = administrativeEdits.get(frame) ?? this.handlers.get(e.id)
         if (!handler) throw new GameError(`Unsupported ${e.name}`, ErrorCode.InvalidProtoID)
         if (this.queryReadOptimization) {
             const packets = tryReadQuery(this, session, e, r, { now, reply, pushSeq: frame.pushSeq })

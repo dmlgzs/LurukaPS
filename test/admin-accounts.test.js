@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
+import { syncCurrencyMirrors } from '../src/currency.js'
 
 const artifacts = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-accounts-'))
 process.env.LURUKAPS_REWARD_SOURCE_LOG = path.join(artifacts, 'rewards.jsonl')
@@ -90,6 +91,7 @@ test('authenticated export includes pending online state, excludes login binding
             0,
             (s) => {
                 s.player.basic_info.gold = 123
+                syncCurrencyMirrors(s.player)
             },
             { defer: true },
         )
@@ -102,7 +104,8 @@ test('authenticated export includes pending online state, excludes login binding
         assert(!JSON.stringify(backup.data).includes('backup-test-player'))
         assert.match(backup.headers.get('content-disposition'), /attachment; filename="lurukaps-player-/)
         assert.equal(f.server.store.db.prepare('SELECT total_changes() AS n').get().n, before)
-        assert.equal((await f.edit({ gold: 1 })).status, 409)
+        assert.equal((await f.edit({ gold: 1 })).status, 200)
+        assert.equal((await f.restore(backup.data)).status, 409)
         for (const route of ['profile', 'backup'])
             assert.equal((await f.request(`players/${f.id}/${route}`, undefined, { cookie: '' })).status, 401)
         assert.equal(
