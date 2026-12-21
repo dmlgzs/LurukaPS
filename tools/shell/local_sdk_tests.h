@@ -149,6 +149,87 @@ static int sdk_cached_login_test(void) {
     local_account=enabled; wcscpy(selected_open_id,L"sdk-local-test");
     return !sdk_test_fail && sdk_test_cached_reads==4 && sdk_test_manager_calls==5 && sdk_test_event_count==events;
 }
+/* JP metadata fixture: retained concrete editor over an abstract base, shared
+ * callback/data types. Negative cases must stop before any managed allocation. */
+typedef struct { const char *name; FakeMethod methods[8]; size_t count; } JapanSdkTestClass;
+static JapanSdkTestClass japan_test_classes[]={
+    {"JapanEditorStrategy",{
+        {.name=".ctor",.result="System.Void"},
+        {.name="OnInitialize",.result="System.Void",.count=2,.parameters={"UnityEngine.GameObject","MJUnionSDK.MJSDKHandler"}},
+        {.name="OnSDKInit",.result="System.Void"},
+        {.name="OnLogin",.result="System.Void",.count=1,.parameters={"System.String"}},
+        {.name="OnLogout",.result="System.Void",.count=1,.parameters={"System.String"}}
+    },5},
+    {"JapanSDKStrategy",{
+        {.name="Initialize",.result="System.Void",.count=2,.parameters={"UnityEngine.GameObject","MJUnionSDK.MJSDKHandler"}},
+        {.name="SDKInit",.result="System.Void",.count=1,.parameters={"System.Action<MJUnionSDK.MJSDKData>"}},
+        {.name="Login",.result="System.Void",.count=2,.parameters={"System.String","System.Action<MJUnionSDK.MJSDKData>"}},
+        {.name="Logout",.result="System.Void",.count=2,.parameters={"System.String","System.Action<MJUnionSDK.MJSDKData>"}},
+        {.name="RegisterEvent",.result="System.Void",.count=3,.parameters={"MJUnionSDK.EMJSDKType","System.Action<MJUnionSDK.MJSDKData>","System.Boolean"}},
+        {.name="GetSDKData",.result="System.String",.count=2,.parameters={"MJUnionSDK.EMJSDKParamType","System.String"}},
+        {.name="SetSDKData",.result="System.Boolean",.count=2,.parameters={"MJUnionSDK.EMJSDKParamType","System.String"}}
+    },7},
+    {"JapanSDKFactory",{
+        {.name="CreateStrategy",.result="MJUnionSDK.ISDKStrategy",.count=3,.parameters={"UnityEngine.RuntimePlatform","System.Boolean","System.Boolean"}}
+    },1},
+    {"MJSDKData",{{.name=".ctor",.result="System.Void"}},1},
+    {"MJSDKInitData",{{.name=".ctor",.result="System.Void"}},1},
+    {"MJSDKLoginData",{{.name=".ctor",.result="System.Void"}},1},
+    {"MJSDKUserInfo",{{.name=".ctor",.result="System.Void"}},1}
+};
+static int japan_test_bad_parent,japan_test_queries;
+static uint32_t japan_test_editor_flags;
+static void *japan_test_find_class(void *image,const char *space,const char *name) {
+    size_t i; (void)image; ++japan_test_queries;
+    if (strcmp(space,"MJUnionSDK")) return NULL;
+    for (i=0;i<sizeof(japan_test_classes)/sizeof(japan_test_classes[0]);++i)
+        if (!strcmp(name,japan_test_classes[i].name)) return japan_test_classes+i;
+    return NULL;
+}
+static void *japan_test_parent(void *klass) {
+    return klass==japan_test_classes && !japan_test_bad_parent?japan_test_classes+1:NULL;
+}
+static uint32_t japan_test_flags(void *klass) { (void)klass; return japan_test_editor_flags; }
+static const void *japan_test_methods(void *klass,void **iterator) {
+    JapanSdkTestClass *c=klass; size_t index=(size_t)*iterator;
+    if (index>=c->count) return NULL;
+    *iterator=(void *)(index+1); return c->methods+index;
+}
+static void *japan_test_field(void *klass,const char *name) {
+    if (klass==japan_test_classes+1 && !strcmp(name,"m_Handler")) return &sdk_test_handler_field;
+    if ((klass==japan_test_classes+3 || klass==japan_test_classes+4 || klass==japan_test_classes+5) && !strcmp(name,"code")) return &sdk_test_code_field;
+    if (klass==japan_test_classes+5 && !strcmp(name,"userInfo")) return &sdk_test_user_field;
+    if (klass==japan_test_classes+6 && !strcmp(name,"openId")) return &sdk_test_open_field;
+    return NULL;
+}
+static int japan_sdk_self_test(void) {
+    RuntimeApi saved=rt; ClassFieldFn saved_field=class_field; void *saved_classes[LOCAL_TYPE_COUNT];
+    int account=local_account,enabled=local_sdk_enabled,ok,queries,constructors=sdk_test_constructors;
+    memcpy(saved_classes,local_classes,sizeof(saved_classes));
+    local_account=1; fake_image_count=1; manifest_assembly_count=0;
+    rt.find_class=japan_test_find_class; rt.image_class_count=NULL; rt.image_class=NULL;
+    rt.methods=japan_test_methods; rt.class_parent=japan_test_parent; rt.class_flags=japan_test_flags;
+    rt.method_name=fake_method_name; rt.param_count=fake_count; rt.param_type=fake_param;
+    rt.return_type=fake_return; rt.method_flags=fake_flags; class_field=japan_test_field;
+    ok=setup_local_sdk() && !local_sdk_enabled && !site_enabled(SITE_SdkFactory) && !site_enabled(SITE_SdkRegion) &&
+        site_enabled(SITE_SdkTrigger) && site_enabled(SITE_SdkManagerLogin) && site_enabled(SITE_SdkUserInfo);
+    japan_test_bad_parent=1; ok=!setup_local_sdk() && ok; japan_test_bad_parent=0;
+    japan_test_editor_flags=0x80; ok=!setup_local_sdk() && ok; japan_test_editor_flags=0;
+    japan_test_classes[0].methods[3].result="System.Boolean";
+    ok=!setup_local_sdk() && ok; japan_test_classes[0].methods[3].result="System.Void";
+    japan_test_classes[0].methods[5]=japan_test_classes[0].methods[3]; japan_test_classes[0].count=6;
+    ok=!setup_local_sdk() && ok; japan_test_classes[0].count=5;
+    sdk_test_code_field.type="System.String"; ok=!setup_local_sdk() && ok; sdk_test_code_field.type="System.Int32";
+    japan_test_classes[2].methods[0].parameters[2]="System.Int32";
+    ok=!setup_local_sdk() && ok; japan_test_classes[2].methods[0].parameters[2]="System.Boolean";
+    ok=setup_local_sdk() && !local_sdk_enabled && sdk_test_constructors==constructors && ok;
+    queries=japan_test_queries; local_account=0;
+    ok=setup_local_sdk() && japan_test_queries==queries && ok;
+    memcpy(local_classes,saved_classes,sizeof(saved_classes));
+    rt=saved; class_field=saved_field; local_account=account; local_sdk_enabled=enabled;
+    log_line("JP retained SDK: editor/base/factory contracts, shared identity hooks, invalid signatures/layout rejection and original-SDK passthrough: %s",ok?"PASS":"FAIL");
+    return ok;
+}
 static int local_sdk_self_test(void) {
     static const int expected[]={1101,2101,2102,1103,2103,1104,2104,2102,1103,2103};
     void *self,*handler,*other,*klass=(void *)999; size_t i; int ok=1,writes;
@@ -193,6 +274,7 @@ static int local_sdk_self_test(void) {
     rt.find_class=sdk_test_legacy_class; fake_image_count=1;
     ok=ok && setup_local_sdk() && !local_sdk_enabled && !site_enabled(SITE_SdkFactory) &&
         site_enabled(SITE_SdkManagerLogin) && site_enabled(SITE_SdkUserInfo);
+    ok=japan_sdk_self_test() && ok;
     for (i=0;i<sdk_test_object_count;++i) free(sdk_test_objects[i]);
     memset(sites,0,sizeof(sites));
     log_line("Local release SDK: moved fields/enums, callback order, selected identity, GC roots, repeated login/logout and native passthrough: %s",ok?"PASS":"FAIL");

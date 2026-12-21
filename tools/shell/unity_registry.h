@@ -8,6 +8,14 @@ static RegistryOpenFn unity_registry_open_original;
 static RegistryCreateExFn unity_registry_create_ex_original;
 static const wchar_t *unity_registry_source=L"Software\\manjuu\\AzurPromilia";
 static const wchar_t *unity_registry_target=L"Software\\LurukaPS\\AzurPromilia";
+static void configure_client_profile(const wchar_t *data_directory) {
+    client_profile=client_profile_for_data(data_directory);
+    unity_registry_source=client_profile->registry_source;
+    unity_registry_target=client_profile->registry_target;
+    log_line("Client region paths: %s",client_profile->name);
+    log_client_path("Unity preferences source",unity_registry_source);
+    log_client_path("Unity preferences target",unity_registry_target);
+}
 static LPCWSTR unity_registry_path(HKEY root,LPCWSTR path,wchar_t **allocated) {
     size_t prefix,length,bytes;
     *allocated=NULL;
@@ -50,6 +58,6 @@ static ImportHook unity_registry_imports[]={
 static int install_unity_registry(HMODULE unity) {
     size_t count=sizeof(unity_registry_imports)/sizeof(unity_registry_imports[0]);
     if (!bind_import_hooks(unity,"advapi32.dll",unity_registry_imports,count) || !update_import_hooks(unity_registry_imports,count,1)) return 0;
-    log_line("Unity registry redirected: HKCU/Software/LurukaPS/AzurPromilia (existing hooks preserved)");
+    log_client_path("Unity registry redirected (HKCU; existing hooks preserved)",unity_registry_target);
     return 1;
 }

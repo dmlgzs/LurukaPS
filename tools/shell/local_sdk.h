@@ -41,13 +41,59 @@ static int local_field_type(void *klass,const char *name,const char *type) {
     void *field=class_field(klass,name);
     return field && type_matches(rt.field_type(field),type);
 }
-static int setup_local_sdk(void) {
+static int sdk_method_contract(void *klass,const MethodSpec *spec) {
+    const void *method; void *iterator=NULL; size_t matches=0;
+    while ((method=rt.methods(klass,&iterator))!=NULL) if (method_matches(method,spec)) ++matches;
+    if (matches!=1) log_line("Missing/ambiguous retained SDK contract: %s.%s",spec->klass,spec->method);
+    return matches==1;
+}
+static int setup_japan_editor_sdk(void *editor) {
+    static const MethodSpec editor_specs[]={
+        {"JP editor constructor","MJUnionSDK","JapanEditorStrategy",".ctor","System.Void",0,0,{0}},
+        {"JP editor initialize","MJUnionSDK","JapanEditorStrategy","OnInitialize","System.Void",0,2,{"UnityEngine.GameObject","MJUnionSDK.MJSDKHandler"}},
+        {"JP editor init","MJUnionSDK","JapanEditorStrategy","OnSDKInit","System.Void",0,0,{0}},
+        {"JP editor login","MJUnionSDK","JapanEditorStrategy","OnLogin","System.Void",0,1,{"System.String"}},
+        {"JP editor logout","MJUnionSDK","JapanEditorStrategy","OnLogout","System.Void",0,1,{"System.String"}}
+    };
+    MethodSpec region=method_specs[SITE_SdkRegion];
+    void *base=find_runtime_class("MJUnionSDK","JapanSDKStrategy"),*factory=find_runtime_class("MJUnionSDK","JapanSDKFactory");
     size_t i;
+    if ((!rt.class_parent && !bind_export(runtime_module,"il2cpp_class_get_parent",&rt.class_parent,sizeof(rt.class_parent))) ||
+        (!rt.class_flags && !bind_export(runtime_module,"il2cpp_class_get_flags",&rt.class_flags,sizeof(rt.class_flags)))) return 0;
+    if (!base || !factory || rt.class_parent(editor)!=base || (rt.class_flags(editor)&0xa0)) {
+        log_line("JapanEditorStrategy must be concrete and derive from JapanSDKStrategy"); return 0;
+    }
+    for (i=0;i<sizeof(editor_specs)/sizeof(editor_specs[0]);++i)
+        if (!sdk_method_contract(editor,editor_specs+i)) return 0;
+    for (i=SITE_SdkInitialize;i<=SITE_SdkSetData;++i) {
+        MethodSpec spec=method_specs[i]; spec.klass="JapanSDKStrategy";
+        if (!sdk_method_contract(base,&spec)) return 0;
+    }
+    region.klass="JapanSDKFactory";
+    if (!sdk_method_contract(factory,&region) || !local_field_type(base,"m_Handler","MJUnionSDK.MJSDKHandler")) return 0;
+    for (i=LOCAL_DATA;i<LOCAL_TYPE_COUNT;++i) {
+        local_classes[i]=find_runtime_class("MJUnionSDK",local_type_names[i]);
+        if (!local_classes[i] || !local_default_constructor(local_classes[i])) return 0;
+    }
+    if (!local_field_type(local_classes[LOCAL_DATA],"code","System.Int32") ||
+        !local_field_type(local_classes[LOCAL_INIT_DATA],"code","System.Int32") ||
+        !local_field_type(local_classes[LOCAL_LOGIN_DATA],"code","System.Int32") ||
+        !local_field_type(local_classes[LOCAL_LOGIN_DATA],"userInfo","MJUnionSDK.MJSDKUserInfo") ||
+        !local_field_type(local_classes[LOCAL_USER],"openId","System.String")) return 0;
+    /* The original JP factory selects this retained strategy when SDK is off.
+     * Keep its initialization/callbacks; do not instantiate the abstract base. */
+    log_line("SDK policy: retained client JapanEditorStrategy; original JP factory and shared identity callbacks");
+    return 1;
+}
+static int setup_local_sdk(void) {
+    size_t i; void *japan_editor;
     local_sdk_enabled=0;
     if (!local_account) { log_line("SDK policy: original client SDK; local account disabled"); return 1; }
     if (find_runtime_class("MJUnionSDK","EditorStrategy")) {
         log_line("SDK policy: retained client EditorStrategy"); return 1;
     }
+    japan_editor=find_runtime_class("MJUnionSDK","JapanEditorStrategy");
+    if (japan_editor) return setup_japan_editor_sdk(japan_editor);
     if (!bind_export(runtime_module,"il2cpp_object_new",&rt.object_new,sizeof(rt.object_new)) ||
         !bind_export(runtime_module,"il2cpp_runtime_invoke",&rt.invoke,sizeof(rt.invoke)) ||
         !bind_export(runtime_module,"il2cpp_gchandle_new",&rt.gc_new,sizeof(rt.gc_new)) ||

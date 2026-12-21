@@ -8,7 +8,7 @@ static int registry_test_value(HKEY key,DWORD expected) {
     return RegQueryValueExW(key,L"fixture",NULL,&type,(BYTE *)&value,&bytes)==ERROR_SUCCESS &&
         type==REG_DWORD && bytes==sizeof(value) && value==expected;
 }
-static int unity_registry_test(void) {
+static int unity_registry_profile_test(const ClientProfile *profile) {
     wchar_t root[160],source[220],target[220],child[240]; wchar_t *allocated;
     const wchar_t *original_source=unity_registry_source,*original_target=unity_registry_target,*mapped;
     const char *stage="fixture setup";
@@ -19,8 +19,8 @@ static int unity_registry_test(void) {
         log_line("Registry test fixture creation failed: status=%ld",(long)status); goto done;
     }
     created=1;
-    swprintf(source,220,L"%ls\\manjuu\\AzurPromilia",root);
-    swprintf(target,220,L"%ls\\LurukaPS\\AzurPromilia",root);
+    swprintf(source,220,L"%ls\\%ls",root,profile->registry_source);
+    swprintf(target,220,L"%ls\\%ls",root,profile->registry_target);
     if (RegCreateKeyExW(HKEY_CURRENT_USER,source,0,NULL,0,KEY_ALL_ACCESS,NULL,&key,NULL)!=ERROR_SUCCESS) goto done;
     value=101;
     if (RegSetValueExW(key,L"fixture",0,REG_DWORD,(BYTE *)&value,sizeof(value))!=ERROR_SUCCESS) goto done;
@@ -76,6 +76,11 @@ done:
     unity_registry_source=original_source; unity_registry_target=original_target;
     if (base) RegCloseKey(base);
     if (created && RegDeleteTreeW(HKEY_CURRENT_USER,root)!=ERROR_SUCCESS) ok=0;
+    log_line("Unity registry %s: three IAT hooks, read/write/delete/enumeration, subkeys and original-key isolation: %s",profile->name,ok?"PASS":"FAIL");
+    return ok;
+}
+static int unity_registry_test(void) {
+    int ok=unity_registry_profile_test(client_profiles) && unity_registry_profile_test(client_profiles+1);
     log_line("Unity registry: three IAT hooks, read/write/delete/enumeration, subkeys and original-key isolation: %s",ok?"PASS":"FAIL");
     return ok;
 }

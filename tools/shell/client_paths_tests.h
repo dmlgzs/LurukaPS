@@ -17,10 +17,17 @@ static int client_paths_test(const wchar_t *root) {
     if (find_client_data_directory(root,output,32768)!=TXT_ERROR_CLIENT_DATA_MISSING) goto done;
     ++step;
     if (!CreateDirectoryW(jp,NULL) || find_client_data_directory(root,output,32768)!=TXT_NONE || wcscmp(output,jp)) goto done;
+    configure_client_profile(output);
+    if (client_profile!=client_profiles+1 || wcscmp(unity_registry_source,L"Software\\YostarJP\\AzurPromiliaJP") ||
+        wcscmp(unity_registry_target,L"Software\\LurukaPS\\AzurPromiliaJP") ||
+        client_profile_for_data(L"C:/sample/azurpromiliajp_data")!=client_profiles+1) goto done;
     ++step;
     if (!CreateDirectoryW(other,NULL) || find_client_data_directory(root,output,32768)!=TXT_ERROR_CLIENT_DATA_AMBIGUOUS || GetLastError()!=ERROR_DUP_NAME) goto done;
     ++step;
     if (!CreateDirectoryW(standard,NULL) || find_client_data_directory(root,output,32768)!=TXT_NONE || wcscmp(output,standard)) goto done;
+    configure_client_profile(output);
+    if (client_profile!=client_profiles || wcscmp(unity_registry_source,L"Software\\manjuu\\AzurPromilia") ||
+        client_profile_for_data(L"C:/AzurPromiliaJP_Data/AzurPromiliaKR_Data")!=client_profiles) goto done;
     ++step;
     /* A broken preferred directory must not silently select another install. */
     if (!RemoveDirectoryW(standard)) goto done;

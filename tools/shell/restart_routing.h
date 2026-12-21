@@ -10,7 +10,7 @@ static int prepare_restart_paths(void) {
     DWORD n=GetModuleFileNameW(NULL,restart_current_exe,32768); wchar_t *slash;
     if (!n || n>=32768 || !(slash=wcsrchr(restart_current_exe,L'\\'))) return 0;
     restart_directory_length=(size_t)(slash-restart_current_exe);
-    if (redirect_appdata && !join_path(restart_persistent_directory,32768,portable_target,L"LocalLow\\manjuu\\AzurPromilia")) return 0;
+    if (redirect_appdata && !join_path(restart_persistent_directory,32768,portable_target,client_profile->persistent_name)) return 0;
     log_line("Restart handoff paths prepared from EXE directory; no Unity getter called");
     return 1;
 }
@@ -30,14 +30,14 @@ static void *restart_persistent_path(const void *method) {
     (void)method; return restart_cached_path(&restart_path_root,restart_persistent_directory);
 }
 static void *restart_full_path(void *value,const void *method) {
-    static const wchar_t suffix[]=L"\\AzurPromilia.exe";
-    size_t i,length=restart_directory_length+sizeof(suffix)/sizeof(suffix[0])-1;
+    size_t i,length=restart_directory_length+1+wcslen(client_profile->restart_name);
     int match=value && rt.string_length(value)==(int32_t)length;
     const wchar_t *text=match?(const wchar_t *)rt.string_chars(value):NULL;
     /* Rewrite before the client's File.Exists check, preserving all other paths. */
     for (i=0;match && i<length;++i) {
         wchar_t actual=text[i]==L'/'?L'\\':text[i];
-        wchar_t expected=i<restart_directory_length?restart_current_exe[i]:suffix[i-restart_directory_length];
+        wchar_t expected=i<restart_directory_length?restart_current_exe[i]:
+            i==restart_directory_length?L'\\':client_profile->restart_name[i-restart_directory_length-1];
         if (towlower(actual)!=towlower(expected)) match=0;
     }
     if (match) value=restart_cached_path(&restart_exe_root,restart_current_exe);

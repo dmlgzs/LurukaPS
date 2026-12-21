@@ -162,6 +162,7 @@ static int join_path(wchar_t *out, size_t count, const wchar_t *dir, const wchar
     return n >= 0 && (size_t)n < count;
 }
 #include "client_paths.h"
+#include "client_profile.h"
 static int executable_directory(wchar_t *out,DWORD capacity) {
     DWORD length=GetModuleFileNameW(NULL,out,capacity); wchar_t *slash;
     if (!length || length>=capacity) return 0;
@@ -1105,6 +1106,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
         TextId result=find_client_data_directory(dir,data_dir,32768);
         if (result!=TXT_NONE) { client_path_error(result,dir); goto done; }
         log_client_path("Client data directory",data_dir);
+        configure_client_profile(data_dir);
     }
     if (!join_path(path,32768,dir,L"GameAssembly.dll") || !open_image(&image,path)) { error("Cannot open GameAssembly.dll"); goto done; }
     if (!verify_il2cpp_image(&image)) { error("Unsupported IL2CPP PE/exports; no patches applied"); goto done; }

@@ -23,6 +23,8 @@ typedef struct {
     size_t (*image_class_count)(void *);
     void *(*image_class)(void *,size_t);
     void *(*find_class)(void *,const char *,const char *);
+    void *(*class_parent)(void *);
+    uint32_t (*class_flags)(void *);
     const void *(*methods)(void *,void **);
     const char *(*method_name)(const void *);
     uint32_t (*param_count)(const void *);
