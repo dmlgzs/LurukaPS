@@ -122,6 +122,12 @@ export function isPreciseStationLocked(tables, state, pet) {
 export function hasProvenPreciseStation(tables, state) {
     return index(tables, state).locked.size > 0
 }
+function needsWorkDefaults(pet) {
+    return (
+        pet.type === 1 &&
+        (pet.work_status == null || pet.work_build == null || pet.capacity_id == null || pet.station_lock == null)
+    )
+}
 // Current native PetData copies tag45 into stationLock, which drives the
 // cancellation button and isStationLock AI blackboard. Keep one authority:
 // existing explicit work bindings, rather than a second persisted true flag.
@@ -129,16 +135,23 @@ export function preciseStationPetPresentation(tables, state, payload) {
     const pets = payload?.pet_infos?.pets
     if (!Array.isArray(pets)) return payload
     const source = index(tables, state)
-    if (!source.locked.size) return payload
+    if (!source.locked.size && !pets.some(needsWorkDefaults)) return payload
     return {
         ...payload,
         pet_infos: {
             ...payload.pet_infos,
             pets: pets.map((pet) => {
                 const owned = source.owned.get(pet.guid)
-                if (owned?.config_id !== pet.config_id || !source.locked.has(pet.guid) || pet.station_lock === true)
-                    return pet
-                return { ...pet, station_lock: true }
+                const fixed = owned?.config_id === pet.config_id && source.locked.has(pet.guid)
+                if (!needsWorkDefaults(pet) && (!fixed || pet.station_lock === true)) return pet
+                // Match hub withdrawal on the wire without rewriting legacy saves or clearing real assignments.
+                return {
+                    ...pet,
+                    work_status: pet.work_status ?? 0,
+                    work_build: pet.work_build ?? 0,
+                    capacity_id: pet.capacity_id ?? 0,
+                    station_lock: fixed || (pet.station_lock ?? false),
+                }
             }),
         },
     }
