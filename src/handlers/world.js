@@ -297,6 +297,10 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         // it only updates the owned config map for this receiver's own player ID.
         if (shared) c.push('CSProtoHeroAttrInfoSync', shared.attributes)
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) prepareHeroGradeScene(c)
+        // PlayableStore replaces its map-local completion cache on all_sync.
+        // Match login ordering: publish the destination before CutWorld builds
+        // its playable units, including deferred shared-scene publication.
+        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) c.push('CSProtoPlayableSync', playableSnapshot(s))
         c.push('CSProtoWorldMapSync', {
             cmd,
             creator_id: creator,
