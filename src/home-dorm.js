@@ -12,6 +12,18 @@ const list = (value) =>
         .filter(Boolean)
         .map(Number)
 export const homeMapId = (tables) => Number(tables.get('game').find((row) => row.title === 'HOME_ID')?.value)
+const dormSceneCache = new WeakMap()
+export function isDormScene(tables, mapId) {
+    let scenes = dormSceneCache.get(tables)
+    if (!scenes) {
+        scenes = new Set()
+        for (const row of tables.get('home_dorm_scene'))
+            for (const field of ['sceneId', 'sceneIdNight', 'exclusivedormScene', 'exclusivedormSceneNight'])
+                for (const id of list(row[field])) if (Number.isSafeInteger(id) && id > 0) scenes.add(id)
+        dormSceneCache.set(tables, scenes)
+    }
+    return scenes.has(mapId)
+}
 // The shared ownership reader includes protagonists even when favor=0.
 // Its temporary/abyss exclusions precede current-client availability.
 const dormHeroes = (tables, state) =>

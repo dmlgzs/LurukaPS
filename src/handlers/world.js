@@ -33,7 +33,7 @@ import { registerExplorationRewards } from './exploration-rewards.js'
 import { registerAstraxiom } from '../astraxiom.js'
 import { recordNpcArenaMovement } from '../npc-kibo-battle.js'
 import { expireArenaTrialTrainer } from '../npc-kibo-trainer.js'
-import { activeDormVisit } from '../home-dorm.js'
+import { activeDormVisit, isDormScene } from '../home-dorm.js'
 import { recordWorldDiscovery } from '../world-discovery.js'
 import { expireTaskTrialGroup, trialPayload } from './trial-groups.js'
 import { currentTaskTransferPoint, validateTaskTransfer } from '../task-scenes.js'
@@ -384,7 +384,10 @@ export function rememberMap(c, destination) {
     c.rebornDoors?.depart(c, destination)
     invalidateMedicineContext(c.state, 'world-departure', c.now)
     const history = (c.state.worldHistory ??= [])
-    history.push({ map_id: w.map_id, point_id: w.point_id, area_id: w.area_id, pos: { ...w.pos }, angle: w.angle })
+    // Dorm visits own their home return_position; they are not exploration
+    // return destinations, even when a generic home/GM transfer leaves them.
+    if (!isDormScene(c.tables, w.map_id))
+        history.push({ map_id: w.map_id, point_id: w.point_id, area_id: w.area_id, pos: { ...w.pos }, angle: w.angle })
     if (history.length > 8) history.shift()
 }
 export function registerWorld(on) {
@@ -572,7 +575,8 @@ export function registerWorld(on) {
                 city = c.tables.find('world_city', candidate.map_id)
             // Task transfers add home and performance scenes to the same stack.
             // A home exit must not re-enter one of those intermediate scenes.
-            if (!city || isHomeScene(candidate.map_id) || city.type === 28) continue
+            if (!city || isHomeScene(candidate.map_id) || isDormScene(c.tables, candidate.map_id) || city.type === 28)
+                continue
             if (!c.tables.get('world_borthpos').some((point) => point.cityId === candidate.map_id)) continue
             previous = candidate
             break
