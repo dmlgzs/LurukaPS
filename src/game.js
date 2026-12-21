@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { forkWorldObjects } from './world-object-draft.js'
 import { refreshRandomHabitats } from './world-random-habitats.js'
 import { refreshWorldEnemyRespawns } from './world-enemy-respawn.js'
 import { worldEnemyRespawnDue } from './world-enemy-respawn-state.js'
@@ -757,7 +758,7 @@ function forkBattleReport(base, lazy = false) {
                   energyNaturalRemainders: { ...base.combat.energyNaturalRemainders },
               })
             : undefined
-    return {
+    return forkWorldObjects(base, {
         ...base,
         combat,
         player: {
@@ -788,7 +789,7 @@ function forkBattleReport(base, lazy = false) {
                   },
               }
             : {}),
-    }
+    })
 }
 function forkFastCombat(base, name, request) {
     if (name === 'CSProtoReportSKillVector3') return { ...base, world: { ...base.world } }

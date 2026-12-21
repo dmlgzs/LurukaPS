@@ -4,7 +4,13 @@ import { isDeepStrictEqual } from 'node:util'
 // A legacy reader can mutate nested fields directly, so exposing the plain
 // property detaches all remaining rows and disables the sparse write path.
 const drafts = new WeakMap(),
-    changes = new WeakMap()
+    changes = new WeakMap(),
+    borrowed = new WeakMap()
+export function forkWorldObjects(base, state) {
+    const rows = worldView(base)
+    if (rows && state.worldObjects === rows) borrowed.set(state, rows)
+    return state
+}
 function draftOf(state) {
     const draft = drafts.get(state)
     return draft && Object.getOwnPropertyDescriptor(state, 'worldObjects')?.get === draft.open ? draft : undefined
@@ -15,6 +21,17 @@ function writable(draft) {
         changes.set(draft.rows, { base: draft.base, keys: draft.keys })
     }
     return draft.rows
+}
+// Deferred combat forks can borrow the frozen map without registering a
+// managed accessor. The explicit writer still has to own both map and row.
+// Clone the header once, retain untouched rows and keep the same sparse delta.
+function unmanagedWritable(state) {
+    const base = state.worldObjects
+    if (!base || (!Object.isFrozen(base) && borrowed.get(state) !== base)) return base
+    const rows = writable({ base, rows: base, keys: new Set() })
+    state.worldObjects = rows
+    borrowed.delete(state)
+    return rows
 }
 export function worldDelta(base, rows) {
     const change = changes.get(rows)
@@ -101,7 +118,23 @@ export function manageWorld(state, copy) {
 }
 export function editWorld(state, key) {
     const draft = draftOf(state)
-    if (!draft) return state.worldObjects?.[key]
+    if (!draft) {
+        const base = state.worldObjects,
+            value = base?.[key],
+            change = changes.get(base)
+        if (!Object.hasOwn(base ?? {}, key)) return
+        if (
+            borrowed.get(state) !== base &&
+            !Object.isFrozen(base) &&
+            !Object.isFrozen(value) &&
+            (!change || change.keys.has(key))
+        )
+            return value
+        const rows = unmanagedWritable(state)
+        rows[key] = structuredClone(value)
+        changes.get(rows)?.keys.add(key)
+        return rows[key]
+    }
     if (!Object.hasOwn(draft.rows, key)) return
     const rows = writable(draft)
     if (!draft.keys.has(key)) {
@@ -112,7 +145,22 @@ export function editWorld(state, key) {
 }
 export function putWorld(state, key, value) {
     const draft = draftOf(state)
-    if (!draft) return ((state.worldObjects ??= {})[key] = value)
+    if (!draft) {
+        const rows = unmanagedWritable(state) ?? (state.worldObjects = {}),
+            change = changes.get(rows)
+        if (change) {
+            if (!Object.hasOwn(rows, key) && change.keys.delete(key) && Object.hasOwn(change.base, key)) {
+                change.moved ??= new Set()
+                change.moved.add(key)
+            }
+            change.keys.add(key)
+        }
+        if (change || Object.isFrozen(value)) value = structuredClone(value)
+        if (key === '__proto__')
+            Object.defineProperty(rows, key, { value, enumerable: true, configurable: true, writable: true })
+        else rows[key] = value
+        return value
+    }
     const rows = writable(draft)
     // Reinsertions append in the order of the new writes, not the deletions.
     if (!Object.hasOwn(rows, key) && draft.keys.delete(key) && Object.hasOwn(draft.base, key)) {
@@ -131,7 +179,12 @@ export function putWorld(state, key, value) {
 }
 export function removeWorld(state, key) {
     const draft = draftOf(state)
-    if (!draft) return delete state.worldObjects[key]
+    if (!draft) {
+        if (!Object.hasOwn(state.worldObjects ?? {}, key)) return true
+        const rows = unmanagedWritable(state)
+        changes.get(rows)?.keys.add(key)
+        return delete rows[key]
+    }
     if (!Object.hasOwn(draft.rows, key)) return true
     draft.keys.add(key)
     return delete writable(draft)[key]
