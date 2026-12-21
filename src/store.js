@@ -284,9 +284,7 @@ export class Store {
         const file = path.resolve(filename)
         const lock = new Database(file + '.lock', { timeout: 0 })
         try {
-            // BEGIN EXCLUSIVE covers both paths. Older servers only check the legacy path,
-            // even when they start after us and no legacy file existed at startup.
-            lock.prepare('ATTACH DATABASE ? AS legacy').run(file + '.owner.sqlite')
+            // The current .lock file is the sole server ownership guard.
             lock.exec('BEGIN EXCLUSIVE')
             return lock
         } catch (error) {

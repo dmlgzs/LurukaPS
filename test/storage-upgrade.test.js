@@ -13,30 +13,42 @@ function fixture(t) {
     return path.join(dir, 'player.sqlite')
 }
 
-test('server excludes both legacy and current lock owners in either startup order', async (t) => {
+test('server uses only the current lock and ignores an independently held legacy owner file', async (t) => {
     const file = fixture(t)
-    const paths = [file + '.lock', file + '.owner.sqlite']
+    const currentPath = file + '.lock',
+        legacyPath = file + '.owner.sqlite'
     const store = await Store.openServer(file)
+    let legacy
     try {
-        for (const name of paths) {
-            const db = new Database(name, { timeout: 0, fileMustExist: true })
-            try {
-                assert.throws(() => db.exec('BEGIN EXCLUSIVE'), { code: 'SQLITE_BUSY' })
-            } finally {
-                db.close()
-            }
+        assert(!fs.existsSync(legacyPath), 'new startup must not create the retired owner file')
+        const current = new Database(currentPath, { timeout: 0, fileMustExist: true })
+        try {
+            assert.throws(() => current.exec('BEGIN EXCLUSIVE'), { code: 'SQLITE_BUSY' })
+        } finally {
+            current.close()
         }
+        legacy = new Database(legacyPath, { timeout: 0 })
+        legacy.exec('BEGIN EXCLUSIVE')
     } finally {
         await store.closeAsync()
     }
-    for (const name of paths) {
-        const db = new Database(name, { timeout: 0 })
+    try {
+        const independent = await Store.openServer(file)
         try {
-            db.exec('BEGIN EXCLUSIVE')
             await assert.rejects(Store.openServer(file), /already in use/)
         } finally {
-            db.close()
+            await independent.closeAsync()
         }
+    } finally {
+        legacy?.close()
+    }
+    const current = new Database(currentPath, { timeout: 0 })
+    try {
+        current.exec('BEGIN EXCLUSIVE')
+        await assert.rejects(Store.openServer(file), /already in use/)
+        assert.throws(() => new Store(file, { exclusive: true }), /already in use/)
+    } finally {
+        current.close()
     }
     const reopened = new Store(file, { exclusive: true })
     reopened.close()

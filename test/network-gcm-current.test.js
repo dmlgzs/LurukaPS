@@ -61,13 +61,7 @@ async function fixture(run) {
         assert(path.resolve(directory).startsWith(prefix))
         for (const name of fs.readdirSync(directory)) {
             assert(
-                [
-                    'network.sqlite',
-                    'network.sqlite-journal',
-                    'network.sqlite.lock',
-                    'network.sqlite.owner.sqlite',
-                    'diagnostics.jsonl',
-                ].includes(name),
+                ['network.sqlite', 'network.sqlite-journal', 'network.sqlite.lock', 'diagnostics.jsonl'].includes(name),
             )
             fs.unlinkSync(path.join(directory, name))
         }
