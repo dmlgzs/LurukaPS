@@ -722,7 +722,8 @@ export function registerWorld(on) {
     on('WorldMapPlayerMountStatus', (c, r) => {
         ensure(r.u32 <= 10)
         c.state.world.mount_status = r.u32
-        if (c.state.world.status === 1) playerStatusSync(c, 17)
+        // The client owns this movement substate. Echoing WMCT_MOUNT here
+        // re-enters its mount synchronization path after the ride callback.
         return {}
     })
     on('WorldMapPlayerStatus', (c, r) => {
@@ -759,11 +760,12 @@ export function registerWorld(on) {
         w.status = r.status
         w.status_arg = arg
         w.mountSyncVersion = 1
-        // ReqLeaveMount's ACK callback unblocks input but does not clear the
-        // client's MountId. Apply the exit state before that successful ACK.
-        // Keep ride-entry and unrelated status ordering unchanged.
-        const statusContext = leavingMount ? { ...c, push: c.pushBefore } : c
-        if (w.mount !== previousMount) playerStatusSync(statusContext, 17)
+        // Both ride/leave success callbacks advance the local mount lifecycle.
+        // Publish entry and exit state before ACK, and explicitly clear the
+        // client's MountId even if scene cleanup already cleared our field.
+        const syncBefore = r.status === 1 || r.status === 0 || leavingMount
+        const statusContext = syncBefore ? { ...c, push: c.pushBefore } : c
+        if (w.mount !== previousMount || (syncBefore && r.status !== 1)) playerStatusSync(statusContext, 17)
         playerStatusSync(statusContext, 25)
         return {}
     })
