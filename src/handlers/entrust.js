@@ -43,6 +43,7 @@ import {
     entrustStarRewardSnapshot,
     entrustVictoryComplete,
     ensureEntrustSceneObjects,
+    normalizeEntrustInstanceState,
     entrustMultiSnapshot,
     currentEntrustMultiSnapshot,
     entrustMultiBaseSnapshot,
@@ -639,7 +640,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         ErrorCode.InDungeon,
     )
     if (kind === 'weekly') prepareWeeklyQuota(tables, c.state, c.now)
-    const entrust = (c.state.entrust ??= { records: {}, starRewards: {}, nextInstanceId: 1 })
+    const entrust = normalizeEntrustInstanceState(c.state)
     {
         const w = c.state.world
         // Enter/ReEnter always starts a new challenge. Only login/load
@@ -738,6 +739,7 @@ export function restartMaterialDungeon(c) {
         'No active material or weekly dungeon',
         ErrorCode.NotInMultiCampaign,
     )
+    normalizeEntrustInstanceState(c.state)
     const positive = (value) => Number.isSafeInteger(value) && value > 0
     ensure(
         [run.entrust_id, run.dungeon_id, run.map_id, c.state.entrust.nextInstanceId].every(positive) &&
@@ -791,6 +793,7 @@ export function restartSingleEntrust(c) {
         'No independent single commission is active',
         ErrorCode.DungeonNotIn,
     )
+    normalizeEntrustInstanceState(c.state)
     ensure(
         [old.entrust_id, old.dungeon_id, old.map_id].every(
             (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff,

@@ -201,6 +201,78 @@ export class EntrustCatalog {
     }
 }
 
+const positiveInstanceId = (value) => Number.isSafeInteger(value) && value > 0
+
+// Old saves may have records without a counter, or a run allocated from
+// undefined/null. Repair the server-only identity without replaying a victory
+// or detaching the run's reward/favor receipts.
+export function normalizeEntrustInstanceState(state) {
+    const entrust = (state.entrust ??= { records: {}, starRewards: {}, nextInstanceId: 1 })
+    ensure(
+        entrust && typeof entrust === 'object' && !Array.isArray(entrust),
+        'Invalid saved entrust state',
+        ErrorCode.GameConfig,
+    )
+    for (const field of ['records', 'starRewards']) {
+        entrust[field] ??= {}
+        ensure(
+            typeof entrust[field] === 'object' && !Array.isArray(entrust[field]),
+            'Invalid saved entrust records',
+            ErrorCode.GameConfig,
+        )
+    }
+    const run = entrust.run
+    const maxUsed = Math.max(
+        0,
+        ...[
+            run?.instance_id,
+            run?.restart_of,
+            state.lastDungeonTeamOption?.instance_id,
+            state.lastSharedSceneExit?.entry_instance_id,
+            state.lastCampaignRestart?.from_instance_id,
+            state.lastCampaignRestart?.to_instance_id,
+            state.sharedTeamRun?.entry_instance_id,
+        ].filter(positiveInstanceId),
+    )
+    if (!positiveInstanceId(entrust.nextInstanceId) || entrust.nextInstanceId <= maxUsed)
+        entrust.nextInstanceId = maxUsed + 1
+    ensure(
+        positiveInstanceId(entrust.nextInstanceId) && entrust.nextInstanceId < Number.MAX_SAFE_INTEGER,
+        'Entrust instance identity exhausted',
+        ErrorCode.GameConfig,
+    )
+    if (run && !positiveInstanceId(run.instance_id)) {
+        const previous = run.instance_id,
+            next = entrust.nextInstanceId
+        const rebind = (holder, key = 'instance_id') =>
+            holder && typeof holder === 'object' ? { ...holder, [key]: next } : holder
+        run.instance_id = next
+        for (const field of ['favor_entry', 'repeat_formation', 'chest_given_up']) run[field] = rebind(run[field])
+        run.shared_victory = rebind(run.shared_victory, 'entry_instance_id')
+        for (const field of ['dungeon_favor_receipts', 'repeat_favor_receipts']) {
+            const receipts = run[field]
+            if (receipts && typeof receipts === 'object' && !Array.isArray(receipts))
+                run[field] = Object.fromEntries(
+                    Object.entries(receipts).map(([key, receipt]) => [key, rebind(receipt)]),
+                )
+        }
+        if (state.lastDungeonTeamOption?.instance_id === previous && state.lastDungeonTeamOption)
+            state.lastDungeonTeamOption = rebind(state.lastDungeonTeamOption)
+        if (state.lastSharedSceneExit?.entry_instance_id === previous && state.lastSharedSceneExit)
+            state.lastSharedSceneExit = rebind(state.lastSharedSceneExit, 'entry_instance_id')
+        if (state.sharedTeamRun?.entry_instance_id === previous && state.sharedTeamRun)
+            state.sharedTeamRun = rebind(state.sharedTeamRun, 'entry_instance_id')
+        if (state.lastCampaignRestart) {
+            for (const key of ['from_instance_id', 'to_instance_id'])
+                if (state.lastCampaignRestart[key] === previous)
+                    state.lastCampaignRestart = { ...state.lastCampaignRestart, [key]: next }
+        }
+        if (!positiveInstanceId(run.restart_of)) delete run.restart_of
+        entrust.nextInstanceId = next + 1
+    }
+    return entrust
+}
+
 export function settleEntrustVictory(
     tables,
     state,
@@ -540,6 +612,7 @@ export function ensureEntrustSceneObjects(
 ) {
     const run = state.entrust?.run
     if (!run || state.world.map_id !== run.map_id) return false
+    normalizeEntrustInstanceState(state)
     if (state.sharedTeamRun) return refreshSharedEntrustChest(tables, state)
     const config = getEntrustCatalog(tables).get(run.entrust_id, run.kind)
     if (run.map_id !== config.scene.id) {
