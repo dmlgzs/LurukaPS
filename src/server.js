@@ -645,11 +645,25 @@ export async function startServer(config, logger = console) {
             return
         }
         const clientVersion = requestBody.version ?? url.searchParams.get('version') ?? undefined,
-            clientHotVersion = requestBody.hotVersion ?? url.searchParams.get('hotVersion') ?? undefined
-        const discoverySelection = discoveryPaths.has(url.pathname) ? selectDiscovery(clientHotVersion) : null
+            clientHotVersion = requestBody.hotVersion ?? url.searchParams.get('hotVersion') ?? undefined,
+            discoveryMetadata = {
+                zoneId: requestBody.zoneId ?? url.searchParams.get('zoneId') ?? undefined,
+                buildPipe: requestBody.buildPipe ?? url.searchParams.get('buildPipe') ?? undefined,
+                jobName: requestBody.jobName ?? url.searchParams.get('jobName') ?? undefined,
+            }
+        const discoverySelection = discoveryPaths.has(url.pathname)
+            ? selectDiscovery(clientHotVersion, discoveryMetadata)
+            : null
         const discovery = discoverySelection?.config ?? config
         if (discoverySelection)
-            logDiscoveryVersion(logger, url.pathname, clientVersion, clientHotVersion, discoverySelection)
+            logDiscoveryVersion(
+                logger,
+                url.pathname,
+                clientVersion,
+                clientHotVersion,
+                discoverySelection,
+                discoveryMetadata,
+            )
         switch (url.pathname) {
             case '/version/client/ClientGachaPoolDetailReq': {
                 if (req.method !== 'POST') {

@@ -16,11 +16,18 @@ function prefix(version) {
         ? version.split('.')[0]
         : undefined
 }
+function metadataInteger(value) {
+    if (typeof value !== 'number' && (typeof value !== 'string' || !/^\d+$/.test(value))) return undefined
+    const n = Number(value)
+    return Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff ? n : undefined
+}
 
 export function createDiscoverySelector(config) {
-    const templates = new Map()
+    const templates = new Map(),
+        profiles = []
     for (const profile of discoveryProfiles) {
         const settings = discoverySettings(profile, config.tables, { useTableVersion: false })
+        profiles.push(settings)
         const first = prefix(settings.hotRevision)
         if (!first) throw Error('Invalid discovery template resource prefix')
         // CBT3 clients can still send a historical package prefix (for
@@ -35,35 +42,74 @@ export function createDiscoverySelector(config) {
             templates.set(key, { settings, historical: key !== first })
         }
     }
-    return (clientHotVersion) => {
-        const first = prefix(clientHotVersion),
-            match = templates.get(first)
-        if (!match)
-            return {
-                config,
-                prefix: first,
-                reason:
-                    clientHotVersion === undefined ? 'missing-version' : first ? 'unknown-prefix' : 'invalid-version',
-            }
-        const { settings, historical } = match
+    const select = (settings) => {
         const selected = settings.discoveryProfile === config.discoveryProfile ? config : { ...config, ...settings }
         const exported = tableHotRevision(config.tables)
         // Table metadata stays authoritative inside its own static-package
         // family. A CN table export cannot become the JP/CBT patch target.
         return {
-            config: {
-                ...selected,
-                hotRevision: prefix(exported) === prefix(settings.hotRevision) ? exported : settings.hotRevision,
-            },
+            ...selected,
+            hotRevision: prefix(exported) === prefix(settings.hotRevision) ? exported : settings.hotRevision,
+        }
+    }
+    return (clientHotVersion, metadata = {}) => {
+        const first = prefix(clientHotVersion),
+            match = templates.get(first)
+        if (match)
+            return {
+                config: select(match.settings),
+                prefix: first,
+                reason: match.historical ? 'matched-history-prefix' : 'matched-prefix',
+            }
+        // Native CDNSlot runs before the patch request and can omit both
+        // versions/jobName. Its explicit zone/build identify JP-PC uniquely.
+        // Never use UI language, source IP or a previous request's profile.
+        const has = (key) => metadata[key] !== undefined && metadata[key] !== null && metadata[key] !== '',
+            hasZone = has('zoneId'),
+            hasBuild = has('buildPipe'),
+            hasJob = has('jobName'),
+            zone = metadataInteger(metadata.zoneId),
+            build = metadataInteger(metadata.buildPipe),
+            valid =
+                (!hasZone || zone !== undefined) &&
+                (!hasBuild || build !== undefined) &&
+                (!hasJob || (typeof metadata.jobName === 'string' && metadata.jobName.length <= 128)),
+            candidates =
+                valid && (hasZone || hasJob)
+                    ? profiles.filter(
+                          (settings) =>
+                              (!hasZone || settings.zoneId === zone) &&
+                              (!hasBuild || settings.buildPipe === build) &&
+                              (!hasJob || settings.jobName === metadata.jobName),
+                      )
+                    : []
+        if (candidates.length === 1)
+            return { config: select(candidates[0]), prefix: first, reason: 'matched-region-metadata' }
+        const fallback = profiles.find((settings) => settings.discoveryProfile === config.discoveryProfile)
+        return {
+            config: fallback ? select(fallback) : config,
             prefix: first,
-            reason: historical ? 'matched-history-prefix' : 'matched-prefix',
+            reason: !valid
+                ? 'invalid-region-metadata'
+                : candidates.length > 1
+                  ? 'ambiguous-region-metadata'
+                  : clientHotVersion === undefined
+                    ? 'missing-version'
+                    : first
+                      ? 'unknown-prefix'
+                      : 'invalid-version',
         }
     }
 }
 
-export function logDiscoveryVersion(logger, path, version, hotVersion, selection) {
-    if (version === undefined && hotVersion === undefined) return
+export function logDiscoveryVersion(logger, path, version, hotVersion, selection, metadata = {}) {
     const text = (value) => (value === undefined ? null : typeof value === 'string' ? value.slice(0, 128) : '<invalid>')
+    let servedCdnHost = null
+    try {
+        servedCdnHost = new URL(selection.config.cdnUrl).host
+    } catch {
+        /* Keep diagnostics independent of URL validation. */
+    }
     const line =
         '[discovery] ' +
         JSON.stringify({
@@ -71,11 +117,14 @@ export function logDiscoveryVersion(logger, path, version, hotVersion, selection
             path,
             clientVersion: text(version),
             clientHotVersion: text(hotVersion),
+            clientZoneId: metadataInteger(metadata.zoneId) ?? null,
+            clientBuildPipe: metadataInteger(metadata.buildPipe) ?? null,
             staticVersion: selection.prefix ?? null,
             profile: selection.config.discoveryProfile,
             selection: selection.reason,
             servedVersion: selection.config.version,
             servedHotVersion: selection.config.hotRevision,
+            servedCdnHost,
         })
     ;(logger.info ?? logger.log)?.call(logger, line)
 }
