@@ -721,7 +721,11 @@ export function registerWorld(on) {
     })
     on('WorldMapPlayerMountStatus', (c, r) => {
         ensure(r.u32 <= 10)
-        c.state.world.mount_status = r.u32
+        const w = c.state.world,
+            mounted = w.status === 1 && w.mount && w.mount !== '0'
+        // A report can arrive after a successful leave. It must not restore
+        // FLY/GLIDE on foot or leak that old movement mode into the next ride.
+        w.mount_status = mounted ? r.u32 : 0
         // The client owns this movement substate. Echoing WMCT_MOUNT here
         // re-enters its mount synchronization path after the ride callback.
         return {}
@@ -731,7 +735,8 @@ export function registerWorld(on) {
         const w = c.state.world,
             arg = String(r.arg ?? '0'),
             previousMount = w.mount,
-            leavingMount = r.status !== 1 && w.status === 1 && previousMount && previousMount !== '0'
+            wasMounted = w.status === 1 || (previousMount && previousMount !== '0') || !!w.mount_status,
+            leavingMount = r.status !== 1 && wasMounted
         delete w.lastMountMetadata // Retire the withdrawn client-identity compatibility state.
         if (r.status === 1) {
             delete w.pendingMountExit
@@ -747,6 +752,8 @@ export function registerWorld(on) {
             beginMountActionLifecycle(c, mount)
             syncGroupControl(c)
             w.mount = mount.guid
+            // DEFAULT until this ride's client reports its movement mode.
+            w.mount_status = 0
             const recorded = r.doRecord && recordMountChoice(c.tables, c.state, mount)
             if (c.state.mountRideId !== mount.guid || recorded) {
                 c.state.mountRideId = mount.guid
