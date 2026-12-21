@@ -65,13 +65,14 @@ test('current paid gacha publishes first-get facts per item and retains them acr
         assert.equal(low.first_get, true)
         const owned = f.state().player.soulessence_infos.soulessences.find((item) => item.id === low.item_id)
         assert(owned)
+        assert.equal(f.tables.find('soulessence', owned.id).rarity, 2)
+        assert.equal(owned.lock, false, 'blue gacha souls can be decomposed without an unlock request')
         // An imported legacy checkpoint may lack both sidecar and history.
         // The still-owned instance is positive evidence before its consumption.
         f.store.transact(f.session.id, 0, (state) => {
             delete state.soulessenceAcquisition
             state.gacha.history = []
         })
-        f.call('SetLockSoulEssence', { guids: [owned.guid], lock: false })
         f.call('DecomposeSoulEssence', { guids: [owned.guid] })
         assert(!f.state().player.soulessence_infos.soulessences.some((item) => item.id === low.item_id))
         assert(f.state().soulessenceAcquisition.seen.includes(low.item_id))
