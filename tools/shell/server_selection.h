@@ -53,6 +53,48 @@ static int release_entry(void *entry) {
     version=selection_string(entry,"version");
     return version && server_version_valid(rt.string_chars(version),rt.string_length(version));
 }
+static int selection_failed(const char *reason) {
+    log_line("Local selector: %s",reason); return 0;
+}
+static int selection_same_text(void *a,void *b) {
+    int32_t length; const uint16_t *left,*right;
+    if (!a || !b || (length=rt.string_length(a))<0 || length>128 || rt.string_length(b)!=length) return 0;
+    left=rt.string_chars(a); right=rt.string_chars(b);
+    return left && right && !memcmp(left,right,(size_t)length*sizeof(uint16_t));
+}
+static int selection_sync_manual_version(void *assets,void *entry) {
+    static const MethodSpec set_text={"manual version input","TMPro","TMP_InputField","SetTextWithoutNotify","System.Void",0,1,{"System.String"}};
+    void *field=class_field(object_class(assets),"isOpenVersion"),*toggle=NULL,*input,*text=NULL,*args[1],*exception=NULL,*klass;
+    const void *setter; BYTE enabled=0;
+    if (!field) return 1; /* Older pages without a manual override need no sync. */
+    if (!type_matches(rt.field_type(field),"UnityEngine.UI.Toggle")) return selection_failed("manual version toggle type mismatch");
+    rt.field_value(assets,field,&toggle);
+    if (!toggle) return 1;
+    field=class_field(object_class(toggle),"m_IsOn");
+    if (!field || !type_matches(rt.field_type(field),"System.Boolean")) return selection_failed("manual version toggle state unavailable");
+    rt.field_value(toggle,field,&enabled);
+    if (!enabled) return 1;
+    input=server_select_reference(assets,"PageServerAssets","inpuVersion","TMPro.TMP_InputField");
+    if (!input) return selection_failed("enabled manual version input unavailable");
+    klass=object_class(input); field=class_field(klass,"m_Text");
+    if (!field || !type_matches(rt.field_type(field),"System.String")) return selection_failed("manual version text field mismatch");
+    setter=selection_method(klass,&set_text);
+    if (!setter) {
+        klass=find_runtime_class("TMPro","TMP_InputField");
+        if (klass) setter=selection_method(klass,&set_text);
+    }
+    if (!setter) return selection_failed("manual version input setter missing/ambiguous");
+    /* Native SuccessSelect replaces versionSelect.version with this text when
+     * the toggle is on. A restored old input must not override our default.
+     * Suppress value-change callbacks; explicit user edits after Start remain. */
+    args[0]=selection_string(entry,"version");
+    rt.invoke(setter,input,args,&exception);
+    if (exception) return selection_failed("manual version input update threw");
+    rt.field_value(input,field,&text);
+    if (!selection_same_text(text,args[0])) return selection_failed("manual version input did not retain the selected Release");
+    log_line("Local selector: synchronized active manual version input with Release");
+    return 1;
+}
 static int prefer_server_release(void *page) {
     static const MethodSpec item={"version list item","","","get_Item","Lens.GameLaunchVersion",0,1,{"System.Int32"}};
     static const MethodSpec refresh={"refresh versions","","PageServerAssets","RefreshVersionList","System.Void",0,0,{0}};
@@ -63,26 +105,27 @@ static int prefer_server_release(void *page) {
     const void *get_item,*refresh_list;
     int32_t count=0,i;
     size_t size,offset;
-    if (!list || !rt.invoke) return 0;
+    if (!list || !rt.invoke) return selection_failed("version list or managed invocation unavailable");
     field=class_field(object_class(list),"_size");
-    if (!field || !type_matches(rt.field_type(field),"System.Int32")) return 0;
+    if (!field || !type_matches(rt.field_type(field),"System.Int32")) return selection_failed("version list size field mismatch");
     rt.field_value(list,field,&count);
-    if (count<1 || count>32 || !(get_item=selection_method(object_class(list),&item))) return 0;
+    if (count<1 || count>32) return selection_failed("version list size outside supported bounds");
+    if (!(get_item=selection_method(object_class(list),&item))) return selection_failed("version list item accessor missing/ambiguous");
     args[0]=&i;
     for (i=0;i<count;i++) {
         candidate=rt.invoke(get_item,list,args,&exception);
-        if (exception) return 0;
+        if (exception) return selection_failed("version list item invocation threw");
         if (!release_entry(candidate)) continue;
-        if (selected) return 0;
+        if (selected) return selection_failed("multiple usable Release entries");
         selected=candidate;
     }
-    if (!selected) return 0;
+    if (!selected) return selection_failed("no valid Release entry in this response");
     field=class_field(object_class(assets),"versionSelect");
-    if (!field || !type_matches(rt.field_type(field),"Lens.GameLaunchVersion")) return 0;
+    if (!field || !type_matches(rt.field_type(field),"Lens.GameLaunchVersion")) return selection_failed("selected version field mismatch");
     offset=field_offset(field); size=rt.object_size(assets);
-    if (offset<2*sizeof(void *) || offset>size || sizeof(void *)>size-offset || offset%sizeof(void *)) return 0;
+    if (offset<2*sizeof(void *) || offset>size || sizeof(void *)>size-offset || offset%sizeof(void *)) return selection_failed("selected version field outside object bounds");
     refresh_list=selection_method(object_class(assets),&refresh);
-    if (show_debug_server_select && !refresh_list) return 0;
+    if (show_debug_server_select && !refresh_list) return selection_failed("version list refresh method missing/ambiguous");
     /* The original list owns the managed version. Keep native confirmation,
      * history persistence and user edits on the normal client path. */
     rt.field_value(assets,field,&previous);
@@ -104,7 +147,12 @@ static int prefer_server_release(void *page) {
             }
         }
     }
-    if (exception || candidate!=selected) {
+    if (exception || !release_entry(candidate) ||
+        !selection_same_text(selection_string(candidate,"version"),selection_string(selected,"version"))) {
+        write_barrier(assets,(void **)((BYTE *)assets+offset),previous);
+        return selection_failed("client refresh did not retain the selected Release");
+    }
+    if (!selection_sync_manual_version(assets,candidate)) {
         write_barrier(assets,(void **)((BYTE *)assets+offset),previous);
         return 0;
     }
@@ -112,12 +160,16 @@ static int prefer_server_release(void *page) {
     return 1;
 }
 static void server_select_start(void *page,const void *method) {
+    int release_ready=1;
     server_select_start_original(page,method);
-    if (local_account && setting_enabled(&redirect_api) && !prefer_server_release(page))
+    if (local_account && setting_enabled(&redirect_api) && !(release_ready=prefer_server_release(page)))
         log_line("Local selector: no unique usable Release selection; retaining native choice");
     if (!show_debug_server_select) {
         if (!server_select_ready(page)) {
             log_line("No complete client server/version selection; keeping selector available for correction"); return;
+        }
+        if (!release_ready) {
+            log_line("Local selector: Release selection failed; keeping selector available for correction"); return;
         }
         log_line("Debug server selector disabled; confirming current selection");
         server_select_confirm(page,sites[SITE_ServerSelectConfirm].method);
