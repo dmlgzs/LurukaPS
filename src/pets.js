@@ -262,7 +262,15 @@ export function createPetFromSpecimen(tables, state, specimen) {
         'Invalid published catch specimen attributes',
         ErrorCode.GameConfig,
     )
-    return allocatePets(tables, state, profile.config_id, 1, (guid, box_id) => ({ ...profile, guid, box_id }))[0]
+    return allocatePets(tables, state, profile.config_id, 1, (guid, box_id) => ({
+        ...profile,
+        guid,
+        box_id,
+        work_status: 0,
+        work_build: 0,
+        capacity_id: 0,
+        station_lock: false,
+    }))[0]
 }
 export function customizedPetRewardDefinition(tables, customizedId) {
     const config = tables.find('pet_customized', customizedId)
