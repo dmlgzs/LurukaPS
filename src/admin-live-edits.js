@@ -2,13 +2,13 @@ import { playerIsInBattle } from './player-battle-state.js'
 
 // These are administrative editing restrictions, not official gameplay rules.
 // Normal progression keeps its own protocol and scene-specific validation.
-export function liveAttributeEditReason(gm, state) {
+export function liveAttributeEditReason(gm, state, label = '属性') {
     const id = state.player.basic_info.id
     if (gm.game.teamV2.roomFor(id) || gm.game.legacyMatchTeams.roomFor(id) || state.sharedTeamRun)
-        return '请先退出组队，再在线修改属性'
+        return `请先退出组队，再在线修改${label}`
     if (state.multiCampaign || state.storyCampaign || state.entrust?.run || state.cultTrial || state.abyssRun)
-        return '请先返回普通世界，再在线修改属性'
-    if (playerIsInBattle(state)) return '请先脱离战斗，再在线修改属性'
+        return `请先返回普通世界，再在线修改${label}`
+    if (playerIsInBattle(state)) return `请先脱离战斗，再在线修改${label}`
     return ''
 }
 

@@ -8,10 +8,15 @@ import {
     taskUnlocked,
     taskSnapshot,
     asList,
+    makeNode,
+    taskVisibleAtLevel,
 } from './tasks.js'
 import { taskPackageEligible, taskPackageRestoreRequired } from './task-package-scope.js'
 import { deliveryKey } from './task-delivery.js'
 import { taskStepRows } from './task-step-rows.js'
+import { liveTaskContextReason, liveTaskNodeReason, liveTaskGuard, liveTaskEditScope } from './live-task-edit.js'
+import { clearTaskRangeSignals } from './task-range-signal-state.js'
+import { currentTaskAvailable } from './task-compatibility.js'
 
 const types = { 1: '主线', 2: '支线', 3: '引导', 4: '活动', 7: '每日随机', 9: '历程', 11: '副本' }
 const nodeTypes = {
@@ -243,6 +248,180 @@ export class AdminTasks {
             if (state[field]?.task_id === id) delete state[field]
         const extra = state.pendingTaskStorySync?.extra
         if (extra?.new_task_ids) extra.new_task_ids = extra.new_task_ids.filter((task) => task !== id)
+    }
+    liveDetails(state, id) {
+        const detail = this.detail(state, id)
+        const task = state.tasks?.find((row) => row.task_id === id)
+        const session = this.gm.connection(state.player.basic_info.id)?.session
+        let reason = detail.reason || liveTaskContextReason(this.gm, state)
+        if (!reason && (!task || task.nodes.length !== 1 || task.final_time))
+            reason = '首版仅支持已经接取且只有一个当前节点的任务'
+        if (!reason && (!currentTaskAvailable(this.tables, id) || !taskVisibleAtLevel(this.tables, state, task)))
+            reason = '该任务当前在客户端不可见，暂不支持在线修改'
+        const graph = !reason ? this.graph(id, state) : null
+        if (!reason && graph.dungeonId) reason = '副本任务暂不支持在线修改'
+        if (!reason) reason = liveTaskNodeReason(graph, task.nodes[0].node_id)
+        if (!reason && task.nodes[0].client_cond_after?.some(Boolean))
+            reason = '当前节点正在提交完成，请等待流程结束后重新读取'
+        const guard = session?.token ? liveTaskGuard(state, id, session.token) : null
+        const reachable = new Set(detail.nodes.filter((node) => node.reachable).map((node) => node.id))
+        return {
+            ...detail,
+            onlineEditable: !reason,
+            onlineReason: reason,
+            nodes: detail.nodes.map((node) => ({
+                ...node,
+                onlineReason:
+                    reason ||
+                    (!reachable.has(node.id)
+                        ? '节点未连接任务起点'
+                        : task.finish_nodes.includes(node.id) || task.reward_nodes?.includes(node.id)
+                          ? '已完成或已领奖节点仅支持离线处理，在线保留历史记录'
+                          : guard?.retiredNodes.includes(node.id)
+                            ? '本连接已离开该节点，请重新登录后再处理'
+                            : liveTaskNodeReason(graph, node.id)),
+            })),
+        }
+    }
+    liveTarget(state, id) {
+        const task = state.tasks?.find((row) => row.task_id === id)
+        const epoch = state.taskEpochs?.[id] ?? 0
+        const prefix = `${id}:${epoch}:`
+        const graph = this.graph(id, state)
+        return {
+            task,
+            epoch,
+            record: state.taskRecords?.find((row) => row.task_id === id),
+            overrides: Object.entries(state.taskGoalOverrides ?? {}).filter(([key]) => key.startsWith(prefix)),
+            guard: state.taskLiveEditGuards?.[id],
+            values: task?.nodes.map((node) =>
+                nodeConditions(graph.nodes.get(node.node_id)).map((condition, index) =>
+                    conditionValue(condition, state, {
+                        taskId: id,
+                        nodeId: node.node_id,
+                        index,
+                        nodeConfig: graph.nodes.get(node.node_id),
+                        tables: this.tables,
+                    }),
+                ),
+            ),
+        }
+    }
+    checkLive(state, operation) {
+        check(object(operation) && uint(operation.taskId) && operation.taskId > 0, '首版仅支持在线修改已接任务', 409)
+        const detail = this.liveDetails(state, operation.taskId)
+        check(detail.onlineEditable, detail.onlineReason, 409)
+        check(
+            Object.keys(operation).every((key) =>
+                ['taskId', 'status', 'activeNodes', 'finishedNodes', 'goals', 'trace', 'release'].includes(key),
+            ),
+            '含不支持的任务修改字段',
+        )
+        const task = state.tasks.find((row) => row.task_id === operation.taskId)
+        if (operation.release !== undefined) check(typeof operation.release === 'boolean', '清除覆盖标记无效')
+        if (operation.release === true) {
+            check(
+                Object.keys(operation).every((key) => ['taskId', 'release'].includes(key)),
+                '清除覆盖不能附带节点修改',
+            )
+            return task.nodes[0].node_id
+        }
+        check(operation.status === 'active', '在线仅允许修改已接任务的当前节点，不修改整个任务状态', 409)
+        check(Array.isArray(operation.activeNodes) && operation.activeNodes.length === 1, '必须选择一个当前节点')
+        const target = detail.nodes.find((node) => node.id === operation.activeNodes[0])
+        check(target && !target.onlineReason, target?.onlineReason || '当前节点无效', 409)
+        if (operation.finishedNodes !== undefined)
+            check(
+                Array.isArray(operation.finishedNodes) &&
+                    operation.finishedNodes.length === task.finish_nodes.length &&
+                    new Set(operation.finishedNodes).size === task.finish_nodes.length &&
+                    task.finish_nodes.every((id) => operation.finishedNodes.includes(id)),
+                '在线编辑保留已完成节点，请勿修改历史记录',
+                409,
+            )
+        return target.id
+    }
+    applyLive(state, operation, context = null) {
+        const target = this.checkLive(state, operation)
+        const id = operation.taskId,
+            graph = this.graph(id, state),
+            task = state.tasks.find((row) => row.task_id === id)
+        const previous = task.nodes[0].node_id,
+            changed = previous !== target
+        if (changed) {
+            const session = this.gm.connection(state.player.basic_info.id).session
+            const old = liveTaskGuard(state, id, session.token)
+            ;(state.taskLiveEditGuards ??= {})[id] = {
+                version: 1,
+                epoch: state.taskEpochs?.[id] ?? 0,
+                scope: liveTaskEditScope(session.token),
+                retiredNodes: [...new Set([...(old?.retiredNodes ?? []), previous])],
+            }
+            clearTaskRangeSignals(state, id)
+            task.nodes = [makeNode(graph, target, state)]
+        }
+        if (operation.release) {
+            const prefix = `${id}:${state.taskEpochs?.[id] ?? 0}:`
+            for (const key of Object.keys(state.taskGoalOverrides ?? {}))
+                if (key.startsWith(prefix)) delete state.taskGoalOverrides[key]
+        } else {
+            const goals = operation.goals ?? [],
+                seen = new Set()
+            check(Array.isArray(goals) && goals.length <= 2000, '目标覆盖数量无效')
+            for (const goal of goals) {
+                check(
+                    object(goal) &&
+                        Object.keys(goal).every((key) => ['nodeId', 'index', 'value'].includes(key)) &&
+                        goal.nodeId === target &&
+                        uint(goal.index),
+                    '只能修改当前节点的有效目标',
+                )
+                const condition = nodeConditions(graph.nodes.get(target))[goal.index],
+                    key = deliveryKey(state, id, target, goal.index)
+                check(condition && !seen.has(key), '任务目标索引无效或重复')
+                seen.add(key)
+                check(
+                    goal.value === null || (uint(goal.value) && goal.value <= conditionTargetValue(condition)),
+                    '目标值超出当前配置范围',
+                )
+                if (goal.value === null) delete state.taskGoalOverrides?.[key]
+                else (state.taskGoalOverrides ??= {})[key] = goal.value
+            }
+            if (operation.trace !== undefined) {
+                check(typeof operation.trace === 'boolean', '追踪状态无效')
+                task.client_trace = operation.trace
+                ;(state.taskTraceChoices ??= {})[`${id}:${state.taskEpochs?.[id] ?? 0}`] = task.client_trace
+            }
+        }
+        const node = task.nodes[0]
+        node.node_values = nodeConditions(graph.nodes.get(target)).map((condition, index) =>
+            conditionValue(condition, state, {
+                taskId: id,
+                nodeId: target,
+                index,
+                tables: this.tables,
+                nodeConfig: graph.nodes.get(target),
+            }),
+        )
+        if (context) {
+            if (changed) context.pushBefore('CSProtoTaskSync', { del_tasks: [id], del_trace_list: [id] })
+            const snapshot = taskSnapshot(this.tables, state)
+            context.pushBefore('CSProtoTaskSync', {
+                ...snapshot,
+                del_trace_list: [...new Set([...snapshot.del_trace_list, ...(!task.client_trace ? [id] : [])])],
+            })
+        }
+        this.validate(state)
+        return {
+            label: operation.release ? '清除任务目标覆盖' : '修改在线任务节点',
+            summary: [
+                ['任务', `${graph.config.name || '任务'} · ${id}`],
+                ['当前节点', `${previous} → ${target}`],
+                ['目标进度', node.node_values.join('、')],
+                ['奖励', '不发放奖励，保留已领奖与已完成记录'],
+            ],
+            warnings: ['首版保留当前任务轮次；已离开的节点在本连接内不再在线回退。'],
+        }
     }
     apply(state, operation) {
         check(object(operation) && uint(operation.taskId) && operation.taskId > 0, '任务参数无效')

@@ -71,6 +71,14 @@ export class AdminAccounts {
     }
     editVersion(state, kind, operation) {
         if (kind === 'edit') return hash(this.values(state))
+        if (kind === 'task')
+            return hash({
+                tasks: state.tasks,
+                epochs: state.taskEpochs,
+                records: state.taskRecords,
+                overrides: state.taskGoalOverrides,
+                guards: state.taskLiveEditGuards,
+            })
         return hash(
             this.assets.rows(state, operation.kind).map((row, index) => {
                 const key = this.assets.key(row, index, state, operation.kind)
@@ -81,6 +89,7 @@ export class AdminAccounts {
     }
     editTarget(state, kind, changes) {
         if (kind === 'asset') return hash(this.assets.find(state, changes.kind, changes.key).row)
+        if (kind === 'task') return hash(this.tasks.liveTarget(state, changes.taskId))
         const keys = new Set(Object.keys(changes))
         if (keys.has('level') || keys.has('experience')) {
             keys.add('level')
@@ -94,11 +103,12 @@ export class AdminAccounts {
         const live = this.gm.connection(id)
         if (!live) return null
         check(
-            kind === 'edit' || (kind === 'asset' && operation?.action === 'update'),
-            '删除资产、任务编辑和存档恢复仍要求玩家离线',
+            kind === 'edit' || kind === 'task' || (kind === 'asset' && operation?.action === 'update'),
+            '删除资产和存档恢复仍要求玩家离线',
             409,
         )
-        if (kind === 'edit') {
+        if (kind === 'task') this.tasks.checkLive(state, operation)
+        else if (kind === 'edit') {
             if (Object.keys(changes ?? {}).some((key) => ['level', 'experience'].includes(key))) {
                 const reason = liveAttributeEditReason(this.gm, state)
                 check(!reason, reason, 409)
@@ -149,11 +159,14 @@ export class AdminAccounts {
     }
     taskList(id, options, taskId) {
         const state = this.snapshot(id)
+        const online = this.gm.online(id)
         return {
             playerId: id,
-            version: hash(state),
-            online: this.gm.online(id),
-            ...(taskId === null ? this.tasks.list(state, options) : { item: this.tasks.detail(state, taskId) }),
+            version: online ? this.editVersion(state, 'task') : hash(state),
+            online,
+            ...(taskId === null
+                ? this.tasks.list(state, options)
+                : { item: online ? this.tasks.liveDetails(state, taskId) : this.tasks.detail(state, taskId) }),
         }
     }
     backup(id, state = this.snapshot(id)) {
@@ -398,10 +411,10 @@ export class AdminAccounts {
                 after = this.values(replacement)
             summary = Object.keys(changes).map((key) => [labels[key], `${before[key]} → ${after[key]}`])
         } else if (kind === 'task') {
-            this.independent(id, current)
+            if (!online) this.independent(id, current)
             replacement = structuredClone(current)
             changes = structuredClone(input.operation)
-            const result = this.tasks.apply(replacement, changes)
+            const result = online ? this.tasks.applyLive(replacement, changes) : this.tasks.apply(replacement, changes)
             summary = result.summary
             warnings = result.warnings
             actionLabel = result.label
@@ -646,6 +659,8 @@ export class AdminAccounts {
                                 markAchievementSource(context.state, 'level')
                                 syncBattle(context)
                             }
+                        } else if (preview.kind === 'task') {
+                            this.tasks.applyLive(context.state, preview.changes, context)
                         } else {
                             let draw = 0
                             this.assets.apply(context.state, preview.changes, context, (max) => {

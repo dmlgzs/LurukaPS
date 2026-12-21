@@ -1,4 +1,5 @@
 import { markAchievementSource, readDraftField } from '../dirty-rows.js'
+import { retiredLiveTaskCallback } from '../live-task-edit.js'
 import { reconcileTaskNpcRangeReports } from '../task-npc-range-reports.js'
 import { clearTaskRangeSignals } from '../task-range-signal-state.js'
 import { reconcileTaskRangeSignals } from '../task-range-signals.js'
@@ -46,6 +47,24 @@ export function registerTasks(register, tables) {
     const on = (name, fn) => {
         const wrapped = ['TaskClientBefore', 'TaskClientCondAfter', 'TaskClientAfter', 'TaskRewardNode'].includes(name)
             ? (c, r) => {
+                  if (retiredLiveTaskCallback(c, r)) {
+                      const node = graphs.get(r.task_id).nodes.get(r.node_id)
+                      ensure(node, 'Retired task callback node is invalid', ErrorCode.TaskNoNodeId)
+                      if (name === 'TaskClientCondAfter')
+                          ensure(
+                              r.indexes?.length > 0 &&
+                                  r.indexes.every(
+                                      (index) =>
+                                          Number.isSafeInteger(index) &&
+                                          index >= 0 &&
+                                          index < nodeConditions(node).length,
+                                  ),
+                              'Retired task callback index is invalid',
+                              ErrorCode.TaskNodeIndexLimit,
+                          )
+                      sync(c, {}, true)
+                      return ['TaskClientAfter', 'TaskRewardNode'].includes(name) ? taskRewards(tables, []) : {}
+                  }
                   if (!skippedTaskReplay(c.state, r.task_id)) return fn(c, r)
                   const node = graphs.get(r.task_id).nodes.get(r.node_id)
                   ensure(node, 'Skipped task callback node is invalid', ErrorCode.TaskNoNodeId)

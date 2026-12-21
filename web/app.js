@@ -248,7 +248,10 @@ function renderPlayer() {
         !state.assetSelection?.item.canEdit ||
         (player.online && state.assetSelection.item.fields.every((field) => field.onlineReason))
     $('#task-save').disabled = $('#task-release').disabled =
-        !player || player.online || state.accountBusy || !state.taskSelection?.item.editable
+        !player ||
+        state.accountBusy ||
+        !state.taskSelection?.item.editable ||
+        (player.online && !state.taskSelection.item.onlineEditable)
     $('#asset-delete').disabled =
         !player ||
         player.online ||
@@ -264,7 +267,7 @@ function renderPlayer() {
     const palette = $('#asset-editor').elements.namedItem('colorful')
     if (palette) palette.disabled ||= ![4, 5].includes(Number($('#asset-editor').elements.special.value))
     $('#account-status').textContent = player?.online
-        ? '玩家在线，支持资料和资产属性修改；删除、任务编辑与存档恢复需先退出游戏。'
+        ? '玩家在线，支持资料和资产属性修改；任务编辑限普通世界已接任务，删除与恢复需离线。'
         : '编辑与恢复下次登录生效。备份仅恢复到当前UID。'
     if (!player) return
     const detail = el('div', 'detail-grid')
@@ -675,12 +678,15 @@ async function loadTasks(page = 1) {
 function taskControls() {
     const selection = state.taskSelection,
         active = $('#task-status').value === 'active'
-    const disabled = !selection?.item.editable || state.player?.online
-    $('#task-status').disabled = disabled
+    const online = !!state.player?.online
+    const disabled = !selection?.item.editable || (online && !selection.item.onlineEditable)
+    $('#task-status').disabled = disabled || online
     $('#task-trace').disabled = disabled || !active
     for (const row of document.querySelectorAll('.task-node')) {
         const select = row.querySelector('.task-node-state')
-        select.disabled = disabled || !active
+        const node = selection?.item.nodes.find((node) => node.id === Number(select.dataset.node))
+        select.disabled = disabled || !active || (online && node?.state === 'finished')
+        select.title = online ? node?.onlineReason || '' : ''
         for (const input of row.querySelectorAll('.task-goal'))
             input.disabled = disabled || !active || select.value !== 'active' || input.dataset.supported !== 'true'
     }
@@ -692,11 +698,14 @@ async function loadTask(id, taskId) {
     const result = await api(`players/${id}/tasks?taskId=${taskId}`)
     if (serial !== taskDetailSerial || state.player?.id !== id) return
     const item = result.item
+    state.player.online = result.online
     state.taskSelection = { id, version: result.version, item }
     $('#task-title').textContent = `${item.name} · ${item.id}`
     $('#task-description').textContent = item.description
     $('#task-context').textContent =
-        item.reason || `${item.typeName} · ${taskStates[item.status]} · 已完成次数 ${item.completionCount}`
+        item.reason ||
+        (result.online && item.onlineReason) ||
+        `${item.typeName} · ${taskStates[item.status]} · 已完成次数 ${item.completionCount}${result.online ? ' · 在线仅修改当前节点和目标，完成记录保持' : ''}`
     $('#task-error').textContent = ''
     $('#task-node-query').value = ''
     $('#task-status').value = item.status
@@ -724,7 +733,9 @@ async function loadTask(id, taskId) {
             })) {
                 const option = el('option', '', label)
                 option.value = value
-                option.disabled = (value === 'active' && !node.canActivate) || (value === 'finished' && !node.canFinish)
+                option.disabled =
+                    (value === 'active' && (!node.canActivate || (result.online && !!node.onlineReason))) ||
+                    (value === 'finished' && (!node.canFinish || result.online))
                 select.append(option)
             }
             select.value = node.state

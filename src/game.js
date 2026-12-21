@@ -1392,6 +1392,7 @@ export class Game {
                 // The login sends the canonical active node. Do not replay a
                 // completed node or retain a barrier from the previous client.
                 delete state.pendingTaskStorySync
+                delete state.taskLiveEditGuards // Retired callbacks are scoped to the previous connection.
                 if (state.storyCampaign) delete state.storyCampaign.task_context_loaded_map
                 repairPendingDuelEntry(state, now, this.tables)
                 ensureHome(this.tables, state)
