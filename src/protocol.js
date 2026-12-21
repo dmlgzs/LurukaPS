@@ -5,6 +5,7 @@ import protobuf from 'protobufjs'
 import { protocolSchemaShape, protocolSchemaOptions } from './protocol-schema.js'
 import compiledCodecs from './protocol-codecs.js'
 import { bindProtocolCodecs } from './protocol-static.js'
+import { installProtocolWireDefaults } from './protocol-wire-defaults.js'
 import { resourcePath } from './runtime-paths.js'
 const sourceTextBytes = (bytes, source) =>
     source?.textFingerprint === 'utf8-lf' ? Buffer.from(bytes.toString('utf8').replaceAll('\r\n', '\n')) : bytes
@@ -168,6 +169,7 @@ export class Protocol {
         if (this.source && this.missing.length) throw Error('Active protocol has missing message definitions')
         if (activate) this.#prepared = activate()
         this.staticCodecs = activate ? this.#prepared.size : 0
+        installProtocolWireDefaults(this.root, this.#prepared)
         const report = this.root.lookup('cs.BattleInfoReduce')
         if (report instanceof protobuf.Type && protobuf.util.Long?.prototype.toBigInt && supportsReportReader(report))
             this.#report = report
