@@ -1,0 +1,122 @@
+import { requestRowKey } from './request-work.js'
+
+const bucket = () => ({ any: new Set(), structural: new Set(), fields: new Map() })
+function add(index, field, rule) {
+    if (field === undefined) {
+        index.any.add(rule)
+        return
+    }
+    let rules = index.fields.get(field)
+    if (!rules) index.fields.set(field, (rules = new Set()))
+    rules.add(rule)
+}
+function select(index, row, selected) {
+    if (!index) return
+    for (const rule of index.any) selected.add(rule)
+    if (row.operation !== 'update') for (const rule of index.structural) selected.add(rule)
+    const fields = row.operation === 'update' ? row.fields : index.fields.keys()
+    for (const field of fields) for (const rule of index.fields.get(field) ?? []) selected.add(rule)
+}
+
+// One compiled dependency index serves every owner. It contains functions and
+// source declarations only; all input values and cursors belong to one flush.
+export class RequestEffects {
+    #sources = new Map()
+    #facts = new Map()
+    #count
+    #cursors = new WeakMap()
+    constructor(definitions) {
+        const names = new Set()
+        definitions.forEach((definition, order) => {
+            if (
+                typeof definition.id !== 'string' ||
+                !definition.id ||
+                names.has(definition.id) ||
+                typeof definition.run !== 'function'
+            )
+                throw Error('Invalid or duplicate request effect')
+            names.add(definition.id)
+            const rule = Object.freeze({ id: definition.id, run: definition.run, order })
+            for (const read of definition.reads ?? []) {
+                if (typeof read.source !== 'string' || !read.source) throw Error('Invalid effect source')
+                let source = this.#sources.get(read.source)
+                if (!source) this.#sources.set(read.source, (source = { all: bucket(), keys: new Map() }))
+                let index = source.all
+                if (Object.hasOwn(read, 'key')) {
+                    const key = requestRowKey(read.key)
+                    index = source.keys.get(key)
+                    if (!index) source.keys.set(key, (index = bucket()))
+                }
+                if (read.fields === undefined) add(index, undefined, rule)
+                else if (!Array.isArray(read.fields)) throw Error('Invalid effect field list')
+                else if (!read.fields.length) index.structural.add(rule)
+                else
+                    for (const field of read.fields) {
+                        if (typeof field !== 'string' || !field) throw Error('Invalid effect field')
+                        add(index, field, rule)
+                    }
+            }
+            for (const type of definition.facts ?? []) {
+                if (typeof type !== 'string' || !type) throw Error('Invalid effect fact')
+                let rules = this.#facts.get(type)
+                if (!rules) this.#facts.set(type, (rules = new Set()))
+                rules.add(rule)
+            }
+        })
+        this.#count = definitions.length
+    }
+    flush(work, { maxPasses = Math.max(16, this.#count + 1), context } = {}) {
+        if (!Number.isSafeInteger(maxPasses) || maxPasses < 1) throw Error('Invalid request effect budget')
+        let cursor = this.#cursors.get(work) ?? 0,
+            passes = 0,
+            runs = 0
+        const executed = []
+        try {
+            for (;;) {
+                const changes = work.checkpoint(cursor)
+                if (changes.cursor === cursor) {
+                    this.#cursors.set(work, cursor)
+                    return { passes, runs, executed }
+                }
+                cursor = changes.cursor
+                const batches = new Map()
+                const batch = (rule) => {
+                    let value = batches.get(rule)
+                    if (!value) batches.set(rule, (value = { rows: new Set(), facts: [] }))
+                    return value
+                }
+                for (const row of changes.rows) {
+                    const source = this.#sources.get(row.source)
+                    if (!source) continue
+                    const selected = new Set()
+                    select(source.all, row, selected)
+                    select(source.keys.get(row.key), row, selected)
+                    for (const rule of selected) batch(rule).rows.add(row)
+                }
+                for (const fact of changes.facts)
+                    for (const rule of this.#facts.get(fact.type) ?? []) batch(rule).facts.push(fact)
+                if (!batches.size) {
+                    this.#cursors.set(work, cursor)
+                    return { passes, runs, executed }
+                }
+                if (++passes > maxPasses) throw Error('Request effects did not stabilize')
+                for (const [rule, input] of [...batches].sort(([a], [b]) => a.order - b.order)) {
+                    const result = rule.run(
+                        work,
+                        Object.freeze({ rows: Object.freeze([...input.rows]), facts: Object.freeze(input.facts) }),
+                        context,
+                    )
+                    if (typeof result?.then === 'function') {
+                        void Promise.resolve(result).catch(() => {})
+                        throw Error('Asynchronous request effect is forbidden')
+                    }
+                    runs++
+                    executed.push(rule.id)
+                }
+            }
+        } catch (error) {
+            work.abort()
+            throw error
+        }
+    }
+}
