@@ -124,6 +124,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             continue
         } else if (itemtype === 9) {
             ensure(tables.find('soulessence', itemid), 'Unknown equipment', ErrorCode.SoulEssenceConfNotExist)
+            const lock = context.soulessenceLock !== false
             const bag = state.player.soulessence_infos.soulessences
             ensure(itemnum <= 1000 && bag.length + itemnum <= 10000, 'Equipment bag limit')
             let next = Math.max(state.nextEssenceGuid ?? 1, ...bag.map((e) => e.guid + 1))
@@ -131,7 +132,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             recordSoulessenceAcquisition(state, itemid)
             for (let i = 0; i < itemnum; i++) {
                 const guid = next++
-                bag.push({ guid, id: itemid, lv: 1, rank: 1, advance: 1, exp: 0, lock: true, wear_hero: '0' })
+                bag.push({ guid, id: itemid, lv: 1, rank: 1, advance: 1, exp: 0, lock, wear_hero: '0' })
                 granted.push(withProfileDisplayItem({ itemtype, itemid, itemnum: 1, guid: String(guid) }))
             }
             state.nextEssenceGuid = next

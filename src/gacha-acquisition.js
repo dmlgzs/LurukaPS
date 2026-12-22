@@ -118,7 +118,8 @@ export function grantGachaAcquisition(tables, state, item, { extra = true } = {}
         firstGet = newHero
     } else {
         firstGet = firstSoulessenceAcquisition(state, item.itemid)
-        delivered.push(...grantRewards(tables, state, [item]))
+        // Table rarity 2 is blue (three stars). Only the main draw gets this lock policy.
+        delivered.push(...grantRewards(tables, state, [item], 0, { soulessenceLock: config.rarity !== 2 }))
     }
     const additions = extra ? extraRewards(tables, item.itemtype === 1 ? 1 : 2, config.rarity, count) : []
     delivered.push(...grantRewards(tables, state, additions))
