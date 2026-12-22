@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { RequestKernel } from './request-kernel.js'
 import { forkWorldObjects } from './world-object-draft.js'
 import { refreshRandomHabitats } from './world-random-habitats.js'
 import { refreshWorldEnemyRespawns } from './world-enemy-respawn.js'
@@ -960,6 +961,7 @@ export class Game {
         } = {},
     ) {
         this.announcementBaseUrl = 'http://127.0.0.1:20001/'
+        this.requests = new RequestKernel()
         this.syncOptimization = syncOptimization
         this.queryReadOptimization = queryReadOptimization
         ensure(
@@ -1282,11 +1284,21 @@ export class Game {
         return this.dispatch(session, frame)
     }
     dispatch(session, frame, commitOwner) {
-        return withCultRankSource(this.activities.cultRankReader, () =>
-            withPetAcquisitionRequest(() =>
-                withCurrencySpendingRequest(() => this.dispatchRequest(session, frame, commitOwner)),
-            ),
-        )
+        const execute = () =>
+            withCultRankSource(this.activities.cultRankReader, () =>
+                withPetAcquisitionRequest(() =>
+                    withCurrencySpendingRequest(() => this.dispatchRequest(session, frame, commitOwner)),
+                ),
+            )
+        // Login establishes identity inside the existing atomic route. Stateless
+        // liveness probes never read player state and must not wait for disk.
+        const name = this.protocol.byId.get(frame.id)?.name
+        if (!session.id || name === 'CSProtoPing' || name === 'CSProtoHeartbeat') return execute()
+        return this.requests.run(session.id, execute, session.entered ? commitOwner : undefined, {
+            // A synchronous administrative audit lease cannot escape into a
+            // later callback after Store.withCommitHook has released it.
+            wait: !this.store.commitHook,
+        })
     }
     dispatchRequest(session, frame, commitOwner) {
         const packets = withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame, commitOwner))
