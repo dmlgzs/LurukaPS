@@ -224,7 +224,8 @@ import {
     activePeriodDue,
 } from './daily-active.js'
 import { announcementSnapshot } from './announcements.js'
-import { optimizeSyncPackets } from './sync-delta.js'
+import { optimizeSyncPackets, finishPreparedSync } from './sync-delta.js'
+import { SyncPlan } from './sync-plan.js'
 import { registerRepeatEvent } from './handlers/repeat-event.js'
 import { claimRepeatFirstPass } from './repeat-event-rewards.js'
 import { repeatFormationBefore, validateRepeatFormation } from './repeat-formation.js'
@@ -1179,17 +1180,17 @@ export class Game {
         })
         return true
     }
-    packet(id, value = {}, meta = {}) {
+    packet(id, value = {}, meta = {}, plan) {
         const e = typeof id === 'number' ? this.protocol.byId.get(id) : this.protocol.byName.get(id)
         if (!e?.rsp) throw Error(`No response schema for ${id}`)
         if (e.name === 'CSProtoTaskSync' && value.tasks !== undefined)
             value = projectTaskHistory((this.taskHistoryGraphs ??= new TaskGraphs(this.tables)), value)
+        const wire = playerDataWire(e.rsp, value, { tables: this.tables, protocol: this.protocol }),
+            planned = plan?.packet(e, wire, meta)
+        if (planned) return planned
         return {
             id: e.id,
-            payload: this.protocol.encode(
-                e.rsp,
-                playerDataWire(e.rsp, value, { tables: this.tables, protocol: this.protocol }),
-            ),
+            payload: this.protocol.encode(e.rsp, wire),
             ...meta,
         }
     }
@@ -1310,6 +1311,8 @@ export class Game {
         if (entry?.name !== 'CSProtoPing' && entry?.name !== 'CSProtoHeartbeat') session.combatEnergyWakeMs = 0
         if (session.entered && ['CSProtoEnterGame', 'CSProtoRenterGame'].includes(entry?.name))
             this.abyssTickOwners.set(session.id, session)
+        const prepared = finishPreparedSync(this.protocol, session, packets, this.syncOptimization)
+        if (prepared) return prepared
         if (!this.syncOptimization) return packets
         const taskId = ['CSProtoTaskClientCondAfter', 'CSProtoTaskClientAfter', 'CSProtoTaskAccept'].includes(
             entry?.name,
@@ -2144,6 +2147,14 @@ export class Game {
             e.id,
             (state, transaction) => {
                 repairEmptyCampaignRuntime(state)
+                const syncPlan =
+                    this.syncOptimization &&
+                    transactionPolicy?.asyncCommit === false &&
+                    !this.store.commitHook &&
+                    !deferredMessages.has(e.name) &&
+                    !combatNotice
+                        ? new SyncPlan(this.protocol, session)
+                        : null
                 const battleReport = e.name === 'CSProtoBattleInfoReduce'
                 const homeRevision = state.homeRevision || 0
                 const petRevision = state.petRevision || 0
@@ -2169,7 +2180,7 @@ export class Game {
                         }
                         if (!Object.keys(value).length) return null
                     }
-                    return this.packet(name, value, meta)
+                    return this.packet(name, value, meta, syncPlan)
                 }
                 const emit = (target, name, value, meta) => {
                     // Same-scene pose/object deltas do not replay mode or encounters.
@@ -2287,7 +2298,8 @@ export class Game {
                     this.teamV2.observe(context, battleTeamRead)
                     refreshRandomHabitats(context)
                     refreshWorldEnemyRespawns(context, { checkBlocked: true })
-                    return [...before, reply(response || {}), ...pushes]
+                    const packets = [...before, reply(response || {}), ...pushes]
+                    return syncPlan ? syncPlan.finish(packets, e.name) : packets
                 }
                 // Ordinary observers also touch production. Reuse the loaded
                 // draft even after failed EnterGame. Only a missing model and
@@ -2766,7 +2778,15 @@ export class Game {
                     systemPlan?.ids ?? [],
                 )
                 observation?.finish(state, delivered.length - packets.length - pushes.length, before, calendar)
-                return delivered
+                return syncPlan
+                    ? syncPlan.finish(
+                          delivered,
+                          e.name,
+                          ['CSProtoTaskClientCondAfter', 'CSProtoTaskClientAfter', 'CSProtoTaskAccept'].includes(e.name)
+                              ? r.task_id
+                              : undefined,
+                      )
+                    : delivered
             },
             mountActionPersistence(
                 systemUnlockPersistence(

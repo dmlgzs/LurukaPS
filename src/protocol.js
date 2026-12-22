@@ -198,7 +198,7 @@ export class Protocol {
         }
         return this.#prepared.size
     }
-    encode(name, value) {
+    encode(name, value, prepare) {
         if (!name) return Buffer.alloc(0)
         const type = this.type(name)
         // Reject silently discarded field names, including nested objects.
@@ -206,6 +206,7 @@ export class Protocol {
         const msg = type.fromObject(value)
         const error = type.verify(msg)
         if (error) throw Error(`${name}: ${error}`)
+        if (typeof prepare === 'function') return prepare(type, msg)
         return Buffer.from(type.encode(msg).finish())
     }
     checkFields(type, value) {

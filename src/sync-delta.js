@@ -38,6 +38,47 @@ const names = new Set([
     'CSProtoWorldMapMarkListSync',
     'CSProtoPlayableSync',
 ])
+const snapshots = new WeakMap(),
+    prepared = new WeakMap()
+export const canPlanSync = (name) => names.has(name)
+export const recordSyncSnapshot = (packet, snapshot) => snapshots.set(packet, snapshot)
+
+function withPayload(packet, payload) {
+    if (!snapshots.has(packet)) return { ...packet, payload }
+    const fields = Object.getOwnPropertyDescriptors(packet)
+    fields.payload = { value: payload, enumerable: true, configurable: true, writable: true }
+    return Object.defineProperties({}, fields)
+}
+
+// A synchronous durable transaction can prepare its private SENT delta before
+// SQL, but publishes neither the cache nor packets until Store has committed.
+export function prepareSyncPackets(protocol, session, packets, name, taskId) {
+    const before = session.syncCache,
+        shadow = { id: session.id, syncCache: before },
+        result = optimizeSyncPackets(protocol, shadow, packets, name, taskId)
+    for (const packet of result) void packet.payload
+    if (session.syncCache !== before) {
+        for (const packet of packets) void packet.payload
+        return packets
+    }
+    prepared.set(result, { session, before, cache: shadow.syncCache, packets, name, taskId })
+    return result
+}
+export function finishPreparedSync(protocol, session, packets, enabled) {
+    const batch = prepared.get(packets)
+    if (!batch || batch.session !== session) return
+    prepared.delete(packets)
+    if (enabled && session.syncCache === batch.before) {
+        session.syncCache = batch.cache
+        return packets
+    }
+    // Unknown invalidations rebase against the original validated snapshots.
+    const result = enabled
+        ? optimizeSyncPackets(protocol, session, batch.packets, batch.name, batch.taskId)
+        : batch.packets
+    for (const packet of result) void packet.payload
+    return result
+}
 const nonempty = (value) => Object.keys(value).some((key) => !Array.isArray(value[key]) || value[key].length > 0)
 class Delta {
     constructor(cache, force, taskId, forceActive, copyBuckets = false) {
@@ -339,7 +380,11 @@ function optimizeSyncPacketsDraft(protocol, session, packets, requestName = '', 
     // not deduplicate in packet() creation order (pushBefore can reorder it).
     const decoded = new Map()
     const read = (packet) => {
-        if (!decoded.has(packet)) decoded.set(packet, protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload))
+        if (!decoded.has(packet))
+            decoded.set(
+                packet,
+                snapshots.get(packet) ?? protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload),
+            )
         return decoded.get(packet)
     }
     const scene = packets.some(
@@ -407,7 +452,7 @@ function optimizeSyncPacketsDraft(protocol, session, packets, requestName = '', 
             (name === 'CSProtoObjBattleInfoSync' && (requestName === 'CSProtoBattleInfoReduce' || restoreBattleCache))
         if (keep) result.push(packet)
         else if (nonempty(output))
-            result.push({ ...packet, payload: protocol.encode(protocol.byId.get(packet.id).rsp, output) })
+            result.push(withPayload(packet, protocol.encode(protocol.byId.get(packet.id).rsp, output)))
     }
     session.syncCache = cache
     return result
