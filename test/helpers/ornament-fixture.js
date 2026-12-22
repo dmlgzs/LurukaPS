@@ -5,11 +5,11 @@ import { Store } from '../../src/store.js'
 import { Game } from '../../src/game.js'
 import { createCustomOrnaments } from '../../src/ornaments.js'
 
-export function ornamentFixture(name, { filename = ':memory:' } = {}) {
+export function ornamentFixture(name, { filename = ':memory:', layoutVersion } = {}) {
     const config = configuration(),
         tables = new Tables(config.tables),
         protocol = new Protocol(config.base),
-        store = new Store(filename),
+        store = new Store(filename, { layoutVersion }),
         game = new Game(protocol, store, tables),
         session = {}
     let seq = 1

@@ -1,5 +1,5 @@
 import { recordNoviceCounter } from './novice-counters.js'
-import { editStacks, trackedRows, changedRows, stackMaximum } from './dirty-rows.js'
+import { editStacks, trackedRows, changedRows, stackMaximum, readBag } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { syncCurrencyMirrors } from './currency.js'
@@ -24,6 +24,28 @@ export function inventoryChanged(before, bag) {
         }
     }
     return JSON.stringify({ items: before }) !== JSON.stringify(bag)
+}
+// Current5008 applies stack rows by GUID, including zero-count removals.
+// Reuse the transaction's existing row journal; unknown edits retain a full bag.
+export function inventorySync(before, bag) {
+    if (!Array.isArray(before) || !simpleBag(bag)) return bag
+    const keys = changedRows(before, bag.items)
+    if (!keys) return bag
+    const positions = [...keys].map(Number).sort((a, b) => a - b),
+        items = []
+    for (const i of positions) {
+        const row = bag.items[i]
+        if (
+            !Number.isSafeInteger(i) ||
+            i < 0 ||
+            !row ||
+            row.guid === undefined ||
+            (before[i] && (before[i].guid !== row.guid || before[i].itemid !== row.itemid))
+        )
+            return bag
+        items.push(row)
+    }
+    return { items }
 }
 export function upgradeInventory(state, publishedItems) {
     // A combat draft can defer opening the bag. Its immutable rows keep
@@ -94,7 +116,8 @@ export function aggregateCosts(items) {
 }
 export function spend(state, costs, gold = 0, now = Math.floor(Date.now() / 1000)) {
     ensure(Number.isSafeInteger(gold) && gold >= 0, 'Invalid gold cost')
-    const bag = state.player.sbag_infos.items
+    const view = readBag(state.player).items,
+        bag = Object.isFrozen(view) && trackedRows(view) ? view : state.player.sbag_infos.items
     ensure(state.player.basic_info.gold >= gold, 'Insufficient gold', ErrorCode.ItemNotEnough)
     const plan = []
     for (const [id, count] of costs) {

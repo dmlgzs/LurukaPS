@@ -278,10 +278,12 @@ export function registerHeroEquipment(on, publishEquipment) {
         // No verified reason_itemnum_change entry exists for this operation.
         return { rewards: { rewards, src: rewardSource(c.tables, 'runeCompose') }, equip: r.equip ?? false }
     })
-    const publishOrnaments = (c, removed = []) => {
+    const publishOrnaments = (c, removed = [], changed = c.state.ornaments ?? [], publish = publishEquipment) => {
         c.state.ornamentRevision = (c.state.ornamentRevision ?? 0) + 1
-        c.pushBefore('CSProtoUpdateOrnament', { ornaments: c.state.ornaments ?? [], guid: removed })
-        publishEquipment({ ...c, push: c.pushBefore })
+        const smeltNum = c.state.ornamentSmeltNum || 0
+        c.pushBefore('CSProtoUpdateOrnament', { ornaments: changed, guid: removed, smelt_num: smeltNum })
+        c.ornamentSync = { revision: c.state.ornamentRevision, smeltNum }
+        publish({ ...c, push: c.pushBefore })
     }
     on('SmeltOrnament', (c, r) => {
         // The current global bag UI omits build_guid; its manager only sends
@@ -321,30 +323,35 @@ export function registerHeroEquipment(on, publishEquipment) {
         publishOrnaments(c, [...plan.consumed])
         return { rewards, src: rewardSource(c.tables, 'ornamentStar') }
     })
-    on('UpgradeOrnament', (c, r) => {
-        requirePlayerOutOfBattle(c, 1013)
-        const item = c.state.ornaments?.find((item) => item.guid === r.u32)
-        ensure(item, 'Ornament not owned', ErrorCode.OrnamentNotExist)
-        const plan = nextOrnamentLevel(c.tables, item),
-            bag = new Map(),
-            currency = new Map()
-        for (const cost of plan.costs) {
-            const target = cost.itemtype === 3 ? bag : currency
-            const total = (target.get(cost.itemid) ?? 0) + cost.itemnum
-            ensure(
-                Number.isSafeInteger(total) && total <= 0xffffffff,
-                'Ornament upgrade cost overflow',
-                ErrorCode.GameConfig,
-            )
-            target.set(cost.itemid, total)
-        }
-        spend(c.state, bag, 0, c.now)
-        for (const [id, amount] of currency) spendCurrency(c.state, id, amount)
-        item.lv = plan.level
-        recordOrnamentEnhancement(c.state)
-        publishOrnaments(c)
-        return {}
-    })
+    on(
+        'UpgradeOrnament',
+        (c, r) => {
+            requirePlayerOutOfBattle(c, 1013)
+            const item = c.state.ornaments?.find((item) => item.guid === r.u32)
+            ensure(item, 'Ornament not owned', ErrorCode.OrnamentNotExist)
+            const plan = nextOrnamentLevel(c.tables, item),
+                bag = new Map(),
+                currency = new Map()
+            for (const cost of plan.costs) {
+                const target = cost.itemtype === 3 ? bag : currency
+                const total = (target.get(cost.itemid) ?? 0) + cost.itemnum
+                ensure(
+                    Number.isSafeInteger(total) && total <= 0xffffffff,
+                    'Ornament upgrade cost overflow',
+                    ErrorCode.GameConfig,
+                )
+                target.set(cost.itemid, total)
+            }
+            spend(c.state, bag, 0, c.now)
+            for (const [id, amount] of currency) spendCurrency(c.state, id, amount)
+            item.lv = plan.level
+            recordOrnamentEnhancement(c.state)
+            // The level changes worn attributes, not the hero/soul/pet profiles.
+            publishOrnaments(c, [], [item], syncBattle)
+            return {}
+        },
+        { local: true, asyncCommit: false },
+    )
     on('MoveOrnament', (c, r) => {
         const hero = ownedHero(c.state, r.hero_id)
         const item = c.state.ornaments?.find((entry) => entry.guid === r.ornament_guid)

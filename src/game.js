@@ -266,7 +266,7 @@ import {
 } from './handlers/playable-lifecycle.js'
 import { registerPetSkill } from './handlers/pet-skill.js'
 import { registerRoulette, roulettePayload } from './handlers/roulette.js'
-import { upgradeInventory, inventoryBefore, inventoryChanged } from './inventory.js'
+import { upgradeInventory, inventoryBefore, inventoryChanged, inventorySync } from './inventory.js'
 import { registerMonthly, monthlyPayload } from './monthly-card.js'
 import { registerPlayableSaves } from './handlers/playable-saves.js'
 import { registerLocalPayments } from './handlers/local-payments.js'
@@ -2584,8 +2584,11 @@ export class Game {
                               }),
                           ]
                         : []
+                // A later award/revision must still use the normal additional sync.
                 const ornamentSync =
-                    (state.ornamentRevision || 0) !== ornamentRevision
+                    (state.ornamentRevision || 0) !== ornamentRevision &&
+                    (context.ornamentSync?.revision !== state.ornamentRevision ||
+                        context.ornamentSync?.smeltNum !== (state.ornamentSmeltNum || 0))
                         ? [
                               this.packet('CSProtoUpdateOrnament', {
                                   ornaments: (state.ornaments || []).filter(
@@ -2639,7 +2642,7 @@ export class Game {
                         ? assetChanged(state.player, 'sbag_infos', original)
                         : inventoryChanged(bagBefore, readBag(state.player))
                 )
-                    playerDelta.sbag_infos = state.player.sbag_infos
+                    playerDelta.sbag_infos = inventorySync(bagBefore, state.player.sbag_infos)
                 if (
                     original
                         ? assetChanged(state.player, 'soulessence_infos', original)
