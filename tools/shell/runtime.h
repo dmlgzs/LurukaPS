@@ -8,6 +8,7 @@ enum { SITE_Start,SITE_LaunchOptionStart,SITE_InfoEnableSdk,SITE_AppEnableSdk,
     SITE_UriCtor,SITE_UriAbsolute,SITE_UriIsAbsolute,SITE_BestGetUri,SITE_BestSetUri,SITE_BestSend,
     SITE_HttpGetUri,SITE_HttpSetUri,SITE_HttpSend,SITE_UnityUrl,SITE_PersistentPath,SITE_RestartFullPath,
     SITE_CapturePack,SITE_CaptureUnpack,SITE_CameraClear,SITE_SdkManagerLogin,SITE_SdkUserInfo,SITE_ServerSelectStart,SITE_ServerSelectConfirm,SITE_AntiHXInit,SITE_AntiHXSet,
+    SITE_LaunchOptionsOpen,SITE_LaunchOptionsBoard,SITE_LaunchOptionsOuter,SITE_LaunchOptionsLocal,SITE_LaunchOptionsComplete,
     SITE_TouchMultiPlatform,SITE_TouchBehaviorPlatform,SITE_TouchUIPlatform,SITE_TouchUIContext,SITE_COUNT };
 static Site sites[SITE_COUNT];
 static BYTE site_installed[SITE_COUNT];
@@ -39,6 +40,7 @@ typedef struct {
     const void *(*field_type)(void *);
     size_t (*object_size)(void *);
     void *(*object_new)(void *);
+    void *(*class_from_type)(const void *);
     void *(*invoke)(const void *,void *,void **,void **);
     uint32_t (*gc_new)(void *,BYTE);
     void *(*gc_target)(uint32_t);
@@ -144,6 +146,11 @@ static const MethodSpec method_specs[SITE_COUNT]={
     {"PageServerChoose.SuccessSelect","","PageServerChoose","SuccessSelect","System.Void",0,0,{0}},
     {"I18NManager._InitAntiHXConfig","Lens.Gameplay.Managers.I18NManager","I18NManager","_InitAntiHXConfig","System.Void",0,0,{0}},
     {"I18NManager.AntiHXEnabled.set","Lens.Gameplay.Managers.I18NManager","I18NManager","set_AntiHXEnabled","System.Void",1,1,{"System.Boolean"}},
+    {"AzurShell.OpenLaunchOptions","Azur","AzurShell","OpenLaunchOptions","System.Void",0,0,{0}},
+    {"AppLaunchOptionsUI.OpenOptionsBoard","Lens.Gameplay.Managers","AppLaunchOptionsUI","OpenOptionsBoard","System.Void",0,2,{"Lens.LaunchOptions","System.Action<Lens.LaunchOptions>"}},
+    {"LaunchOptions.GetOuter","Lens","LaunchOptions","GetOuter","Lens.LaunchOptions",1,0,{0}},
+    {"LaunchOptions.GetLocalOrDefault","Lens","LaunchOptions","GetLocalOrDefault","Lens.LaunchOptions",1,0,{0}},
+    {"AzurShell.OnCompleteLaunchOptions","Azur","AzurShell","OnCompleteLaunchOptions","System.Void",0,1,{"Lens.LaunchOptions"}},
     {"MultiPlatformMgr.platformInt","Lens.Framework.Utility","MultiPlatformMgr","set_platformInt","System.Void",1,1,{"System.Int32"}},
     {"BehaviorOnPlatform.platformInt","Lens.Framework.Utility","BehaviorOnPlatform","set_platformInt","System.Void",1,1,{"System.Int32"}},
     {"AppConfigManager.SetUIPlatformOverride","Lens.Framework.Managers","AppConfigManager","SetUIPlatformOverride","System.Void",1,1,{"Lens.Framework.Managers.EAppPlatform"}},

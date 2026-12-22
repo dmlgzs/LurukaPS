@@ -68,7 +68,7 @@ static FieldOffsetFn field_offset;
 static ClassNameFn class_name,class_namespace;
 static RequestFn request_original,request_tt2_original;
 static GetJsonFn get_json_original;
-static BYTE *hook_pages[35];
+static BYTE *hook_pages[36];
 static wchar_t selected_open_id[129];
 static FILE *log_file;
 static wchar_t api_url[1024] = L"http://127.0.0.1:20001";
@@ -513,6 +513,7 @@ static int prepare_hook(BYTE *base,size_t site,const void *callback,size_t index
 #include "runtime_impl.h"
 #include "touch_mode.h"
 #include "server_selection.h"
+#include "launch_options.h"
 #include "anti_hx.h"
 #include "restart_routing.h"
 #include "protocol_capture.h"
@@ -528,7 +529,8 @@ static int install_patches(HMODULE game) {
         staged[i]=1;
         switch (i) {
         case SITE_TouchMultiPlatform: case SITE_TouchBehaviorPlatform: case SITE_TouchUIPlatform: case SITE_TouchUIContext: continue;
-        case SITE_LaunchOptionStart: continue;
+        case SITE_LaunchOptionStart: case SITE_LaunchOptionsBoard: case SITE_LaunchOptionsOuter:
+        case SITE_LaunchOptionsLocal: case SITE_LaunchOptionsComplete: continue;
         case SITE_ServerSelectConfirm:
             memcpy(&server_select_confirm,&sites[i].address,sizeof(server_select_confirm)); continue;
         case SITE_CameraClear: memcpy(&live_camera_clear,&sites[i].address,sizeof(live_camera_clear)); continue;
@@ -561,6 +563,16 @@ static int install_patches(HMODULE game) {
         case SITE_SdkManagerLogin:
             if (!sites[SITE_SdkUserInfo].address || !sites[SITE_SdkUserInfo].method) return 0;
             hook=31; callback=(const void *)sdk_manager_login_replacement; original_slot=&sdk_manager_login_original; break;
+        case SITE_LaunchOptionsOpen:
+            if (!sites[SITE_LaunchOptionsBoard].method || !sites[SITE_LaunchOptionsOuter].method ||
+                !sites[SITE_LaunchOptionsLocal].method || !sites[SITE_LaunchOptionsComplete].method ||
+                !bind_export(runtime_module,"il2cpp_runtime_invoke",&rt.invoke,sizeof(rt.invoke)) ||
+                !bind_export(runtime_module,"il2cpp_class_from_type",&rt.class_from_type,sizeof(rt.class_from_type)) ||
+                !bind_export(runtime_module,"il2cpp_object_new",&rt.object_new,sizeof(rt.object_new)) ||
+                !bind_export(runtime_module,"il2cpp_gchandle_new",&rt.gc_new,sizeof(rt.gc_new)) ||
+                !bind_export(runtime_module,"il2cpp_gchandle_get_target",&rt.gc_target,sizeof(rt.gc_target)) ||
+                !bind_export(runtime_module,"il2cpp_gchandle_free",&rt.gc_free,sizeof(rt.gc_free))) return 0;
+            hook=35; callback=(const void *)launch_options_open; original_slot=&launch_options_open_original; break;
         case SITE_ServerSelectStart:
             if (!sites[SITE_ServerSelectConfirm].address) return 0;
             if (local_account && !rt.invoke &&
@@ -916,6 +928,7 @@ static int identity_self_test(void) {
 }
 #include "runtime_tests.h"
 #include "server_selection_tests.h"
+#include "launch_options_tests.h"
 #include "anti_hx_tests.h"
 #include "local_sdk_tests.h"
 #include "transport_routing_tests.h"
@@ -1002,7 +1015,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     UnityMainFn unity_main=NULL; (void)previous;
     argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if (!argv) return error("Cannot parse arguments");
-    for (i=1;i<argc;++i) if (!wcscmp(argv[i],L"--check") || !wcscmp(argv[i],L"--self-test") || !wcscmp(argv[i],L"--help") || !wcscmp(argv[i],L"--ui-smoke-test") || !wcscmp(argv[i],L"--portable-test") || !wcscmp(argv[i],L"--registry-test") || !wcscmp(argv[i],L"--dpi-check")) check_mode=1;
+    for (i=1;i<argc;++i) if (!wcscmp(argv[i],L"--check") || !wcscmp(argv[i],L"--self-test") || !wcscmp(argv[i],L"--launch-options-test") || !wcscmp(argv[i],L"--help") || !wcscmp(argv[i],L"--ui-smoke-test") || !wcscmp(argv[i],L"--portable-test") || !wcscmp(argv[i],L"--registry-test") || !wcscmp(argv[i],L"--dpi-check")) check_mode=1;
     for (i=1;i<argc;++i) if (!wcscmp(argv[i],L"--console")) {
         if (AllocConsole() || AttachConsole(ATTACH_PARENT_PROCESS)) {
             FILE *stream; stream=_wfreopen(L"CONOUT$",L"w",stderr); (void)stream;
@@ -1012,6 +1025,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     for (i=1;i<argc;++i) {
         if (!wcscmp(argv[i],L"--dpi-check")) { rc=report_dpi_awareness()?0:1; goto done; }
 #ifdef SHELL_SELF_TEST
+        if (!wcscmp(argv[i],L"--launch-options-test")) { rc=launch_options_self_test()?0:1; goto done; }
         if (!wcscmp(argv[i],L"--client-paths-test")) { rc=i+1<argc && client_paths_test(argv[i+1])?0:1; goto done; }
         if (!wcscmp(argv[i],L"--localization-test")) { rc=i+1<argc && localization_test(argv[i+1])?0:1; goto done; }
         if (!wcscmp(argv[i],L"--live-settings-test")) { rc=i+1<argc && live_settings_test(argv[i+1])?0:1; goto done; }

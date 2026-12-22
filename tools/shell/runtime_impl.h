@@ -172,7 +172,7 @@ static int discover_method_layout(void) {
     return 1;
 }
 static int binding_only_site(size_t i) {
-    return i>=SITE_TouchMultiPlatform || i==SITE_ServerSelectConfirm || i==SITE_SdkUserInfo || i==SITE_LaunchOptionStart || i==SITE_LuaDoString || i==SITE_SdkRegister || i==SITE_CameraClear ||
+    return i>=SITE_TouchMultiPlatform || (i>=SITE_LaunchOptionsBoard && i<=SITE_LaunchOptionsComplete) || i==SITE_ServerSelectConfirm || i==SITE_SdkUserInfo || i==SITE_LaunchOptionStart || i==SITE_LuaDoString || i==SITE_SdkRegister || i==SITE_CameraClear ||
         (i>=SITE_UriCtor && i<=SITE_HttpSetUri && i!=SITE_BestSend);
 }
 static int resolve_site(size_t index) {
