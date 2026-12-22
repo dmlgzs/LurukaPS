@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { permanentHeroFavorRecords } from './hero-favor-ownership.js'
 import { effectiveFormationManager } from './formation-scope.js'
+import { readDraftField } from './dirty-rows.js'
 
 // Both current rows12235|2|1 explicitly require equipping one soul on any
 // hero. The general meaning of selector2 is not recovered: support only this
@@ -15,7 +16,7 @@ function wornHeroes(tables, state) {
     // identities, duplicate GUIDs/configs and the current hero projection. It
     // does not require favor=1; the main character remains eligible to wear.
     const owned = permanentHeroFavorRecords(tables, state),
-        souls = state.player?.soulessence_infos?.soulessences
+        souls = readDraftField(state.player, 'soulessence_infos')?.soulessences
     ensure(Array.isArray(souls), 'Invalid owned journey soul roster', ErrorCode.GameConfig)
     const byGuid = new Map()
     for (const soul of souls) {

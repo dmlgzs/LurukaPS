@@ -408,7 +408,8 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
     if (kind === 13002) return heroes.filter((h) => h.hero_lv >= p[0]).length
     if (kind === 13006)
-        return state.player.soulessence_infos.soulessences.filter((s) => s.id > 0 && s.lv >= p[1]).length
+        return readDraftField(state.player, 'soulessence_infos').soulessences.filter((s) => s.id > 0 && s.lv >= p[1])
+            .length
     if (kind === 13035) return permanentPets(state).filter((pet) => pet.lv >= p[1]).length
     if (kind === 12014)
         return (

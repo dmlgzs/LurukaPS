@@ -240,7 +240,7 @@ export function heroModules(tables, state, hero, readOnlyBase = false) {
     ]
     const soul = hero.trail
         ? heroTrialSoulEssence(tables, hero)
-        : state.player.soulessence_infos.soulessences.find((x) => x.guid === hero.wguid)
+        : readDraftField(state.player, 'soulessence_infos').soulessences.find((x) => x.guid === hero.wguid)
     const soulAttributes = new Map(),
         soulSkills = []
     if (soul) {
@@ -345,10 +345,10 @@ export function heroBattleLimits(info, attrs = battleAttributeTotals(info)) {
         throw Error(`Invalid battle limits for ${info.hero_conf_id}`)
     return { hp, sp }
 }
-export function refreshBattleState(tables, state) {
+export function refreshBattleState(tables, state, readOnlyBase = false) {
     const heros = [...state.player.heros_info.heros, ...temporaryHeroes(state)]
         .filter((hero) => currentHeroAvailable(tables, hero))
-        .map((hero) => heroModules(tables, state, hero))
+        .map((hero) => heroModules(tables, state, hero, readOnlyBase))
     const previous = new Map((state.player.heros_info.battle_infos || []).map((x) => [x.hero_id, x]))
     const oldTracked = state.medicine?.tracked
     const suspended = (state.player.heros_info.battle_infos || []).filter((row) =>
@@ -404,7 +404,9 @@ export function syncBattle(
         delete c.state.combat.energyActorKey
         delete c.state.combat.energySpecs
     }
-    const heros = refreshBattleState(c.tables, c.state)
+    // The publisher only reads base rows. Reuse the existing immutable
+    // template product; actor-specific modules and rune additions remain private.
+    const heros = refreshBattleState(c.tables, c.state, true)
     const roster = [...petView(c.state), ...temporaryPets(c.state)],
         pets = []
     for (const [slot, pet] of roster.entries())
