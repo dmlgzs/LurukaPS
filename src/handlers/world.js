@@ -722,12 +722,15 @@ export function registerWorld(on) {
     on('WorldMapPlayerMountStatus', (c, r) => {
         ensure(r.u32 <= 10)
         const w = c.state.world,
-            mounted = w.status === 1 && w.mount && w.mount !== '0'
+            mounted = w.status === 1 && w.mount && w.mount !== '0',
+            previous = w.mount_status ?? 0
         // A report can arrive after a successful leave. It must not restore
         // FLY/GLIDE on foot or leak that old movement mode into the next ride.
         w.mount_status = mounted ? r.u32 : 0
-        // The client owns this movement substate. Echoing WMCT_MOUNT here
-        // re-enters its mount synchronization path after the ride callback.
+        // ReqChangeMountStatus waits for mapData to receive the new movement
+        // state. Keep the same mount identity and publish only real changes;
+        // repeating unchanged reports can re-enter mount setup unnecessarily.
+        if (mounted && w.mount_status !== previous) playerStatusSync({ ...c, push: c.pushBefore }, 17)
         return {}
     })
     on('WorldMapPlayerStatus', (c, r) => {
