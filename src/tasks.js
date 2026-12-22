@@ -1,5 +1,6 @@
 import { clearTaskRangeSignals } from './task-range-signal-state.js'
 import { unlockTriggeredTasks } from './task-triggers.js'
+import { requestRowWrite, requestStateWrite } from './request-writes.js'
 import { currentEmptyVictoryTaskChain } from './task-chain-completion.js'
 import { verifiedStoryCampaignStoryClear } from './story-campaign-story-receipts.js'
 import { hasHistoricalParentDungeonClear } from './story-clear-proof-migration.js'
@@ -796,6 +797,7 @@ export function reconcileTaskBefore(tables, graph, task, node, state) {
 function recordTaskEvent(state, key) {
     if (readDraftField(state, 'taskEvents')?.[key] === 1) return
     mutableTaskEvents(state)[key] = 1
+    requestStateWrite(state, 'taskEvents')
 }
 export function refreshTaskProgress(tables, state) {
     let graphs = automaticGraphs.get(tables)
@@ -966,7 +968,10 @@ export function refreshTaskProgress(tables, state) {
                 dirty = true
             }
         }
-        if (dirty) changed.push(task)
+        if (dirty) {
+            changed.push(task)
+            requestRowWrite(state, 'tasks', task, task.task_id)
+        }
     }
     return changed
 }

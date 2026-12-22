@@ -20,6 +20,7 @@ function current(check) {
 // Repositories own SQL and cache publication; projections own wire ordering.
 export class RequestKernel {
     #queue
+    #invocation
     constructor({ queue = new RequestQueue(), repository, effects, project } = {}) {
         this.#queue = queue
         this.repository = repository
@@ -27,31 +28,50 @@ export class RequestKernel {
         this.project = project
     }
     run(owner, action, isCurrent, options) {
+        const key = requestOwnerKey(owner)
+        if (this.#invocation?.owner === key) throw Error('Nested player request is forbidden')
         return this.#queue.run(
-            owner,
+            key,
             () => {
                 current(isCurrent)
-                return action()
+                return this.#inside(key, 'route', action)
             },
             options,
         )
     }
     execute(owner, command, context = {}) {
         owner = requestOwnerKey(owner)
-        if (!this.repository || typeof command !== 'function' || typeof this.project !== 'function')
+        const program = context.program ?? this
+        if (!program.repository || typeof command !== 'function' || typeof program.project !== 'function')
             throw Error('Incomplete request kernel')
-        return this.run(
-            owner,
-            () => {
-                const opened = this.repository.open(owner, context)
-                return pending(opened)
-                    ? Promise.resolve(opened).then((snapshot) => this.#execute(owner, snapshot, command, context))
-                    : this.#execute(owner, opened, command, context)
-            },
-            context.isCurrent,
-        )
+        const open = () => {
+            const opened = program.repository.open(owner, context)
+            const execute = (snapshot) =>
+                this.#inside(owner, 'command', () =>
+                    this.#execute(owner, snapshot, command, { ...context, snapshot }, program),
+                )
+            return pending(opened) ? Promise.resolve(opened).then(execute) : execute(opened)
+        }
+        // Dispatch already owns its lane. Enter the work unit on this exact
+        // synchronous call stack rather than queueing behind itself. No token
+        // survives an await; asynchronous business mutations remain forbidden.
+        if (this.#invocation?.owner === owner) {
+            if (this.#invocation.phase !== 'route') throw Error('Nested player command is forbidden')
+            current(context.isCurrent)
+            return open()
+        }
+        return this.run(owner, open, context.isCurrent)
     }
-    #execute(owner, snapshot, command, context) {
+    #inside(owner, phase, action) {
+        const previous = this.#invocation
+        this.#invocation = { owner, phase }
+        try {
+            return action()
+        } finally {
+            this.#invocation = previous
+        }
+    }
+    #execute(owner, snapshot, command, context, program) {
         let work,
             prepared,
             committed = false
@@ -77,10 +97,10 @@ export class RequestKernel {
                 validate: snapshot.validate,
             })
             const result = synchronous(command(work, context))
-            this.effects?.flush(work, { context })
+            program.effects?.flush(work, { context })
             // Validate and encode every required packet while changes are
             // private. Projection must not mutate gameplay state.
-            const output = synchronous(this.project(work.view(), result, context))
+            const output = synchronous(program.project(work.view(), result, context))
             const changes = work.seal()
             prepared = synchronous(snapshot.prepare(changes, context))
             if (typeof prepared?.commit !== 'function' || typeof prepared.publish !== 'function')

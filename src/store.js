@@ -256,18 +256,21 @@ export class Store {
         const state = JSON.parse(row.state)
         const baseline = this.#sections.restore(id, row, state, borrow, transaction)
         if (transaction) transaction.baseline = baseline
+        return this.#restoreRuntime(id, row.revision, state, borrow)
+    }
+    #restoreRuntime(id, revision, state, borrow = true, snapshot) {
         const connection = this.#connections.get(id)
-        if (connection?.revision === row.revision && connection.values) {
-            const session = openSession(connection.values)
+        const current = snapshot ?? (connection?.revision === revision ? connection : undefined)
+        if (current?.values) {
+            const session = openSession(current.values)
             if (session.combat) Object.assign(state.combat, session.combat)
             if (session.bossBattleTrace) state.bossBattleTrace = session.bossBattleTrace
         }
-        if (connection?.revision === row.revision) forkAchievementSources(connection, state, true)
+        if (current) forkAchievementSources(current, state, true)
         if (state.combat) {
-            if (connection?.revision === row.revision && connection.energy)
-                Object.assign(state.combat, borrow ? connection.energy : structuredClone(connection.energy))
+            if (current?.energy) Object.assign(state.combat, borrow ? current.energy : structuredClone(current.energy))
             const live = this.#journals.get(id)
-            if (live?.revision !== row.revision) delete state.combat.breakDamageElements
+            if (live?.revision !== revision) delete state.combat.breakDamageElements
             else if (!restoreDamageJournal(state.combat, live.journal, borrow, copyJournal))
                 state.combat.breakDamageElements = borrow ? live.journal : copyJournal(live.journal)
         }
@@ -823,21 +826,34 @@ export class Store {
                   revision: pending.revision,
               }
             : saved
-        const source = this.#sections.requestRows(id, row, prefix?.index)
+        const source = this.#sections.requestRows(id, row, prefix?.index, (state) =>
+            this.#restoreRuntime(id, row.revision, state, true, prefix?.index.session),
+        )
         return {
             owner: String(id),
             revision: row.revision,
             read: source.read,
+            base: source.base,
+            header: source.header,
             validate: source.validate,
-            prepare: (changes) => {
+            prepare: (changes, execution = context) => {
                 if (changes.owner !== String(id) || changes.revision !== row.revision)
                     throw Error('Mismatched request row generation')
+                if (execution.messageId !== context.messageId) throw Error('Mismatched request audit identity')
                 const snap = source.prepare(changes.rows),
                     connection = this.#connections.get(id)
                 if (prefix) {
-                    snap.json = prefix.json
+                    snap.json ??= prefix.json
+                    const merge = (before, after) => {
+                        const values = new Map()
+                        for (const input of [before, after])
+                            for (let i = 0; i < input.length; i += 2) values.set(input[i], input[i + 1])
+                        return [...values].flat()
+                    }
                     snap.changes = {
-                        ...prefix.changes,
+                        core: merge(prefix.changes.core, snap.changes.core),
+                        position: merge(prefix.changes.position, snap.changes.position),
+                        rows: [...prefix.changes.rows, ...snap.changes.rows],
                         collections: [...prefix.changes.collections, ...snap.changes.collections],
                     }
                 }
@@ -847,10 +863,12 @@ export class Store {
                         ...previous,
                         resident: undefined,
                         observation: undefined,
+                        ...(changes.dirtyActors.length ? { energy: undefined } : {}),
                     })
                     // Until all consumers use the common journal, legacy
                     // observers must not inherit an unproven clean baseline.
                     invalidateAchievementSources(session)
+                    execution.prepareIndex?.(snap.index, session)
                     snap.index.session = session
                 }
                 const journal = this.#journals.get(id)
@@ -861,7 +879,7 @@ export class Store {
                         this.#assertWritable(id)
                         if (this.#flight || this.pending.get(id) !== pending)
                             throw Error('Request prefix changed before commit')
-                        if (context.asyncCommit !== false && !this.db.memory && connection) {
+                        if (execution.asyncCommit !== false && !this.db.memory && connection) {
                             const job = {
                                 direct: id,
                                 rows: [

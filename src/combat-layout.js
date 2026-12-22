@@ -27,6 +27,7 @@ import {
     packCollections,
     prepareCollectionUpdates,
     checkCollectionUpdate,
+    requestHeaderValue,
     writableLayouts,
     publishCollections,
     readCollections,
@@ -1069,6 +1070,29 @@ function packGroup(kind, input, old, changes) {
     return group
 }
 const rowKey = (kind, key) => kind + '\0' + key
+function requestParts(path) {
+    const parts = path.split('.')
+    if (parts.some((key) => !key || ['__proto__', 'prototype', 'constructor'].includes(key)))
+        throw Error('Invalid request state path')
+    return parts
+}
+function requestPath(state, path) {
+    for (const key of requestParts(path)) {
+        if (!state || !Object.hasOwn(state, key)) return
+        state = state[key]
+    }
+    return state
+}
+function putRequestPath(state, path, value) {
+    const parts = requestParts(path),
+        leaf = parts.pop()
+    for (const key of parts) {
+        if (!Object.hasOwn(state, key)) state[key] = {}
+        state = state[key]
+    }
+    if (value === undefined) delete state[leaf]
+    else Object.defineProperty(state, leaf, { value, writable: true, configurable: true, enumerable: true })
+}
 export class CombatLayout {
     #collections
     #layouts
@@ -1257,26 +1281,205 @@ export class CombatLayout {
         const index = this.#online.get(id) ?? this.#cache.get(id)
         return index?.revision === revision && index.loginVerified === true
     }
-    requestRows(id, row, baseline) {
-        const previous = baseline ?? this.#index(id, row.revision, 'identity')
-        const read = (source, key) => previous.collections.get(source)?.rows.get(key)?.value
+    requestRows(id, row, baseline, restoreRuntime = (state) => state) {
+        const previous = baseline
+            ? { ...baseline, accountId: id, revision: row.revision }
+            : this.#index(id, row.revision, 'identity')
+        let state
+        const cells = new Map()
+        const base = () => {
+            if (!state) {
+                state = JSON.parse(row.state)
+                this.restore(id, row, state, true, {
+                    snapshot: previous,
+                    eager: 'identity',
+                    sessionRead: true,
+                    local: true,
+                    managedRows: true,
+                })
+                restoreRuntime(state)
+            }
+            return state
+        }
+        const read = (source, key) => {
+            if (source !== '@state') return previous.collections.get(source)?.rows.get(key)?.value
+            if (!cells.has(key)) cells.set(key, freeze({ value: structuredClone(requestPath(base(), key)) }))
+            return cells.get(key)
+        }
         return {
+            base,
+            header: requestHeaderValue,
             read,
-            validate: (source, key, after) => checkCollectionUpdate(source, key, read(source, key), after),
+            validate: (source, key, after) => {
+                if (source === '@state') {
+                    requestPath({}, key)
+                    if (!after || Object.keys(after).length !== 1 || !Object.hasOwn(after, 'value'))
+                        throw Error('Malformed request state cell')
+                } else checkCollectionUpdate(source, key, read(source, key), after)
+            },
             prepare: (edits) => {
-                const delta = prepareCollectionUpdates(previous.collections, edits, freeze)
+                const stateEdits = edits.filter((edit) => edit.source === '@state'),
+                    snapshot = stateEdits.length
+                        ? this.packRequestPaths(id, row, previous, base(), stateEdits)
+                        : {
+                              json: null,
+                              sections: {},
+                              index: { ...previous },
+                              changes: { core: [], position: [], rows: [], collections: [] },
+                          }
+                const delta = prepareCollectionUpdates(
+                    snapshot.index.collections,
+                    edits.filter((edit) => edit.source !== '@state'),
+                    freeze,
+                )
+                if (delta.sizes.size) {
+                    const header = JSON.parse(snapshot.json ?? row.state)
+                    header.__collections = { ...header.__collections }
+                    for (const [name, count] of delta.sizes) header.__collections[name] = count
+                    snapshot.json = JSON.stringify(header)
+                }
                 return {
-                    json: null,
+                    json: snapshot.json,
                     sections: {},
                     index: {
-                        ...previous,
-                        header: this.#online.has(id) ? { state: row.state, revision: row.revision + 1 } : undefined,
+                        ...snapshot.index,
+                        header: this.#online.has(id)
+                            ? { state: snapshot.json ?? row.state, revision: row.revision + 1 }
+                            : undefined,
                         collections: delta.groups,
-                        chars: previous.chars + delta.chars,
+                        chars: snapshot.index.chars + delta.chars,
                     },
-                    changes: { core: [], position: [], rows: [], collections: delta.changes },
+                    changes: { ...snapshot.changes, collections: [...snapshot.changes.collections, ...delta.changes] },
                 }
             },
+        }
+    }
+    // Reuse the existing codecs on the written partitions only. This is not a
+    // second save format: unmentioned rows, collections and columns are borrowed.
+    packRequestPaths(id, row, previous, source, edits) {
+        const before = {},
+            after = {},
+            paths = edits.map((edit) => edit.key)
+        const sorted = paths.slice().sort()
+        if (sorted.some((path, index) => index > 0 && path.startsWith(sorted[index - 1] + '.')))
+            throw Error('Overlapping request state partitions')
+        for (const { key, after: cell } of edits) {
+            putRequestPath(before, key, requestPath(source, key))
+            putRequestPath(after, key, cell.value)
+        }
+        // Currency mirrors are encoded against their canonical basic wallet.
+        for (const input of [before, after])
+            if (input.player?.attr_infos && !input.player.basic_info) input.player.basic_info = source.player.basic_info
+        const plan = new Map(
+            [...this.#layouts].filter(([name]) =>
+                paths.some((path) => name === path || name.startsWith(path + '.') || path.startsWith(name + '.')),
+            ),
+        )
+        const oldCollections = new Map(
+            [...plan.keys()]
+                .filter((name) => previous.collections.has(name))
+                .map((name) => [name, previous.collections.get(name)]),
+        )
+        const kinds = new Set(),
+            keys = new Set()
+        const oldProjection = packCollections(before, oldCollections, freeze, (kind) => kinds.add(kind), plan)
+        const oldCore = packCore(oldProjection.rest)
+        const oldLocation = project(
+            oldProjection.rest,
+            (kind, key) => keys.add(rowKey(kind, key)),
+            (kind) => kinds.add(kind),
+            previous.tails,
+            {},
+        ).position
+        const oldRows = new Map(
+                [...keys].filter((key) => previous.rows.has(key)).map((key) => [key, previous.rows.get(key)]),
+            ),
+            oldGroups = new Map(
+                [...kinds].filter((kind) => previous.groups.has(kind)).map((kind) => [kind, previous.groups.get(kind)]),
+            )
+        const slice = {
+            accountId: id,
+            revision: row.revision,
+            rows: oldRows,
+            groups: oldGroups,
+            collections: oldCollections,
+            core: oldCore,
+            position: oldLocation,
+            tails: previous.tails,
+            partial: true,
+            ordinalSource: previous.rows,
+        }
+        const packed = this.pack(id, after, row.revision, slice),
+            next = packed.index,
+            rows = new Map(previous.rows),
+            groups = new Map(previous.groups),
+            collections = new Map(previous.collections),
+            core = previous.core.slice(),
+            position = previous.position.slice(),
+            header = JSON.parse(row.state),
+            part = JSON.parse(packed.json)
+        for (const column of ['allocators', 'world_context', 'basic_extra']) {
+            const i = coreColumns.indexOf(column)
+            if ((oldCore[i] !== null || next.core[i] !== null) && oldCore[i] !== previous.core[i])
+                throw Error('Request must own the complete composed column: ' + column)
+        }
+        let chars = previous.chars
+        for (const [key, value] of oldRows) {
+            rows.delete(key)
+            chars -= value.chars
+        }
+        for (const [key, value] of next.rows) {
+            rows.set(key, value)
+            chars += value.chars
+        }
+        for (const [key, value] of oldGroups) {
+            groups.delete(key)
+            chars -= value.chars
+        }
+        for (const [key, value] of next.groups) {
+            groups.set(key, value)
+            chars += value.chars
+        }
+        for (const [name, value] of oldCollections) {
+            collections.delete(name)
+            chars -= value.chars
+        }
+        for (const [name, value] of next.collections) {
+            collections.set(name, value)
+            chars += value.chars
+        }
+        const coreChanges = []
+        for (let i = 0; i < core.length; i++)
+            if ((oldCore[i] !== null || next.core[i] !== null) && core[i] !== next.core[i]) {
+                chars +=
+                    (typeof next.core[i] === 'string' ? next.core[i].length : 8) -
+                    (typeof core[i] === 'string' ? core[i].length : 8)
+                core[i] = next.core[i]
+                coreChanges.push(i, core[i])
+            }
+        for (let i = 0; i < position.length; i++)
+            if (oldLocation[i] !== null || next.position[i] !== null) position[i] = next.position[i]
+        for (const path of paths) putRequestPath(header, path, requestPath(part, path))
+        header.__collections = { ...header.__collections }
+        for (const name of plan.keys()) {
+            if (Object.hasOwn(part.__collections, name)) header.__collections[name] = part.__collections[name]
+            else delete header.__collections[name]
+        }
+        header.__v5Rows = rows.size + groupSize(groups)
+        return {
+            json: JSON.stringify(header),
+            sections: {},
+            index: {
+                ...previous,
+                rows,
+                groups,
+                collections,
+                core,
+                position,
+                chars,
+                tails: { ...previous.tails, ...next.tails },
+            },
+            changes: { ...packed.changes, core: coreChanges },
         }
     }
     invalidate(id) {
@@ -1503,8 +1706,14 @@ export class CombatLayout {
         }
         return index
     }
-    restore(id, row, state, borrow, { eager = !borrow, managedRows = false, sessionRead = false, local = false } = {}) {
-        const index = this.#index(id, row.revision, eager)
+    restore(
+        id,
+        row,
+        state,
+        borrow,
+        { eager = !borrow, managedRows = false, sessionRead = false, local = false, snapshot } = {},
+    ) {
+        const index = snapshot ?? this.#index(id, row.revision, eager)
         if (borrow && !sessionRead && eager !== 'identity') index.remote?.open?.()
         if (state.__v5Rows !== index.rows.size + groupSize(index.groups))
             throw Error('Incomplete v5 player rows for ' + id)
@@ -1749,8 +1958,19 @@ export class CombatLayout {
                 old = previous.rows.get(k)
             if (ordinal === undefined) {
                 const min = order.get(kind) ?? 0
-                ordinal = old && old.ordinal >= min ? old.ordinal : min
-                order.set(kind, ordinal + 1)
+                if (previous.partial) {
+                    ordinal = old?.ordinal
+                    if (ordinal === undefined) {
+                        let next = order.get(kind)
+                        if (next === undefined) {
+                            next = 0
+                            for (const row of previous.ordinalSource.values())
+                                if (row.kind === kind) next = Math.max(next, row.ordinal + 1)
+                        }
+                        ordinal = next
+                    }
+                } else ordinal = old && old.ordinal >= min ? old.ordinal : min
+                if (!previous.partial || !old) order.set(kind, ordinal + 1)
             }
             let row = old
             if (actorFields.has(kind)) {

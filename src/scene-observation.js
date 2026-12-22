@@ -95,7 +95,7 @@ function quiet(game, session, state, from, now, ms, workPlan) {
         !Number.isSafeInteger(ms) ||
         state.heroFood ||
         state.mountNoFoodRuntime ||
-        state.itemShortcuts?.length ||
+        (!workPlan.handlesShortcuts && state.itemShortcuts?.length) ||
         Object.keys(state.medicine?.tracked ?? {}).length ||
         Object.values(state.combat?.friendlyPets ?? {}).some((row) => row.alive_state === 1) ||
         Object.values(state.home?.productionJobs ?? {}).some((rows) => rows.length) ||
@@ -127,6 +127,10 @@ function quiet(game, session, state, from, now, ms, workPlan) {
         if (day(now) !== day(from) || visibilityTimes.some((at) => from < at && at <= now)) return false
     }
     return true
+}
+export function ordinaryRequestQuiet(game, session, state, from, now, ms, capabilities = {}) {
+    const plan = { ...capabilities }
+    return quiet(game, session, state, from, now, ms, plan) ? plan : null
 }
 
 export function sceneObservation(game, session, now, ms, canReuse = true) {

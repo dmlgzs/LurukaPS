@@ -606,16 +606,25 @@ export function notifyWorldBossAchievements(c) {
     notifyConditionAchievements(c, 'world-boss')
 }
 
-export function notifyConditionAchievements(c, sourceKey) {
-    const selection = achievementCatalogue(c.tables).bySource.get(sourceKey)
+export function notifyAchievementSelection(c, selection) {
     if (!selection?.size) return
     // A deferred combat draft borrows the ledger. Own it only when this
     // source actually changed, then use the same generic observer and wire.
     const newlyFinished = []
     const changed = observeRows(c.state, 'achievements', 'entries', () =>
-        observeAchievements(c.tables, c.state, c.now, selection, undefined, newlyFinished),
+        observeAchievements(c.tables, c.state, c.now, selection, c.achievementDeadlines, newlyFinished),
     )
-    if (changed.length) publishAchievementChanges(c, changed, newlyFinished)
+    if (changed.length) {
+        if (c.projectAchievementChanges) c.projectAchievementChanges(changed, newlyFinished)
+        else publishAchievementChanges(c, changed, newlyFinished)
+    }
+    return changed
+}
+export function publishSelectedAchievements(c, changed, newlyFinished) {
+    publishAchievementChanges(c, changed, newlyFinished)
+}
+export function notifyConditionAchievements(c, sourceKey) {
+    return notifyAchievementSelection(c, achievementCatalogue(c.tables).bySource.get(sourceKey))
 }
 
 export function notifyCultRankAchievements(c) {

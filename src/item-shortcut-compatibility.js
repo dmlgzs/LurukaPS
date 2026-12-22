@@ -4,6 +4,7 @@ import policy from '../configs/item-shortcut-compatibility.json' with { type: 'j
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { observeArtifactSource } from './source-diagnostics.js'
+import { requestStateWrite } from './request-writes.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
@@ -112,6 +113,7 @@ export function compileItemShortcutCompatibility(items, source = policy) {
                 })),
             ],
         }
+        requestStateWrite(state, 'itemShortcutCompatibility')
         return true
     }
     return { retired, validate, remember }

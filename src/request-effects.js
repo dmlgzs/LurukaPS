@@ -12,10 +12,13 @@ function add(index, field, rule) {
 }
 function select(index, row, selected) {
     if (!index) return
-    for (const rule of index.any) selected.add(rule)
-    if (row.operation !== 'update') for (const rule of index.structural) selected.add(rule)
+    const accept = (binding) => {
+        if (!binding.test || binding.test(row)) selected.add(binding.rule)
+    }
+    for (const binding of index.any) accept(binding)
+    if (row.operation !== 'update') for (const binding of index.structural) accept(binding)
     const fields = row.operation === 'update' ? row.fields : index.fields.keys()
-    for (const field of fields) for (const rule of index.fields.get(field) ?? []) selected.add(rule)
+    for (const field of fields) for (const binding of index.fields.get(field) ?? []) accept(binding)
 }
 
 // One compiled dependency index serves every owner. It contains functions and
@@ -38,6 +41,9 @@ export class RequestEffects {
             names.add(definition.id)
             const rule = Object.freeze({ id: definition.id, run: definition.run, order })
             for (const read of definition.reads ?? []) {
+                if (read.test !== undefined && typeof read.test !== 'function')
+                    throw Error('Invalid effect input predicate')
+                const binding = { rule, test: read.test }
                 if (typeof read.source !== 'string' || !read.source) throw Error('Invalid effect source')
                 let source = this.#sources.get(read.source)
                 if (!source) this.#sources.set(read.source, (source = { all: bucket(), keys: new Map() }))
@@ -47,13 +53,13 @@ export class RequestEffects {
                     index = source.keys.get(key)
                     if (!index) source.keys.set(key, (index = bucket()))
                 }
-                if (read.fields === undefined) add(index, undefined, rule)
+                if (read.fields === undefined) add(index, undefined, binding)
                 else if (!Array.isArray(read.fields)) throw Error('Invalid effect field list')
-                else if (!read.fields.length) index.structural.add(rule)
+                else if (!read.fields.length) index.structural.add(binding)
                 else
                     for (const field of read.fields) {
                         if (typeof field !== 'string' || !field) throw Error('Invalid effect field')
-                        add(index, field, rule)
+                        add(index, field, binding)
                     }
             }
             for (const type of definition.facts ?? []) {

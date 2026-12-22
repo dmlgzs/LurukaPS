@@ -1,3 +1,4 @@
+import { requestRowWrite, requestProgressWrite } from './request-writes.js'
 // Revision tokens never retain a save or a previous row. Only immutable
 // dictionaries originating in the published index qualify for sparse writes.
 const versions = new WeakMap()
@@ -90,6 +91,24 @@ export function acceptAchievementSources(state, tables, now, deadlines, entrySou
             entry: !!entrySources,
         })
     else achievementChanges.delete(state)
+}
+// The row engine has consumed its complete write journal. Rebind the accepted
+// read tokens to the private next index without changing the old generation.
+export function carryAchievementObservation(base, target, entries, items, tables, now, deadlines) {
+    const prior = achievementChanges.get(base)
+    if (!prior || prior.invalidated || prior.tables !== tables) return false
+    if (entries && !trackedRows(entries)) publishRows(entries)
+    if (items && !trackedRows(items)) publishRows(items)
+    achievementChanges.set(target, {
+        ...prior,
+        now,
+        entry: false,
+        entries: versions.get(entries) ?? entries,
+        bag: versions.get(items),
+        dirty: new Set(),
+        deadlines: new Map([...(prior.deadlines ?? []), ...(deadlines ?? [])]),
+    })
+    return true
 }
 export function achievementSourcesDue(state, tables, now) {
     const prior = achievementChanges.get(state)
@@ -245,6 +264,7 @@ export function editStacks(state, apply) {
     if (parent) link(parent, next, [...keys])
     else Object.freeze(next)
     bag.items = next
+    for (const key of keys) requestRowWrite(state, 'player.sbag_infos.items', next[key])
     return result
 }
 // The two progress observers replace complete rows and return exactly the
@@ -255,11 +275,14 @@ export function observeRows(state, root, field, observe) {
     const parent = versions.get(base)
     if (!parent) {
         state[root] = structuredClone(source)
-        return observe()
+        const ids = observe()
+        requestProgressWrite(state, root, field, ids)
+        return ids
     }
     const draft = (state[root] = { ...source })
     const ids = observe()
     sealProgressRows(base, draft[field], ids)
+    requestProgressWrite(state, root, field, ids)
     return ids
 }
 // Share the existing progress finalizer with producers that must retain their

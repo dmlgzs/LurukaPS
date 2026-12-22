@@ -2,6 +2,7 @@ import { invalidateTrackedHeroes, observeAcceptedHeroVitals } from './medicine-s
 import { numericGeneAttributes } from './pet-gene-numeric.js'
 import { petView } from './roster-draft.js'
 import { readDraftField } from './dirty-rows.js'
+import { requestStateWrite } from './request-writes.js'
 import { geneStartupSkills } from './pet-dna-skills.js'
 import { vehicleBattleAttributes } from './vehicles.js'
 import { petSoulAttributes } from './pet-star-soul.js'
@@ -345,20 +346,26 @@ export function heroBattleLimits(info, attrs = battleAttributeTotals(info)) {
         throw Error(`Invalid battle limits for ${info.hero_conf_id}`)
     return { hp, sp }
 }
-export function refreshBattleState(tables, state, readOnlyBase = false) {
-    const heros = [...state.player.heros_info.heros, ...temporaryHeroes(state)]
+export function refreshBattleState(tables, state, readOnlyBase = false, actorIds = null) {
+    const info = actorIds === null ? state.player.heros_info : readDraftField(state.player, 'heros_info'),
+        roster = info.heros,
+        oldInfos = info.battle_infos || []
+    const heros = [...roster, ...temporaryHeroes(state)]
+        .filter((hero) => actorIds === null || actorIds.has(hero.guid))
         .filter((hero) => currentHeroAvailable(tables, hero))
         .map((hero) => heroModules(tables, state, hero, readOnlyBase))
-    const previous = new Map((state.player.heros_info.battle_infos || []).map((x) => [x.hero_id, x]))
-    const oldTracked = state.medicine?.tracked
-    const suspended = (state.player.heros_info.battle_infos || []).filter((row) =>
-        state.player.heros_info.heros.some((hero) => hero.guid === row.hero_id && !currentHeroAvailable(tables, hero)),
-    )
+    const previous = new Map(oldInfos.map((x) => [x.hero_id, x]))
+    const oldTracked = readDraftField(state, 'medicine')?.tracked
+    const suspended = actorIds
+        ? []
+        : oldInfos.filter((row) =>
+              roster.some((hero) => hero.guid === row.hero_id && !currentHeroAvailable(tables, hero)),
+          )
     if (suspended.length) {
         state.compatibilityDiagnostics ??= {}
         state.compatibilityDiagnostics.suspendedHeroBattleInfos = suspended
     }
-    state.player.heros_info.battle_infos = heros.map((h) => {
+    const refreshed = heros.map((h) => {
         const { hp: maxhp, sp: maxsp } = heroBattleLimits(h)
         const old = previous.get(h.hero_guid)
         const oldHp =
@@ -376,24 +383,43 @@ export function refreshBattleState(tables, state, readOnlyBase = false) {
         // Repair the old retry helper's unsupported GroupHero field. Killer
         // data belongs in the entity/ObjBattleInfo stream,not the player DTO.
         delete result.final_blow_guid
-        return result
+        const keys = Object.keys(result)
+        return actorIds !== null &&
+            old &&
+            keys.length === Object.keys(old).length &&
+            keys.every((key) => Object.is(result[key], old[key]))
+            ? old
+            : result
     })
-    state.battleHpUnitsVersion = 1
+    const updates = new Map(refreshed.map((row) => [row.hero_id, row])),
+        next = actorIds ? oldInfos.map((row) => updates.get(row.hero_id) ?? row) : refreshed
+    if (actorIds) for (const row of refreshed) if (!previous.has(row.hero_id)) next.push(row)
+    if (actorIds === null || next.length !== oldInfos.length || next.some((row, index) => row !== oldInfos[index])) {
+        state.player.heros_info = { ...info, battle_infos: next }
+        requestStateWrite(state, 'player.heros_info.battle_infos')
+    }
+    if (state.battleHpUnitsVersion !== 1) {
+        state.battleHpUnitsVersion = 1
+        requestStateWrite(state, 'battleHpUnitsVersion')
+    }
     if (oldTracked) {
-        const rows = new Map(state.player.heros_info.battle_infos.map((row) => [row.hero_id, row]))
+        const rows = new Map(next.map((row) => [row.hero_id, row]))
         for (const id of Object.keys(oldTracked)) {
+            if (actorIds && !actorIds.has(id)) continue
             const row = rows.get(id),
                 tracked = state.medicine?.tracked?.[id]
             if (!tracked) continue
-            if (!row || row.hp !== tracked.hp || row.alive_state !== tracked.aliveState)
+            if (!row || row.hp !== tracked.hp || row.alive_state !== tracked.aliveState) {
                 invalidateTrackedHeroes(state, [id], row ? 'battle-state-repair' : 'battle-state-remove')
+                requestStateWrite(state, 'medicine')
+            }
         }
     }
     return heros
 }
 export function syncBattle(
     c,
-    { actorIds = null, heroSyncReason = 1, petSyncReason = 1, publishDungeonScene = null } = {},
+    { actorIds = null, heroSyncReason = 1, petSyncReason = 1, publishDungeonScene = null, refreshActorIds = null } = {},
 ) {
     // Current10006 updates actors by GUID (BattleParser06014003), not by
     // replacing the whole roster. Local formation changes can publish only
@@ -406,33 +432,41 @@ export function syncBattle(
     }
     // The publisher only reads base rows. Reuse the existing immutable
     // template product; actor-specific modules and rune additions remain private.
-    const heros = refreshBattleState(c.tables, c.state, true)
+    const heros = refreshBattleState(c.tables, c.state, true, refreshActorIds)
     const roster = [...petView(c.state), ...temporaryPets(c.state)],
         pets = []
     for (const [slot, pet] of roster.entries())
         if (selected(pet.guid) && c.tables.find('template_value', pet.config_id))
             pets.push(petModules(c.tables, c.state, pet, heros, slot))
     for (const pet of pets)
-        if (c.state.combat?.friendlyPets?.[pet.hero_guid])
+        if (c.state.combat?.friendlyPets?.[pet.hero_guid]) {
+            const previous = c.state.combat.friendlyPets[pet.hero_guid]
             rebaseFriendlyPetMax(c.state, pet.hero_guid, heroBattleLimits(pet).hp)
-    const attributes = [...heros, ...pets, ...vehicleBattleAttributes(c.tables, c.state)].filter((actor) =>
-        selected(actor.hero_guid),
-    )
+            if (c.state.combat.friendlyPets[pet.hero_guid] !== previous)
+                requestStateWrite(c.state, 'combat.friendlyPets')
+        }
+    const attributes = [
+        ...heros,
+        ...pets,
+        ...(refreshActorIds ? [] : vehicleBattleAttributes(c.tables, c.state)),
+    ].filter((actor) => selected(actor.hero_guid))
     const active = activeFormationManager(c.state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
         heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
         petSp = c.state.combat?.map_id === c.state.world.map_id ? (c.state.combat.petSp ?? {}) : {}
     const infos = [
-        ...c.state.player.heros_info.battle_infos.map((h) => ({
-            uuid: h.hero_id,
-            hp: h.hp,
-            sp: h.sp,
-            alive_state: h.alive_state,
-            ...(Object.hasOwn(h, 'rescue_val') ? { rescue_val: h.rescue_val } : {}),
-            reason: heroSyncReason,
-        })),
+        ...readDraftField(c.state.player, 'heros_info')
+            .battle_infos.filter((h) => selected(h.hero_id))
+            .map((h) => ({
+                uuid: h.hero_id,
+                hp: h.hp,
+                sp: h.sp,
+                alive_state: h.alive_state,
+                ...(Object.hasOwn(h, 'rescue_val') ? { rescue_val: h.rescue_val } : {}),
+                reason: heroSyncReason,
+            })),
         ...roster
-            .filter((pet) => heroIds.has(pet.hero_id))
+            .filter((pet) => heroIds.has(pet.hero_id) && selected(pet.guid))
             .map(
                 (pet) =>
                     friendlyPetBattleInfo(c.state, pet.guid, petSyncReason) ?? {
@@ -475,6 +509,7 @@ export function syncBattle(
 // Equipment does not change ownerless warehouse-pet attributes. A transaction
 // without a stable global-source baseline retains the complete rebuild.
 export function syncEquipmentBattle(c) {
+    if (c.deferEquipmentSync) return
     const state = c.state,
         before = c.equipmentAttributeSources
     if (!before) return syncBattle(c)

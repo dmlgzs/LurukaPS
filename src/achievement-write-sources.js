@@ -135,6 +135,9 @@ sources('mallDebtPack', 'card-stock')
 sources('pets', 'home-precise-station')
 
 export const ordinaryAchievementSources = new Set([...roots.values()].flatMap((keys) => [...keys]))
+export function achievementSourceFields(source) {
+    return [...roots].filter(([, sources]) => sources.has(source)).map(([field]) => field)
+}
 // Legacy entry callers can prepare these domains after observing achievements.
 // Prepared entry snapshots instead establish their baseline after all producers.
 export const entryAchievementSources = new Set(

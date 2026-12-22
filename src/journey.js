@@ -1,5 +1,6 @@
 import { petView } from './roster-draft.js'
 import { readDraftField } from './query-draft.js'
+import { requestProgressWrite } from './request-writes.js'
 import { petFruitUseFacts, petFruitUseRule, petFruitUseValue } from './pet-fruit-use-progress.js'
 import { observeRows, writableRows, sealProgressRows } from './dirty-rows.js'
 import { mutationChoiceRule, mutationChoiceValue, mutationChoiceRevision } from './mutation-choice-progress.js'
@@ -390,7 +391,7 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if ([15029, 16038].includes(row.tokens[0]) && row.supported)
         return worldPointCompletionValue(tables, state, row.tokens, facts)
     const [kind, ...p] = row.tokens,
-        heroes = state.player.heros_info.heros.filter((h) => !h.trail)
+        heroes = () => readDraftField(state.player, 'heros_info').heros.filter((h) => !h.trail)
     if (!row.supported) return null
     if (kind === 11002) return hatchSuccessProgress(state).count
     if (kind === 15027) return homeAggregateClaimCount(state)
@@ -406,7 +407,7 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (kind === 2007)
         return readDraftField(state, 'taskRecords')?.some((r) => r.task_id === p[0] && r.count > 0) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
-    if (kind === 13002) return heroes.filter((h) => h.hero_lv >= p[0]).length
+    if (kind === 13002) return heroes().filter((h) => h.hero_lv >= p[0]).length
     if (kind === 13006)
         return readDraftField(state.player, 'soulessence_infos').soulessences.filter((s) => s.id > 0 && s.lv >= p[1])
             .length
@@ -417,7 +418,7 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
             Object.values(state.petCaptureResults ?? {}).filter((r) => r.guid && r.pet_id > 0).length
         )
     if (kind === 12046) return capturedPetVarieties(tables, state)
-    if (kind === 12229) return heroes.filter((h) => h.favorability_lv >= p[0]).length
+    if (kind === 12229) return heroes().filter((h) => h.favorability_lv >= p[0]).length
     if (kind === 12235) return journeySoulWearValue(tables, state, row.tokens)
     if (kind === 15038) return journeyTeamSoulValue(tables, state, row.tokens)
     if (kind === 13104) return state.exploration?.map_info?.find((r) => r.map_id === p[0])?.lv ?? 0
@@ -567,6 +568,7 @@ function evaluation(model, state, now, facts = sourceFacts(model, state, now)) {
                 },
             }
             bump(ledger, 'unlockRevision')
+            requestProgressWrite(state, 'journey', 'tasks', [id])
         }
         unlocked.set(id, value)
         return value
@@ -599,7 +601,12 @@ export function observeJourney(tables, state, kinds, now) {
         previous = readDraftField(ledger, 'targets'),
         changed = [],
         facts = new Map()
-    const rows = kinds ? [...new Set(kinds)].flatMap((kind) => model.byKind.get(kind) ?? []) : model.targets
+    const rows =
+        kinds instanceof Set
+            ? [...kinds].map((id) => model.byTarget.get(id)).filter(Boolean)
+            : kinds
+              ? [...new Set(kinds)].flatMap((kind) => model.byKind.get(kind) ?? [])
+              : model.targets
     for (const row of rows) {
         const saved = readDraftField(ledger, 'targets')[row.id]
         if (saved)
@@ -646,10 +653,10 @@ export function journeyPoints(model, state) {
         0,
     )
 }
-export function journeySnapshot(tables, state, now) {
+export function journeySnapshot(tables, state, now, facts) {
     const model = journeyModel(tables),
         ledger = journeyLedger(state),
-        resolver = evaluation(model, state, now)
+        resolver = evaluation(model, state, now, facts)
     const snapshot = {
         journey_group: model.tabs.map((row) => ({
             group_id: row.id,
@@ -881,8 +888,9 @@ export function notifyJourney(c, protocolName) {
     const current = journeyLedger(c.state)
     current.observedSources = sourceRevisions(c.state, model, c.now)
     const facts = sourceFacts(model, c.state, c.now)
+    c.stageProjection?.('journey.facts', facts)
     if (current.sourceSignature === syncKey(current, facts)) return
-    publishJourney(c)
+    publishJourney(c, facts)
 }
 
 export function notifyWorldBossJourney(c) {
@@ -899,12 +907,19 @@ export function notifyCrisisJourney(c) {
     const ledger = journeyLedger(c.state)
     ledger.observedSources = { ...ledger.observedSources, crisisClears: crisisRevision(c.state) }
 }
-export function publishJourney(c) {
+export function publishJourney(c, facts = sourceFacts(journeyModel(c.tables), c.state, c.now)) {
     const model = journeyModel(c.tables),
         ledger = journeyLedger(c.state)
-    if (ledger.sourceSignature === syncKey(ledger, sourceFacts(model, c.state, c.now))) return
-    const snapshot = journeySnapshot(c.tables, c.state, c.now)
+    c.stageProjection?.('journey.facts', facts)
+    if (ledger.sourceSignature === syncKey(ledger, facts)) return
+    const snapshot = journeySnapshot(c.tables, c.state, c.now, facts)
     c.pushBefore('SCProtoJourneySync', snapshot)
+}
+export function selectedJourneySnapshot(c, facts = c.readProjection?.('journey.facts')) {
+    facts ??= sourceFacts(journeyModel(c.tables), c.state, c.now)
+    const snapshot = journeySnapshot(c.tables, c.state, c.now, facts)
+    c.stageProjection?.('journey.facts', facts)
+    return snapshot
 }
 
 export function notifyJourneySystemUnlock(c, ids) {

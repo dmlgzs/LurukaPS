@@ -402,6 +402,11 @@ export function compileRegisteredFinishSource(ctx, tokens, root) {
     }
     return ctx.resolveScoped?.(tokens, { ...ctx, root }) ?? null
 }
+// Dependency metadata may conservatively union producers shared by a kind.
+// Evaluation still selects its original scoped reader; no scope is aliased.
+export function registeredFinishSourceKeys(kind) {
+    return [...new Set((registry().kinds.get(kind) ?? []).map((spec) => spec.key))]
+}
 export function readRegisteredFinishSource(ctx, leaf) {
     if (leaf.sourceKey === 'cultivation') {
         if (leaf.tokens[0] === 80008 && ctx.rankFacts?.has(leaf.definition.activity)) {

@@ -1,8 +1,9 @@
-import { markAchievementSource } from './dirty-rows.js'
+import { markAchievementSource, readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { HERO_ACCESSORY_SLOT_COUNT } from './hero-accessory-slots.js'
 import { permanentHeroFavorRecords } from './hero-favor-ownership.js'
+import { requestStateWrite, requestFact } from './request-writes.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     catalogs = new WeakMap(),
@@ -79,7 +80,7 @@ export function ornamentProgressRule(tables, tokens) {
     return model.levels.has(a) && b > 0 && b <= HERO_ACCESSORY_SLOT_COUNT
 }
 function enhancement(state) {
-    const value = state.ornamentEnhanceProgress
+    const value = readDraftField(state, 'ornamentEnhanceProgress')
     if (value === undefined) return { version: 1, count: 0, revision: 0 }
     ensure(
         value && !Array.isArray(value) && value.version === 1 && uint(value.count) && uint(value.revision),
@@ -88,7 +89,7 @@ function enhancement(state) {
     )
     return value
 }
-export function recordOrnamentEnhancement(state) {
+export function recordOrnamentEnhancement(state, guid) {
     const old = enhancement(state)
     markAchievementSource(state, 'ornaments')
     state.ornamentEnhanceProgress = {
@@ -96,13 +97,15 @@ export function recordOrnamentEnhancement(state) {
         count: Math.min(0xffffffff, old.count + 1),
         revision: Math.min(0xffffffff, old.revision + 1),
     }
+    requestStateWrite(state, 'ornamentEnhanceProgress')
+    requestFact(state, 'ornament.enhanced', { guid })
 }
 function ownedFacts(tables, state, facts) {
     const key = 'current-permanent-ornament-progress'
     if (!facts.has(key)) {
         const model = catalog(tables),
             records = new Map(),
-            items = state.ornaments ?? [],
+            items = readDraftField(state, 'ornaments') ?? [],
             seen = new Set()
         ensure(Array.isArray(items), 'Owned ornament progress source is malformed', ErrorCode.GameConfig)
         for (const item of items) {

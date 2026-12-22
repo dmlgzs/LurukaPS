@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { RequestKernel } from './request-kernel.js'
+import { RequestProjections, publishRequestProjections } from './request-projections.js'
+import { tryEquipmentCommand } from './equipment-command.js'
 import { forkWorldObjects } from './world-object-draft.js'
 import { refreshRandomHabitats } from './world-random-habitats.js'
 import { refreshWorldEnemyRespawns } from './world-enemy-respawn.js'
@@ -1307,6 +1309,7 @@ export class Game {
         return this.finishDispatch(session, frame, packets)
     }
     finishDispatch(session, frame, packets) {
+        publishRequestProjections(session, packets)
         const entry = this.protocol.byId.get(frame.id)
         if (entry?.name !== 'CSProtoPing' && entry?.name !== 'CSProtoHeartbeat') session.combatEnergyWakeMs = 0
         if (session.entered && ['CSProtoEnterGame', 'CSProtoRenterGame'].includes(entry?.name))
@@ -1776,6 +1779,19 @@ export class Game {
         // legacy layouts retain the original transaction. Durability is a
         // separate option, never inferred merely from borrowing a local draft.
         const transactionPolicy = this.store.layoutVersion === 5 && this.transactionPolicies.get(e.id)
+        const command = tryEquipmentCommand(
+            this,
+            session,
+            e,
+            frame,
+            r,
+            handler,
+            transactionPolicy,
+            now,
+            arenaNowMs,
+            commitOwner,
+        )
+        if (command !== undefined) return command
         // This local notification has no player-state or task side effects.
         // Keep the existing login guard, and bypass every ordinary observer/write.
         if (e.name === 'CSProtoSetNewerFlag') return [reply(invokeResourceHandler(handler, { id: session.id }, r))]
@@ -2147,6 +2163,9 @@ export class Game {
             e.id,
             (state, transaction) => {
                 repairEmptyCampaignRuntime(state)
+                let projections
+                const stageProjection = (key, value) =>
+                    (projections ??= new RequestProjections(this, session, now)).set(key, value)
                 const syncPlan =
                     this.syncOptimization &&
                     transactionPolicy?.asyncCommit === false &&
@@ -2231,6 +2250,8 @@ export class Game {
                 const pushes = []
                 const context = {
                     id: session.id,
+                    stageProjection,
+                    readProjection: (key) => projections?.get(key) ?? session.requestProjections?.get(key),
                     combatSnapshotsHandled: true,
                     decodedBattleReport: battleReport && !state.sharedTeamRun ? r : undefined,
                     rebornDoors: this.rebornDoors,
@@ -2778,7 +2799,7 @@ export class Game {
                     systemPlan?.ids ?? [],
                 )
                 observation?.finish(state, delivered.length - packets.length - pushes.length, before, calendar)
-                return syncPlan
+                const output = syncPlan
                     ? syncPlan.finish(
                           delivered,
                           e.name,
@@ -2787,6 +2808,8 @@ export class Game {
                               : undefined,
                       )
                     : delivered
+                if (battleReport || combatNotice) return projections ? projections.finish(output) : output
+                return (projections ??= new RequestProjections(this, session, now)).finish(output, true)
             },
             mountActionPersistence(
                 systemUnlockPersistence(

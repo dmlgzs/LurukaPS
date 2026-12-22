@@ -86,6 +86,18 @@ test('kernel applies required effects and encodes before commit; publication pre
     assert.equal(f.kernel.owners, 0)
 })
 
+test('an owned dispatch can enter its work unit directly while nested business commands are rejected', () => {
+    const f = fixture()
+    assert.deepEqual(
+        f.kernel.run(1, () => f.kernel.execute(1, f.command)),
+        { result: 'ok', level: 1 },
+    )
+    assert.equal(f.kernel.owners, 0)
+    assert.throws(() => f.kernel.execute(1, () => f.kernel.execute(1, f.command)), /Nested player command/)
+    assert.equal(f.rows.get('gear').lv, 1)
+    assert.equal(f.kernel.owners, 0)
+})
+
 test('codec and SQL failures do not publish, mutate progress or rerun the command', async () => {
     for (const options of [
         {

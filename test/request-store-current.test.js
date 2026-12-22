@@ -179,6 +179,160 @@ test('editing gear retains the exact unrelated bag view rather than preparing th
     }
 })
 
+test('written state partitions reuse core, extension and progress codecs without replacing unrelated data', () => {
+    const f = fixture()
+    try {
+        for (const id of [1, 2])
+            f.store.transact(id, 0, (state) => {
+                Object.assign(state.player.basic_info, { gold: 100, diamond: 3, retainedProfile: { legacy: true } })
+                state.player.attr_infos = {
+                    attrs: [
+                        { attr_id: 1, attr_val: '3' },
+                        { attr_id: 2, attr_val: '100' },
+                        { attr_id: 3, attr_val: '40' },
+                        { attr_id: 567, attr_val: '12' },
+                    ],
+                }
+                state.journey = {
+                    targets: { 1: { value: 0, complete: false, claimed: false } },
+                    tasks: {},
+                    targetRevision: 1,
+                }
+                state.achievements = { entries: {}, lastAwardPoint: 0 }
+            })
+        const edits = (read, put) => {
+            put('player.basic_info', { ...read('player.basic_info'), gold: 80 })
+            put('player.attr_infos', {
+                attrs: read('player.attr_infos').attrs.map((row) =>
+                    row.attr_id === 2 ? { ...row, attr_val: '80' } : row,
+                ),
+            })
+            put('ornamentEnhanceProgress', { version: 1, count: 1, revision: 1 })
+            put('resourceSpendingProgress', { version: 1, revision: 1, counts: { '10:2': '20' } })
+            put('journey', {
+                ...read('journey'),
+                targetRevision: 2,
+                targets: { 1: { value: 1, complete: true, claimed: false } },
+            })
+            put('achievements', {
+                entries: { 5050020: { value: 1, finishTime: 0, claimed: false } },
+                lastAwardPoint: 0,
+            })
+        }
+        f.kernel.execute(
+            1,
+            (work) =>
+                edits(
+                    (path) => work.get('@state', path).value,
+                    (path, value) => work.patch('@state', path, { value }),
+                ),
+            { messageId: 6021 },
+        )
+        f.store.transact(2, 6021, (state) =>
+            edits(
+                (path) => path.split('.').reduce((value, field) => value[field], state),
+                (path, value) => {
+                    const parts = path.split('.'),
+                        field = parts.pop(),
+                        parent = parts.reduce((value, key) => value[key], state)
+                    parent[field] = structuredClone(value)
+                },
+            ),
+        )
+        const current = storedPlayer(f.store, 1),
+            legacy = storedPlayer(f.store, 2)
+        for (const field of [
+            'journey',
+            'achievements',
+            'ornamentEnhanceProgress',
+            'resourceSpendingProgress',
+            'ornaments',
+        ])
+            assert.deepEqual(current[field], legacy[field], field)
+        const { id: a, ...basicA } = current.player.basic_info,
+            { id: b, ...basicB } = legacy.player.basic_info
+        assert.deepEqual(basicA, basicB)
+        assert.deepEqual(current.player.attr_infos, legacy.player.attr_infos)
+        assert.deepEqual(current.player.sbag_infos, legacy.player.sbag_infos)
+        assert.deepEqual(current.world, legacy.world)
+        f.store.transact(1, 0, (state) => assert.equal(state.journey.targets[1].value, 1), { local: true })
+    } finally {
+        f.store.close()
+    }
+})
+
+test('dictionary progress membership, header updates and deferred prefixes commit together', () => {
+    const f = fixture()
+    try {
+        f.store.transact(1, 0, (state) => {
+            state.achievements = { entries: {}, lastAwardPoint: 0 }
+            state.player.basic_info.gold = 100
+            state.world.pos = { x: 1, y: 2, z: 3 }
+        })
+        f.store.transact(
+            1,
+            11234,
+            (state) => {
+                state.world.pos.x = 4
+            },
+            { defer: true, logDeferred: true },
+        )
+        f.kernel.execute(
+            1,
+            (work) => {
+                work.insert('achievements.entries', 5050020, { value: 1, finishTime: 0, claimed: false })
+                work.patch('achievements', 'head', { lastAwardPoint: 2 })
+                work.patch('@state', 'player.basic_info', {
+                    value: { ...work.get('@state', 'player.basic_info').value, gold: 80 },
+                })
+                work.patch('@state', 'ornamentEnhanceProgress', { value: { version: 1, count: 1, revision: 1 } })
+            },
+            { messageId: 6021 },
+        )
+        const saved = storedPlayer(f.store, 1)
+        assert.deepEqual(saved.world.pos, { x: 4, y: 2, z: 3 })
+        assert.deepEqual(saved.achievements.entries[5050020], { value: 1, finishTime: 0, claimed: false })
+        assert.equal(saved.achievements.lastAwardPoint, 2)
+        assert.equal(saved.player.basic_info.gold, 80)
+        assert.equal(saved.ornamentEnhanceProgress.count, 1)
+        assert(!f.store.pending.has(1))
+        assert.deepEqual(
+            f.store.db
+                .prepare('SELECT message_id FROM request_log WHERE account_id=1 ORDER BY id DESC LIMIT 2')
+                .pluck()
+                .all(),
+            [6021, 11234],
+        )
+    } finally {
+        f.store.close()
+    }
+})
+
+test('partial composed-column writes are rejected instead of dropping unrelated allocator, profile or world fields', () => {
+    const f = fixture()
+    try {
+        f.store.transact(1, 0, (state) => {
+            state.nextItemGuid = '100'
+            state.nextPetSequence = 21
+            state.world.client_loaded = true
+            state.world.pause = false
+        })
+        const before = storedPlayer(f.store, 1)
+        for (const [path, value] of [
+            ['nextItemGuid', '101'],
+            ['player.basic_info.gold', 30],
+            ['world.pause', true],
+        ])
+            assert.throws(
+                () => f.kernel.execute(1, (work) => work.patch('@state', path, { value }), { messageId: 6021 }),
+                /complete composed column/,
+            )
+        assert.deepEqual(storedPlayer(f.store, 1), before)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('file-backed writer publishes before the next owner command and retains rollback across a failed batch', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-request-store-')),
         f = fixture(path.join(dir, 'test.sqlite'))

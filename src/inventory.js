@@ -5,6 +5,7 @@ import { ensure } from './handlers/common.js'
 import { syncCurrencyMirrors } from './currency.js'
 import { pruneAutoCropShortcuts } from './home.js'
 import { observeCurrencySpend, observeItemSpend } from './currency-spending-context.js'
+import { requestStateWrite } from './request-writes.js'
 const validIdentities = new WeakMap()
 function simpleBag(bag) {
     return bag && Object.hasOwn(bag, 'items') && Object.keys(bag).length === 1
@@ -143,6 +144,10 @@ export function spend(state, costs, gold = 0, now = Math.floor(Date.now() / 1000
     state.player.basic_info.gold -= gold
     if (plan.length) pruneAutoCropShortcuts(state)
     if (gold) syncCurrencyMirrors(state.player)
+    if (gold) {
+        requestStateWrite(state, 'player.basic_info')
+        requestStateWrite(state, 'player.attr_infos')
+    }
     if (gold) observeCurrencySpend(state, 2, gold)
     for (const [id, count] of costs) if (count > 0) observeItemSpend(state, id, count)
     // Zero-count entries are retained for delta synchronization; client removes them.
@@ -158,12 +163,15 @@ export function spendCurrency(state, id, amount) {
         ensure(state.player.basic_info[key] >= amount, 'Insufficient currency', ErrorCode.ItemNotEnough)
         state.player.basic_info[key] -= amount
         syncCurrencyMirrors(state.player)
+        requestStateWrite(state, 'player.basic_info')
+        requestStateWrite(state, 'player.attr_infos')
         observeCurrencySpend(state, id, amount)
         return
     }
     const attr = state.player.attr_infos.attrs.find((a) => a.attr_id === id)
     ensure(attr && BigInt(attr.attr_val) >= BigInt(amount), 'Insufficient currency', ErrorCode.ItemNotEnough)
     attr.attr_val = String(BigInt(attr.attr_val) - BigInt(amount))
+    requestStateWrite(state, 'player.attr_infos')
     if (id === 3) recordNoviceCounter(state, 'staminaSpent', amount)
     observeCurrencySpend(state, id, amount)
 }

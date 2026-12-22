@@ -226,6 +226,7 @@ export function notifyActive(c) {
         })
     c.pushBefore('CSProtoDailyActiveInfoSync', data)
     if (completed.length) c.pushBefore('CSProtoActiveTaskComplete', { task_infos: completed })
+    return true
 }
 // Read two scalar authoritative ledgers; never clone/scan the whole bag per request.
 export const activeCounterSample = (state) => ({

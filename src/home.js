@@ -12,6 +12,7 @@ import { ensure } from './handlers/common.js'
 import { ensureHomeDormitories, dormPayload } from './home-dorm.js'
 import { defaultHomeBuildings } from './home-default-placement.js'
 import { homeBuildingPresentation } from './home-building-presentation.js'
+import { requestHeaderWrite, requestStateWrite } from './request-writes.js'
 export function ensureHome(tables, state) {
     if (state.home) {
         reconcileHomeExperience(tables, state)
@@ -185,6 +186,9 @@ export function pruneAutoCropShortcuts(state) {
     if (bar) bar.item_id = bar.item_id.map((id) => (removed.includes(id) ? 0 : id))
     home.autoCropShortcutIds = home.autoCropShortcutIds.filter((id) => owned.has(id))
     state.homeRevision = (state.homeRevision || 0) + 1
+    requestHeaderWrite(state, 'home')
+    requestStateWrite(state, 'homeRevision')
+    return true
 }
 
 export function reconcileHomeCropShortcuts(tables, state) {

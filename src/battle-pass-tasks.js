@@ -302,9 +302,9 @@ export function battlePassTaskSnapshot(tables, state, now, prepared = prepareBat
 // Avoid a dependency on the broad activity catalogue while sharing the exact +8 time parser.
 import { configTime as DateTime } from './shops.js'
 function draft(tables, state, now) {
-    if (!state.battlePass?.activeKey) return null
-    const root = state.battlePass,
-        next = { ...root, seasons: { ...root.seasons } }
+    const root = readDraftField(state, 'battlePass')
+    if (!root?.activeKey) return null
+    const next = { ...root, seasons: { ...root.seasons } }
     state.battlePass = next
     const prepared = prepareBattlePass(tables, state, now)
     if (!prepared) return null
@@ -378,6 +378,15 @@ function pushTaskSnapshot(c, prepared, data, signature) {
 export function publishBattlePassTasks(c, prepared) {
     const data = battlePassTaskSnapshot(c.tables, c.state, c.now, prepared)
     pushTaskSnapshot(c, prepared, data, taskSignature(prepared, data))
+}
+export function notifyChangedBattlePassTasks(c) {
+    const prepared = prepareBattlePass(c.tables, c.state, c.now)
+    if (!prepared) return false
+    const data = battlePassTaskSnapshot(c.tables, c.state, c.now, prepared),
+        signature = taskSignature(prepared, data)
+    if (signature === prepared.ledger.taskSignature) return false
+    pushTaskSnapshot(c, prepared, data, signature)
+    return true
 }
 export function notifyBattlePassTasks(c) {
     const p = prepareBattlePass(c.tables, c.state, c.now)
@@ -490,7 +499,7 @@ export function claimBattlePassTask(c, r) {
 export { grantTaskExp as grantBattlePassTaskExp }
 
 export function recordBattlePassConsumption(tables, state, type, id, amount, now) {
-    if (!state.battlePass?.activeKey) return false
+    if (!readDraftField(state, 'battlePass')?.activeKey) return false
     const rows = battlePassTaskModel(tables).rows.filter(
         (row) => row.supported && row.kind === 15099 && row.args[0] === type && row.args[1] === id,
     )

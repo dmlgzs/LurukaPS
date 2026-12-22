@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import policy from '../configs/hero-favor-ownership-policy.json' with { type: 'json' }
 import { currentHeroAvailable } from './hero-compatibility.js'
+import { readDraftField } from './dirty-rows.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -49,8 +50,8 @@ function catalogue(tables) {
 
 export function permanentHeroFavorRecords(tables, state) {
     const rows = catalogue(tables)
-    const owned = state.player?.heros_info?.heros,
-        owner = state.player?.basic_info?.id
+    const owned = readDraftField(state.player, 'heros_info')?.heros,
+        owner = readDraftField(state.player, 'basic_info')?.id
     ensure(
         Array.isArray(owned) && uint(owner) && owner > 0,
         'Invalid owned hero favorability roster',

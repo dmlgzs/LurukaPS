@@ -1,4 +1,6 @@
 import { markAchievementSource } from '../dirty-rows.js'
+import { ownedEntity, patchEntity } from '../request-entities.js'
+import { requestStateWrite } from '../request-writes.js'
 import { recordLevelUpSuccess } from '../level-up-success.js'
 import { ErrorCode } from '../error-codes.js'
 import { recordOrnamentEnhancement } from '../ornament-progress.js'
@@ -280,6 +282,7 @@ export function registerHeroEquipment(on, publishEquipment) {
     })
     const publishOrnaments = (c, removed = [], changed = c.state.ornaments ?? [], publish = publishEquipment) => {
         c.state.ornamentRevision = (c.state.ornamentRevision ?? 0) + 1
+        requestStateWrite(c.state, 'ornamentRevision')
         const smeltNum = c.state.ornamentSmeltNum || 0
         c.pushBefore('CSProtoUpdateOrnament', { ornaments: changed, guid: removed, smelt_num: smeltNum })
         c.ornamentSync = { revision: c.state.ornamentRevision, smeltNum }
@@ -327,7 +330,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         'UpgradeOrnament',
         (c, r) => {
             requirePlayerOutOfBattle(c, 1013)
-            const item = c.state.ornaments?.find((item) => item.guid === r.u32)
+            let item = ownedEntity(c, 'ornaments', r.u32)
             ensure(item, 'Ornament not owned', ErrorCode.OrnamentNotExist)
             const plan = nextOrnamentLevel(c.tables, item),
                 bag = new Map(),
@@ -344,13 +347,13 @@ export function registerHeroEquipment(on, publishEquipment) {
             }
             spend(c.state, bag, 0, c.now)
             for (const [id, amount] of currency) spendCurrency(c.state, id, amount)
-            item.lv = plan.level
-            recordOrnamentEnhancement(c.state)
+            item = patchEntity(c, 'ornaments', r.u32, { lv: plan.level })
+            recordOrnamentEnhancement(c.state, item.guid)
             // The level changes worn attributes, not the hero/soul/pet profiles.
             publishOrnaments(c, [], [item], syncEquipmentBattle)
             return {}
         },
-        { local: true, asyncCommit: false, equipmentAttributes: true },
+        { local: true, asyncCommit: false, equipmentAttributes: true, kernel: 'equipment' },
     )
     on('MoveOrnament', (c, r) => {
         const hero = ownedHero(c.state, r.hero_id)

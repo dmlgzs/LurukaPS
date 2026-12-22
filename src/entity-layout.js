@@ -9,7 +9,7 @@ import { indexRoster } from './roster-index.js'
 import { petDelta } from './roster-draft.js'
 import { createHomeIndexes, workDeadline, queueDeadline, collectionDeadline, ranchDeadline } from './home-deadlines.js'
 import { compactBindings, restoreBindings, bindingFlags, accessorySlot, heroList } from './binding-layout.js'
-import { changedRows, publishRows, managedFields } from './dirty-rows.js'
+import { changedRows, publishRows, managedFields, readDraftField } from './dirty-rows.js'
 import { coreDelta } from './player-core-layout.js'
 
 function collection(table, options) {
@@ -814,44 +814,98 @@ const requestBindingFields = new Map([
 ])
 export function checkCollectionUpdate(name, key, before, after) {
     const spec = layouts.get(name)
-    if (!spec || spec.split || spec.join || spec.wrap || spec.single || !spec.key)
+    if (!spec || spec.entries || spec.wrap || ((spec.split || spec.join) && !spec.single))
         throw Error('Collection requires a different request repository: ' + name)
-    if (!before || !after || keyOf(spec, before) !== key || keyOf(spec, after) !== key)
+    if (spec.single && key !== 'head') throw Error('Invalid request header identity')
+    if (
+        (spec.array && (!before || !after)) ||
+        (before && keyOf(spec, before, key) !== key) ||
+        (after && keyOf(spec, after, key) !== key)
+    )
         throw Error('Collection request must preserve an existing identity: ' + name)
     for (const field of requestBindingFields.get(name) ?? [])
-        if (Object.hasOwn(before, field) !== Object.hasOwn(after, field) || !Object.is(before[field], after[field]))
+        if (
+            Object.hasOwn(before ?? {}, field) !== Object.hasOwn(after ?? {}, field) ||
+            !Object.is(before?.[field], after?.[field])
+        )
             throw Error('Binding write requires the binding repository: ' + name)
+}
+export function collectionNamesUnder(root) {
+    return [...layouts.keys()].filter((name) => name === root || name.startsWith(root + '.'))
+}
+export function requestHeaderValue(name, value) {
+    if (!layouts.get(name)?.single || !value) throw Error('Not a request header collection: ' + name)
+    const omitted = new Map()
+    for (const child of collectionNamesUnder(name))
+        if (child !== name) {
+            let node = omitted
+            const parts = child.slice(name.length + 1).split('.')
+            for (const [i, key] of parts.entries()) {
+                if (node.has(key) && node.get(key) === null) break
+                if (!node.has(key)) node.set(key, new Map())
+                if (i === parts.length - 1) node.set(key, null)
+                else if (node.get(key)) node = node.get(key)
+            }
+        }
+    function copy(source, except) {
+        if (!source || typeof source !== 'object' || Array.isArray(source)) return source
+        const result = {}
+        for (const key of Object.keys(source)) {
+            if (except.get(key) === null) continue
+            const item = readDraftField(source, key)
+            Object.defineProperty(result, key, {
+                value: except.has(key) ? copy(item, except.get(key)) : item,
+                writable: true,
+                configurable: true,
+                enumerable: true,
+            })
+        }
+        return result
+    }
+    return copy(value, omitted)
 }
 // Only changed rows are encoded. Publication is deliberately left to the
 // repository, which must preserve old immutable views and revision ownership.
 export function encodeCollectionUpdates(previous, edits, freeze) {
     const changes = [],
-        rows = new Map()
+        rows = new Map(),
+        ordinals = new Map()
     let chars = 0
     for (const { source: name, key, before, after } of edits) {
         checkCollectionUpdate(name, key, before, after)
         const old = previous.get(name)?.rows.get(key)
-        if (!old || old.value !== before) throw Error('Stale request collection row: ' + name)
+        if (old?.value !== before) throw Error('Stale request collection row: ' + name)
         let updates = rows.get(name)
         if (!updates) rows.set(name, (updates = new Map()))
         if (updates.has(key)) throw Error('Duplicate request collection update')
-        const row = change(changes, name, layouts.get(name), key, old, old.ordinal, after, freeze)
+        let row
+        if (after === undefined) changes.push([name, key, -1])
+        else {
+            let ordinal = old?.ordinal
+            if (ordinal === undefined) {
+                ordinal = ordinals.get(name) ?? previous.get(name)?.nextOrdinal ?? previous.get(name)?.rows.size ?? 0
+                ordinals.set(name, ordinal + 1)
+            }
+            row = change(changes, name, layouts.get(name), key, old, ordinal, after, freeze)
+        }
         updates.set(key, row)
-        chars += row.chars - old.chars
+        chars += (row?.chars ?? 0) - (old?.chars ?? 0)
     }
-    return { changes, rows, chars }
+    return { changes, rows, chars, ordinals }
 }
 export function prepareCollectionUpdates(previous, edits, freeze) {
     const encoded = encodeCollectionUpdates(previous, edits, freeze),
-        groups = new Map(previous)
+        groups = new Map(previous),
+        sizes = new Map()
     for (const [name, updates] of encoded.rows) {
-        const old = previous.get(name),
+        const old = previous.get(name) ?? empty(layouts.get(name)),
             spec = layouts.get(name),
             rows = new Map(old.rows)
         let chars = old.chars
         for (const [key, row] of updates) {
-            chars += row.chars - rows.get(key).chars
-            rows.set(key, row)
+            chars += (row?.chars ?? 0) - (rows.get(key)?.chars ?? 0)
+            if (row) rows.set(key, row)
+            else rows.delete(key)
         }
         // Copy only this collection's pointer container. Older immutable views
         // and indexes stay valid; unrelated bags/rosters are never traversed.
@@ -859,18 +913,22 @@ export function prepareCollectionUpdates(previous, edits, freeze) {
         if (spec.array) value = old.value.map((row) => updates.get(keyOf(spec, row))?.value ?? row)
         else {
             value = { ...old.value }
-            for (const [key, row] of updates) Object.defineProperty(value, key, { value: row.value, enumerable: true })
+            for (const [key, row] of updates) {
+                if (row) Object.defineProperty(value, key, { value: row.value, enumerable: true })
+                else delete value[key]
+            }
         }
+        if (!previous.has(name) || rows.size !== old.rows.size) sizes.set(name, rows.size)
         groups.set(name, {
             value: sealCollection(value),
             rows,
             chars,
-            count: old.count,
-            nextOrdinal: old.nextOrdinal,
+            count: rows.size,
+            nextOrdinal: encoded.ordinals.get(name) ?? old.nextOrdinal,
             stackMax: old.stackMax,
         })
     }
-    return { groups, changes: encoded.changes, chars: encoded.chars }
+    return { groups, changes: encoded.changes, chars: encoded.chars, sizes }
 }
 
 function empty(spec) {
@@ -1135,7 +1193,10 @@ export function restoreCollections(state, index, borrow, managedRows, freeze, lo
             Object.defineProperty(parent, field, {
                 enumerable: true,
                 configurable: true,
-                get: () => (spec.join ? (group.view ??= freeze(spec.join(group.value))) : group.value),
+                get: () => {
+                    group.load?.(index.revision)
+                    return spec.join ? (group.view ??= freeze(spec.join(group.value))) : group.value
+                },
                 set(value) {
                     Object.defineProperty(this, field, { value, writable: true, enumerable: true, configurable: true })
                 },

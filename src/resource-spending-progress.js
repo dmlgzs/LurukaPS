@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const maximum = 0xffffffffffffffffn
@@ -29,7 +30,7 @@ function tracked(tables) {
     return selectors.get(tables)
 }
 function progress(state) {
-    const root = state.resourceSpendingProgress
+    const root = readDraftField(state, 'resourceSpendingProgress')
     if (root === undefined) return { version: 1, revision: 0, counts: {} }
     ensure(
         root &&
