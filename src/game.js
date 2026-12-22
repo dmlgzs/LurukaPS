@@ -2335,6 +2335,14 @@ export class Game {
                 const cardRevision = state.playerCardRevision || 0
                 const reputationRevision = state.reputationRevision ?? 0
                 const household = !battleReport && !observation?.householdReady
+                if (transactionPolicy?.equipmentAttributes)
+                    context.equipmentAttributeSources = {
+                        home: homeRevision,
+                        pet: petRevision,
+                        vehicle: vehicleRevision,
+                        map: context.previousMapId,
+                        handbook: handbookBonusesBefore,
+                    }
                 if (!battleReport) {
                     prepareStamina(this.tables, state, now)
                     preparePetHandbook(this.tables, state)

@@ -6,7 +6,7 @@ import { requirePlayerOutOfBattle } from '../player-battle-state.js'
 import { recordActiveProgress } from '../daily-active.js'
 import { ensure, syncPlayer } from './common.js'
 import { spend, spendCurrency } from '../inventory.js'
-import { pairs, syncBattle } from '../battle.js'
+import { pairs, syncBattle, syncEquipmentBattle } from '../battle.js'
 import { currentRunes, runeSkillPairs } from '../hero-equipment.js'
 import { parseRewards, grantRewards } from '../rewards.js'
 import { rewardSource } from '../reward-source.js'
@@ -347,10 +347,10 @@ export function registerHeroEquipment(on, publishEquipment) {
             item.lv = plan.level
             recordOrnamentEnhancement(c.state)
             // The level changes worn attributes, not the hero/soul/pet profiles.
-            publishOrnaments(c, [], [item], syncBattle)
+            publishOrnaments(c, [], [item], syncEquipmentBattle)
             return {}
         },
-        { local: true, asyncCommit: false },
+        { local: true, asyncCommit: false, equipmentAttributes: true },
     )
     on('MoveOrnament', (c, r) => {
         const hero = ownedHero(c.state, r.hero_id)
