@@ -802,6 +802,77 @@ function change(changes, name, spec, key, old, ordinal, value, freeze) {
     }
     return { ordinal, chars, value: freeze(decode(spec, key, encoded, undefined, old?.value)) }
 }
+
+// Row commands use the same schema/codec as legacy saves. Membership, joined
+// records and reciprocal bindings need their own complete repository contract;
+// never discover such a limitation after committing a partially handled write.
+const requestBindingFields = new Map([
+    [heroList, new Set(['wguid', 'pet_id', 'oguid'])],
+    ['ornaments', new Set(['wear_hero'])],
+    ['pets', new Set(['hero_id'])],
+    ['player.soulessence_infos.soulessences', new Set(['wear_hero'])],
+])
+export function checkCollectionUpdate(name, key, before, after) {
+    const spec = layouts.get(name)
+    if (!spec || spec.split || spec.join || spec.wrap || spec.single || !spec.key)
+        throw Error('Collection requires a different request repository: ' + name)
+    if (!before || !after || keyOf(spec, before) !== key || keyOf(spec, after) !== key)
+        throw Error('Collection request must preserve an existing identity: ' + name)
+    for (const field of requestBindingFields.get(name) ?? [])
+        if (Object.hasOwn(before, field) !== Object.hasOwn(after, field) || !Object.is(before[field], after[field]))
+            throw Error('Binding write requires the binding repository: ' + name)
+}
+// Only changed rows are encoded. Publication is deliberately left to the
+// repository, which must preserve old immutable views and revision ownership.
+export function encodeCollectionUpdates(previous, edits, freeze) {
+    const changes = [],
+        rows = new Map()
+    let chars = 0
+    for (const { source: name, key, before, after } of edits) {
+        checkCollectionUpdate(name, key, before, after)
+        const old = previous.get(name)?.rows.get(key)
+        if (!old || old.value !== before) throw Error('Stale request collection row: ' + name)
+        let updates = rows.get(name)
+        if (!updates) rows.set(name, (updates = new Map()))
+        if (updates.has(key)) throw Error('Duplicate request collection update')
+        const row = change(changes, name, layouts.get(name), key, old, old.ordinal, after, freeze)
+        updates.set(key, row)
+        chars += row.chars - old.chars
+    }
+    return { changes, rows, chars }
+}
+export function prepareCollectionUpdates(previous, edits, freeze) {
+    const encoded = encodeCollectionUpdates(previous, edits, freeze),
+        groups = new Map(previous)
+    for (const [name, updates] of encoded.rows) {
+        const old = previous.get(name),
+            spec = layouts.get(name),
+            rows = new Map(old.rows)
+        let chars = old.chars
+        for (const [key, row] of updates) {
+            chars += row.chars - rows.get(key).chars
+            rows.set(key, row)
+        }
+        // Copy only this collection's pointer container. Older immutable views
+        // and indexes stay valid; unrelated bags/rosters are never traversed.
+        let value
+        if (spec.array) value = old.value.map((row) => updates.get(keyOf(spec, row))?.value ?? row)
+        else {
+            value = { ...old.value }
+            for (const [key, row] of updates) Object.defineProperty(value, key, { value: row.value, enumerable: true })
+        }
+        groups.set(name, {
+            value: sealCollection(value),
+            rows,
+            chars,
+            count: old.count,
+            nextOrdinal: old.nextOrdinal,
+            stackMax: old.stackMax,
+        })
+    }
+    return { groups, changes: encoded.changes, chars: encoded.chars }
+}
+
 function empty(spec) {
     return {
         value: spec.array ? [] : Object.create(null),

@@ -798,6 +798,114 @@ export class Store {
     waitingForCommit(id) {
         return !!this.#flight && (this.#flight.direct === id || !!this.#flight.commits?.has(id))
     }
+    // Repository for commands whose complete write set consists of existing
+    // keyed collection rows. Legacy/cross-account/membership commands select
+    // transact before executing; a failed row command is never replayed there.
+    openRequest(owner, context = {}) {
+        const id = Number(owner)
+        if (!Number.isSafeInteger(id) || id < 1 || String(id) !== String(owner)) throw Error('Invalid request account')
+        if (this.layoutVersion !== 5 || this.commitHook || this.db.inTransaction)
+            throw Error('Row request requires an independent v5 transaction')
+        if (!Number.isSafeInteger(context.messageId) || context.messageId < 0)
+            throw Error('Missing request audit identity')
+        if (this.#flight) return this.activeFlush.then(() => this.openRequest(owner, context))
+        this.#assertWritable(id)
+        // Pin the latest acknowledged prefix, but do not flush it separately:
+        // its logs/rows join this command's one SQL transaction. A failed
+        // command leaves the original deferred generation exactly as it was.
+        const pending = this.pending.get(id),
+            prefix = pending && this.#pendingSnapshot(id, pending),
+            saved = this.#savedRow(id)
+        if (!saved) throw Error('Player not found')
+        const row = prefix
+            ? {
+                  state: prefix.index.header?.state ?? prefix.json ?? saved.state,
+                  revision: pending.revision,
+              }
+            : saved
+        const source = this.#sections.requestRows(id, row, prefix?.index)
+        return {
+            owner: String(id),
+            revision: row.revision,
+            read: source.read,
+            validate: source.validate,
+            prepare: (changes) => {
+                if (changes.owner !== String(id) || changes.revision !== row.revision)
+                    throw Error('Mismatched request row generation')
+                const snap = source.prepare(changes.rows),
+                    connection = this.#connections.get(id)
+                if (prefix) {
+                    snap.json = prefix.json
+                    snap.changes = {
+                        ...prefix.changes,
+                        collections: [...prefix.changes.collections, ...snap.changes.collections],
+                    }
+                }
+                if (connection) {
+                    const previous = prefix?.index.session ?? connection
+                    const session = forkAchievementSources(previous, {
+                        ...previous,
+                        resident: undefined,
+                        observation: undefined,
+                    })
+                    // Until all consumers use the common journal, legacy
+                    // observers must not inherit an unproven clean baseline.
+                    invalidateAchievementSources(session)
+                    snap.index.session = session
+                }
+                const journal = this.#journals.get(id)
+                if (prefix) snap.journal = prefix.journal
+                else if (journal?.revision === row.revision) snap.journal = journal.journal
+                return {
+                    commit: () => {
+                        this.#assertWritable(id)
+                        if (this.#flight || this.pending.get(id) !== pending)
+                            throw Error('Request prefix changed before commit')
+                        if (context.asyncCommit !== false && !this.db.memory && connection) {
+                            const job = {
+                                direct: id,
+                                rows: [
+                                    {
+                                        id,
+                                        revision: row.revision,
+                                        logs: [
+                                            ...(pending?.logs ?? []),
+                                            { messageId: context.messageId, createdAt: Date.now() },
+                                        ],
+                                        ...snap,
+                                    },
+                                ],
+                                ...Promise.withResolvers(),
+                            }
+                            this.#sendFlush(job)
+                            this.#flight = job
+                            return job.promise.then(() => true)
+                        }
+                        this.db
+                            .transaction(() => {
+                                this.#sql.save(id, row.revision, snap)
+                                this.#sql.audit(id, pending?.logs, context.messageId)
+                            })
+                            .immediate()
+                        return false
+                    },
+                    publish: (alreadyPublished) => {
+                        if (alreadyPublished) return
+                        this.savedReadTokens.delete(id)
+                        this.#flushed.delete(id)
+                        this.pending.delete(id)
+                        this.#publish(id, row.revision + 1, snap.journal, snap.index)
+                    },
+                }
+            },
+            invalidate: (error) => {
+                this.#conflicts.set(id, error)
+                this.savedReadTokens.delete(id)
+                this.#flushed.delete(id)
+                this.#sections.invalidate(id)
+            },
+        }
+    }
     transact(
         id,
         messageId,

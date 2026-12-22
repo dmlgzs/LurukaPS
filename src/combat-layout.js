@@ -25,6 +25,8 @@ import {
     removeCollections,
     collectionWriter,
     packCollections,
+    prepareCollectionUpdates,
+    checkCollectionUpdate,
     writableLayouts,
     publishCollections,
     readCollections,
@@ -1254,6 +1256,32 @@ export class CombatLayout {
     verifiedLogin(id, revision) {
         const index = this.#online.get(id) ?? this.#cache.get(id)
         return index?.revision === revision && index.loginVerified === true
+    }
+    requestRows(id, row, baseline) {
+        const previous = baseline ?? this.#index(id, row.revision, 'identity')
+        const read = (source, key) => previous.collections.get(source)?.rows.get(key)?.value
+        return {
+            read,
+            validate: (source, key, after) => checkCollectionUpdate(source, key, read(source, key), after),
+            prepare: (edits) => {
+                const delta = prepareCollectionUpdates(previous.collections, edits, freeze)
+                return {
+                    json: null,
+                    sections: {},
+                    index: {
+                        ...previous,
+                        header: this.#online.has(id) ? { state: row.state, revision: row.revision + 1 } : undefined,
+                        collections: delta.groups,
+                        chars: previous.chars + delta.chars,
+                    },
+                    changes: { core: [], position: [], rows: [], collections: delta.changes },
+                }
+            },
+        }
+    }
+    invalidate(id) {
+        this.#cache.delete(id)
+        if (this.#online.has(id)) this.#online.set(id, undefined)
     }
     validateLogin(id, row) {
         const state = JSON.parse(row.state)
