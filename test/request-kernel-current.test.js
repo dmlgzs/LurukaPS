@@ -86,6 +86,50 @@ test('kernel applies required effects and encodes before commit; publication pre
     assert.equal(f.kernel.owners, 0)
 })
 
+test('a suspended route retains its owner lane and reenters command execution without self-queueing', async () => {
+    const f = fixture(),
+        gate = Promise.withResolvers()
+    let retained
+    const first = f.kernel.run(
+            1,
+            (yieldRoute) => {
+                retained = yieldRoute
+                return yieldRoute(gate.promise, () => f.kernel.execute(1, f.command))
+            },
+            undefined,
+            { suspend: true },
+        ),
+        second = f.kernel.execute(1, f.command)
+    assert.equal(f.commands, 0)
+    assert.equal(
+        f.kernel.run(2, () => 'independent'),
+        'independent',
+    )
+    gate.resolve()
+    assert.equal((await first).level, 1)
+    assert.equal((await second).level, 2)
+    assert.equal(f.kernel.owners, 0)
+    assert.throws(() => retained(Promise.resolve(), () => f.command), /cannot suspend/)
+})
+
+test('ownership is rechecked after a route barrier before any private command is opened', async () => {
+    const f = fixture(),
+        gate = Promise.withResolvers()
+    let online = true
+    const result = f.kernel.run(
+        1,
+        (yieldRoute) => yieldRoute(gate.promise, () => f.kernel.execute(1, f.command)),
+        () => online,
+        { suspend: true },
+    )
+    online = false
+    gate.resolve()
+    await assert.rejects(result, (error) => error.code === ErrorCode.PlayerNotOnline)
+    assert.equal(f.commands, 0)
+    assert.deepEqual(f.log, [])
+    assert.equal(f.kernel.owners, 0)
+})
+
 test('an owned dispatch can enter its work unit directly while nested business commands are rejected', () => {
     const f = fixture()
     assert.deepEqual(

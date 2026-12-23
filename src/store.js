@@ -1,5 +1,13 @@
-import { CombatLayout, copySceneRoot, createLayout, ensureLayoutColumns, indexedMap } from './combat-layout.js'
+import {
+    CombatLayout,
+    copySceneRoot,
+    createLayout,
+    ensureLayoutColumns,
+    indexedMap,
+    requestChangeSources,
+} from './combat-layout.js'
 import { queryDraft, readDraftField } from './query-draft.js'
+import { recordRequestSources } from './request-writes.js'
 import { manageWorld, worldView } from './world-object-draft.js'
 import { managePets } from './roster-draft.js'
 import { copyWithTrackedRows, forkAchievementSources, invalidateAchievementSources } from './dirty-rows.js'
@@ -92,6 +100,7 @@ function connectionField(key, value, scope, ownsSummons) {
 }
 const bossTrace = (value) => Array.isArray(value) && value.length <= 32
 const presenceFields = new Set(['worldObjectAoi', 'combatEnemyPresentations'])
+const movementPaths = ['world.pos', 'world.angle', 'world.area_id', 'world.fall_recovery']
 const admissionBranches = new Map([['combat', new Set(['enemyActivations', 'nextEnemyGeneration'])]])
 const calendarFields = new Set([...presenceFields, 'worldObjects', 'worldDailyCollectionClock', 'battlePass'])
 // A detached synchronous draft may have cloned a previously sealed cache.
@@ -106,9 +115,59 @@ function derivedEnergy(state, connection) {
     if (previous && previous.energyActorKey === energyActorKey && isDeepStrictEqual(previous.energySpecs, energySpecs))
         return previous
 }
+function mergeRequestPrefix(snap, prefix) {
+    if (!prefix) return snap
+    snap.json ??= prefix.json
+    const merge = (before, after) => {
+        const values = new Map()
+        for (const input of [before, after])
+            for (let i = 0; i < input.length; i += 2) values.set(input[i], input[i + 1])
+        return [...values].flat()
+    }
+    snap.changes = {
+        core: merge(prefix.changes.core, snap.changes.core),
+        position: merge(prefix.changes.position, snap.changes.position),
+        rows: [...prefix.changes.rows, ...snap.changes.rows],
+        collections: [...prefix.changes.collections, ...snap.changes.collections],
+    }
+    return snap
+}
 // Damage-element attribution lives for this Store. Real connection-scoped
 // receipts can only match that connection. Cross-session Break stays durable.
 export class Store {
+    #requestInputs = new Map()
+    requestSources(id) {
+        const inputs = this.#requestInputs.get(id)
+        if (!inputs) return new Map()
+        const receipt = new Map(inputs.paths)
+        // Only a captured receipt needs a new write epoch. Repeated writes
+        // before the next reader remain one dirty source, not one allocation.
+        inputs.version = Symbol('request input epoch')
+        return receipt
+    }
+    acknowledgeRequestSources(id, receipt) {
+        const inputs = this.#requestInputs.get(id)
+        if (!inputs || !receipt) return
+        for (const [path, version] of receipt) if (inputs.paths.get(path) === version) inputs.paths.delete(path)
+        if (!inputs.paths.size) this.#requestInputs.delete(id)
+    }
+    #markRequestSources(id, changed) {
+        if (this.layoutVersion !== 5 || !this.#connections.has(id) || !changed?.length) return
+        let inputs = this.#requestInputs.get(id)
+        if (!inputs)
+            this.#requestInputs.set(id, (inputs = { paths: new Map(), version: Symbol('request input epoch') }))
+        const { paths, version } = inputs
+        if (paths.has('*')) {
+            if (paths.get('*') !== version) paths.set('*', version)
+            return
+        }
+        if (changed.includes('*') || paths.size + changed.length > 256) {
+            paths.clear()
+            paths.set('*', version)
+            return
+        }
+        for (const path of changed) paths.set(path, version)
+    }
     #sections
     #lock
     #connections = new Map()
@@ -139,7 +198,9 @@ export class Store {
     #snapshot(id, state, revision, baseline, connection = this.#connections.get(id)) {
         this.#assertWritable(id)
         try {
-            return this.#pack(id, state, revision, baseline, connection)
+            const snap = this.#pack(id, state, revision, baseline, connection)
+            if (snap.index) snap.index.sourceChanges = snap.changes
+            return snap
         } catch (error) {
             this.#checkRevisions([{ id, revision }])
             throw error
@@ -176,12 +237,27 @@ export class Store {
                 return snap
             }
         }
+        if (draft.requestWrites)
+            return this.#pack(id, state, revision, undefined, connection, draft.requestWrites, draft.beforeWrite)
         return this.#snapshot(id, state, revision, undefined, connection)
     }
-    #pack(id, state, revision, baseline, connection) {
+    #pack(id, state, revision, baseline, connection, requestWrites, beforeWrite) {
+        const project = (state) =>
+            requestWrites
+                ? mergeRequestPrefix(
+                      this.#sections.packRequestWrites(
+                          id,
+                          state,
+                          revision,
+                          requestWrites,
+                          beforeWrite,
+                          this.#savedRow(id),
+                      ),
+                      beforeWrite,
+                  )
+                : this.#sections.pack(id, state, revision, baseline)
         const battle = state.combat
-        if (!connection && (!battle || !Object.hasOwn(battle, 'breakDamageElements')))
-            return this.#sections.pack(id, state, revision, baseline)
+        if (!connection && (!battle || !Object.hasOwn(battle, 'breakDamageElements'))) return project(state)
         const energy = derivedEnergy(state, connection)
         // Only the persistence projection uses this plain dictionary.
         const saved = Object.assign(Object.create(null), state),
@@ -205,7 +281,7 @@ export class Store {
                 else combat[key] = value
             }
         }
-        const snap = this.#sections.pack(id, saved, revision, baseline)
+        const snap = project(saved)
         const sealed = battle && this.layoutVersion === 5 && sealDamageJournal(battle)
         if (sealed) snap.journal = sealed
         else if (battle?.breakDamageElements)
@@ -233,7 +309,16 @@ export class Store {
         return this.#deadlines.all({ now }).filter((row) => !this.pending.has(row.account_id))
     }
     #journals = new Map()
-    #publish(id, revision, journal, index, newerDraft) {
+    #publish(id, revision, journal, index, newerDraft, logicalChange = true) {
+        if (logicalChange)
+            this.#markRequestSources(
+                id,
+                index?.requestSources ?? (index?.sourceChanges ? requestChangeSources(index.sourceChanges) : ['*']),
+            )
+        if (index) {
+            delete index.requestSources
+            delete index.sourceChanges
+        }
         if (this.#maps.has(id)) this.#locate(id, newerDraft ? newerDraft.state.world?.map_id : indexedMap(index))
         const connection = this.#connections.get(id)
         if (connection) {
@@ -628,6 +713,8 @@ export class Store {
                     delete pending.scene
                     delete pending.beforeMove
                     delete pending.moveAfter
+                    delete pending.requestWrites
+                    delete pending.beforeWrite
                     const state = (pending.state = { ...pending.state })
                     if (bossTrace(state.bossBattleTrace)) delete state.bossBattleTrace
                     if (state.combat && typeof state.combat === 'object' && !Array.isArray(state.combat)) {
@@ -670,6 +757,7 @@ export class Store {
             else this.#leaveMap(id)
         }
         if (!online) this.#flushed.delete(id)
+        if (!online) this.#requestInputs.delete(id)
     }
     #savedRow(id) {
         if (!this.db.inTransaction) {
@@ -804,6 +892,20 @@ export class Store {
     // Repository for commands whose complete write set consists of existing
     // keyed collection rows. Legacy/cross-account/membership commands select
     // transact before executing; a failed row command is never replayed there.
+    requestReady(id, { defer = false, logDeferred = false } = {}) {
+        return (
+            this.layoutVersion === 5 &&
+            this.#connections.has(id) &&
+            !this.#flight &&
+            !this.commitHook &&
+            !this.db.inTransaction &&
+            !this.#conflicts.has(id) &&
+            (!defer || (!this.requiresDrain(id, logDeferred) && !this.deferredFull(id)))
+        )
+    }
+    requestRevision(id) {
+        return this.pending.has(id) ? undefined : this.#savedRow(id)?.revision
+    }
     openRequest(owner, context = {}) {
         const id = Number(owner)
         if (!Number.isSafeInteger(id) || id < 1 || String(id) !== String(owner)) throw Error('Invalid request account')
@@ -817,7 +919,7 @@ export class Store {
         // its logs/rows join this command's one SQL transaction. A failed
         // command leaves the original deferred generation exactly as it was.
         const pending = this.pending.get(id),
-            prefix = pending && this.#pendingSnapshot(id, pending),
+            prefix = pending && !context.nativeDraft && this.#pendingSnapshot(id, pending),
             saved = this.#savedRow(id)
         if (!saved) throw Error('Player not found')
         const row = prefix
@@ -826,8 +928,13 @@ export class Store {
                   revision: pending.revision,
               }
             : saved
-        const source = this.#sections.requestRows(id, row, prefix?.index, (state) =>
-            this.#restoreRuntime(id, row.revision, state, true, prefix?.index.session),
+        const source = this.#sections.requestRows(
+            id,
+            row,
+            prefix?.index,
+            (state) => this.#restoreRuntime(id, row.revision, state, true, prefix?.index.session),
+            context.nativeDraft || context.reuseScene ? (pending?.state ?? this.#sceneRead(id, saved)) : undefined,
+            !!context.nativeDraft,
         )
         return {
             owner: String(id),
@@ -835,30 +942,159 @@ export class Store {
             read: source.read,
             base: source.base,
             header: source.header,
+            readonlyRuntime: source.readonlyRuntime,
+            captureField: (path, value, state) => {
+                const key = path.startsWith('combat.') ? path.slice(7) : null,
+                    connection = this.#connections.get(id)
+                if (!connection) return true
+                if (path === 'bossBattleTrace' && bossTrace(value)) return false
+                if (
+                    key &&
+                    !key.includes('.') &&
+                    (connectionField(key, value, connection.scope, state.combat?.summonSession === connection.token) ||
+                        (['energySpecs', 'energyActorKey'].includes(key) && derivedEnergy(state, connection)))
+                )
+                    return false
+                return true
+            },
             validate: source.validate,
             prepare: (changes, execution = context) => {
                 if (changes.owner !== String(id) || changes.revision !== row.revision)
                     throw Error('Mismatched request row generation')
                 if (execution.messageId !== context.messageId) throw Error('Mismatched request audit identity')
-                const snap = source.prepare(changes.rows),
-                    connection = this.#connections.get(id)
-                if (prefix) {
-                    snap.json ??= prefix.json
-                    const merge = (before, after) => {
-                        const values = new Map()
-                        for (const input of [before, after])
-                            for (let i = 0; i < input.length; i += 2) values.set(input[i], input[i + 1])
-                        return [...values].flat()
+                const connection = this.#connections.get(id)
+                const deferred =
+                    execution.defer === true ||
+                    (typeof execution.defer === 'function' && execution.defer(changes) === true)
+                if (deferred && context.nativeDraft) {
+                    if (!connection || typeof execution.runtimeState !== 'function')
+                        throw Error('Deferred request requires a private runtime')
+                    const runtime = execution.runtimeState(changes)
+                    if (!runtime || runtime === source.base() || typeof runtime.then === 'function')
+                        throw Error('Deferred runtime must be a private synchronous snapshot')
+                    const validate = () => {
+                        this.#assertWritable(id)
+                        if (this.#flight || this.pending.get(id) !== pending)
+                            throw Error('Request prefix changed before commit')
+                        if (this.requiresDrain(id, execution.logDeferred) || this.deferredFull(id))
+                            throw Object.assign(Error('Deferred request requires draining'), {
+                                code: ErrorCode.SysBusy,
+                            })
                     }
-                    snap.changes = {
-                        core: merge(prefix.changes.core, snap.changes.core),
-                        position: merge(prefix.changes.position, snap.changes.position),
-                        rows: [...prefix.changes.rows, ...snap.changes.rows],
-                        collections: [...prefix.changes.collections, ...snap.changes.collections],
+                    execution.prepareRuntime?.(runtime)
+                    return {
+                        commit: () => {
+                            validate()
+                            return false
+                        },
+                        publish: () => {
+                            validate()
+                            const logs = [
+                                ...(pending?.logs ?? []),
+                                ...(execution.logDeferred
+                                    ? [{ messageId: context.messageId, createdAt: Date.now() }]
+                                    : []),
+                            ]
+                            const requestSources = execution.observersComplete?.(changes)
+                                ? []
+                                : [
+                                      ...new Set(
+                                          changes.rows.map((edit) =>
+                                              edit.source === '@state' ? edit.key : edit.source,
+                                          ),
+                                      ),
+                                  ]
+                            this.#enqueueDraft(
+                                id,
+                                {
+                                    state: runtime,
+                                    revision: row.revision,
+                                    logs,
+                                    requestSources,
+                                    requestWrites: changes.rows,
+                                },
+                                !!execution.movementOnly?.(changes),
+                            )
+                        },
                     }
                 }
+                let image
+                const runtimeImage = () => (image ??= execution.runtimeState(changes)),
+                    runtimeChanged =
+                        !!execution.captureRuntime?.() ||
+                        (!!execution.runtimeState &&
+                            changes.rows.some(
+                                (edit) =>
+                                    edit.source === '@state' &&
+                                    [
+                                        'combat',
+                                        'combat.runtimeEpoch',
+                                        'combat.energySpecs',
+                                        'combat.energyActorKey',
+                                    ].includes(edit.key),
+                            )),
+                    energy = runtimeChanged ? derivedEnergy(runtimeImage(), connection) : undefined
+                let stored = changes.rows
+                // The row journal describes gameplay. Strip the same proven
+                // derived cache as #pack, including legacy SQL copies, so a
+                // later restore cannot resurrect an invalidated specification.
+                if (energy || changes.dirtyActors.length) {
+                    const whole = stored.find((edit) => edit.source === '@state' && edit.key === 'combat')
+                    if (whole?.after?.value) {
+                        const value = { ...whole.after.value }
+                        delete value.energySpecs
+                        delete value.energyActorKey
+                        stored = stored.map((edit) => (edit === whole ? { ...edit, after: { value } } : edit))
+                    } else if (!whole) {
+                        stored = stored.filter(
+                            (edit) =>
+                                !(
+                                    edit.source === '@state' &&
+                                    ['combat.energySpecs', 'combat.energyActorKey'].includes(edit.key)
+                                ),
+                        )
+                        stored = [
+                            ...stored,
+                            ...['energySpecs', 'energyActorKey'].map((key) => ({
+                                source: '@state',
+                                key: 'combat.' + key,
+                                after: { value: undefined },
+                            })),
+                        ]
+                    }
+                }
+                let preparedSource = source,
+                    preparedPrefix = prefix
+                if (context.nativeDraft) {
+                    preparedPrefix = pending && this.#pendingSnapshot(id, pending)
+                    const preparedRow = preparedPrefix
+                        ? {
+                              state: preparedPrefix.index.header?.state ?? preparedPrefix.json ?? saved.state,
+                              revision: row.revision,
+                          }
+                        : saved
+                    preparedSource = this.#sections.requestRows(
+                        id,
+                        preparedRow,
+                        preparedPrefix?.index,
+                        undefined,
+                        source.base(),
+                    )
+                    stored = stored.map((edit) => {
+                        if (edit.source === '@state') return edit
+                        const before = preparedSource.read(edit.source, edit.key)
+                        if (!isDeepStrictEqual(before, edit.before))
+                            throw Error('Request row changed before materialization')
+                        return { ...edit, before }
+                    })
+                }
+                const snap = preparedSource.prepare(stored, execution)
+                snap.index.requestSources = execution.observersComplete?.(changes)
+                    ? []
+                    : requestChangeSources(snap.changes)
+                mergeRequestPrefix(snap, preparedPrefix)
                 if (connection) {
-                    const previous = prefix?.index.session ?? connection
+                    const previous = preparedPrefix?.index.session ?? connection
                     const session = forkAchievementSources(previous, {
                         ...previous,
                         resident: undefined,
@@ -869,16 +1105,56 @@ export class Store {
                     // observers must not inherit an unproven clean baseline.
                     invalidateAchievementSources(session)
                     execution.prepareIndex?.(snap.index, session)
+                    if (runtimeChanged) {
+                        const state = runtimeImage(),
+                            values = {},
+                            battle = state.combat
+                        if (bossTrace(state.bossBattleTrace)) values.bossBattleTrace = state.bossBattleTrace
+                        for (const key of Object.keys(battle ?? {}))
+                            if (
+                                connectionField(
+                                    key,
+                                    battle[key],
+                                    connection.scope,
+                                    battle.summonSession === connection.token,
+                                )
+                            )
+                                (values.combat ??= {})[key] = battle[key]
+                        session.values = Object.keys(values).length ? sealSession(values) : undefined
+                        session.energy = energy
+                    }
+                    if (execution.observation || execution.preserveObservation?.(changes)) {
+                        session.observation = execution.observation ?? previous.observation
+                        if (session.observation && execution.runtimeState)
+                            session.resident = { header: snap.index.header, state: runtimeImage() }
+                    }
                     snap.index.session = session
                 }
                 const journal = this.#journals.get(id)
-                if (prefix) snap.journal = prefix.journal
+                if (preparedPrefix) snap.journal = preparedPrefix.journal
                 else if (journal?.revision === row.revision) snap.journal = journal.journal
+                if (runtimeChanged && runtimeImage().combat?.runtimeEpoch !== source.base().combat?.runtimeEpoch) {
+                    delete snap.journal
+                    delete snap.index.journalEpoch
+                }
+                let runtime
+                if (deferred) {
+                    if (!connection || typeof execution.runtimeState !== 'function')
+                        throw Error('Deferred row request requires an online private runtime')
+                    if (this.requiresDrain(id, execution.logDeferred))
+                        throw Object.assign(Error('Deferred row prefix requires draining'), { code: ErrorCode.SysBusy })
+                    if (this.deferredFull(id))
+                        throw Object.assign(Error('Deferred player queue full'), { code: ErrorCode.SysBusy })
+                    runtime = runtimeImage()
+                    if (!runtime || runtime === source.base() || typeof runtime.then === 'function')
+                        throw Error('Deferred row runtime must be a private synchronous snapshot')
+                }
                 return {
                     commit: () => {
                         this.#assertWritable(id)
                         if (this.#flight || this.pending.get(id) !== pending)
                             throw Error('Request prefix changed before commit')
+                        if (deferred) return false
                         if (execution.asyncCommit !== false && !this.db.memory && connection) {
                             const job = {
                                 direct: id,
@@ -909,6 +1185,21 @@ export class Store {
                     },
                     publish: (alreadyPublished) => {
                         if (alreadyPublished) return
+                        if (deferred) {
+                            const logs = [
+                                ...(pending?.logs ?? []),
+                                ...(execution.logDeferred
+                                    ? [{ messageId: context.messageId, createdAt: Date.now() }]
+                                    : []),
+                            ]
+                            this.#enqueue(id, {
+                                state: runtime,
+                                revision: row.revision,
+                                logs,
+                                scene: { ...snap, id, revision: row.revision, logs },
+                            })
+                            return
+                        }
                         this.savedReadTokens.delete(id)
                         this.#flushed.delete(id)
                         this.pending.delete(id)
@@ -941,6 +1232,8 @@ export class Store {
             local = false,
             asyncCommit = true,
             observation,
+            requestSources,
+            observersComplete,
         } = {},
     ) {
         // Releasing a savepoint cannot acknowledge pending generations.
@@ -976,10 +1269,16 @@ export class Store {
                     : watchAchievementWrites(state)
                 : undefined
             let result
+            const inputs = requestSources ? new Set(requestSources) : undefined,
+                finishInputs = inputs && recordRequestSources(state, inputs)
             try {
-                result = fn(state)
+                result = fn(state, undefined, base)
             } finally {
-                finishSources?.()
+                try {
+                    finishSources?.()
+                } finally {
+                    finishInputs?.()
+                }
             }
             if (result?.then) throw Error('Asynchronous player transaction is forbidden')
             if (persistWhen?.(state, base)) {
@@ -1033,19 +1332,10 @@ export class Store {
                 const logs = logDeferred ? [...previousLogs, { messageId, createdAt: Date.now() }] : previousLogs
                 const saved = localDraft ? forkAchievementSources(state, localDraft.projection(true), true) : state
                 const draft = { state: saved, revision, ...(logs.length ? { logs } : {}) }
+                if (inputs) draft.requestSources = observersComplete?.() ? [] : [...inputs]
                 // A mixed generation can never become position-only just
                 // because the final packet happened to be movement.
-                if (this.layoutVersion === 5 && movementOnly && movementOnly(state, base)) {
-                    if (!pending || pending.movementOnly) draft.movementOnly = true
-                    // While the writer owns the prefix, carry only its identity.
-                    // A mixed edit drops the hint. Failure retains the full draft.
-                    else if (pending.moveAfter) draft.moveAfter = pending.moveAfter
-                    else if (pending.scene || pending.beforeMove) {
-                        if (this.#flight) draft.moveAfter = this.readCacheToken(id)
-                        else draft.beforeMove = pending.scene ?? pending.beforeMove
-                    }
-                }
-                this.#enqueue(id, draft)
+                this.#enqueueDraft(id, draft, !!movementOnly?.(state, base))
             }
             return result
         }
@@ -1150,6 +1440,9 @@ export class Store {
                             draft.baseline,
                         )
                     }
+                    if (snap.index)
+                        snap.index.requestSources =
+                            peer === id && observersComplete?.() ? [] : requestChangeSources(snap.changes)
                     if (
                         owner &&
                         !related.size &&
@@ -1214,7 +1507,61 @@ export class Store {
         if (committed && !this.db.inTransaction) retainSnapshot(this.#flushed, id, published.get(id)[0], committed)
         return result
     }
+    #enqueueDraft(id, draft, movementOnly) {
+        const pending = this.pending.get(id)
+        // Standard movement already has its compact native representation.
+        // Seed those fields only if a later command adds other domains.
+        if (draft.requestWrites && movementOnly && (!pending || pending.movementOnly)) delete draft.requestWrites
+        if (draft.requestWrites) {
+            const rows = draft.requestWrites
+            if (pending && !pending.requestWrites && !pending.scene && !pending.beforeMove && !pending.movementOnly)
+                delete draft.requestWrites
+            else {
+                const writes = new Map(pending?.requestWrites)
+                for (const row of rows) {
+                    let keys = writes.get(row.source)
+                    if (!keys) writes.set(row.source, (keys = new Set()))
+                    else if (keys === pending?.requestWrites?.get(row.source))
+                        writes.set(row.source, (keys = new Set(keys)))
+                    keys.add(row.key)
+                }
+                if (pending?.movementOnly && !pending.requestWrites) {
+                    const keys = new Set(writes.get('@state'))
+                    for (const key of movementPaths) keys.add(key)
+                    writes.set('@state', keys)
+                }
+                draft.requestWrites = writes
+                draft.beforeWrite = pending?.beforeWrite ?? pending?.scene ?? pending?.beforeMove
+            }
+        } else if (movementOnly && !this.#flight && pending?.requestWrites) {
+            // A pure move must carry the already accepted row journal. Dropping
+            // it forces a full projection at the next flush. In-flight prefixes
+            // keep the existing conservative fallback until their revision lands.
+            let writes = pending.requestWrites
+            const previous = writes.get('@state')
+            if (!movementPaths.every((key) => previous?.has(key))) {
+                writes = new Map(writes)
+                writes.set('@state', new Set([...(previous ?? []), ...movementPaths]))
+            }
+            draft.requestWrites = writes
+            draft.beforeWrite = pending.beforeWrite
+        }
+        if (this.layoutVersion === 5 && movementOnly) {
+            if (!pending || pending.movementOnly) draft.movementOnly = true
+            else if (pending.moveAfter) draft.moveAfter = pending.moveAfter
+            else if (pending.scene || pending.beforeMove) {
+                if (this.#flight) draft.moveAfter = this.readCacheToken(id)
+                else draft.beforeMove = pending.scene ?? pending.beforeMove
+            }
+        }
+        if (movementOnly && draft.requestSources === undefined) draft.requestSources = movementPaths
+        this.#enqueue(id, draft)
+    }
     #enqueue(id, draft) {
+        this.#markRequestSources(
+            id,
+            draft.scene?.index?.requestSources ?? draft.requestSources ?? (draft.movementOnly ? ['world.pos'] : ['*']),
+        )
         const first = !this.pending.has(id)
         this.pending.set(id, draft)
         if (this.#maps.has(id)) this.#locate(id, draft.state.world?.map_id)
@@ -1532,7 +1879,7 @@ export class Store {
             const { id, revision, logs, token, journal, index } = row
             const pending = this.pending.get(id)
             const newer = !job.direct && pending && this.readCacheToken(id) !== token
-            this.#publish(id, revision + 1, journal, index, newer ? pending : undefined)
+            this.#publish(id, revision + 1, journal, index, newer ? pending : undefined, !!job.direct)
             this.savedReadTokens.delete(id)
             if (job.direct) {
                 this.pending.delete(id)
@@ -1584,7 +1931,7 @@ export class Store {
             .immediate()
         this.#flushed = flushed
         for (const [id, detail] of published) {
-            this.#publish(id, ...detail)
+            this.#publish(id, detail[0], detail[1], detail[2], undefined, false)
             this.savedReadTokens.delete(id)
             this.pending.delete(id)
         }

@@ -1,5 +1,6 @@
 import { ErrorCode } from '../error-codes.js'
 import { editPet, petView } from '../roster-draft.js'
+import { readDraftField } from '../dirty-rows.js'
 export class GameError extends Error {
     constructor(message, code = ErrorCode.InvalidArgument) {
         super(message)
@@ -26,18 +27,21 @@ export function pet(s, id) {
     ensure(p, 'Pet not owned')
     return p
 }
-export function manager(s, type) {
+export function manager(s, type, readOnly = false) {
     type ??= s.abyssRun && s.abyssRun.map_id === s.world.map_id ? 7 : 1
-    const m = s.player.group_mgrs.find((m) => m.type === type)
+    const player = readOnly === true ? readDraftField(s, 'player') : s.player,
+        managers = readOnly === true ? readDraftField(player, 'group_mgrs') : player.group_mgrs,
+        m = managers.find((m) => m.type === type)
     ensure(m, 'Unknown group type')
     return m
 }
-export function group(s, type, id) {
-    const m = manager(s, type)
+export function group(s, type, id, readOnly = false) {
+    const m = manager(s, type, readOnly)
     const g = m.groups.find((g) => g.id === (id ?? m.cur_group))
     ensure(g, 'Unknown group')
     return g
 }
+export const readGroup = (state, type, id) => group(state, type, id, true)
 export const syncPlayer = (c, data) => c.push('CSProtoSyncPlayerData', data || c.state.player)
 export const syncPets = (c) =>
     c.push('CSProtoPetInfoSync', { pet_infos: { pets: petView(c.state) }, record_pets: c.state.recordPets ?? [] })

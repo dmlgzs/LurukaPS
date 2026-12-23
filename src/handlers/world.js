@@ -2,6 +2,7 @@ import { refreshRandomHabitats } from '../world-random-habitats.js'
 import { retireDepartedEcology } from '../ecology-scene.js'
 import { refreshWorldEnemyRespawns } from '../world-enemy-respawn.js'
 import { reconcileTaskRangeSignals } from '../task-range-signals.js'
+import { requestStateWrite } from '../request-writes.js'
 import { worldBossDailySnapshot } from '../world-boss-daily.js'
 import { refreshWorldBossRespawns } from '../world-boss-respawn.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
@@ -39,7 +40,7 @@ import { expireTaskTrialGroup, trialPayload } from './trial-groups.js'
 import { currentTaskTransferPoint, validateTaskTransfer } from '../task-scenes.js'
 import { currentWorldInteractionTransferPoint } from '../world-interaction-transfer.js'
 import { heroBattleLimits, heroModules, syncBattle } from '../battle.js'
-import { ensure, group, pet, syncGroupControl } from './common.js'
+import { ensure, group, readGroup, pet, syncGroupControl } from './common.js'
 import { mountPayload, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
 import { settleMountActionSatiety } from '../mount-satiety.js'
 import { restoreLegacyHomeFormation } from '../home-formation.js'
@@ -660,59 +661,67 @@ export function registerWorld(on) {
         syncBattle(c)
         return {}
     })
-    on('StateUpdate', (c, r) => {
-        const m = r.move_msg
-        // Native hero/pet attribute watchers are registered only after their
-        // awaited entity/system initialization. Consume queued recovery once.
-        if (!m || m.map_id === c.state.world.map_id)
-            publishReadyChargeCooldowns(
-                c,
-                (r.attribute_list?.infos ?? [])
-                    .slice(0, 256)
-                    .filter((i) => i.attributes?.length)
-                    .map((i) => i.uuid),
-                true,
-            )
-        if (!m) return
-        const w = c.state.world
-        if (m.map_id !== w.map_id && isPreviousSceneMovement(c.state, m.map_id)) return
-        ensure(m.map_id === w.map_id, 'Wrong map')
-        const g = group(c.state),
-            trainer = c.state.combat?.npcDuel?.map_id === w.map_id ? c.state.combat.npcDuel.trainer_guid : undefined,
-            transform = trainer ? null : currentPlayerTransform(c.tables, c.state),
-            activeControl = transform?.guid ?? trainer ?? g.control,
-            activeMount = !transform && w.status === 1 ? w.mount : null,
-            mounted = activeMount && activeMount !== '0'
-        ensure((m.move ?? []).length <= 256, 'Too many movement records')
-        let controlMove, mountMove
-        for (const item of m.move ?? []) {
-            if (recordNpcArenaMovement(c, item)) continue
-            // Current06029c4c accepts only the active form UUID while its
-            // main-control type is KiBoTransform; hidden hero samples are old.
-            if (item.uuid !== activeControl && (!mounted || item.uuid !== activeMount)) continue
-            const i = item.info
-            ensure(i?.pos, 'Missing movement position')
-            const pos = Object.fromEntries(['x', 'y', 'z'].map((k) => [k, i.pos[k] ?? 0]))
-            ensure(
-                Object.values(pos).every((v) => Number.isInteger(v) && Math.abs(v) < 100000000),
-                'Invalid coordinates',
-            )
-            const confirmed = { uuid: item.uuid, info: { ...i, pos, angle: i.angle ?? 0 } }
-            if (mounted && item.uuid === activeMount) mountMove = confirmed
-            else controlMove = confirmed
-        }
-        const confirmed = mountMove ?? controlMove
-        if (!confirmed) return
-        if (!acceptFallRecoveryMovement(c, confirmed)) return
-        endSceneTransition(c.state)
-        w.pos = confirmed.info.pos
-        w.angle = confirmed.info.angle
-        if (confirmed.info.area_id !== undefined) w.area_id = confirmed.info.area_id
-        pruneWorldEventRuntime(c)
-        if (confirmed === controlMove && !mounted && !trainer && !transform)
-            reconcileTaskRangeSignals(c, confirmed.info.pos)
-        c.push('CSProtoStateUpdateBC', { move_msg: { map_id: m.map_id, move: [confirmed] } })
-    })
+    on(
+        'StateUpdate',
+        (c, r) => {
+            const m = r.move_msg
+            // Native hero/pet attribute watchers are registered only after their
+            // awaited entity/system initialization. Consume queued recovery once.
+            if (!m || m.map_id === c.state.world.map_id)
+                publishReadyChargeCooldowns(
+                    c,
+                    (r.attribute_list?.infos ?? [])
+                        .slice(0, 256)
+                        .filter((i) => i.attributes?.length)
+                        .map((i) => i.uuid),
+                    true,
+                )
+            if (!m) return
+            const w = c.state.world
+            if (m.map_id !== w.map_id && isPreviousSceneMovement(c.state, m.map_id)) return
+            ensure(m.map_id === w.map_id, 'Wrong map')
+            const g = readGroup(c.state),
+                trainer =
+                    c.state.combat?.npcDuel?.map_id === w.map_id ? c.state.combat.npcDuel.trainer_guid : undefined,
+                transform = trainer ? null : currentPlayerTransform(c.tables, c.state),
+                activeControl = transform?.guid ?? trainer ?? g.control,
+                activeMount = !transform && w.status === 1 ? w.mount : null,
+                mounted = activeMount && activeMount !== '0'
+            ensure((m.move ?? []).length <= 256, 'Too many movement records')
+            let controlMove, mountMove
+            for (const item of m.move ?? []) {
+                if (recordNpcArenaMovement(c, item)) continue
+                // Current06029c4c accepts only the active form UUID while its
+                // main-control type is KiBoTransform; hidden hero samples are old.
+                if (item.uuid !== activeControl && (!mounted || item.uuid !== activeMount)) continue
+                const i = item.info
+                ensure(i?.pos, 'Missing movement position')
+                const pos = Object.fromEntries(['x', 'y', 'z'].map((k) => [k, i.pos[k] ?? 0]))
+                ensure(
+                    Object.values(pos).every((v) => Number.isInteger(v) && Math.abs(v) < 100000000),
+                    'Invalid coordinates',
+                )
+                const confirmed = { uuid: item.uuid, info: { ...i, pos, angle: i.angle ?? 0 } }
+                if (mounted && item.uuid === activeMount) mountMove = confirmed
+                else controlMove = confirmed
+            }
+            const confirmed = mountMove ?? controlMove
+            if (!confirmed) return
+            if (!acceptFallRecoveryMovement(c, confirmed)) return
+            endSceneTransition(c.state)
+            w.pos = confirmed.info.pos
+            w.angle = confirmed.info.angle
+            if (confirmed.info.area_id !== undefined) w.area_id = confirmed.info.area_id
+            requestStateWrite(c.state, 'world.pos')
+            requestStateWrite(c.state, 'world.angle')
+            if (confirmed.info.area_id !== undefined) requestStateWrite(c.state, 'world.area_id')
+            pruneWorldEventRuntime(c)
+            if (confirmed === controlMove && !mounted && !trainer && !transform)
+                reconcileTaskRangeSignals(c, confirmed.info.pos)
+            c.push('CSProtoStateUpdateBC', { move_msg: { map_id: m.map_id, move: [confirmed] } })
+        },
+        { kernel: 'movement' },
+    )
     on('DayWeatherSync', (c, r) => {
         ensure(r.weather > 0, 'Invalid weather')
         c.state.world.weather = r.weather

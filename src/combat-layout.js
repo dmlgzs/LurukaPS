@@ -18,6 +18,8 @@ import {
     restoreCore,
     coreDelta,
     columnWriter,
+    completeRequestContext,
+    requestCoreSources,
 } from './player-core-layout.js'
 import {
     createCollections,
@@ -28,6 +30,8 @@ import {
     prepareCollectionUpdates,
     checkCollectionUpdate,
     requestHeaderValue,
+    requestStateRow,
+    readonlyRequestRosters,
     writableLayouts,
     publishCollections,
     readCollections,
@@ -509,6 +513,39 @@ function extensionOwner(kind, key) {
     const path = byDomain.get(kind) ?? nestedDomain.get(kind)?.join('/')
     if (!path) throw Error('Unknown extension owner ' + kind)
     return '/' + path
+}
+// Translate already-produced SQL deltas to logical input domains. No old
+// player snapshot, JSON signature or per-account historical row is retained.
+export function requestChangeSources(changes) {
+    if (!changes) return ['*']
+    const paths = new Set(requestCoreSources(changes.core))
+    for (let i = 0; i < (changes.position?.length ?? 0); i += 2) {
+        const column = coords[changes.position[i]],
+            key = Object.keys(location).find((key) => location[key] === column)
+        paths.add(['x', 'y', 'z'].includes(key) ? 'world.pos' : key ? 'world.' + key : '*')
+    }
+    for (const [name] of changes.collections ?? []) paths.add(name)
+    for (const [kind, key] of changes.rows ?? []) {
+        if (dictionaries.has(kind)) paths.add('combat.' + kind)
+        else if (kind === 'checkpoint') paths.add('combat.' + key)
+        else if (kind === 'vital') paths.add('player.heros_info.battle_infos')
+        else if (kind === 'actorRoot') paths.add(key)
+        else if (kind === 'effectBlock') paths.add('combat.elements')
+        else if (kind === 'breakBlock') paths.add('combat.serverBreakHurtReceipts')
+        else if (kind === 'recentBlock') paths.add('combat.hurt_receipts')
+        else if (kind.startsWith(cooldown)) paths.add('combat.heroCooldowns')
+        else if (kind.startsWith(presentation)) paths.add('combatEnemyPresentations')
+        else {
+            try {
+                paths.add(
+                    extensionOwner(kind, key).slice(1).replaceAll('/', '.').replaceAll('~1', '/').replaceAll('~0', '~'),
+                )
+            } catch {
+                paths.add('*')
+            }
+        }
+    }
+    return [...paths]
 }
 export function changeWriter(db) {
     const { update, saveHeader } = columnWriter(db)
@@ -1281,12 +1318,13 @@ export class CombatLayout {
         const index = this.#online.get(id) ?? this.#cache.get(id)
         return index?.revision === revision && index.loginVerified === true
     }
-    requestRows(id, row, baseline, restoreRuntime = (state) => state) {
+    requestRows(id, row, baseline, restoreRuntime = (state) => state, runtimeBase, nativeReads = false) {
         const previous = baseline
             ? { ...baseline, accountId: id, revision: row.revision }
             : this.#index(id, row.revision, 'identity')
-        let state
-        const cells = new Map()
+        let state = runtimeBase
+        const cells = new Map(),
+            nativeRows = new Map()
         const base = () => {
             if (!state) {
                 state = JSON.parse(row.state)
@@ -1302,13 +1340,23 @@ export class CombatLayout {
             return state
         }
         const read = (source, key) => {
-            if (source !== '@state') return previous.collections.get(source)?.rows.get(key)?.value
+            if (source !== '@state') {
+                if (!nativeReads) return previous.collections.get(source)?.rows.get(key)?.value
+                let rows = nativeRows.get(source)
+                if (!rows) nativeRows.set(source, (rows = new Map()))
+                if (!rows.has(key)) {
+                    const value = requestStateRow(base(), source, key)
+                    rows.set(key, Object.isFrozen(value) ? value : freeze(structuredClone(value)))
+                }
+                return rows.get(key)
+            }
             if (!cells.has(key)) cells.set(key, freeze({ value: structuredClone(requestPath(base(), key)) }))
             return cells.get(key)
         }
         return {
             base,
             header: requestHeaderValue,
+            readonlyRuntime: (state) => readonlyRequestRosters(state, freeze),
             read,
             validate: (source, key, after) => {
                 if (source === '@state') {
@@ -1317,10 +1365,10 @@ export class CombatLayout {
                         throw Error('Malformed request state cell')
                 } else checkCollectionUpdate(source, key, read(source, key), after)
             },
-            prepare: (edits) => {
+            prepare: (edits, options = {}) => {
                 const stateEdits = edits.filter((edit) => edit.source === '@state'),
                     snapshot = stateEdits.length
-                        ? this.packRequestPaths(id, row, previous, base(), stateEdits)
+                        ? this.packRequestPaths(id, row, previous, base(), stateEdits, options)
                         : {
                               json: null,
                               sections: {},
@@ -1329,7 +1377,13 @@ export class CombatLayout {
                           }
                 const delta = prepareCollectionUpdates(
                     snapshot.index.collections,
-                    edits.filter((edit) => edit.source !== '@state'),
+                    edits.filter(
+                        (edit) =>
+                            edit.source !== '@state' &&
+                            !stateEdits.some(
+                                (parent) => edit.source === parent.key || edit.source.startsWith(parent.key + '.'),
+                            ),
+                    ),
                     freeze,
                 )
                 if (delta.sizes.size) {
@@ -1354,9 +1408,33 @@ export class CombatLayout {
             },
         }
     }
+    packRequestWrites(id, state, revision, writes, prefix, savedRow) {
+        const row = savedRow ?? this.onlineRow(id)
+        if (!row || row.revision !== revision) throw Error('Missing pending request baseline')
+        const source = this.requestRows(
+            id,
+            { state: prefix?.index.header?.state ?? prefix?.json ?? row.state, revision },
+            prefix?.index,
+        )
+        const roots = []
+        for (const path of [...(writes.get('@state') ?? [])].sort())
+            if (!roots.some((root) => path.startsWith(root + '.'))) roots.push(path)
+        const edits = roots.map((key) => ({ source: '@state', key, after: { value: requestPath(state, key) } }))
+        for (const [name, keys] of writes) {
+            if (name === '@state' || roots.some((root) => name === root || name.startsWith(root + '.'))) continue
+            for (const key of keys)
+                edits.push({
+                    source: name,
+                    key,
+                    before: source.read(name, key),
+                    after: requestStateRow(state, name, key),
+                })
+        }
+        return source.prepare(edits, { contextFields: true })
+    }
     // Reuse the existing codecs on the written partitions only. This is not a
     // second save format: unmentioned rows, collections and columns are borrowed.
-    packRequestPaths(id, row, previous, source, edits) {
+    packRequestPaths(id, row, previous, source, edits, { contextFields = false } = {}) {
         const before = {},
             after = {},
             paths = edits.map((edit) => edit.key)
@@ -1367,6 +1445,7 @@ export class CombatLayout {
             putRequestPath(before, key, requestPath(source, key))
             putRequestPath(after, key, cell.value)
         }
+        if (contextFields) completeRequestContext(before, after, source, paths)
         // Currency mirrors are encoded against their canonical basic wallet.
         for (const input of [before, after])
             if (input.player?.attr_infos && !input.player.basic_info) input.player.basic_info = source.player.basic_info

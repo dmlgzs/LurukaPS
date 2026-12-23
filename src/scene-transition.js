@@ -1,6 +1,7 @@
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { invalidateMedicineContext } from './medicine-state.js'
 import { clearSceneMount } from './mounts.js'
+import { requestStateWrite } from './request-writes.js'
 // Only server-authorized map changes can open this movement allowance.
 // Readiness acknowledgments or a valid destination move close it; old reports
 // are discarded, never applied to the destination or echoed to the client.
@@ -31,4 +32,5 @@ export function isPreviousSceneMovement(state, mapId) {
 export function endSceneTransition(state, command) {
     if (command !== undefined && state.world.scene_transition?.command !== command) return
     delete state.world.scene_transition
+    requestStateWrite(state, 'world.scene_transition')
 }

@@ -3,6 +3,9 @@
 // must detach every remaining row and discard the sparse write hint.
 const drafts = new WeakMap(),
     edits = new WeakMap()
+export function aliasPetDraft(source, target) {
+    if (drafts.has(source)) drafts.set(target, drafts.get(source))
+}
 function current(state) {
     const draft = drafts.get(state)
     if (draft && Object.getOwnPropertyDescriptor(state, 'pets')?.get === draft.open) return draft

@@ -5,6 +5,7 @@ import {
     materialClearPeriodValue,
 } from './material-clear-progress.js'
 import { taskNodeCompleted } from './tasks.js'
+import { requestStateWrite } from './request-writes.js'
 import { conditionTimeRule, conditionTimeValue } from './condition-time.js'
 import { preparedSystemAccess } from './system-access.js'
 import { repeatClearRule, repeatClearMatches, repeatClearKey, repeatClearPeriodValue } from './repeat-event-progress.js'
@@ -428,6 +429,7 @@ export function notifyBattlePassTasks(c) {
     const data = battlePassTaskSnapshot(c.tables, c.state, c.now, p),
         signature = taskSignature(p, data)
     p.ledger.observedSources = source
+    requestStateWrite(c.state, 'battlePass')
     if (signature === p.ledger.taskSignature) return
     pushTaskSnapshot(c, p, data, signature)
 }

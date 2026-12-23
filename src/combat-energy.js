@@ -10,6 +10,7 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/combat-energy-policy.json' with { type: 'json' }
 import { petView } from './roster-draft.js'
+import { requestStateWrite } from './request-writes.js'
 
 ensure(
     policy.version === 1 &&
@@ -96,17 +97,24 @@ export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
             bounded = Math.max(0, Math.min(spec.maxSp * 1000, milli)),
             after = Math.floor(bounded / 1000)
         if (spec.kind === 'hero' && !hero) return
-        battle.energyRemainders[id] = bounded % 1000
-        if (separate && after >= spec.maxSp) battle.energyNaturalRemainders[id] = 0
+        const remainder = bounded % 1000
+        if (battle.energyRemainders[id] !== remainder) requestStateWrite(c.state, 'combat.energyRemainders')
+        battle.energyRemainders[id] = remainder
+        if (separate && after >= spec.maxSp) {
+            if (battle.energyNaturalRemainders[id] !== 0) requestStateWrite(c.state, 'combat.energyNaturalRemainders')
+            battle.energyNaturalRemainders[id] = 0
+        }
         if (hero) hero.sp = after
         else battle.petSp[id] = after
-        if (after !== before)
+        if (after !== before) {
+            requestStateWrite(c.state, hero ? 'player.heros_info.battle_infos' : 'combat.petSp')
             changed.set(
                 id,
                 hero
                     ? { uuid: id, hp: hero.hp, sp: after, alive_state: hero.alive_state, reason: 0 }
                     : { uuid: id, sp: after, reason: 0 },
             )
+        }
     }
     const current = (id, spec) =>
         (spec.kind === 'hero' ? (heroInfo(id)?.sp ?? 0) : friendlyPetSp(c.state, id)) * 1000 +
@@ -121,6 +129,8 @@ export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
             if (separate) {
                 const raw = (battle.energyNaturalRemainders[id] ?? 0) + gain,
                     whole = Math.floor(raw / 1000)
+                if (battle.energyNaturalRemainders[id] !== raw - whole * 1000)
+                    requestStateWrite(c.state, 'combat.energyNaturalRemainders')
                 battle.energyNaturalRemainders[id] = raw - whole * 1000
                 set(id, spec, current(id, spec) + whole * 1000)
             } else set(id, spec, current(id, spec) + gain)

@@ -119,6 +119,7 @@ export function acceptFallRecoveryMovement(c, move) {
         delete next.pending
     }
     c.state.world.fall_recovery = next
+    requestStateWrite(c.state, 'world.fall_recovery')
     return true
 }
 function eligibleCheckpoints(c) {
@@ -227,3 +228,4 @@ export function recoverFallPosition(c, settings = policy) {
     Object.assign(c.state.world, next.pending.target)
     return { source: selected.source, duplicate: !!current.pending }
 }
+import { requestStateWrite } from './request-writes.js'

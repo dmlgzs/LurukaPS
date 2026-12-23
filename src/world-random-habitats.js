@@ -348,7 +348,12 @@ export function refreshRandomHabitats(
         scene_epoch: (oldRuntime?.scene_epoch ?? 0) + (sceneReset || !oldRuntime || oldRuntime.map_id !== map ? 1 : 0),
     }
     valid(positive(runtime.scene_epoch), 'Random habitat scene epoch is exhausted')
-    state.worldHabitatRuntime = runtime
+    if (
+        oldRuntime?.version !== runtime.version ||
+        oldRuntime.map_id !== runtime.map_id ||
+        oldRuntime.scene_epoch !== runtime.scene_epoch
+    )
+        state.worldHabitatRuntime = runtime
     if (sceneReset)
         clearCombatGroupRelations(
             state,

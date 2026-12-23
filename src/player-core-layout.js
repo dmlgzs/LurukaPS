@@ -40,6 +40,27 @@ const contextKeys =
     'client_loaded eventEpoch fall_recovery last_mount_action last_point_ack loaded_at map_load_finished mountSyncVersion pause unlockAllMaps mountActionLifecycle bulletSourceEpoch'.split(
         ' ',
     )
+// A field journal owns individual context members. Complete the SQL JSON
+// column from the pinned baseline, never from unrelated mutable draft fields.
+export function completeRequestContext(before, after, source, paths) {
+    for (const [prefix, keys] of [
+        ['world', contextKeys],
+        ['', allocatorKeys],
+    ]) {
+        const name = (key) => (prefix ? prefix + '.' + key : key)
+        if (paths.some((path) => keys.some((key) => path.startsWith(name(key) + '.'))))
+            throw Error('Request context journal requires complete member fields')
+        if (!paths.some((path) => keys.some((key) => path === name(key)))) continue
+        const original = prefix ? (source[prefix] ?? {}) : source,
+            old = prefix ? (before[prefix] ??= {}) : before,
+            next = prefix ? (after[prefix] ??= {}) : after
+        for (const key of keys) {
+            if (Object.hasOwn(original, key)) old[key] = original[key]
+            if (!paths.includes(name(key)) && Object.hasOwn(original, key)) next[key] = original[key]
+        }
+    }
+}
+
 function take(root, keys) {
     let result
     for (const k of keys)
@@ -59,6 +80,27 @@ function merge(root, chunk) {
 }
 
 export const coreColumns = fields.map((f) => f.column)
+export function requestCoreSources(changes) {
+    const paths = []
+    for (let i = 0; i < (changes?.length ?? 0); i += 2) {
+        const field = fields[changes[i]]
+        if (!field) {
+            paths.push('*')
+            continue
+        }
+        if (field.owner === 'basic') paths.push('player.basic_info.' + field.field)
+        else if (field.owner === 'player') paths.push('player.' + field.field)
+        else if (field.owner === 'world') paths.push('world.' + field.field)
+        else if (field.owner === 'root') paths.push(field.field)
+        else if (field.owner === 'source') paths.push('starterProfile')
+        else if (field.owner === 'attributes') paths.push('player.attr_infos')
+        else if (field.field === 'world_context') paths.push('world')
+        else if (field.field === 'basic_extra') paths.push('player.basic_info')
+        else if (field.field === 'allocators') paths.push(...allocatorKeys)
+        else paths.push('*')
+    }
+    return paths
+}
 // Offline verification and export can open an older v5 file read-only.
 // Missing original columns still indicate a damaged schema.
 export const starterColumns = { starter_version: 'INTEGER', starter_mode: 'TEXT' }

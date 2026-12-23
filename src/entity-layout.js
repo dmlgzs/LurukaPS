@@ -864,6 +864,45 @@ export function requestHeaderValue(name, value) {
     }
     return copy(value, omitted)
 }
+// Read only the requested DTO from the latest private/pending generation.
+// No SQL projection or historical row index is constructed for this read.
+export function requestStateRow(state, name, key) {
+    const spec = layouts.get(name)
+    if (!spec) throw Error('Unknown request collection: ' + name)
+    let value = spec.path.reduce((parent, field) => readDraftField(parent, field), state)
+    if (value == null) return
+    if (spec.single) return key === 'head' ? requestHeaderValue(name, value) : undefined
+    if (spec.split) value = spec.split(value)
+    return spec.array ? value.find((row, index) => String(keyOf(spec, row, String(index))) === key) : value[key]
+}
+export function requestWritePaths(rows) {
+    const paths = new Set()
+    for (const row of rows) {
+        if (row.source === '@state') paths.add(row.key)
+        else if (layouts.get(row.source)?.single && row.operation === 'update' && row.fields.length)
+            for (const field of row.fields) paths.add(row.source + '.' + field)
+        else paths.add(row.source)
+    }
+    return [...paths]
+}
+// Runtime readers use the same immutable roster contract as restored rows.
+// Copy only mutable views: a failed command must not freeze its old baseline.
+export function readonlyRequestRosters(state, freeze) {
+    const owned = new Set()
+    let result = state
+    for (const name of [heroList, 'player.group_mgrs', 'tasks']) {
+        const path = layouts.get(name).path,
+            list = path.reduce((parent, key) => parent?.[key], result)
+        if (!Array.isArray(list) || Object.isFrozen(list)) continue
+        if (result === state) result = Object.assign(Object.create(Object.getPrototypeOf(state)), state)
+        const value = freeze(structuredClone(list)),
+            parent = detach(result, path, owned)
+        parent[path.at(-1)] = value
+        if (name === 'tasks') publishRows(value)
+        if (name === heroList) indexRoster({ value, rows: new Map(value.map((row) => [row.guid, { value: row }])) })
+    }
+    return result
+}
 // Only changed rows are encoded. Publication is deliberately left to the
 // repository, which must preserve old immutable views and revision ownership.
 export function encodeCollectionUpdates(previous, edits, freeze) {
@@ -894,6 +933,7 @@ export function encodeCollectionUpdates(previous, edits, freeze) {
     return { changes, rows, chars, ordinals }
 }
 export function prepareCollectionUpdates(previous, edits, freeze) {
+    if (!edits.length) return { groups: previous, changes: [], chars: 0, sizes: new Map() }
     const encoded = encodeCollectionUpdates(previous, edits, freeze),
         groups = new Map(previous),
         sizes = new Map()

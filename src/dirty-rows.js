@@ -1,4 +1,4 @@
-import { requestRowWrite, requestProgressWrite } from './request-writes.js'
+import { requestRowWrite, requestProgressWrite, recordRequestSource } from './request-writes.js'
 // Revision tokens never retain a save or a previous row. Only immutable
 // dictionaries originating in the published index qualify for sparse writes.
 const versions = new WeakMap()
@@ -44,6 +44,7 @@ export function invalidateAchievementSources(state) {
     if (prior) achievementChanges.set(state, { ...prior, invalidated: true })
 }
 export function markAchievementSource(state, source) {
+    recordRequestSource(state, source, '@achievement:')
     const prior = achievementChanges.get(state)
     if (prior && !prior.dirty.has(source))
         achievementChanges.set(state, { ...prior, dirty: new Set(prior.dirty).add(source) })

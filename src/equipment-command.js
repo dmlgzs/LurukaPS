@@ -1,6 +1,6 @@
 import { RequestEffects } from './request-effects.js'
 import { RequestProjections } from './request-projections.js'
-import { bindRequestWrites, requestStateWrite, requestHeaderWrite } from './request-writes.js'
+import { bindRequestWrites, flushRequestWrites, requestStateWrite, requestHeaderWrite } from './request-writes.js'
 import { queryDraft, readDraftField } from './query-draft.js'
 import { petView } from './roster-draft.js'
 import { linkedPets } from './roster-index.js'
@@ -131,6 +131,7 @@ export function createEquipmentCommand(game) {
                 { source: 'ornaments', fields: ['lv', 'grade', 'quality'] },
                 { source: 'player.sbag_infos.items', fields: ['itemnum'] },
                 stateRead('ornamentEnhanceProgress'),
+                { source: 'worldObjects' },
             ],
             run(work, batch, { operation: c }) {
                 c.stats.observers.tasks = (c.stats.observers.tasks ?? 0) + 1
@@ -171,8 +172,12 @@ export function createEquipmentCommand(game) {
             flush(work, options) {
                 const c = options.context.operation
                 for (let pass = 0; pass < 16; pass++) {
+                    flushRequestWrites(c.state)
                     index.flush(work, options)
-                    if (!c.pending.size && !c.dirtyJourney && !c.achievementChanges.size) return
+                    if (!c.pending.size && !c.dirtyJourney && !c.achievementChanges.size) {
+                        if (flushRequestWrites(c.state)) continue
+                        return
+                    }
                     const pending = c.pending
                     c.pending = new Map()
                     for (const [scope, ids] of pending) {

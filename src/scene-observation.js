@@ -15,9 +15,16 @@ function scope(game, session) {
         !window ||
         window.tables !== game.tables ||
         window.policy !== game.productionWorkPolicy ||
+        window.owner !== session.id ||
         window.token !== session.token
     ) {
-        window = { tables: game.tables, policy: game.productionWorkPolicy, token: session.token, key: Symbol() }
+        window = {
+            tables: game.tables,
+            policy: game.productionWorkPolicy,
+            token: session.token,
+            owner: session.id,
+            key: Symbol(),
+        }
         windows.set(session, window)
     }
     return window
@@ -28,7 +35,16 @@ function scope(game, session) {
 export function recordEntryWork(game, session, now) {
     if (game.store.layoutVersion !== 5) return
     const window = scope(game, session)
-    window.entry = { now, token: game.store.readCacheToken(session.id) }
+    window.entry = {
+        now,
+        token: game.store.readCacheToken(session.id),
+        revision: game.store.requestRevision(session.id),
+    }
+    game.store.acknowledgeRequestSources(session.id, game.store.requestSources(session.id))
+}
+export function entryObservation(game, session) {
+    const entry = scope(game, session).entry
+    return entry
 }
 
 function solo(tables, state) {
@@ -113,7 +129,8 @@ function quiet(game, session, state, from, now, ms, workPlan) {
     if (due && Object.keys(due).some((k) => k !== 'durable' && k !== 'worldCollectionReady' && due[k])) return false
     workPlan.householdReady = true
     if (work && workCompare(work.settledAt, now) < 0) workPlan.idleClock = workSerialize(now)
-    if (due?.worldCollectionReady) return false
+    if (due?.worldCollectionReady && !workPlan.handlesCalendar) return false
+    workPlan.calendarReady = !!due?.worldCollectionReady
     for (const row of activities.rows) {
         if (!row.guideTaskId || activities.guideIssues.has(row.id)) continue
         const w = activities.window(row, now)

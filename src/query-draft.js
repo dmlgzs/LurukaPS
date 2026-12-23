@@ -1,13 +1,20 @@
-import { trackedRows, registerBagView, registerDraftView } from './dirty-rows.js'
-import { manageWorld, worldView } from './world-object-draft.js'
-import { managePets, petView, petProjection } from './roster-draft.js'
+import { forkCombatJournal } from './damage-journal.js'
+import { trackedRows, registerBagView, registerDraftView, readDraftField } from './dirty-rows.js'
+import { manageWorld, worldView, aliasWorldDraft } from './world-object-draft.js'
+import { managePets, petView, petProjection, aliasPetDraft } from './roster-draft.js'
 
 export { readDraftField } from './dirty-rows.js'
 const privateDrafts = new WeakSet()
 export const isQueryDraft = (state) => privateDrafts.has(state)
+export function aliasQueryDraft(source, target) {
+    registerDraftView(target, (key) => readDraftField(source, key))
+    aliasWorldDraft(source, target)
+    aliasPetDraft(source, target)
+    if (privateDrafts.has(source)) privateDrafts.add(target)
+}
 const nested = new Map([
     ['', new Set(['player', 'home', 'combat', 'gacha', 'journey', 'achievements', 'worldObjectAoi'])],
-    ['player', new Set(['sbag_infos'])],
+    ['player', new Set(['sbag_infos', 'heros_info'])],
 ])
 
 // Synchronous opt-in queries still execute observers and the codec. Defer
@@ -88,14 +95,37 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
     }
     // Only the private projection may borrow. A reference retained by the
     // caller keeps its own accessors, never a mutable view into the store.
-    function projection(runtime = false) {
+    function projection(runtime = false, writes) {
         // Persistence projections are dictionaries. A deferred runtime image
         // must retain header prototypes used by the existing combat readers.
-        const result = Object.create(runtime ? Object.getPrototypeOf(base) : null)
+        const combat = runtime && scope === 'combat',
+            selected = (path) =>
+                !writes ||
+                writes.some((field) => field === path || field.startsWith(path + '.') || path.startsWith(field + '.')),
+            result = combat
+                ? forkCombatJournal(base, true)
+                : Object.create(runtime ? Object.getPrototypeOf(base) : null)
+        // Keep the native block journals on runtime-only scene publications.
+        // Enumerating their compatibility getters destroys the COW baseline.
+        if (combat)
+            for (const key of Object.keys(result))
+                if (!Object.hasOwn(state, key) && selected(scope + '.' + key)) delete result[key]
         for (const key of Object.keys(state)) {
+            const path = scope ? scope + '.' + key : key
+            if (!selected(path)) {
+                if (!combat && Object.hasOwn(base, key))
+                    Object.defineProperty(result, key, {
+                        value: base[key],
+                        writable: true,
+                        configurable: true,
+                        enumerable: true,
+                    })
+                continue
+            }
+            if (combat && borrowed(key)) continue
             const child = branches.get(key)
             const value = borrowed(key) ? base[key] : key === 'pets' && managedRows ? petProjection(state) : view(key)
-            const next = child && child.state === value ? child.projection(runtime) : value
+            const next = child && child.state === value ? child.projection(runtime, writes) : value
             if (runtime)
                 Object.defineProperty(result, key, {
                     value: next,

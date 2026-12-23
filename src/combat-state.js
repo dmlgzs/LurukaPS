@@ -1,5 +1,6 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { requestStateWrite } from './request-writes.js'
 const MAX_U64 = (1n << 64n) - 1n
 const MAX_U64_TEXT = MAX_U64.toString()
 export function u64(value) {
@@ -153,7 +154,13 @@ export function combatState(state, now) {
         ensure(barrier <= MAX_U64, 'Combat runtime timestamp exhausted', ErrorCode.GameConfig)
         battle.runtimeActivatedAtMs = barrier.toString()
     }
-    for (const [id, b] of Object.entries(battle.bullets)) if (now - b.updated_at > 120) delete battle.bullets[id]
+    let pruned = false
+    for (const [id, b] of Object.entries(battle.bullets))
+        if (now - b.updated_at > 120) {
+            delete battle.bullets[id]
+            pruned = true
+        }
+    if (pruned) requestStateWrite(state, 'combat.bullets')
     return battle
 }
 export function boundedSet(map, id, value, limit) {

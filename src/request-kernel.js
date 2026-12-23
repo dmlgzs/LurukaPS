@@ -34,7 +34,40 @@ export class RequestKernel {
             key,
             () => {
                 current(isCurrent)
-                return this.#inside(key, 'route', action)
+                if (!options?.suspend) return this.#inside(key, 'route', action)
+                let live = true,
+                    waiting = false
+                const yieldRoute = (barrier, continuation) => {
+                    if (
+                        !live ||
+                        waiting ||
+                        this.#invocation?.owner !== key ||
+                        this.#invocation.phase !== 'route' ||
+                        typeof continuation !== 'function'
+                    )
+                        throw Error('Player route cannot suspend here')
+                    waiting = true
+                    const resumed = Promise.resolve(barrier).then(() => {
+                        waiting = false
+                        if (!live) throw Error('Player route already completed')
+                        current(isCurrent)
+                        return this.#inside(key, 'route', continuation)
+                    })
+                    void resumed.catch(() => {})
+                    return resumed
+                }
+                try {
+                    const result = this.#inside(key, 'route', () => action(yieldRoute))
+                    if (pending(result))
+                        return Promise.resolve(result).finally(() => {
+                            live = false
+                        })
+                    live = false
+                    return result
+                } catch (error) {
+                    live = false
+                    throw error
+                }
             },
             options,
         )
@@ -52,15 +85,27 @@ export class RequestKernel {
                 )
             return pending(opened) ? Promise.resolve(opened).then(execute) : execute(opened)
         }
-        // Dispatch already owns its lane. Enter the work unit on this exact
-        // synchronous call stack rather than queueing behind itself. No token
-        // survives an await; asynchronous business mutations remain forbidden.
+        return this.#enterCommand(owner, open, context.isCurrent)
+    }
+    // A native repository already owns draft isolation, encoding and atomic
+    // persistence. Do not create a second row work unit around that fast path.
+    transact(owner, repository, messageId, command, options, isCurrent) {
+        const key = requestOwnerKey(owner)
+        if (typeof repository?.transact !== 'function' || typeof command !== 'function')
+            throw Error('Incomplete native request repository')
+        return this.#enterCommand(
+            key,
+            () => this.#inside(key, 'command', () => repository.transact(owner, messageId, command, options)),
+            isCurrent,
+        )
+    }
+    #enterCommand(owner, open, isCurrent) {
         if (this.#invocation?.owner === owner) {
             if (this.#invocation.phase !== 'route') throw Error('Nested player command is forbidden')
-            current(context.isCurrent)
+            current(isCurrent)
             return open()
         }
-        return this.run(owner, open, context.isCurrent)
+        return this.run(owner, open, isCurrent)
     }
     #inside(owner, phase, action) {
         const previous = this.#invocation

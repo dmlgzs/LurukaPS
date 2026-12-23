@@ -57,7 +57,7 @@ export function registerClientState(on, store) {
             c.state.world.pause = { operate: !!r.operate, game_time: gameTime, updated_at: c.now }
             return accepted()
         },
-        { local: true, asyncCommit: false },
+        { local: true, asyncCommit: false, kernel: 'scene' },
     )
     on(
         'WorldTimeSync',

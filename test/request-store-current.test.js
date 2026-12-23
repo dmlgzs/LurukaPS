@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { Store } from '../src/store.js'
+import { CombatLayout } from '../src/combat-layout.js'
 import { RequestKernel } from '../src/request-kernel.js'
 import { RequestEffects } from '../src/request-effects.js'
 import { readDraftField } from '../src/query-draft.js'
@@ -53,6 +54,338 @@ function fixture(filename = ':memory:') {
     }
     return { store, kernel, reads, upgrade }
 }
+test('native kernel transactions preserve Store rollback and reject async business without creating row work', () => {
+    const { store } = fixture(),
+        kernel = new RequestKernel()
+    try {
+        const before = store.load(1).state
+        assert.throws(
+            () =>
+                kernel.transact(
+                    1,
+                    store,
+                    11073,
+                    (state) => {
+                        state.world.pos = { x: 1, y: 2, z: 3 }
+                        throw Error('native-abort')
+                    },
+                    { defer: true, fork: (base) => ({ ...base, world: { ...base.world } }) },
+                ),
+            /native-abort/,
+        )
+        assert.deepEqual(store.load(1).state, before)
+        assert.equal(store.pending.size, 0)
+        assert.throws(
+            () => kernel.transact(1, store, 11073, async () => [], { defer: true, fork: (base) => ({ ...base }) }),
+            /Asynchronous player transaction/,
+        )
+        assert.equal(store.pending.size, 0)
+        const result = kernel.transact(
+            1,
+            store,
+            11073,
+            (state, _edit, base) => {
+                assert.equal(base.world.pos, undefined)
+                state.world.pos = { x: 4, y: 5, z: 6 }
+                assert.throws(() => kernel.transact(1, store, 0, () => {}), /Nested player command/)
+                return ['encoded-before-publication']
+            },
+            { defer: true, fork: (base) => ({ ...base, world: { ...base.world } }) },
+        )
+        assert.deepEqual(result, ['encoded-before-publication'])
+        assert.deepEqual(store.pending.get(1).state.world.pos, { x: 4, y: 5, z: 6 })
+        assert.equal(kernel.owners, 0)
+    } finally {
+        store.close()
+    }
+})
+test('readonly runtime publication seals private roster and task copies without changing baseline values or current control', () => {
+    const { store } = fixture()
+    try {
+        const snapshot = store.openRequest('1', { messageId: 9151, nativeDraft: true }),
+            before = {
+                player: {
+                    heros_info: { heros: [{ guid: '11', lv: 2, infos: [{ id: 1, value: 4 }] }] },
+                    group_mgrs: [{ type: 1, cur_group: 1, groups: [{ id: 1, control: '22' }] }],
+                },
+                tasks: [{ task_id: 1, nodes: [{ node_id: 1 }] }],
+            },
+            next = snapshot.readonlyRuntime(before)
+        assert.notEqual(next, before)
+        assert.deepEqual(next, before)
+        assert.equal(Object.isFrozen(before.player.heros_info.heros), false)
+        assert.equal(Object.isFrozen(before.player.group_mgrs), false)
+        assert.equal(Object.isFrozen(before.tasks), false)
+        assert(Object.isFrozen(next.tasks))
+        assert(Object.isFrozen(next.tasks[0].nodes[0]))
+        assert(Object.isFrozen(next.player.heros_info.heros))
+        assert(Object.isFrozen(next.player.heros_info.heros[0].infos[0]))
+        assert(Object.isFrozen(next.player.group_mgrs[0].groups[0]))
+        assert.equal(next.player.group_mgrs[0].groups[0].control, '22')
+        assert.equal(snapshot.readonlyRuntime(next), next, 'already readonly views need no new allocation')
+        before.player.heros_info.heros[0].lv = 3
+        assert.equal(next.player.heros_info.heros[0].lv, 2)
+        before.tasks[0].nodes[0].node_id = 2
+        assert.equal(next.tasks[0].nodes[0].node_id, 1)
+    } finally {
+        store.close()
+    }
+})
+test('native deferred commands perform no storage projection and materialize only at the durable boundary', () => {
+    const { store } = fixture(),
+        original = CombatLayout.prototype.packRequestPaths
+    let projections = 0
+    const kernel = new RequestKernel({
+        repository: { open: (owner, context) => store.openRequest(owner, context) },
+        project: () => [],
+    })
+    try {
+        store.transact(1, 0, (state) => {
+            state.world.pos = { x: 0, y: 0, z: 0 }
+        })
+        CombatLayout.prototype.packRequestPaths = function (...args) {
+            projections++
+            return original.apply(this, args)
+        }
+        const saved = storedPlayer(store, 1),
+            old = store.load(1).state
+        for (let i = 1; i <= 4; i++) {
+            const base = store.pending.get(1)?.state ?? old,
+                runtime = { ...base, world: { ...base.world, pos: { x: i, y: 0, z: 0 } } }
+            kernel.execute(1, (work) => work.patch('@state', 'world.pos', { value: runtime.world.pos }), {
+                messageId: 11073,
+                nativeDraft: true,
+                reuseScene: true,
+                defer: true,
+                movementOnly: () => true,
+                runtimeState: () => runtime,
+            })
+        }
+        const accepted = store.pending.get(1)
+        assert.throws(
+            () =>
+                kernel.execute(1, (work) => work.patch('@state', 'world.pos', { value: { x: () => 99 } }), {
+                    messageId: 11073,
+                    nativeDraft: true,
+                    reuseScene: true,
+                    defer: true,
+                    runtimeState: () => ({}),
+                }),
+            (error) => error.name === 'DataCloneError',
+        )
+        assert.equal(store.pending.get(1), accepted)
+        for (let i = 1; i <= 2; i++) {
+            const base = store.pending.get(1).state,
+                runtime = { ...base, futureData: { counter: i } }
+            kernel.execute(1, (work) => work.patch('@state', 'futureData', { value: runtime.futureData }), {
+                messageId: 11237,
+                nativeDraft: true,
+                reuseScene: true,
+                defer: true,
+                runtimeState: () => runtime,
+            })
+        }
+        assert.equal(projections, 0)
+        assert.equal(store.pending.get(1).state.world.pos.x, 4)
+        assert.equal(store.pending.get(1).scene, undefined)
+        assert.deepEqual(storedPlayer(store, 1), saved)
+        assert.equal(old.world.pos.x, 0)
+        kernel.execute(1, (work) => work.patch('ornaments', 60, { lv: 1 }), {
+            messageId: 6021,
+            asyncCommit: false,
+            nativeDraft: true,
+            reuseScene: true,
+        })
+        assert.equal(storedPlayer(store, 1).world.pos.x, 4)
+        assert.equal(storedPlayer(store, 1).ornaments[0].lv, 1)
+        assert.deepEqual(storedPlayer(store, 1).futureData, { counter: 2 })
+        assert(!store.pending.has(1))
+    } finally {
+        CombatLayout.prototype.packRequestPaths = original
+        store.close()
+    }
+})
+test('source receipts isolate owners and acknowledge only the exact published generation', () => {
+    const { store } = fixture()
+    try {
+        store.transact(1, 0, (state) => {
+            state.world.pos = { x: 1, y: 0, z: 1 }
+        })
+        const receipt = store.requestSources(1)
+        assert(receipt.has('world.pos'))
+        assert.equal(store.requestSources(2).size, 0)
+        store.transact(1, 0, (state) => {
+            state.world.pos = { x: 2, y: 0, z: 1 }
+        })
+        store.acknowledgeRequestSources(1, receipt)
+        assert(store.requestSources(1).has('world.pos'), 'newer source publication must survive an old acknowledgement')
+        const current = store.requestSources(1)
+        assert.throws(
+            () =>
+                store.transact(1, 0, (state) => {
+                    state.world.pos = { x: 3, y: 0, z: 1 }
+                    throw Error('abort-source')
+                }),
+            /abort-source/,
+        )
+        assert.deepEqual(store.requestSources(1), current)
+        store.acknowledgeRequestSources(1, current)
+        assert.equal(store.requestSources(1).size, 0)
+    } finally {
+        store.close()
+    }
+})
+test('location-column journals preserve mixed pending core writes and fall back for extension coordinates', () => {
+    const { store } = fixture()
+    const kernel = new RequestKernel({
+        repository: { open: (owner, context) => store.openRequest(owner, context) },
+        project: () => [],
+    })
+    try {
+        store.transact(1, 0, (state) => {
+            state.world.pos = { x: 1, y: 2, z: 3 }
+            state.world.pause = { operate: false, game_time: '0' }
+        })
+        store.transact(
+            1,
+            0,
+            (state) => {
+                state.player.basic_info.gold = 7
+            },
+            { defer: true },
+        )
+        const before = store.openRequest('1', { messageId: 11073 }).read('player.sbag_infos.items', '1')
+        kernel.execute(
+            1,
+            (work) => {
+                work.patch('@state', 'world.pos', { value: { x: 4, y: 5, z: 6 } })
+                work.patch('@state', 'world.angle', { value: 20 })
+                work.patch('@state', 'world.fall_recovery', { value: { version: 1, generation: 1 } })
+            },
+            { messageId: 11073, asyncCommit: false, contextFields: true },
+        )
+        assert.deepEqual(storedPlayer(store, 1).world.pos, { x: 4, y: 5, z: 6 })
+        assert.equal(storedPlayer(store, 1).player.basic_info.gold, 7)
+        assert.deepEqual(storedPlayer(store, 1).world.pause, { operate: false, game_time: '0' })
+        assert.deepEqual(storedPlayer(store, 1).world.fall_recovery, { version: 1, generation: 1 })
+        assert.equal(store.openRequest('1', { messageId: 11073 }).read('player.sbag_infos.items', '1'), before)
+        kernel.execute(1, (work) => work.patch('@state', 'world.pos', { value: { x: 4.5, y: 5, z: 6, future: 9 } }), {
+            messageId: 11073,
+            asyncCommit: false,
+        })
+        assert.deepEqual(storedPlayer(store, 1).world.pos, { x: 4.5, y: 5, z: 6, future: 9 })
+    } finally {
+        store.close()
+    }
+})
+
+test('deferred row publication performs no SQL and joins a later durable commit atomically', () => {
+    const f = fixture()
+    try {
+        f.store.transact(1, 0, (state) => {
+            state.world.pos = { x: 1, y: 2, z: 3 }
+        })
+        const base = f.store.load(1).state,
+            runtime = { ...base, world: { ...base.world, pos: { x: 4, y: 5, z: 6 } } },
+            revision = f.store.playerById.get(1).revision
+        f.kernel.execute(1, (work) => work.patch('@state', 'world.pos', { value: runtime.world.pos }), {
+            messageId: 11073,
+            defer: true,
+            logDeferred: true,
+            runtimeState: () => runtime,
+        })
+        const pending = f.store.pending.get(1)
+        assert(pending.scene)
+        assert.equal(f.store.playerById.get(1).revision, revision)
+        assert.deepEqual(storedPlayer(f.store, 1).world.pos, { x: 1, y: 2, z: 3 })
+        assert.deepEqual(f.store.load(1).state.world.pos, { x: 4, y: 5, z: 6 })
+        f.store.db.exec(
+            "CREATE TRIGGER reject_deferred_rows BEFORE UPDATE ON items BEGIN SELECT RAISE(ABORT,'deferred prefix rejected'); END",
+        )
+        assert.throws(() => f.kernel.execute(1, f.upgrade, { messageId: 6021 }), /deferred prefix rejected/)
+        assert.equal(f.store.pending.get(1), pending)
+        assert.equal(f.store.load(1).state.ornaments[0].lv, 0)
+        f.store.db.exec('DROP TRIGGER reject_deferred_rows')
+        f.kernel.execute(1, f.upgrade, { messageId: 6021 })
+        assert(!f.store.pending.has(1))
+        assert.deepEqual(storedPlayer(f.store, 1).world.pos, { x: 4, y: 5, z: 6 })
+        assert.equal(storedPlayer(f.store, 1).ornaments[0].lv, 1)
+        assert.deepEqual(
+            f.store.db
+                .prepare('SELECT message_id FROM request_log WHERE account_id=1 ORDER BY id DESC LIMIT 2')
+                .pluck()
+                .all(),
+            [6021, 11073],
+        )
+        assert.equal(storedPlayer(f.store, 2).ornaments[0].lv, 0)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('context member journals preserve unrelated context fields through deferred flush', () => {
+    const f = fixture()
+    try {
+        f.store.transact(1, 0, (state) => {
+            state.world.client_loaded = true
+            state.world.pause = false
+            state.world.fall_recovery = { ground: { x: 3 } }
+        })
+        const before = f.store.load(1).state,
+            runtime = { ...before, world: { ...before.world, pause: true } }
+        f.kernel.execute(1, (work) => work.patch('@state', 'world.pause', { value: true }), {
+            messageId: 10786,
+            contextFields: true,
+            defer: true,
+            runtimeState: () => runtime,
+        })
+        f.store.flushPending()
+        const saved = storedPlayer(f.store, 1)
+        assert.equal(saved.world.pause, true)
+        assert.equal(saved.world.client_loaded, true)
+        assert.deepEqual(saved.world.fall_recovery, { ground: { x: 3 } })
+        assert.equal(before.world.pause, false)
+        assert.equal(f.store.load(1).state.world.pause, true)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('actor invalidation retires persisted legacy energy specifications only after a successful commit', () => {
+    const f = fixture(),
+        id = '72912296824799249'
+    try {
+        f.store.transact(1, 0, (state) => {
+            state.combat = {
+                map_id: 100,
+                runtimeEpoch: 1,
+                energyModel: 3,
+                energyActorKey: id,
+                energySpecs: { [id]: { kind: 'hero', owner: id, maxSp: 100, bases: { 6: 100 } } },
+            }
+        })
+        const before = storedPlayer(f.store, 1).combat.energySpecs,
+            change = (work) => {
+                work.dirtyActor(id)
+                f.upgrade(work)
+            }
+        assert(before)
+        f.store.db.exec(
+            "CREATE TRIGGER reject_energy_retirement BEFORE UPDATE ON items BEGIN SELECT RAISE(ABORT,'energy retirement rejected'); END",
+        )
+        assert.throws(() => f.kernel.execute(1, change, { messageId: 6021 }), /energy retirement rejected/)
+        assert.deepEqual(storedPlayer(f.store, 1).combat.energySpecs, before)
+        f.store.db.exec('DROP TRIGGER reject_energy_retirement')
+        f.kernel.execute(1, change, { messageId: 6021 })
+        const saved = storedPlayer(f.store, 1)
+        assert.equal(saved.combat.energySpecs, undefined)
+        assert.equal(saved.combat.energyActorKey, undefined)
+        assert.equal(saved.ornaments[0].lv, 1)
+        assert.equal(f.store.load(1).state.combat.energySpecs, undefined)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('row kernel commits exact collection changes and retains old views, unknown fields and other accounts', () => {
     const f = fixture()

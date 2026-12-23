@@ -5,6 +5,7 @@ import { TaskGraphs, nodeConditions, conditionValue, taskVisibleAtLevel } from '
 import { deliveryKey } from './task-delivery.js'
 import { taskRangeContains } from './task-condition-events.js'
 import policy from '../configs/task-condition-event-policy.json' with { type: 'json' }
+import { requestStateWrite, requestRowWrite } from './request-writes.js'
 
 const catalogs = new WeakMap()
 const supported = (data) =>
@@ -76,6 +77,7 @@ function envelope(c, active) {
 function save(state, value) {
     if (Object.keys(value.entries).length) state.taskRangeSignals = value
     else delete state.taskRangeSignals
+    requestStateWrite(state, 'taskRangeSignals')
 }
 
 // A valid client callback and a server-accepted hero sample are independent
@@ -105,6 +107,7 @@ export function reconcileTaskRangeSignals(c, position) {
     const active = candidates(c)
     if (!active.size) {
         delete c.state.taskRangeSignals
+        requestStateWrite(c.state, 'taskRangeSignals')
         return
     }
     const value = envelope(c, active),
@@ -124,6 +127,7 @@ export function reconcileTaskRangeSignals(c, position) {
         }
         events = { ...events, [key]: 1 }
         c.state.taskEvents = events
+        requestStateWrite(c.state, 'taskEvents')
         let task = changed.get(current.task.task_id)
         if (!task) {
             task = structuredClone(current.task)
@@ -140,6 +144,7 @@ export function reconcileTaskRangeSignals(c, position) {
     save(c.state, value)
     if (!changed.size) return
     c.state.tasks = c.state.tasks.map((task) => changed.get(task.task_id) ?? task)
+    for (const task of changed.values()) requestRowWrite(c.state, 'tasks', task, task.task_id)
     const visible = [...changed.values()].filter(
         (task) => taskVisibleAtLevel(c.tables, c.state, task) && task.task_id !== c.state.pendingTaskStorySync?.task_id,
     )

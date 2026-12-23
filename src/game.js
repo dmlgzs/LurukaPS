@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
 import { RequestKernel } from './request-kernel.js'
-import { RequestProjections, publishRequestProjections } from './request-projections.js'
+import { RequestProjections, publishRequestProjections, retainRequestObservation } from './request-projections.js'
 import { tryEquipmentCommand } from './equipment-command.js'
+import { trySceneCommand } from './scene-command.js'
 import { forkWorldObjects } from './world-object-draft.js'
 import { refreshRandomHabitats } from './world-random-habitats.js'
 import { refreshWorldEnemyRespawns } from './world-enemy-respawn.js'
@@ -1182,6 +1183,39 @@ export class Game {
         })
         return true
     }
+    appendScenePacketContext(session, state, target, value, meta, emit, now) {
+        if (
+            !meta?.worldPoseOnly &&
+            !meta?.worldObjectsOnly &&
+            !meta?.audience &&
+            (!meta?.recipient || meta.recipient === session.id) &&
+            Number(value.map_id || value.map_info?.map_id || state.world.map_id) === state.world.map_id
+        ) {
+            const mode = sceneModePayload(this.tables, state)
+            if (mode) target.push(this.packet('CSProtoSceneModeChange', mode, meta))
+            const ready = {
+                state,
+                tables: this.tables,
+                now,
+                combatSnapshotStream: target,
+                pushBefore: (key, data) => emit(target, key, data, meta),
+            }
+            if (state.sharedTeamRun && state.entrust?.run?.map_id === state.world.map_id) {
+                const shared = {
+                    id: session.id,
+                    state,
+                    tables: this.tables,
+                    now,
+                    combatSessionId: session.token,
+                }
+                this.teamV2.runs.ensureEncounter(shared)
+                target.push(this.packet('CSProtoObjBattleInfoSync', this.teamV2.runs.encounterBattleInfo(shared), meta))
+            } else {
+                publishCombatEnemyActivations(ready)
+                replayCombatEnemyTerminals(ready)
+            }
+        }
+    }
     packet(id, value = {}, meta = {}, plan) {
         const e = typeof id === 'number' ? this.protocol.byId.get(id) : this.protocol.byName.get(id)
         if (!e?.rsp) throw Error(`No response schema for ${id}`)
@@ -1287,6 +1321,12 @@ export class Game {
         return this.dispatch(session, frame)
     }
     dispatch(session, frame, commitOwner) {
+        if (
+            this.equipmentCommand &&
+            this.store.activeFlush &&
+            this.transactionPolicies.get(frame.id)?.kernel === 'scene'
+        )
+            return this.dispatchOwnedRows(session, frame, commitOwner)
         const execute = () =>
             withCultRankSource(this.activities.cultRankReader, () =>
                 withPetAcquisitionRequest(() =>
@@ -1302,6 +1342,47 @@ export class Game {
             // later callback after Store.withCommitHook has released it.
             wait: !this.store.commitHook,
         })
+    }
+    dispatchOwnedRows(session, frame, commitOwner) {
+        let acceptedAt
+        const execute = (yieldRoute) => {
+            const barrier = this.store.activeFlush
+            if (
+                yieldRoute &&
+                barrier &&
+                !this.store.commitHook &&
+                this.transactionPolicies.get(frame.id)?.kernel &&
+                (!this.canOverlapFlush(session, frame.id) || this.store.waitingForCommit(session.id))
+            ) {
+                acceptedAt ??= { now: this.clock() }
+                acceptedAt.arenaNowMs ??= this.arenaTime(acceptedAt.now)
+                return yieldRoute(barrier, () => execute(yieldRoute))
+            }
+            return withCultRankSource(this.activities.cultRankReader, () =>
+                withPetAcquisitionRequest(() =>
+                    withCurrencySpendingRequest(() =>
+                        this.dispatchAcceptedRequest(session, frame, commitOwner, acceptedAt),
+                    ),
+                ),
+            )
+        }
+        // Login establishes identity inside the existing atomic route. Stateless
+        // liveness probes never read player state and must not wait for disk.
+        const name = this.protocol.byId.get(frame.id)?.name
+        if (!session.id || name === 'CSProtoPing' || name === 'CSProtoHeartbeat') return execute()
+        return this.requests.run(session.id, execute, session.entered ? commitOwner : undefined, {
+            // A synchronous administrative audit lease cannot escape into a
+            // later callback after Store.withCommitHook has released it.
+            wait: !this.store.commitHook,
+            suspend: !!this.transactionPolicies.get(frame.id)?.kernel,
+        })
+    }
+    dispatchAcceptedRequest(session, frame, commitOwner, acceptedAt) {
+        const packets = withGmBattleSession(this.tables, session, () =>
+            this.dispatchRaw(session, frame, commitOwner, acceptedAt),
+        )
+        if (packets?.then) return packets.then((result) => this.finishDispatch(session, frame, result))
+        return this.finishDispatch(session, frame, packets)
     }
     dispatchRequest(session, frame, commitOwner) {
         const packets = withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame, commitOwner))
@@ -1324,10 +1405,10 @@ export class Game {
             : undefined
         return optimizeSyncPackets(this.protocol, session, packets, entry?.name, taskId)
     }
-    dispatchRaw(session, frame, commitOwner) {
+    dispatchRaw(session, frame, commitOwner, acceptedAt) {
         const e = this.protocol.byId.get(frame.id)
-        const now = this.clock(),
-            arenaNowMs = this.arenaTime(now)
+        const now = acceptedAt?.now ?? this.clock(),
+            arenaNowMs = acceptedAt?.arenaNowMs ?? this.arenaTime(now)
         setCurrencySpendingRequest(this.tables, now)
         if (!e) throw new GameError('Unknown message ID', ErrorCode.InvalidProtoID)
         const atomicSharedTelemetry =
@@ -1792,6 +1873,10 @@ export class Game {
             commitOwner,
         )
         if (command !== undefined) return command
+        if (this.equipmentCommand && (transactionPolicy?.kernel === 'scene' || e.name === 'CSProtoGamePause')) {
+            const scene = trySceneCommand(this, session, e, frame, r, handler, now, arenaNowMs, commitOwner)
+            if (scene !== undefined) return scene
+        }
         // This local notification has no player-state or task side effects.
         // Keep the existing login guard, and bypass every ordinary observer/write.
         if (e.name === 'CSProtoSetNewerFlag') return [reply(invokeResourceHandler(handler, { id: session.id }, r))]
@@ -2023,7 +2108,7 @@ export class Game {
             return this.store.transact(
                 session.id,
                 e.id,
-                (state, transaction) => {
+                (state, transaction, original) => {
                     const before = [],
                         after = []
                     const petLifeEvent = ['CSProtoReviveHero', 'CSProtoRescueObj', 'CSProtoRescueCancel'].includes(
@@ -2093,12 +2178,28 @@ export class Game {
                     const cleanup = personalBuffFrames(takeMedicineCleanupPayload(state)).map((value) =>
                         this.packet('CSProtoWorldBuffSync', value),
                     )
-                    return [
+                    const packets = [
                         ...cleanup,
                         ...before,
                         ...(fastCombatReplies.has(e.name) ? [reply(response)] : []),
                         ...after,
                     ]
+                    if (e.name === 'CSProtoStateUpdate' && this.equipmentCommand && !atomicSharedTelemetry) {
+                        const prior = session.requestObservation
+                        const observed =
+                            prior?.tables === this.tables &&
+                            prior.owner === session.id &&
+                            prior.connection === session.token &&
+                            prior.token === this.store.readCacheToken(session.id)
+                        return retainRequestObservation(
+                            this,
+                            session,
+                            packets,
+                            observed && movementOnly(state, original) ? prior : undefined,
+                            { path: 'movement', adapter: 'native', observers: {}, heroes: 0, pets: 0 },
+                        )
+                    }
+                    return packets
                 },
                 mountActionPersistence({
                     commitOwner,
@@ -2158,12 +2259,12 @@ export class Game {
             e.name === 'CSProtoBattleInfoReduce' && deferredMessages.has(e.name)
                 ? this.teamV2.readBattleRouting(session.id)
                 : undefined
+        let projections
         return this.store.transact(
             session.id,
             e.id,
             (state, transaction) => {
                 repairEmptyCampaignRuntime(state)
-                let projections
                 const stageProjection = (key, value) =>
                     (projections ??= new RequestProjections(this, session, now)).set(key, value)
                 const syncPlan =
@@ -2207,44 +2308,8 @@ export class Game {
                     const { worldPoseOnly, worldObjectsOnly, ...packetMeta } = meta ?? {}
                     const p = statePacket(name, value, packetMeta)
                     if (p) target.push(p)
-                    if (
-                        name === 'CSProtoWorldMapSync' &&
-                        !worldPoseOnly &&
-                        !worldObjectsOnly &&
-                        !meta?.audience &&
-                        (!meta?.recipient || meta.recipient === session.id) &&
-                        Number(value.map_id || value.map_info?.map_id || state.world.map_id) === state.world.map_id
-                    ) {
-                        const mode = sceneModePayload(this.tables, state)
-                        if (mode) target.push(this.packet('CSProtoSceneModeChange', mode, meta))
-                        const ready = {
-                            state,
-                            tables: this.tables,
-                            now,
-                            combatSnapshotStream: target,
-                            pushBefore: (key, data) => emit(target, key, data, meta),
-                        }
-                        if (state.sharedTeamRun && state.entrust?.run?.map_id === state.world.map_id) {
-                            const shared = {
-                                id: session.id,
-                                state,
-                                tables: this.tables,
-                                now,
-                                combatSessionId: session.token,
-                            }
-                            this.teamV2.runs.ensureEncounter(shared)
-                            target.push(
-                                this.packet(
-                                    'CSProtoObjBattleInfoSync',
-                                    this.teamV2.runs.encounterBattleInfo(shared),
-                                    meta,
-                                ),
-                            )
-                        } else {
-                            publishCombatEnemyActivations(ready)
-                            replayCombatEnemyTerminals(ready)
-                        }
-                    }
+                    if (name === 'CSProtoWorldMapSync')
+                        this.appendScenePacketContext(session, state, target, value, meta, emit, now)
                 }
                 const before = []
                 const pushes = []
@@ -2839,6 +2904,10 @@ export class Game {
                             e.name !== 'CSProtoBattleInfoReduce' &&
                             !combatNotice &&
                             this.tables,
+                        observersComplete:
+                            e.name === 'CSProtoBattleInfoReduce' || combatNotice
+                                ? undefined
+                                : () => projections?.ready === true,
                         defer:
                             deferredMessages.has(e.name) &&
                             !(this.store.layoutVersion === 5 && durableProgress.has(e.name)) &&

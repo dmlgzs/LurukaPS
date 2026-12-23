@@ -78,37 +78,41 @@ export function registerClientReports(on, protocol) {
     )
     on('PetCaressCount', (c, r) => recordPetCaress(c.tables, c.state, r.u64))
     on('AnnivClientReport', (c, r) => recordAnniversaryReport(c.state, r, c.now, eventIds, c.requestKey))
-    on('MapLoadFinish', (c) => {
-        // CutWorldFlow/TransferFlow.OnComplete sends9151 without a response.
-        // It reports scene presentation completion, not dungeon victory or the
-        // multiplayer player-loaded handshake9601.
-        c.state.world.map_load_finished = { map_id: c.state.world.map_id, time: c.now }
-        recordSceneFirstVisit(c.tables, c.state, c.now)
-        // Scene initialization can clear GameTime's server-period cache after
-        //9103. Reaffirm the same authoritative period at completed loading.
-        if (!c.state.sharedTeamRun && c.state.worldHabitatRuntime?.map_id === c.state.world.map_id)
-            c.push('CSProtoDayWeatherSync', { weather: c.state.world.weather ?? 0 })
-        pushSceneMode(c)
-        publishWorldCampaignClock(c)
-        const arena = c.state.combat?.npcDuel
-        // Official9151 may arrive on either side of FIRST. Replaying the
-        // scene callback must never refill a running trainer's charges.
-        if (
-            arena &&
-            arena.map_id === c.state.world.map_id &&
-            !arena.result &&
-            !arena.trainer_cooldowns_sent &&
-            arena.regular_started_at === undefined &&
-            [2, 3].includes(c.state.multiCampaign?.arena_status) &&
-            arena.trainer_skill_infos?.length
-        ) {
-            const skills = new Set(arena.trainer_skill_infos.map((skill) => skill.skill_id))
-            c.push('CSProtoSkillChgNtf', readySkillSnapshot(c.tables, arena.trainer_guid, skills))
-            c.state.combat.npcDuel = { ...arena, trainer_cooldowns_sent: true }
-        } else if (!arena) publishHeroCooldowns(c)
-        settleCombatEnergy(c)
-        const ready = { ...c, pushBefore: c.push }
-        publishCombatEnemyActivations(ready)
-        replayCombatEnemyTerminals(ready)
-    })
+    on(
+        'MapLoadFinish',
+        (c) => {
+            // CutWorldFlow/TransferFlow.OnComplete sends9151 without a response.
+            // It reports scene presentation completion, not dungeon victory or the
+            // multiplayer player-loaded handshake9601.
+            c.state.world.map_load_finished = { map_id: c.state.world.map_id, time: c.now }
+            recordSceneFirstVisit(c.tables, c.state, c.now)
+            // Scene initialization can clear GameTime's server-period cache after
+            //9103. Reaffirm the same authoritative period at completed loading.
+            if (!c.state.sharedTeamRun && c.state.worldHabitatRuntime?.map_id === c.state.world.map_id)
+                c.push('CSProtoDayWeatherSync', { weather: c.state.world.weather ?? 0 })
+            pushSceneMode(c)
+            publishWorldCampaignClock(c)
+            const arena = c.state.combat?.npcDuel
+            // Official9151 may arrive on either side of FIRST. Replaying the
+            // scene callback must never refill a running trainer's charges.
+            if (
+                arena &&
+                arena.map_id === c.state.world.map_id &&
+                !arena.result &&
+                !arena.trainer_cooldowns_sent &&
+                arena.regular_started_at === undefined &&
+                [2, 3].includes(c.state.multiCampaign?.arena_status) &&
+                arena.trainer_skill_infos?.length
+            ) {
+                const skills = new Set(arena.trainer_skill_infos.map((skill) => skill.skill_id))
+                c.push('CSProtoSkillChgNtf', readySkillSnapshot(c.tables, arena.trainer_guid, skills))
+                c.state.combat.npcDuel = { ...arena, trainer_cooldowns_sent: true }
+            } else if (!arena) publishHeroCooldowns(c)
+            settleCombatEnergy(c)
+            const ready = { ...c, pushBefore: c.push }
+            publishCombatEnemyActivations(ready)
+            replayCombatEnemyTerminals(ready)
+        },
+        { kernel: 'scene', asyncCommit: false },
+    )
 }

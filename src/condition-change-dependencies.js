@@ -8,7 +8,19 @@ const cell = (path, fields) => ({
     ...(fields
         ? { test: (row) => fields.some((field) => !Object.is(row.before?.value?.[field], row.after?.value?.[field])) }
         : {}),
+    ...(fields ? { inputFields: fields } : {}),
 })
+export function recordedRequestInputs(receipt) {
+    const paths = new Set()
+    for (const path of receipt.keys()) {
+        if (!path.startsWith('@achievement:')) paths.add(path)
+        else {
+            const fields = achievementSourceFields(path.slice(13))
+            for (const field of fields.length ? fields : ['*']) paths.add(field)
+        }
+    }
+    return [...paths]
+}
 const entity = (source, fields, test) => ({ source, fields, ...(test ? { test } : {}) })
 const heroes = () => [
     entity('player.heros_info.heros'),

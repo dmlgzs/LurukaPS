@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import config from '../configs/world-event-runtime.json' with { type: 'json' }
+import { requestStateWrite } from './request-writes.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -121,7 +122,10 @@ export function clearWorldEventRuntime(state) {
 export function pruneWorldEventRuntime(c) {
     const old = runtime(c)
     if (!old) {
-        if (c.state.world.eventRuntime) delete c.state.world.eventRuntime
+        if (c.state.world.eventRuntime) {
+            delete c.state.world.eventRuntime
+            requestStateWrite(c.state, 'world.eventRuntime')
+        }
         return
     }
     const entries = old.entries.filter((entry) => {
@@ -135,7 +139,10 @@ export function pruneWorldEventRuntime(c) {
             within(c, row, 100)
         )
     })
-    if (entries.length !== old.entries.length) c.state.world.eventRuntime = { ...old, entries }
+    if (entries.length !== old.entries.length) {
+        c.state.world.eventRuntime = { ...old, entries }
+        requestStateWrite(c.state, 'world.eventRuntime')
+    }
 }
 export function worldEventAdmitted(c, row, event) {
     return validAdmission(admissionFor(c.state, row), row, event)

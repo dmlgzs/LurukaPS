@@ -1,4 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
+import { requestRowWrite } from './request-writes.js'
+export function aliasWorldDraft(source, target) {
+    if (drafts.has(source)) drafts.set(target, drafts.get(source))
+}
 
 // Managed requests borrow the published map until the first object edit.
 // A legacy reader can mutate nested fields directly, so exposing the plain
@@ -159,6 +163,7 @@ export function putWorld(state, key, value) {
         if (key === '__proto__')
             Object.defineProperty(rows, key, { value, enumerable: true, configurable: true, writable: true })
         else rows[key] = value
+        requestRowWrite(state, 'worldObjects', value, key)
         return value
     }
     const rows = writable(draft)
@@ -175,6 +180,7 @@ export function putWorld(state, key, value) {
     if (key === '__proto__')
         Object.defineProperty(rows, key, { value, enumerable: true, configurable: true, writable: true })
     else rows[key] = value
+    requestRowWrite(state, 'worldObjects', value, key)
     return value
 }
 export function removeWorld(state, key) {

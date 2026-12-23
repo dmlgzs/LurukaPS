@@ -1,4 +1,5 @@
 import { readDraftField } from './query-draft.js'
+import { requestStateWrite } from './request-writes.js'
 import { sealSceneRows } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -199,6 +200,7 @@ export function applyEnemyPresentations(state, changes) {
         configurable: true,
     }
     state.combatEnemyPresentations = Object.defineProperties({}, descriptors)
+    requestStateWrite(state, 'combatEnemyPresentations.' + map)
 }
 
 export function recordCombatEnemyDeath(state, id, entity) {

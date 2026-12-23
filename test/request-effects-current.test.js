@@ -16,6 +16,27 @@ function fixture() {
     ])
     return { rows, work: new RequestWork({ owner: 1, revision: 0, read: (source, key) => rows.get(source)?.get(key) }) }
 }
+test('committed source invalidation selects dependencies without manufacturing occurrence facts', () => {
+    const { work } = fixture(),
+        seen = []
+    const effects = new RequestEffects([
+        {
+            id: 'level',
+            reads: [{ source: '@state', key: 'player.basic_info', inputFields: ['lv'] }],
+            run: (_, batch) => seen.push(['level', batch.facts.length]),
+        },
+        {
+            id: 'name',
+            reads: [{ source: '@state', key: 'player.basic_info', inputFields: ['name'] }],
+            run: () => seen.push(['name']),
+        },
+        { id: 'occurred', facts: ['Enhanced'], run: () => assert.fail('source invalidation is not an enhancement') },
+    ])
+    work.fact('request.sources', { paths: ['player.basic_info.lv'] })
+    assert.deepEqual(effects.flush(work).executed, ['level'])
+    assert.deepEqual(seen, [['level', 0]])
+    assert.equal(effects.flush(work).runs, 0)
+})
 test('effect dispatch selects actual fields and keys, coalesces work and retains every occurrence fact', () => {
     const { work } = fixture(),
         seen = [],
