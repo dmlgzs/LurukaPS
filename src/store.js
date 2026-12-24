@@ -1365,6 +1365,29 @@ export class Store {
                     })
                     return ticket.promise
                 }
+                if (
+                    commitOwner &&
+                    !this.#flight &&
+                    this.layoutVersion === 5 &&
+                    !this.db.memory &&
+                    this.#connections.has(id)
+                ) {
+                    // Same contract as an ordinary background commit: the
+                    // draft stays private, the acknowledged prefix stays
+                    // pending, and the reply waits for the writer's commit.
+                    if (!commitOwner())
+                        throw Object.assign(Error('Player connection replaced before commit'), {
+                            code: ErrorCode.PlayerNotOnline,
+                        })
+                    const saved = pending?.revision ?? revision,
+                        logs = [...(pending?.logs ?? []), { messageId, createdAt: Date.now() }],
+                        snap = this.#snapshot(id, localDraft ? localDraft.projection() : state, saved),
+                        job = { direct: id, rows: [{ id, revision: saved, logs, ...snap }], ...Promise.withResolvers() }
+                    if (!localDraft) job.accepted = state
+                    this.#sendFlush(job)
+                    this.#flight = job
+                    return job.promise.then(() => result)
+                }
                 this.#finishFlush()
                 commit()
             } else {
@@ -1924,6 +1947,7 @@ export class Store {
             if (job.direct) {
                 this.pending.delete(id)
                 retainSnapshot(this.#flushed, id, revision + 1, row)
+                if (job.accepted) this.#retainAccepted(id, revision + 1, job.accepted)
                 continue
             }
             if (!pending) continue
