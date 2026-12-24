@@ -5,6 +5,8 @@ import { findActor } from './roster-index.js'
 import { petView } from './roster-draft.js'
 import { combatBases } from './combat-base-properties.js'
 import { combatPropertyValue } from './npc-kibo-properties.js'
+import { battleDerived } from './battle-resident.js'
+import { gmBattleBoosted } from './gm-session-battle.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -27,27 +29,26 @@ export function enemyBreakBases(base, growth) {
 export function breakActor(c, uuid) {
     c.breakActors ??= new Map()
     if (c.breakActors.has(uuid)) return c.breakActors.get(uuid)
-    const heroes = c.state.player.heros_info.heros,
-        hero = findActor(heroes, uuid) ?? temporaryHeroes(c.state).find((h) => h.guid === uuid),
-        pet = hero ? null : (findActor(petView(c.state), uuid) ?? temporaryPets(c.state).find((p) => p.guid === uuid)),
-        enemy = hero || pet ? null : enemyDefinition(c.tables, c.state, uuid, c.fixedSpawns)
+    // An enemy is neither owned nor temporary; ask that first, since most
+    // lookups in a report are for the target.
+    const owned = battleDerived(
+        c,
+        'actor:' + uuid,
+        (state) => ownedBreakActor(c.tables, state, uuid),
+        gmBattleBoosted(c.tables, c.state.player.basic_info.id),
+    )
+    if (owned) {
+        c.breakActors.set(uuid, owned)
+        return owned
+    }
+    const enemy = enemyDefinition(c.tables, c.state, uuid, c.fixedSpawns),
+        known = enemy && c.battleResident?.enemies.get(enemy)
+    if (known) {
+        c.breakActors.set(uuid, known)
+        return known
+    }
     let bases, level, camp
-    const skills = {}
-    if (hero || pet) {
-        const info = hero
-                ? heroModules(c.tables, c.state, hero, true)
-                : petModules(c.tables, c.state, pet, [...heroes, ...temporaryHeroes(c.state)]),
-            attrs = new Map()
-        for (const module of info.modules)
-            for (const sub of module.sub_modules) {
-                for (const row of sub.attrs?.attrs ?? [])
-                    attrs.set(row.attr_id, (attrs.get(row.attr_id) ?? 0) + Number(row.attr_val))
-                for (const row of sub.skills?.skills ?? []) skills[row.skill_id] = row.skill_lv
-            }
-        bases = combatBases(c.tables, attrs)
-        level = hero?.hero_lv ?? pet.lv
-        camp = 2
-    } else if (enemy && !enemy.npc_duel) {
+    if (enemy && !enemy.npc_duel) {
         const pack = c.tables.find('enemy_pack', enemy.pack_id),
             config = c.tables.find('enemy', enemy.config_id),
             property = c.tables.find('unit_property', pack?.propertyId || config?.propertyId),
@@ -61,17 +62,36 @@ export function breakActor(c, uuid) {
         level = enemy.level
         camp = pack?.ECampType ?? 2
     } else return null
-    const result = {
-        bases,
-        level,
-        camp,
-        enemy,
-        skills,
-        grade: hero?.hero_grade ?? (pet ? null : 0),
-        player: !!(hero || pet),
-    }
+    const result = { bases, level, camp, enemy, skills: {}, grade: 0, player: false }
     c.breakActors.set(uuid, result)
+    c.battleResident?.enemies.set(enemy, result)
     return result
+}
+function ownedBreakActor(tables, state, uuid) {
+    const heroes = state.player.heros_info.heros,
+        hero = findActor(heroes, uuid) ?? temporaryHeroes(state).find((h) => h.guid === uuid),
+        pet = hero ? null : (findActor(petView(state), uuid) ?? temporaryPets(state).find((p) => p.guid === uuid))
+    if (!hero && !pet) return null
+    const info = hero
+            ? heroModules(tables, state, hero, true)
+            : petModules(tables, state, pet, [...heroes, ...temporaryHeroes(state)]),
+        attrs = new Map(),
+        skills = {}
+    for (const module of info.modules)
+        for (const sub of module.sub_modules) {
+            for (const row of sub.attrs?.attrs ?? [])
+                attrs.set(row.attr_id, (attrs.get(row.attr_id) ?? 0) + Number(row.attr_val))
+            for (const row of sub.skills?.skills ?? []) skills[row.skill_id] = row.skill_lv
+        }
+    return {
+        bases: combatBases(tables, attrs),
+        level: hero?.hero_lv ?? pet.lv,
+        camp: 2,
+        enemy: null,
+        skills,
+        grade: hero ? (hero.hero_grade ?? 0) : null,
+        player: true,
+    }
 }
 export function breakProperty(c, uuid, id, normalized = true, tags = null, component = 0, snapshot = null) {
     const actor = snapshot?.[uuid] ?? breakActor(c, uuid)

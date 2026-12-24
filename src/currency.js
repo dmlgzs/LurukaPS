@@ -206,6 +206,7 @@ export function syncLinkPower(tables, state) {
             old.levelTotal !== levelTotal ||
             old.technologyTotal !== technologyTotal ||
             attr?.attr_val !== value
+    if (!changed) return false
     state.linkPowerLedger = {
         version: 2,
         initialTotal,
@@ -216,7 +217,7 @@ export function syncLinkPower(tables, state) {
     }
     if (!attr) state.player.attr_infos.attrs.push({ attr_id: 22, attr_val: value })
     else if (attr.attr_val !== value) state.player.attr_infos.attrs.find((row) => row.attr_id === 22).attr_val = value
-    return changed
+    return true
 }
 
 export function creditLinkPower(tables, state, amount) {

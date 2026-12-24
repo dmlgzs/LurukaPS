@@ -66,11 +66,13 @@ export function withoutGmBattleBoost(info) {
             .filter((module) => module.sub_modules.length),
     }
 }
-export function gmBattleBoostModule(tables, state, actor, kind) {
+export function gmBattleBoosted(tables, id) {
     const live = runtimes.get(tables),
-        id = state.player.basic_info.id,
-        current = live?.current,
-        enabled = current?.session.id === id ? current.enabled : live?.owners.get(id)?.enabled,
+        current = live?.current
+    return !!(current?.session.id === id ? current.enabled : live?.owners.get(id)?.enabled)
+}
+export function gmBattleBoostModule(tables, state, actor, kind) {
+    const enabled = gmBattleBoosted(tables, state.player.basic_info.id),
         manager = enabled && Array.isArray(state.player.group_mgrs) ? activeFormationManager(state) : undefined,
         formation = manager?.groups.find((row) => row.id === manager.cur_group),
         field = kind === 'hero' ? 'hero_id' : 'pet_id',

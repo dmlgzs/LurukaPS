@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
-import { copyData } from './plain-data.js'
+import { copyData, freezeData, sameData } from './plain-data.js'
+import { BattleResident } from './battle-resident.js'
 import { RequestKernel } from './request-kernel.js'
 import { RequestProjections, publishRequestProjections, retainRequestObservation } from './request-projections.js'
 import { tryEquipmentCommand } from './equipment-command.js'
@@ -545,6 +546,8 @@ const noticeCollections = [
     'combatEnemyPresentations',
 ]
 const noticeAssets = ['sbag_infos', 'soulessence_infos']
+const reportAssets = [...noticeAssets, 'attr_infos']
+const battleResidents = new WeakMap()
 function lazyCopy(target, key, value) {
     function install(next) {
         Object.defineProperty(target, key, { value: next, enumerable: true, writable: true, configurable: true })
@@ -733,14 +736,31 @@ function forkV5Report(base) {
     const player = state.player
     const original = base.player
     assetsBefore.set(state, { player: original, events: base.taskEvents })
-    if (!Object.isFrozen(base.taskEvents)) lazyCopy(state, 'taskEvents', base.taskEvents)
-    for (const key of noticeAssets) lazyCopy(player, key, original[key])
+    if (!Object.isFrozen(base.taskEvents)) {
+        lazyCopy(state, 'taskEvents', base.taskEvents)
+        registerDraftView(state, (key) =>
+            key === 'taskEvents' && Object.getOwnPropertyDescriptor(state, key)?.get ? base.taskEvents : state[key],
+        )
+    }
+    for (const key of reportAssets) if (Object.hasOwn(original, key)) lazyCopy(player, key, original[key])
     // Every hit reads equipped souls to derive attributes. Let trusted readers
     // borrow the published assets until this report actually writes them.
     registerDraftView(player, (key) =>
-        noticeAssets.includes(key) && Object.getOwnPropertyDescriptor(player, key)?.get ? original[key] : player[key],
+        reportAssets.includes(key) && Object.getOwnPropertyDescriptor(player, key)?.get ? original[key] : player[key],
     )
     return forkAchievementSources(base, state)
+}
+// Shared runs and arenas have their own actors and clocks.
+function battleResident(session, state, base) {
+    if (state.sharedTeamRun || state.combat?.npcDuel) return
+    let resident = battleResidents.get(session)
+    if (!resident) battleResidents.set(session, (resident = new BattleResident()))
+    resident.begin(session.id, base)
+    return resident
+}
+function observeSettled(resident, key, state, observe) {
+    if (resident?.settled(key, state, observe)) return
+    if (!observe(state)) resident?.settle(key, state, observe)
 }
 function prepareBattleAssets(state, original) {
     const { sbag_infos: bag, soulessence_infos: souls } = original
@@ -778,12 +798,17 @@ function forkBattleReport(base, lazy = false) {
         player: {
             ...player,
             basic_info: copyData(player.basic_info),
-            attr_infos: copyData(player.attr_infos),
+            attr_infos: lazy ? player.attr_infos : copyData(player.attr_infos),
             sbag_infos: lazy ? player.sbag_infos : copyData(player.sbag_infos),
             soulessence_infos: lazy ? player.soulessence_infos : copyData(player.soulessence_infos),
             heros_info: { ...player.heros_info, battle_infos: copyData(player.heros_info.battle_infos) },
         },
-        tasks: lazy && Object.isFrozen(base.tasks) ? base.tasks : copyData(base.tasks),
+        // Seal the copy, as a loaded save is, so that later reports share it.
+        tasks: !lazy
+            ? copyData(base.tasks)
+            : Object.isFrozen(base.tasks)
+              ? base.tasks
+              : freezeData(copyData(base.tasks)),
         taskEvents: lazy ? base.taskEvents : copyData(base.taskEvents),
         ...(base.entrust?.run
             ? {
@@ -2274,7 +2299,7 @@ export class Game {
         return this.store.transact(
             session.id,
             e.id,
-            (state, transaction) => {
+            (state, transaction, published) => {
                 repairEmptyCampaignRuntime(state)
                 const stageProjection = (key, value) =>
                     (projections ??= new RequestProjections(this, session, now)).set(key, value)
@@ -2287,6 +2312,10 @@ export class Game {
                         ? new SyncPlan(this.protocol, session)
                         : null
                 const battleReport = e.name === 'CSProtoBattleInfoReduce'
+                const resident =
+                    battleReport && published && this.store.layoutVersion === 5
+                        ? battleResident(session, state, published)
+                        : undefined
                 const homeRevision = state.homeRevision || 0
                 const petRevision = state.petRevision || 0
                 const statePacket = (name, value, meta = {}) => {
@@ -2329,6 +2358,7 @@ export class Game {
                     stageProjection,
                     readProjection: (key) => projections?.get(key) ?? session.requestProjections?.get(key),
                     combatSnapshotsHandled: true,
+                    battleResident: resident,
                     decodedBattleReport: battleReport && !state.sharedTeamRun ? r : undefined,
                     rebornDoors: this.rebornDoors,
                     editPlayer: transaction?.editPlayer,
@@ -2411,11 +2441,13 @@ export class Game {
                     ? null
                     : (saddlesBefore ?? ownedMountSaddles(this.tables, state))
                 const booksBefore = readDraftField(state, 'readingBooks')
-                const basicBefore = JSON.stringify(readDraftField(state.player, 'basic_info')),
-                    attrsBefore = JSON.stringify(readDraftField(state.player, 'attr_infos'))
+                // A report starts from an unmodified copy of the published player.
+                const basicBefore = resident ? null : JSON.stringify(readDraftField(state.player, 'basic_info')),
+                    attrsBefore = resident ? null : JSON.stringify(readDraftField(state.player, 'attr_infos'))
                 // Repair a stale level-derived link power before pet validators
                 // consume it; the existing attribute delta publishes the change.
-                syncLinkPower(this.tables, state)
+                const linkPower = (view) => syncLinkPower(this.tables, view)
+                observeSettled(resident, 'link-power', state, linkPower)
                 let essenceBefore, borrowedSouls, bagBefore
                 if (original) prepareBattleAssets(state, original)
                 else {
@@ -2573,8 +2605,13 @@ export class Game {
                 if ((state.taskItemRevision ?? 0) !== taskItemRevision)
                     context.pushBefore('CSProtoTaskSync', taskItemSnapshot(state))
                 syncCurrencyMirrors(state.player)
-                syncLinkPower(this.tables, state)
-                const updatedTasks = refreshTaskProgress(this.tables, state)
+                observeSettled(resident, 'link-power', state, linkPower)
+                let updatedTasks = []
+                observeSettled(resident, 'task-progress', state, (view) => {
+                    const changed = refreshTaskProgress(this.tables, view)
+                    if (view === state) updatedTasks = changed
+                    return changed.length > 0
+                })
                 const visibleUpdates = (
                     (state.taskWorkFoodWitnessRevision ?? 0) !== workTaskRevision ? state.tasks : updatedTasks
                 ).filter(
@@ -2730,7 +2767,7 @@ export class Game {
                               }),
                           ]
                         : []
-                reconcileHomeStage(this.tables, state)
+                observeSettled(resident, 'home-stage', state, (view) => reconcileHomeStage(this.tables, view))
                 if (!battleReport) finishStamina(this.tables, state, now)
                 if (!battleReport) observeMountNoFood(context)
                 if (battleReport || combatNotice) {
@@ -2787,9 +2824,17 @@ export class Game {
                         del_pos: previous.filter((item) => !current.has(item.guid)).map((item) => item.guid),
                     }
                 }
-                if (JSON.stringify(readDraftField(state.player, 'basic_info')) !== basicBefore)
+                if (
+                    resident
+                        ? !sameData(state.player.basic_info, original.basic_info)
+                        : JSON.stringify(readDraftField(state.player, 'basic_info')) !== basicBefore
+                )
                     playerDelta.basic_info = state.player.basic_info
-                if (JSON.stringify(readDraftField(state.player, 'attr_infos')) !== attrsBefore)
+                if (
+                    resident
+                        ? assetChanged(state.player, 'attr_infos', original)
+                        : JSON.stringify(readDraftField(state.player, 'attr_infos')) !== attrsBefore
+                )
                     playerDelta.attr_infos = state.player.attr_infos
                 const playerSync = Object.keys(playerDelta).length
                     ? [this.packet('CSProtoSyncPlayerData', playerDelta)]

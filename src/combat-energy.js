@@ -10,6 +10,7 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/combat-energy-policy.json' with { type: 'json' }
 import { petView } from './roster-draft.js'
+import { battleDerived } from './battle-resident.js'
 import { requestStateWrite } from './request-writes.js'
 
 ensure(
@@ -21,16 +22,27 @@ ensure(
 )
 const separateEnergy = (state) => policy.enabled && !state.sharedTeamRun && !state.combat?.npcDuel
 
-function energyActors(c, battle) {
-    const active = activeFormationManager(c.state),
+const savedSpecs = new WeakMap()
+function specMap(saved) {
+    if (!Object.isFrozen(saved)) return new Map(Object.entries(saved))
+    let specs = savedSpecs.get(saved)
+    if (!specs) savedSpecs.set(saved, (specs = new Map(Object.entries(saved))))
+    return specs
+}
+function energyRoster(tables, state) {
+    const active = activeFormationManager(state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
         heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
-        activePets = [...linkedPets(petView(c.state)), ...temporaryPets(c.state)].filter(
-            (pet) => heroIds.has(pet.hero_id) && c.tables.find('template_value', pet.config_id),
+        activePets = [...linkedPets(petView(state)), ...temporaryPets(state)].filter(
+            (pet) => heroIds.has(pet.hero_id) && tables.find('template_value', pet.config_id),
         ),
         key = [...heroIds, ...activePets.map((pet) => pet.guid)].join(':')
+    return { heroIds, activePets, key }
+}
+function energyActors(c, battle) {
+    const { heroIds, activePets, key } = battleDerived(c, 'energy-roster', (state) => energyRoster(c.tables, state))
     if (battle.energyModel === 3 && battle.energyActorKey === key && battle.energySpecs)
-        return new Map(Object.entries(battle.energySpecs))
+        return specMap(battle.energySpecs)
     const heroes = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].filter((hero) =>
             heroIds.has(hero.guid),
         ),
@@ -54,9 +66,9 @@ function energyActors(c, battle) {
 export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
     const specs = energyActors(c, battle),
         nowMs = c.arena_now_ms ?? c.now * 1000,
-        mode = sceneModePayload(c.tables, c.state),
+        mode = battleDerived(c, 'scene-mode', (state) => sceneModePayload(c.tables, state)),
         paused = c.state.world.pause?.operate && c.tables.find('scene_mode', mode?.mode)?.isTimeStop === 1,
-        active = !battle.npcDuel && playerIsInBattle(c.state) && !paused,
+        active = !battle.npcDuel && battleDerived(c, 'in-battle', playerIsInBattle) && !paused,
         anchor = battle.energyUpdatedAtMs ?? nowMs,
         seconds = active && battle.energyRecoverActive === true ? Math.max(0, nowMs - anchor) / 1000 : 0,
         manager = activeFormationManager(c.state),

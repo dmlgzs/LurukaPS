@@ -4,6 +4,7 @@ import { ErrorCode } from './error-codes.js'
 
 const validIndex = (value) => Number.isInteger(value) && value > 0 && value <= 2147483647
 const sessionScopes = new WeakMap()
+const tokenScopes = new Map()
 const drafts = new WeakMap()
 
 export function combatSessionScope(c) {
@@ -15,7 +16,12 @@ export function combatSessionScope(c) {
         'Combat report has no admitted connection',
         ErrorCode.GameConfig,
     )
-    const scope = createHash('sha256').update(token).digest('hex')
+    let scope = tokenScopes.get(token)
+    if (!scope) {
+        if (tokenScopes.size >= 256) tokenScopes.clear()
+        scope = createHash('sha256').update(token).digest('hex')
+        tokenScopes.set(token, scope)
+    }
     sessionScopes.set(c, { token, scope })
     return scope
 }

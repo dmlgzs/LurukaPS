@@ -31,3 +31,21 @@ export function copyData(value) {
 function primitive(value) {
     return typeof value === 'function' || typeof value === 'symbol' ? structuredClone(value) : value
 }
+// Seal a private tree before it is shared between generations.
+export function freezeData(value) {
+    if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+        for (const key of Object.keys(value)) freezeData(value[key])
+        Object.freeze(value)
+    }
+    return value
+}
+// Compare two trees of ordinary enumerable data, such as a draft and its source.
+export function sameData(a, b) {
+    if (Object.is(a, b)) return true
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+    if (Array.isArray(a) !== Array.isArray(b)) return false
+    const keys = Object.keys(a)
+    if (keys.length !== Object.keys(b).length) return false
+    for (const key of keys) if (!Object.hasOwn(b, key) || !sameData(a[key], b[key])) return false
+    return true
+}

@@ -6,11 +6,22 @@ import { ensure } from './handlers/common.js'
 
 const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
 const rootMask = ~(0xffffffn << 32n)
+const roots = new Map()
 export function combatEnemyRoot(id) {
     const text = String(id)
-    if (!/^\d+$/.test(text)) return null
-    const value = BigInt(text)
-    return [3n, 4n, 7n].includes(value >> 56n) ? (value & rootMask).toString() : null
+    let root = roots.get(text)
+    if (root !== undefined) return root
+    root = null
+    if (/^\d+$/.test(text)) {
+        const value = BigInt(text)
+        if ([3n, 4n, 7n].includes(value >> 56n)) root = (value & rootMask).toString()
+    }
+    // Pure arithmetic on the identifier. Bounded, since clients choose the text.
+    if (text.length <= 20) {
+        if (roots.size >= 4096) roots.clear()
+        roots.set(text, root)
+    }
+    return root
 }
 function milliseconds(value) {
     const text = String(value ?? 0)

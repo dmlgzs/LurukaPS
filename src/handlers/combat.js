@@ -1155,7 +1155,7 @@ export function registerCombat(on) {
         if (c.state.sharedTeamRun && c.state.entrust?.run?.map_id === c.state.world.map_id)
             return c.sharedTeamRuns.reduceBattle(c, r, reduceBattleInfo)
         // All consumers in this report see the same activation guards.
-        c.fixedSpawns = new Map()
+        c.fixedSpawns = c.battleResident?.spawns ?? new Map()
         try {
             return reduceBattleInfo(c, r)
         } finally {

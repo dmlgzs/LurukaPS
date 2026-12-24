@@ -94,7 +94,9 @@ export function enemyDefinition(tables, state, uuid, report = null, publication)
     if (
         previous &&
         previous.tables === tables &&
-        previous.battle === state.combat &&
+        // A resident cache spans report drafts; everything a fixed spawn is
+        // derived from is still compared below.
+        (report.resident || previous.battle === state.combat) &&
         previous.epoch === state.combat?.runtimeEpoch &&
         previous.map === map &&
         !worldView(state)?.[previous.objectKey]?.expand_data &&
@@ -380,7 +382,7 @@ export function enemyDefinition(tables, state, uuid, report = null, publication)
     if (reusable && fixedSpawn)
         report.set(uuid, {
             tables,
-            battle: state.combat,
+            battle: report.resident ? undefined : state.combat,
             epoch: state.combat?.runtimeEpoch,
             objectKey,
             map,
