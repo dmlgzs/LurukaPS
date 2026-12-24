@@ -869,7 +869,9 @@ function forkFastCombat(base, name, request) {
         }
         if (battle) battle.entities = { ...battle.entities }
     }
-    if (name === 'CSProtoSkillStart')
+    // Both settle energy, which writes SP and its remainders in place.
+    const settles = name === 'CSProtoSkillStart' || fastCombatReplies.has(name)
+    if (settles && base.player?.heros_info?.battle_infos)
         state.player = {
             ...base.player,
             heros_info: {
@@ -889,7 +891,7 @@ function forkFastCombat(base, name, request) {
             ]),
         )
     if (name === 'CSProtoSkillStart' || name === 'CSProtoSkillStop') battle.skills = { ...battle.skills }
-    if (name === 'CSProtoSkillStart') {
+    if (settles) {
         battle.petSp = { ...battle.petSp }
         battle.energyRemainders = { ...battle.energyRemainders }
         battle.energyNaturalRemainders = { ...battle.energyNaturalRemainders }
