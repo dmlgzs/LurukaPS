@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto'
+// Ordinary requests are a few KB at most; the wire format allows megabytes.
+const maxHeldPayload = 64 * 1024
+const digest = (payload) => createHash('sha256').update(payload).digest('hex')
 const after = (a, b) => {
     const d = (a - b) >>> 0
     return d > 0 && d < 0x80000000
@@ -28,12 +32,15 @@ export class ReplayWindow {
         this.entryRetry = null
     }
     // Only the latest request and the entry are kept, so holding their bytes is
-    // cheaper than hashing every request that is never sent again.
-    identity(frame) {
-        return { id: frame.id, payload: frame.payload }
+    // cheaper than hashing every request that is never sent again. An oversized
+    // request keeps a digest instead: its bytes must not stay with the socket.
+    identity({ id, payload }) {
+        return payload.length > maxHeldPayload ? { id, size: payload.length, digest: digest(payload) } : { id, payload }
     }
-    same(identity, frame) {
-        return identity.id === frame.id && Buffer.compare(identity.payload, frame.payload) === 0
+    same(identity, { id, payload }) {
+        if (identity.id !== id) return false
+        if (identity.payload) return identity.payload.equals(payload)
+        return identity.size === payload.length && identity.digest === digest(payload)
     }
     find(frame) {
         if (!frame.seq) return null
