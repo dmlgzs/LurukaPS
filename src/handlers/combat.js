@@ -977,7 +977,9 @@ export function registerCombat(on) {
                     !priorTeachingElement || priorTeachingElement.tar_id === e.tar_id,
                     'Element belongs to another combat target',
                 )
-                recordArenaSpElement(c, e)
+                // Arena ledgers only exist inside a kibo duel.
+                const arena = c.state.combat.npcDuel
+                if (arena) recordArenaSpElement(c, e)
                 if (e.op === 2) writeEffect(battle, id, undefined, effectCursor)
                 else if ([1, 7, 10].includes(e.op)) {
                     ensure(id !== '0' && e.buff, 'Missing element data')
@@ -991,12 +993,14 @@ export function registerCombat(on) {
                         effectCursor,
                     )
                 }
-                recordArenaControlEvent(c, e)
+                if (arena) recordArenaControlEvent(c, e)
                 if (bossRageCandidate(e)) recordBossRage(c, e, priorTeachingElement, r.base_time)
                 fireworkHits?.element(e, priorTeachingElement)
-                recordArenaElementOrigin(c, e)
-                recordArenaDamageElement(c, e)
-                recordArenaGuideCost(c, e)
+                if (arena) {
+                    recordArenaElementOrigin(c, e)
+                    recordArenaDamageElement(c, e)
+                    recordArenaGuideCost(c, e)
+                }
                 if (rubyConsumption || e.buff?.cfg_id === 103002049 || c.state.combat.rubyConsumeRuntime) {
                     rubyConsumption ??= rubyConsumeObserver(c)
                     rubyConsumption.element(e, priorTeachingElement)
@@ -1009,7 +1013,7 @@ export function registerCombat(on) {
                     copiedMarks ??= starbornCopyObserver(c)
                     copiedMarks.element(e, priorTeachingElement)
                 }
-                observeNpcWeatherExecution(c, e)
+                if (arena) observeNpcWeatherExecution(c, e)
                 observeTeachingElement(c, e, priorTeachingElement)
                 observeServerBreakElement(c, e, priorTeachingElement)
                 applySpRecovery(c, prepareDirectSp(c, e, energy), energy)

@@ -105,9 +105,13 @@ export function currentServerTransform(tables, state, id) {
     const mode = playerTransformMode(tables, state, transform.config_id, { strict: false })
     return mode.use_server_hp && mode.key === transform.mode_key ? transform : null
 }
+// Kind17 GUIDs, as canonical decimal text of equal width.
+const firstTransform = (17n << 56n).toString(),
+    afterTransform = (18n << 56n).toString()
 function ownTransformNamespace(state, id) {
-    const text = String(id ?? '0'),
-        owner = state.player.basic_info.id
+    const text = String(id ?? '0')
+    if (text[0] !== '0' && (text.length !== 19 || text < firstTransform || text >= afterTransform)) return false
+    const owner = state.player.basic_info.id
     if (!/^\d{1,20}$/.test(text) || !uint(owner) || owner === 0) return false
     const n = BigInt(text),
         index = Number((n >> 32n) & 0xffffffn)

@@ -80,8 +80,8 @@ function journalField(field) {
                 ? journal
                 : null
         },
-        attach(copy, blocks, size) {
-            journals.set(copy, { blocks, size, owned: new Set() })
+        attach(copy, blocks, size, top) {
+            journals.set(copy, { blocks, size, top, owned: new Set() })
             return Object.defineProperty(copy, field, {
                 get: materialize,
                 set: replace,
@@ -155,7 +155,7 @@ export function forkCombatJournal(base, retainOnly = false, splitEffects = false
 function forkBlocks(field, previous, copy, map) {
     if (previous) {
         previous.owned.clear()
-        return field.attach(copy, previous.blocks.slice(), previous.size)
+        return field.attach(copy, previous.blocks.slice(), previous.size, previous.top)
     }
     if (Object.getPrototypeOf(map) !== Object.prototype || Object.getOwnPropertySymbols(map).length) return
     const keys = Object.keys(map)
@@ -179,7 +179,17 @@ function forkBlocks(field, previous, copy, map) {
     return field.attach(copy, blocks, size)
 }
 
-function locate(blocks, id) {
+// Clients issue increasing identifiers, so most lookups are for a new row.
+// `top` is never below any stored key; a larger key cannot be present.
+const above = (a, b) => (a.length === b.length ? a > b : a.length > b.length)
+function locate(journal, id) {
+    const { blocks } = journal
+    if (journal.top === undefined) {
+        let top = ''
+        for (const block of blocks) for (const key of block.keys()) if (above(key, top)) top = key
+        journal.top = top
+    }
+    if (above(id, journal.top)) return -1
     for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i].has(id)) return i
     return -1
 }
@@ -188,7 +198,7 @@ function locate(blocks, id) {
 // reader mid-report. Never retain a block cursor across those operations.
 export function effectRecord(battle, id) {
     const journal = effects.active(battle)
-    return journal ? journal.blocks[locate(journal.blocks, id)]?.get(id) : battle.elements[id]
+    return journal ? journal.blocks[locate(journal, id)]?.get(id) : battle.elements[id]
 }
 export function writeEffect(battle, id, row, cursor) {
     const journal = effects.active(battle)
@@ -210,7 +220,7 @@ export function writeEffect(battle, id, row, cursor) {
         }
         return
     }
-    const i = locate(journal.blocks, id)
+    const i = locate(journal, id)
     if (row !== undefined) {
         writeRecord(journal, id, row, i)
         return
@@ -250,20 +260,20 @@ export function damageRecord(battle, id) {
     const journal = active(battle)
     if (!journal) return battle.breakDamageElements?.[id]
     const key = String(id)
-    return journal.blocks[locate(journal.blocks, key)]?.get(key)
+    return journal.blocks[locate(journal, key)]?.get(key)
 }
 
 export function writeDamageRecord(battle, id, row) {
     const journal = active(battle)
     if (!journal || !nativeKey(id)) return false
-    return writeRecord(journal, id, row, locate(journal.blocks, id))
+    return writeRecord(journal, id, row, locate(journal, id))
 }
 // Only native JSON tuple receipts enter this path. A mixed legacy map
 // retains its original ordering and bounded writer.
 export function recordBreakReceipt(battle, key) {
     const journal = receipts.active(battle)
     if (!journal) return null
-    if (locate(journal.blocks, key) >= 0) return false
+    if (locate(journal, key) >= 0) return false
     return writeRecord(journal, key, true, -1)
 }
 // Only native, true-valued receipts can use this transient SQL projection.
@@ -309,5 +319,6 @@ function writeRecord(journal, id, row, existing) {
     const block = writable(journal, existing >= 0 ? existing : blocks.length - 1)
     if (!immutable.has(row)) sealedBlocks.delete(block)
     block.set(id, row)
+    if (journal.top !== undefined && above(id, journal.top)) journal.top = id
     return true
 }
