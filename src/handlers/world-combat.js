@@ -126,11 +126,51 @@ function removeAssociated(battle, id) {
     for (const [key, e] of Object.entries(battle.elements))
         if (e.tar_id === id || e.buff?.creator_id === id) delete battle.elements[key]
 }
+// The client keeps one battle node per enemy group and names it after slot 0
+// (EnemyGroupUnit.OnCreate). Slot 0 being caught or killed therefore says
+// nothing about the group: its relation lasts while any member is alive.
+function groupMembers(c, id) {
+    const root = combatEnemyRoot(id),
+        size = enemyDefinition(c.tables, c.state, root)?.group_size ?? 1
+    return Array.from({ length: size }, (_, slot) => (BigInt(root) | (BigInt(slot) << 32n)).toString())
+}
+function groupAlive(c, id, except) {
+    const battle = c.state.combat
+    return groupMembers(c, id).some((member) => {
+        if (member === except || currentCaptureResult(c.state, member)) return false
+        const life = combatEntityView(battle, member)
+        return !(life?.hp === 0 && life.alive_state === 1)
+    })
+}
+const retiredRelation = (c, id) =>
+    !!currentCaptureResult(c.state, id) && (combatEnemyRoot(id) !== String(id) || !groupAlive(c, id))
+// completedEnemyGroup only proves groups that were killed entirely. When the
+// rest were caught, the shared relation still has to end with the last member.
+function finishCaughtGroupRelations(c, id) {
+    const members = groupMembers(c, id)
+    if (!members.some((member) => currentCaptureResult(c.state, member)) || groupAlive(c, id)) return false
+    const battle = runtime(c)
+    settleCombatEnergy(c)
+    battle.hatred = Object.fromEntries(
+        Object.entries(battle.hatred).map(([name, entries]) => [
+            name,
+            Object.fromEntries(Object.entries(entries).map(([key, info]) => [key, { ...info }])),
+        ]),
+    )
+    let changed = false
+    for (const member of members) changed = clearHatred(battle, member) || changed
+    settleCombatEnergy(c)
+    if (changed) c.push('CSProtoHatredResetSync', { is_player: false, obj_id: combatEnemyRoot(id) })
+    return changed
+}
 export function retireCapturedEnemy(c, id) {
     const battle = runtime(c),
         previous = battle.entities[id] ?? { uuid: id }
+    const alive = groupAlive(c, id, String(id)),
+        root = combatEnemyRoot(id)
     removeAssociated(battle, id)
-    clearHatredWithDeltas(c, battle, id)
+    if (!alive || root !== String(id)) clearHatredWithDeltas(c, battle, id)
+    if (!alive && root !== String(id)) clearHatredWithDeltas(c, battle, root)
     battle.entities[id] = { ...previous, uuid: id, hp: 0, alive_state: 1, captured: true, updated_at: c.now }
 }
 export function pruneInactiveCampaignRelations(c, ids = []) {
@@ -169,7 +209,7 @@ export function finishEnemyGroupRelations(c, id, authoritativeGroup = null) {
     // Only the shared ledger supplies authoritativeGroup after its canonical
     // roster is dead. Ordinary scenes retain their existing completion proof.
     const group = authoritativeGroup ?? completedEnemyGroup(c.tables, c.state, id)
-    if (!group) return false
+    if (!group) return finishCaughtGroupRelations(c, id)
     const battle = runtime(c)
     if (battle.completedRelationGroups?.[group.root]) {
         if (!authoritativeGroup) recordBossFirstClear(c, id)
@@ -339,10 +379,9 @@ export function registerWorldCombat(on) {
                 targets = r.info.target_obj_ids ?? [],
                 players = r.info.player_obj_ids ?? []
             ensure(targets.length <= 256 && players.length <= 64, 'Hatred list too large')
-            if (currentCaptureResult(c.state, id))
-                return { inc: !!r.inc, info: { id, target_obj_ids: [], player_obj_ids: [] } }
+            if (retiredRelation(c, id)) return { inc: !!r.inc, info: { id, target_obj_ids: [], player_obj_ids: [] } }
             const targetIds = [...new Set(targets.map((id) => relationActor(id)))].filter(
-                    (id) => !currentCaptureResult(c.state, id),
+                    (id) => !retiredRelation(c, id),
                 ),
                 playerIds = [...new Set(players)]
             ensure(
