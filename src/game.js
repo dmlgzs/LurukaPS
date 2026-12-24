@@ -2791,6 +2791,9 @@ export class Game {
                         ? observeCollectionExploration(this.tables, state, now)
                         : null
                 if (!battleReport) refreshPendingFruitTreeStars(this.tables, state)
+                // Building this message settles technology and fills defaults in
+                // place. A battle report still shares its home with saved data.
+                if (battleReport && (state.homeRevision || 0) !== homeRevision) state.home = copyData(state.home)
                 const homeSync =
                     (state.homeRevision || 0) !== homeRevision
                         ? [
