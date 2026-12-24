@@ -117,6 +117,7 @@ export function configuration({ adminByDefault = false } = {}) {
         stateFlushMs: integer('AZUR_STATE_FLUSH_MS', 5000),
         maxPendingAccounts: integer('AZUR_MAX_PENDING_ACCOUNTS', 64),
         journalMode,
+        warmUp: environment('AZUR_WARMUP') !== '0',
         host: environment('AZUR_HOST') || '127.0.0.1',
         gamePort: port('AZUR_GAME_PORT', 20002),
         httpPort: port('AZUR_HTTP_PORT', 20001),

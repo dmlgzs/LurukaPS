@@ -21,6 +21,7 @@ import { once } from 'node:events'
 import { setImmediate as yieldTurn } from 'node:timers/promises'
 import { Protocol } from './protocol.js'
 import { Store } from './store.js'
+import { warmUp } from './warmup.js'
 import { Tables } from './player.js'
 import { Game } from './game.js'
 import { validateProductionWorkPolicy } from './production-work.js'
@@ -117,13 +118,16 @@ export async function startServer(config, logger = console) {
             logger,
         ),
         tables = new Tables(config.tables),
-        game = new Game(protocol, store, tables, {
-            crcDelay: config.crcDelay ?? 0,
-            gmEnabled: config.gmEnabled ?? true,
-            offlinePayments: config.offlinePayments ?? true,
-            gachaPolicy: config.gachaPolicy,
-            productionWorkPolicy: config.productionWorkPolicy,
-        })
+        createGame = (database) =>
+            new Game(protocol, database, tables, {
+                crcDelay: config.crcDelay ?? 0,
+                gmEnabled: config.gmEnabled ?? true,
+                offlinePayments: config.offlinePayments ?? true,
+                gachaPolicy: config.gachaPolicy,
+                productionWorkPolicy: config.productionWorkPolicy,
+            }),
+        game = createGame(store)
+    if (config.warmUp) await warmUp({ protocol, store, createGame, logger })
     const diagnostics = new ProtocolDiagnostics(
         config.database === ':memory:' && !config.diagnosticsForTests ? null : config.diagnosticsFile,
         logger,

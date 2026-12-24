@@ -142,6 +142,7 @@ The default `api_url=http://127.0.0.1:20001` is suitable when the server and gam
 | `LURUKAPS_CRC_DELAY` | `0` | Delayed CRC verification setting |
 | `LURUKAPS_STATE_FLUSH_MS` | `5000` | Deferred state flush interval in milliseconds |
 | `LURUKAPS_JOURNAL_MODE` | `wal` | SQLite journal. Network paths always use `delete`. While the server runs, copy the `-wal` file together with the database, or stop the server first |
+| `LURUKAPS_WARMUP` | Enabled | Set to `0` to skip loading login tables before the server starts listening |
 | `LURUKAPS_ADMIN_ENABLED` | `1` for normal startup | Set to `0` to disable the management listener. |
 | `LURUKAPS_ADMIN_HOST` | `127.0.0.1` | Bind address of the management listener; set to the server's LAN IP for LAN access. |
 | `LURUKAPS_ADMIN_PORT` | `20003` | Separate management HTTP port. |
