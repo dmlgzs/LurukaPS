@@ -7,12 +7,13 @@ import { ensureStoryCampaignScene } from '../src/story-campaign.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { heroDefeatValue } from '../src/hero-defeat-progress.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('typed hero defeat projects accepted exact-enemy history and completes a current boss fatality atomically', () => {
     const f = petModelFixture('hero-defeat-type-current'),
         encode = f.protocol.encode,
         state = () => f.state(),
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         boss = ((3n << 56n) | 600001n).toString(),
         now = 1800000000
     let victim, control

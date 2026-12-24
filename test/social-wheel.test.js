@@ -6,6 +6,7 @@ import path from 'node:path'
 import { setup } from './social-wheel-fixture.js'
 import { socialWheelSnapshot, updateSocialWheel } from '../src/social-wheel.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { finishTask } from './helpers/valid-player-data.js'
 const slots = (ids) => Array.from({ length: 8 }, (_, i) => ({ index: i + 1, id: ids[i] ?? 0 }))
 test('6581 login uses current social_wheel entries and native1..8 empty slots, not chat emojis', () => {
     const f = setup()
@@ -102,7 +103,7 @@ test('6581 system174 follows106010/176 and not actor ownership; unavailable whee
             () => f.call('UpdateEmoticonsWheel', { wheel_data: [{ index: 1, id: 1 }] }),
             (e) => e.code === ErrorCode.FunctionClosed,
         )
-        f.store.transact(f.session.id, 0, (s) => (s.taskRecords ??= []).push({ task_id: 106010, count: 1 }))
+        f.store.transact(f.session.id, 0, (s) => finishTask(s, 106010))
         const out = f.call('ChatRoomNum', { chat_type: 2 })
         assert(out.some((p) => p.id === 6580))
         assert.equal(f.sync(out).infos.length, 12)

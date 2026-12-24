@@ -10,6 +10,7 @@ import { currentPetSatietyBalance } from '../src/production-work.js'
 import { workFraction as F, workCompare as cmp } from '../src/production-work-fractions.js'
 import { ReplayWindow } from '../src/replay.js'
 import { encodeFrame } from '../src/wire.js'
+import { savedRow } from './helpers/committed-player.js'
 import policy from '../configs/production-work-policy.json' with { type: 'json' }
 
 test('current mount action preserves fractions, consumes slot-order snacks atomically and hands the exact balance to production', () => {
@@ -18,7 +19,7 @@ test('current mount action preserves fractions, consumes slot-order snacks atomi
         foodId = 9002901,
         score = f.tables.find('food', foodId).satietyScore,
         encode = f.protocol.encode,
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         decode = (packets, id) =>
             f.protocol.decode(f.protocol.byId.get(id).rsp, packets.find((p) => p.id === id).payload)
     let guid, micro, steps

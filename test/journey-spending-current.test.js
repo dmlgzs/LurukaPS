@@ -8,6 +8,7 @@ import { markAdminAcquisitionDraft, refundAcquisitionContext } from '../src/home
 import { withCurrencySpendingRequest, bindCurrencySpendingContext } from '../src/currency-spending-context.js'
 import { ReplayWindow } from '../src/replay.js'
 import { encodeFrame } from '../src/wire.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current15012 records actual shop and designated-forge costs atomically, without balance backfill, replay or reward income', () => {
     const f = forgeFixture('journey-spending-current'),
@@ -107,11 +108,7 @@ test('current15012 records actual shop and designated-forge costs atomically, wi
         assert.deepEqual(decode(f.call('JourneyTaskFinish', { u32s: [30508] }), 'CSProtoJourneyTaskFinish').rewards, [])
         const final = structuredClone(f.state().resourceSpendingProgress)
         f.store.flushPending()
-        assert.deepEqual(
-            JSON.parse(f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state)
-                .resourceSpendingProgress,
-            final,
-        )
+        assert.deepEqual(JSON.parse(savedRow(f.store, f.session.id).state).resourceSpendingProgress, final)
         f.reload()
         assert.deepEqual(f.state().resourceSpendingProgress, final)
         assert.equal(f.state().journey.targets[target].claimed, true)

@@ -75,13 +75,15 @@ test('9705 replies via 9706, paginates uint64 IDs by category without repeats an
             (error) => error.code === ErrorCode.InvalidArgument,
         )
         assert.deepEqual(state(), before)
-        store.transact(session.id, 0, (s) => {
-            s.gacha.history.push(structuredClone(s.gacha.history[0]))
-        })
+        // A repeated record identity is refused before it reaches the disk.
         assert.throws(
-            () => page(),
-            (error) => error.code === ErrorCode.GameConfig,
+            () =>
+                store.transact(session.id, 0, (s) => {
+                    s.gacha.history.push(structuredClone(s.gacha.history[0]))
+                }),
+            /Duplicate v5 collection key/,
         )
+        assert.deepEqual(state(), before)
     } finally {
         store.close()
     }

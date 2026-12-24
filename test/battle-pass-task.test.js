@@ -13,6 +13,7 @@ import {
 import { recordActiveProgress } from '../src/daily-active.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { setCurrency } from './helpers/valid-player-data.js'
 test('battle pass login task awards season experience once without crediting a global currency50 balance', () => {
     const f = achievementFixture('pass-task-login')
     try {
@@ -180,7 +181,7 @@ test('battle pass rollover resets weekly XP before constructing a purchase reply
     const f = achievementFixture('pass-task-buy-rollover')
     try {
         f.store.transact(f.session.id, 0, (s) => {
-            s.player.basic_info.diamond = 1000
+            setCurrency(s, 'diamond', 1000)
             prepareBattlePass(f.tables, s, 1800000000).ledger.curr_week_exp = 9950
         })
         f.game.clock = () => 1800000000 + 8 * 86400

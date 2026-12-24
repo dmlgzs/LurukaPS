@@ -14,6 +14,7 @@ import { currentCaptureResult } from '../src/pet-capture-scope.js'
 import { worldEnemyRespawnSource } from '../src/world-enemy-respawn-state.js'
 import { grantRewards } from '../src/rewards.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current ordinary fixed and random groups schedule only the last real retirement, rebirth once from table time and preserve replay, damage and rollback boundaries', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'world-enemy-rebirth-')),
@@ -54,7 +55,7 @@ test('current ordinary fixed and random groups schedule only the last real retir
     const snapshot = () => ({
         state: structuredClone(state()),
         pending: structuredClone([...store.pending]),
-        sql: store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(session.id),
+        sql: savedRow(store, session.id),
         cache: structuredClone(session.syncCache),
     })
     const assets = () =>
@@ -185,9 +186,7 @@ test('current ordinary fixed and random groups schedule only the last real retir
         assert.equal(timer(fixed.row.id).due, now + fixed.rule.seconds)
         const fixedDue = timer(fixed.row.id).due
         assert.deepEqual(new Set(state().worldEnemyRespawns.by_map[map]), new Set([randomId, fixed.row.id]))
-        const persisted = JSON.parse(
-            store.db.prepare('SELECT state FROM players WHERE account_id=?').get(session.id).state,
-        )
+        const persisted = JSON.parse(savedRow(store, session.id).state)
         assert.equal(
             persisted.worldEnemyRespawns.entries[map + ':' + fixed.row.id].due,
             fixedDue,

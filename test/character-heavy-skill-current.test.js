@@ -6,13 +6,14 @@ import { activeFormationManager } from '../src/trial-actors.js'
 import { heroBattleConfig, heroSkillSlotBindings, pairs } from '../src/battle.js'
 import { arenaSkillLogic } from '../src/kibo-arena-attributes.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current Shalle equipped heavy starts use shared native identities with atomic milestones and no backup-stage double count', () => {
     const f = petModelFixture('character-heavy-skill-current'),
         encode = f.protocol.encode,
         state = () => f.state(),
         count = () => state().characterSkillUseProgress.counts[16053],
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+        disk = () => savedRow(f.store, f.session.id)
     let shalle, other
     try {
         assert(achievementCatalogue(f.tables).rules.get(5030052).supported, '16053 must use the shared finish engine')

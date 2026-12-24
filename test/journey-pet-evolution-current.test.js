@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { petEvolutionProgressValue } from '../src/pet-evolution-progress.js'
 import { observeJourney } from '../src/journey.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current6510 completes12026 from a successful evolution receipt, not a granted evolved form or rank, atomically before callback', () => {
     const f = petModelFixture('journey-pet-evolution-current'),
@@ -60,9 +61,7 @@ test('current6510 completes12026 from a successful evolution receipt, not a gran
         assert.equal(value(old), 2, 'timestamps do not replace successful operation entries')
         assert.equal(petEvolutionProgressValue(f.tables, old, [12026, 1, 1]), null)
         f.store.flushPending()
-        const persisted = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const persisted = JSON.parse(savedRow(f.store, f.session.id).state)
         assert.equal(persisted.journey.targets[target].complete, true)
         const history = structuredClone(f.state().petEvolutionHistory)
         f.call('EnterGame', { open_id: 'journey-pet-evolution-current' }, {})

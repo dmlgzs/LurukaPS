@@ -10,11 +10,12 @@ import { giveAllRewards } from '../src/give-all.js'
 import { MallCatalog } from '../src/mall.js'
 import { parseRewards } from '../src/rewards.js'
 import { ObtInventoryConsumer } from './helpers/obt-inventory-consumer.js'
+import { setCurrency } from './helpers/valid-player-data.js'
 const config = configuration(),
     protocol = new Protocol(config.base),
     tables = new Tables(config.tables)
-function fixture(options = {}) {
-    const store = new Store(':memory:'),
+function fixture(options = {}, storage) {
+    const store = new Store(':memory:', storage),
         game = new Game(protocol, store, tables, options),
         session = {}
     let seq = 1
@@ -39,7 +40,8 @@ function fixture(options = {}) {
 }
 const gm = (s) => ({ command: Buffer.from(s).toString('base64') })
 test('legacy missing/duplicate bag GUIDs are repaired on login without losing counts', () => {
-    const f = fixture()
+    // Only the old layout could store such rows.
+    const f = fixture({}, { layoutVersion: 4 })
     try {
         f.store.transact(f.session.id, 0, (s) => {
             s.player.sbag_infos.items = [
@@ -281,7 +283,7 @@ test('collection, chest and mall share committed GUID inventory sync before rewa
         // Trusted saved-wallet baseline; the item/reward producer is still the
         // actual purchase handler, with no GM grant or manually inserted item.
         f.store.transact(f.session.id, 0, (s) => {
-            s.player.basic_info.diamond = cost + 37
+            setCurrency(s, 'diamond', cost + 37)
         })
         f.send({}, 'EnterGame', { open_id: 'inventory-test' })
         assert.equal(client.basic.diamond, cost + 37)

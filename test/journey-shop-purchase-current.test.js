@@ -8,6 +8,7 @@ import { Game } from '../src/game.js'
 import { grantRewards } from '../src/rewards.js'
 import { ReplayWindow } from '../src/replay.js'
 import { encodeFrame } from '../src/wire.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current12061 completes only after an accepted matching shop purchase, with atomic eggs/cost/progress, replay and one Journey reward', () => {
     const config = configuration(),
@@ -124,9 +125,7 @@ test('current12061 completes only after an accepted matching shop purchase, with
         const progress = structuredClone(state().shopPurchaseProgress)
         assert.equal(progress.version, 1)
         store.flushPending()
-        const persisted = JSON.parse(
-            store.db.prepare('SELECT state FROM players WHERE account_id=?').get(session.id).state,
-        )
+        const persisted = JSON.parse(savedRow(store, session.id).state)
         assert.deepEqual(persisted.shopPurchaseProgress, progress)
         session = {}
         const cold = call('EnterGame', { open_id: account })

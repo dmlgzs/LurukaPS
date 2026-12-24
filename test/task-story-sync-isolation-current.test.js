@@ -6,6 +6,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode, nodeConditions, taskSnapshot } from '../src/tasks.js'
+import { savedRow } from './helpers/committed-player.js'
 
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
@@ -27,7 +28,7 @@ test('a current begin-callback story holds only its owner while another task rec
     const syncs = (packets) =>
         packets.filter((p) => p.id === syncEntry.id).map((p) => protocol.decode(syncEntry.rsp, p.payload))
     const saved = () => store.load(session.id).state
-    const database = () => store.db.prepare('select state,revision from players where account_id=?').get(session.id)
+    const database = () => savedRow(store, session.id)
     const ownerHeld = (snapshots) => {
         for (const snapshot of snapshots) {
             assert.ok(

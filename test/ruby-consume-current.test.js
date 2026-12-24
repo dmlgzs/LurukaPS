@@ -4,13 +4,14 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current Ruby consumption needs a native direct source plus the following real pool debit and commits an atomic milestone', () => {
     const f = petModelFixture('ruby-consume-current'),
         encode = f.protocol.encode,
         state = () => f.state(),
         total = () => state().rubyConsumeProgress.total,
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         native = (n) => String((BigInt(f.session.id) << 32n) | BigInt(n)),
         uid = (n) => String((BigInt(f.session.id) << 32n) | (60000n << 16n) | BigInt(n))
     let hero,

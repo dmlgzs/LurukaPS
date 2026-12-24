@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { currentAutoRunPlayableSources } from '../src/auto-run-playable-source.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('one current GM-reachable AutoRun entrance admits its table parameter without treating expandId0 as playable identity', () => {
     const cfg = configuration(),
@@ -38,7 +39,7 @@ test('one current GM-reachable AutoRun entrance admits its table parameter witho
         })
     }
     const state = () => store.load(session.id).state,
-        sql = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id)
+        sql = () => savedRow(store, session.id)
     try {
         call('EnterGame', { open_id: name })
         call('GMCommand', { command: Buffer.from('tp 92201').toString('base64') })

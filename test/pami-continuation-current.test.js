@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
+import { finishTask } from './helpers/valid-player-data.js'
 
 // Current client Populate0601c434 inserts a new text before equal timestamps;
 // Populate0601c454 computes availability, while AddNewText0601c466 appends a
@@ -58,7 +60,7 @@ test('current9972 appends only the chosen configured continuation and keeps unre
                 .mail_tab.flatMap((tab) => tab.contents)
                 .find((row) => row.mail_id === id)
         },
-        disk = () => f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state
+        disk = () => savedRow(f.store, f.session.id).state
     try {
         assert.equal(continuation.letterId, letter.id)
         assert.equal(continuation.time, 0)
@@ -73,7 +75,7 @@ test('current9972 appends only the chosen configured continuation and keeps unre
                 ),
                 [kind, taskId] = tables.find('system_unlock', category.systemId).unlockCondi.split('#').map(Number)
             assert.equal(kind, 12045)
-            ;(state.taskRecords ??= []).push({ task_id: taskId, count: 1 })
+            finishTask(state, taskId)
             for (const row of [letter, branchLetter]) {
                 const receivedAt = row.id === branchLetter.id ? now + 30 : now - 60
                 state.pamiMail.letters[row.id] = {

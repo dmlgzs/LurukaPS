@@ -5,6 +5,7 @@ import { Protocol } from '../src/protocol.js'
 import { Tables, bytes } from '../src/player.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { savedRow } from './helpers/committed-player.js'
 
 const cfg = configuration(),
     protocol = new Protocol(cfg.base),
@@ -57,7 +58,7 @@ test('actual ChangeSign keeps the committed raw response on post-transaction del
             payload: protocol.encode(entry.req, data),
         })
     }
-    const database = () => store.db.prepare('select state,revision from players where account_id=?').get(session.id)
+    const database = () => savedRow(store, session.id)
     const signatures = (packets) =>
         packets
             .filter((p) => p.id === sync.id)

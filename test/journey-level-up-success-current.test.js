@@ -9,6 +9,7 @@ import { grantRewards } from '../src/rewards.js'
 import { maximumLevel } from '../src/handlers/progression.js'
 import { journeyModel } from '../src/journey.js'
 import { levelUpSuccessFacts, levelUpSuccessRule } from '../src/level-up-success.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current6001 and6047 successes complete only the two first-upgrade goals before ACK, atomically and durably without level backfill', () => {
     const config = configuration(),
@@ -24,7 +25,7 @@ test('current6001 and6047 successes complete only the two first-upgrade goals be
     }
     const state = () => store.load(session.id).state
     const target = (id) => state().journey.targets[id]
-    const saved = () => store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(session.id)
+    const saved = () => savedRow(store, session.id)
     const failJourney = (fn) => {
         const before = structuredClone(state()),
             sql = saved(),

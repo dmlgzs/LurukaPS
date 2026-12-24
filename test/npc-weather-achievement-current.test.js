@@ -13,6 +13,7 @@ import {
     npcWeatherProgressValue,
     npcWeatherEntityGuid,
 } from '../src/npc-weather-progress.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('owned deployed weather controller needs its observed native injection and seals the first goal durably and atomically', () => {
     const name = 'npc-weather-goal-current',
@@ -135,7 +136,7 @@ test('owned deployed weather controller needs its observed native injection and 
         assert.equal(value(), 0, 'creating the controller alone is not proof that its native injection executed')
         const request = report(childUid, childConfig, parentUid, 6),
             before = f.state(),
-            sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+            sql = () => savedRow(f.store, f.session.id),
             disk = sql(),
             encode = f.protocol.encode,
             schema = f.protocol.byName.get('CSProtoAchievementSync').rsp

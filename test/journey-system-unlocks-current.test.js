@@ -8,6 +8,7 @@ import { Game } from '../src/game.js'
 import { journeyModel, journeyUnlocked } from '../src/journey.js'
 import { preparedSystemAccess } from '../src/system-access.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 const config = configuration(),
     tables = new Tables(config.tables)
@@ -134,9 +135,7 @@ test('current journey12042 admits authoritative systems, preserves independent p
             'stable system status does not republish',
         )
         normal.store.flushPending()
-        const saved = JSON.parse(
-            normal.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(normal.session.id).state,
-        )
+        const saved = JSON.parse(savedRow(normal.store, normal.session.id).state)
         assert.equal(preparedSystemAccess(tables, saved, 5004), true)
     } finally {
         legacy.store.close()

@@ -4,11 +4,12 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('Xiaoyu gains count fresh native burst instances rather than stack, combine or remote synchronization, with atomic milestone receipts', () => {
     const f = petModelFixture('xiaoyu-buff-current'),
         state = () => f.state(),
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode,
         goal = 5030064,
         target = f.tables.find('achievement', goal).param

@@ -5,6 +5,7 @@ import { grantRewards } from '../src/rewards.js'
 import { nextOrnamentLevel } from '../src/ornament-upgrade.js'
 import { ornamentProgressValue } from '../src/ornament-progress.js'
 import { journeyModel } from '../src/journey.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current6021 records a real strengthening success and updates owned-level and complete-worn-set goals atomically', () => {
     const f = achievementFixture('journey-equipment-current'),
@@ -121,9 +122,7 @@ test('current6021 records a real strengthening success and updates owned-level a
         assert.equal(targets()[4050408].complete, true)
         assert.equal(targets()[4050404].complete, true)
         f.store.flushPending()
-        const persisted = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const persisted = JSON.parse(savedRow(f.store, f.session.id).state)
         assert.equal(persisted.ornamentEnhanceProgress.count, 1)
         assert.equal(persisted.journey.targets[4050408].complete, true)
         assert.equal(persisted.journey.targets[4050404].complete, true)

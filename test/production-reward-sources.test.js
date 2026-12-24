@@ -10,6 +10,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { cookingRecipe } from '../src/cooking.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { bagItems } from './helpers/valid-player-data.js'
 
 const config = configuration(),
     tables = new Tables(config.tables)
@@ -32,7 +33,7 @@ function fixture(tableSet = tables) {
     call('EnterGame', { open_id: 'production-reward-source' })
     store.transact(session.id, 0, (state) => {
         state.player.basic_info.lv = 6
-        state.player.sbag_infos.items = [{ itemid: 300000, itemnum: 30 }]
+        state.player.sbag_infos.items = bagItems([{ itemid: 300000, itemnum: 30 }])
     })
     call('HomeTechnologyLevelUp', { type: 1, subType: 11005 })
     return {

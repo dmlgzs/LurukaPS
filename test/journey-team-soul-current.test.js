@@ -6,6 +6,7 @@ import { mainHeroConfigId } from '../src/main-hero.js'
 import { permanentHeroFavorRecords } from '../src/hero-favor-ownership.js'
 import { journeyModel } from '../src/journey.js'
 import { journeyTeamSoulRule, journeyTeamSoulValue, journeyTeamSoulSignature } from '../src/journey-soul-wear.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current team soul journey counts three distinct active bidirectional owners, not equipped bench heroes, and rolls back formation publication', () => {
     const f = petModelFixture('journey-team-soul-current')
@@ -13,7 +14,7 @@ test('current team soul journey counts three distinct active bidirectional owner
     const call = (name, data = {}) => f.call(name, data, peer),
         state = f.state,
         raw = (s = state()) => journeyTeamSoulValue(f.tables, s, [15038, 0, 0, 3]),
-        disk = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
     try {
         assert.equal(journeyModel(f.tables).byTarget.get(4050101).supported, true)

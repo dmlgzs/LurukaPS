@@ -107,7 +107,7 @@ function fixture({ count = 4, file = ':memory:', progress = true } = {}) {
                 s.characterCustomized = true
                 s.player.basic_info.lv = 40
                 Object.assign(s.world, tables.position(tables.find('world_borthpos', 10045)))
-                s.entrust ??= { records: {}, starRewards: [], nextInstanceId: 1 }
+                s.entrust ??= { records: {}, starRewards: {}, nextInstanceId: 1 }
                 s.entrust.records = {
                     ...s.entrust.records,
                     3: { entrust_star: 1 },

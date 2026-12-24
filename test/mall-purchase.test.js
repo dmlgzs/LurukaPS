@@ -5,6 +5,7 @@ import { Protocol } from '../src/protocol.js'
 import { Tables } from '../src/player.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { setCurrency } from './helpers/valid-player-data.js'
 const config = configuration(),
     protocol = new Protocol(config.base),
     tables = new Tables(config.tables)
@@ -42,7 +43,7 @@ test('current unlimited goods40303 accepts999 with exact payment and delivery, r
         assert.equal(goods.costId, '10#1#160')
         assert.equal(goods.item, '3#501000#1')
         f.store.transact(f.session.id, 0, (state) => {
-            state.player.basic_info.diamond = 160 * request.buy_count
+            setCurrency(state, 'diamond', 160 * request.buy_count)
         })
         const beforeItems = f
                 .state()

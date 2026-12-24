@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { itemGiftRewards } from '../src/item-gifts.js'
+import { bagItems, setCurrency } from './helpers/valid-player-data.js'
 const config = configuration(),
     tables = new Tables(config.tables),
     protocol = new Protocol(config.base)
@@ -21,8 +22,8 @@ function setup(items) {
     }
     call('EnterGame', { open_id: 'gift-test' })
     store.transact(session.id, 0, (state) => {
-        state.player.sbag_infos.items = items
-        state.player.basic_info.gold = 0
+        state.player.sbag_infos.items = bagItems(items)
+        setCurrency(state, 'gold', 0)
     })
     return { store, session, call, game, state: () => store.load(session.id).state }
 }

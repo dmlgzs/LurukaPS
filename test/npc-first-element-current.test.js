@@ -4,12 +4,13 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import * as numerical from '../src/npc-kibo-damage-amounts.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('actual first deployments seal native positive restraint directions once before combat with atomic durable achievements', async () => {
     const f = petModelFixture('npc-first-element-current'),
         state = () => f.state(),
         arena = () => state().combat.npcDuel,
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode
     let now = 1800000000,
         ids

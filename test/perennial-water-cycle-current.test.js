@@ -8,6 +8,7 @@ import { Game } from '../src/game.js'
 import { grantRewards } from '../src/rewards.js'
 import { gridAnchor } from '../src/home-grid.js'
 import { perennialDefinition, perennialWaterDue, refreshPerennialWater } from '../src/perennial-crops.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current88 reopens a second watering window within the same24h fruit round through one COW deadline tick', () => {
     const cfg = configuration(),
@@ -26,7 +27,7 @@ test('current88 reopens a second watering window within the same24h fruit round 
         field = () => state().home.builds.find((b) => b.guid === 100),
         crop = () => field().crop_info,
         plan = () => state().home.cropOutcomes[100],
-        sql = () => store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(session.id)
+        sql = () => savedRow(store, session.id)
     try {
         call('EnterGame', { open_id: 'perennial-water-cycle' })
         const seed = tables.find('home_seeds', 88),

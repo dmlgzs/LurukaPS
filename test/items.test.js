@@ -5,6 +5,7 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { bagItems, setCurrency } from './helpers/valid-player-data.js'
 const c = configuration(),
     tables = new Tables(c.tables),
     protocol = new Protocol(c.base)
@@ -19,12 +20,12 @@ function setup() {
     }
     call('EnterGame', { open_id: 'items' })
     store.transact(session.id, 0, (s) => {
-        s.player.sbag_infos.items = [
+        s.player.sbag_infos.items = bagItems([
             { itemid: 100000, itemnum: 3 },
             { itemid: 100010, itemnum: 2 },
             { itemid: 309000, itemnum: 3 },
             { itemid: 9000, itemnum: 1 },
-        ]
+        ])
         s.player.attr_infos.attrs = [{ attr_id: 3, attr_val: '900' }]
     })
     return { store, session, call }
@@ -92,7 +93,7 @@ test('ambiguous exchange and invalid quantities cannot silently debit currency',
     const { store, session, call } = setup()
     try {
         store.transact(session.id, 0, (s) => {
-            s.player.basic_info.diamond = 1000
+            setCurrency(s, 'diamond', 1000)
         })
         const before = store.load(session.id)
         assert.throws(() => call('ExchangeItem', { item_type: 10, item_id: 1, item_num: 1 }), /Ambiguous/)

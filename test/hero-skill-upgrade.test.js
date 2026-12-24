@@ -9,6 +9,7 @@ import { Game } from '../src/game.js'
 import { heroSkillUpgrade } from '../src/hero-skill-upgrades.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { grantRewards } from '../src/rewards.js'
+import { setCurrency } from './helpers/valid-player-data.js'
 
 test('6007 upgrades the zero-based system slot using current-row cost and updates base plus skinned battle skills before ACK', () => {
     const cfg = configuration(),
@@ -64,7 +65,7 @@ test('6007 upgrades the zero-based system slot using current-row cost and update
         )
         assert.deepEqual(state(), before)
         store.transact(session.id, 0, (s) => {
-            s.player.basic_info.gold = 0
+            setCurrency(s, 'gold', 0)
         })
         const poor = structuredClone(state())
         assert.throws(

@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { recoverOrphanCultPresentation } from '../src/cult-presentation-recovery.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('cold login recovers an orphan cultivation showcase to its recorded entrance while preserving the run and rolling back failed packets', () => {
     const f = petModelFixture('cult-presentation-login-recovery'),
         state = () => f.state(),
         encode = f.protocol.encode,
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+        sql = () => savedRow(f.store, f.session.id)
     try {
         f.store.transact(f.session.id, 0, (s) => {
             qualifyCurrentCombatWorld(f.tables, s)

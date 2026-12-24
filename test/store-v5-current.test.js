@@ -59,6 +59,7 @@ import {
 import { observeRows, changedRows, writableRows, replaceCooldown, stackMaximum } from '../src/dirty-rows.js'
 import { migrateStorage } from '../scripts/migrate-storage.mjs'
 import { preflight, hash, orderHash, checkMigrationManifest } from '../scripts/storage-preflight.mjs'
+import { setCurrency } from './helpers/valid-player-data.js'
 
 function fixture(t) {
     fs.mkdirSync(path.join(base, 'data'), { recursive: true })
@@ -836,7 +837,7 @@ test('v5 inventory reports exact stack positions and preserves expiry, zero coun
     const file = fixture(t),
         db = new Store(file, { layoutVersion: 5 }),
         initial = seed()
-    initial.player.basic_info.gold = 0
+    setCurrency(initial, 'gold', 0)
     initial.player.sbag_infos = {
         items: [
             { guid: '1', itemid: 42, itemnum: 9, itemtype: 3, deadtime: 99 },
@@ -923,7 +924,7 @@ test('v5 inventory reports exact stack positions and preserves expiry, zero coun
 test('v5 inventory delta skips unchanged and net-zero edits but invalidates on allocator, row or shell replacement', (t) => {
     const db = new Store(fixture(t), { layoutVersion: 5 })
     const data = seed()
-    data.player.basic_info.gold = 0
+    setCurrency(data, 'gold', 0)
     data.player.sbag_infos = { items: [{ guid: '33', itemtype: 3, itemid: 42, itemnum: 5 }] }
     data.inventoryVersion = 1
     data.nextItemGuid = '34'
@@ -2513,7 +2514,7 @@ test('v5 keeps world metadata and each map respawn index in world_progress acros
 })
 test('v5 splits capture, tracking, completion and Pami facts by their original owner keys', async (t) => {
     const file = fixture(t),
-        source = new Store(file),
+        source = new Store(file, { layoutVersion: 4 }),
         target = file + '.v5',
         back = file + '.v4'
     const initial = seed()
@@ -3167,7 +3168,7 @@ test('v5 mail keeps uint64 row identity and array order through removal, replay 
         { guid, content: 'B', read: false },
         { guid: '9007199254740993', content: 'C', reward: { rewards: [{ itemtype: 10, itemid: 2, itemnum: 1 }] } },
     ]
-    const old = new Store(file)
+    const old = new Store(file, { layoutVersion: 4 })
     old.login('mail', () => initial)
     old.close()
     await migrateStorage(file, out)
@@ -4131,7 +4132,7 @@ test('v5 narrow ID collections preserve ordinals, deferred views and old mixed t
 })
 test('v5 cultivation stores events and assistants independently of historical endings and archive slots', async (t) => {
     const file = fixture(t),
-        legacy = new Store(file),
+        legacy = new Store(file, { layoutVersion: 4 }),
         target = file + '.new',
         back = file + '.back'
     const initial = seed()
@@ -4206,7 +4207,7 @@ test('v5 cultivation stores events and assistants independently of historical en
 })
 test('v5 daily rollover and battle pass counters never rewrite weekly claims or other seasons', async (t) => {
     const file = fixture(t),
-        source = new Store(file),
+        source = new Store(file, { layoutVersion: 4 }),
         target = file + '.v5',
         back = file + '.v4'
     const day = { key: 10, counts: { 'spent:10:3': 5 }, claimed: [] },
@@ -4683,7 +4684,7 @@ test('v5 persists settlement and progress once, with no partial rows after faile
 })
 test('migration preflight distinguishes temporary slots, aborts on orphans and never publishes partial saves', async (t) => {
     const file = fixture(t),
-        store = new Store(file)
+        store = new Store(file, { layoutVersion: 4 })
     const state = seed()
     state.player.group_mgrs = [{ type: 1, groups: [{ id: 0, heros: [{ hero_id: guid }] }] }]
     state.trialGroup = { heroes: [{ guid }] }
@@ -4778,7 +4779,7 @@ test('v5 ranking reads period rows with exact scores and overlays current and pe
             retired: { period_key: 'retired', best_score: '1234' },
         },
     })
-    const old = new Store(file)
+    const old = new Store(file, { layoutVersion: 4 })
     try {
         old.login('a', () => ({ ...seed(), cultRankProgress: ledger() }))
         old.login('b', () => ({ cultRankProgress: ledger('90') }))
@@ -4844,7 +4845,7 @@ test('v5 ranking reads period rows with exact scores and overlays current and pe
 })
 test('v5 preflight matches live shared rooms to account slots, leases and run generations', async (t) => {
     const file = fixture(t),
-        db = new Store(file)
+        db = new Store(file, { layoutVersion: 4 })
     const members = [
         { id: 1, site: 1, lease: 3 },
         { id: 2, site: 2, lease: 4 },
@@ -4904,7 +4905,7 @@ test('v5 preflight matches live shared rooms to account slots, leases and run ge
 test('v5 migration rejects changed source evidence before publication even when player contents agree', async (t) => {
     const file = fixture(t),
         target = file + '.candidate'
-    const source = new Store(file)
+    const source = new Store(file, { layoutVersion: 4 })
     try {
         source.login('first', () => ({ a: null, b: [], c: {} }))
         source.login('second', () => ({ value: 42 }))
@@ -4964,7 +4965,7 @@ test('v5 migration checks shared ledgers and rejects a changed audit row before 
     const file = fixture(t),
         target = file + '.new',
         back = file + '.back'
-    const db = new Store(file)
+    const db = new Store(file, { layoutVersion: 4 })
     try {
         db.login('preserve-audit', seed)
         db.transact(1, 10705, (s) => {
@@ -5013,7 +5014,7 @@ test('v4 copy migrates without gameplay, restart round-trips and export preserve
     const file = fixture(t),
         out = file + '.new',
         back = file + '.back'
-    const store = new Store(file)
+    const store = new Store(file, { layoutVersion: 4 })
     const original = seed()
     original['legacy/~flag'] = null
     original.emptyList = []

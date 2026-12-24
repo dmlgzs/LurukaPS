@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { playerDataWire } from '../src/player-data-wire.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current shared technology wallet survives earning study rollback and relog without legacy currency205 publication', () => {
     const f = petModelFixture('technology-currency-wire-current'),
@@ -62,9 +63,7 @@ test('current shared technology wallet survives earning study rollback and relog
         checkPlayer(reply(relog, 'EnterGame').data, f.state())
         assert.equal(reply(relog, 'HomeSync').technology.point, expected - 1)
         f.store.flushPending()
-        const persisted = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const persisted = JSON.parse(savedRow(f.store, f.session.id).state)
         assert.equal(balance(persisted), expected - 1)
         assert.equal(persisted.home.technology.pointLedger.extraTotal, 0)
         assert.equal(persisted.home.technology.spent, 1)

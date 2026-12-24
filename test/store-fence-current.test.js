@@ -51,7 +51,7 @@ test('server ownership and revision fences cover sync, forced, related edits and
     next.close()
 })
 test('a committed worker batch must match every member and revision', async (t) => {
-    const store = new Store(tempFile(t))
+    const store = new Store(tempFile(t), { layoutVersion: 4 })
     try {
         const ids = ['a', 'b'].map((n) => store.login(n, () => ({ v: 1 })).id)
         for (const id of ids) store.transact(id, 5, (s) => s.v++, { defer: true })

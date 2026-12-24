@@ -4,12 +4,13 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('Maple second-stage self-marker counts unique actual casts and preserves atomic milestones', () => {
     const f = petModelFixture('maple-second-stage-current'),
         state = () => f.state(),
         total = () => state().mapleSecondStageProgress?.total ?? '0',
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode,
         goal = 5030069,
         target = f.tables.find('achievement', goal).param

@@ -5,6 +5,7 @@ import { addItems } from '../src/inventory.js'
 import { taskResourcePlan } from '../src/task-resource-consumption.js'
 import { confirmMutation } from '../src/pet-mutation.js'
 import { mutationFixture, mutationTestGuid } from './pet-mutation-fixture.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('manual no-credit, malformed counter/layout, unknown-level and invalid RNG preserve actual stored state', () => {
     const f = mutationFixture('mutation-invalid')
@@ -195,17 +196,15 @@ test('changed base genome cannot be accepted; explicit keep cancels without rest
 test('real6539 codec fault and late SQLite failure roll back borrowed pending references, genes, credit and proposal state', () => {
     for (const kind of ['codec', 'sql']) {
         const f = mutationFixture('mutation-rollback-' + kind, { genes: 8 })
-        const originalPacket = f.game.packet.bind(f.game),
-            originalSave = f.store.savePlayer.run.bind(f.store.savePlayer)
+        const originalPacket = f.game.packet.bind(f.game)
+
         const fault = Error('controlled mutation ' + kind + ' failure')
         try {
             f.call('BattleInfoReduce', { battle_info: [] })
             const pending = f.store.pending.get(f.session.id)
             assert(pending)
             const before = f.store.load(f.session.id),
-                sqlBefore = f.store.db
-                    .prepare('SELECT state,revision FROM players WHERE account_id=?')
-                    .get(f.session.id)
+                sqlBefore = savedRow(f.store, f.session.id)
             f.setRolls([0])
             if (kind === 'codec')
                 f.game.packet = (name, ...args) => {
@@ -213,25 +212,21 @@ test('real6539 codec fault and late SQLite failure roll back borrowed pending re
                     return originalPacket(name, ...args)
                 }
             else
-                f.store.savePlayer.run = (...args) => {
-                    originalSave(...args)
-                    throw fault
-                }
+                f.store.db.exec(
+                    `CREATE TEMP TRIGGER mutation_fault AFTER UPDATE ON players BEGIN SELECT RAISE(ABORT,'${fault.message}'); END`,
+                )
             assert.throws(
                 () => f.generate(),
-                (e) => e === fault,
+                (e) => e.message === fault.message,
             )
             assert(f.draws.length > 0)
             assert.deepEqual(f.store.load(f.session.id), before)
             assert.strictEqual(f.store.pending.get(f.session.id), pending)
             assert.strictEqual(f.store.pending.get(f.session.id).state, pending.state)
-            assert.deepEqual(
-                f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
-                sqlBefore,
-            )
+            assert.deepEqual(savedRow(f.store, f.session.id), sqlBefore)
         } finally {
+            f.store.db.exec('DROP TRIGGER IF EXISTS mutation_fault')
             f.game.packet = originalPacket
-            f.store.savePlayer.run = originalSave
             f.close()
         }
     }

@@ -18,7 +18,12 @@ test('v4 paid production resumes offline in v5 and cannot be harvested twice acr
     const src = path.join(dir, 'old.sqlite'),
         file = path.join(dir, 'new.sqlite'),
         open_id = 'work-v5'
-    const f = productionWorkGameFixture(open_id, { file: src, satiety: 100, productionWorkPolicy: policy })
+    const f = productionWorkGameFixture(open_id, {
+        file: src,
+        layoutVersion: 4,
+        satiety: 100,
+        productionWorkPolicy: policy,
+    })
     let due, paid
     try {
         f.start(2)

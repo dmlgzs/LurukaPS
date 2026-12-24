@@ -4,12 +4,13 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('Mitty counts native arrow-child thunderball births with default source0 and persists one atomic milestone', () => {
     const f = petModelFixture('mitty-spawn-current'),
         state = () => f.state(),
         count = () => state().mittySpawnProgress?.counts[16062] ?? '0',
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode,
         goal = 5030061,
         target = f.tables.find('achievement', goal).param

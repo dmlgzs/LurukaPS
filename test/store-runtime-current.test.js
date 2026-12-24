@@ -5,11 +5,11 @@ import path from 'node:path'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
 
-function fixture(t) {
+function fixture(t, options) {
     fs.mkdirSync(path.join(base, 'data'), { recursive: true })
     const dir = fs.mkdtempSync(path.join(base, 'data/runtime-'))
     const file = path.join(dir, 'player.sqlite')
-    const store = new Store(file, { flushIntervalMs: 60000 })
+    const store = new Store(file, { flushIntervalMs: 60000, ...options })
     t.after(() => {
         if (store.db.open) store.close()
         for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name))
@@ -72,7 +72,7 @@ test('damage element attribution survives flush and relogin but not a process re
 })
 
 test('large legacy roots split atomically, avoid unchanged combat writes and return inline after shrinking', async (t) => {
-    const { store, id, file } = fixture(t)
+    const { store, id, file } = fixture(t, { layoutVersion: 4 })
     const large = 'x'.repeat(70000)
     const legacy = {
         pets: [{ n: 1, blob: large }],

@@ -14,13 +14,15 @@ import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import policy from './fixtures/production-work-policy-review.json' with { type: 'json' }
 import { workCompare } from '../src/production-work-fractions.js'
+import { savedRow } from './helpers/committed-player.js'
+import { bagItems } from './helpers/valid-player-data.js'
 
 const evidence = process.env.LURUKAPS_RECOVERY_PROBE_OUTPUT
     ? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..', process.env.LURUKAPS_RECOVERY_PROBE_OUTPUT)
     : null
 if (evidence) fs.mkdirSync(evidence, { recursive: true })
 const hash = (value) => createHash('sha256').update(value).digest('hex')
-const saved = (store, id) => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(id)
+const saved = (store, id) => savedRow(store, id)
 function summary(row) {
     return { revision: row.revision, stateSha256: hash(row.state) }
 }
@@ -135,7 +137,7 @@ test('a genuine legacy queue without a typed ledger keeps its no-policy producti
             state.player.basic_info.lv = 30
             state.world.map_id = Number(tables.get('game').find((row) => row.title === 'HOME_ID').value)
             state.home.technology.levels[11005] = { level: 1, lastTime: 0 }
-            state.player.sbag_infos.items = [{ itemid: 300000, itemnum: 1000 }]
+            state.player.sbag_infos.items = bagItems([{ itemid: 300000, itemnum: 1000 }])
         })
         call('ProductStart', { build_guid: 1, product_id: 302001, count: 2 })
         const job = structuredClone(store.load(session.id).state.home.productionJobs[1][0])

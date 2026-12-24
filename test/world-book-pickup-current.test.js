@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current world book pickup grants configured type28 through11025 without9133 reward cards and preserves read state on retry and login', () => {
     const f = petModelFixture('world-book-pickup-current'),
@@ -95,9 +96,7 @@ test('current world book pickup grants configured type28 through11025 without913
         assert.equal(decode(retry.find((p) => p.id === 9103)).map_info.objs[0].active, false)
         assert.equal(f.state().readingBooks[book].book_state, 1)
         f.store.flushPending()
-        const saved = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const saved = JSON.parse(savedRow(f.store, f.session.id).state)
         assert.equal(saved.readingBooks[book].book_state, 1)
         assert.equal(saved.worldObjects['100:903459'].complete, true)
         const login = f.call('EnterGame', { open_id: 'world-book-pickup-current' }, {}),

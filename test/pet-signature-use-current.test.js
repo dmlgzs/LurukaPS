@@ -6,12 +6,13 @@ import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { handbookPlan } from '../src/pet-handbook.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { parseRewards } from '../src/rewards.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current pet signature use continues beyond handbook caps and imports only its qualified old lower bound once', () => {
     const f = petModelFixture('pet-signature-use-current'),
         state = () => f.state(),
         decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload),
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         sequences = () => f.store.db.prepare('SELECT * FROM sequences ORDER BY name').all()
     const bind = (s, guid) => {
         const manager = activeFormationManager(s),

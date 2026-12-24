@@ -3,13 +3,14 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 import { arenaTiming } from '../src/npc-kibo-clock.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('accepted NPC kills retain native operation and client batch time separately without inferring a timed goal', () => {
     const f = petModelFixture('npc-kill-event-times'),
         encode = f.protocol.encode,
         state = () => f.state(),
         run = () => state().combat.npcDuel,
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+        disk = () => savedRow(f.store, f.session.id)
     let now = 1800000000,
         ids
     f.game.clock = () => now

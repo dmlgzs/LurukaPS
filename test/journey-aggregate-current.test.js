@@ -8,6 +8,7 @@ import { planCropHarvest } from '../src/crop-rewards.js'
 import { storeFarmHarvest } from '../src/farm-storage.js'
 import { homeAggregateClaimCount } from '../src/home-aggregate-progress.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current remote6554 claims farm and production in one transaction and credits one nonempty batch', () => {
     const f = achievementFixture('journey-aggregate-current'),
@@ -119,9 +120,7 @@ test('current remote6554 claims farm and production in one transaction and credi
         )
         assert.equal(homeAggregateClaimCount(f.state()), 10)
         f.store.flushPending()
-        const saved = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const saved = JSON.parse(savedRow(f.store, f.session.id).state)
         assert.equal(saved.homeAggregateClaimProgress.count, 10)
     } finally {
         f.protocol.encode = encode

@@ -11,6 +11,7 @@ import { worldBossKillRule, worldBossKillValue } from '../src/world-boss-kill-pr
 import { achievementCatalogue, observeAchievements } from '../src/achievements.js'
 import { worldBossQuotaDay } from '../src/world-boss-daily.js'
 import { createHash } from 'node:crypto'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current difficulty V death credits III and V once using death facts, with atomic sync and terminal preservation', () => {
     const cfg = configuration(),
@@ -33,7 +34,7 @@ test('current difficulty V death credits III and V once using death facts, with 
         })
     }
     const state = () => store.load(session.id).state,
-        disk = () => store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(session.id),
+        disk = () => savedRow(store, session.id),
         decode = (p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload),
         tokens = (difficulty) => [15049, 0, difficulty, 100, 1, 400069, 1]
     try {

@@ -9,6 +9,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current9601 publishes additive9600 insert/delete and restores retained UI flags on cold login', () => {
     const cfg = configuration(),
@@ -31,7 +32,7 @@ test('current9601 publishes additive9600 insert/delete and restores retained UI 
             return game.dispatch(who, { id: e.id, seq: seq++, payload: protocol.encode(e.req, data) })
         },
         state = () => store.load(session.id).state,
-        disk = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+        disk = () => savedRow(store, session.id),
         consume = (packets) => {
             for (const packet of packets)
                 if (packet.id === 9600) {

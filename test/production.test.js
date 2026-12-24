@@ -24,7 +24,7 @@ function setup(file = ':memory:') {
     call('EnterGame', { open_id: 'producer' })
     store.transact(session.id, 0, (s) => {
         s.player.basic_info.lv = 6
-        s.player.sbag_infos.items = [{ itemid: 300000, itemnum: 30 }]
+        s.player.sbag_infos.items = bagItems([{ itemid: 300000, itemnum: 30 }])
     })
     call('HomeTechnologyLevelUp', { type: 1, subType: 11005 })
     return {
@@ -122,7 +122,12 @@ test('completed task unlocks a type-25 saddle recipe supported by grantRewards',
         store.transact(session.id, 0, (state) => {
             state.taskRecords ??= []
             state.taskRecords.push({ task_id: 206016, count: 1, time: 1800000000 })
-            state.player.sbag_infos.items.push({ itemid: 302001, itemnum: 20 }, { itemid: 317001, itemnum: 20 })
+            state.player.sbag_infos.items.push(
+                ...bagItems([
+                    { itemid: 302001, itemnum: 20 },
+                    { itemid: 317001, itemnum: 20 },
+                ]),
+            )
         })
         call('ProductStart', { build_guid: 1, product_id: 600007, count: 1 })
         advance(30)
@@ -176,6 +181,7 @@ import net from 'node:net'
 import { once } from 'node:events'
 import { startServer } from '../src/server.js'
 import { FrameReader, encodeFrame } from '../src/wire.js'
+import { bagItems } from './helpers/valid-player-data.js'
 test('live TCP receives a production-completion push without another client request', async () => {
     const server = await startServer({ ...c, gamePort: 0, httpPort: 0, database: ':memory:' }, { warn: () => {} })
     let now = 1800000000
@@ -205,7 +211,7 @@ test('live TCP receives a production-completion push without another client requ
         server.store.transact(id, 0, (s) => {
             s.player.basic_info.lv = 6
             s.home.technology.levels[11005] = { level: 1, lastTime: now }
-            s.player.sbag_infos.items = [{ itemid: 300000, itemnum: 3 }]
+            s.player.sbag_infos.items = bagItems([{ itemid: 300000, itemnum: 3 }])
         })
         send('ProductStart', { build_guid: 1, product_id: 302001, count: 1 }, 2)
         assert.equal((await receive((f) => f.id === 6110)).error, 0)

@@ -8,6 +8,7 @@ import { Game } from '../src/game.js'
 import { achievementCatalogue, achievementSnapshot } from '../src/achievements.js'
 import { petLaborScoreValue } from '../src/pet-labor-score-progress.js'
 import { permanentPetGuid } from '../src/pet-guid.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current owned pet acquisition completes the work-score achievement from current labor grade with atomic sync and durable completion', () => {
     const cfg = configuration(),
@@ -27,7 +28,7 @@ test('current owned pet acquisition completes the work-score achievement from cu
         })
     }
     const state = () => store.load(session.id).state,
-        disk = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+        disk = () => savedRow(store, session.id),
         decode = (p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload),
         grant = () =>
             call('GMCommand', {

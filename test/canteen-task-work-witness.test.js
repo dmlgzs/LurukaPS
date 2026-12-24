@@ -6,6 +6,7 @@ import { TaskGraphs, makeNode, conditionValue, nodeConditions } from '../src/tas
 import { deliveryKey } from '../src/task-delivery.js'
 import { guidedConditionValue } from '../src/guided-conditions.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 import policy from '../configs/production-work-policy.json' with { type: 'json' }
 
 const taskId = 106015,
@@ -246,7 +247,7 @@ test('TaskSync codec and SQLite failures roll back food, inventory, model recove
         )
         const before = structuredClone(f.state()),
             pending = f.store.pending.get(f.session.id),
-            sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+            sql = () => savedRow(f.store, f.session.id),
             saved = sql(),
             encode = f.protocol.encode.bind(f.protocol)
         f.protocol.encode = (name, value) => {

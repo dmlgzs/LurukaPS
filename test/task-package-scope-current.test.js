@@ -131,7 +131,7 @@ test('package isolation archives owned pending references and original epoch whi
 })
 
 test('controlled prior wrong-package instance rolls back all archives and chosen appearance on codec/SQL boundaries', () => {
-    const store = new Store(':memory:'),
+    const store = new Store(':memory:', { layoutVersion: 4 }),
         state = seedPlayer(tables, 1, 'package-current-rollback')
     state.tasks = [
         { task_id: 106001, nodes: [{ node_id: 5, node_values: [0] }], finish_nodes: [1], reward_nodes: [] },

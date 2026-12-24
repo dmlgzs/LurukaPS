@@ -7,6 +7,7 @@ import { setup } from './social-wheel-fixture.js'
 import { socialWheelSnapshot } from '../src/social-wheel.js'
 import { projectSavedSocialWheel } from '../src/social-wheel-compatibility.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { finishTask } from './helpers/valid-player-data.js'
 
 const oldSlots = () => [7, 12, 1, 7, 999, 0, 8, 6].map((id, i) => ({ index: i + 1, id }))
 test('current login migrates saved CBT3 social action slots by actual action meaning while retaining the original wheel', () => {
@@ -120,7 +121,7 @@ test('catalogue migration does not unlock a locked system or grant a disabled cu
             (error) => error.code === ErrorCode.FunctionClosed,
         )
         f.store.transact(f.session.id, 0, (state) => {
-            ;(state.taskRecords ??= []).push({ task_id: 106010, count: 1 })
+            finishTask(state, 106010)
         })
         assert.equal(f.sync(f.call('ChatRoomNum', { chat_type: 2 })).social_wheel[0].id, 37)
         const row = f.tables.find('social_wheel', 37),

@@ -7,6 +7,7 @@ import { enemyDefinition } from '../src/enemy-state.js'
 import { worldBossQuotaDay, worldBossDailySnapshot } from '../src/world-boss-daily.js'
 import { timedSpawnerRebirth } from '../src/world-rebirth-rule.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('a real marked boss death uses its current spawner cooldown, births one new generation and retains quota and global hurt history atomically', () => {
     const f = petModelFixture('world-boss-respawn-current'),
@@ -21,7 +22,7 @@ test('a real marked boss death uses its current spawner cooldown, births one new
         ),
         boundary = (worldBossQuotaDay(f.tables, 1800000000) + 1) * 86400 - 4 * 3600,
         decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload),
-        sql = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         entry = () => f.state().worldBossRespawns?.entries[key],
         packet = f.game.packet
     const rawCall = f.call

@@ -91,7 +91,7 @@ test('monster identities persist after SQLite restart and sequence reservations 
 test('schema1 player data survives sequence-table migration', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azur-migrate-')),
         file = path.join(dir, 'state.sqlite')
-    let store = new Store(file)
+    let store = new Store(file, { layoutVersion: 4 })
     try {
         const game = new Game(protocol, store, tables),
             session = {}

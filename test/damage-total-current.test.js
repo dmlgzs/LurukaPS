@@ -5,12 +5,13 @@ import { qualifyCurrentCombatWorld, currentFixedGroup } from './combat-normal-cu
 import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { parseRewards } from '../src/rewards.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('accepted effective player damage accumulates by report with milestone-only durability and atomic achievement', () => {
     const f = petModelFixture('damage-total-current'),
         encode = f.protocol.encode
     const state = () => f.state(),
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+        sql = () => savedRow(f.store, f.session.id)
     const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
     try {
         const model = achievementCatalogue(f.tables),

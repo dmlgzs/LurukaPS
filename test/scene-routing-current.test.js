@@ -7,6 +7,7 @@ import { Tables } from '../src/player.js'
 import { configuration } from '../src/config.js'
 import { Store } from '../src/store.js'
 import { sceneRoute, sceneAudienceMetadata, sceneRoutingInfo, sceneAudienceAllows } from '../src/scene-routing.js'
+import { savedRow } from './helpers/committed-player.js'
 
 const tables = new Tables(configuration().tables)
 const world = () => ({ world: { map_id: 100 } })
@@ -151,7 +152,7 @@ test('scene route cache observes deferred entry, rollback and exit without flush
         )
         const entered = sceneRoutingInfo(store, tables, id)
         assert.equal(entered.scope, `private:${id}:646`)
-        assert.equal(JSON.parse(store.playerById.get(id).state).world.map_id, 100)
+        assert.equal(JSON.parse(savedRow(store, id).state).world.map_id, 100)
         const beforeRead = writes()
         assert.equal(sceneRoutingInfo(store, tables, id), entered)
         assert.equal(writes(), beforeRead)

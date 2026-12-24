@@ -6,11 +6,12 @@ import { Store } from '../src/store.js'
 import { Protocol } from '../src/protocol.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
+import { setCurrency } from './helpers/valid-player-data.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
-function setup() {
-    const store = new Store(':memory:'),
+function setup(storage) {
+    const store = new Store(':memory:', storage),
         game = new Game(protocol, store, tables),
         session = {}
     let seq = 1
@@ -23,11 +24,12 @@ function setup() {
 }
 const currency = (s, id) => s.player.attr_infos.attrs.find((a) => a.attr_id === id)?.attr_val
 test('legacy wallet migration mirrors ordinary diamond and gold into CBT3 attribute store on login', () => {
-    const f = setup()
+    // Only the old layout could store the two sides apart.
+    const f = setup({ layoutVersion: 4 })
     try {
         f.store.transact(f.session.id, 0, (s) => {
-            s.player.basic_info.diamond = 77
-            s.player.basic_info.gold = 123
+            setCurrency(s, 'diamond', 77)
+            setCurrency(s, 'gold', 123)
             s.player.attr_infos.attrs.find((a) => a.attr_id === 1).attr_val = '0'
             s.player.attr_infos.attrs.find((a) => a.attr_id === 2).attr_val = '0'
         })

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
+import { savedRow } from './helpers/committed-player.js'
 
 function fixture(name) {
     const f = achievementFixture(name)
@@ -10,7 +11,7 @@ function fixture(name) {
         fundCurrentCombatActors(f.tables, s, { heroes: [199001, 108001] })
     })
     const id = f.session.id,
-        disk = () => f.store.playerById.get(id)
+        disk = () => savedRow(f.store, id)
     const start = () => f.store.transact(id, 0, () => {}, { defer: true })
     // Complete initial achievement and social sync before timing a routine notice.
     const s = f.state(),

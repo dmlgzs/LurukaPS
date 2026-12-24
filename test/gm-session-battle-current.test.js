@@ -6,6 +6,7 @@ import { heroModules, petModules, heroBattleLimits } from '../src/battle.js'
 import { currentModuleProperties } from '../src/current-owned-properties.js'
 import { activeFormationManager } from '../src/trial-actors.js'
 import { releaseGmBattleSession, withoutGmBattleBoost } from '../src/gm-session-battle.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('session GM adds exactly10000 only to active actors, follows formation and survives neither rollback nor reconnect', () => {
     const f = petModelFixture('solo-session-statboost'),
@@ -93,7 +94,7 @@ test('session GM adds exactly10000 only to active actors, follows formation and 
         compare(normal, wire, selected)
         const stripped = boosted.map(withoutGmBattleBoost)
         compare(normal, stripped, new Set())
-        const persisted = f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state
+        const persisted = savedRow(f.store, f.session.id).state
         assert(!persisted.includes('2147483646'), 'The local overlay submodule must never enter player JSON')
         assert.deepEqual(f.state().pets, JSON.parse(persisted).pets)
         f.call('SwitchWorldGroup', { type: 1, group_id: 2 })

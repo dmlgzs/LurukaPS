@@ -5,6 +5,7 @@ import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { captureTalentProgressValue } from '../src/capture-talent-progress.js'
 import { hatchStarPalettes, hatchVariantPool } from '../src/hatch-effects.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('real successful mixed captures count their basic and combined classes once from immutable appearance facts', () => {
     const f = petModelFixture('capture-mixed-current'),
@@ -12,7 +13,7 @@ test('real successful mixed captures count their basic and combined classes once
         encode = f.protocol.encode,
         value = (kind) => captureTalentProgressValue(f.tables, state(), [10243, kind, 0, 0, 50]),
         values = () => [1, 2, 3, 4, 5].map(value),
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         decode = (packet) => f.protocol.decode(f.protocol.byId.get(packet.id).rsp, packet.payload),
         response = (frames, name) =>
             decode(frames.find((packet) => packet.id === f.protocol.byName.get('CSProto' + name).id))

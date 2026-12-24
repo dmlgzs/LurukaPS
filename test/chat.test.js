@@ -366,7 +366,7 @@ test('entry sends one Base64 server notice into each session world chat after it
 
 test('schema2 upgrades chat storage and outgoing encode failure rolls back inserted messages', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azur-chat-'))
-    let store = new Store(path.join(dir, 'state.sqlite'))
+    let store = new Store(path.join(dir, 'state.sqlite'), { layoutVersion: 4 })
     try {
         let game = new Game(protocol, store, tables),
             a = {},

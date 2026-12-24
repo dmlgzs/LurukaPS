@@ -454,18 +454,16 @@ export class Store {
             throw Error('Unknown storage layout')
         if (layoutVersion && version && layoutVersion !== version)
             throw Error('Use offline migration to change storage layout')
-        this.layoutVersion = version === 5 || layoutVersion === 5 ? 5 : 4
+        // A new file gets the layout the server uses. Older files are opened as
+        // they are: only openServer and the offline tools migrate them.
+        const blank = version === 0 && !this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table'").get()
+        this.layoutVersion = version === 5 || (layoutVersion ?? (blank ? 5 : 4)) === 5 ? 5 : 4
         if (this.layoutVersion === 5) {
             if (!Number.isSafeInteger(maxPendingAccounts) || maxPendingAccounts < 1)
                 throw Error('Invalid pending account limit')
             this.#pendingLimit = maxPendingAccounts
         }
-        if (
-            version === 0 &&
-            layoutVersion === 5 &&
-            this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table'").get()
-        )
-            throw Error('New storage requires an empty file')
+        if (version === 0 && layoutVersion === 5 && !blank) throw Error('New storage requires an empty file')
         if (version > 5) throw Error(`Database schema ${version} is newer than this server`)
         this.db.transaction(() => {
             this.db

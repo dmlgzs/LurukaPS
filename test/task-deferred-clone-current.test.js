@@ -3,14 +3,15 @@ import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('deferred task fork isolates pending metadata through ACK codec rollback while preserving aliases and exact IDs', () => {
-    const f = achievementFixture('task-deferred-clone-current'),
+    const f = achievementFixture('task-deferred-clone-current', ':memory:', { storeOptions: { layoutVersion: 4 } }),
         request = { task_id: 106023, node_id: 10 },
         entry = f.protocol.byName.get('CSProtoTaskClientBefore'),
         original = f.game.handlers.get(entry.id),
         encode = f.protocol.encode,
-        disk = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id)
+        disk = () => savedRow(f.store, f.session.id)
     try {
         f.store.transact(f.session.id, 0, (s) => {
             qualifyCurrentCombatWorld(f.tables, s)

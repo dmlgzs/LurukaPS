@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { forkNpcArenaRuntime } from '../src/npc-kibo-service.js'
 import { sealArenaScoreOutcome } from '../src/npc-kibo-outcome-time.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current NPC victory reaches area3 and syncs only the matching journey threshold with shallow-pending rollback and persistence', () => {
     const cfg = configuration(),
@@ -18,7 +19,7 @@ test('current NPC victory reaches area3 and syncs only the matching journey thre
     const session = {},
         game = new Game(protocol, store, tables, { clock: () => now, arenaClockMs: () => now * 1000 })
     const state = () => store.load(session.id).state
-    const sql = () => store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(session.id)
+    const sql = () => savedRow(store, session.id)
     const call = (name, request = {}) => {
         const e = protocol.byName.get('CSProto' + name)
         return game.dispatch(session, {

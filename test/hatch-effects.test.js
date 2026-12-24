@@ -281,12 +281,11 @@ test('6507 optional factory RNG keeps ordinary GM pet grant on the default gener
 test('6507 malformed private seed is rejected atomically instead of overwriting prior state', () => {
     const f = setup()
     try {
-        const id = egg(f, 6)
-        f.store.transact(f.session.id, 0, (s) => (s.eggGenerationSeeds = []))
+        egg(f, 6)
         const before = f.state()
         assert.throws(
-            () => start(f, id),
-            (e) => e.code === ErrorCode.GameConfig,
+            () => f.store.transact(f.session.id, 0, (s) => (s.eggGenerationSeeds = [])),
+            /Invalid eggGenerationSeeds/,
         )
         assert.deepEqual(f.state(), before)
     } finally {

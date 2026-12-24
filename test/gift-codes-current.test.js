@@ -6,6 +6,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { GiftCodeStatus } from '../src/gift-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current configured6131 producer pushes5907 before6134 and5906 claims its exact uint64 mail once with rollback and reconnect', () => {
     const cfg = configuration(),
@@ -46,7 +47,7 @@ test('current configured6131 producer pushes5907 before6134 and5906 claims its e
             return protocol.decode(e.rsp, packet.payload)
         },
         persisted = () => ({
-            player: store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+            player: savedRow(store, session.id),
             requests: store.db.prepare('SELECT * FROM request_log ORDER BY id').all(),
             sequences: store.db.prepare('SELECT * FROM sequences').all(),
         })

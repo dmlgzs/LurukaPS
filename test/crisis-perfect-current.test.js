@@ -8,12 +8,13 @@ import { enemyDefinition } from '../src/enemy-state.js'
 import { enemyHpView } from '../src/enemy-hp-phases.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { crisisAchievementValue } from '../src/crisis-clear-progress.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('solo crisis perfect completion reads committed zero-death facts and never infers missing or shared history', () => {
     const f = petModelFixture('crisis-perfect-current'),
         encode = f.protocol.encode,
         state = () => f.state(),
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+        disk = () => savedRow(f.store, f.session.id)
     let now = 1800000000,
         serial = 0
     f.game.clock = () => now

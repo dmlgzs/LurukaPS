@@ -11,6 +11,7 @@ import { enemyDefinition } from '../src/enemy-state.js'
 import { combatEnemyRoot } from '../src/combat-enemy-lifecycle.js'
 import { enemyBreakRule, enemyBreakValue, recordEnemyBreak } from '../src/enemy-break-progress.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('one accepted owned full Break counts once, rolls back on encoding failure, syncs and survives SQLite/relogin', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'enemy-break-achievement-')),
@@ -119,7 +120,7 @@ test('one accepted owned full Break counts once, rolls back on encoding failure,
         const before = f.state(),
             encode = f.protocol.encode,
             achievement = f.protocol.byName.get('CSProtoAchievementSync'),
-            sql = f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state
+            sql = savedRow(f.store, f.session.id).state
         f.protocol.encode = function (type, value) {
             if (type === achievement.rsp) throw Error('private achievement encode rollback')
             return encode.call(this, type, value)
@@ -130,7 +131,7 @@ test('one accepted owned full Break counts once, rolls back on encoding failure,
             f.protocol.encode = encode
         }
         assert.deepEqual(f.state(), before)
-        assert.equal(f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state, sql)
+        assert.equal(savedRow(f.store, f.session.id).state, sql)
         const packets = f.call('BattleInfoReduce', hurt),
             breakData = packets
                 .filter((packet) => packet.id === 10797)
@@ -145,11 +146,7 @@ test('one accepted owned full Break counts once, rolls back on encoding failure,
         }
         assert.equal(f.state().enemyBreakProgress.count, '1')
         assert.equal(f.state().enemyBreakProgress.revision, 1)
-        assert.equal(
-            JSON.parse(f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state)
-                .enemyBreakProgress.count,
-            '1',
-        )
+        assert.equal(JSON.parse(savedRow(f.store, f.session.id).state).enemyBreakProgress.count, '1')
         assert.equal(f.state().combat.entities[boss].hp, before.combat.entities[boss].hp - 1)
         const duplicate = f.call('BattleInfoReduce', hurt)
         assert.equal(f.state().enemyBreakProgress.count, '1')

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
+import { finishTask } from './helpers/valid-player-data.js'
 
 test('current Pami9972 preserves text arrival time and publishes reply_timestamp across retry rollback and reconnect', () => {
     const f = petModelFixture('pami-reply-time-current'),
@@ -49,7 +51,7 @@ test('current Pami9972 preserves text arrival time and publishes reply_timestamp
             assert.equal(kind, 12045)
             const active = state.tasks.find((t) => t.task_id === taskId)
             if (active) active.finish_nodes = [...new Set([...(active.finish_nodes ?? []), nodeId])]
-            else (state.taskRecords ??= []).push({ task_id: taskId, count: 1 })
+            else finishTask(state, taskId)
         })
         const first = wire(login()),
             arrivedAt = first.reply[0].timestamp,
@@ -60,7 +62,7 @@ test('current Pami9972 preserves text arrival time and publishes reply_timestamp
         now += 20
         const repliedAt = now,
             before = f.state(),
-            row = f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+            row = savedRow(f.store, f.session.id)
         protocol.encode = function (name, value) {
             if (name === sync.rsp) throw Error('Pami reply-time codec rollback')
             return encode.call(this, name, value)
@@ -69,10 +71,7 @@ test('current Pami9972 preserves text arrival time and publishes reply_timestamp
         assert.throws(() => call('PamiMailChoose', request), /Pami reply-time codec rollback/)
         protocol.encode = encode
         assert.deepEqual(f.state(), before)
-        assert.deepEqual(
-            f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
-            row,
-        )
+        assert.deepEqual(savedRow(f.store, f.session.id), row)
         const packets = call('PamiMailChoose', request),
             after = wire(packets)
         assert(packets.findIndex((p) => p.id === 9972) < packets.findIndex((p) => p.id === sync.id))
@@ -94,9 +93,7 @@ test('current Pami9972 preserves text arrival time and publishes reply_timestamp
         assert.equal(f.state().pamiMail.letters[12882].timestamp, nextAt)
         assert.deepEqual(wire(login()).reply, after.reply)
         f.store.flushPending()
-        const persisted = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const persisted = JSON.parse(savedRow(f.store, f.session.id).state)
         assert.equal(persisted.pamiMail.letters[letter.id].reply[0].timestamp, arrivedAt)
         assert.equal(persisted.pamiMail.letters[letter.id].reply[0].reply_timestamp, repliedAt)
         // Old v1 records conflated the two times. Preserve their stored value

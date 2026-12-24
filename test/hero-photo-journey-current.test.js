@@ -7,13 +7,14 @@ import { achievementFixture } from './achievement-fixture.js'
 import { journeyModel } from '../src/journey.js'
 import { heroPhotoRule, heroPhotoRevision, heroPhotoValue } from '../src/hero-photo-progress.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('actual9904 hero-photo shutter fact updates journey before ACK, rolls back atomically and survives repeat/relogin', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hero-photo-journey-')),
         file = path.join(dir, 'runtime.sqlite'),
         name = 'current-hero-photo-source'
     let f = achievementFixture(name, file)
-    const sql = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id)
+    const sql = () => savedRow(f.store, f.session.id)
     try {
         const rows = journeyModel(f.tables).targets.filter((r) => r.tokens[0] === 16073)
         assert.equal(rows.length, 1)

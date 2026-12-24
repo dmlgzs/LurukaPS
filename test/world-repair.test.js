@@ -7,6 +7,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
+import { bagItems } from './helpers/valid-player-data.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
@@ -24,7 +25,7 @@ function fixture() {
     store.transact(session.id, 0, (state) => {
         state.world.map_id = 100
         state.player.basic_info.lv = 20
-        state.player.sbag_infos.items = [{ itemid: 300000, itemnum: 183 }]
+        state.player.sbag_infos.items = bagItems([{ itemid: 300000, itemnum: 183 }])
         state.taskEpochs[107016] = 1
         state.tasks = [
             {

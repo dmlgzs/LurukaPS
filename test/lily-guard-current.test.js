@@ -8,12 +8,13 @@ import {
 } from './combat-normal-current-fixture.js'
 import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('Lily counts only will-parent automatic success markers including inheritance and atomically saves milestones', () => {
     const f = petModelFixture('lily-guard-current'),
         state = () => f.state(),
         total = () => state().lilyGuardProgress?.total ?? '0',
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode,
         goal = 5030059,
         target = f.tables.find('achievement', goal).param

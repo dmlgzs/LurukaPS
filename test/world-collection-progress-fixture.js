@@ -1,6 +1,7 @@
 import { achievementFixture } from './achievement-fixture.js'
 import { parseRewards } from '../src/rewards.js'
 import { addItems } from '../src/inventory.js'
+import { setCurrency, finishTask } from './helpers/valid-player-data.js'
 
 export function worldCollectionProgressFixture(name, file = ':memory:') {
     const f = achievementFixture(name, file)
@@ -8,13 +9,12 @@ export function worldCollectionProgressFixture(name, file = ':memory:') {
     if (!Object.keys(f.state().home.worldCollections ?? {}).length)
         edit((state) => {
             state.player.basic_info.lv = 80
-            state.player.basic_info.gold = 100000000
+            setCurrency(state, 'gold', 100000000)
             // Isolate repair prerequisites and fees, never inject13039 repairs,
             // progress or journey completion receipts.
             state.taskRecords ??= []
             for (const id of [106009, 400201])
-                if (!state.taskRecords.some((row) => row.task_id === id))
-                    state.taskRecords.push({ task_id: id, count: 1 })
+                if (!state.taskRecords.some((row) => row.task_id === id)) finishTask(state, id)
             const items = new Map(),
                 currencies = new Map()
             for (const row of f.tables.get('home_building_collection'))

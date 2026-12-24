@@ -10,6 +10,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { addItems } from '../src/inventory.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current9149 completes only its regional level5 achievement with atomic9900 and persistent single claim', () => {
     const cfg = configuration(),
@@ -34,7 +35,7 @@ test('current9149 completes only its regional level5 achievement with atomic9900
             return game.dispatch(session, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, data) })
         },
         state = () => store.load(session.id).state,
-        disk = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+        disk = () => savedRow(store, session.id),
         saved = (key = id) => state().achievements.entries[key],
         count = () =>
             state()

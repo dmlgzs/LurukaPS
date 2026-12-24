@@ -4,6 +4,7 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { achievementCatalogue, achievementSnapshot } from '../src/achievements.js'
 import { toolCollectionSource } from '../src/tool-collection-progress.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current tools credit actual logging and mining reward units once without treating normal collection or unknown statistics as harvest history', () => {
     const f = petModelFixture('tool-collection-progress-current'),
@@ -13,7 +14,7 @@ test('current tools credit actual logging and mining reward units once without t
         wood = rows.filter((r) => r.spawnerId === 11000 && !r.appearCond && !r.statusReward && !r.isstory),
         ore = rows.filter((r) => r.spawnerId === 10650 && !r.appearCond && !r.statusReward && !r.isstory),
         encode = f.protocol.encode,
-        disk = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id)
+        disk = () => savedRow(f.store, f.session.id)
     let hero,
         peer = f.session
     const call = (name, data = {}) => f.call(name, data, peer),

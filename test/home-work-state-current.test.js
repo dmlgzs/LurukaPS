@@ -6,6 +6,7 @@ import path from 'node:path'
 import { productionWorkGameFixture } from './production-work-game-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 import { refreshHomeWorkState } from '../src/home-work-state.js'
+import { savedRow } from './helpers/committed-player.js'
 import runtimePolicy from '../configs/production-work-policy.json' with { type: 'json' }
 
 test('current work snapshots follow accepted production/collection intervals, rollback with6517, settle on tick and clear only owned state', () => {
@@ -16,7 +17,7 @@ test('current work snapshots follow accepted production/collection intervals, ro
             productionWorkPolicy: runtimePolicy,
         }),
         encode = f.protocol.encode,
-        sql = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         wire = (packets, guid = f.workerGuid) =>
             packets
                 .filter((p) => p.id === 6517)

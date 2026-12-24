@@ -5,6 +5,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { grantRewards } from '../src/rewards.js'
 import { pamiMailSnapshot } from '../src/pami-mail.js'
+import { finishTask } from './helpers/valid-player-data.js'
 const cfg = configuration()
 export const tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
@@ -24,7 +25,7 @@ export function setup(file = ':memory:', unlocked = true) {
     store.transact(session.id, 0, (s) => {
         grantRewards(tables, s, [{ itemtype: 1, itemid: 101010, itemnum: 1 }])
         s.player.heros_info.heros.find((h) => h.conf_id === 101010).favorability_lv = 1
-        if (unlocked) (s.taskRecords ??= []).push({ task_id: 106010, count: 1 })
+        if (unlocked) finishTask(s, 106010)
     })
     const login = call('EnterGame', { open_id: 'pami-mail' }, {})
     return {
@@ -51,7 +52,7 @@ export function deliveredGift(f, id = 30102) {
     const row = tables.find('pami_letter_list', id),
         at = f.now() - row.time
     f.store.transact(f.session.id, 0, (s) => {
-        ;(s.taskRecords ??= []).push({ task_id: 206033, count: 1 })
+        finishTask(s, 206033)
         s.pamiMail.letters[id] = {
             mail_id: id,
             hero_id: '0',

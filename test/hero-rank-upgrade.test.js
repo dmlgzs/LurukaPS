@@ -11,6 +11,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { grantRewards, parseRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { setCurrency } from './helpers/valid-player-data.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables)
 const ids = (row) => String(row.rankBreakthroughItem).split('|').map(Number)
@@ -158,7 +159,7 @@ test('higher rank checks next-tier level and atomically rolls back gold if the t
             h.hero_rank = 6
             h.hero_lv = nextLevel - 1
             h.rune_ids = ids(row)
-            s.player.basic_info.gold = 100000
+            setCurrency(s, 'gold', 100000)
         })
         assert.throws(
             () => f.call('HeroRuneLevelUp', { hero_id: f.guid }),

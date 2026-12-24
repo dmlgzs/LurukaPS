@@ -8,6 +8,7 @@ import { Game } from '../src/game.js'
 import { parseRewards } from '../src/rewards.js'
 import { LOCAL_CALLBACK_NOTICE } from '../src/handlers/local-payments.js'
 import { ObtInventoryConsumer } from './helpers/obt-inventory-consumer.js'
+import { bagItems } from './helpers/valid-player-data.js'
 
 const config = configuration(),
     tables = new Tables(config.tables),
@@ -215,7 +216,9 @@ test('current18031 normal mall purchase displays its ACK rewards with soul insta
         const costs = parseRewards(goods.costId)
         f.edit((state) => {
             for (const cost of costs)
-                state.player.sbag_infos.items.push({ itemid: cost.itemid, itemnum: cost.itemnum, itemtype: 3 })
+                state.player.sbag_infos.items.push(
+                    ...bagItems([{ itemid: cost.itemid, itemnum: cost.itemnum, itemtype: 3 }]),
+                )
         })
         const packets = f.call('PlayerMallBuyDiamondGoods', {
             diamond_shop_id: shop.shopId,

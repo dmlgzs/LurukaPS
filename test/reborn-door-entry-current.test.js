@@ -13,6 +13,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { activeFormationManager } from '../src/trial-actors.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('approved reborn runtime accepts entry, persists vitals, refreshes online and settles death or capture rewards once', () => {
     const config = configuration(),
@@ -256,7 +257,7 @@ test('approved reborn runtime accepts entry, persists vitals, refreshes online a
                 saved.player.sbag_infos.items
                     .filter((item) => item.itemid === id && item.itemtype === 3)
                     .reduce((sum, item) => sum + item.itemnum, 0),
-            sql = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+            sql = () => savedRow(store, session.id),
             beforeSql = sql(),
             pending = store.pending.get(session.id),
             encode = protocol.encode,

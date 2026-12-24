@@ -9,12 +9,13 @@ import {
 import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { enemyHpView } from '../src/enemy-hp-phases.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('registered Xiangzi coffin summons and descendants add effective damage once, without promoting pets or direct skill carriers into summons', () => {
     const f = petModelFixture('xiangzi-summon-damage-current'),
         encode = f.protocol.encode,
         state = () => f.state(),
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         goal = 5030070,
         target = f.tables.find('achievement', goal).param
     try {

@@ -4,11 +4,12 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('Anais healing counts effective living formation HP once, excludes system and other actors, and commits only milestones', () => {
     const f = petModelFixture('character-heal-current'),
         state = () => f.state(),
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode,
         goal = 5030067,
         target = f.tables.find('achievement', goal).param

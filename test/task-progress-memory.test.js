@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { deliveryKey } from '../src/task-delivery.js'
+import { savedRow } from './helpers/committed-player.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
@@ -37,7 +38,7 @@ function fixture(taskId, nodeId, map) {
             .filter((t) => t.type === 1 && t.id !== taskId)
             .map((t) => ({ task_id: t.id, count: 1, time: 1 }))
     })
-    const database = () => store.db.prepare('select state,revision from players where account_id=?').get(session.id)
+    const database = () => savedRow(store, session.id)
     return {
         store,
         session,

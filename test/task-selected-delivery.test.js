@@ -6,6 +6,7 @@ import { Store } from '../src/store.js'
 import { Protocol } from '../src/protocol.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
+import { bagItems } from './helpers/valid-player-data.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
@@ -32,11 +33,11 @@ function setup(taskId, nodeId, map) {
             finish_nodes: [],
             reward_nodes: [],
         })
-        s.player.sbag_infos.items = [
+        s.player.sbag_infos.items = bagItems([
             { itemid: 9002901, itemnum: 8 },
             { itemid: 9002902, itemnum: 8 },
             { itemid: 400000, itemnum: 8 },
-        ]
+        ])
     })
     return {
         store,

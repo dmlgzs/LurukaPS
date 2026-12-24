@@ -7,6 +7,7 @@ import { petModelEligibility } from '../src/pet-model-eligibility.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { savedRow } from './helpers/committed-player.js'
 
 function otherWorker(f, buildId, satiety) {
     let guid
@@ -86,7 +87,7 @@ test('Game food recovery, fee/progress and inventory stay atomic with pending st
         )
         const before = structuredClone(f.state()),
             pending = f.store.pending.get(f.session.id),
-            sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+            sql = () => savedRow(f.store, f.session.id),
             saved = sql(),
             encode = f.protocol.encode.bind(f.protocol)
         for (const type of ['SCHomeSync', 'SCPetInfoSync', 'ProtoNullRsp']) {

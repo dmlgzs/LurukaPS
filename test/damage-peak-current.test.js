@@ -5,12 +5,13 @@ import { qualifyCurrentCombatWorld, currentFixedGroup } from './combat-normal-cu
 import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { parseRewards } from '../src/rewards.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('single damage uses admitted signed pre-floor damage without confusing effective totals or corpse reports', () => {
     const f = petModelFixture('damage-peak-current'),
         encode = f.protocol.encode
     const state = () => f.state(),
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
     try {
         const model = achievementCatalogue(f.tables)

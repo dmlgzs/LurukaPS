@@ -13,6 +13,7 @@ import { getEntrustCatalog } from '../src/entrust.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { group } from '../src/handlers/common.js'
+import { savedRow } from './helpers/committed-player.js'
 const stock = (s, id) => s.player.sbag_infos.items.filter((x) => x.itemid === id).reduce((n, x) => n + x.itemnum, 0)
 const wallet = (s, id) => BigInt(s.player.attr_infos.attrs.find((x) => x.attr_id === id)?.attr_val ?? 0)
 const materialSelection = (tables, row) =>
@@ -260,7 +261,7 @@ test('designated crafting publishes the custom ID and costs, resumes after login
         assert(items.every((x) => x.id === custom.accessoryId && x.grade === custom.grade && x.quality > 0))
         assert.equal(f.state().home.builds.find((x) => x.guid === 20).specials.length, 0)
         f.store.flushPending()
-        assert.equal(JSON.parse(f.store.playerById.get(f.session.id).state).ornaments.length, 2)
+        assert.equal(JSON.parse(savedRow(f.store, f.session.id).state).ornaments.length, 2)
     } finally {
         f.store.close()
     }

@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Store } from '../src/store.js'
 import { hitSpFixture } from './combat-hit-sp-fixture.js'
+import { savedRow } from './helpers/committed-player.js'
 
+// Tests that count JSON reloads name the old layout: only it reloads whole JSON.
 const deferred = { defer: true }
 function countReads(store) {
     const get = store.playerById.get
@@ -15,10 +17,10 @@ function countReads(store) {
 }
 
 test('first 10705 after flush avoids a player reload, including a failed notification and retry', () => {
-    const f = hitSpFixture('flushed-combat-retry'),
+    const f = hitSpFixture('flushed-combat-retry', { storage: { layoutVersion: 4 } }),
         { store, protocol, account } = f,
         encode = protocol.encode,
-        disk = () => store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(account)
+        disk = () => savedRow(store, account)
     try {
         const { request } = f.hit({ free: true })
         store.flushPending()
@@ -56,7 +58,7 @@ test('first 10705 after flush avoids a player reload, including a failed notific
 })
 
 test('flushed JSON is isolated, rolls back as a batch and expires on direct, related and forced saves', () => {
-    const store = new Store(':memory:'),
+    const store = new Store(':memory:', { layoutVersion: 4 }),
         ids = ['a', 'b'].map((name) => store.login(name, () => ({ n: 0 })).id),
         [a, b] = ids,
         read = (id) => store.read(id, (s) => s.n),
@@ -156,7 +158,7 @@ test('flush retention is bounded by batch, player count and JSON length', () => 
 })
 
 test('large committed snapshots share a batch budget and a skipped row leaves room for smaller profiles', () => {
-    const store = new Store(':memory:')
+    const store = new Store(':memory:', { layoutVersion: 4 })
     try {
         const ids = [5, 4, 2].map((size) => {
             const { id } = store.login('large-' + size, () => ({ size }))
@@ -248,7 +250,7 @@ test('direct commits retain only the committed JSON and revision until the next 
 })
 
 test('forced deferred save publishes only a committed, bounded snapshot', () => {
-    const store = new Store(':memory:')
+    const store = new Store(':memory:', { layoutVersion: 4 })
     try {
         const id = store.login('forced-cache', () => ({ n: 0 })).id
         const force = { defer: true, persistWhen: () => true }

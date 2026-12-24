@@ -4,6 +4,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { addItems } from '../src/inventory.js'
+import { bagItems } from './helpers/valid-player-data.js'
 
 const cfg = configuration()
 export const cardTables = new Tables(cfg.tables)
@@ -31,8 +32,10 @@ export function cardFixture({
     if (setup)
         store.transact(session.id, 0, (state) => {
             // Supply ingredients, never completed cards or completion receipts.
-            state.player.sbag_infos.items = state.player.sbag_infos.items.filter(
-                (item) => cardTables.find('common_item', item.itemid)?.type !== 410,
+            state.player.sbag_infos.items = bagItems(
+                state.player.sbag_infos.items.filter(
+                    (item) => cardTables.find('common_item', item.itemid)?.type !== 410,
+                ),
             )
             addItems(state, [{ itemid: 312001, itemnum: 4000 }])
         })

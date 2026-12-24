@@ -9,6 +9,7 @@ import { TeamV2Service } from '../src/team-v2.js'
 import { Tables } from '../src/player.js'
 import { configuration } from '../src/config.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('file reads retain committed membership visibility and durable/deferred rollback', (t) => {
     const data = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data')
@@ -20,7 +21,7 @@ test('file reads retain committed membership visibility and durable/deferred rol
         service = new TeamV2Service(store, new Tables(configuration().tables)),
         account = store.login('file-read-visibility-test', () => ({ value: 0 })),
         id = account.id,
-        disk = () => JSON.parse(external.prepare('SELECT state FROM players WHERE account_id=?').get(id).state),
+        disk = () => JSON.parse(savedRow(external, id).state),
         // Raw file reads retain immediate visibility; the process routing index
         // deliberately adopts external writes only after reopening the Store.
         read = () => ({ route: service.battleRoutingByPlayer.get(id) })

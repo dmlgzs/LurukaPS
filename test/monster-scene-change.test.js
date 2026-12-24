@@ -12,6 +12,7 @@ import { Protocol } from '../src/protocol.js'
 import { Tables } from '../src/player.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { savedRow } from './helpers/committed-player.js'
 const cfg = configuration(),
     protocol = new Protocol(cfg.base),
     tables = new Tables(cfg.tables)
@@ -28,7 +29,7 @@ test('empty10737 is a read-only no-op; nonempty monster telemetry stays in memor
         call('EnterGame', { open_id: 'monster-scenes' })
         store.transact(session.id, 0, (s) => qualifyCurrentCombatWorld(tables, s))
         call('EnterWorldMap', { map_id: 100, point_id: 10045 })
-        const saved = () => store.db.prepare('select state,revision from players where account_id=?').get(session.id)
+        const saved = () => savedRow(store, session.id)
         const before = structuredClone(store.load(session.id).state),
             db = saved(),
             logs = store.db.prepare('select count(*) n from request_log').get().n

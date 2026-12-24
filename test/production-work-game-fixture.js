@@ -7,6 +7,7 @@ import { Game } from '../src/game.js'
 import { productionTables } from '../src/production-tables.js'
 import { createPets } from '../src/pets.js'
 import { petModelEligibility } from '../src/pet-model-eligibility.js'
+import { bagItems } from './helpers/valid-player-data.js'
 import reviewPolicy from './fixtures/production-work-policy-review.json' with { type: 'json' }
 
 // Grant only the current instance required by a station-specific fixture.
@@ -30,7 +31,7 @@ export function giveProductionWorker(tables, state, buildId) {
 
 export function productionWorkGameFixture(
     name,
-    { satiety = 2, file = ':memory:', laborGrade = 1, productionWorkPolicy = reviewPolicy } = {},
+    { satiety = 2, file = ':memory:', layoutVersion, laborGrade = 1, productionWorkPolicy = reviewPolicy } = {},
 ) {
     const config = configuration(),
         tables = new Tables(config.tables),
@@ -41,7 +42,7 @@ export function productionWorkGameFixture(
     let now = 1800000000,
         seq = 1,
         session = {},
-        store = new Store(file),
+        store = new Store(file, { layoutVersion }),
         game = new Game(protocol, store, tables, { clock: () => now, productionWorkPolicy: policy })
     const frame = (name, request = {}) => {
         const entry = protocol.byName.get('CSProto' + name)
@@ -85,10 +86,10 @@ export function productionWorkGameFixture(
             locate: { block_id: 101, anchor: 7536681, direction: 0 },
             pet_canteen: { pets: [], foods: [], food_value: 0, food_extra_ids: [77], food_extra_values: [88] },
         })
-        draft.player.sbag_infos.items = [
+        draft.player.sbag_infos.items = bagItems([
             { itemid: 300000, itemnum: 1000 },
             { itemid: 9002901, itemnum: 100 },
-        ]
+        ])
     })
     const workerGuid = worker.guid
     call('PetStationed', { pet_guid: workerGuid, build_guid: 1, build_type: 1 })

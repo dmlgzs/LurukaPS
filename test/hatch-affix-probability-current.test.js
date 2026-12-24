@@ -17,6 +17,7 @@ import {
     rollHatchAffixProbability,
 } from '../src/hatch-affix-probability.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('probability affixes retain independent zero/full odds, accepted parameters and the legacy generation boundary', () => {
     const f = { tables: new Tables(configuration().tables) }
@@ -65,7 +66,7 @@ test('current6506 probability hatch keeps its plan through cancel and cold login
     f.game.clock = () => now
     const state = () => f.state(),
         jobs = () => state().home.productionJobs?.[buildGuid] ?? [],
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+        sql = () => savedRow(f.store, f.session.id)
     try {
         f.store.transact(f.session.id, 0, (s) => {
             s.tasks = []

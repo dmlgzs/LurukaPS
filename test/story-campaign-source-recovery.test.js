@@ -9,6 +9,7 @@ import { TaskGraphs, acceptTask } from '../src/tasks.js'
 import { ensureStoryCampaignScene, storyCampaignConfig } from '../src/story-campaign.js'
 import { recoverSupersededStoryCampaign } from '../src/story-campaign-source-recovery.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('a superseded untasked stage checkpoint archives once and exits without lending old victories to the current task route', () => {
     const cfg = configuration(),
@@ -56,7 +57,7 @@ test('a superseded untasked stage checkpoint archives once and exits without len
     })
     const game = new Game(protocol, store, tables, { clock: () => now }),
         original = structuredClone(store.load(row.id).state),
-        originalSQL = store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(row.id)
+        originalSQL = savedRow(store, row.id)
     let session = {},
         seq = 1
     const call = (name, request = {}) => {
@@ -68,7 +69,7 @@ test('a superseded untasked stage checkpoint archives once and exits without len
         })
     }
     const state = () => store.load(row.id).state,
-        sql = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(row.id)
+        sql = () => savedRow(store, row.id)
     try {
         const malformed = structuredClone(original)
         malformed.storyCampaign.return_world.angle = 'bad'

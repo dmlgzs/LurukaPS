@@ -11,6 +11,7 @@ import { npc501Fixture } from './npc-arena-501-fixture.js'
 import { arenaPetSkills } from '../src/kibo-arena-attributes.js'
 import { arenaElementExecutionInput } from '../src/npc-kibo-damage-inputs.js'
 import { arenaExecutionProperty } from '../src/npc-kibo-execution-properties.js'
+import { savedRow } from './helpers/committed-player.js'
 const context = () => ({ state: { world: { map_id: 1052 }, combat: { npcDuel: { map_id: 1052 } } } })
 
 test('snapshot manager retains first entity/key values and shared consumers remove only their referenced entities without refcounts', () => {
@@ -202,7 +203,7 @@ test('real-schema creation/release is transactional with HP, avoids immediate SQ
         call('KiboDuelSurrender')
         assert.equal(state().combat.npcDuel.arena_snapshots, undefined)
         assert.equal(state().combat.npcDuel.snapshot_owners, undefined)
-        const saved = JSON.parse(store.db.prepare('SELECT state FROM players WHERE account_id=?').get(session.id).state)
+        const saved = JSON.parse(savedRow(store, session.id).state)
         assert.equal(saved.combat.npcDuel.arena_snapshots, undefined)
         assert.equal(saved.combat.npcDuel.snapshot_owners, undefined)
     } finally {

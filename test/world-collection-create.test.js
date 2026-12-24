@@ -9,6 +9,7 @@ import { parseRewards, grantRewards } from '../src/rewards.js'
 import { addItems } from '../src/inventory.js'
 import { gridAnchor } from '../src/home-grid.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { bagItems, setCurrency, finishTask } from './helpers/valid-player-data.js'
 
 function fixture(name, level = 6) {
     const cfg = configuration(),
@@ -31,7 +32,7 @@ function fixture(name, level = 6) {
         s.world.map_id = 100
         s.player.basic_info.lv = level
         ;(s.taskRecords ??= []).push({ task_id: 106009, count: 1 }, { task_id: 400201, count: 1 })
-        s.player.basic_info.gold = 10000000
+        setCurrency(s, 'gold', 10000000)
         const costs = new Map(),
             currencies = new Map()
         for (const row of tables.get('home_building_collection'))
@@ -168,7 +169,7 @@ test('the region task condition follows domain.areaId rather than treating domai
         )
         assert.deepEqual(f.store.load(f.session.id), before)
         f.store.transact(f.session.id, 0, (s) => {
-            s.taskRecords.push({ task_id: 106009, count: 1 })
+            finishTask(s, 106009)
         })
         unlock(f, 1)
         before = f.store.load(f.session.id)
@@ -178,7 +179,7 @@ test('the region task condition follows domain.areaId rather than treating domai
         )
         assert.deepEqual(f.store.load(f.session.id), before)
         f.store.transact(f.session.id, 0, (s) => {
-            s.taskRecords.push({ task_id: 400201, count: 1 })
+            finishTask(s, 400201)
         })
         unlock(f, 26)
         assert.equal(f.state().home.worldCollections[26].collect_id, 26)
@@ -201,7 +202,7 @@ test('unknown IDs, missing materials, retained source variants and response fail
         )
         assert.deepEqual(f.store.load(f.session.id), before)
         f.store.transact(f.session.id, 0, (s) => {
-            s.player.sbag_infos.items = s.player.sbag_infos.items.filter((i) => i.itemid !== 300000)
+            s.player.sbag_infos.items = bagItems(s.player.sbag_infos.items.filter((i) => i.itemid !== 300000))
         })
         before = f.store.load(f.session.id)
         assert.throws(

@@ -7,6 +7,7 @@ import { enemyDefinition } from '../src/enemy-state.js'
 import { combatEnemyRoot } from '../src/combat-enemy-lifecycle.js'
 import { enemyBreakProperties } from '../src/combat-break.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('accepted boss death during server full Break counts once, rolls back atomically and survives reward/relogin', () => {
     const f = petModelFixture('boss-break-kill-current'),
@@ -16,7 +17,7 @@ test('accepted boss death during server full Break counts once, rolls back atomi
         ms = now * 1000
     const state = () => f.state(),
         decode = (packet) => f.protocol.decode(f.protocol.byId.get(packet.id).rsp, packet.payload),
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+        sql = () => savedRow(f.store, f.session.id)
     try {
         const model = achievementCatalogue(f.tables)
         assert(

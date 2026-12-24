@@ -8,6 +8,7 @@ import { permanentPetGuid } from '../src/pet-guid.js'
 import { journeyModel, observeJourney } from '../src/journey.js'
 import { achievementCatalogue, achievementSnapshot } from '../src/achievements.js'
 import { petGeneProgressValue } from '../src/pet-gene-progress.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current gene fruit append and replacements update owned per-pet gene goals atomically with exact rarity and canonical ownership', () => {
     const f = petModelFixture('pet-gene-progress-current'),
@@ -23,7 +24,7 @@ test('current gene fruit append and replacements update owned per-pet gene goals
         purple = foods.filter((r) => tables.find('pet_dna', r.dnaParam)?.rarity === 4),
         gold = foods.filter((r) => tables.find('pet_dna', r.dnaParam)?.rarity === 5),
         raw = (quality, n, s = f.state(), facts) => petGeneProgressValue(tables, s, [15044, quality, n, 1], facts),
-        disk = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
     let guid
     const pet = () => f.state().pets.find((p) => p.guid === guid)

@@ -9,6 +9,7 @@ import { ErrorCode } from '../src/error-codes.js'
 import { appearanceCatalog } from '../src/appearance.js'
 import { clothesPresetChannelCount } from '../src/appearance-presets.js'
 import { encodeAppearanceRgb } from './helpers/appearance-colors-current.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('5023 accepts the current default costume stocking part and publishes colors before native recreate/capture without changing face presets or assets', () => {
     const cfg = configuration(),
@@ -27,7 +28,7 @@ test('5023 accepts the current default costume stocking part and publishes color
         })
     }
     const state = () => store.load(session.id).state
-    const sql = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id)
+    const sql = () => savedRow(store, session.id)
     const project = (value) => protocol.decode('cs.ClothesInfo', protocol.encode('cs.ClothesInfo', value))
     const encode = protocol.encode
     try {

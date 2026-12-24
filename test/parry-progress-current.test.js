@@ -7,6 +7,7 @@ import { achievementCatalogue } from '../src/achievements.js'
 import { parseRewards } from '../src/rewards.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { enemyHpView } from '../src/enemy-hp-phases.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('admitted perfect-defense frames count independently of pair/time and deduplicate recent transport replays', () => {
     const f = petModelFixture('parry-progress-current'),
@@ -14,7 +15,7 @@ test('admitted perfect-defense frames count independently of pair/time and dedup
     let session = f.session
     const call = (name, r = {}) => f.call(name, r, session),
         state = () => f.state(),
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+        sql = () => savedRow(f.store, session.id),
         decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
     try {
         const model = achievementCatalogue(f.tables)

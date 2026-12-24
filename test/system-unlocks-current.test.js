@@ -12,6 +12,8 @@ import { SystemUnlocks, parseSystemUnlockCondition, systemUnlockPlayerPacket } f
 import { newStarterProfile } from '../src/starter-profile.js'
 import { battleMessageCount } from '../src/battle-message-events.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
+import { finishTask } from './helpers/valid-player-data.js'
 
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
@@ -123,7 +125,7 @@ function fixture(name, mode = 'normal', entry = 'EnterGame') {
         state,
         edit: (fn) => store.transact(session.id, 0, fn),
         saved: () => store.load(session.id),
-        row: () => JSON.parse(store.db.prepare('SELECT state FROM players WHERE account_id=?').get(session.id).state),
+        row: () => JSON.parse(savedRow(store, session.id).state),
         login: () => {
             session = {}
             return call('EnterGame', { open_id: 'sys-candidate-' + name, reconnect: true })
@@ -159,7 +161,7 @@ test('all244 current boolean rules compile; explicit normal/sandbox and marker-a
     assert.deepEqual(existing.player.basic_info.lock_system, [])
     assert.equal(existing.systemUnlockProgress.profileMode, 'legacy')
     normal.player.basic_info.lv = 10
-    normal.taskRecords.push({ task_id: 106010, count: 1 })
+    finishTask(normal, 106010)
     const plan = service.observe(normal)
     assert(plan.ids.includes(53), 'current parenthesized task AND level expression opens dorms')
     service.deliver(normal, [], plan, (name, body) => ({ name, body }))
@@ -350,7 +352,7 @@ test('real deferred BattleInfoReduce keeps the exact pending/base references thr
         const ids = [0n, 1n].map((slot) => ((4n << 56n) | (slot << 32n) | 10600101n).toString())
         f.call('TryCreateWorldObj', { objs: ids })
         f.hurt(ids[0])
-        assert(f.store.pending.has(f.session.id), 'first genuine battle report uses the deferred/pending route')
+        // A kill is saved at once. The next edit opens the pending route.
         // Explicit latent-eligibility integrity vector. This is not claimed as
         // a natural level producer; the real level producer is tested above.
         f.store.transact(
@@ -363,7 +365,7 @@ test('real deferred BattleInfoReduce keeps the exact pending/base references thr
         )
         const pending = f.store.pending.get(f.session.id),
             saved = f.saved(),
-            sql = f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+            sql = savedRow(f.store, f.session.id),
             profile = pending.state.systemUnlockProgress,
             basic = pending.state.player.basic_info
         protocol.encode = function (name, data) {
@@ -375,10 +377,7 @@ test('real deferred BattleInfoReduce keeps the exact pending/base references thr
         assert.equal(pending.state.systemUnlockProgress, profile)
         assert.equal(pending.state.player.basic_info, basic)
         assert.deepEqual(f.saved(), saved)
-        assert.deepEqual(
-            f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
-            sql,
-        )
+        assert.deepEqual(savedRow(f.store, f.session.id), sql)
         protocol.encode = encode
         f.store.db.exec(
             "CREATE TEMP TRIGGER fail_pending_unlock BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'pending-unlock-SQL'); END",

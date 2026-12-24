@@ -85,7 +85,7 @@ export function targetFixture({ count = 3, file = ':memory:' } = {}) {
                 time: now - 1,
             }))
             draft.player.basic_info.lv = 45
-            draft.entrust ??= { records: {}, starRewards: [], nextInstanceId: 1 }
+            draft.entrust ??= { records: {}, starRewards: {}, nextInstanceId: 1 }
             Object.assign(draft.entrust.records, {
                 3: { entrust_star: 1 },
                 5: { entrust_star: 1 },

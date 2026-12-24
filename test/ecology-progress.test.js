@@ -19,7 +19,6 @@ test('9191 accepts the actual entry/completion terminal repetition for every con
     try {
         const initial = f.reset().find((p) => p.id === 9190).data.event_data
         assert.equal(initial.length, 5)
-        const changes = f.store.db.prepare('select total_changes() n').get().n
         for (const event of initial) {
             const template = tables.find('world_eep_template', event.template_id)
             for (let step = 1; step <= template.stepMax; step++) {
@@ -36,7 +35,8 @@ test('9191 accepts the actual entry/completion terminal repetition for every con
             f.step(event.id, template.stepMax + 1) // Native presentation after its reward checkpoint.
             assert.equal(f.state().ecology.events[event.id].step, template.stepMax)
         }
-        assert.equal(f.store.db.prepare('select total_changes() n').get().n, changes)
+        // A step can settle progression, so none of it waits in memory.
+        assert.equal(f.store.pending.size, 0)
     } finally {
         f.close()
     }

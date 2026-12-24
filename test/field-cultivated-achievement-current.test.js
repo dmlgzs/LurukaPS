@@ -5,12 +5,13 @@ import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { gridAnchor } from '../src/home-grid.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { fieldReclamationValue } from '../src/field-reclamation-progress.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current hundred-field achievement consumes the existing accepted-open ledger and completes only at a real final open', () => {
     const f = petModelFixture('cultivated-hundred-current'),
         row = f.tables.find('achievement', 2010007),
         saved = () => f.state().achievements.entries[row.id],
-        disk = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode,
         fieldType = f.tables.find('home_fieldtype', 1),
         refresh = () => f.call('EnterHome', { creator_id: f.session.id }),

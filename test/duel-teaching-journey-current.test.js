@@ -11,6 +11,7 @@ import { Game } from '../src/game.js'
 import { forkNpcArenaRuntime } from '../src/npc-kibo-service.js'
 import { journeyModel } from '../src/journey.js'
 import { duelTeachingProgressRule, duelTeachingProgressValue } from '../src/duel-teaching-progress.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current teaching11702/11703/9510 starts without10751 and fourth real settlement publishes graduation atomically', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'duel-teaching-current-')),
@@ -38,7 +39,7 @@ test('current teaching11702/11703/9510 starts without10751 and fourth real settl
             })
         },
         state = () => store.load(session.id).state,
-        sql = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+        sql = () => savedRow(store, session.id),
         value = () => duelTeachingProgressValue(tables, state(), [15070, lessons.length])
     try {
         assert.equal(lessons.length, 4)

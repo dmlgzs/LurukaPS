@@ -10,6 +10,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { prepareNovicePack } from '../src/novice-pack.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { bagItems } from './helpers/valid-player-data.js'
 // Controlled future-day fixture preserves the observed-login and reset tests.
 // The current hot table now offers all three IDs on day1; it is tested without
 // overrides in novice-pack-current.test.js, not restored to old runtime data.
@@ -71,7 +72,7 @@ test('18041 never grants paid rights for an unbought pack or a standalone gift i
         assert.deepEqual(f.store.load(f.session.id), before)
         f.store.transact(f.session.id, 0, (s) => {
             s.mall = { purchases: { 'pay:20201': { count: 1, period: 0 } } }
-            s.player.sbag_infos.items.push({ itemid: 9000, itemnum: 1 })
+            s.player.sbag_infos.items.push(...bagItems([{ itemid: 9000, itemnum: 1 }]))
         })
         before = f.store.load(f.session.id)
         assert.throws(

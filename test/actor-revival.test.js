@@ -9,6 +9,7 @@ import { heroModules, heroBattleLimits, petModules } from '../src/battle.js'
 import { populateParty } from './party-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { grantRewards } from '../src/rewards.js'
+import { savedRow } from './helpers/committed-player.js'
 function fixture(name) {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),
@@ -87,7 +88,7 @@ test('10721 revives a real uint64 hero with actual HP, preserves SP/party/positi
         assert.equal(info(f, second).alive_state, 0)
         assert.equal(f.sql(), changes)
         f.store.flushPending()
-        const persisted = JSON.parse(f.store.playerById.get(f.session.id).state)
+        const persisted = JSON.parse(savedRow(f.store, f.session.id).state)
         assert.equal(persisted.player.heros_info.battle_infos.find((x) => x.hero_id === id).hp, value)
     } finally {
         f.store.close()

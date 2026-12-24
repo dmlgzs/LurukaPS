@@ -13,6 +13,7 @@ import { compileHeroFoodDefinition } from '../src/hero-food.js'
 import { ReplayWindow } from '../src/replay.js'
 import { encodeFrame } from '../src/wire.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current hero food6030 commits global9131 with local replacement, accepted pause, offline recovery and real expiry', () => {
     const cfg = configuration(),
@@ -53,7 +54,7 @@ test('current hero food6030 commits global9131 with local replacement, accepted 
                 .reduce((n, r) => n + r.itemnum, 0),
         snapshot = () => ({
             loaded: store.load(session.id),
-            sql: store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+            sql: savedRow(store, session.id),
             sequences: store.db.prepare('SELECT * FROM sequences ORDER BY name').all(),
         })
     try {
@@ -186,9 +187,7 @@ test('current hero food6030 commits global9131 with local replacement, accepted 
         assert.deepEqual(foods().active, {})
         assert(activeIds.every((id) => foods().issued[id].status === 'expired'))
         assert(Object.keys(foods().issued).length >= 4, 'closed identities remain reserved')
-        const persisted = JSON.parse(
-            store.db.prepare('SELECT state FROM players WHERE account_id=?').get(session.id).state,
-        )
+        const persisted = JSON.parse(savedRow(store, session.id).state)
         assert.deepEqual(persisted.heroFood, foods())
     } finally {
         store.close()

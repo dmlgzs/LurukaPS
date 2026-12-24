@@ -5,6 +5,7 @@ import { grantRewards } from '../src/rewards.js'
 import { arenaTiming } from '../src/npc-kibo-clock.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { npcFastKillValue, recordNpcFastKill } from '../src/npc-fast-kill-progress.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('accepted three-kill client-time window excludes a pause boundary and commits native/batch fallback once with atomic delivery', () => {
     const f = petModelFixture('npc-fast-kill-current'),
@@ -12,7 +13,7 @@ test('accepted three-kill client-time window excludes a pause boundary and commi
         state = () => f.state(),
         run = () => state().combat.npcDuel,
         value = () => npcFastKillValue(f.tables, state(), [15067]),
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+        sql = () => savedRow(f.store, f.session.id)
     let now = 1800000000,
         ids,
         damageIndex = 0

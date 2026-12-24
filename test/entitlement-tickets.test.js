@@ -13,6 +13,8 @@ import { encodeFrame } from '../src/wire.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { prepareBattlePass } from '../src/battle-pass.js'
 import { preparedSystemAccess } from '../src/system-access.js'
+import { savedRow } from './helpers/committed-player.js'
+import { bagItems } from './helpers/valid-player-data.js'
 
 const DAY = 86400,
     NOW = 1800000000
@@ -64,7 +66,7 @@ function fixture({ file = ':memory:', nextSeason = false, legacy = false, unlock
     }
     const stock = (mode, count = 1, deadtime = 0) =>
         edit((s) => {
-            s.player.sbag_infos.items = [{ itemid: ids[mode], itemnum: count, deadtime }]
+            s.player.sbag_infos.items = bagItems([{ itemid: ids[mode], itemnum: count, deadtime }])
         })
     const use = (mode) => call('UseItem', { itemid: ids[mode], num: 1 })
     const decode = (packets, id) => {
@@ -166,17 +168,14 @@ test('current UI-open64 and65 accept owned tickets without re-earning the origin
 function rejects(f, name, req, code) {
     const before = f.store.load(f.session.id),
         initial = counters(f),
-        saved = f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+        saved = savedRow(f.store, f.session.id)
     assert.throws(
         () => f.call(name, req),
         (e) => e.code === code,
     )
     assert.deepEqual(f.store.load(f.session.id), before)
     assert.deepEqual(counters(f), initial)
-    assert.deepEqual(
-        f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
-        saved,
-    )
+    assert.deepEqual(savedRow(f.store, f.session.id), saved)
 }
 const paid = (f, id, nonce) =>
     f.call('NonMallCreatePayOrder', {
@@ -505,8 +504,7 @@ test('every family rolls back stock benefit source receipt FIFO and presentation
             f.stock(mode)
             const before = f.store.load(f.session.id),
                 counter = counters(f),
-                saved = () =>
-                    f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+                saved = () => savedRow(f.store, f.session.id),
                 sql = saved()
             const unchanged = () => {
                 assert.deepEqual(f.store.load(f.session.id), before)

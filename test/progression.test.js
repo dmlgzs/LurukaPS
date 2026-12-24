@@ -8,6 +8,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { aggregateCosts, spend } from '../src/inventory.js'
 import { advanceLevel, maximumLevel } from '../src/handlers/progression.js'
+import { setCurrency } from './helpers/valid-player-data.js'
 const c = configuration(),
     protocol = new Protocol(c.base),
     tables = new Tables(c.tables)
@@ -66,13 +67,13 @@ test('invalid costs, duplicate rows, insufficient gold and downstream failure ro
             assert.deepEqual(store.load(session.id), before)
         }
         store.transact(session.id, 0, (s) => {
-            s.player.basic_info.gold = 0
+            setCurrency(s, 'gold', 0)
         })
         before = store.load(session.id)
         assert.throws(() => call('LvUpHero', { hero_id: h.guid, items: [{ item_id: 400000, item_num: 1 }] }), /gold/)
         assert.deepEqual(store.load(session.id), before)
         store.transact(session.id, 0, (s) => {
-            s.player.basic_info.gold = 100
+            setCurrency(s, 'gold', 100)
         })
         before = store.load(session.id)
         game.tables = {

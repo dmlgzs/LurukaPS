@@ -11,6 +11,7 @@ import { projectTaskHistory } from '../src/task-history-projection.js'
 import { grantRewards } from '../src/rewards.js'
 import { taskItemCount } from '../src/task-items.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
@@ -124,7 +125,7 @@ test('current Game restores task208013 at node11, projects history and resumes i
         return s
     })
     const state = () => store.load(account.id).state,
-        sql = () => store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(account.id),
+        sql = () => savedRow(store, account.id),
         call = (name, request = {}) => {
             const e = protocol.byName.get('CSProto' + name)
             assert(e, 'current protocol is missing: ' + name)

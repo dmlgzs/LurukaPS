@@ -9,12 +9,13 @@ import { abyssDataSnapshot } from '../src/abyss-data.js'
 import { abyssBattlePlan } from '../src/abyss-battle-config.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { enemyHpView } from '../src/enemy-hp-phases.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current rotating seventh-floor victory notifies one and three stars atomically and keeps earned goals separate from next-season progress', async () => {
     const f = petModelFixture('abyss-level-star-achievements'),
         encode = f.protocol.encode,
         state = () => f.state(),
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         seasons = f.tables.get('abbys_time'),
         first = seasons[0],
         next = seasons[1],

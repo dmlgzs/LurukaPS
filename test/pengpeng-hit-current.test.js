@@ -4,12 +4,13 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('Pengpeng counts correlated fourth-stage hits rather than starts or damage amounts, and commits milestones atomically', () => {
     const f = petModelFixture('pengpeng-hit-current'),
         state = () => f.state(),
         total = () => state().pengpengHitProgress?.total ?? '0',
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode,
         goal = 5030060,
         targetCount = f.tables.find('achievement', goal).param,

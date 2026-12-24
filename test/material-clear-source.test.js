@@ -74,6 +74,7 @@ test('typed period source partitions tags and normal requests cannot manufacture
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { savedRow } from './helpers/committed-player.js'
 
 test('fresh last10705 is one durable commit;late scene codec and SQLite failures preserve HP,lifetime and borrowed period COW', () => {
     const scratch = fileURLToPath(new URL('../../scratch', import.meta.url))
@@ -110,29 +111,24 @@ test('fresh last10705 is one durable commit;late scene codec and SQLite failures
         }
         assert.deepEqual(f.state(), before)
         assert.equal(JSON.stringify(borrowed), borrowedJson)
-        let commits = 0
-        const save = f.store.savePlayer.run.bind(f.store.savePlayer)
-        f.store.savePlayer.run = (...args) => {
-            commits++
-            return save(...args)
-        }
+        const revision = () => savedRow(f.store, f.id()).revision,
+            first = revision(),
+            commits = () => revision() - first
         f.kill(last)
-        assert.equal(commits, 1)
+        assert.equal(commits(), 1)
         assert.equal(
             f.read((s) => s.materialDungeonRecords[30101].success_count),
             2,
         )
         assert.equal(typed(f)['material-clear:1:3:301'], 2)
-        const persisted = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.id()).state,
-        )
+        const persisted = JSON.parse(savedRow(f.store, f.id()).state)
         assert.equal(persisted.materialDungeonRecords[30101].success_count, 2)
         assert.equal(
             persisted.battlePass.seasons[persisted.battlePass.activeKey].tasks.week.counts['material-clear:1:3:301'],
             2,
         )
         f.kill(last)
-        assert.equal(commits, 1)
+        assert.equal(commits(), 1)
     } finally {
         f.close()
     }
@@ -199,20 +195,17 @@ test('a pet final blow uses the same actual death witness;ordinary nonfatal repo
     const f = materialClearFixture('material-clear-pet-final')
     try {
         const last = f.readyLast(30101)
-        let commits = 0
-        const save = f.store.savePlayer.run.bind(f.store.savePlayer)
-        f.store.savePlayer.run = (...args) => {
-            commits++
-            return save(...args)
-        }
+        const revision = () => savedRow(f.store, f.id()).revision,
+            first = revision(),
+            commits = () => revision() - first
         f.kill(last, { damage: -1 })
-        assert.equal(commits, 0)
+        assert.equal(commits(), 0)
         assert.equal(
             f.read((s) => s.materialDungeonRecords?.[30101]),
             undefined,
         )
         f.kill(last, { pet: true })
-        assert.equal(commits, 1)
+        assert.equal(commits(), 1)
         assert.equal(
             f.read((s) => s.materialDungeonRecords[30101].success_count),
             1,

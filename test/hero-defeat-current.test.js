@@ -10,6 +10,7 @@ import { achievementCatalogue } from '../src/achievements.js'
 import { evaluateCurrentFinishCondition } from '../src/finish-condition-service.js'
 import { recordHeroDefeat, heroDefeatValue } from '../src/hero-defeat-progress.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('accepted current enemy damage counts an active permanent hero death once and applies table OR per enemy across revival, rollback and cold login', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hero-defeat-current-')),
@@ -24,7 +25,7 @@ test('accepted current enemy damage counts an active permanent hero death once a
         now = 1800000000,
         savedHero = (id) => f.state().player.heros_info.battle_infos.find((r) => r.hero_id === id),
         count = (enemy) => f.state().heroDefeatProgress?.counts[enemy] ?? 0,
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         hit = (index, source = sources.get(A), values = {}) =>
             f.call('BattleInfoReduce', {
                 base_time: String(now * 1000 + index),

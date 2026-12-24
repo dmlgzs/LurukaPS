@@ -7,11 +7,12 @@ import { enemyDefinition } from '../src/enemy-state.js'
 import { combatEnemyRoot } from '../src/combat-enemy-lifecycle.js'
 import { enemyBreakProperties } from '../src/combat-break.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('Nono charged-heavy full Break follows the accepted timed damage edge, not casts or client flags, and rolls back the milestone', () => {
     const f = petModelFixture('nono-break-current'),
         state = () => f.state(),
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode,
         goal = 5030053,
         targetCount = f.tables.find('achievement', goal).param,

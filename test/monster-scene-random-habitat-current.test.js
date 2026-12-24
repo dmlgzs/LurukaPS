@@ -9,6 +9,7 @@ import { WorldObjectCatalog } from '../src/world-objects.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('declared current random habitat monsters accept scene telemetry without granting actors, and reject unknown slots or unselected pools atomically', () => {
     const cfg = configuration(),
@@ -30,7 +31,7 @@ test('declared current random habitat monsters accept scene telemetry without gr
     const state = () => store.load(session.id).state
     const snapshot = () => ({
         state: structuredClone(state()),
-        sql: store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+        sql: savedRow(store, session.id),
         pending: structuredClone([...store.pending]),
     })
     const report = (id, scene) =>
@@ -117,9 +118,7 @@ test('declared current random habitat monsters accept scene telemetry without gr
             store.db.exec('DROP TRIGGER fail_random_scene')
         }
         store.flushPending()
-        const stored = JSON.parse(
-            store.db.prepare('SELECT state FROM players WHERE account_id=?').get(session.id).state,
-        )
+        const stored = JSON.parse(savedRow(store, session.id).state)
         assert.equal(stored.combat.monsterScenes[uid(0)].scene, 2)
         const none = protocol.decode(
             protocol.byName.get('CSProtoMonsterSceneChange').req,

@@ -5,6 +5,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { getEntrustCatalog } from '../src/entrust.js'
 import { repeatEventTables } from '../src/repeat-event.js'
+import { finishTask } from './helpers/valid-player-data.js'
 
 export function repeatClearFixture(name, filename = ':memory:', options = {}) {
     const cfg = configuration(),
@@ -37,8 +38,7 @@ export function repeatClearFixture(name, filename = ':memory:', options = {}) {
     edit((state) => {
         state.player.basic_info.lv = 80
         state.player.attr_infos.attrs.find((row) => row.attr_id === 3).attr_val = '10000'
-        if (!(state.taskRecords ?? []).some((row) => row.task_id === 106015))
-            (state.taskRecords ??= []).push({ task_id: 106015, count: 1 })
+        if (!(state.taskRecords ?? []).some((row) => row.task_id === 106015)) finishTask(state, 106015)
     })
     const current = repeatEventTables(tables),
         catalog = getEntrustCatalog(tables)

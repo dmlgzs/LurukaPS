@@ -6,6 +6,8 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
+import { bagItems } from './helpers/valid-player-data.js'
 const conf = configuration(),
     tables = new Tables(conf.tables),
     protocol = new Protocol(conf.base)
@@ -21,11 +23,11 @@ function setup() {
     }
     let login = call('EnterGame', { open_id: 'snack-bag' })
     store.transact(session.id, 0, (s) => {
-        s.player.sbag_infos.items = [
+        s.player.sbag_infos.items = bagItems([
             { itemid: 9000101, itemnum: 10 },
             { itemid: 9000102, itemnum: 10 },
             { itemid: 100000, itemnum: 5 },
-        ]
+        ])
     })
     return {
         store,
@@ -157,9 +159,7 @@ test('snack storage persists across login and a failed bag-sync encoding rolls b
     try {
         f.call('OperateSnackBag', add(0, 9000101, 3))
         f.store.flushPending()
-        const saved = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const saved = JSON.parse(savedRow(f.store, f.session.id).state)
         assert.equal(saved.snackBags[1].items[0].item_num, 3)
         let returned = f.relogin()
         assert.equal(payload(returned).bags[0].items[0].item_num, 3)

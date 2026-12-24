@@ -5,6 +5,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { group } from '../src/handlers/common.js'
+import { savedRow } from './helpers/committed-player.js'
 
 export function npcArenaFixture(openId, duelId = 501, storeOptions) {
     const cfg = configuration(),
@@ -121,7 +122,7 @@ export function npcArenaFixture(openId, duelId = 501, storeOptions) {
             return game.tickArena(session.id, session)
         },
         sql() {
-            return store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(session.id)
+            return savedRow(store, session.id)
         },
         sequences() {
             return store.db.prepare('SELECT name,value FROM sequences ORDER BY name').all()

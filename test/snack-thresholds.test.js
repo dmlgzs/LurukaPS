@@ -6,6 +6,8 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
+import { bagItems } from './helpers/valid-player-data.js'
 const config = configuration(),
     tables = new Tables(config.tables),
     protocol = new Protocol(config.base)
@@ -20,7 +22,7 @@ function setup() {
     }
     call('EnterGame', { open_id: 'snack-threshold' })
     store.transact(session.id, 0, (s) => {
-        s.player.sbag_infos.items = [{ itemid: 9000101, itemnum: 4 }]
+        s.player.sbag_infos.items = bagItems([{ itemid: 9000101, itemnum: 4 }])
     })
     return {
         store,
@@ -30,7 +32,7 @@ function setup() {
             session = {}
             return call('EnterGame', { open_id: 'snack-threshold' })
         },
-        saved: () => JSON.parse(store.db.prepare('SELECT state FROM players WHERE account_id=?').get(session.id).state),
+        saved: () => JSON.parse(savedRow(store, session.id).state),
     }
 }
 const sync = (packets) => {

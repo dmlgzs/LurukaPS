@@ -62,10 +62,14 @@ test('9703 uses UP-hero acquisitions instead of total draws and persists once-on
             () => call('GachaUp', { u32: 2001 }),
             (error) => error.code === ErrorCode.FunctionClosed,
         )
-        store.transact(session.id, 0, (s) => {
-            s.gacha.pools[1001].pity = [null]
-        })
-        assert.throws(claim, (error) => error.code === ErrorCode.GameConfig)
+        // Damaged progress is refused before it reaches the disk.
+        const intact = store.load(session.id)
+        assert.throws(() =>
+            store.transact(session.id, 0, (s) => {
+                s.gacha.pools[1001].pity = [null]
+            }),
+        )
+        assert.deepEqual(store.load(session.id), intact)
     } finally {
         store.close()
     }

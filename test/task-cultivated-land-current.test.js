@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { TaskGraphs, makeNode, nodeConditions, conditionValue } from '../src/tasks.js'
 import { gridAnchor, validatePlacement } from '../src/home-grid.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current214001 demonstration requires a new accepted6113 after node acknowledgment and advances through real callbacks', () => {
     const f = achievementFixture('task-cultivated-land-current'),
@@ -97,9 +98,7 @@ test('current214001 demonstration requires a new accepted6113 after node acknowl
         assert(task.finish_nodes.includes(20))
         assert(task.nodes.some((node) => node.node_id === 14))
         f.store.flushPending()
-        const saved = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const saved = JSON.parse(savedRow(f.store, f.session.id).state)
         assert(saved.tasks.find((task) => task.task_id === 214001).finish_nodes.includes(20))
     } finally {
         protocol.encode = encode

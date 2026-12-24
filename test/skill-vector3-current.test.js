@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { savedRow } from './helpers/committed-player.js'
 const artifacts = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-vector3-current-'))
 process.env.LURUKAPS_DIAGNOSTICS_FILE = path.join(artifacts, 'diagnostics.jsonl')
 process.env.LURUKAPS_REWARD_SOURCE_LOG = path.join(artifacts, 'reward-source.jsonl')
@@ -78,9 +79,7 @@ test('current11246 weekly301 owner records named poses without movement and rout
         )
         assert.deepEqual(f.state(), saved)
         f.store.flushPending()
-        const disk = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session().id).state,
-        )
+        const disk = JSON.parse(savedRow(f.store, f.session().id).state)
         assert.deepEqual(disk.world.skillPositionRecords, saved.world.skillPositionRecords)
         f.call('TryDeleteWorldObj', { u64s: [id] })
         const beforeRebuild = structuredClone(f.state()),

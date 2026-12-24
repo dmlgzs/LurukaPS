@@ -5,6 +5,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { grantRewards } from '../src/rewards.js'
 import { gridAnchor } from '../src/home-grid.js'
+import { savedRow } from './helpers/committed-player.js'
 
 export function setupHatchWorker(name) {
     const config = configuration(),
@@ -96,7 +97,10 @@ export function setupHatchWorker(name) {
         now: () => now,
         raw: () => ({
             state: store.load(session.id),
-            sql: store.db.prepare('SELECT state,revision,updated_at FROM players WHERE account_id=?').get(session.id),
+            sql: {
+                ...savedRow(store, session.id),
+                ...store.db.prepare('SELECT updated_at FROM players WHERE account_id=?').get(session.id),
+            },
             logs: store.db.prepare('SELECT * FROM request_log ORDER BY id').all(),
             sequences: store.db.prepare('SELECT * FROM sequences ORDER BY name').all(),
         }),

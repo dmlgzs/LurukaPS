@@ -4,11 +4,12 @@ import { achievementFixture } from './achievement-fixture.js'
 import { prepareBattlePass } from '../src/battle-pass.js'
 import { buyBattlePassLevels } from '../src/battle-pass-buy-level.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { setCurrency } from './helpers/valid-player-data.js'
 test('battle pass purchases use count not target level, actual diamond cost, existing XP remainder and no premium entitlement', () => {
     const f = achievementFixture('pass-buy-level')
     try {
         f.store.transact(f.session.id, 0, (s) => {
-            s.player.basic_info.diamond = 1000
+            setCurrency(s, 'diamond', 1000)
             const { ledger } = prepareBattlePass(f.tables, s, 1800000000)
             ledger.exp = 499
             ledger.curr_week_exp = 600
@@ -29,7 +30,7 @@ test('battle pass rejects insufficient diamonds, zero counts and exceeding final
     const f = achievementFixture('pass-buy-gates')
     try {
         f.store.transact(f.session.id, 0, (s) => {
-            s.player.basic_info.diamond = 149
+            setCurrency(s, 'diamond', 149)
         })
         const before = f.state()
         assert.throws(
@@ -53,7 +54,7 @@ test('battle pass same transport purchase key is once-only and reply codec failu
     const f = achievementFixture('pass-buy-replay')
     try {
         f.store.transact(f.session.id, 0, (s) => {
-            s.player.basic_info.diamond = 1000
+            setCurrency(s, 'diamond', 1000)
         })
         const before = f.state(),
             encode = f.protocol.encode.bind(f.protocol)

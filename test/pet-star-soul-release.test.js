@@ -9,6 +9,7 @@ import { petData } from '../src/pets.js'
 import { addItems } from '../src/inventory.js'
 import { petSoulRefunds, petSoulRow } from '../src/pet-star-soul.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { setCurrency } from './helpers/valid-player-data.js'
 const tables = new Tables(configuration().tables),
     protocol = new Protocol(configuration().base),
     guid = '144115188099999999'
@@ -30,7 +31,7 @@ function setup() {
     const edit = (fn) => store.transact(session.id, 0, fn)
     edit((s) => {
         s.player.basic_info.lv = 30
-        s.player.basic_info.gold = 100000000
+        setCurrency(s, 'gold', 100000000)
         const p = petData(tables, 500001, guid, 2001)
         // Trusted level qualification for the current soul tree (up to Lv80),
         // rather than the old fixture's Lv1 pet and player-only level check.

@@ -5,13 +5,14 @@ import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-nor
 import { activeFormationManager } from '../src/trial-actors.js'
 import { heroBattleConfig, heroSkillSlotBindings } from '../src/battle.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current Cathbelle release indices count fresh native starts without charging/other-stage proxies and persist atomic milestones', () => {
     const f = petModelFixture('cathbelle-release-current'),
         encode = f.protocol.encode,
         state = () => f.state(),
         count = () => state().cathbelleReleaseProgress.counts[16067],
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         goal = 5030066
     let hero, other
     try {

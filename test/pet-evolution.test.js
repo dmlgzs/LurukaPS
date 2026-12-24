@@ -11,6 +11,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { setCurrency } from './helpers/valid-player-data.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables)
 const rng = (min, max) => (max === undefined ? 0 : min)
@@ -194,7 +195,7 @@ test('a material-gated mounted evolution spends the configured item and preserve
             s.world.status = 1
             s.world.mount = f.guid
             s.world.mount_status = 2
-            s.player.basic_info.gold = 1234
+            setCurrency(s, 'gold', 1234)
         })
         const before = structuredClone(f.state()),
             old = structuredClone(f.pet())
@@ -302,7 +303,7 @@ test('malformed rules use configuration errors and mixed-resource shortages roll
             () => f.call('RankUpPet', { u64: '18446744073709551615' }),
             (e) => e.code === ErrorCode.PetNotExist,
         )
-        f.store.transact(f.session.id, 0, (s) => (s.player.basic_info.gold = 100))
+        f.store.transact(f.session.id, 0, (s) => setCurrency(s, 'gold', 100))
         rule.rankBreakthroughItem = '10#2#50|3#499001#1'
         const before = structuredClone(f.state())
         assert.throws(

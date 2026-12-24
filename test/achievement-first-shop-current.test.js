@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { grantRewards } from '../src/rewards.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('one accepted current-shop purchase completes the configured OR goal without inferring prior purchases from stock or quotas', () => {
     const cfg = configuration(),
@@ -44,7 +45,7 @@ test('one accepted current-shop purchase completes the configured OR goal withou
         return game.dispatch(target, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, request) })
     }
     const state = () => store.load(row.id).state,
-        sql = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(row.id),
+        sql = () => savedRow(store, row.id),
         amount = (s) => s.player.sbag_infos.items.filter((i) => i.itemid === 360004).reduce((n, i) => n + i.itemnum, 0),
         balance = (s) => BigInt(s.player.attr_infos.attrs.find((a) => a.attr_id === 103).attr_val),
         request = { shop_id: shop, items: [{ slot_id: goods, goods_id: goods, times: 1 }] },

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current full reconnect announces type3 applies9853 and snapshots before successful5001 while normal login stays unchanged', () => {
     const f = petModelFixture('task-full-reconnect-current'),
@@ -52,9 +53,7 @@ test('current full reconnect announces type3 applies9853 and snapshots before su
         assert.equal(repeated.at(-1).id, entry('EnterGame').id)
         assert.deepEqual(decode(repeated, 'TaskSync').tasks, tasks)
         f.store.flushPending()
-        const saved = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const saved = JSON.parse(savedRow(f.store, f.session.id).state)
         assert.deepEqual(saved.tasks, f.state().tasks)
     } finally {
         protocol.encode = encode

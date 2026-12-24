@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { ranchFixture } from './ranch-fixture.js'
 import { homeHubStationPets } from '../src/home-hub.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current ranch producer slots are independent of a full hub and support same-GUID removal and transfer in both directions', () => {
     const f = ranchFixture('current-ranch-worker-lifecycle', { pets: 18 })
@@ -83,9 +84,7 @@ test('ranch toggle receipts persist in the transaction and distinguish an exact 
         f.game.dispatch(f.session, frame)
         assert.deepEqual(f.state().home.ranches[201], before)
         f.store.flushPending()
-        const saved = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const saved = JSON.parse(savedRow(f.store, f.session.id).state)
         assert(saved.ranchWorkReceipts.length > 0)
         assert.throws(
             () =>

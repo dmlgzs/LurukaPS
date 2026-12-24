@@ -6,6 +6,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode, taskNodeCompleted } from '../src/tasks.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('real current106017 node7 completion accepts three configured tasks once and rolls back trigger acceptance with sync', () => {
     const cfg = configuration(),
@@ -39,7 +40,7 @@ test('real current106017 node7 completion accepts three configured tasks once an
         })
     }
     const state = () => store.load(session.id).state
-    const sql = () => store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(session.id)
+    const sql = () => savedRow(store, session.id)
     const present = () => state().tasks.filter((t) => targets.includes(t.task_id))
     try {
         call('EnterGame', { open_id: account })

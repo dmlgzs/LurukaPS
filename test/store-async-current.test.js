@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { base } from '../src/config.js'
 import { Store } from '../src/store.js'
+import { savedRow } from './helpers/committed-player.js'
 
 const deferred = { defer: true, logDeferred: true }
 function fixture(t, flushIntervalMs = 60000) {
@@ -20,7 +21,7 @@ function fixture(t, flushIntervalMs = 60000) {
     const a = create('one'),
         b = create('two')
     const put = (id, op, options = deferred) => store.transact(id, op, (s) => ++s.n, options)
-    const disk = (id) => JSON.parse(store.playerById.get(id).state).n
+    const disk = (id) => JSON.parse(savedRow(store, id).state).n
     const log = () =>
         store.db
             .prepare('SELECT message_id FROM request_log ORDER BY rowid')
@@ -71,7 +72,8 @@ test('background failure rolls back the batch and preserves newer work for retry
     assert.deepEqual([disk(a), disk(b), store.load(a).state.n], [0, 0, 2])
     assert.deepEqual(log(), [])
     store.db.exec('DROP TRIGGER abort_log')
-    await store.flushDeferred()
+    // The account that broke the batch is retried on its own.
+    while (store.pending.size) await store.flushDeferred()
     assert.deepEqual([disk(a), disk(b)], [2, 1])
     assert.deepEqual(log(), [20, 22, 21])
 })

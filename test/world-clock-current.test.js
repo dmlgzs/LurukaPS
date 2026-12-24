@@ -10,6 +10,7 @@ import { dormBackground } from '../src/home-dorm.js'
 import { worldCondition } from '../src/handlers/world-objects.js'
 import { worldSearchVisible } from '../src/world-search-visible.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
@@ -25,7 +26,7 @@ test('current2001 clock selects20h dorm night, controls configured NPC hours, an
         return game.dispatch(who, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, data) })
     }
     const saved = () => store.load(session.id).state
-    const database = () => store.db.prepare('select state,revision from players where account_id=?').get(session.id)
+    const database = () => savedRow(store, session.id)
     try {
         call('EnterGame', { open_id: 'current-world-clock' })
         store.transact(session.id, 0, (state) => {

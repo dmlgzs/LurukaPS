@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { rankFixture } from './cult-rank-fixture.js'
 import { cultRankLedger } from '../src/cult-rank-progress.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('internal SQLite accounts above UInt32 remain readable and an unranked high account cannot poison the leaderboard', () => {
     const f = rankFixture('rank-internal-id')
@@ -45,7 +46,7 @@ test('actual final wave codec and SQL failure preserve tag chest visibility, all
         for (let i = 0; i < 39; i++) f.kill()
         const before = f.state(),
             pending = f.store.pending.get(f.session.id),
-            raw = f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+            raw = savedRow(f.store, f.session.id),
             encode = f.protocol.encode.bind(f.protocol)
         f.protocol.encode = (type, value) => {
             if (type === 'cs.SyncArchiveGrowupData') throw Error('rank-last-codec')
@@ -54,10 +55,7 @@ test('actual final wave codec and SQL failure preserve tag chest visibility, all
         assert.throws(() => f.kill(), /rank-last-codec/)
         assert.deepEqual(f.state(), before)
         assert.strictEqual(f.store.pending.get(f.session.id), pending)
-        assert.deepEqual(
-            f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
-            raw,
-        )
+        assert.deepEqual(savedRow(f.store, f.session.id), raw)
         f.protocol.encode = encode
         f.store.db.exec(
             "CREATE TRIGGER rank_last_abort BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'rank-last-sql'); END",
@@ -65,19 +63,12 @@ test('actual final wave codec and SQL failure preserve tag chest visibility, all
         assert.throws(() => f.kill(), /rank-last-sql/)
         assert.deepEqual(f.state(), before)
         assert.strictEqual(f.store.pending.get(f.session.id), pending)
-        assert.deepEqual(
-            f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
-            raw,
-        )
+        assert.deepEqual(savedRow(f.store, f.session.id), raw)
         f.store.db.exec('DROP TRIGGER rank_last_abort')
         f.kill()
         assert.equal(f.state().cultRankRevision, 1)
         assert.equal(f.store.pending.has(f.session.id), false)
-        assert.equal(
-            JSON.parse(f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state)
-                .cultRankRevision,
-            1,
-        )
+        assert.equal(JSON.parse(savedRow(f.store, f.session.id).state).cultRankRevision, 1)
     } finally {
         f.store.close()
     }

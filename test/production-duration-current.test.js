@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { productionWorkGameFixture, giveProductionWorker } from './production-work-game-fixture.js'
 import { productionSeconds } from '../src/production-time.js'
+import { savedRow } from './helpers/committed-player.js'
+import { bagItems } from './helpers/valid-player-data.js'
 import runtimePolicy from '../configs/production-work-policy.json' with { type: 'json' }
 
 test('current furnace talent and technology quote matches actual paid production, settlement and cold ownership under the runtime work policy', () => {
@@ -17,7 +19,7 @@ test('current furnace talent and technology quote matches actual paid production
         buildGuid = 992526,
         buildId = 20041,
         stock = (id) => f.bag(id),
-        sql = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode
     let worker
     try {
@@ -44,7 +46,8 @@ test('current furnace talent and technology quote matches actual paid production
                 product: [],
             })
             s.home.inventory.push({ build_id: buildId, total_num: 1, used_num: 1, unlock: true })
-            for (const itemid of [303001, 350006, 303000]) s.player.sbag_infos.items.push({ itemid, itemnum: 10 })
+            for (const itemid of [303001, 350006, 303000])
+                s.player.sbag_infos.items.push(...bagItems([{ itemid, itemnum: 10 }]))
         })
         const workerId = worker.guid,
             stationed = f.call('PetStationed', { pet_guid: workerId, build_guid: buildGuid, build_type: 1 }),

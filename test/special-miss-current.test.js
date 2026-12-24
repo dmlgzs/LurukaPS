@@ -7,13 +7,14 @@ import { achievementFixture } from './achievement-fixture.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { specialMissRule, specialMissValue, recordSpecialMiss } from '../src/special-miss-progress.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('actual9904/13089 perfect-dodge success crosses100, publishes before ACK and persists atomically without telemetry backfill', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'special-miss-current-')),
         file = path.join(directory, 'runtime.sqlite'),
         ids = [5030006, 5030007, 5030008]
     let f = achievementFixture('current-perfect-dodge-source', file)
-    const save = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+    const save = () => savedRow(f.store, f.session.id)
     try {
         assert(ids.every((id) => achievementCatalogue(f.tables).rules.get(id).supported))
         assert(specialMissRule(f.tables, [13089, 100]))

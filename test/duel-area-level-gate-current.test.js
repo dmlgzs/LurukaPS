@@ -4,6 +4,7 @@ import { noviceDuelFixture } from './novice-duel-victory-fixture.js'
 import { TaskGraphs, acceptTask, makeNode } from '../src/tasks.js'
 import { creditDuelAreaExperience, reconcileDuelAreaLevels } from '../src/kibo-duel-area-levels.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current area XP waits at the current-row task gate and a real TaskFinish releases only banked XP before snapshots', () => {
     const name = 'duel-area-level-gate-current',
@@ -11,7 +12,7 @@ test('current area XP waits at the current-row task gate and a real TaskFinish r
         { tables } = f,
         graph = new TaskGraphs(tables).get(400102),
         area = () => f.state().kiboDuelAreas[1],
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         mirror = (state) => state.player.attr_infos.attrs.find((row) => row.attr_id === 501)?.attr_val,
         edit = (fn) => f.store.transact(f.session.id, 0, fn)
     try {

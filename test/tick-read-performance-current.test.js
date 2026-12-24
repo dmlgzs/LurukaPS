@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { medicineDraft } from '../src/medicine-state.js'
 import { homeTimersSleeping, scheduleHomeTimers } from '../src/home-deadlines.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('idle deadlines expire on the earliest real clock and invalidate by owner, generation and clock regression', () => {
     const session = {},
@@ -60,7 +61,7 @@ test('idle ticks borrow versioned reads while an elapsed deadline still commits 
         loads = 0
     game.clock = () => now
     const tick = () => game.tick(id, session),
-        saved = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(id),
+        saved = () => savedRow(store, id),
         changes = () => store.db.prepare('SELECT total_changes() AS n').get().n
     try {
         tick()

@@ -11,6 +11,7 @@ import { collectionPlan } from '../src/home-collection.js'
 import { petModelEligibility } from '../src/pet-model-eligibility.js'
 import { creditManualPetSatiety } from '../src/production-work.js'
 import { refreshHomeWorkState } from '../src/home-work-state.js'
+import { savedRow } from './helpers/committed-player.js'
 
 function fixture(name, amount = 1) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'home-empty-work-')),
@@ -78,7 +79,7 @@ test('same empty home worker must work continuously24h including offline; food a
     const f = fixture('home-empty-work-current', 2),
         [a, b] = f.pets,
         encode = f.protocol.encode.bind(f.protocol),
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+        sql = () => savedRow(f.store, f.session.id)
     try {
         assert.equal(f.value(), 0)
         f.station(a)

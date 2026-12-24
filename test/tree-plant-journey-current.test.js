@@ -10,6 +10,7 @@ import { gridAnchor } from '../src/home-grid.js'
 import { treePlantValue } from '../src/tree-plant-progress.js'
 import { journeyModel } from '../src/journey.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('actual DNA FieldPlant counts one root, rolls back cost/history/sync, retains removal history and groups a newly planted higher-grade seed', () => {
     const cfg = configuration(),
@@ -26,7 +27,7 @@ test('actual DNA FieldPlant counts one root, rolls back cost/history/sync, retai
             .map((p) => ({ id: p.id, data: protocol.decode(protocol.byId.get(p.id).rsp, p.payload) }))
     }
     const state = () => store.load(session.id).state,
-        sql = () => store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(session.id)
+        sql = () => savedRow(store, session.id)
     const bag = (s, id) => s.player.sbag_infos.items.filter((x) => x.itemid === id).reduce((n, x) => n + x.itemnum, 0)
     const next = tables.find('home_seeds', 83).nextLevelSeedId
     const nextItem = tables.get('common_item').find((x) => x.type === 310 && x.subType === 33 && x.subId === next).id

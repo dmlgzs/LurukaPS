@@ -5,12 +5,13 @@ import { qualifyCurrentCombatWorld, currentFixedGroup } from './combat-normal-cu
 import { activeFormationManager } from '../src/trial-actors.js'
 import { heroBattleConfig, pairs } from '../src/battle.js'
 import { achievementCatalogue } from '../src/achievements.js'
+import { savedRow } from './helpers/committed-player.js'
 import catalogue from '../configs/current-break-catalog.json' with { type: 'json' }
 
 test('accepted typed overlimit hurt counts events by element and total once per report with atomic milestones', () => {
     const f = petModelFixture('overlimit-damage-current'),
         state = () => f.state(),
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode,
         ordinary = Number(Object.keys(catalogue.elements).find((id) => catalogue.elements[id].config.damageType === 1)),
         fire = Number(

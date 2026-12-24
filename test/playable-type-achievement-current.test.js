@@ -5,13 +5,14 @@ import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { achievementCatalogue, achievementSnapshot, achievementPoints } from '../src/achievements.js'
 import { parseAchievementExpression } from '../src/achievement-expression.js'
 import { compilePlayableCompletionConjunction } from '../src/playable-completion-progress.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current three-type playable achievement preserves ordered distinct completion leaves through replay, rollback and relogin', () => {
     const f = petModelFixture('playable-type-achievement-current')
     let peer = f.session
     const call = (name, data = {}) => f.call(name, data, peer),
         state = f.state,
-        disk = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload),
         current = () => state().achievements.entries[3020002],
         progress = (packets) =>

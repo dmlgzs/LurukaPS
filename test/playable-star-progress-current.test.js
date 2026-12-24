@@ -5,13 +5,14 @@ import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { journeyModel, observeJourney } from '../src/journey.js'
 import { achievementCatalogue, achievementSnapshot, achievementPoints } from '../src/achievements.js'
 import { playableStarRule, playableStarValue, recordPlayableCompletion } from '../src/playable-completion-progress.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current playable star goals retain accepted best grades through improved and lower replays without counting claims or raw scores as stars', () => {
     const f = petModelFixture('playable-star-progress-current')
     let peer = f.session
     const call = (name, data = {}) => f.call(name, data, peer),
         state = f.state,
-        disk = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload),
         raw = (type, s = state(), facts) => playableStarValue(f.tables, s, [15030, type, 3], facts),
         finish = (id, score) => call('PlayableFinish', { playId: id, score })

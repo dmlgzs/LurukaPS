@@ -10,6 +10,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { setPlayerBirthday } from '../src/player-birthday.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('normal birthday starts unset, accepts February29 once and preserves selection through rollback and cold login', () => {
     const cfg = configuration(),
@@ -32,7 +33,7 @@ test('normal birthday starts unset, accepts February29 once and preserves select
             return game.dispatch(session, { id: e.id, seq: seq++, payload: protocol.encode(e.req, data) })
         },
         state = () => store.load(session.id).state,
-        disk = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+        disk = () => savedRow(store, session.id),
         decode = (p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload)
     try {
         build()

@@ -7,6 +7,7 @@ import { heroModules, petModules, heroBattleLimits } from '../src/battle.js'
 import { combatState } from '../src/combat-state.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { parseRewards } from '../src/rewards.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('accepted companion falls drive PetDie once per life and settle the current achievement atomically', () => {
     const f = petModelFixture('pet-defeat-progress-current'),
@@ -17,7 +18,7 @@ test('accepted companion falls drive PetDie once per life and settle the current
     const call = (name, r = {}) => f.call(name, r, session),
         state = () => f.state(),
         decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload),
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+        sql = () => savedRow(f.store, session.id),
         sequences = () => f.store.db.prepare('SELECT * FROM sequences ORDER BY name').all()
     try {
         f.store.transact(session.id, 0, (s) => qualifyCurrentCombatWorld(f.tables, s))

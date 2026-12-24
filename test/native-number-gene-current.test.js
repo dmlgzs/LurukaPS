@@ -12,12 +12,13 @@ import { mutationCatalog, mutationProofCatalog, mutationSlotDomain } from '../sr
 import { registerPetMutations } from '../src/handlers/pet-mutation.js'
 import { mutationPolicy } from '../src/pet-mutation-policy.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current native number genes keep their type and emit proven slot0 startup through a private mutation, while live gates stay closed', () => {
     const f = petModelFixture('native-number-gene-current'),
         { tables } = f,
         use = f.protocol.byName.get('CSProtoUseMutationTimes'),
-        disk = () => f.store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(f.session.id)
+        disk = () => savedRow(f.store, f.session.id)
     let guid
     const pet = () => f.state().pets.find((p) => p.guid === guid)
     try {

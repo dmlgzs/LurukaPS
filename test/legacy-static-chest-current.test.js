@@ -6,6 +6,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('a markerless legacy account can claim one current static puzzle chest and retain its bound exploration receipt through login', () => {
     const cfg = configuration(),
@@ -54,7 +55,7 @@ test('a markerless legacy account can claim one current static puzzle chest and 
         })
     }
     const state = () => store.load(checkpoint.id).state,
-        sql = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(checkpoint.id),
+        sql = () => savedRow(store, checkpoint.id),
         decode = (p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload)
     try {
         call('EnterGame', { open_id: account })

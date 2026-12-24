@@ -10,6 +10,7 @@ import { GachaDrawEngine } from '../src/gacha-draw.js'
 import { gachaTables } from '../src/gacha-tables.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { bagItems, setCurrency } from './helpers/valid-player-data.js'
 const cfg = configuration()
 function fixture(name, options = {}) {
     const tables = new Tables(cfg.tables),
@@ -45,7 +46,7 @@ function fixture(name, options = {}) {
 }
 function wallet(f, diamond, paid = 0, bonus = 0) {
     f.store.transact(f.session.id, 0, (s) => {
-        s.player.basic_info.diamond = diamond
+        setCurrency(s, 'diamond', diamond)
         for (const [id, value] of [
             [901, paid],
             [902, bonus],
@@ -562,8 +563,8 @@ test('four- and five-star observations stop shards at the table limit while keep
                     // Simulate spending all shards; eligibility depends on
                     // lifetime acquisitions, not the remaining inventory.
                     f.store.transact(f.session.id, 0, (state) => {
-                        state.player.sbag_infos.items = state.player.sbag_infos.items.filter(
-                            (item) => item.itemid !== shard,
+                        state.player.sbag_infos.items = bagItems(
+                            state.player.sbag_infos.items.filter((item) => item.itemid !== shard),
                         )
                     })
                 }

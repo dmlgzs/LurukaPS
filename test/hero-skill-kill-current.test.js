@@ -6,13 +6,14 @@ import { activeFormationManager } from '../src/trial-actors.js'
 import { heroSkillSlotBindings } from '../src/battle.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { parseRewards } from '../src/rewards.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('accepted ultimate final blows drive HeroSkillKillEnemy once per enemy life with atomic rewards', () => {
     const f = petModelFixture('hero-skill-kill-current'),
         encode = f.protocol.encode
     const state = () => f.state(),
         decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
-    const sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+    const sql = () => savedRow(f.store, f.session.id)
     try {
         const model = achievementCatalogue(f.tables)
         assert(

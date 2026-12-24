@@ -108,9 +108,9 @@ test('task-created playable60001 starts only for its active quest node in scene1
             )
         }
         assert.equal(store.load(session.id).state.playableRuns[60001].time, run.time)
-        assert.equal(store.playerById.get(session.id).revision, revision)
-        store.flushPending()
-        assert.equal(store.playerById.get(session.id).revision, revision + 1)
+        // Starting can settle task actions, so each start is saved at once.
+        assert.equal(store.playerById.get(session.id).revision, revision + 7)
+        assert(!store.pending.has(session.id))
         store.transact(session.id, 0, (s) => {
             s.world.map_id = 101
         })

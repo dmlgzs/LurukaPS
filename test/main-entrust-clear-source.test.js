@@ -10,6 +10,7 @@ import {
     recordMainEntrustVictory,
 } from '../src/main-entrust-progress.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 const counts = (f) =>
     f.read((state) => structuredClone(state.battlePass.seasons[state.battlePass.activeKey].tasks.week.counts))
 const value = (f) => counts(f)['main-entrust-clear'] ?? 0
@@ -57,14 +58,11 @@ test('main final-pet-death is one durable commit;codec and SQLite rollback prese
     try {
         f.win(1)
         const last = f.readyLast(1)
-        let commits = 0
-        const save = f.store.savePlayer.run.bind(f.store.savePlayer)
-        f.store.savePlayer.run = (...args) => {
-            commits++
-            return save(...args)
-        }
+        const revision = () => savedRow(f.store, f.id()).revision,
+            first = revision(),
+            commits = () => revision() - first
         f.kill(last, { damage: -1 })
-        assert.equal(commits, 0)
+        assert.equal(commits(), 0)
         const before = f.state(),
             borrowed = f.read((state) => [state.entrust.records, state.battlePass]),
             serialized = JSON.stringify(borrowed)
@@ -90,19 +88,19 @@ test('main final-pet-death is one durable commit;codec and SQLite rollback prese
         }
         assert.deepEqual(f.state(), before)
         assert.equal(JSON.stringify(borrowed), serialized)
-        assert.equal(commits, 1) // attempted SQL commit failed atomically
+        assert.equal(commits(), 0) // attempted SQL commit failed atomically
         f.kill(last, { pet: true })
-        assert.equal(commits, 2)
+        assert.equal(commits(), 1)
         assert.equal(value(f), 2)
         assert.equal(
             f.read((state) => state.mainEntrustClearRevision),
             2,
         )
-        const saved = JSON.parse(f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.id()).state)
+        const saved = JSON.parse(savedRow(f.store, f.id()).state)
         assert.equal(saved.mainEntrustClearRevision, 2)
         assert.equal(saved.battlePass.seasons[saved.battlePass.activeKey].tasks.week.counts['main-entrust-clear'], 2)
         f.kill(last, { pet: true })
-        assert.equal(commits, 2)
+        assert.equal(commits(), 1)
         assert(
             f.read((state) =>
                 Object.values(state.combat.entities)

@@ -9,11 +9,12 @@ import { worldBossKillValue } from '../src/world-boss-kill-progress.js'
 import { playerBattleRelationTargets } from '../src/player-battle-state.js'
 import { noDamageHeroLossObserver } from '../src/world-boss-no-damage.js'
 import { friendlyPetBattleInfo } from '../src/friendly-pet-state.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('world boss no-damage observes hero HP throughout the engagement, excludes pets, aborts reconnect and commits only complete accepted kills', () => {
     const f = petModelFixture('world-boss-no-damage-current'),
         state = () => f.state(),
-        disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        disk = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode,
         objectId = 200585,
         boss = ((3n << 56n) | BigInt(objectId)).toString(),

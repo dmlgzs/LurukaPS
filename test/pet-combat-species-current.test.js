@@ -5,12 +5,13 @@ import { qualifyCurrentCombatWorld, currentFixedGroup } from './combat-normal-cu
 import { achievementCatalogue } from '../src/achievements.js'
 import { activeFormationManager } from '../src/trial-actors.js'
 import { petModelEligibility } from '../src/pet-model-eligibility.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('accepted player battle entry records carried pet species once, atomically and across duplicate-instance/relogin', () => {
     const f = petModelFixture('pet-combat-species-current'),
         encode = f.protocol.encode,
         state = () => f.state(),
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
+        sql = () => savedRow(f.store, f.session.id)
     try {
         assert(achievementCatalogue(f.tables).rules.get(4020043).supported, 'FightWithPet source is supported')
         f.store.transact(f.session.id, 0, (s) => qualifyCurrentCombatWorld(f.tables, s))

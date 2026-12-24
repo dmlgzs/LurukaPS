@@ -6,6 +6,7 @@ import path from 'node:path'
 import { rankFixture } from './cult-rank-fixture.js'
 import { cultRankLedger, cultRankSnapshot } from '../src/cult-rank-progress.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('ranking projection distinguishes missing facts from SQL null/scalars and retains current-draft precedence without flushing pending', () => {
     const f = rankFixture('rank-source-shapes')
@@ -93,7 +94,7 @@ test('source has no retrospective participation from old score or old unfinished
         f.call('StartDungeonClientOk')
         for (let i = 0; i < 40; i++) f.kill()
         const s = f.state(),
-            sql = JSON.parse(f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state)
+            sql = JSON.parse(savedRow(f.store, f.session.id).state)
         assert.equal(s.cultRankRevision, 1)
         assert.equal(sql.cultRankRevision, 1)
         assert.equal(f.store.pending.has(f.session.id), false)

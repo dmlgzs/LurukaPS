@@ -7,11 +7,12 @@ import { enemyDefinition } from '../src/enemy-state.js'
 import { heroModules, heroBattleLimits } from '../src/battle.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { bossLowHpRule, bossLowHpValue } from '../src/boss-low-hp-progress.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('one surviving low-HP hero boss victory uses accepted final report vitals, rolls back and survives claim/relogin', () => {
     const f = petModelFixture('boss-low-hp-current'),
         state = () => f.state(),
-        sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
+        sql = () => savedRow(f.store, f.session.id),
         encode = f.protocol.encode,
         goal = 5030071,
         objectId = 200585,

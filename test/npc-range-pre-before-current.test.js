@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { deliveryKey } from '../src/task-delivery.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current231002/41 NPC early report stays pending until real Before, then CondAfter/After; rollback and stale trace stay isolated', () => {
     const cfg = configuration(),
@@ -26,7 +27,7 @@ test('current231002/41 NPC early report stays pending until real Before, then Co
     const state = () => store.load(session.id).state
     const task = () => state().tasks.find((t) => t.task_id === 231002)
     const key = () => deliveryKey(state(), 231002, 41, 0)
-    const sql = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id)
+    const sql = () => savedRow(store, session.id)
     const report = () => call('ClientBehaviourRecord', { key: 2519, args: [0, 231002, 41, 0, 1] })
     try {
         call('EnterGame', { open_id: 'npc-pre-before-41' })

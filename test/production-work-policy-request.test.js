@@ -8,6 +8,7 @@ import { productionWorkGameFixture } from './production-work-game-fixture.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('a failed managed login cannot bypass the missing model through an ordinary production observer', () => {
     const parent = path.resolve(os.tmpdir()),
@@ -36,7 +37,7 @@ test('a failed managed login cannot bypass the missing model through an ordinary
         store = new Store(file)
         const game = new Game(protocol, store, tables, { clock: () => now }),
             session = {},
-            row = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(id),
+            row = () => savedRow(store, id),
             before = row()
         let sequence = 1
         const call = (name, data = {}) => {

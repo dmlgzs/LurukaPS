@@ -5,6 +5,7 @@ import { Protocol } from '../src/protocol.js'
 import { Tables } from '../src/player.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { setCurrency } from './helpers/valid-player-data.js'
 const config = configuration(),
     protocol = new Protocol(config.base),
     tables = new Tables(config.tables)
@@ -71,7 +72,7 @@ test('destination overflow rolls back both star currencies', () => {
         f.give(901, 10)
         f.give(902, 10)
         f.store.transact(f.session.id, 0, (s) => {
-            s.player.basic_info.diamond = 0x7fffffff
+            setCurrency(s, 'diamond', 0x7fffffff)
         })
         const before = f.store.load(f.session.id)
         assert.throws(() => f.call('MallExchangeDiamond', { u32: 15 }), /overflow/)

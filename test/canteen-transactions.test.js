@@ -10,6 +10,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { grantHomeExperience } from '../src/home-experience.js'
+import { bagItems } from './helpers/valid-player-data.js'
 const config = configuration(),
     protocol = new Protocol(config.base),
     baseTables = new Tables(config.tables)
@@ -47,7 +48,9 @@ function fixture({ find, level = 1, file = ':memory:', seed = true } = {}) {
                 pet_canteen: { pets: [], food_value: 0, foods: [], food_extra_ids: [7], food_extra_values: [9] },
             })
             s.home.inventory.push({ build_id: 10011, total_num: 1, used_num: 1, unlock: true })
-            s.player.sbag_infos.items = s.player.sbag_infos.items.filter((r) => ![9002901, 306000].includes(r.itemid))
+            s.player.sbag_infos.items = bagItems(
+                s.player.sbag_infos.items.filter((r) => ![9002901, 306000].includes(r.itemid)),
+            )
             s.player.sbag_infos.items.push(
                 { guid: '900000001', itemtype: 3, itemid: 9002901, itemnum: 5000 },
                 { guid: '900000002', itemtype: 3, itemid: 306000, itemnum: 5000 },
@@ -208,7 +211,7 @@ test('6540 enforces existing home scene, account building ownership, placement, 
     for (const [kind, code] of cases) {
         const f = fixture()
         try {
-            f.edit((s) => {
+            const damage = (s) => {
                 const b = s.home.builds.find((x) => x.guid === 19)
                 if (kind === 'scene') s.world.map_id = 100
                 if (kind === 'unplaced') delete b.locate
@@ -216,7 +219,13 @@ test('6540 enforces existing home scene, account building ownership, placement, 
                 if (kind === 'type') b.build_type = 2
                 if (kind === 'duplicate') s.home.builds.push(structuredClone(b))
                 if (kind === 'config') b.build_id = 0x7fffffff
-            })
+            }
+            // Two buildings with one identity cannot be stored at all.
+            if (kind === 'duplicate') {
+                assert.throws(() => f.edit(damage), /Duplicate v5 collection key/)
+                continue
+            }
+            f.edit(damage)
             rejects(f, request([dish()], 1, kind === 'unknown' ? 20 : 19), code)
         } finally {
             f.close()

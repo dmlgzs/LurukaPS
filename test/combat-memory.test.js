@@ -16,6 +16,7 @@ import { Protocol } from '../src/protocol.js'
 import { Tables } from '../src/player.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { savedRow } from './helpers/committed-player.js'
 
 const cfg = configuration(),
     protocol = new Protocol(cfg.base),
@@ -32,7 +33,7 @@ test('high-frequency combat reports stay in memory until a critical request or s
         const e = protocol.byName.get('CSProto' + name)
         return game.dispatch(session, { id: e.id, seq: seq++, payload: protocol.encode(e.req, value) })
     }
-    const database = () => store.db.prepare('select state,revision from players where account_id=?').get(session.id)
+    const database = () => savedRow(store, session.id)
     try {
         call('EnterGame', { open_id: 'combat-memory' })
         store.transact(session.id, 0, (s) => {
