@@ -54,8 +54,8 @@ export function petLaborDefinitions(tables, configId) {
 }
 
 // Explicit local policy: no official creation distribution or training ceiling
-// has been recovered. Keep the deterministic range minimum and freeze training
-// at that value. Never substitute a missing training table with the global max.
+// has been recovered. Ordinary wild catches roll within each initial range.
+// Other sources retain their historical minimum; training stays frozen.
 function requireLocalPolicy(policy) {
     ensure(
         policy?.version === 1 &&
@@ -65,6 +65,7 @@ function requireLocalPolicy(policy) {
             policy.training === 'not-implemented' &&
             policy.officiallyVerified === false &&
             policy.initialGrade === 'configured-minimum' &&
+            policy.wildCatchGrade === 'uniform-configured-range' &&
             policy.upperGrade === 'initial-grade' &&
             policy.initialExp === 0 &&
             policy.existingRecords === 'preserve',
@@ -73,14 +74,12 @@ function requireLocalPolicy(policy) {
     )
 }
 
-export function initialPetLaborFromPolicy(tables, configId, policy) {
+export function initialPetLaborFromPolicy(tables, configId, policy, wildCatchRng) {
     requireLocalPolicy(policy)
-    return petLaborDefinitions(tables, configId).map(({ laborId, minimum }) => ({
-        labor_id: laborId,
-        labor_grade: minimum,
-        upper_labor_grade: minimum,
-        labor_exp: policy.initialExp,
-    }))
+    return petLaborDefinitions(tables, configId).map(({ laborId, minimum, maximum }) => {
+        const grade = wildCatchRng && minimum !== maximum ? minimum + wildCatchRng(maximum - minimum + 1) : minimum
+        return { labor_id: laborId, labor_grade: grade, upper_labor_grade: grade, labor_exp: policy.initialExp }
+    })
 }
 
 export function fixedPetLabor(tables, configId, text, policy) {

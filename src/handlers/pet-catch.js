@@ -125,7 +125,7 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
             geneContext = { geneRuleId: ruleId, genePools: poolIds },
             fresh = customizedId
                 ? customizedPetData(c.tables, customizedId, '0', 0, geneContext)
-                : petData(c.tables, petId, '0', 0, undefined, undefined, geneContext)
+                : petData(c.tables, petId, '0', 0, undefined, undefined, { ...geneContext, wildCatchLabor: true })
         let rolled = fresh
         const sameSource =
             specimen?.config_id === petId &&

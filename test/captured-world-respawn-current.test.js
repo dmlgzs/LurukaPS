@@ -126,8 +126,16 @@ test('captured static UUID drains its old batch but a real later world entry adm
             battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -1 } }],
         })
         assert.equal(f.state().combat.entities[guid].hp, enemyDefinition(f.tables, f.state(), guid).max_hp - 1)
+        const previewLabor = () => {
+            f.call('GetCatchPetInfo', { tar_id: [guid], day_weather: 1, reason: 1 })
+            return f.state().petCatchPreviews[guid].profile.labor_infos
+        }
+        const labor = previewLabor()
+        assert(labor.length > 0)
+        assert.deepEqual(previewLabor(), labor)
         const secondKey = reserve('2'),
             second = capture(secondKey)
+        assert.deepEqual(f.state().pets.find((pet) => pet.guid === second.guid).labor_infos, labor)
         assert.notEqual(second.guid, first.guid)
         assert.equal(f.state().pets.length, 2)
         assert.equal(Object.values(f.state().petCaptureResults).length, 2)

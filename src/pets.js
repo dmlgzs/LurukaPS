@@ -163,7 +163,10 @@ export function petData(tables, configId, guid, box, builderRuleId = 1001, rng =
     pet.gene_infos = initialPetGenes(tables, config, context.geneRuleId ?? builderRuleId, rng, context.genePools)
     pet.gene_state = Math.ceil(pet.gene_infos.length / 2)
     pet.grade = petGrade(tables, pet)
-    pet.labor_infos = initialPetLabor(tables, configId)
+    pet.labor_infos =
+        context.wildCatchLabor === true
+            ? initialPetLaborFromPolicy(tables, configId, laborPolicy, rng)
+            : initialPetLabor(tables, configId)
     pet.talent_id = initialPetTalents(tables, configId)
     return pet
 }

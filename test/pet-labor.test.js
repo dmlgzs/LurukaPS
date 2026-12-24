@@ -92,6 +92,27 @@ test('malformed or missing type, score ranges and efficiency rows fail instead o
     )
 })
 
+test('only new ordinary wild specimens roll validated labor ranges, including both endpoints', () => {
+    const species = 500001,
+        minimum = (max) => 0,
+        maximum = (max) => max - 1
+    for (const [draw, expected] of [
+        [minimum, 20],
+        [maximum, 35],
+    ]) {
+        const wild = petData(tables, species, '1', 101, 1001, draw, { wildCatchLabor: true })
+        assert.deepEqual(wild.labor_infos, [
+            { labor_id: 3, labor_grade: expected, upper_labor_grade: expected, labor_exp: 0 },
+        ])
+    }
+    assert.equal(petData(tables, species, '2', 102, 1001, maximum).labor_infos[0].labor_grade, 20)
+    const fixed = alteredHome({ laborScoreLimit: '24#24' })
+    assert.equal(
+        initialPetLaborFromPolicy(fixed, species, policy, () => assert.fail('fixed range rolled'))[0].labor_grade,
+        24,
+    )
+})
+
 test('explicit customized scores use the current efficiency domain and keep their own score ceiling', () => {
     assert.deepEqual(fixedPetLabor(tables, 500001, '40', policy), [
         { labor_id: 3, labor_grade: 40, upper_labor_grade: 40, labor_exp: 0 },
