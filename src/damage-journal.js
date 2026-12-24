@@ -260,6 +260,22 @@ export function findEffect(battle, predicate) {
         for (const key in rows) if (Object.hasOwn(rows, key) && predicate(rows[key])) return rows[key]
     }
 }
+// The same dictionary its getter returns, for a save that must not flatten the
+// live journal: the next report would have to split it into blocks again.
+const journalEffects = new WeakSet()
+// Only records a report journal holds are known to be replaced, never edited.
+export const heldEffects = (map) => journalEffects.has(map)
+export function savedEffects(battle) {
+    const journal = effects.active(battle)
+    if (!journal) return battle.elements
+    const map = Object.create(null)
+    const put = (row, id) => {
+        map[id] = row
+    }
+    for (const block of journal.blocks) block.forEach(put)
+    journalEffects.add(map)
+    return Object.setPrototypeOf(map, Object.prototype)
+}
 export function effectValues(battle, context) {
     const journal = effects.active(battle)
     const token = journal ?? battle.elements

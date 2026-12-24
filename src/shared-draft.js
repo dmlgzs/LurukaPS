@@ -20,6 +20,15 @@ export class SharedDraft {
         this.source = source
         this.state = source
     }
+    // The value at a path, unless it is missing or still loads on demand.
+    peek(path) {
+        let value = this.state
+        for (const key of path) {
+            if (!object(value)) return
+            value = Object.getOwnPropertyDescriptor(value, key)?.value
+        }
+        return value
+    }
     share(path, value, sealParent = false) {
         let target = this.state
         for (const key of path.slice(0, -1)) {

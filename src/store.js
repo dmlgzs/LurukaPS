@@ -18,6 +18,7 @@ import { homeDeadlines } from './home-deadlines.js'
 import {
     sealDamageJournal,
     BreakReceiptSnapshot,
+    savedEffects,
     restoreDamageJournal,
     sharesDamageJournal,
     reusableDamageRecord,
@@ -262,6 +263,11 @@ export class Store {
         const battle = state.combat
         if (!connection && (!battle || !Object.hasOwn(battle, 'breakDamageElements'))) return project(state)
         const energy = derivedEnergy(state, connection)
+        // An equal detached copy would be compared again by every later save.
+        if (energy && energy.energySpecs !== battle.energySpecs) {
+            const field = Object.getOwnPropertyDescriptor(battle, 'energySpecs')
+            if (field?.writable && Object.isFrozen(energy.energySpecs)) battle.energySpecs = energy.energySpecs
+        }
         // Only the persistence projection uses this plain dictionary.
         const saved = Object.assign(Object.create(null), state),
             session = {}
@@ -278,7 +284,9 @@ export class Store {
                 const value =
                     key === 'serverBreakHurtReceipts' && this.layoutVersion === 5
                         ? BreakReceiptSnapshot.from(battle)
-                        : battle[key]
+                        : key === 'elements' && this.layoutVersion === 5
+                          ? savedEffects(battle)
+                          : battle[key]
                 if (connection && connectionField(key, value, connection.scope, ownsSummons))
                     (session.combat ??= {})[key] = value
                 else combat[key] = value

@@ -4,7 +4,7 @@ import { equalData } from './plain-data.js'
 import { SharedDraft } from './shared-draft.js'
 import { deflateSync, inflateSync } from 'node:zlib'
 import { isEnergySnapshot } from './roster-index.js'
-import { BreakReceiptSnapshot } from './damage-journal.js'
+import { BreakReceiptSnapshot, heldEffects } from './damage-journal.js'
 import { lazyMailHistory, historyBodyReader } from './mail-history.js'
 import { changedRows, publishRows } from './dirty-rows.js'
 import {
@@ -649,7 +649,8 @@ function freeze(value) {
 // Preserve insertion order for bounded receipt eviction. A block is the
 // persistence unit, never the deduplication window or a replacement for ranges.
 function receiptBlocks(emit, kind, values, previous, tails) {
-    const effects = kind === 'effectBlock'
+    const effects = kind === 'effectBlock',
+        held = effects && heldEffects(values)
     const native = kind === 'breakBlock' && values instanceof BreakReceiptSnapshot
     const keys = native ? values.keys : Object.keys(values)
     if (!keys.length) return
@@ -680,7 +681,7 @@ function receiptBlocks(emit, kind, values, previous, tails) {
                 (block[0][1]?.tar_id !== values[key]?.tar_id ||
                     (block.length >= 12 && previous.effectBlock?.[index + 1] === key)))
         ) {
-            emit(kind, String(index), block, index)
+            emit(kind, String(index), block, index, held)
             index++
             block = []
             if (!effects) capacity = 64
@@ -688,13 +689,13 @@ function receiptBlocks(emit, kind, values, previous, tails) {
         if (effects && !block.length) starts.push(key)
         block.push([key, native ? true : values[key]])
     }
-    emit(kind, String(index), block, index)
+    emit(kind, String(index), block, index, held)
     if (!effects) tails[kind] = { ordinal: index, last: keys.at(-1), size: block.length }
 }
 
 // Copy only the shape of moved containers. JSON represents absent vs empty
 // collections exactly. No config lookup, rewards, or login logic on migration.
-function project(state, emit, collect, previous, tails) {
+function project(state, emit, collect, previous, tails, keep) {
     const head = {},
         position = coords.map(() => null)
     for (const [k, v] of Object.entries(state)) {
@@ -756,7 +757,7 @@ function project(state, emit, collect, previous, tails) {
                         for (const key of Object.keys(x)) emit(name, key, key === 'actors' ? actors : x[key])
                     } else if (name === 'elements') receiptBlocks(emit, 'effectBlock', x, previous, tails)
                     else if (name === 'serverBreakHurtReceipts') receiptBlocks(emit, 'breakBlock', x, previous, tails)
-                    else for (const key of Object.keys(x)) emit(name, key, x[key])
+                    else if (!keep?.(name, x)) for (const key of Object.keys(x)) emit(name, key, x[key])
                 } else if (name === 'hurt_receipts' && object(x?.receipt?.recent)) {
                     const { recent, ...other } = x.receipt
                     emit('hurt_receipts', '', { ...x, receipt: { ...other, recent: {} } })
@@ -1058,7 +1059,7 @@ function deferDisplay(parent, name, group, borrow) {
 }
 function packGroup(kind, input, old, changes) {
     if (kind === mailHistory && old?.history === input) return old
-    if (old?.value === input) return old
+    if (old?.value === input || (old?.list && old.list === input)) return old
     const sealed = kind === 'energySpec' && isEnergySnapshot(input)
     const skill = kind.startsWith(cooldown)
     const display = kind.startsWith(presentation)
@@ -1110,6 +1111,30 @@ function packGroup(kind, input, old, changes) {
     return group
 }
 const rowKey = (kind, key) => kind + '\0' + key
+// A list is stored by position. Lend the committed rows back as the list they
+// came from, unless it had holes the stored rows cannot represent.
+function groupList(group, length) {
+    if (!group.list) {
+        const keys = Object.keys(group.value)
+        if (!keys.every((key, i) => key === String(i))) return
+        group.list = Object.freeze(Object.values(group.value))
+    }
+    return group.list.length === length ? group.list : undefined
+}
+// Enemy history grows with every defeated group, and each writer replaces both
+// the dictionary and the changed record. Remember the exact rows a sealed
+// dictionary was stored as, so that a save need not compare it again.
+const replacedOnly = new Set(['enemyActivations', 'enemyTerminals'])
+const storedRows = new WeakMap()
+// A block of the very records a row was encoded from needs no second encoding.
+const encodedFrom = new WeakMap()
+function sameRecords(row, block) {
+    const records = encodedFrom.get(row)
+    if (records?.length !== block.length * 2) return false
+    for (let i = 0; i < block.length; i++)
+        if (records[i * 2] !== block[i][0] || records[i * 2 + 1] !== block[i][1]) return false
+    return true
+}
 function requestParts(path) {
     const parts = path.split('.')
     if (parts.some((key) => !key || ['__proto__', 'prototype', 'constructor'].includes(key)))
@@ -1254,7 +1279,9 @@ export class CombatLayout {
                 : kind.startsWith(presentation)
                   ? ['combatEnemyPresentations', kind.slice(presentation.length)]
                   : (pair ?? [byDomain.get(kind) ?? kind])
-            draft.share(path, group.value)
+            const current = Array.isArray(group.value) ? undefined : draft.peek(path)
+            const value = Array.isArray(current) ? groupList(group, current.length) : group.value
+            if (value) draft.share(path, value)
         }
         // A root row omits children that are stored separately.
         for (const { kind, key, value } of index.rows.values())
@@ -2058,7 +2085,7 @@ export class CombatLayout {
             changes = [],
             order = new Map()
         let chars = 0
-        function emit(kind, key, value, ordinal) {
+        function emit(kind, key, value, ordinal, held) {
             if (value === undefined) return
             const k = rowKey(kind, key),
                 old = previous.rows.get(k)
@@ -2095,13 +2122,15 @@ export class CombatLayout {
                     row = actorRow(kind, key, vector)
                 }
             } else if (encodedKinds.has(kind)) {
-                if (!old?.pairs || old.ordinal !== ordinal || !samePairs(old.pairs, value)) {
+                if (held && old?.ordinal === ordinal && sameRecords(old, value)) row = old
+                else if (!old?.pairs || old.ordinal !== ordinal || !samePairs(old.pairs, value)) {
                     const encoded = JSON.stringify(value)
                     if (encoded === undefined) return
                     if (old?.ordinal !== ordinal || old.encoded !== encoded) {
                         changes.push([kind, key, ordinal, encoded, {}])
                         row = encodedRow(kind, key, ordinal, encoded, value)
                     }
+                    if (held) encodedFrom.set(row, freeze(value).flat())
                 }
             } else if (!old || old.ordinal !== ordinal || !same(old.value, value)) {
                 const [rest, columns] = split(kind, key, value)
@@ -2128,7 +2157,33 @@ export class CombatLayout {
         const collections = packCollections(state, previous.collections, freeze, collect, this.#layouts)
         const core = packCore(collections.rest)
         const tails = {}
-        const { head, position } = project(collections.rest, emit, collect, previous.tails, tails)
+        function keep(kind, input) {
+            // A new account's seed still belongs to its caller.
+            if (!replacedOnly.has(kind) || previous.partial || !previous.rows.size) return false
+            const known = storedRows.get(input)
+            if (known) {
+                let i = 0
+                while (i < known.length && previous.rows.get(known[i]) === known[i + 1]) i += 2
+                if (i === known.length) {
+                    for (i = 0; i < known.length; i += 2) {
+                        rows.set(known[i], known[i + 1])
+                        chars += known[i + 1].chars
+                    }
+                    return true
+                }
+            }
+            const stored = [],
+                keys = Object.keys(input)
+            for (const key of keys) {
+                emit(kind, key, input[key])
+                const k = rowKey(kind, key),
+                    row = rows.get(k)
+                if (row) stored.push(k, row)
+            }
+            if (stored.length === keys.length * 2) storedRows.set(freeze(input), stored)
+            return true
+        }
+        const { head, position } = project(collections.rest, emit, collect, previous.tails, tails, keep)
         for (const [kind, g] of previous.groups)
             if (!groups.has(kind)) {
                 g.source?.open?.()
