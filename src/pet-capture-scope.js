@@ -27,9 +27,9 @@ export function captureSpawnScope(state, id) {
 // the admitted scene/wave. Static world UUIDs are reused on later spawns.
 export function currentCaptureResult(state, value) {
     const id = String(value ?? '0')
-    if (!/^\d+$/.test(id)) return null // private history namespace is never an actor.
     const result = state.petCaptureResults?.[id]
-    if (!result || result.map_id !== state.world.map_id) return null
+    if (!result || !/^\d+$/.test(id)) return null // private history namespace is never an actor.
+    if (result.map_id !== state.world.map_id) return null
     const current = captureSpawnScope(state, id)
     if (!current) return result // no proof of a new admitted scene yet.
     if (result.capture_scope) {

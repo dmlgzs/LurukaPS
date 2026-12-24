@@ -486,6 +486,8 @@ export function observeTeachingSkill(c, id, r) {
     )
 }
 export function observeTeachingElement(c, e, previous) {
+    // Same condition as targets(); most battles are not lessons.
+    if (!c.state.storyCampaign?.teaching_id) return
     if (e.op === 2 && previous?.buff?.cfg_id && e.uniqueId !== '0') {
         const executor = previous.buff.executor_id
         observe(

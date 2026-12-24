@@ -30,19 +30,29 @@ export function expandBattleReport(request, consumeDecoded = false) {
     const dictionary = request.uint64_dic ?? [],
         rows = request.battle_info ?? []
     ensure(dictionary.length <= 4096 && rows.length <= 1024, 'Battle report exceeds limits')
-    const ids = dictionary.map(u64),
-        base = BigInt(u64(request.base_time))
+    // The wire reader only produces canonical uint64 text. Shared and
+    // caller-built reports are still checked value by value.
+    const text = consumeDecoded ? (value) => value ?? '0' : u64
+    const ids = consumeDecoded ? dictionary : dictionary.map(u64),
+        baseText = text(request.base_time),
+        base = BigInt(baseText)
     const lookup = (value, small = false) => {
         // Only packet-local indices (at most 4096) can pass this bound.
-        const index = Number(u64(value))
+        const index = Number(text(value))
         ensure(index <= ids.length, 'Battle dictionary index outside packet')
         const id = index === 0 ? '0' : ids[index - 1]
-        return small ? Number(BigInt(id) & 0xffffffffn) : id
+        // Nine digits always fit the unsigned low half.
+        return small ? (id.length < 10 ? Number(id) : Number(BigInt(id) & 0xffffffffn)) : id
+    }
+    // Most rows happen at the report's own time.
+    const absolute = (value) => {
+        const offset = text(value)
+        return offset === '0' ? baseText : BigInt.asUintN(64, base - BigInt(offset)).toString()
     }
     const verify = (v) => {
         if (!v) return
         if (v.related_index !== undefined) v.related_index = lookup(v.related_index)
-        v.op_time = BigInt.asUintN(64, base - BigInt(u64(v.op_time))).toString()
+        v.op_time = absolute(v.op_time)
     }
     return rows.map((raw) => {
         // A fresh wire decode owns each row. Keep compressed Hurt fields for
@@ -71,8 +81,7 @@ export function expandBattleReport(request, consumeDecoded = false) {
                 for (const k of ['attacker_id', 'executor_id', 'source_id', 'creator_id'])
                     if (b[k] !== undefined) b[k] = lookup(b[k])
                 if ([1, 7, 10].includes(e.op) && b.cfg_id !== undefined) b.cfg_id = lookup(b.cfg_id, true)
-                if ([1, 7].includes(e.op))
-                    b.begin_time = BigInt.asUintN(64, base - BigInt(u64(b.begin_time))).toString()
+                if ([1, 7].includes(e.op)) b.begin_time = absolute(b.begin_time)
                 for (const entry of b.entrys ?? [])
                     if ([3, 4].includes(entry.key))
                         entry.ui64_dic_values = (entry.ui64_dic_values ?? []).map((x) => lookup(x))

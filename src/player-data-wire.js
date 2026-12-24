@@ -45,8 +45,14 @@ function playerData(value, context) {
     }
 }
 
+const messageNames = new Map()
+function messageName(schema) {
+    let name = messageNames.get(schema)
+    if (name === undefined) messageNames.set(schema, (name = schema.split('.').at(-1)))
+    return name
+}
 export function playerDataWire(schema, value, context) {
-    switch (schema.split('.').at(-1)) {
+    switch (messageName(schema)) {
         case 'PlayerData':
             return playerData(value, context)
         case 'SCEnterGame':

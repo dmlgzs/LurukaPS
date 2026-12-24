@@ -14,9 +14,20 @@ export function retireTrialActors(state, actors) {
     for (const actor of actors) ids.add(actor.guid)
     state.retiredTrialActors = [...ids].slice(-128)
 }
+// A report asks about the same sealed list for every row.
+let sealedList, sealedIds
+function wasRetired(list, id) {
+    if (!list?.length) return false
+    if (list !== sealedList) {
+        if (!Object.isFrozen(list)) return list.includes(id)
+        sealedList = list
+        sealedIds = new Set(list)
+    }
+    return sealedIds.has(id)
+}
 export function isRetiredTrialActor(state, id) {
     return (
-        !!state.retiredTrialActors?.includes(String(id)) &&
+        wasRetired(state.retiredTrialActors, String(id)) &&
         ![...temporaryHeroes(state), ...temporaryPets(state)].some((actor) => actor.guid === String(id))
     )
 }

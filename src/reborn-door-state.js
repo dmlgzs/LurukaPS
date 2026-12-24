@@ -23,6 +23,9 @@ export function rebornDoorLocalCycle(now, hour) {
     return { key: String(from), from, until }
 }
 
+const sealed = (value) =>
+    value === null || typeof value !== 'object' || (Object.isFrozen(value) && Object.values(value).every(sealed))
+
 // Policy-controlled state machine. Wire projection and accepted-death hooks
 // remain separate; these methods never publish packets or grant rewards.
 export function createRebornDoorState(tables, policy = policyDefault, { candidate = false } = {}) {
@@ -46,9 +49,13 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
             ErrorCode.FunctionClosed,
         )
     const model = () => rebornDoorCatalogue(tables)
+    // A committed ledger is sealed, so one validation holds until it is replaced.
+    const validated = new WeakMap()
     function saved(state) {
         const row = state.rebornDoors
         if (row === undefined) return null
+        const owner = state.player.basic_info.id
+        if (object(row) && validated.get(row) === owner) return row
         ensure(
             object(row) &&
                 row.version === 1 &&
@@ -172,6 +179,7 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
                 'Reborn door active instance is missing',
                 ErrorCode.GameConfig,
             )
+        if (sealed(row)) validated.set(row, owner)
         return row
     }
     function draft(state) {

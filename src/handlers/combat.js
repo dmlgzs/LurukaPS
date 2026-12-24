@@ -112,11 +112,21 @@ import {
     recordCombatEnemyDeath,
     rememberCombatEnemyPresentation,
 } from '../combat-enemy-lifecycle.js'
+const kinds = new Map()
+function actorKind(id) {
+    let kind = kinds.get(id)
+    if (kind === undefined) {
+        // Pure arithmetic on a checked identifier. Bounded, as clients choose it.
+        if (kinds.size >= 4096) kinds.clear()
+        kinds.set(id, (kind = Number(BigInt(id) >> 56n)))
+    }
+    return kind
+}
 export function actor(c, value) {
     if (c.sharedBattle) return c.sharedBattle.actor(value)
     const id = u64(value)
     ensure(id !== '0', 'Missing combat actor')
-    const kind = Number(BigInt(id) >> 56n)
+    const kind = actorKind(id)
     if (kind === 30 || kind === 31) {
         const m = activeFormationManager(c.state),
             g = m?.groups.find((x) => x.id === m.cur_group)
@@ -728,7 +738,8 @@ export function registerCombat(on) {
                 } else boundedSet(battle.entities, id, { ...previous, ...values, updated_at: c.now }, 512)
             }
         }
-        for (const [sourceIndex, row] of rows.entries()) {
+        for (let sourceIndex = 0; sourceIndex < rows.length; sourceIndex++) {
+            const row = rows[sourceIndex]
             // Preserve original row positions for hurt receipts and raw wire
             // dictionary references; only preview-local rows were consumed.
             if (previewRows?.has(row)) continue
@@ -739,12 +750,13 @@ export function registerCombat(on) {
                 row.element_info?.buff?.creator_id,
                 row.attr_change?.uuid,
             ]
-            if (
-                actors.some(
-                    (id) => id && (isRetiredTrialActor(c.state, id) || inactivePlayerTransform(c.tables, c.state, id)),
-                )
-            )
-                continue
+            let foreign = false
+            for (const id of actors)
+                if (id && (isRetiredTrialActor(c.state, id) || inactivePlayerTransform(c.tables, c.state, id))) {
+                    foreign = true
+                    break
+                }
+            if (foreign) continue
             if (row.hurt_info) {
                 const h = row.hurt_info
                 const targetDefinition = prepareEnemy(h.tar_id),
@@ -957,7 +969,9 @@ export function registerCombat(on) {
                 if (currentCaptureResult(c.state, e.tar_id) || currentCaptureResult(c.state, e.buff?.creator_id))
                     continue
                 if (e.tar_id !== '0') {
-                    prepareEnemy(e.tar_id)
+                    // Only the first row of a group can activate it.
+                    const root = combatEnemyRoot(e.tar_id)
+                    if (c.sharedBattle || (root && !preparedGroups.has(root))) prepareEnemy(e.tar_id)
                     actor(c, e.tar_id)
                 }
                 // Current1.0 BuffService emits1..9 plus AddRemoteElement10.

@@ -4,24 +4,37 @@ const damage = journalField('breakDamageElements')
 const receipts = journalField('serverBreakHurtReceipts')
 const effects = journalField('elements')
 const { active, attach } = damage
-const immutable = new WeakSet()
+// Every added and freed effect gets this mark. A private field sits on the
+// object itself: no global table to grow, and copies never inherit it.
+class Marked extends function (row) {
+    return row
+} {
+    #immutable = true
+    static has(row) {
+        return row !== null && typeof row === 'object' && #immutable in row
+    }
+}
+const immutable = {
+    add: (row) => Object.freeze(new Marked(row)),
+    has: Marked.has,
+}
 const sealedBlocks = new WeakSet()
 
 // Plain server-generated records have no nested state beyond their empty
 // snapshot. Imported records and captured actor data stay on the copy path.
 export function ownDamageRecord(row) {
-    if (
-        !Object.keys(row.snapshot).length &&
-        Object.values(row).every((v) => v === row.snapshot || v === null || typeof v !== 'object')
-    ) {
-        Object.freeze(row.snapshot)
-        immutable.add(Object.freeze(row))
+    const { snapshot } = row
+    if (Object.keys(snapshot).length) return row
+    for (const key in row) {
+        const value = row[key]
+        if (value !== snapshot && value !== null && typeof value === 'object') return row
     }
-    return row
+    Object.freeze(snapshot)
+    return immutable.has(row) ? row : immutable.add(row)
 }
 export function endDamageRecord(prior, time) {
     const row = { ...prior, ended_at: time }
-    if (immutable.has(prior)) immutable.add(Object.freeze(row))
+    if (immutable.has(prior)) immutable.add(row)
     return row
 }
 export function reusableDamageRecord(row) {
@@ -54,6 +67,7 @@ const blockSize = 64
 const limit = 2048
 const nativeKey = (id) => /^[1-9]\d{9,19}$/.test(id) && (id.length > 10 || id >= '4294967295')
 
+const getterOf = Object.prototype.__lookupGetter__
 function journalField(field) {
     const journals = new WeakMap()
     function materialize() {
@@ -75,10 +89,10 @@ function journalField(field) {
     }
     return {
         active(battle) {
+            // Asked for every row of a report: unlike a property descriptor,
+            // this lookup leaves nothing behind for the collector.
             const journal = journals.get(battle)
-            return journal?.blocks && Object.getOwnPropertyDescriptor(battle, field)?.get === materialize
-                ? journal
-                : null
+            return journal?.blocks && getterOf.call(battle, field) === materialize ? journal : null
         },
         attach(copy, blocks, size, top) {
             journals.set(copy, { blocks, size, top, owned: new Set() })

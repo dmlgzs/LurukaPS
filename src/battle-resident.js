@@ -62,10 +62,14 @@ function recorder(target, shape, read, run) {
     return node
 }
 function matches(node, target, read) {
-    for (const [key, value] of node.values) if (!Object.is(read(target, key), value)) return false
-    for (const [key, child] of node.children) {
-        const value = read(target, key)
-        if (!object(value) || !matches(child, value, readDraftField)) return false
+    const { values, children } = (node.inputs ??= {
+        values: [...node.values].flat(),
+        children: [...node.children].flat(),
+    })
+    for (let i = 0; i < values.length; i += 2) if (!Object.is(read(target, values[i]), values[i + 1])) return false
+    for (let i = 0; i < children.length; i += 2) {
+        const value = read(target, children[i])
+        if (!object(value) || !matches(children[i + 1], value, readDraftField)) return false
     }
     return true
 }

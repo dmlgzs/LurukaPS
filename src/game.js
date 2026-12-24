@@ -780,6 +780,11 @@ function assetChanged(player, key, original) {
     }
     return JSON.stringify(before) !== JSON.stringify(player[key])
 }
+function shareNested(value) {
+    const copy = { ...value }
+    for (const key of Object.keys(copy)) freezeData(copy[key])
+    return copy
+}
 function forkBattleReport(base, lazy = false) {
     const player = base.player,
         combat = base.combat
@@ -797,7 +802,9 @@ function forkBattleReport(base, lazy = false) {
         combat,
         player: {
             ...player,
-            basic_info: copyData(player.basic_info),
+            // Reports read the account header but rarely change it. Its lists
+            // are sealed once and shared; writers already replace them.
+            basic_info: lazy ? shareNested(player.basic_info) : copyData(player.basic_info),
             attr_infos: lazy ? player.attr_infos : copyData(player.attr_infos),
             sbag_infos: lazy ? player.sbag_infos : copyData(player.sbag_infos),
             soulessence_infos: lazy ? player.soulessence_infos : copyData(player.soulessence_infos),

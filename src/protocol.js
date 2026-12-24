@@ -211,11 +211,13 @@ export class Protocol {
     }
     checkFields(type, value) {
         // Preserve eager value reads before walking children, without per-entry
-        // destructuring or a temporary array for each singular message.
-        const entries = Object.entries(value)
-        for (let i = 0; i < entries.length; i++) {
-            const key = entries[i][0],
-                v = entries[i][1],
+        // pairs or a temporary array for each singular message.
+        const keys = Object.keys(value),
+            values = new Array(keys.length)
+        for (let i = 0; i < keys.length; i++) values[i] = value[keys[i]]
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i],
+                v = values[i],
                 f = type.fields[key]
             if (!f) throw Error(`Unknown field ${type.fullName}.${key}`)
             if (f.resolvedType instanceof protobuf.Type && v != null) {
