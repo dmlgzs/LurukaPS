@@ -7,7 +7,7 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { committedPlayer } from './helpers/committed-player.js'
 import { TaskGraphs, acceptTask } from '../src/tasks.js'
 
-test('current condition and rewardful After callbacks retain original wire, synchronous SQL durability and failure atomicity in a local draft', () => {
+test('current condition and rewardful After callbacks retain original wire, SQL durability before the reply and failure atomicity in a local draft', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'luruka-task-local-')),
         file = path.join(directory, 'private.sqlite'),
         previousNow = Date.now,
@@ -34,7 +34,7 @@ test('current condition and rewardful After callbacks retain original wire, sync
                 )
             },
             wire = (packets) => packets.map((p) => ({ id: p.id, seq: p.seq, bytes: p.payload.toString('hex') })),
-            equivalent = (name, request, sqlFault = false, keepPending = false) => {
+            equivalent = async (name, request, sqlFault = false, keepPending = false) => {
                 if (!keepPending) f.store.flushPending()
                 const hadPending = f.store.pending.has(f.session.id)
                 const before = copy(f.state()),
@@ -87,14 +87,20 @@ test('current condition and rewardful After callbacks retain original wire, sync
                         "CREATE TRIGGER fail_task_local BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'task-local-sql'); END",
                     )
                     try {
-                        assert.throws(() => f.game.dispatch(f.session, frame, () => true), /task-local-sql/)
+                        // The previous storage layout commits, and fails, before returning.
+                        await assert.rejects(
+                            async () => f.game.dispatch(f.session, frame, () => true),
+                            /task-local-sql/,
+                        )
                     } finally {
                         f.store.db.exec('DROP TRIGGER fail_task_local')
                     }
                     unchanged()
                 }
-                const packets = f.game.dispatch(f.session, frame, () => true)
-                assert(Array.isArray(packets), 'the file-backed connection owner must remain synchronously durable')
+                const reply = f.game.dispatch(f.session, frame, () => true)
+                if (f.store.layoutVersion === 5)
+                    assert.equal(typeof reply.then, 'function', 'the reply waits for the writer')
+                const packets = await reply
                 assert.deepEqual(wire(packets), expectedWire)
                 assert.deepEqual(copy(f.state()), expectedState)
                 const saved = committedPlayer(f.store, f.session.id)
@@ -122,15 +128,15 @@ test('current condition and rewardful After callbacks retain original wire, sync
             { defer: true, local: true, managedRows: true, movementOnly: () => true },
         )
         assert(f.store.pending.has(f.session.id))
-        equivalent(
+        await equivalent(
             'ClientBehaviourRecord',
             { key: condition.conditionId, args: [data.createNpcId, 203003, 2, 0, 1] },
             true,
             true,
         )
-        equivalent('TaskClientCondAfter', { task_id: 203003, node_id: 2, indexes: [0] })
+        await equivalent('TaskClientCondAfter', { task_id: 203003, node_id: 2, indexes: [0] })
         assert.equal(f.state().tasks.find((row) => row.task_id === 203003).nodes[0].client_cond_after[0], true)
-        equivalent('MultiTaskClientCondAfter', { task_params: [{ task_id: 203003, node_id: 2, indexes: [0] }] })
+        await equivalent('MultiTaskClientCondAfter', { task_params: [{ task_id: 203003, node_id: 2, indexes: [0] }] })
         f.call('TaskClientAfter', { task_id: 203003, node_id: 2 })
         assert(
             f
@@ -145,14 +151,14 @@ test('current condition and rewardful After callbacks retain original wire, sync
         })
         checkpoint(106009, 10, 10045)
         const rewardRequest = { task_params: [{ task_id: 106009, node_id: 10 }] },
-            packets = equivalent('MultiTaskClientAfter', rewardRequest, true),
+            packets = await equivalent('MultiTaskClientAfter', rewardRequest, true),
             response = f.protocol.decode(
                 'cs.Rewards',
                 packets.find((p) => p.id === f.protocol.byName.get('CSProtoMultiTaskClientAfter').id).payload,
             )
         assert(response.rewards.some((row) => row.itemtype === 1 && row.itemid === 108001))
         assert.equal(f.state().player.heros_info.heros.filter((hero) => hero.conf_id === 108001).length, 1)
-        equivalent('ClientBehaviourRecord', { key: 0, args: [42] })
+        await equivalent('ClientBehaviourRecord', { key: 0, args: [42] })
         assert.deepEqual(f.state().clientBehaviour.at(-1), { key: 0, args: [42], time: f.game.clock() })
         const retry = f.call('MultiTaskClientAfter', rewardRequest)
         assert.deepEqual(

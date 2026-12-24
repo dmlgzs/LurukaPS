@@ -298,7 +298,7 @@ function tryWorldCommand(game, session, entry, frame, request, handler, now, ms,
             preparedSnapshot: snapshot,
             messageId: entry.id,
             isCurrent,
-            asyncCommit: !!isCurrent && game.transactionPolicies.get(entry.id)?.asyncCommit !== false,
+            asyncCommit: !!isCurrent,
             contextFields: true,
             defer: (changes) => {
                 const deferred = !!isCurrent && !game.store.db.memory && presence && purePresence(changes)

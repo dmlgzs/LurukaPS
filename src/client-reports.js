@@ -113,6 +113,6 @@ export function registerClientReports(on, protocol) {
             publishCombatEnemyActivations(ready)
             replayCombatEnemyTerminals(ready)
         },
-        { kernel: 'scene', asyncCommit: false },
+        { kernel: 'scene', planSync: true },
     )
 }

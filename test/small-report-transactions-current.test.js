@@ -14,7 +14,7 @@ test('small report policies retain durable publication, rollback and independent
         calls = 0
     f.store.transact = function (id, message, apply, options) {
         if (selected.has(message)) {
-            assert.equal(options.asyncCommit, false, 'borrowing a draft cannot enable background publication')
+            assert.notEqual(options.asyncCommit, false, 'a report must not hold up other clients')
             if (this.layoutVersion === 5) assert.equal(options.local, true)
             const run = apply
             apply = (state, tx) => {

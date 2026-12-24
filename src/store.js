@@ -1435,9 +1435,10 @@ export class Store {
         this.#finishFlush()
         const related = new Map(),
             published = new Map()
+        // The reply waits either way. On the writer only this player waits for
+        // the disk; a commit on this thread would hold up every client.
         const background =
             asyncCommit &&
-            local &&
             commitOwner &&
             this.layoutVersion === 5 &&
             !this.db.memory &&

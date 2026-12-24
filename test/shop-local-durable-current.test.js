@@ -7,7 +7,7 @@ import { committedPlayer } from './helpers/committed-player.js'
 import { grantRewards } from '../src/rewards.js'
 import { optimizeSyncPackets } from '../src/sync-delta.js'
 
-test('v5 shop purchase retains ordinary results, synchronous owner durability and rollback with a pending position', () => {
+test('v5 shop purchase retains ordinary results, durable replies and rollback with a pending position', async () => {
     const directory = fs.mkdtempSync(fileURLToPath(new URL('../../work/shop-local-current-', import.meta.url))),
         previousLayout = process.env.LURUKAPS_TEST_LAYOUT,
         copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value))),
@@ -98,15 +98,19 @@ test('v5 shop purchase retains ordinary results, synchronous owner durability an
             "CREATE TRIGGER fail_shop_local BEFORE UPDATE ON players BEGIN SELECT RAISE(ABORT,'shop-local-sql'); END",
         )
         try {
-            assert.throws(() => f.game.dispatch(f.session, frame, () => true), /shop-local-sql/)
+            await assert.rejects(
+                f.game.dispatch(f.session, frame, () => true),
+                /shop-local-sql/,
+            )
         } finally {
             f.store.db.exec('DROP TRIGGER fail_shop_local')
         }
         unchanged()
-        const result = f.game.dispatch(f.session, frame, () => true)
+        const reply = f.game.dispatch(f.session, frame, () => true)
         assert.equal(optionsSeen.local, true)
-        assert.equal(optionsSeen.asyncCommit, false, 'a new local draft must not enable the background writer')
-        assert(Array.isArray(result), 'file-backed online purchase still commits synchronously')
+        assert.notEqual(optionsSeen.asyncCommit, false, 'a purchase must not hold up other clients')
+        assert.equal(typeof reply.then, 'function', 'the reply waits for the writer')
+        const result = await reply
         assert.deepEqual(wire(result), expectedWire)
         assert.deepEqual(copy(f.state()), expected)
         const saved = committedPlayer(f.store, f.session.id)

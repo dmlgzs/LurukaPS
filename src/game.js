@@ -1891,8 +1891,8 @@ export class Game {
             if (packets !== null) return packets
         }
         // These commands may advance progression or grant rewards. Borrow
-        // the existing local COW view while retaining every observer/codec
-        // and the original synchronous durable commit, not the writer queue.
+        // the existing local COW view while retaining every observer/codec.
+        // The reply still waits for the durable commit.
         const localDurable =
             this.store.layoutVersion === 5 &&
             (e.name === 'CSProtoActivityConditionOpen' ||
@@ -2312,7 +2312,7 @@ export class Game {
                     (projections ??= new RequestProjections(this, session, now)).set(key, value)
                 const syncPlan =
                     this.syncOptimization &&
-                    transactionPolicy?.asyncCommit === false &&
+                    transactionPolicy?.planSync &&
                     !this.store.commitHook &&
                     !deferredMessages.has(e.name) &&
                     !combatNotice
@@ -2958,9 +2958,6 @@ export class Game {
                                 deferredMessages.has(e.name) &&
                                 !durableProgress.has(e.name) &&
                                 e.name !== 'CSProtoBattleInfoReduce'),
-                        // Reusing a COW draft does not require moving this
-                        // existing synchronous notification onto the writer.
-                        asyncCommit: transactionPolicy?.asyncCommit ?? (!sceneLoaded && !localDurable),
                         observation,
                         achievementSources:
                             this.store.layoutVersion === 5 &&

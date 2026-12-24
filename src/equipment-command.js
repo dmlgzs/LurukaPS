@@ -339,7 +339,7 @@ export function tryEquipmentCommand(game, session, entry, frame, request, handle
             isCurrent,
             preparedSnapshot: snapshot,
             messageId: entry.id,
-            asyncCommit: policy.asyncCommit,
+            asyncCommit: !!isCurrent,
             prepareIndex(index, target) {
                 carryAchievementObservation(
                     base,

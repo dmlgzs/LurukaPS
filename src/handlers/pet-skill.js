@@ -58,6 +58,6 @@ export function registerPetSkill(on) {
             }
             c.push('SCProtoSkillFailVec', { unit_id: p.guid, success: record.success, fail_vec: record.fail_vec })
         },
-        { local: true, asyncCommit: false },
+        { local: true, planSync: true },
     )
 }

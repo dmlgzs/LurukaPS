@@ -353,7 +353,7 @@ export function registerHeroEquipment(on, publishEquipment) {
             publishOrnaments(c, [], [item], syncEquipmentBattle)
             return {}
         },
-        { local: true, asyncCommit: false, equipmentAttributes: true, kernel: 'equipment' },
+        { local: true, planSync: true, equipmentAttributes: true, kernel: 'equipment' },
     )
     on('MoveOrnament', (c, r) => {
         const hero = ownedHero(c.state, r.hero_id)

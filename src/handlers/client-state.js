@@ -57,7 +57,7 @@ export function registerClientState(on, store) {
             c.state.world.pause = { operate: !!r.operate, game_time: gameTime, updated_at: c.now }
             return accepted()
         },
-        { local: true, asyncCommit: false, kernel: 'scene' },
+        { local: true, planSync: true, kernel: 'scene' },
     )
     on(
         'WorldTimeSync',
@@ -65,7 +65,7 @@ export function registerClientState(on, store) {
             if (recordWorldTime(c.state, r.world_time)) c.state.world.world_time_updated_at = c.now
             return {}
         },
-        { local: true, asyncCommit: false },
+        { local: true, planSync: true },
     )
     on('MultiCampaignPlayerLoaded', (c) => {
         endSceneTransition(c.state)
