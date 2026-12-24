@@ -159,7 +159,7 @@ function loggedOut() {
     state.rollbackBackup = null
     renderPlayer()
     void closePreviewDialog(true)
-    $('#discard-dialog').close()
+    answerDiscard(false)
     $('#workspace').hidden = true
     $('#login-screen').hidden = false
 }
@@ -236,35 +236,45 @@ function playerRow(player, onSelect) {
     if (selected) row.append(svgIcon('ui-check', 'icon selected-icon'))
     return row
 }
-// Editors keep their edits while other pages are open, so all of them are checked.
-function unsavedChanges() {
+// Editors keep their edits while other pages are open, so all of them are checked by default.
+function unsavedChanges(kinds = ['account', 'asset', 'task']) {
     const account = Object.keys(accountChanges()).length,
         asset = Object.keys(assetChanges()).length,
         task = state.taskSelection
-    return [
-        account && `基础资料：${account} 项`,
-        asset &&
+    const labels = {
+        account: account && `基础资料：${account} 项`,
+        asset:
+            asset &&
             `${{ items: '背包物品', pets: '奇波', heroes: '角色' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
-        task && taskSnapshot() !== task.snapshot && `任务「${task.item.name}」的流程设置`,
-    ].filter(Boolean)
+        task: task && taskSnapshot() !== task.snapshot && `任务「${task.item.name}」的流程设置`,
+    }
+    return kinds.map((kind) => labels[kind]).filter(Boolean)
 }
-function confirmDiscard(changes) {
+let discardAnswer = null
+// Resolves to true when nothing would be lost or the user agrees to lose it.
+async function confirmDiscard(action, kinds) {
+    const changes = unsavedChanges(kinds)
+    if (!changes.length) return true
     const dialog = $('#discard-dialog')
     $('#discard-text').textContent =
-        `${state.player.name || '未命名玩家'}（UID ${state.player.id}）的以下修改尚未保存，切换玩家后会丢失：`
+        `${state.player.name || '未命名玩家'}（UID ${state.player.id}）的以下修改尚未保存，${action}后会丢失：`
     $('#discard-list').replaceChildren(...changes.map((text) => el('li', '', text)))
-    dialog.returnValue = ''
     dialog.showModal()
     return new Promise((resolve) => {
-        dialog.addEventListener('close', () => resolve(dialog.returnValue === 'discard'), { once: true })
+        discardAnswer = resolve
     })
+}
+// Answer directly: the dialog's close event is asynchronous, so a late one could
+// otherwise be taken as the answer to the next question.
+function answerDiscard(agreed) {
+    const answer = discardAnswer
+    discardAnswer = null
+    $('#discard-dialog').close()
+    answer?.(agreed)
 }
 async function selectPlayer(id) {
     if (state.accountBusy) throw new Error('正在处理当前玩家，请稍候再切换。')
-    if (state.player && state.player.id !== id) {
-        const changes = unsavedChanges()
-        if (changes.length && !(await confirmDiscard(changes))) return
-    }
+    if (state.player && state.player.id !== id && !(await confirmDiscard('切换玩家'))) return
     const serial = ++playerSelectSerial
     const player = await api(`players/${id}`)
     if (serial !== playerSelectSerial) return
@@ -615,6 +625,11 @@ async function loadSaves() {
     else if (state.saveView === 'profile' && !state.accountProfile) await readAccountProfile()
 }
 async function selectSaveView(view, kind = state.assetKind) {
+    const editors = ['account', 'asset'],
+        current = view === state.saveView && (view !== 'assets' || kind === state.assetKind)
+    // Pressing the tab that is already open must not reset an unfinished edit.
+    if (current && unsavedChanges(editors).length) return
+    if (!(await confirmDiscard('切换存档类别', editors))) return
     ++accountDetailSerial
     ++assetListSerial
     state.saveView = view
@@ -653,7 +668,7 @@ async function loadAssets(page = 1) {
     state.player.online = result.online
     $('#asset-list').replaceChildren(
         ...result.items.map((item) => {
-            const row = button('', () => loadAsset(id, kind, item.key).catch(assetError), 'list-row asset-row')
+            const row = button('', () => chooseAsset(id, kind, item.key).catch(assetError), 'list-row asset-row')
             row.dataset.key = item.key
             row.setAttribute('aria-pressed', String(state.assetSelection?.item.key === item.key))
             row.append(
@@ -667,6 +682,10 @@ async function loadAssets(page = 1) {
     if (!result.items.length) empty($('#asset-list'), '没有匹配的已有实例。新增资源请使用资源发放。')
     paginate($('#asset-pages'), result, 20, (page) => loadAssets(page).catch(assetError))
     renderPlayer()
+}
+async function chooseAsset(id, kind, key) {
+    if (state.assetSelection?.item.key === key && unsavedChanges(['asset']).length) return
+    if (await confirmDiscard('切换实例', ['asset'])) await loadAsset(id, kind, key)
 }
 async function loadAsset(id, kind, key) {
     resetAssetEditor()
@@ -850,7 +869,7 @@ async function loadTasks(page = 1) {
     type.value = selected
     $('#task-list').replaceChildren(
         ...result.items.map((task) => {
-            const node = button('', () => loadTask(id, task.id).catch(showError), 'list-row task-list-entry')
+            const node = button('', () => chooseTask(id, task.id).catch(showError), 'list-row task-list-entry')
             node.dataset.task = String(task.id)
             node.setAttribute('aria-pressed', String(state.taskSelection?.item.id === task.id))
             node.append(
@@ -911,6 +930,10 @@ function filterTaskNodes() {
     }
     for (const connector of document.querySelectorAll('.task-connector'))
         connector.hidden = !visible.has(connector.dataset.from) || !visible.has(connector.dataset.to)
+}
+async function chooseTask(id, taskId) {
+    if (state.taskSelection?.item.id === taskId && unsavedChanges(['task']).length) return
+    if (await confirmDiscard('切换任务', ['task'])) await loadTask(id, taskId)
 }
 async function loadTask(id, taskId) {
     resetTaskEditor()
@@ -1791,6 +1814,14 @@ $('#cancel-preview').addEventListener('click', () => {
         void closePreviewDialog()
     }
 })
+$('#discard-dialog form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    answerDiscard(event.submitter?.value === 'discard')
+})
+$('#discard-dialog').addEventListener('cancel', (event) => {
+    event.preventDefault()
+    answerDiscard(false)
+})
 $('#preview-dialog').addEventListener('cancel', (event) => {
     event.preventDefault()
     if (state.busy || previewClosing) return
@@ -1805,6 +1836,10 @@ $('#preview-dialog').addEventListener('close', () => {
     state.rollbackBackup = null
 })
 $('#refresh-records').addEventListener('click', () => loadRecords().catch(showError))
+window.addEventListener('beforeunload', (event) => {
+    // Browsers show their own wording here; custom text is not supported.
+    if (state.csrf && unsavedChanges().length) event.preventDefault()
+})
 window.addEventListener('hashchange', () => {
     if (state.csrf && location.hash.slice(1) !== state.page) navigate(location.hash.slice(1)).catch(showError)
 })
