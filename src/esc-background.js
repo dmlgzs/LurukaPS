@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { readDraftField } from './query-draft.js'
+import { taskIdIndex } from './task-id-index.js'
 import { ensure } from './handlers/common.js'
 const catalogs = new WeakMap()
 const uint = (n) => Number.isInteger(n) && n >= 0 && n <= 0x7fffffff
@@ -54,9 +55,7 @@ function eligible(row, state, source) {
     return row.terms.every(([kind, id, amount, ...extra]) => {
         if (extra.length || !uint(id) || id === 0) return false
         if (kind === 2007) {
-            source.tasks ??= new Set(
-                (readDraftField(state, 'taskRecords') ?? []).filter((r) => r.count > 0).map((r) => r.task_id),
-            )
+            source.tasks ??= taskIdIndex(readDraftField(state, 'taskRecords') ?? [], true)
             return amount === undefined && source.tasks.has(id)
         }
         if (!uint(amount) || amount === 0) return false

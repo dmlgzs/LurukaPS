@@ -4,8 +4,13 @@ import { ensure } from './handlers/common.js'
 // Local policy: HomeDrop's unweighted List<int> selects one uniform list slot.
 // The current10087 text proves one random candidate and total10/hour, not the
 // official relative weights. TODO: replace only with authoritative weights.
+const checked = new WeakMap()
 export function collectionDropIds(tables, drop) {
     const raw = String(drop.itemId ?? '')
+    // Every request plans every station. One table row needs one check.
+    if (!checked.has(tables)) checked.set(tables, new WeakMap())
+    const known = checked.get(tables).get(drop)
+    if (known?.raw === raw && known.type === drop.itemType) return known.ids
     ensure(
         [3, 10, 14].includes(drop.itemType) && /^\d+(\|\d+)*$/.test(raw),
         `Invalid collection drop identity list (drop ${drop.id})`,
@@ -23,6 +28,7 @@ export function collectionDropIds(tables, drop) {
         `Collection drop candidate configuration is missing (drop ${drop.id})`,
         ErrorCode.GameConfig,
     )
+    checked.get(tables).set(drop, { raw, type: drop.itemType, ids: Object.freeze(ids) })
     return ids
 }
 export const collectionItemMatches = (item, product, type, id) =>

@@ -131,6 +131,17 @@ export function carryDamageJournal(base, draft) {
     source.owned.clear()
     attach(draft, source.blocks.slice(), source.size)
 }
+// Lend an untouched effect or receipt history to a private image of the same
+// battle. Reading it instead would flatten the original, and the next report
+// would have to split it into blocks again.
+export function carryHistory(base, draft, name) {
+    const field = name === 'elements' ? effects : name === 'serverBreakHurtReceipts' ? receipts : null
+    const source = field?.active(base)
+    if (!source) return false
+    source.owned.clear()
+    field.attach(draft, source.blocks.slice(), source.size, source.top)
+    return true
+}
 export function sharesDamageJournal(base, draft) {
     const a = active(base)
     if (!a) return false

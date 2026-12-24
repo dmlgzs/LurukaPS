@@ -24,7 +24,7 @@ function model(tables) {
         if (!groups.has(key)) groups.set(key, [])
         groups.get(key).push(binding)
     }
-    const result = { bindings: catalogue.bindings, groups }
+    const result = { bindings: catalogue.bindings, groups, signatures: new WeakMap() }
     models.set(tables, result)
     return result
 }
@@ -47,10 +47,15 @@ export function worldPointCompletionRule(tables, tokens) {
     )
 }
 export function worldPointCompletionSignature(tables, state) {
-    const owned = unlockedPoints(state)
-    return model(tables)
-        .bindings.map((row) => Number(!row.locked || owned.has(row.pointId)))
-        .join('')
+    const { bindings, signatures } = model(tables),
+        points = state.world && readDraftField(state.world, 'points'),
+        known = points && signatures.get(points)
+    if (known) return known
+    const owned = unlockedPoints(state),
+        signature = bindings.map((row) => Number(!row.locked || owned.has(row.pointId))).join('')
+    // A committed list is sealed; it changes only by being replaced.
+    if (Object.isFrozen(points)) signatures.set(points, signature)
+    return signature
 }
 export function worldPointCompletionValue(tables, state, tokens, facts = new Map()) {
     if (!worldPointCompletionRule(tables, tokens)) return null

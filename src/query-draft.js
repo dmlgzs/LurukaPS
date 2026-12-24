@@ -1,5 +1,5 @@
 import { copyData } from './plain-data.js'
-import { forkCombatJournal, carryDamageJournal } from './damage-journal.js'
+import { forkCombatJournal, carryDamageJournal, carryHistory } from './damage-journal.js'
 import { trackedRows, registerBagView, registerDraftView, readDraftField } from './dirty-rows.js'
 import { manageWorld, worldView, aliasWorldDraft } from './world-object-draft.js'
 import { managePets, petView, petProjection, aliasPetDraft } from './roster-draft.js'
@@ -130,6 +130,7 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
                 carryDamageJournal(base, result)
                 continue
             }
+            if (scope === 'combat' && borrowed(key) && carryHistory(base, result, key)) continue
             const child = branches.get(key)
             const value = borrowed(key) ? base[key] : key === 'pets' && managedRows ? petProjection(state) : view(key)
             const next = child && child.state === value ? child.projection(runtime, writes) : value
