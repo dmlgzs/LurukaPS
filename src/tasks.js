@@ -194,7 +194,7 @@ export function conditionValue(condition, state, context) {
     }
     if (condition.conditionId === 12017) {
         const dungeon = base.__type_TaskCondDungeonData
-        const clear = state.storyCampaignClears?.[dungeon?.dungeonId]
+        const clear = readDraftField(state, 'storyCampaignClears')?.[dungeon?.dungeonId]
         return [true, 1].includes(dungeon?.isOver) && clear && clear.count >= Math.max(1, dungeon.count ?? 1) ? 1 : 0
     }
     if (condition.conditionId === 2518) {

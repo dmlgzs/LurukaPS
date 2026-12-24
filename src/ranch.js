@@ -1,3 +1,4 @@
+import { isQueryDraft } from './query-draft.js'
 import {
     ranchBonusEnabled,
     validateRanchBonus,
@@ -311,7 +312,11 @@ export function writableRanch(state, blockId) {
         ...(ranch.claimedEggGuids ? { claimedEggGuids: ranch.claimedEggGuids.slice() } : {}),
         ...(ranch.bonus !== undefined ? { bonus } : {}),
     }
-    state.home = { ...state.home, ranches: { ...state.home.ranches, [blockId]: draft } }
+    const ranches = { ...state.home.ranches, [blockId]: draft }
+    // A request draft already owns its home and loads the other parts on
+    // demand. Spreading it would copy every building, stock and recipe.
+    if (isQueryDraft(state.home)) state.home.ranches = ranches
+    else state.home = { ...state.home, ranches }
     return draft
 }
 export function ranchDue(tables, state, now) {

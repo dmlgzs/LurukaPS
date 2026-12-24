@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { readTable } from './table-source.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure, GameError } from './handlers/common.js'
@@ -61,7 +62,7 @@ function roster(state) {
     return { manager_type: 1, group_id: manager.cur_group, slots }
 }
 export function repeatFormationIsLocked(tables, state) {
-    const run = state.entrust?.run
+    const run = readDraftField(state, 'entrust')?.run
     if (run?.kind !== 'repeat' || run.map_id !== state.world.map_id) return false
     const route = repeatDungeon(tables, run.dungeon_id),
         city = route?.tables.find('world_city', run.map_id)

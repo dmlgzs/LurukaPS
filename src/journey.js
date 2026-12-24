@@ -337,7 +337,7 @@ function permanentPets(state) {
     return (petView(state) ?? []).filter((p) => !p.trail && !trial.has(String(p.guid)))
 }
 function petTeamSelection(state) {
-    const manager = effectiveFormationManager(state),
+    const manager = effectiveFormationManager(state, true),
         group = manager?.groups.find((row) => row.id === manager.cur_group),
         ids = (group?.heros ?? [])
             .filter((slot) => String(slot.hero_id ?? '0') !== '0')

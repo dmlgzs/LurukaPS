@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { capturedPetVarieties } from './capture-variety.js'
@@ -24,7 +25,7 @@ export function achievementStateValue(tables, state, tokens, facts) {
     if (kind === 12046) value = capturedPetVarieties(tables, state)
     else if (kind === 12072) value = worldChestsOpened(tables, state)
     else if (kind === 13104) {
-        const maps = state.exploration?.map_info ?? []
+        const maps = readDraftField(state, 'exploration')?.map_info ?? []
         ensure(Array.isArray(maps), 'Invalid achievement exploration history', ErrorCode.GameConfig)
         const matching = maps.filter((row) => row?.map_id === id)
         ensure(matching.length <= 1, 'Duplicate achievement exploration map', ErrorCode.GameConfig)

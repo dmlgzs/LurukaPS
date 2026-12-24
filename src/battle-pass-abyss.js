@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { abyssTables } from './abyss-catalog.js'
 import { activeAbyssRotation } from './abyss-rotation.js'
 
@@ -22,8 +23,9 @@ export function battlePassAbyssRule(tables, row, tokens) {
 export function battlePassAbyssValue(tables, state, id, now) {
     const level = abyssTables(tables).find('abbys_level', id)
     if (!level) return 0
-    if (level.mode !== 3) return Number(state.abyss?.modes?.[level.mode]?.levels?.[id]?.passed === true)
+    const abyss = readDraftField(state, 'abyss')
+    if (level.mode !== 3) return Number(abyss?.modes?.[level.mode]?.levels?.[id]?.passed === true)
     const rotation = activeAbyssRotation(abyssTables(tables), now)
     if (!rotation || !String(rotation.level).split('|').map(Number).includes(id)) return 0
-    return Number(state.abyss?.rotation?.id === rotation.id && state.abyss.rotation.levels?.[id]?.passed === true)
+    return Number(abyss?.rotation?.id === rotation.id && abyss.rotation.levels?.[id]?.passed === true)
 }

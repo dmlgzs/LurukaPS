@@ -209,9 +209,16 @@ function checkedIds(values) {
     valid(ids.size === values.length, invalidProgress)
     return ids
 }
+// A committed row is immutable and keeps its identity until it changes.
+const checkedRows = new WeakMap()
+const sealedProgress = (row) =>
+    Object.isFrozen(row) &&
+    [row.unlocked, row.opaqueLocked, row.retiredUnlocked ?? row.unlocked].every((ids) => Object.isFrozen(ids))
 function readProgress(state) {
     const row = readDraftField(state, 'systemUnlockProgress'),
-        mode = starterProfileMode(state)
+        mode = starterProfileMode(state),
+        known = object(row) && checkedRows.get(row)
+    if (known && known.row.profileMode === mode) return known
     valid(
         object(row) &&
             row.version === 1 &&
@@ -229,7 +236,9 @@ function readProgress(state) {
         !row.opaqueLocked.some((id) => open.has(id) || retired.has(id)) && !row.unlocked.some((id) => retired.has(id)),
         'Saved system unlock identity sets conflict',
     )
-    return { row, open, opaque }
+    const progress = { row, open, opaque }
+    if (sealedProgress(row)) checkedRows.set(row, progress)
+    return progress
 }
 function priorProjection(state, row) {
     const locks = savedLockList(state),
@@ -273,7 +282,9 @@ export class SystemUnlocks {
         )
         return open.has(id)
     }
+    #directories = new WeakSet()
     #checkDirectory(row) {
+        if (this.#directories.has(row)) return row
         valid(row.sourceHash === this.model.hash, 'System unlock source needs preparation before current access')
         valid(
             row.unlocked.every((id) => this.model.byId.has(id)) &&
@@ -281,6 +292,7 @@ export class SystemUnlocks {
                 (row.retiredUnlocked ?? []).every((id) => !this.model.byId.has(id)),
             'Saved system unlock directory membership is malformed',
         )
+        if (sealedProgress(row)) this.#directories.add(row)
         return row
     }
     migrateSource(state, original) {

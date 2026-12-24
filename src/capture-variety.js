@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -17,7 +18,7 @@ export function capturedPetVarieties(tables, state) {
         )
         catalogs.set(tables, ids)
     }
-    const receipts = state.petCaptureResults ?? {}
+    const receipts = readDraftField(state, 'petCaptureResults') ?? {}
     ensure(
         receipts && typeof receipts === 'object' && !Array.isArray(receipts),
         'Invalid capture species history',

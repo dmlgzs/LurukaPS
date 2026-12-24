@@ -77,7 +77,10 @@ export function deliveryRequirements(condition) {
 export function deliveryComplete(state, condition, context) {
     if (!context) return false
     const spec = deliveryRequirements(condition),
-        record = state.taskDeliveries?.[deliveryKey(state, context.taskId, context.nodeId, context.index)] || {}
+        record =
+            readDraftField(state, 'taskDeliveries')?.[
+                deliveryKey(state, context.taskId, context.nodeId, context.index)
+            ] || {}
     if (spec.mode === 'exact') return [...spec.requirements].every(([key, n]) => (record[key] || 0) >= n)
     return Object.values(record).reduce((sum, n) => sum + n, 0) >= spec.total
 }

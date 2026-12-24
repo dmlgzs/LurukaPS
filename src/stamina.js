@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards } from './rewards.js'
@@ -29,7 +30,7 @@ function day(data, now) {
     return Math.floor((now + (8 - data.hour) * 3600) / 86400)
 }
 function attributes(state) {
-    const attrs = state.player?.attr_infos?.attrs,
+    const attrs = state.player && readDraftField(state.player, 'attr_infos')?.attrs,
         values = new Map()
     ensure(Array.isArray(attrs), 'Missing stamina resource attributes', ErrorCode.GameConfig)
     for (const attr of attrs)
