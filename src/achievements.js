@@ -7,6 +7,7 @@ import {
     pendingAchievementSources,
     acceptAchievementSources,
     sealProgressRows,
+    recordObservedLedger,
 } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { compileCurrentFinishCondition, currentFinishEvaluator } from './finish-condition-service.js'
@@ -341,7 +342,9 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
         changed.push(row.id)
         if (evaluated.complete === true) newlyFinished?.push(row.id)
     }
-    sealProgressRows(previous, readDraftField(ledger, 'entries'), changed)
+    const entries = readDraftField(ledger, 'entries')
+    sealProgressRows(previous, entries, changed)
+    if (changed.length) recordObservedLedger(previous, entries)
     return changed
 }
 

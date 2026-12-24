@@ -1,3 +1,4 @@
+import { equalData } from './plain-data.js'
 import { requestRowWrite, requestProgressWrite, recordRequestSource } from './request-writes.js'
 // Revision tokens never retain a save or a previous row. Only immutable
 // dictionaries originating in the published index qualify for sparse writes.
@@ -48,6 +49,31 @@ export function markAchievementSource(state, source) {
     const prior = achievementChanges.get(state)
     if (prior && !prior.dirty.has(source))
         achievementChanges.set(state, { ...prior, dirty: new Set(prior.dirty).add(source) })
+}
+// The observer writes only values it has just computed. Record which ledgers it
+// produced from which, so its own progress is not mistaken for an outside edit
+// that would require every achievement to be computed again. Tokens never hold
+// a ledger, and a long chain simply falls back to the full observation.
+const observedLedgers = new WeakMap()
+function ledgerToken(entries) {
+    let token = observedLedgers.get(entries)
+    if (!token) observedLedgers.set(entries, (token = { parent: null, depth: 0 }))
+    return token
+}
+export function recordObservedLedger(previous, next) {
+    if (!previous || previous === next || !Object.isFrozen(previous) || !Object.isFrozen(next)) return
+    const parent = ledgerToken(previous)
+    observedLedgers.set(next, parent.depth < 64 ? { parent, depth: parent.depth + 1 } : { parent: null, depth: 0 })
+}
+export function onlyObserved(before, after) {
+    const { entries: previous, ...header } = before ?? {},
+        { entries: next, ...current } = after ?? {}
+    if (!previous || !next || !equalData(header, current)) return false
+    if (previous === next) return true
+    const stop = observedLedgers.get(previous)
+    let token = observedLedgers.get(next)
+    while (token && token !== stop) token = token.parent
+    return !!token && Object.isFrozen(previous) && Object.isFrozen(next)
 }
 export function pendingAchievementSources(state, tables, now, deadlines, ordinary = false) {
     const prior = achievementChanges.get(state)
