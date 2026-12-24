@@ -15,6 +15,7 @@ function close() {
 function open() {
     db = new Database(workerData, { fileMustExist: true, timeout: 5000 })
     db.pragma('foreign_keys = ON')
+    db.pragma('synchronous = FULL')
     const current = db.pragma('user_version', { simple: true }) === 5
     const writeSections = current ? changeWriter(db) : sectionWriter(db)
     return batchWriter(db, writeSections, current)

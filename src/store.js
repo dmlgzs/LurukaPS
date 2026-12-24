@@ -26,6 +26,7 @@ import {
 import { serialize } from 'node:v8'
 import { sealSession, openSession } from './session-snapshot.js'
 import { isDeepStrictEqual } from 'node:util'
+import { selectJournalMode } from './journal-mode.js'
 import { matchesEnergyRoster } from './roster-index.js'
 import { playerWriter, batchCommitted } from './player-writer.js'
 import { randomUUID, createHash } from 'node:crypto'
@@ -170,6 +171,7 @@ export class Store {
     }
     #sections
     #lock
+    #wal = false
     #connections = new Map()
     #conflicts = new Map()
     #failedRevisions
@@ -322,6 +324,7 @@ export class Store {
         if (this.#maps.has(id)) this.#locate(id, newerDraft ? newerDraft.state.world?.map_id : indexedMap(index))
         const connection = this.#connections.get(id)
         if (connection) {
+            connection.accepted = undefined
             connection.revision = revision
             const session = index?.session?.scope === connection.scope ? index.session : undefined
             connection.values = session?.values
@@ -390,7 +393,10 @@ export class Store {
         try {
             const { prepareStorage } = await import('./storage-upgrade.js')
             await prepareStorage(file, logger)
-            const store = new Store(file, settings)
+            const store = new Store(file, {
+                ...settings,
+                journalMode: selectJournalMode(options?.journalMode, file, logger),
+            })
             store.#lock = lock
             return store
         } catch (error) {
@@ -398,25 +404,42 @@ export class Store {
             throw error
         }
     }
-    constructor(filename, { flushIntervalMs = 5000, exclusive = false, layoutVersion, maxPendingAccounts = 64 } = {}) {
+    constructor(
+        filename,
+        {
+            flushIntervalMs = 5000,
+            exclusive = false,
+            layoutVersion,
+            maxPendingAccounts = 64,
+            journalMode = 'delete',
+        } = {},
+    ) {
+        if (journalMode !== 'delete' && journalMode !== 'wal') throw Error('Unknown database journal mode')
         if (!Number.isInteger(flushIntervalMs) || flushIntervalMs < 1000 || flushIntervalMs > 60000)
             throw Error('Invalid deferred flush interval')
         if (filename !== ':memory:') fs.mkdirSync(path.dirname(filename), { recursive: true })
         if (exclusive && filename !== ':memory:') this.#lock = Store.#acquire(filename)
         try {
-            this.#open(filename, flushIntervalMs, layoutVersion, maxPendingAccounts)
+            this.#open(filename, flushIntervalMs, layoutVersion, maxPendingAccounts, journalMode)
         } catch (error) {
             this.db?.close()
             this.#lock?.close()
             throw error
         }
     }
-    #open(filename, flushIntervalMs, layoutVersion, maxPendingAccounts) {
+    #open(filename, flushIntervalMs, layoutVersion, maxPendingAccounts, journalMode) {
         this.db = new Database(filename)
         this.db.pragma('foreign_keys = ON')
         this.db.pragma('busy_timeout = 5000')
-        // DELETE journal also works on VMware shared folders; use a local disk for production.
-        this.db.pragma('journal_mode = DELETE')
+        // DELETE also works on VMware shared folders and leaves a single file for
+        // offline tools. The server asks for WAL after checking the location.
+        this.#wal = this.db.pragma('journal_mode = ' + journalMode, { simple: true }) === 'wal'
+        // better-sqlite3 lowers this to NORMAL for WAL. Accepted commits must
+        // still survive a power loss, exactly as they did with DELETE.
+        this.db.pragma('synchronous = FULL')
+        // Leave routine checkpoints to the writer thread. This bound only
+        // applies if that thread has had nothing to write for a long time.
+        if (this.#wal) this.db.pragma('wal_autocheckpoint = 8000')
         const version = this.db.pragma('user_version', { simple: true })
         if (layoutVersion !== undefined && layoutVersion !== 5 && layoutVersion !== 4)
             throw Error('Unknown storage layout')
@@ -766,6 +789,21 @@ export class Store {
         }
         return this.playerById.get(id)
     }
+    // A completed flush without a newer edit leaves the accepted draft equal to
+    // the saved row. Keep it as the next base, exactly as a flush overtaken by
+    // an edit does, instead of decoding the whole save again. Revision, header
+    // and connection must all still match; reconnects always decode.
+    #retainAccepted(id, revision, state) {
+        const owner = this.#connections.get(id)
+        if (this.layoutVersion === 5 && owner?.revision === revision && !this.pending.has(id))
+            owner.accepted = { revision, state }
+    }
+    #acceptedRead(id, row) {
+        const owner = this.#connections.get(id),
+            accepted = owner?.accepted
+        if (accepted && accepted.revision === row.revision && owner.revision === row.revision)
+            return forkAchievementSources(owner, accepted.state, true)
+    }
     #sceneRead(id, row) {
         const owner = this.#connections.get(id)
         if (owner?.observation && owner.resident?.header === row && owner.revision === row.revision)
@@ -790,7 +828,7 @@ export class Store {
                 const row = this.#savedRow(id)
                 if (!row) throw Error('Player not found')
                 state =
-                    (cacheKey && this.#sceneRead(id, row)) ||
+                    (cacheKey && (this.#sceneRead(id, row) ?? this.#acceptedRead(id, row))) ||
                     this.#decode(id, row, true, cacheKey ? { sessionRead: true } : undefined)
                 // Opt-in snapshots belong to their live owner, not a global
                 // profile cache. Only trusted read-only callbacks may borrow them.
@@ -1257,6 +1295,7 @@ export class Store {
             const base =
                     pending?.state ??
                     (movementOnly && fork ? this.#sceneRead(id, row) : undefined) ??
+                    this.#acceptedRead(id, row) ??
                     this.#decode(id, row, true),
                 revision = pending?.revision ?? row.revision
             const localDraft = local ? queryDraft(base, managedRows, true) : undefined
@@ -1306,6 +1345,7 @@ export class Store {
                         const next = (pending?.revision ?? revision) + 1
                         this.#publish(id, next, committed.journal, committed.index)
                         retainSnapshot(this.#flushed, id, next, committed)
+                        if (!localDraft) this.#retainAccepted(id, next, state)
                     }
                 }
                 if (commitOwner && this.#flight && this.layoutVersion === 5) {
@@ -1895,6 +1935,7 @@ export class Store {
             if (!newer) {
                 this.pending.delete(id)
                 retainSnapshot(this.#flushed, id, revision + 1, row)
+                this.#retainAccepted(id, revision + 1, pending.state)
             } else if (logs.length && pending.logs) {
                 const saved = new Set(logs)
                 pending.logs = pending.logs.filter((entry) => !saved.has(entry))
@@ -1932,8 +1973,10 @@ export class Store {
         this.#flushed = flushed
         for (const [id, detail] of published) {
             this.#publish(id, detail[0], detail[1], detail[2], undefined, false)
+            const { state } = this.pending.get(id)
             this.savedReadTokens.delete(id)
             this.pending.delete(id)
+            this.#retainAccepted(id, detail[0], state)
         }
     }
     // Called after the server has stopped all request and timer producers.
@@ -1982,6 +2025,15 @@ export class Store {
         this.#sections.clear?.()
         this.#writer?.terminate()
         this.#writer = undefined
+        if (this.#wal) {
+            // Fold the log back so a stopped server leaves one portable file.
+            // Another reader only postpones this; the log itself stays valid.
+            try {
+                this.db.pragma('journal_mode = DELETE')
+            } catch (error) {
+                console.warn('Database log retained: ' + error.message)
+            }
+        }
         this.db.close()
         this.#lock?.close()
     }

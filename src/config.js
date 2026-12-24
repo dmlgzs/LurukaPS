@@ -94,6 +94,8 @@ export function configuration({ adminByDefault = false } = {}) {
         )
     // The CLI opts into the default listener; embedded callers retain explicit
     // control over management ports instead of opening one during test setup.
+    const journalMode = environment('AZUR_JOURNAL_MODE') || 'wal'
+    if (journalMode !== 'wal' && journalMode !== 'delete') throw Error('Invalid AZUR_JOURNAL_MODE')
     const adminSetting = environment('AZUR_ADMIN_ENABLED'),
         adminEnabled = adminSetting === undefined ? adminByDefault : adminSetting === '1',
         configuredAdminKey = environment('AZUR_ADMIN_KEY') || '',
@@ -114,6 +116,7 @@ export function configuration({ adminByDefault = false } = {}) {
         strongEncryption: environment('AZUR_STRONG_ENCRYPTION') === '1',
         stateFlushMs: integer('AZUR_STATE_FLUSH_MS', 5000),
         maxPendingAccounts: integer('AZUR_MAX_PENDING_ACCOUNTS', 64),
+        journalMode,
         host: environment('AZUR_HOST') || '127.0.0.1',
         gamePort: port('AZUR_GAME_PORT', 20002),
         httpPort: port('AZUR_HTTP_PORT', 20001),

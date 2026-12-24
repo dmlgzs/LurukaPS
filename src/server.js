@@ -112,6 +112,7 @@ export async function startServer(config, logger = console) {
             {
                 flushIntervalMs: config.stateFlushMs ?? 5000,
                 maxPendingAccounts: config.maxPendingAccounts,
+                journalMode: config.journalMode ?? 'wal',
             },
             logger,
         ),
