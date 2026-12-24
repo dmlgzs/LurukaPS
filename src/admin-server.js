@@ -261,6 +261,9 @@ export async function startAdminServer(config, dependencies, logger = console) {
                         json(200, gm.resources(type, query, pageNumber(url), category))
                         return
                     }
+                    case '/api/admin/mail-limits':
+                        json(200, gm.mailLimits())
+                        return
                     case '/api/admin/commands':
                         json(200, { items: adminCommands })
                         return
@@ -286,6 +289,12 @@ export async function startAdminServer(config, dependencies, logger = console) {
             if (req.method === 'POST' && url.pathname === '/api/admin/execute') {
                 const body = await jsonBody(req)
                 const result = await write(() => gm.execute(body))
+                json(result.status, result.body)
+                return
+            }
+            if (req.method === 'POST' && url.pathname === '/api/admin/mail') {
+                const body = await jsonBody(req, 64 * 1024)
+                const result = await write(() => gm.sendMail(body))
                 json(result.status, result.body)
                 return
             }

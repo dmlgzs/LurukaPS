@@ -3,6 +3,7 @@ import { syncBattle } from './battle.js'
 import { initializeFlightMount } from './mounts.js'
 import { gmRosterCatalogue } from './gm-roster-catalogue.js'
 import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
+import { adminMailLimits, appendAdminMail, parseAdminMail } from './admin-mail.js'
 
 export const adminCommands = [
     ['item', '发放物品', ['id', '数量'], ['additem'], false, true],
@@ -241,7 +242,85 @@ export class AdminGM {
         }
     }
     execute(input) {
-        const { playerId, expectedOnline, requestId } = input
+        const { playerId } = input
+        const { name, args, definition } = parseAdminCommand(input.command, input.args)
+        const request = {
+            command: Buffer.from(name).toString('base64'),
+            args: args.map((value) => Buffer.from(value).toString('base64')),
+        }
+        const entry = this.protocol.byName.get('CSProtoGMCommand')
+        return this.perform(input, {
+            name,
+            args,
+            fingerprint: [name, args],
+            check: (live) => {
+                if (!live && (!definition.offline || (name === 'give' && ![1, 3, 5, 9, 10].includes(Number(args[0])))))
+                    throw new AdminError(409, '该操作需要玩家在线；离线仅支持物品、货币、角色、奇波和灵子发放')
+            },
+            message: (output) => {
+                const packet = output.find((value) => value.id === this.protocol.byName.get('CSProtoGMCommandsSync').id)
+                const result = packet && this.protocol.decode(this.protocol.byId.get(packet.id).rsp, packet.payload)
+                return result ? Buffer.from(result.result, 'base64').toString('utf8') : '执行成功'
+            },
+            online: (live) =>
+                this.game.dispatch(live.session, {
+                    id: entry.id,
+                    seq: 0,
+                    payload: this.protocol.encode(entry.req, request),
+                }),
+            offline: () =>
+                this.store.transact(playerId, entry.id, (state) => {
+                    const output = []
+                    const push = (key, data) => output.push(this.game.packet(key, data))
+                    const context = {
+                        id: playerId,
+                        state,
+                        tables: this.game.tables,
+                        now: this.game.clock(),
+                        push,
+                        pushBefore: push,
+                    }
+                    this.runner.run(context, [request])
+                    if (name === 'give' && Number(args[0]) === 5) initializeFlightMount(this.game.tables, state)
+                    // Persist derived owned-actor vitals without running any online observers.
+                    if (name === 'give' && [1, 5].includes(Number(args[0]))) syncBattle(context)
+                    return output
+                }),
+        })
+    }
+    mailLimits() {
+        return adminMailLimits(this.game.tables)
+    }
+    sendMail(input) {
+        const { tables } = this.game
+        const mail = parseAdminMail(tables, input.mail, (type, id) => {
+            if (![1, 3, 5, 9, 10].includes(type)) return undefined
+            if (!this.catalogue?.has(type)) this.resources(type, '', 1)
+            return this.catalogue.get(type).find((row) => row.id === id)
+        })
+        return this.perform(input, {
+            name: 'mail',
+            args: [JSON.stringify(mail)],
+            fingerprint: ['mail', mail],
+            message: () =>
+                `邮件「${mail.title}」已发送${mail.rewards.length ? `，附件 ${mail.rewards.length} 种` : ''}`,
+            online: (live) =>
+                this.game.dispatchAdminEdit(live.session, (context) => {
+                    const saved = appendAdminMail(tables, context.state, this.store, mail, context.now)
+                    context.push('CSProtoMailSync', { mails: [saved] })
+                }),
+            offline: () =>
+                this.store.transact(input.playerId, 0, (state) => {
+                    appendAdminMail(tables, state, this.store, mail, this.game.clock())
+                    return []
+                }),
+        })
+    }
+    // Runs one administrative write with its durable request ID and audit row.
+    perform(
+        { playerId, expectedOnline, requestId },
+        { name, args, fingerprint: content, check, message, online, offline },
+    ) {
         if (
             !Number.isSafeInteger(playerId) ||
             playerId < 1 ||
@@ -250,8 +329,7 @@ export class AdminGM {
             !/^[a-zA-Z0-9-]{16,80}$/.test(requestId)
         )
             throw new AdminError(400, '玩家、在线状态或请求 ID 无效')
-        const { name, args, definition } = parseAdminCommand(input.command, input.args)
-        const fingerprint = JSON.stringify([playerId, expectedOnline, name, args])
+        const fingerprint = JSON.stringify([playerId, expectedOnline, ...content])
         const previous = this.find.get(requestId)
         if (previous) {
             if (previous.fingerprint !== fingerprint) throw new AdminError(409, '请求 ID 已用于其他操作')
@@ -277,62 +355,28 @@ export class AdminGM {
             this.player(playerId)
             const live = this.connection(playerId)
             if (!!live !== expectedOnline) throw new AdminError(409, '玩家在线状态已变化，请刷新预览后重新提交')
-            if (!live && (!definition.offline || (name === 'give' && ![1, 3, 5, 9, 10].includes(Number(args[0])))))
-                throw new AdminError(409, '该操作需要玩家在线；离线仅支持物品、货币、角色、奇波和灵子发放')
-            const request = {
-                command: Buffer.from(name).toString('base64'),
-                args: args.map((value) => Buffer.from(value).toString('base64')),
-            }
-            const entry = this.protocol.byName.get('CSProtoGMCommand')
+            check?.(live)
             const packets = this.store.withCommitHook(
                 playerId,
                 (output) => {
-                    const packet = output.find(
-                        (value) => value.id === this.protocol.byName.get('CSProtoGMCommandsSync').id,
-                    )
-                    const result = packet && this.protocol.decode(this.protocol.byId.get(packet.id).rsp, packet.payload)
                     body = {
                         requestId,
                         playerId,
                         mode,
                         persisted: true,
                         sync: live ? 'pending' : 'next-login',
-                        message: result ? Buffer.from(result.result, 'base64').toString('utf8') : '执行成功',
+                        message: message(output),
                     }
                     save(body, 200)
                 },
-                () => {
-                    if (live)
-                        return this.game.dispatch(live.session, {
-                            id: entry.id,
-                            seq: 0,
-                            payload: this.protocol.encode(entry.req, request),
-                        })
-                    return this.store.transact(playerId, entry.id, (state) => {
-                        const output = []
-                        const push = (key, data) => output.push(this.game.packet(key, data))
-                        const context = {
-                            id: playerId,
-                            state,
-                            tables: this.game.tables,
-                            now: this.game.clock(),
-                            push,
-                            pushBefore: push,
-                        }
-                        this.runner.run(context, [request])
-                        if (name === 'give' && Number(args[0]) === 5) initializeFlightMount(this.game.tables, state)
-                        // Persist derived owned-actor vitals without running any online observers.
-                        if (name === 'give' && [1, 5].includes(Number(args[0]))) syncBattle(context)
-                        return output
-                    })
-                },
+                () => (live ? online(live) : offline()),
             )
             if (live) {
                 try {
                     if (
                         !this.deliver(
                             live,
-                            packets.filter((packet) => packet.id !== entry.id),
+                            packets.filter((packet) => packet.id !== this.protocol.byName.get('CSProtoGMCommand').id),
                         )
                     )
                         throw Error('connection unavailable')

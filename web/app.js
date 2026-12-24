@@ -12,6 +12,10 @@ const state = {
     playerPage: 1,
     resourcePage: 1,
     recordPage: 1,
+    mailPage: 1,
+    mailLimits: null,
+    attachments: [],
+    mailUnsent: false,
     assetPage: 1,
     taskPage: 1,
     draft: null,
@@ -32,12 +36,14 @@ const titles = {
     players: '玩家管理',
     saves: '存档管理',
     resources: '资源发放',
+    mail: '自定义邮件',
     tasks: '任务流程',
     commands: '快捷 GM',
     records: '操作记录',
 }
 const PLAYER_KEY = 'lurukaps-gm-player'
 const DRAFT_KEY = 'lurukaps-gm-draft'
+const MAIL_KEY = 'lurukaps-gm-mail'
 const AVATAR = '/gm/assets/starborn-female-avatar-v1.webp'
 const kinds = { 1: '角色', 3: '物品', 5: '奇波', 9: '灵子', 10: '货币' }
 const mobileNavigation = matchMedia('(max-width: 800px)')
@@ -157,7 +163,7 @@ function showLogin() {
 // The session ended on its own: keep the player and every editor so work can go on after login.
 function sessionExpired() {
     if (state.csrf) {
-        const changes = unsavedChanges()
+        const changes = unsavedChanges(allEditors)
         $('#login-notice').hidden = false
         $('#login-notice').textContent = changes.length
             ? `登录已失效。重新登录后可继续编辑未保存的修改：\n${changes.join('\n')}`
@@ -169,6 +175,8 @@ function loggedOut() {
     state.player = null
     state.resource = null
     state.command = ''
+    clearMail()
+    sessionStorage.removeItem(MAIL_KEY)
     state.history = []
     state.pickSignature = ''
     state.resourceMeta = null
@@ -213,7 +221,11 @@ function empty(container, text, action) {
     container.replaceChildren(node)
 }
 function needPlayer(container) {
-    empty(container, '请先选择目标玩家。', button('选择玩家', openPicker, 'primary'))
+    empty(
+        container,
+        '请先选择目标玩家。',
+        button('选择玩家', () => openPicker(), 'primary'),
+    )
 }
 // Keep the previous rows visible while a list reloads, so live search does not flicker.
 async function whileLoading(container, text, load) {
@@ -256,6 +268,8 @@ function playerRow(player, onSelect) {
     return row
 }
 // Editors keep their edits while other pages are open, so all of them are checked by default.
+// A mail draft does not belong to a player, so only leaving the page counts for it.
+const allEditors = ['account', 'asset', 'task', 'mail']
 function unsavedChanges(kinds = ['account', 'asset', 'task']) {
     const account = Object.keys(accountChanges()).length,
         asset = Object.keys(assetChanges()).length,
@@ -266,6 +280,7 @@ function unsavedChanges(kinds = ['account', 'asset', 'task']) {
             asset &&
             `${{ items: '背包物品', pets: '奇波', heroes: '角色' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
         task: task && taskSnapshot() !== task.snapshot && `任务「${task.item.name}」的流程设置`,
+        mail: state.mailUnsent && mailLabel(mailInput()),
     }
     return kinds.map((kind) => labels[kind]).filter(Boolean)
 }
@@ -276,7 +291,7 @@ async function confirmDiscard(action, kinds) {
     if (!changes.length) return true
     const dialog = $('#discard-dialog')
     $('#discard-text').textContent =
-        `${state.player.name || '未命名玩家'}（UID ${state.player.id}）的以下修改尚未保存，${action}后会丢失：`
+        `${state.player ? `${state.player.name || '未命名玩家'}（UID ${state.player.id}）的` : ''}以下修改尚未保存，${action}后会丢失：`
     $('#discard-list').replaceChildren(...changes.map((text) => el('li', '', text)))
     dialog.showModal()
     return new Promise((resolve) => {
@@ -298,6 +313,7 @@ function storedDraft() {
     return draft?.format === 1 ? draft : null
 }
 function saveDraft() {
+    saveMail()
     if (!draftReady) return
     const labels = unsavedChanges()
     if (!labels.length) {
@@ -438,7 +454,9 @@ function closePicker() {
     $('#player-picker').hidden = true
     $('#target-button').setAttribute('aria-expanded', 'false')
 }
-function openPicker() {
+function openPicker(hint = '') {
+    dismissNotice()
+    $('#picker-hint').textContent = hint
     $('#player-picker').hidden = false
     $('#target-button').setAttribute('aria-expanded', 'true')
     $('#picker-query').value = ''
@@ -493,6 +511,7 @@ async function navigate(page) {
     window.scrollTo(0, 0)
     if (page === 'players') await loadPlayers(state.playerPage)
     if (page === 'resources') await loadResources(state.resourcePage)
+    if (page === 'mail') await loadMailResources(state.mailPage)
     if (page === 'records') await loadRecords(state.recordPage)
     if (page === 'tasks') await loadTasks(state.taskPage)
     if (page === 'saves') await loadSaves()
@@ -516,6 +535,7 @@ function renderPlayer() {
     $('#grant-target').textContent = player
         ? `发放给 ${player.name || '未命名玩家'}（UID ${player.id}，${player.online ? '在线' : '离线'}）`
         : '尚未选择目标玩家。'
+    $('#mail-target').textContent = $('#grant-target').textContent.replace(/^发放给/, '发送给')
     renderCommandHint()
     for (const row of document.querySelectorAll('#player-list .player-row')) {
         const selected = Number(row.dataset.player) === player?.id
@@ -1340,6 +1360,30 @@ const quantityPresets = { 3: [1, 10, 100, 999], 10: [100, 1000, 10000, 100000], 
 function resourceType() {
     return document.querySelector('#resource-types input:checked')?.value ?? '3'
 }
+function renderResourceTypes(container, name, types) {
+    const selected = container.querySelector('input:checked')?.value ?? '3'
+    container.replaceChildren(
+        container.querySelector('legend'),
+        ...types.map((row) => {
+            const label = el('label'),
+                input = el('input')
+            input.type = 'radio'
+            input.name = name
+            input.value = String(row.id)
+            input.checked = input.value === selected
+            label.append(input, el('span', '', row.name))
+            return label
+        }),
+    )
+}
+function resourceButton(resource, action) {
+    const node = button('', action, 'resource-item')
+    node.dataset.rarity = resource.rarity || ''
+    node.append(el('strong', '', resource.name))
+    if (resource.rarity) node.append(el('span', 'rarity', `稀有度 ${resource.rarity}`))
+    node.append(el('small', '', `${resource.categoryName || kinds[resource.type]} · ID ${resource.id}`))
+    return node
+}
 function renderResourceChoice() {
     const resource = state.resource,
         choice = $('#resource-choice')
@@ -1371,20 +1415,7 @@ async function loadResources(page = 1) {
         const metadata = await api('resource-categories')
         if (version !== resourceSearchVersion) return
         state.resourceMeta = metadata
-        const selectedType = resourceType()
-        $('#resource-types').replaceChildren(
-            $('#resource-types legend'),
-            ...metadata.types.map((row) => {
-                const label = el('label'),
-                    input = el('input')
-                input.type = 'radio'
-                input.name = 'type'
-                input.value = String(row.id)
-                input.checked = input.value === selectedType
-                label.append(input, el('span', '', row.name))
-                return label
-            }),
-        )
+        renderResourceTypes($('#resource-types'), 'type', metadata.types)
         $('#resource-search select[name="category"]').replaceChildren(
             ...metadata.itemCategories.map((row) => {
                 const option = el('option', '', row.name)
@@ -1405,25 +1436,17 @@ async function loadResources(page = 1) {
     if (version !== resourceSearchVersion) return
     $('#resource-list').replaceChildren(
         ...result.items.map((resource) => {
-            const node = button(
-                '',
-                async () => {
-                    state.resource = resource
-                    for (const item of document.querySelectorAll('.resource-item'))
-                        item.setAttribute('aria-pressed', String(item === node))
-                    renderResourceChoice()
-                    await loadPetAppearance(resource)
-                },
-                'resource-item',
-            )
+            const node = resourceButton(resource, async () => {
+                state.resource = resource
+                for (const item of document.querySelectorAll('#resource-list .resource-item'))
+                    item.setAttribute('aria-pressed', String(item === node))
+                renderResourceChoice()
+                await loadPetAppearance(resource)
+            })
             node.setAttribute(
                 'aria-pressed',
                 String(state.resource?.id === resource.id && state.resource?.type === resource.type),
             )
-            node.dataset.rarity = resource.rarity || ''
-            node.append(el('strong', '', resource.name))
-            if (resource.rarity) node.append(el('span', 'rarity', `稀有度 ${resource.rarity}`))
-            node.append(el('small', '', `${resource.categoryName || kinds[resource.type]} · ID ${resource.id}`))
             return node
         }),
     )
@@ -1561,6 +1584,189 @@ function renderTerminalHint() {
                   .join('　')}`
             : '没有匹配的命令。'
 }
+function mailInput() {
+    const form = $('#mail-form').elements
+    return {
+        sender: form.sender.value,
+        title: form.title.value,
+        content: form.content.value,
+        days: Number(form.days.value),
+        attachments: state.attachments.map(({ type, id, count }) => ({ type, id, count })),
+    }
+}
+function mailLabel(input) {
+    return `邮件「${input.title.trim() || '未填写标题'}」`
+}
+// Everything typed for a mail survives a reload; it stays after sending so the
+// same text can go to another player.
+let mailReady = false
+function saveMail() {
+    if (!mailReady) return
+    const input = mailInput()
+    if (!input.title && !input.content && !state.attachments.length) sessionStorage.removeItem(MAIL_KEY)
+    else
+        sessionStorage.setItem(
+            MAIL_KEY,
+            JSON.stringify({ input, attachments: state.attachments, unsent: state.mailUnsent }),
+        )
+}
+function restoreMail() {
+    if (mailReady) return
+    mailReady = true
+    const saved = JSON.parse(sessionStorage.getItem(MAIL_KEY) ?? 'null')
+    if (!saved) return
+    for (const name of ['sender', 'title', 'content', 'days'])
+        $('#mail-form').elements[name].value = String(saved.input[name])
+    state.attachments = saved.attachments
+    state.mailUnsent = saved.unsent
+    renderAttachments()
+}
+function clearMail() {
+    $('#mail-form').reset()
+    $('#mail-form').elements.sender.value = '系统'
+    $('#mail-error').textContent = ''
+    state.attachments = []
+    state.mailUnsent = false
+    renderAttachments()
+}
+function mailChanged() {
+    state.mailUnsent = true
+    $('#mail-error').textContent = ''
+    renderMailCount()
+}
+function renderMailCount() {
+    const limits = state.mailLimits
+    $('#mail-count').textContent = limits ? `${$('#mail-form').elements.content.value.length} / ${limits.content}` : ''
+    $('#mail-attachment-count').textContent =
+        state.attachments.length && limits ? `${state.attachments.length} / ${limits.attachments} 种` : ''
+}
+function renderAttachments() {
+    const rows = state.attachments.map((item) => {
+        const row = el('div', 'attachment'),
+            copy = el('div'),
+            input = el('input'),
+            remove = button(
+                '',
+                () => {
+                    state.attachments = state.attachments.filter((other) => other !== item)
+                    mailChanged()
+                    renderAttachments()
+                },
+                'icon-remove',
+            )
+        row.dataset.rarity = item.rarity || ''
+        copy.append(
+            el('strong', '', item.name),
+            el('small', '', `${item.categoryName || kinds[item.type]} · ID ${item.id}`),
+        )
+        input.type = 'number'
+        input.min = '1'
+        input.max = item.type === 1 ? '1' : '2147483647'
+        input.step = '1'
+        input.required = true
+        input.value = String(item.count)
+        input.setAttribute('aria-label', `${item.name} 的数量`)
+        input.addEventListener('input', () => {
+            item.count = Number(input.value)
+            mailChanged()
+        })
+        remove.setAttribute('aria-label', `移除 ${item.name}`)
+        remove.append(svgIcon('ui-close', 'icon'))
+        row.append(copy, input, remove)
+        return row
+    })
+    $('#mail-attachments').replaceChildren(...rows)
+    if (!rows.length) empty($('#mail-attachments'), '没有附件。从资源列表点击即可加入。')
+    for (const node of document.querySelectorAll('#mail-resource-list .resource-item'))
+        node.setAttribute(
+            'aria-pressed',
+            String(state.attachments.some((item) => `${item.type}:${item.id}` === node.dataset.resource)),
+        )
+    renderMailCount()
+}
+function addAttachment(resource) {
+    const found = state.attachments.find((item) => item.type === resource.type && item.id === resource.id)
+    if (!found) {
+        if (state.mailLimits && state.attachments.length >= state.mailLimits.attachments)
+            throw new Error(`附件不能超过 ${state.mailLimits.attachments} 种。`)
+        const { type, id, name, categoryName, rarity } = resource
+        state.attachments.push({ type, id, name, categoryName, rarity, count: 1 })
+        mailChanged()
+        renderAttachments()
+    }
+    // Choosing an attached resource again goes to its quantity instead of adding a duplicate.
+    const index = state.attachments.findIndex((item) => item.type === resource.type && item.id === resource.id)
+    $('#mail-attachments').children[index].querySelector('input').select()
+}
+let mailSearchVersion = 0
+async function loadMailResources(page = 1) {
+    state.mailPage = page
+    const version = ++mailSearchVersion
+    if (!state.mailLimits) {
+        const [limits, metadata] = await Promise.all([api('mail-limits'), api('resource-categories')])
+        if (state.mailLimits === null) {
+            state.mailLimits = limits
+            const form = $('#mail-form').elements
+            for (const name of ['sender', 'title', 'content']) form[name].maxLength = limits[name]
+            renderResourceTypes($('#mail-resource-types'), 'mail-type', metadata.types)
+            renderMailCount()
+        }
+        if (version !== mailSearchVersion) return
+    }
+    const type = $('#mail-resource-types input:checked').value,
+        query = $('#mail-resource-search').elements.query.value
+    const list = $('#mail-resource-list')
+    const result = await whileLoading(list, '正在读取当前版本资源…', () =>
+        api(`resources?page=${page}&type=${type}&q=${encodeURIComponent(query)}`),
+    )
+    if (version !== mailSearchVersion) return
+    list.replaceChildren(
+        ...result.items.map((resource) => {
+            const node = resourceButton(resource, () => addAttachment(resource))
+            node.dataset.resource = `${resource.type}:${resource.id}`
+            node.setAttribute(
+                'aria-pressed',
+                String(state.attachments.some((item) => item.type === resource.type && item.id === resource.id)),
+            )
+            return node
+        }),
+    )
+    if (!result.items.length) empty(list, '没有匹配的资源，请调整类别或关键词。')
+    paginate($('#mail-resource-pages'), result, 30, loadMailResources)
+}
+async function previewMail() {
+    $('#mail-error').textContent = ''
+    const mail = mailInput()
+    if (!mail.content.trim() && !mail.attachments.length) throw new Error('正文和附件不能同时为空。')
+    if (/\{[^]*?\}/.test(mail.content)) throw new Error('正文不能包含成对的花括号 { }，客户端会隐藏其中的内容。')
+    if (!state.player) {
+        await openPicker('请先选择目标玩家。')
+        return
+    }
+    state.player = await api(`players/${state.player.id}`)
+    renderPlayer()
+    state.draft = {
+        mailRequest: true,
+        playerId: state.player.id,
+        expectedOnline: state.player.online,
+        mail,
+        requestId: requestId(),
+    }
+    previewRows([
+        ['目标玩家', `${state.player.name || '未命名玩家'} · UID ${state.player.id}`],
+        ['操作', '发送自定义邮件'],
+        ['标题', mail.title],
+        ['发件人', mail.sender],
+        ['有效期', mail.days ? `${mail.days} 天，过期后无法领取附件` : '永久'],
+        ['正文', mail.content || '（无）'],
+        ...state.attachments.map((item, index) => [
+            index ? '' : '附件',
+            `${item.name} × ${item.count.toLocaleString('zh-CN')}`,
+        ]),
+        ['生效方式', state.player.online ? '立即送达在线玩家的邮箱' : '下次登录后在邮箱中显示'],
+    ])
+    openSimplePreview(false)
+}
 function requestId() {
     if (globalThis.crypto?.randomUUID) return crypto.randomUUID()
     // getRandomValues is available on LAN HTTP even where randomUUID is not.
@@ -1568,8 +1774,7 @@ function requestId() {
 }
 async function preview(command, args, label) {
     if (!state.player) {
-        notice('请先选择目标玩家。', true)
-        await openPicker()
+        await openPicker('请先选择目标玩家。')
         return
     }
     state.player = await api(`players/${state.player.id}`)
@@ -1596,14 +1801,17 @@ async function preview(command, args, label) {
         ['生效方式', state.player.online ? '立即保存，向在线客户端推送更新' : '立即保存，下次登录同步'],
     ]
     previewRows(rows)
+    openSimplePreview(definition.confirm)
+}
+function openSimplePreview(confirm) {
     state.rollbackBackup = null
     $('#download-rollback').hidden = true
     $('#risk-check').disabled = false
     $('#risk-label').textContent = '确认目标玩家与操作影响'
     $('#execute-button').disabled = false
-    $('#risk-row').hidden = !definition.confirm
+    $('#risk-row').hidden = !confirm
     $('#risk-check').checked = false
-    $('#risk-check').required = definition.confirm
+    $('#risk-check').required = confirm
     $('#execute-error').textContent = ''
     $('#execute-button').textContent = '确认执行'
     showPreviewDialog()
@@ -1626,13 +1834,18 @@ async function execute(event) {
         const account = state.draft.account
         const asset = state.assetSelection,
             task = state.taskSelection
-        const result = await api(account ? `players/${state.draft.playerId}/account-commit` : 'execute', state.draft)
+        const mail = state.draft.mailRequest
+        const result = await api(
+            account ? `players/${state.draft.playerId}/account-commit` : mail ? 'mail' : 'execute',
+            state.draft,
+        )
         await closePreviewDialog()
         notice(
             `${result.repeated ? '已查询到原请求结果' : '操作已保存'} · UID ${result.playerId}\n${result.message}\n${syncLabels[result.sync] || result.sync}`,
             ['failed', 'pending', 'unknown'].includes(result.sync),
         )
         state.draft = null
+        if (mail) state.mailUnsent = false
         if (account) {
             state.accountProfile = null
             $('#account-editor').hidden = true
@@ -1670,6 +1883,7 @@ const recordLabels = {
     'account-restore': '恢复个人存档',
     'account-asset': '修改存档资产',
     'account-task': '修改任务流程',
+    mail: '发送自定义邮件',
 }
 function recordRow(record) {
     const row = el('article', 'record'),
@@ -1732,6 +1946,7 @@ async function enterWorkspace(csrf) {
             }
         }
     for (const id of ['#account-error', '#asset-error', '#task-error']) $(id).textContent = ''
+    restoreMail()
     renderPlayer()
     const draft = draftReady ? null : storedDraft()
     let report = null
@@ -1779,7 +1994,7 @@ $('#login-form').addEventListener('submit', async (event) => {
     }
 })
 $('#logout').addEventListener('click', async () => {
-    if (!(await confirmDiscard('退出登录'))) return
+    if (!(await confirmDiscard('退出登录', allEditors))) return
     try {
         await api('logout', {})
         loggedOut()
@@ -1974,6 +2189,23 @@ $('#grant-form').addEventListener('submit', (event) => {
     }
     preview('give', args, `发放 ${state.resource.name}${specialLabel} × ${$('#quantity').value}`).catch(showError)
 })
+$('#mail-form').addEventListener('input', (event) => {
+    if (event.target.name) mailChanged()
+})
+$('#mail-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    previewMail().catch((error) => {
+        $('#mail-error').textContent = error.message
+    })
+})
+$('#mail-clear').addEventListener('click', clearMail)
+$('#mail-resource-search').addEventListener('submit', (event) => {
+    event.preventDefault()
+    loadMailResources().catch(showError)
+})
+$('#mail-resource-types').addEventListener('change', () => loadMailResources().catch(showError))
+liveSearch($('#mail-resource-search').elements.query, () => loadMailResources())
+clearMail()
 $('#command-query').addEventListener('input', renderCommandList)
 $('#command-form').addEventListener('submit', (event) => {
     event.preventDefault()
@@ -2036,7 +2268,7 @@ document.addEventListener('visibilitychange', () => {
 })
 window.addEventListener('beforeunload', (event) => {
     // Browsers show their own wording here; custom text is not supported.
-    if (unsavedChanges().length) event.preventDefault()
+    if (unsavedChanges(allEditors).length) event.preventDefault()
 })
 window.addEventListener('hashchange', () => {
     if (state.csrf && location.hash.slice(1) !== state.page) navigate(location.hash.slice(1)).catch(showError)
@@ -2048,9 +2280,10 @@ try {
     await enterWorkspace((await api('session')).csrf)
 } catch (error) {
     if (error.status !== 401) $('#login-error').textContent = error.message
-    const draft = storedDraft()
-    if (draft && !state.csrf) {
+    const mail = JSON.parse(sessionStorage.getItem(MAIL_KEY) ?? 'null')
+    const labels = [...(storedDraft()?.labels ?? []), ...(mail?.unsent ? [mailLabel(mail.input)] : [])]
+    if (labels.length && !state.csrf) {
         $('#login-notice').hidden = false
-        $('#login-notice').textContent = `登录后会恢复未保存的修改：\n${draft.labels.join('\n')}`
+        $('#login-notice').textContent = `登录后会恢复未保存的修改：\n${labels.join('\n')}`
     }
 }

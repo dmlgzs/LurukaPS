@@ -463,6 +463,14 @@ code {
 .picker-list .empty-state {
     padding: 1.6rem 1rem;
 }
+.picker-hint {
+    margin: 0 0.2rem 0.5rem;
+    color: #ab3e5c;
+    font-size: 14px;
+}
+.picker-hint:empty {
+    display: none;
+}
 .picker-more {
     padding: 0.6rem 0.4rem 0;
     color: var(--muted);
@@ -521,6 +529,9 @@ main:focus {
 }
 .split-resources {
     grid-template-columns: minmax(0, 1fr) 300px;
+}
+.split-mail {
+    grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr);
 }
 .split-commands {
     grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
@@ -1244,6 +1255,62 @@ main:focus {
     font-size: 13px;
 }
 
+/* Mail */
+.mail-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.4rem;
+}
+.mail-title {
+    grid-column: 1 / -1;
+}
+#mail-count {
+    display: block;
+    margin-top: 0.3rem;
+    text-align: right;
+}
+.attachment-list {
+    display: grid;
+    gap: 0.5rem;
+}
+.attachment-list .empty-state {
+    padding: 1.4rem 1rem;
+    border: 1px dashed #cfd9e3;
+    border-radius: 8px;
+    background: var(--surface);
+}
+.attachment {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 130px auto;
+    gap: 0.7rem;
+    align-items: center;
+    padding: 0.6rem 0.6rem 0.6rem 0.9rem;
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--rarity, #cfd9e3);
+    border-radius: 8px;
+}
+.attachment strong {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.attachment .icon-remove {
+    width: 34px;
+    height: 34px;
+    padding: 7px;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+}
+.attachment .icon-remove:hover {
+    background: #fff3f5;
+    color: #ab3e5c;
+}
+#mail-resource-list .resource-item + .resource-item {
+    margin-top: 0.4rem;
+}
 /* Commands */
 .command-side {
     display: grid;
@@ -1496,6 +1563,7 @@ dialog h2 {
     overflow-wrap: anywhere;
 }
 .preview-row > strong {
+    white-space: pre-wrap;
     font-weight: 600;
     overflow-wrap: anywhere;
 }
@@ -1662,6 +1730,7 @@ dialog h2 {
     .split-players,
     .split-saves,
     .split-tasks,
+    .split-mail,
     .split-commands {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -1933,6 +2002,13 @@ dialog h2 {
     }
     .target-copy small {
         display: none;
+    }
+    .mail-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .attachment {
+        grid-template-columns: minmax(0, 1fr) 96px auto;
+        gap: 0.5rem;
     }
     .target-chip {
         max-width: 160px;

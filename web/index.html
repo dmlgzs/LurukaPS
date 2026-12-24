@@ -54,6 +54,10 @@
                         <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                             <use href="/gm/assets/menu-icons.svg#nav-resources" /></svg
                         >资源发放</button
+                    ><button data-page="mail" class="nav-button">
+                        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <use href="/gm/assets/menu-icons.svg#nav-mail" /></svg
+                        >自定义邮件</button
                     ><button data-page="tasks" class="nav-button">
                         <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                             <use href="/gm/assets/menu-icons.svg#nav-tasks" /></svg
@@ -108,6 +112,7 @@
                             </svg>
                         </button>
                         <div id="player-picker" class="player-picker" role="dialog" aria-label="选择目标玩家" hidden>
+                            <p id="picker-hint" class="picker-hint" role="alert"></p>
                             <input
                                 id="picker-query"
                                 type="search"
@@ -455,6 +460,65 @@
                                 <button class="primary">预览并发放</button>
                                 <p id="grant-target" class="muted"></p>
                             </form>
+                        </div>
+                    </section>
+                    <section id="panel-mail" class="panel" hidden>
+                        <div class="split split-mail">
+                            <form id="mail-form" class="card">
+                                <div class="section-title">
+                                    <h2>邮件内容</h2>
+                                    <button id="mail-clear" class="text-button" type="button">清空</button>
+                                </div>
+                                <div class="mail-fields">
+                                    <label class="mail-title"
+                                        ><span>标题</span><input name="title" required autocomplete="off"
+                                    /></label>
+                                    <label
+                                        ><span>发件人</span><input name="sender" required autocomplete="off"
+                                    /></label>
+                                    <label
+                                        ><span>有效期</span
+                                        ><select name="days">
+                                            <option value="0">永久</option>
+                                            <option value="1">1 天</option>
+                                            <option value="7">7 天</option>
+                                            <option value="30">30 天</option>
+                                            <option value="90">90 天</option>
+                                        </select></label
+                                    >
+                                    <label class="field-wide"
+                                        ><span>正文</span><textarea name="content" rows="7"></textarea
+                                        ><small id="mail-count" class="muted"></small
+                                    ></label>
+                                </div>
+                                <div class="section-title">
+                                    <h2>附件</h2>
+                                    <small id="mail-attachment-count"></small>
+                                </div>
+                                <div id="mail-attachments" class="attachment-list"></div>
+                                <p id="mail-error" class="error" role="alert"></p>
+                                <div class="action-bar">
+                                    <button class="primary">预览并发送</button>
+                                    <p id="mail-target" class="muted"></p>
+                                </div>
+                            </form>
+                            <article class="card pane-sticky">
+                                <form id="mail-resource-search" class="toolbar">
+                                    <fieldset class="segmented" id="mail-resource-types">
+                                        <legend class="visually-hidden">附件类型</legend>
+                                    </fieldset>
+                                    <label class="search-field"
+                                        ><span class="visually-hidden">搜索附件</span
+                                        ><input
+                                            name="query"
+                                            type="search"
+                                            placeholder="搜索名称或 ID，点击加入附件"
+                                            maxlength="100"
+                                    /></label>
+                                </form>
+                                <div id="mail-resource-list" class="pane-scroll"></div>
+                                <div id="mail-resource-pages" class="pagination"></div>
+                            </article>
                         </div>
                     </section>
                     <section id="panel-commands" class="panel" hidden>
