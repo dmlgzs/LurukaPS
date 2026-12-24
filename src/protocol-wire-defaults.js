@@ -20,4 +20,5 @@ export function installProtocolWireDefaults(root, prepared) {
         if (!message.claimed_types?.length) output.uint32(tag).uint32(0)
         return output
     }
+    return type
 }

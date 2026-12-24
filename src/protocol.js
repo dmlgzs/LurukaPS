@@ -5,6 +5,7 @@ import protobuf from 'protobufjs'
 import { protocolSchemaShape, protocolSchemaOptions } from './protocol-schema.js'
 import compiledCodecs from './protocol-codecs.js'
 import { bindProtocolCodecs } from './protocol-static.js'
+import { DirectEncoder } from './protocol-encoder.js'
 import { installProtocolWireDefaults } from './protocol-wire-defaults.js'
 import { resourcePath } from './runtime-paths.js'
 const sourceTextBytes = (bytes, source) =>
@@ -38,6 +39,7 @@ export class Protocol {
     #types = new Map()
     #prepared = new Set()
     #report
+    #direct
     constructor(base, { codecs = compiledCodecs } = {}) {
         const protocolBytes = fs.readFileSync(resourcePath('configs/protocol.json', base))
         this.entries = JSON.parse(protocolBytes)
@@ -169,7 +171,7 @@ export class Protocol {
         if (this.source && this.missing.length) throw Error('Active protocol has missing message definitions')
         if (activate) this.#prepared = activate()
         this.staticCodecs = activate ? this.#prepared.size : 0
-        installProtocolWireDefaults(this.root, this.#prepared)
+        this.#direct = new DirectEncoder(new Set([installProtocolWireDefaults(this.root, this.#prepared)]))
         const report = this.root.lookup('cs.BattleInfoReduce')
         if (report instanceof protobuf.Type && protobuf.util.Long?.prototype.toBigInt && supportsReportReader(report))
             this.#report = report
@@ -201,6 +203,8 @@ export class Protocol {
     encode(name, value, prepare) {
         if (!name) return Buffer.alloc(0)
         const type = this.type(name)
+        const direct = typeof prepare === 'function' ? null : this.#direct.encode(type, value)
+        if (direct) return direct
         // Reject silently discarded field names, including nested objects.
         this.checkFields(type, value)
         const msg = type.fromObject(value)

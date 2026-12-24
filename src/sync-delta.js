@@ -1,5 +1,6 @@
 // Only schemas with verified client keyed/optional-field merge semantics live
 // here. This cache describes SENT data, never persistent game state.
+import { decodeWithRows, sameSignature, SentRow } from './sync-rows.js'
 const json = (value) => JSON.stringify(value)
 const forceRequests = new Set([
     'CSProtoEnterGame',
@@ -123,22 +124,24 @@ class Delta {
     }
     rows(path, input = [], key, removed = []) {
         const bucket = this.bucket(path),
-            result = []
+            result = [],
+            // A forced packet is sent as it was; its rows are only recorded.
+            value = (row) => (row instanceof SentRow && !this.force ? row.value : row)
         for (const id of removed) bucket.delete(String(id))
         for (const row of input) {
             const id = row[key]
             if (id === undefined) {
-                result.push(row)
+                result.push(value(row))
                 continue
             }
-            const signature = json(row)
+            const signature = row instanceof SentRow ? row : json(row)
             if (
                 this.force ||
                 (path === 'task.rows' && Number(id) === this.taskId) ||
                 (path.startsWith('battle.') && this.activeActor(id)) ||
-                bucket.get(String(id)) !== signature
+                !sameSignature(bucket.get(String(id)), signature)
             )
-                result.push(row)
+                result.push(value(row))
             bucket.set(String(id), signature)
         }
         // Eviction causes a later full row resend, never loss of state.
@@ -383,7 +386,9 @@ function optimizeSyncPacketsDraft(protocol, session, packets, requestName = '', 
         if (!decoded.has(packet))
             decoded.set(
                 packet,
-                snapshots.get(packet) ?? protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload),
+                snapshots.get(packet) ??
+                    decodeWithRows(protocol, protocol.byId.get(packet.id).name, packet.payload) ??
+                    protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload),
             )
         return decoded.get(packet)
     }

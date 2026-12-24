@@ -79,13 +79,18 @@ function requireRow(tables, name, id) {
     return r
 }
 function wireAttributes(map) {
-    return [...map]
-        .sort((a, b) => a[0] - b[0])
-        .map(([attr_id, n]) => {
-            const value = Math.trunc(n)
-            if (!Number.isSafeInteger(value)) throw Error(`Attribute ${attr_id} exceeds exact numeric range`)
-            return { attr_id, attr_val: String(value) }
-        })
+    const rows = []
+    let last = -Infinity,
+        ordered = true
+    for (const [attr_id, n] of map) {
+        const value = Math.trunc(n)
+        if (!Number.isSafeInteger(value)) throw Error(`Attribute ${attr_id} exceeds exact numeric range`)
+        rows.push({ attr_id, attr_val: String(value) })
+        ordered &&= attr_id >= last
+        last = attr_id
+    }
+    // Table rows are mostly written in identifier order already.
+    return ordered ? rows : rows.sort((a, b) => a.attr_id - b.attr_id)
 }
 export function heroBattleConfig(tables, hero) {
     const clothing = tables.get('hero_clothing').find((row) => row.clothingid === (hero.hero_skin || hero.conf_id))
@@ -653,6 +658,7 @@ export function petModules(tables, state, pet, heroes, slot) {
             attrs.set(row.petAttrVal, (attrs.get(row.petAttrVal) || 0) + inherited)
         }
     }
+    const handbook = petHandbookAttributes(tables, state, pet)
     return {
         hero_guid: pet.guid,
         hero_conf_id: pet.config_id,
@@ -691,14 +697,14 @@ export function petModules(tables, state, pet, heroes, slot) {
             },
             totemModule(tables, state, pet, 'pet', slot),
             gmBattleBoostModule(tables, state, pet, 'pet'),
-            ...(petHandbookAttributes(tables, state, pet).size
+            ...(handbook.size
                 ? [
                       {
                           module_type: 8,
                           sub_modules: [
                               {
                                   sub_module_id: 0,
-                                  attrs: { attrs: wireAttributes(petHandbookAttributes(tables, state, pet)) },
+                                  attrs: { attrs: wireAttributes(handbook) },
                                   skills: { skills: [] },
                               },
                           ],
