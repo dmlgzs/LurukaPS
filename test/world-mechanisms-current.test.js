@@ -156,3 +156,92 @@ test('a pollution source that was left halfway can be fought again and pays its 
         f.close()
     }
 })
+
+const sources = tables
+        .get('playable')
+        .filter((row) => row.type === 3)
+        .flatMap((row) =>
+            [100, 101, 200].flatMap((map) =>
+                tables
+                    .get('worldmap_' + map)
+                    .filter(
+                        (obj) =>
+                            obj.expandId === row.id && tables.find('world_spawner', obj.spawnerId)?.objectType === 101,
+                    )
+                    .map((obj) => ({ row, map, obj_id: obj.id })),
+            ),
+        ),
+    syncs = (packets) =>
+        packets.filter((p) => p.id === protocol.byName.get('CSProtoPlayableSync').id).map((p) => p.data)
+
+test('every pollution source is finished on the first attempt by killing its waves in order', () => {
+    const paid = sources.filter(({ row }) => row.statusReward)
+    assert(paid.length >= 14)
+    const f = fixture('mechanism-pollution-all')
+    try {
+        for (const { row, map, obj_id } of sources) {
+            f.edit((s) => {
+                s.world.map_id = map
+            })
+            const monsters = f.call('WorldObjEnemyInfo', { play_id: row.id, obj_id }).find((p) => p.id === 9136).data
+                .monster_info.monsters
+            const start = syncs(f.call('PlayableStart', { u32: row.id })).at(-1)
+            assert.equal(start.plays.find((p) => p.play_id === row.id)?.status, 1, `${row.id} starts`)
+            const waves = [...new Set(monsters.map((m) => m.index))].sort((a, b) => a - b)
+            assert.equal(waves.length, 3)
+            for (const wave of waves)
+                for (const { uuid } of monsters.filter((m) => m.index === wave)) {
+                    f.kill(uuid)
+                    assert.equal(f.hp(uuid), 0, `${row.id} wave ${wave}`)
+                }
+            // PlayFinalTimeline reports 4, SetPlayableUnitFinish reports stepMax.
+            for (const finish_step of [4, row.stepMax])
+                f.call('PlayableStep', { playId: row.id, is_step: true, finish_step })
+            const done = syncs(f.call('PlayableFinish', { playId: row.id })).at(-1)
+            assert(done.finish_plays.includes(row.id))
+            assert(!done.plays.length)
+            if (!row.statusReward) continue
+            const chest = f
+                .call('PlayableScoreReward', { play_id: row.id, reward_info: '2' })
+                .find((p) => p.id === protocol.byName.get('CSProtoPlayableScoreReward').id)
+            assert(chest.data.rewards.rewards.length > 0, `${row.id} pays its chest`)
+        }
+    } finally {
+        f.close()
+    }
+})
+
+test('a client that rebuilt a finished pollution source is told so instead of fighting it for nothing', () => {
+    const f = fixture('mechanism-pollution-stale'),
+        play = 10046
+    try {
+        f.edit((s) => {
+            s.playableFinishes = { [play]: { play_id: play, map_id: 100, score: 0, reward_info: 0 } }
+        })
+        const [sync, ...rest] = syncs(f.call('PlayableStart', { u32: play }))
+        assert.equal(rest.length, 0)
+        assert.equal(sync.all_sync, true, 'only a full sync makes the client rebuild the unit')
+        assert.deepEqual(sync.finish_plays, [play])
+        assert.deepEqual(sync.plays, [])
+        assert.equal(f.state().playableRuns?.[play], undefined)
+    } finally {
+        f.close()
+    }
+})
+
+test('opening another chest does not drop the playable that is running', () => {
+    const f = fixture('mechanism-running-kept')
+    try {
+        f.edit((s) => {
+            s.playableFinishes = { 10046: { play_id: 10046, map_id: 100, score: 0, reward_info: 0 } }
+        })
+        f.call('PlayableStart', { u32: 10040 })
+        const [sync] = syncs(f.call('PlayableScoreReward', { play_id: 10046, reward_info: '2' }))
+        assert.deepEqual(
+            sync.plays.map((p) => [p.play_id, p.status]),
+            [[10040, 1]],
+        )
+    } finally {
+        f.close()
+    }
+})

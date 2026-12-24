@@ -297,8 +297,7 @@ class Delta {
     playable(input) {
         const { plays = [], finish = [], finish_plays = [], del_finish_plays = [], ...other } = input
         const out = this.fields('playable.fields', other)
-        const rows = this.rows('playable.rows', plays, 'play_id'),
-            finished = this.rows('playable.finish', finish, 'play_id', del_finish_plays)
+        const finished = this.rows('playable.finish', finish, 'play_id', del_finish_plays)
         const ids = this.bucket('playable.ids'),
             added = []
         for (const id of del_finish_plays) ids.delete(String(id))
@@ -306,11 +305,20 @@ class Delta {
             if (this.force || !ids.has(String(id))) added.push(id)
             ids.set(String(id), true)
         }
-        if (rows.length) out.plays = rows
+        // The client empties its running playables on every sync and rebuilds
+        // them from plays alone, then stops and resets the ones left out. So the
+        // list is always complete, and an emptied list is worth a packet.
+        const running = this.bucket('playable.running'),
+            signature = json(plays),
+            changed = this.force || (running.get('plays') ?? '[]') !== signature
+        running.set('plays', signature)
         if (finished.length) out.finish = finished
         if (added.length) out.finish_plays = added
         if (del_finish_plays.length) out.del_finish_plays = del_finish_plays
-        if (nonempty(out)) out.all_sync = input.all_sync ?? false
+        if (changed || nonempty(out)) {
+            if (plays.length) out.plays = plays
+            out.all_sync = input.all_sync ?? false
+        }
         return out
     }
     apply(name, input) {

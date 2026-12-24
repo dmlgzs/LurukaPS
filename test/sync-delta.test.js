@@ -192,7 +192,7 @@ test('sent baseline preserves deferred story task updates and task deletions/rea
     assert.deepEqual(del.del_tasks, [106001])
     assert.equal(data(optimize(session, [snapshot()])[0]).tasks[0].task_id, 106001)
 })
-test('ordinary playable updates change one play and full reset/init remains all_sync', () => {
+test('every playable update lists all running plays, and an emptied list is still sent', () => {
     const session = { id: 1 },
         plays = [
             { play_id: 60001, status: 1, finish_step: 0 },
@@ -203,9 +203,16 @@ test('ordinary playable updates change one play and full reset/init remains all_
     const step = data(optimize(session, [packet('CSProtoPlayableSync', { plays, all_sync: false })])[0])
     assert.deepEqual(
         step.plays.map((p) => p.play_id),
-        [10040],
+        // PlayableStore.OnMsgPlayableSync clears its running plays first.
+        [60001, 10040],
     )
     assert.equal(step.all_sync, false)
+    assert.deepEqual(optimize(session, [packet('CSProtoPlayableSync', { plays, all_sync: false })]), [])
+    const finish = [{ play_id: 9, score: 0, reward_info: 2 }]
+    const claim = data(optimize(session, [packet('CSProtoPlayableSync', { plays, finish, all_sync: false })])[0])
+    assert.deepEqual([claim.plays.length, claim.finish.length], [2, 1])
+    const idle = data(optimize(session, [packet('CSProtoPlayableSync', { plays: [], finish, all_sync: false })])[0])
+    assert.deepEqual([idle.plays, idle.finish, idle.all_sync], [[], [], false])
     const full = optimize(session, [packet('CSProtoPlayableSync', { plays, all_sync: true })])
     assert.equal(data(full[0]).plays.length, 2)
     assert.equal(data(full[0]).all_sync, true)
@@ -247,6 +254,8 @@ test('capture clears only actual edges and preserves unrelated enemy relationshi
         hero = '72057594037927937'
     const state = {
         world: { map_id: 100 },
+        player: { basic_info: { id: 1 }, group_mgrs: [], heros_info: { heros: [] } },
+        pets: [],
         combat: {
             map_id: 100,
             skills: {},
@@ -263,7 +272,7 @@ test('capture clears only actual edges and preserves unrelated enemy relationshi
         },
     }
     const pushed = []
-    retireCapturedEnemy({ state, now: 1, pushBefore: (name, value) => pushed.push({ name, value }) }, captured)
+    retireCapturedEnemy({ state, tables, now: 1, pushBefore: (name, value) => pushed.push({ name, value }) }, captured)
     assert.ok(pushed.every((p) => ['CSProtoObjHatredIncSync', 'CSProtoPlayerHatredIncSync'].includes(p.name)))
     assert.ok(pushed.every((p) => p.value.inc === false))
     assert.deepEqual(state.combat.hatred.objects[other].target_obj_ids, [hero])

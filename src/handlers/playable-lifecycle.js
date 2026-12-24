@@ -214,7 +214,13 @@ export function registerPlayableLifecycle(on, tables) {
         const finished = c.state.playableFinishes?.[row.id]
         rememberRegionalPlayableFinish(c.tables, c.state, finished)
         if (previous?.map_id === c.state.world.map_id && previous.status !== 3) return {}
-        if (finished?.map_id === c.state.world.map_id && row.canReset !== 1) return {}
+        if (finished?.map_id === c.state.world.map_id && row.canReset !== 1) {
+            // The client never asks for a playable it knows is finished, so its
+            // record is out of date and it has built the enemies again. Only a
+            // full sync rebuilds the unit, and brings back an unopened chest.
+            sync(c, { all_sync: true })
+            return {}
+        }
         const costs = parseRewards(row.cost, true).filter((cost) => cost.itemnum > 0)
         ensure(
             costs.every((cost) => [3, 10].includes(cost.itemtype)),
