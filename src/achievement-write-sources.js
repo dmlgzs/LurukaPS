@@ -1,7 +1,8 @@
+import { isDeepStrictEqual } from 'node:util'
+import { copyData } from './plain-data.js'
 import { markAchievementSource, readBag, readDraftField, trackedRows } from './dirty-rows.js'
 import { worldWriteCheck } from './world-object-draft.js'
 import { hasPetDraft, petView } from './roster-draft.js'
-import { isDeepStrictEqual } from 'node:util'
 import { worldAchievementSources } from './achievement-world-sources.js'
 
 const roots = new Map()
@@ -226,7 +227,7 @@ export function watchAchievementWrites(state, base, borrowed, sourceTables) {
             exposed = true
             old = values.map(([, get]) => {
                 const row = get(value)
-                return isolated || trackedRows(row) ? row : structuredClone(row)
+                return isolated || trackedRows(row) ? row : copyData(row)
             })
         }
         function compare() {
@@ -240,8 +241,7 @@ export function watchAchievementWrites(state, base, borrowed, sourceTables) {
                 else for (const source of keys) markAchievementSource(state, source)
                 // Published tracked rows are immutable, as at initial capture.
                 // Retain that identity; escaped mutable values still detach.
-                if (!terminal)
-                    old[i] = trackedRows(current) && Object.isFrozen(current) ? current : structuredClone(current)
+                if (!terminal) old[i] = trackedRows(current) && Object.isFrozen(current) ? current : copyData(current)
             }
         }
         if (managed) {

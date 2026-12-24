@@ -1,4 +1,5 @@
 import { ensure } from './handlers/common.js'
+import { copyData } from './plain-data.js'
 import { ErrorCode } from './error-codes.js'
 import { requestStateWrite } from './request-writes.js'
 const MAX_U64 = (1n << 64n) - 1n
@@ -46,7 +47,7 @@ export function expandBattleReport(request, consumeDecoded = false) {
     return rows.map((raw) => {
         // A fresh wire decode owns each row. Keep compressed Hurt fields for
         // the ACK and retain full isolation for shared or caller-built input.
-        const row = consumeDecoded && !raw.hurt_info ? raw : structuredClone(raw)
+        const row = consumeDecoded && !raw.hurt_info ? raw : copyData(raw)
         ensure(
             [row.hurt_info, row.element_info, row.attr_change].filter(Boolean).length === 1,
             'Battle row must contain exactly one event',

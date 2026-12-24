@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { copyData } from './plain-data.js'
 import { requestRowWrite } from './request-writes.js'
 export function aliasWorldDraft(source, target) {
     if (drafts.has(source)) drafts.set(target, drafts.get(source))
@@ -75,7 +76,7 @@ export function worldWriteCheck(state, notify) {
             const current = worldView(state)
             if (isDeepStrictEqual(previous, current)) return false
             if (ready) notify?.(undefined, previous, current)
-            previous = structuredClone(current)
+            previous = copyData(current)
             return true
         }
         let dirty = false
@@ -84,7 +85,7 @@ export function worldWriteCheck(state, notify) {
             const before = saved.has(key) ? saved.get(key) : row(previous, key)
             if (isDeepStrictEqual(current, before)) continue
             if (ready) notify?.(key, before === missing ? undefined : before, current === missing ? undefined : current)
-            saved.set(key, current === missing ? missing : structuredClone(current))
+            saved.set(key, current === missing ? missing : copyData(current))
             dirty = true
         }
         return dirty
@@ -135,7 +136,7 @@ export function editWorld(state, key) {
         )
             return value
         const rows = unmanagedWritable(state)
-        rows[key] = structuredClone(value)
+        rows[key] = copyData(value)
         changes.get(rows)?.keys.add(key)
         return rows[key]
     }
@@ -159,7 +160,7 @@ export function putWorld(state, key, value) {
             }
             change.keys.add(key)
         }
-        if (change || Object.isFrozen(value)) value = structuredClone(value)
+        if (change || Object.isFrozen(value)) value = copyData(value)
         if (key === '__proto__')
             Object.defineProperty(rows, key, { value, enumerable: true, configurable: true, writable: true })
         else rows[key] = value

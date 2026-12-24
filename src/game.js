@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { copyData } from './plain-data.js'
 import { RequestKernel } from './request-kernel.js'
 import { RequestProjections, publishRequestProjections, retainRequestObservation } from './request-projections.js'
 import { tryEquipmentCommand } from './equipment-command.js'
@@ -43,6 +44,7 @@ import {
     changedRows,
     trackedRows,
     registerBagView,
+    registerDraftView,
     readBag,
     forkAchievementSources,
     markAchievementSource,
@@ -508,6 +510,8 @@ const fastCombatReplies = new Set([
     'CSProtoControlMapAI',
 ])
 const fastCombatTelemetry = new Set([
+    'CSProtoSkillFailVec',
+    'CSProtoComboStart',
     'CSProtoRescueObj',
     'CSProtoRescueCancel',
     'CSProtoReviveHero',
@@ -547,7 +551,7 @@ function lazyCopy(target, key, value) {
         return next
     }
     Object.defineProperty(target, key, {
-        get: () => install(structuredClone(value)),
+        get: () => install(copyData(value)),
         set: install,
         configurable: true,
         enumerable: true,
@@ -731,6 +735,11 @@ function forkV5Report(base) {
     assetsBefore.set(state, { player: original, events: base.taskEvents })
     if (!Object.isFrozen(base.taskEvents)) lazyCopy(state, 'taskEvents', base.taskEvents)
     for (const key of noticeAssets) lazyCopy(player, key, original[key])
+    // Every hit reads equipped souls to derive attributes. Let trusted readers
+    // borrow the published assets until this report actually writes them.
+    registerDraftView(player, (key) =>
+        noticeAssets.includes(key) && Object.getOwnPropertyDescriptor(player, key)?.get ? original[key] : player[key],
+    )
     return forkAchievementSources(base, state)
 }
 function prepareBattleAssets(state, original) {
@@ -768,14 +777,14 @@ function forkBattleReport(base, lazy = false) {
         combat,
         player: {
             ...player,
-            basic_info: structuredClone(player.basic_info),
-            attr_infos: structuredClone(player.attr_infos),
-            sbag_infos: lazy ? player.sbag_infos : structuredClone(player.sbag_infos),
-            soulessence_infos: lazy ? player.soulessence_infos : structuredClone(player.soulessence_infos),
-            heros_info: { ...player.heros_info, battle_infos: structuredClone(player.heros_info.battle_infos) },
+            basic_info: copyData(player.basic_info),
+            attr_infos: copyData(player.attr_infos),
+            sbag_infos: lazy ? player.sbag_infos : copyData(player.sbag_infos),
+            soulessence_infos: lazy ? player.soulessence_infos : copyData(player.soulessence_infos),
+            heros_info: { ...player.heros_info, battle_infos: copyData(player.heros_info.battle_infos) },
         },
-        tasks: lazy && Object.isFrozen(base.tasks) ? base.tasks : structuredClone(base.tasks),
-        taskEvents: lazy ? base.taskEvents : structuredClone(base.taskEvents),
+        tasks: lazy && Object.isFrozen(base.tasks) ? base.tasks : copyData(base.tasks),
+        taskEvents: lazy ? base.taskEvents : copyData(base.taskEvents),
         ...(base.entrust?.run
             ? {
                   entrust: { ...base.entrust, records: { ...base.entrust.records }, run: { ...base.entrust.run } },
@@ -800,6 +809,8 @@ function forkFastCombat(base, name, request) {
     if (name === 'CSProtoReportSKillVector3') return { ...base, world: { ...base.world } }
     const battle = base.combat ? forkCombatJournal(base.combat, true) : undefined,
         state = { ...base, ...(battle ? { combat: battle } : {}) }
+    // The roll receipt is outside combat and may be the save's first one.
+    if (name === 'CSProtoSkillFailVec') state.petSkillRolls = { ...base.petSkillRolls }
     if (name === 'CSProtoRescueObj') {
         const targets = new Set((request.rescue_infos ?? []).map((row) => String(row.tar_uuid ?? '0')))
         state.player = {
@@ -831,7 +842,7 @@ function forkFastCombat(base, name, request) {
             ...base.player,
             heros_info: {
                 ...base.player.heros_info,
-                battle_infos: structuredClone(base.player.heros_info.battle_infos),
+                battle_infos: copyData(base.player.heros_info.battle_infos),
             },
         }
     if (!battle || battle.map_id !== base.world.map_id) return state

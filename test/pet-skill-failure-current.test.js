@@ -5,7 +5,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
-import { isQueryDraft } from '../src/query-draft.js'
 
 test('current owned pet failure queries return asynchronous success or fresh bounded batches with rollback and cold login', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-skill-failure-current-')),
@@ -21,15 +20,9 @@ test('current owned pet failure queries return asynchronous success or fresh bou
     const transact = f.store.transact
     f.store.transact = function (id, message, apply, options) {
         if (message === f.protocol.byName.get('CSProtoSkillFailVec').id) {
-            assert.equal(options.asyncCommit, false)
-            if (this.layoutVersion === 5) {
-                assert.equal(options.local, true)
-                const run = apply
-                apply = (draft, tx) => {
-                    assert(isQueryDraft(draft))
-                    return run(draft, tx)
-                }
-            }
+            // The roll only matters to this connection: a reconnect always
+            // draws a new one. It joins the ordinary combat flush.
+            assert.equal(options.defer, true)
         }
         return transact.call(this, id, message, apply, options)
     }

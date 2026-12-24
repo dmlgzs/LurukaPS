@@ -1,3 +1,4 @@
+import { copyData } from './plain-data.js'
 import { forkCombatJournal } from './damage-journal.js'
 import { trackedRows, registerBagView, registerDraftView, readDraftField } from './dirty-rows.js'
 import { manageWorld, worldView, aliasWorldDraft } from './world-object-draft.js'
@@ -29,8 +30,8 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
         const { value, get: read } = Object.getOwnPropertyDescriptor(base, key)
         if (managedRows && (key === 'worldObjects' || key === 'pets') && trackedRows(value)) {
             own(key, value)
-            if (key === 'worldObjects') manageWorld(state, structuredClone)
-            else managePets(state, structuredClone)
+            if (key === 'worldObjects') manageWorld(state, copyData)
+            else managePets(state, copyData)
             continue
         }
         if (!read && (value === null || typeof value !== 'object')) {
@@ -51,7 +52,7 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
                 branches.set(key, child)
                 return own(key, child.state)
             }
-            return own(key, structuredClone(source))
+            return own(key, copyData(source))
         }
         unread.set(key, get)
         Object.defineProperty(state, key, { get, set: (next) => own(key, next), configurable: true, enumerable: true })
