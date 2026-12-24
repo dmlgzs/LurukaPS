@@ -336,7 +336,7 @@ export function refreshRandomHabitats(
     if (state.sharedTeamRun || c.tables.find('world_city', map)?.type !== 1) return []
     const rows = mapRows(c.tables, map)
     if (!rows.length) return []
-    const oldRuntime = state.worldHabitatRuntime
+    const oldRuntime = readDraftField(state, 'worldHabitatRuntime')
     valid(
         oldRuntime === undefined ||
             (object(oldRuntime) && oldRuntime.version === 1 && positive(oldRuntime.scene_epoch)),

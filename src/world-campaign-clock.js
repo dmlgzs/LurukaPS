@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { sceneModePayload } from './scene-mode.js'
@@ -16,7 +17,7 @@ function mode(tables, state) {
     return selected ? tables.find('scene_mode', selected.mode) : null
 }
 function savedClock(state, nowMs) {
-    const value = state.worldCampaignClock
+    const value = readDraftField(state, 'worldCampaignClock')
     if (!value || value.map_id !== state.world.map_id) return { version: 1, map_id: state.world.map_id, paused_ms: 0 }
     ensure(
         value.version === 1 &&

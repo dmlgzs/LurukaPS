@@ -1,5 +1,6 @@
+import { readDraftField } from './dirty-rows.js'
 import { heroModules, petModules, heroBattleLimits, battleAttributeTotals } from './battle.js'
-import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
+import { activeFormationManager, temporaryHeroes, temporaryPets, readFormationManager } from './trial-actors.js'
 import { linkedPets, energySnapshot } from './roster-index.js'
 import { friendlyPetSp, friendlyPetBattleInfo } from './friendly-pet-state.js'
 import { playerIsInBattle } from './player-battle-state.js'
@@ -30,7 +31,7 @@ function specMap(saved) {
     return specs
 }
 function energyRoster(tables, state) {
-    const active = activeFormationManager(state),
+    const active = readFormationManager(state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
         heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
         activePets = [...linkedPets(petView(state)), ...temporaryPets(state)].filter(
@@ -67,16 +68,18 @@ export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
     const specs = energyActors(c, battle),
         nowMs = c.arena_now_ms ?? c.now * 1000,
         mode = battleDerived(c, 'scene-mode', (state) => sceneModePayload(c.tables, state)),
-        paused = c.state.world.pause?.operate && c.tables.find('scene_mode', mode?.mode)?.isTimeStop === 1,
+        paused =
+            readDraftField(c.state.world, 'pause')?.operate &&
+            c.tables.find('scene_mode', mode?.mode)?.isTimeStop === 1,
         active = !battle.npcDuel && battleDerived(c, 'in-battle', playerIsInBattle) && !paused,
         anchor = battle.energyUpdatedAtMs ?? nowMs,
         seconds = active && battle.energyRecoverActive === true ? Math.max(0, nowMs - anchor) / 1000 : 0,
-        manager = activeFormationManager(c.state),
+        manager = readFormationManager(c.state),
         control = manager?.groups.find((g) => g.id === manager.cur_group)?.control,
         separate = separateEnergy(c.state)
     // The old mixed carry stays in energyRemainders. Its historical source
     // cannot be reconstructed; preserve it, without inventing natural credit.
-    if (separate) battle.energyNaturalRemainders ??= {}
+    if (separate && readDraftField(battle, 'energyNaturalRemainders') == null) battle.energyNaturalRemainders = {}
     ensure(Number.isSafeInteger(nowMs) && nowMs >= 0, 'Invalid energy clock', ErrorCode.GameConfig)
     battle.energyUpdatedAt = c.now
     // Native recoverInterval uses localTime, which advances outside combat

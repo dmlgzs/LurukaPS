@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { battlePassTaskSnapshot, prepareBattlePassTaskPeriods } from './battle-pass-tasks.js'
 import activityPolicy from '../configs/activity-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
@@ -56,6 +57,14 @@ export function activeBattlePass(tables, now) {
     ensure(rows.length <= 1, 'Ambiguous active battle pass seasons', ErrorCode.BattlePassConfInvalid)
     return rows[0] ?? null
 }
+const validLedger = (season, ledger) =>
+    Number.isSafeInteger(ledger.level) &&
+    ledger.level >= 1 &&
+    ledger.level <= season.maxLevel &&
+    [ledger.exp, ledger.curr_week_exp].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff) &&
+    [0, 1, 2].includes(ledger.pay_state) &&
+    Array.isArray(ledger.free) &&
+    Array.isArray(ledger.paid)
 export function prepareBattlePass(tables, state, now) {
     const season = activeBattlePass(tables, now)
     if (!season) return null
@@ -76,18 +85,19 @@ export function prepareBattlePass(tables, state, now) {
         tasks: {},
     })
     root.activeKey = key
-    ensure(
-        Number.isSafeInteger(ledger.level) &&
-            ledger.level >= 1 &&
-            ledger.level <= season.maxLevel &&
-            [ledger.exp, ledger.curr_week_exp].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff) &&
-            [0, 1, 2].includes(ledger.pay_state) &&
-            Array.isArray(ledger.free) &&
-            Array.isArray(ledger.paid),
-        'Invalid saved battle pass progression',
-        ErrorCode.GameConfig,
-    )
+    ensure(validLedger(season, ledger), 'Invalid saved battle pass progression', ErrorCode.GameConfig)
     return { season, ledger, key }
+}
+// The prepared ledger for callers that only read it, or null when preparing
+// would have to write.
+export function readBattlePass(tables, state, now) {
+    const season = activeBattlePass(tables, now),
+        root = season && readDraftField(state, 'battlePass'),
+        key = season && season.row.id + ':' + season.start,
+        ledger = root?.seasons?.[key]
+    return root?.version === 1 && root.activeKey === key && ledger && validLedger(season, ledger)
+        ? { season, ledger, key }
+        : null
 }
 export function battlePassInfo(prepared) {
     if (!prepared) return { battlepass_id: 0 }

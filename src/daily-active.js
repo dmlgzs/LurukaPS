@@ -237,8 +237,8 @@ export function notifyActive(c) {
 }
 // Read two scalar authoritative ledgers; never clone/scan the whole bag per request.
 export const activeCounterSample = (state) => ({
-    captures: state.noviceCounters?.captures ?? 0,
-    stamina: state.noviceCounters?.staminaSpent ?? 0,
+    captures: readDraftField(state, 'noviceCounters')?.captures ?? 0,
+    stamina: readDraftField(state, 'noviceCounters')?.staminaSpent ?? 0,
 })
 export function observeActiveCounters(c, before) {
     const after = activeCounterSample(c.state)

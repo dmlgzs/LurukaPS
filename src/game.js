@@ -2485,7 +2485,7 @@ export class Game {
                 const explorationKillRevision = state.explorationKillRevision ?? 0
                 const progressBefore = battleReport ? battleProgress(state) : undefined
                 const appearanceRevision = state.appearanceRevision ?? 0
-                const handbookBonusesBefore = state.petHandbookBonuses
+                const handbookBonusesBefore = readDraftField(state, 'petHandbookBonuses')
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
                 const playerLevelBefore = readDraftField(state.player, 'basic_info').lv
                 const taskItemRevision = state.taskItemRevision ?? 0
@@ -2867,7 +2867,7 @@ export class Game {
                 if (!battleReport) validateRepeatFormation(this.tables, state, repeatRosterBefore)
                 if (['CSProtoWorldCheckpointOpen', 'CSProtoWorldCheckpointClose'].includes(e.name))
                     context.push('CSProtoWorldCheckpointSync', checkpointSnapshot(state))
-                if (!battleReport && !state.homeExchange && homeExchangeDue(this.tables, state, now))
+                if (!battleReport && !readDraftField(state, 'homeExchange') && homeExchangeDue(this.tables, state, now))
                     prepareHomeExchange(context)
                 const medicineCleanup = personalBuffFrames(takeMedicineCleanupPayload(state)).map((value) =>
                     this.packet('CSProtoWorldBuffSync', value),
@@ -3357,7 +3357,7 @@ export class Game {
                     eggRevision = state.eggRevision || 0,
                     beforeCultRankRevision = state.cultRankRevision ?? 0,
                     petRevision = state.petRevision || 0,
-                    handbookBonusesBefore = state.petHandbookBonuses
+                    handbookBonusesBefore = readDraftField(state, 'petHandbookBonuses')
                 if (taskStuckReady)
                     observeTaskStuck({
                         state,

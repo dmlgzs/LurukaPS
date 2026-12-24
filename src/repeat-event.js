@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ActivityCatalog } from './activities.js'
 import { disabledFormationHeroCount } from './entrust-challenge-goals.js'
 import { ensure } from './handlers/common.js'
@@ -205,7 +206,7 @@ export function repeatTaskSnapshot(tables, state, catalog, now) {
 // 11006 is the shared actual stamina-spend event. Count only its positive delta
 // while this event is active, never a user's pre-existing aggregate at login.
 export function observeRepeatStamina(c, before) {
-    const delta = (c.state.noviceCounters?.staminaSpent ?? 0) - before.stamina
+    const delta = (readDraftField(c.state, 'noviceCounters')?.staminaSpent ?? 0) - before.stamina
     if (delta <= 0) return
     ensure(Number.isSafeInteger(delta), 'Invalid repeat stamina event', ErrorCode.GameConfig)
     let changed = false

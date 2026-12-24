@@ -52,3 +52,7 @@ export function temporaryPets(state) {
 export function activeFormationManager(state) {
     return effectiveFormationManager(state)
 }
+// For callers that neither change nor keep the result.
+export function readFormationManager(state) {
+    return effectiveFormationManager(state, true)
+}

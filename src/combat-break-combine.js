@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import link from '../configs/current-break-link.json' with { type: 'json' }
 import timings from '../configs/current-break-timings.json' with { type: 'json' }
 import policy from '../configs/combat-break-policy.json' with { type: 'json' }
@@ -100,8 +101,10 @@ export function breakCombineDue(state, ms) {
     )
 }
 export function tickBreakCombines(c) {
+    const rows = c.state.combat && readDraftField(c.state.combat, 'breakCombines')
     const ms = time(c)
-    for (const [id, row] of Object.entries(c.state.combat?.breakCombines ?? {})) {
+    if (!rows || !Object.values(rows).some(active)) return
+    for (const [id, row] of Object.entries(c.state.combat.breakCombines)) {
         if (!active(row)) continue
         if (!valid(c.state, id, row)) {
             close(c, id, row, ms)

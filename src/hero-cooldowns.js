@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { matchesHeroSkillEvidence } from './hero-skill-evidence.js'
 import { heroSkillSlotBindings, petSkillSlotBindings } from './battle.js'
 import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
@@ -19,7 +20,8 @@ function diagnose(reason) {
     console.warn('[hero-cooldowns]', JSON.stringify({ reason, action: 'skip-unproven-cooldown' }))
 }
 function ledger(c) {
-    const saved = c.state.combat?.map_id === c.state.world.map_id ? c.state.combat.heroCooldowns : undefined
+    const saved =
+        c.state.combat?.map_id === c.state.world.map_id ? readDraftField(c.state.combat, 'heroCooldowns') : undefined
     if (saved === undefined) return null
     ensure(
         object(saved) &&
@@ -144,7 +146,7 @@ export function reconcileHeroCooldownPause(c) {
         pausable = selected && c.tables.find('scene_mode', selected.mode)?.isTimeStop === 1,
         nowMs = c.arena_now_ms ?? c.now * 1000
     ensure(uint(nowMs), 'Hero cooldown pause anchor is malformed', ErrorCode.GameConfig)
-    if (pausable && c.state.world.pause?.operate) {
+    if (pausable && readDraftField(c.state.world, 'pause')?.operate) {
         if (saved.paused_at_ms === undefined) c.state.combat.heroCooldowns = { ...saved, paused_at_ms: nowMs }
         return
     }

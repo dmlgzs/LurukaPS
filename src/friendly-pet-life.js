@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import policy from '../configs/friendly-pet-life-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
@@ -142,10 +143,11 @@ export function friendlyPetLifeDue(state, now, key) {
 }
 export function settleFriendlyPetLife(c, { ready = false, replay = false, enter = false, leave = false } = {}) {
     const combat = c.state.combat
-    if (combat?.map_id !== c.state.world.map_id || !combat.friendlyPets) return
+    const saved = combat && readDraftField(combat, 'friendlyPets')
+    if (combat?.map_id !== c.state.world.map_id || !saved) return
     const session = scope(c.combatSessionId),
         infos = []
-    let rows = combat.friendlyPets
+    let rows = saved
     for (const id of Object.keys(rows)) {
         const old = friendlyPetLife(c.state, id)
         if ((!replay && old.alive_state === 0) || (leave && old.clock?.session !== session)) continue
@@ -191,6 +193,6 @@ export function settleFriendlyPetLife(c, { ready = false, replay = false, enter 
     }
     // Movement/other deferred requests may share the old combat root. Fork it
     // here; reducer writes use their existing isolated root and COW row map.
-    if (rows !== combat.friendlyPets) c.state.combat = { ...combat, friendlyPets: rows }
+    if (rows !== saved) c.state.combat = { ...combat, friendlyPets: rows }
     if (infos.length) c.pushBefore('CSProtoObjBattleInfoSync', { infos })
 }

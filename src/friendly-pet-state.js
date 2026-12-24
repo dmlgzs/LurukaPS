@@ -1,10 +1,11 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 export function friendlyPetLife(state, id) {
     if (state.combat?.map_id !== state.world.map_id) return null
-    const row = state.combat.friendlyPets?.[id]
+    const row = readDraftField(state.combat, 'friendlyPets')?.[id]
     if (!row) return null
     ensure(
         typeof id === 'string' &&

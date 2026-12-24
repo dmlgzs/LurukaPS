@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { worldView, putWorld, hasWorldDraft } from './world-object-draft.js'
 import { ensure } from './handlers/common.js'
@@ -12,7 +13,7 @@ const zone = 8 * 3600
 const calendar = new WeakMap()
 
 function clock(state) {
-    const value = state.worldDailyCollectionClock
+    const value = readDraftField(state, 'worldDailyCollectionClock')
     ensure(
         value === undefined || (value?.version === 1 && uint(value.next_time)),
         'Daily world collection clock is damaged',

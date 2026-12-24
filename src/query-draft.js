@@ -3,6 +3,7 @@ import { forkCombatJournal, carryDamageJournal, carryHistory } from './damage-jo
 import { trackedRows, registerBagView, registerDraftView, readDraftField } from './dirty-rows.js'
 import { manageWorld, worldView, aliasWorldDraft } from './world-object-draft.js'
 import { managePets, petView, petProjection, aliasPetDraft } from './roster-draft.js'
+import { isEnergySnapshot } from './roster-index.js'
 
 export { readDraftField } from './dirty-rows.js'
 const privateDrafts = new WeakSet()
@@ -52,7 +53,8 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
                 branches.set(key, child)
                 return own(key, child.state)
             }
-            return own(key, copyData(source))
+            // Sealed when built and only ever replaced as a whole.
+            return own(key, isEnergySnapshot(source) ? source : copyData(source))
         }
         unread.set(key, get)
         Object.defineProperty(state, key, { get, set: (next) => own(key, next), configurable: true, enumerable: true })

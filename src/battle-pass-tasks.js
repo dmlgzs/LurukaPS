@@ -13,7 +13,7 @@ import { mainEntrustClearRule, mainEntrustClearKey, mainEntrustClearPeriodValue 
 import { ErrorCode } from './error-codes.js'
 import { readDraftField } from './query-draft.js'
 import { ensure } from './handlers/common.js'
-import { battlePassModel, battlePassRow, prepareBattlePass, requireBattlePass } from './battle-pass.js'
+import { battlePassModel, battlePassRow, prepareBattlePass, readBattlePass, requireBattlePass } from './battle-pass.js'
 import { battlePassLevelInfo } from './battle-pass-buy-level.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
@@ -394,7 +394,8 @@ export function notifyChangedBattlePassTasks(c) {
     return true
 }
 export function notifyBattlePassTasks(c) {
-    const p = prepareBattlePass(c.tables, c.state, c.now)
+    // Most requests change none of the sources. Open the ledger only then.
+    let p = readBattlePass(c.tables, c.state, c.now) ?? prepareBattlePass(c.tables, c.state, c.now)
     if (!p) return
     const model = battlePassTaskModel(c.tables),
         day = Math.floor((c.now + (8 - model.hour) * 3600) / 86400),
@@ -407,8 +408,8 @@ export function notifyBattlePassTasks(c) {
         p.ledger.level,
         p.ledger.exp,
         p.ledger.curr_week_exp,
-        c.state.dailyActive?.day?.active ?? 0,
-        c.state.dailyActive?.week?.active ?? 0,
+        readDraftField(c.state, 'dailyActive')?.day?.active ?? 0,
+        readDraftField(c.state, 'dailyActive')?.week?.active ?? 0,
         model.visibilityTimes.filter((time) => time <= c.now).length,
         ...model.systemIds.map((id) => Number(systemReady(c.tables, c.state, id))),
         ...model.rows
@@ -430,6 +431,7 @@ export function notifyBattlePassTasks(c) {
         ...[...model.resourceKeys].map((key) => c.state.battlePassResources?.[p.key]?.[key] ?? 0),
     ].join(':')
     if (source === p.ledger.observedSources) return
+    p = prepareBattlePass(c.tables, c.state, c.now)
     const data = battlePassTaskSnapshot(c.tables, c.state, c.now, p),
         signature = taskSignature(p, data)
     p.ledger.observedSources = source

@@ -68,7 +68,7 @@ function view(tables, state, now) {
         'Missing stamina recovery level cap',
         ErrorCode.GameConfig,
     )
-    const saved = state.staminaRecovery
+    const saved = readDraftField(state, 'staminaRecovery')
     if (saved !== undefined)
         ensure(
             saved && Number.isSafeInteger(saved.period) && typeof saved.full === 'boolean',
@@ -100,21 +100,26 @@ export function prepareStamina(tables, state, now) {
         if (purchased && day(v.config, purchased) < v.period) set(state, 200031, 0)
         else set(state, 200031, count)
     }
+    // The clock was only borrowed for reading. Replace it when it moves.
+    const move = (change) => {
+        if (Object.keys(change).some((key) => saved[key] !== change[key]))
+            saved = state.staminaRecovery = { ...saved, ...change }
+    }
     if (!v.attrs.has(200029)) set(state, 200029, 0)
     if (!v.attrs.has(200031)) set(state, 200031, count)
     if (!v.attrs.has(200030) || (!v.saved && v.attrs.get(200030)?.value === 0)) set(state, 200030, v.time)
     if (v.period > saved.period) {
         set(state, 200031, 0)
-        saved.period = v.period
+        move({ period: v.period })
     }
     const anchor = Number(readDraftField(state.player, 'attr_infos').attrs.find((a) => a.attr_id === 200030).attr_val)
     if (v.amount >= v.cap) {
-        saved.full = true
+        move({ full: true })
         return
     }
     if (saved.full) {
         set(state, 200030, v.time)
-        saved.full = false
+        move({ full: false })
         return
     }
     const ticks = Math.max(0, Math.floor((v.time - anchor) / v.config.interval))
@@ -123,7 +128,7 @@ export function prepareStamina(tables, state, now) {
         grantRewards(tables, state, [{ itemtype: 10, itemid: 3, itemnum: recovered }])
         set(state, 200030, anchor + recovered * v.config.interval)
     }
-    saved.full = v.amount + recovered >= v.cap
+    move({ full: v.amount + recovered >= v.cap })
 }
 
 export function finishStamina(tables, state, now) {
@@ -134,7 +139,7 @@ export function finishStamina(tables, state, now) {
     }
     const full = v.amount >= v.cap
     if (!full && v.saved.full) set(state, 200030, v.time)
-    v.saved.full = full
+    if (v.saved.full !== full) state.staminaRecovery = { ...v.saved, full }
 }
 
 export function staminaAttributes(state) {

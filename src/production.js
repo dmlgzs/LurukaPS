@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { petView, hasPetDraft, editPet } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
@@ -33,11 +34,14 @@ export function refreshProduction(state, now) {
     if (!state.home) return false
     let changed = false
     for (const build of state.home.builds) {
-        const jobs = state.home.productionJobs?.[build.guid]
+        let jobs = readDraftField(state.home, 'productionJobs')?.[build.guid]
         if (!jobs) continue
+        // Open the jobs only when this pass records something in them.
+        if (jobs.some((j) => j.kind === 'hatch' || j.reportedDone !== completed(j, now)))
+            jobs = state.home.productionJobs[build.guid]
         const wire = jobs.map((j) => {
             const done = completed(j, now)
-            j.reportedDone = done
+            if (j.reportedDone !== done) j.reportedDone = done
             return {
                 product_id: j.productId,
                 product_guid: j.guid,

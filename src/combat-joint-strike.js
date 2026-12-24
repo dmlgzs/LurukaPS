@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import { combatEnemyRoot } from './combat-enemy-lifecycle.js'
 import { enemyDefinition } from './enemy-state.js'
@@ -194,6 +195,8 @@ export function jointStrikeDue(state, ms) {
 }
 export function tickJointStrikes(c) {
     retireInferredBreakCombines(c)
-    for (const [id, row] of Object.entries(c.state.combat?.jointStrikes ?? {}))
+    const rows = c.state.combat && readDraftField(c.state.combat, 'jointStrikes')
+    if (!rows || !Object.values(rows).some(active)) return
+    for (const [id, row] of Object.entries(c.state.combat.jointStrikes))
         if (active(row) && (!current(c.state, id, row) || time(c) >= row.end)) close(c, id, row)
 }

@@ -1,6 +1,7 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { activeFormationManager } from './trial-actors.js'
+import { readFormationManager } from './trial-actors.js'
 import { petView } from './roster-draft.js'
 
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -43,11 +44,11 @@ function nodes(value) {
 }
 
 function playerRelations(state, includeBoundPets = true) {
-    const graph = state.combat?.hatred
+    const graph = state.combat && readDraftField(state.combat, 'hatred')
     if (graph === undefined) return null
     ensure(object(graph), 'Malformed battle relation graph', ErrorCode.GameConfig)
-    const player = identity(state.player.basic_info.id),
-        manager = activeFormationManager(state),
+    const player = identity(readDraftField(state.player, 'basic_info').id),
+        manager = readFormationManager(state),
         formation = manager?.groups?.find((entry) => entry.id === manager.cur_group),
         owned = new Set([player])
     for (const entry of formation?.heros ?? [])

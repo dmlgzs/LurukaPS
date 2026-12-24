@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import {
     worldEnemyRespawnLedger,
     checkedWorldEnemyRespawn,
@@ -43,15 +44,16 @@ function retireRuntime(battle, members) {
 export function refreshWorldEnemyRespawns(c, { force = false, publish = true, checkBlocked = false, onBorn } = {}) {
     const state = c.state,
         map = state.world.map_id
-    if (state.sharedTeamRun || !state.worldEnemyRespawns) return false
-    const old = worldEnemyRespawnLedger(state)
+    if (state.sharedTeamRun || !readDraftField(state, 'worldEnemyRespawns')) return false
+    const known = worldEnemyRespawnLedger(state, true)
     if (
         !force &&
-        !old.pending_maps.includes(map) &&
+        !known.pending_maps.includes(map) &&
         !worldEnemyRespawnDue(state, c.now) &&
-        !(checkBlocked && old.blocked_maps.includes(map))
+        !(checkBlocked && known.blocked_maps.includes(map))
     )
         return false
+    const old = worldEnemyRespawnLedger(state)
     let entries = old.entries
     const ids = new Set(worldEnemyRespawnMapIds(old, map)),
         pending = new Set(old.pending_maps),

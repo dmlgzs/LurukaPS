@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -38,9 +39,13 @@ export function sceneModePayload(tables, state, { multiplayer } = {}) {
     const rows = catalogues.get(tables),
         city = tables.find('world_city', state.world.map_id)
     ensure(city, 'Scene mode map configuration unavailable', ErrorCode.GameConfig)
-    const active = [state.entrust?.run, state.storyCampaign, state.multiCampaign, state.cultTrial, state.abyssRun].find(
-        (run) => run?.map_id === city.id,
-    )
+    const active = [
+        readDraftField(state, 'entrust')?.run,
+        state.storyCampaign,
+        state.multiCampaign,
+        state.cultTrial,
+        state.abyssRun,
+    ].find((run) => run?.map_id === city.id)
     const dungeon = active?.dungeon_id ? tables.find('dungeon', active.dungeon_id) : undefined
     // MultipleDungeonManager also serves solo material/weekly scenes. The
     // official weekly35751 uses the same single-player distinction as materials.

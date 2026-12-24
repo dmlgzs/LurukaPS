@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { recordEnemyBreak } from './enemy-break-progress.js'
 import { notifyEnemyBreakAchievements } from './achievements.js'
 import model from '../configs/current-break-effects.json' with { type: 'json' }
@@ -732,9 +733,11 @@ export function serverBreakSnapshot(c, id) {
 export function tickServerBreaks(c, force = false) {
     tickJointStrikes(c)
     tickBreakCombines(c)
-    const battle = c.state.combat
-    if (!battle?.serverBreaks) return
+    const battle = c.state.combat,
+        records = battle && readDraftField(battle, 'serverBreaks')
+    if (!records) return
     const ms = c.arena_now_ms
+    if (!force && Object.values(records).every((record) => ms < record.next_ms)) return
     for (const [id, record] of Object.entries(battle.serverBreaks)) {
         if (!force && ms < record.next_ms) continue
         battle.serverBreaks = { ...battle.serverBreaks }

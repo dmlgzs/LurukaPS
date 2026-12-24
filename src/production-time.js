@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { petView } from './roster-draft.js'
 import { productionTables } from './production-tables.js'
@@ -115,7 +116,7 @@ export function retimeProduction(tables, state, now) {
     tables = productionTables(tables)
     let changed = false
     for (const build of state.home?.builds ?? []) {
-        const jobs = state.home.productionJobs?.[build.guid] ?? []
+        let jobs = readDraftField(state.home, 'productionJobs')?.[build.guid] ?? []
         const updates = jobs.map((job) => {
             if (job.workEpoch !== undefined) return job.seconds
             if (now >= job.start + job.count * job.seconds) return job.seconds
@@ -135,6 +136,7 @@ export function retimeProduction(tables, state, now) {
                 : job.seconds
         })
         if (!jobs.some((job, i) => job.seconds !== updates[i])) continue
+        jobs = state.home.productionJobs[build.guid]
         let end = now
         for (let i = 0; i < jobs.length; i++) {
             const job = jobs[i],

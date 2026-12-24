@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import { petView } from './roster-draft.js'
@@ -174,9 +175,10 @@ export function markHandbookDirty(state, id) {
     state.petHandbookDirtyIds = [...new Set([...(state.petHandbookDirtyIds ?? []), id])]
 }
 export function takePetHandbookSync(state) {
-    const pending = state.petHandbookDirtyIds ?? []
+    const pending = readDraftField(state, 'petHandbookDirtyIds')
+    if (pending?.length === 0) return null
     state.petHandbookDirtyIds = []
-    return pending.length ? petHandbookSnapshot(state, pending) : null
+    return pending ? petHandbookSnapshot(state, pending) : null
 }
 function minimumTalent(data, pet) {
     const levels = data.dimensions.map((attr) => pet.comprehension?.find((r) => r.attr_id === attr)?.level)
@@ -238,7 +240,7 @@ function rebuildBonuses(data, state) {
 // Observed maxima are retained after release/evolution. Old released pets
 // have no recoverable training evidence and are not assigned invented values.
 export function preparePetHandbook(tables, state, { force = false, only = undefined } = {}) {
-    const records = state.recordPets ?? [],
+    const records = readDraftField(state, 'recordPets') ?? [],
         revision = state.petRevision ?? 0,
         key = records.join(',')
     if (!only && !force && state.handbookObservedPetRevision === revision && state.handbookObservedRecords === key)
@@ -257,7 +259,7 @@ export function preparePetHandbook(tables, state, { force = false, only = undefi
         if (!owned.has(pet.config_id)) owned.set(pet.config_id, [])
         owned.get(pet.config_id).push(pet)
     }
-    let levelChanged = !state.petHandbookBonuses,
+    let levelChanged = !readDraftField(state, 'petHandbookBonuses'),
         changed = false
     const rows = { ...(state.petHandbook ?? {}) }
     for (const id of records) {
@@ -348,7 +350,7 @@ export function preparePetHandbook(tables, state, { force = false, only = undefi
     }
     return changed
 }
-export function petHandbookAttributes(tables, state, pet, bonuses = state.petHandbookBonuses) {
+export function petHandbookAttributes(tables, state, pet, bonuses = readDraftField(state, 'petHandbookBonuses')) {
     const result = new Map()
     if (!bonuses || pet.type === 2) return result
     const element = firstElement(catalog(tables).pets.get(pet.config_id))

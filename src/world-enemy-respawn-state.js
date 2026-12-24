@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import policy from '../configs/world-enemy-respawn-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
@@ -24,8 +25,8 @@ valid(
     'Ordinary world respawn policy is unavailable',
 )
 
-export function worldEnemyRespawnLedger(state) {
-    const value = state.worldEnemyRespawns
+export function worldEnemyRespawnLedger(state, borrow = false) {
+    const value = borrow ? readDraftField(state, 'worldEnemyRespawns') : state.worldEnemyRespawns
     if (value === undefined)
         return {
             version: 1,
@@ -270,7 +271,7 @@ export function recordWorldEnemyRetirement(tables, state, entity, now) {
     return true
 }
 export function worldEnemyRespawnDue(state, now) {
-    const value = state.worldEnemyRespawns
+    const value = readDraftField(state, 'worldEnemyRespawns')
     return (
         !!value &&
         (value.observed_map !== state.world.map_id ||

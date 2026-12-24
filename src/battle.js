@@ -524,7 +524,7 @@ export function syncEquipmentBattle(c) {
         before.pet !== (state.petRevision ?? 0) ||
         before.vehicle !== (state.vehicleRevision ?? 0) ||
         before.map !== state.world.map_id ||
-        before.handbook !== state.petHandbookBonuses
+        before.handbook !== readDraftField(state, 'petHandbookBonuses')
     )
         return syncBattle(c)
     const heroes = [...state.player.heros_info.heros, ...temporaryHeroes(state)],

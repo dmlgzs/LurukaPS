@@ -378,7 +378,7 @@ export function taskUnlocked(graph, state, context) {
                 )
             if (kind === 2527) return rest.length === 0 && taskAcceptOwnedPetGroup(context?.tables, state, id)
             if (rest.length || !Number.isInteger(id) || id <= 0) return false
-            if (kind === 2004) return state.player.basic_info.lv >= id
+            if (kind === 2004) return readDraftField(state.player, 'basic_info').lv >= id
             if (kind === 2007)
                 return (readDraftField(state, 'taskRecords') ?? []).some((t) => t.task_id === id && t.count > 0)
             return false
