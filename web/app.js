@@ -817,6 +817,7 @@ async function loadAsset(id, kind, key) {
     if (matchMedia('(max-width: 1050px)').matches) form.scrollIntoView({ block: 'start' })
 }
 async function previewAsset(action) {
+    if (!(await confirmDiscard('保存本次操作', ['account', 'task']))) return
     await accountTask(async (id) => {
         const selected = state.assetSelection
         if (!selected || selected.id !== id) throw new Error('请重新选择实例。')
@@ -1036,6 +1037,8 @@ async function loadTask(id, taskId) {
     if (matchMedia('(max-width: 1050px)').matches) $('#task-detail').scrollIntoView({ block: 'start' })
 }
 async function previewTask(release = false) {
+    // Clearing the overrides saves only that, so edits to this task would be lost too.
+    if (!(await confirmDiscard('保存本次操作', release ? undefined : ['account', 'asset']))) return
     await accountTask(async (id) => {
         const selected = state.taskSelection
         if (!selected || selected.id !== id) throw new Error('请重新选择任务。')
@@ -1593,6 +1596,7 @@ $('#login-form').addEventListener('submit', async (event) => {
     }
 })
 $('#logout').addEventListener('click', async () => {
+    if (!(await confirmDiscard('退出登录'))) return
     try {
         await api('logout', {})
         loggedOut()
@@ -1649,7 +1653,9 @@ $('#player-search').addEventListener('submit', (event) => {
     loadPlayers().catch(showError)
 })
 liveSearch($('#player-search').elements.query, () => loadPlayers())
-$('#edit-player').addEventListener('click', readAccountProfile)
+$('#edit-player').addEventListener('click', async () => {
+    if (await confirmDiscard('重新读取', ['account'])) await readAccountProfile()
+})
 for (const kind of ['account', 'asset']) {
     $(`#${kind}-revert`).addEventListener('click', () => revertChanges(kind))
     for (const type of ['input', 'change']) $(`#${kind}-editor`).addEventListener(type, renderChanges)
@@ -1657,8 +1663,10 @@ for (const kind of ['account', 'asset']) {
 $('#account-editor').elements.level.addEventListener('change', () => {
     $('#account-editor').elements.experience.value = '0'
 })
-$('#account-editor').addEventListener('submit', (event) => {
+$('#account-editor').addEventListener('submit', async (event) => {
     event.preventDefault()
+    // Every account commit reloads all editors, not only the one being saved.
+    if (!(await confirmDiscard('保存本次操作', ['asset', 'task']))) return
     void accountTask(async (id) => {
         const profile = state.accountProfile
         if (!profile || profile.playerId !== id) throw new Error('请重新读取玩家资料。')
@@ -1676,9 +1684,9 @@ $('#import-backup').addEventListener('click', () => {
     $('#backup-file').value = ''
     $('#backup-file').click()
 })
-$('#backup-file').addEventListener('change', () => {
+$('#backup-file').addEventListener('change', async () => {
     const file = $('#backup-file').files[0]
-    if (!file) return
+    if (!file || !(await confirmDiscard('还原备份'))) return
     void accountTask(async (id) => {
         if (file.size > 16 * 1024 * 1024) throw new Error('备份文件不能超过16 MiB。')
         let backup
