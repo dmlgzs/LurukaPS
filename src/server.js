@@ -26,6 +26,7 @@ import { collectStartupGarbage } from './memory-pauses.js'
 import { Tables } from './player.js'
 import { Game } from './game.js'
 import { validateProductionWorkPolicy } from './production-work.js'
+import { playerIsInBattle } from './player-battle-state.js'
 import { validateHomeAutomationPolicy } from './home-automation.js'
 import { ARENA_TIMER_MS } from './npc-kibo-time.js'
 import { FrameReader, encodeFrame, PEER_MAX_FRAME } from './wire.js'
@@ -183,13 +184,18 @@ export async function startServer(config, logger = console) {
             logger.warn('Legacy team presence omitted: ' + error.message)
         }
     }
+    const closeReasons = new WeakMap()
+    function drop(socket, reason) {
+        if (!closeReasons.has(socket)) closeReasons.set(socket, reason)
+        socket.destroy()
+    }
     function deliverTo(id, packet) {
         const target = owners.get(id),
             connection = target && sessions.get(target)
         if (!connection?.session.entered || target.destroyed) return false
         try {
             if (target.writableLength > 8 * 1024 * 1024) {
-                target.destroy()
+                drop(target, 'send-backlog')
                 return false
             }
             connection.replay.invalidate()
@@ -207,7 +213,7 @@ export async function startServer(config, logger = console) {
             return true
         } catch (err) {
             logger.warn(`Push delivery: ${err.message}`)
-            target.destroy()
+            drop(target, 'send-failed')
             return false
         }
     }
@@ -274,7 +280,7 @@ export async function startServer(config, logger = console) {
         }
         sockets.add(socket)
         socket.setNoDelay(true)
-        socket.setTimeout(config.idleTimeout, () => socket.destroy())
+        socket.setTimeout(config.idleTimeout, () => drop(socket, 'idle-timeout'))
         const reader = new FrameReader(),
             session = {},
             replay = new ReplayWindow(),
@@ -324,9 +330,27 @@ export async function startServer(config, logger = console) {
             wakeCombat(delay)
         }
         sessions.set(socket, { session, replay, wakeCombat, cancelCombat: () => clearTimeout(timer) })
-        socket.on('error', (err) => logger.warn(`Socket: ${err.code || err.message}`))
+        socket.on('error', (err) => {
+            if (!closeReasons.has(socket)) closeReasons.set(socket, err.code || err.message)
+            logger.warn(`Socket: ${err.code || err.message}`)
+        })
+        // A reconnect rebuilds the scene and so ends the fight on the client.
+        // Without a reason that is indistinguishable from a combat fault.
+        function reportClose() {
+            if (closing || !session.entered) return
+            let inBattle
+            try {
+                inBattle = store.read(session.id, playerIsInBattle, { cacheKey: session })
+            } catch {
+                inBattle = 'unknown'
+            }
+            logger.info?.(
+                `Connection closed: account=${session.id} reason=${closeReasons.get(socket) ?? 'client'} in_battle=${inBattle}`,
+            )
+        }
         socket.on('close', () => {
             clearTimeout(timer)
+            reportClose()
             releaseGmBattleSession(tables, session)
             session.gcmCipher?.dispose()
             session.wireKey?.fill(0)
@@ -481,7 +505,7 @@ export async function startServer(config, logger = console) {
                             const old = owners.get(session.id)
                             const replacedEnteredConnection =
                                 old && old !== socket && sessions.get(old)?.session.entered
-                            if (old && old !== socket) old.destroy()
+                            if (old && old !== socket) drop(old, 'replaced-by-new-login')
                             owners.set(session.id, socket)
                             if (old !== socket) store.setOnline(session.id, true, session.token)
                             // A real Login1001 can replace an entered owner
@@ -577,6 +601,7 @@ export async function startServer(config, logger = console) {
                     for (const buffer of encoded) socket.write(buffer)
                     if (encoded.length > 1) socket.uncork()
                     if (session.close) {
+                        closeReasons.set(socket, 'server-requested')
                         socket.end()
                         break
                     }
@@ -598,7 +623,7 @@ export async function startServer(config, logger = console) {
                     receivedBytes: chunk.length,
                 })
                 logger.warn(`Framing: ${err.message}`)
-                socket.destroy()
+                drop(socket, 'framing-error')
             } finally {
                 if (paused && !socket.destroyed && !closing && !session.close) socket.resume()
             }
@@ -838,7 +863,7 @@ export async function startServer(config, logger = console) {
         for (const packet of packets) {
             if (routePeerPacket(session.id, packet)) continue
             if (socket.writableLength > 8 * 1024 * 1024) {
-                socket.destroy()
+                drop(socket, 'send-backlog')
                 break
             }
             session.ntfSeq = ((session.ntfSeq || 0) + 1) >>> 0
@@ -855,7 +880,7 @@ export async function startServer(config, logger = console) {
             } catch (error) {
                 // A depleted Gate key cannot be replaced on this connection.
                 // Reconnect instead of leaving an entered client without pushes.
-                socket.destroy()
+                drop(socket, 'send-failed')
                 throw error
             }
             socket.write(buffer)
