@@ -67,331 +67,459 @@
                         >操作记录
                     </button>
                 </nav>
-                <button id="logout" class="logout-button">退出登录</button>
+                <button id="logout" class="logout-button" type="button">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <use href="/gm/assets/menu-icons.svg#ui-logout" /></svg
+                    >退出登录
+                </button>
             </aside>
             <div class="main-shell">
                 <header class="topbar">
                     <button
                         id="menu"
                         class="icon-button"
+                        type="button"
                         aria-label="展开导航"
                         aria-expanded="false"
                         aria-controls="sidebar"
                     >
-                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                             <use href="/gm/assets/menu-icons.svg#ui-menu" />
-                        </svg></button
-                    ><strong id="breadcrumb">服务概览</strong><span id="service-status" class="badge">正在连接</span>
+                        </svg>
+                    </button>
+                    <h1 id="page-title">服务概览</h1>
+                    <div id="target" class="target">
+                        <button
+                            id="target-button"
+                            class="target-chip"
+                            type="button"
+                            aria-haspopup="dialog"
+                            aria-expanded="false"
+                            aria-controls="player-picker"
+                        >
+                            <img class="avatar" src="/gm/assets/starborn-female-avatar-v1.webp" alt="" />
+                            <span class="target-copy"
+                                ><strong id="target-name">选择目标玩家</strong
+                                ><small id="target-meta">尚未选择</small></span
+                            >
+                            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <use href="/gm/assets/menu-icons.svg#ui-chevron" />
+                            </svg>
+                        </button>
+                        <div id="player-picker" class="player-picker" role="dialog" aria-label="选择目标玩家" hidden>
+                            <input
+                                id="picker-query"
+                                type="search"
+                                placeholder="搜索 UID 或昵称"
+                                maxlength="100"
+                                autocomplete="off"
+                                aria-label="搜索玩家"
+                            />
+                            <div id="picker-list" class="picker-list"></div>
+                            <p id="picker-more" class="picker-more" hidden></p>
+                        </div>
+                    </div>
+                    <span id="service-status" class="badge status-badge">正在连接</span>
                 </header>
                 <main id="main" tabindex="-1">
-                    <section class="page-heading">
-                        <h1 id="page-title">服务概览</h1>
-                        <span id="last-refresh" class="subtle"></span>
-                    </section>
-                    <section class="target-bar" aria-label="当前目标玩家">
-                        <img class="target-avatar" src="/gm/assets/starborn-female-avatar-v1.webp" alt="" />
-                        <div class="target-info">
-                            <small>目标玩家</small>
-                            <div class="target-identity">
-                                <strong id="target-name">未选择</strong><span id="target-meta" class="muted"></span>
-                            </div>
-                        </div>
-                        <button id="choose-player" class="secondary">选择玩家</button>
-                    </section>
-                    <div id="notice" class="notice" role="status" hidden></div>
                     <section id="panel-overview" class="panel">
                         <div class="world-card">
                             <div class="world-copy">
                                 <img class="workspace-logo" src="/gm/assets/lurukaps-wordmark.svg" alt="LurukaPS" />
                                 <div class="world-actions">
-                                    <button id="overview-player" class="primary">选择玩家</button
-                                    ><button data-go="resources" class="secondary">发放资源</button>
+                                    <button id="overview-player" class="primary" type="button">选择玩家</button>
+                                    <button data-go="resources" class="secondary" type="button">发放资源</button>
                                 </div>
                             </div>
-                            <div id="stats" class="stats" aria-live="polite"></div>
+                            <div id="stats" class="stats"></div>
                         </div>
                         <div class="overview-grid">
                             <div class="action-deck">
-                                <button data-go="players" class="art-action">
+                                <button data-go="players" class="art-action" type="button">
                                     <svg class="action-illustration" viewBox="0 0 96 96" aria-hidden="true">
                                         <use href="/gm/assets/menu-icons.svg#players" /></svg
-                                    ><span>玩家管理</span></button
-                                ><button data-go="resources" class="art-action">
+                                    ><span>玩家管理</span>
+                                </button>
+                                <button data-go="resources" class="art-action" type="button">
                                     <svg class="action-illustration" viewBox="0 0 96 96" aria-hidden="true">
                                         <use href="/gm/assets/menu-icons.svg#resources" /></svg
-                                    ><span>资源发放</span></button
-                                ><button data-go="commands" class="art-action">
+                                    ><span>资源发放</span>
+                                </button>
+                                <button data-go="commands" class="art-action" type="button">
                                     <svg class="action-illustration" viewBox="0 0 96 96" aria-hidden="true">
                                         <use href="/gm/assets/menu-icons.svg#commands" /></svg
                                     ><span>快捷 GM</span>
+                                </button>
+                                <button data-go="saves" class="quick-link" type="button">
+                                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                        <use href="/gm/assets/menu-icons.svg#nav-saves" /></svg
+                                    ><span>存档管理</span>
+                                </button>
+                                <button data-go="tasks" class="quick-link" type="button">
+                                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                        <use href="/gm/assets/menu-icons.svg#nav-tasks" /></svg
+                                    ><span>任务流程</span>
+                                </button>
+                                <button data-go="records" class="quick-link" type="button">
+                                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                        <use href="/gm/assets/menu-icons.svg#nav-records" /></svg
+                                    ><span>操作记录</span>
                                 </button>
                             </div>
                             <article class="card player-picks">
                                 <div class="section-title">
                                     <h2>玩家速选</h2>
-                                    <button data-go="players" class="text-button">全部玩家</button>
+                                    <button data-go="players" class="text-button" type="button">全部玩家</button>
                                 </div>
-                                <div id="overview-players"></div>
+                                <div id="overview-players" class="player-list"></div>
                             </article>
                         </div>
                     </section>
                     <section id="panel-players" class="panel" hidden>
-                        <div class="card">
-                            <form id="player-search" class="toolbar">
-                                <label class="search-field"
-                                    ><span>搜索玩家</span
-                                    ><input name="query" placeholder="UID 或昵称" maxlength="100" /></label
-                                ><button class="primary">搜索</button>
-                            </form>
-                            <div id="player-list" class="player-list"></div>
-                            <div id="player-pages" class="pagination"></div>
+                        <div class="split split-players">
+                            <article class="card">
+                                <form id="player-search" class="toolbar">
+                                    <label class="search-field"
+                                        ><span>搜索玩家</span
+                                        ><input name="query" type="search" placeholder="UID 或昵称" maxlength="100"
+                                    /></label>
+                                    <button class="secondary">刷新</button>
+                                </form>
+                                <div id="player-list" class="player-list"></div>
+                                <div id="player-pages" class="pagination"></div>
+                            </article>
+                            <aside class="card pane-sticky">
+                                <div id="player-empty" class="empty-state">从列表中选择玩家，查看资料并进行操作。</div>
+                                <div id="player-detail" hidden>
+                                    <div class="profile-head">
+                                        <img
+                                            class="avatar avatar-large"
+                                            src="/gm/assets/starborn-female-avatar-v1.webp"
+                                            alt=""
+                                        />
+                                        <div>
+                                            <h2 id="detail-name"></h2>
+                                            <p id="detail-meta" class="muted"></p>
+                                        </div>
+                                    </div>
+                                    <dl id="detail-grid" class="detail-grid"></dl>
+                                    <div class="detail-actions">
+                                        <button data-go="resources" class="primary" type="button">发放资源</button>
+                                        <button data-go="saves" class="secondary" type="button">编辑存档</button>
+                                        <button data-go="tasks" class="secondary" type="button">任务流程</button>
+                                        <button data-go="commands" class="secondary" type="button">快捷 GM</button>
+                                    </div>
+                                </div>
+                            </aside>
                         </div>
-                        <article id="player-detail" class="card detail-card" hidden></article>
                     </section>
                     <section id="panel-saves" class="panel" hidden>
-                        <div id="save-empty" class="card empty-state">请先选择目标玩家。</div>
-                        <div id="save-workspace" class="save-layout" hidden>
-                            <article class="card save-browser">
-                                <div class="section-title"><h2>存档内容</h2></div>
-                                <div class="save-sections" role="group" aria-label="存档类别">
-                                    <button type="button" data-save-view="profile" class="secondary">基础资料</button>
-                                    <button type="button" data-asset-kind="items" class="secondary">背包物品</button>
-                                    <button type="button" data-asset-kind="pets" class="secondary">奇波</button>
-                                    <button type="button" data-asset-kind="heroes" class="secondary">角色</button>
-                                    <button type="button" data-save-view="backup" class="secondary">备份与还原</button>
+                        <div id="save-empty" class="card"></div>
+                        <div id="save-workspace" hidden>
+                            <div class="save-bar">
+                                <div class="segmented" role="group" aria-label="存档类别">
+                                    <button type="button" data-save-view="profile">基础资料</button>
+                                    <button type="button" data-asset-kind="items">背包物品</button>
+                                    <button type="button" data-asset-kind="pets">奇波</button>
+                                    <button type="button" data-asset-kind="heroes">角色</button>
+                                    <button type="button" data-save-view="backup">备份与还原</button>
                                 </div>
-                                <p id="save-browser-note" class="muted"></p>
-                                <div id="asset-tools" hidden>
-                                    <form id="asset-search" class="toolbar asset-search">
-                                        <label class="search-field"
-                                            >搜索已有实例<input
-                                                name="query"
-                                                placeholder="名称、配置ID或实例编号"
-                                                maxlength="100" /></label
-                                        ><button class="secondary">搜索／刷新</button>
-                                    </form>
-                                    <div id="asset-list"></div>
-                                    <div id="asset-pages" class="pagination"></div>
-                                </div>
-                            </article>
-                            <article class="card save-editor">
-                                <div class="section-title"><h2 id="save-title">基础资料</h2></div>
                                 <p id="account-status" class="muted"></p>
-                                <div id="account-tools">
-                                    <button id="edit-player" class="secondary">读取资料</button>
-                                    <form id="account-editor" hidden>
-                                        <div class="account-fields">
-                                            <label>昵称<input name="name" maxlength="64" required /></label>
-                                            <label
-                                                >等级<input name="level" type="number" min="1" step="1" required
-                                            /></label>
-                                            <label
-                                                >经验<input
-                                                    name="experience"
-                                                    type="number"
-                                                    min="0"
-                                                    max="2147483647"
-                                                    step="1"
-                                                    required
-                                            /></label>
-                                            <label
-                                                >尤尼<input
-                                                    name="gold"
-                                                    type="number"
-                                                    min="0"
-                                                    max="2147483647"
-                                                    step="1"
-                                                    required
-                                            /></label>
-                                            <label
-                                                >秘虹晶<input
-                                                    name="diamond"
-                                                    type="number"
-                                                    min="0"
-                                                    max="2147483647"
-                                                    step="1"
-                                                    required
-                                            /></label>
-                                            <label class="account-sign"
-                                                >签名<textarea name="sign" rows="3" maxlength="512"></textarea>
-                                            </label>
+                            </div>
+                            <div id="save-layout" class="split split-saves">
+                                <article id="asset-tools" class="card pane-sticky" hidden>
+                                    <form id="asset-search" class="toolbar">
+                                        <label class="search-field"
+                                            ><span>搜索已有实例</span
+                                            ><input
+                                                name="query"
+                                                type="search"
+                                                placeholder="名称、配置 ID 或实例编号"
+                                                maxlength="100"
+                                        /></label>
+                                        <button class="secondary">刷新</button>
+                                    </form>
+                                    <div id="asset-list" class="pane-scroll"></div>
+                                    <div id="asset-pages" class="pagination"></div>
+                                </article>
+                                <article class="card save-editor">
+                                    <p id="save-selection" class="empty-state" hidden>从列表中选择要编辑的实例。</p>
+                                    <div id="account-tools">
+                                        <div class="section-title">
+                                            <h2>基础资料</h2>
+                                            <button id="edit-player" class="text-button" type="button">重新读取</button>
                                         </div>
-                                        <div class="account-actions">
-                                            <button class="primary">预览修改</button
-                                            ><button id="cancel-editor" type="button" class="secondary">收起</button>
+                                        <form id="account-editor" hidden>
+                                            <div class="account-fields">
+                                                <label
+                                                    ><span>昵称</span><input name="name" maxlength="64" required
+                                                /></label>
+                                                <label
+                                                    ><span>等级</span
+                                                    ><input name="level" type="number" min="1" step="1" required
+                                                /></label>
+                                                <label
+                                                    ><span>经验</span
+                                                    ><input
+                                                        name="experience"
+                                                        type="number"
+                                                        min="0"
+                                                        max="2147483647"
+                                                        step="1"
+                                                        required
+                                                /></label>
+                                                <label
+                                                    ><span>尤尼</span
+                                                    ><input
+                                                        name="gold"
+                                                        type="number"
+                                                        min="0"
+                                                        max="2147483647"
+                                                        step="1"
+                                                        required
+                                                /></label>
+                                                <label
+                                                    ><span>秘虹晶</span
+                                                    ><input
+                                                        name="diamond"
+                                                        type="number"
+                                                        min="0"
+                                                        max="2147483647"
+                                                        step="1"
+                                                        required
+                                                /></label>
+                                                <label class="field-wide"
+                                                    ><span>签名</span
+                                                    ><textarea name="sign" rows="3" maxlength="512"></textarea>
+                                                </label>
+                                            </div>
+                                            <div class="action-bar">
+                                                <button id="account-save" class="primary">预览修改</button>
+                                                <button id="account-revert" type="button" class="secondary">
+                                                    撤销修改
+                                                </button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                    <div id="backup-tools" class="backup-grid" hidden>
+                                        <div class="backup-action">
+                                            <h2>导出个人存档</h2>
+                                            <p class="muted">包含当前待保存的数据，玩家在线时也可导出。</p>
+                                            <button id="export-backup" class="primary" type="button">导出备份</button>
+                                        </div>
+                                        <div class="backup-action">
+                                            <h2>从备份还原</h2>
+                                            <p class="muted">选择当前玩家的备份文件，预览后确认还原。玩家需离线。</p>
+                                            <button id="import-backup" class="secondary" type="button">
+                                                选择备份文件
+                                            </button>
+                                            <input
+                                                id="backup-file"
+                                                type="file"
+                                                accept=".json,application/json"
+                                                hidden
+                                            />
+                                        </div>
+                                    </div>
+                                    <form id="asset-editor" hidden>
+                                        <div class="editor-head">
+                                            <h2 id="asset-title"></h2>
+                                            <p id="asset-identity" class="muted"></p>
+                                        </div>
+                                        <div id="asset-fields" class="account-fields"></div>
+                                        <p id="asset-note" class="muted"></p>
+                                        <div class="action-bar">
+                                            <button id="asset-save" class="primary">预览修改</button>
+                                            <button id="asset-revert" type="button" class="secondary">撤销修改</button>
+                                            <button id="asset-delete" type="button" class="danger">删除该实例</button>
+                                            <p id="asset-delete-reason" class="muted"></p>
                                         </div>
                                     </form>
-                                </div>
-                                <div id="backup-tools" hidden>
-                                    <div class="backup-action">
-                                        <h3>导出个人存档</h3>
-                                        <p class="muted">包含当前待保存的数据，玩家在线时也可导出。</p>
-                                        <button id="export-backup" class="primary">导出备份</button>
-                                    </div>
-                                    <div class="backup-action">
-                                        <h3>从备份还原</h3>
-                                        <p class="muted">选择当前玩家的备份文件，预览后确认还原。</p>
-                                        <button id="import-backup" class="secondary">选择备份文件</button>
-                                        <input id="backup-file" type="file" accept=".json,application/json" hidden />
-                                    </div>
-                                </div>
-                                <p id="save-selection" class="empty-state" hidden>从左侧选择要编辑的实例。</p>
-                                <form id="asset-editor" hidden>
-                                    <h3 id="asset-title"></h3>
-                                    <p id="asset-identity" class="muted"></p>
-                                    <div id="asset-fields" class="account-fields"></div>
-                                    <p id="asset-note" class="muted"></p>
-                                    <div class="account-actions">
-                                        <button id="asset-save" class="primary">预览修改</button
-                                        ><button id="asset-delete" type="button" class="secondary">删除该实例</button
-                                        ><button id="asset-close" type="button" class="secondary">收起</button>
-                                    </div>
-                                    <p id="asset-delete-reason" class="muted"></p>
-                                </form>
-                                <p id="account-error" class="error" role="alert"></p>
-                                <p id="asset-error" class="error" role="alert"></p>
-                            </article>
+                                    <p id="account-error" class="error" role="alert"></p>
+                                    <p id="asset-error" class="error" role="alert"></p>
+                                </article>
+                            </div>
                         </div>
                     </section>
                     <section id="panel-tasks" class="panel" hidden>
-                        <form id="task-search" class="card toolbar">
-                            <label
-                                >任务类别<select name="type">
-                                    <option value="">全部类别</option>
-                                </select></label
-                            >
-                            <label
-                                >任务状态<select name="status">
-                                    <option value="">全部状态</option>
-                                    <option value="unaccepted">未接取</option>
-                                    <option value="active">进行中</option>
-                                    <option value="completed">已完成</option>
-                                </select></label
-                            >
-                            <label class="search-field"
-                                >搜索任务<input name="query" maxlength="100" placeholder="任务名称或ID" /></label
-                            ><button class="primary">搜索／刷新</button>
-                        </form>
-                        <div class="task-layout">
-                            <article class="card">
-                                <div id="task-list"></div>
+                        <div class="split split-tasks">
+                            <article class="card pane-sticky">
+                                <form id="task-search" class="toolbar task-toolbar">
+                                    <label class="search-field"
+                                        ><span>搜索任务</span
+                                        ><input name="query" type="search" maxlength="100" placeholder="任务名称或 ID"
+                                    /></label>
+                                    <label
+                                        ><span>类别</span
+                                        ><select name="type">
+                                            <option value="">全部类别</option>
+                                        </select></label
+                                    >
+                                    <label
+                                        ><span>状态</span
+                                        ><select name="status">
+                                            <option value="">全部状态</option>
+                                            <option value="unaccepted">未接取</option>
+                                            <option value="active">进行中</option>
+                                            <option value="completed">已完成</option>
+                                        </select></label
+                                    >
+                                </form>
+                                <div id="task-list" class="pane-scroll"></div>
                                 <div id="task-pages" class="pagination"></div>
                             </article>
-                            <article id="task-detail" class="card" hidden>
-                                <h2 id="task-title"></h2>
-                                <p id="task-description" class="muted"></p>
-                                <p id="task-context" class="muted"></p>
-                                <form id="task-editor">
-                                    <div class="account-fields">
-                                        <label
-                                            >设为状态<select id="task-status">
-                                                <option value="unaccepted">未接取</option>
-                                                <option value="active">进行中</option>
-                                                <option value="completed">已完成</option>
-                                            </select></label
-                                        ><label class="check-row"
-                                            ><input id="task-trace" type="checkbox" />追踪任务</label
-                                        >
+                            <article class="card">
+                                <div id="task-empty" class="empty-state">从列表中选择任务，查看并编辑流程节点。</div>
+                                <div id="task-detail" hidden>
+                                    <div class="editor-head">
+                                        <div class="title-row">
+                                            <h2 id="task-title"></h2>
+                                            <span id="task-badge" class="badge"></span>
+                                        </div>
+                                        <p id="task-context" class="muted"></p>
+                                        <p id="task-description"></p>
                                     </div>
-                                    <label
-                                        >查找流程节点<input id="task-node-query" placeholder="节点ID、说明或类型"
-                                    /></label>
-                                    <div id="task-nodes" class="task-nodes"></div>
-                                    <p class="muted">
-                                        目标值留空时按游戏事实计算。自动接取、显示和领奖沿用游戏原规则。
-                                    </p>
-                                    <div class="account-actions">
-                                        <button id="task-save" class="primary">预览修改</button
-                                        ><button id="task-release" type="button" class="secondary">清除目标覆盖</button>
-                                    </div>
-                                </form>
-                                <p id="task-error" class="error" role="alert"></p>
+                                    <form id="task-editor">
+                                        <div class="task-controls">
+                                            <label
+                                                ><span>设为状态</span
+                                                ><select id="task-status">
+                                                    <option value="unaccepted">未接取</option>
+                                                    <option value="active">进行中</option>
+                                                    <option value="completed">已完成</option>
+                                                </select></label
+                                            >
+                                            <label class="search-field"
+                                                ><span>查找流程节点</span
+                                                ><input
+                                                    id="task-node-query"
+                                                    type="search"
+                                                    placeholder="节点 ID、说明或类型"
+                                            /></label>
+                                            <button id="task-locate" class="secondary" type="button">
+                                                定位当前节点
+                                            </button>
+                                            <label class="check-row"
+                                                ><input id="task-trace" type="checkbox" /><span>追踪任务</span></label
+                                            >
+                                        </div>
+                                        <div id="task-nodes" class="task-nodes"></div>
+                                        <p class="muted">
+                                            目标值留空时按游戏事实计算。自动接取、显示和领奖沿用游戏原规则。
+                                        </p>
+                                        <div class="action-bar">
+                                            <button id="task-save" class="primary">预览修改</button>
+                                            <button id="task-release" type="button" class="secondary">
+                                                清除目标覆盖
+                                            </button>
+                                            <p id="task-error" class="error" role="alert"></p>
+                                        </div>
+                                    </form>
+                                </div>
                             </article>
                         </div>
                     </section>
                     <section id="panel-resources" class="panel" hidden>
-                        <div class="resource-layout">
-                            <div class="card">
-                                <form id="resource-search" class="toolbar resource-toolbar">
-                                    <label
-                                        ><span>资源类型</span
-                                        ><select name="type">
-                                            <option value="3">物品</option>
-                                            <option value="10">货币</option>
-                                            <option value="1">角色</option>
-                                            <option value="5">奇波</option>
-                                            <option value="9">灵子</option>
-                                        </select></label
-                                    ><label id="item-category-field"
-                                        ><span>物品分类</span
+                        <div class="split split-resources">
+                            <article class="card">
+                                <form id="resource-search" class="toolbar">
+                                    <fieldset class="segmented" id="resource-types">
+                                        <legend class="visually-hidden">资源类型</legend>
+                                    </fieldset>
+                                    <label class="search-field"
+                                        ><span class="visually-hidden">搜索资源</span
+                                        ><input name="query" type="search" placeholder="搜索名称或 ID" maxlength="100"
+                                    /></label>
+                                    <label id="item-category-field"
+                                        ><span class="visually-hidden">物品分类</span
                                         ><select name="category">
                                             <option value="">全部物品</option>
                                         </select></label
-                                    ><label class="search-field"
-                                        ><span>搜索资源</span
-                                        ><input name="query" placeholder="名称或 ID" maxlength="100" /></label
-                                    ><button class="primary">搜索</button>
+                                    >
                                 </form>
                                 <div id="resource-list" class="resource-list"></div>
                                 <div id="resource-pages" class="pagination"></div>
-                            </div>
-                            <form id="grant-form" class="card grant-card">
-                                <h2>发放</h2>
-                                <div id="resource-choice" class="selection-placeholder">未选择资源</div>
+                            </article>
+                            <form id="grant-form" class="card pane-sticky grant-card">
+                                <h2>发放资源</h2>
+                                <div id="resource-choice" class="resource-choice">从列表中选择要发放的资源</div>
                                 <label id="pet-special-field" hidden
-                                    >奇波特殊类型<select id="pet-special" disabled></select
+                                    ><span>奇波特殊类型</span
+                                    ><select id="pet-special" disabled></select
                                     ><small id="pet-special-hint" class="muted"></small
                                 ></label>
-                                <label for="quantity">数量</label
-                                ><input
-                                    id="quantity"
-                                    type="number"
-                                    min="1"
-                                    max="1000000"
-                                    step="1"
-                                    value="1"
-                                    required
-                                /><button class="primary">预览并发放</button>
+                                <label for="quantity">数量</label>
+                                <input id="quantity" type="number" min="1" max="1000000" step="1" value="1" required />
+                                <div id="quantity-presets" class="presets" role="group" aria-label="常用数量"></div>
+                                <button class="primary">预览并发放</button>
+                                <p id="grant-target" class="muted"></p>
                             </form>
                         </div>
                     </section>
                     <section id="panel-commands" class="panel" hidden>
-                        <article class="card command-card">
-                            <h2>快捷 GM</h2>
-                            <form id="command-form">
-                                <label for="command-select">操作</label
-                                ><select id="command-select"></select>
-                                <div id="command-arguments" class="argument-grid"></div>
-                                <p id="command-hint" class="muted"></p>
-                                <button class="primary">预览操作</button>
-                            </form>
-                        </article>
-                        <article class="card terminal-card">
-                            <h2>命令台</h2>
-                            <form id="terminal-form" class="toolbar">
+                        <div class="split split-commands">
+                            <article class="card">
                                 <label class="search-field"
-                                    ><span>命令</span
+                                    ><span class="visually-hidden">搜索操作</span
                                     ><input
-                                        name="command"
-                                        placeholder="/item 300000 10"
-                                        maxlength="512"
-                                        required
-                                        autocomplete="off" /></label
-                                ><button class="primary">预览命令</button>
-                            </form>
-                        </article>
+                                        id="command-query"
+                                        type="search"
+                                        placeholder="搜索操作或命令，例如 奇波、level"
+                                        maxlength="64"
+                                /></label>
+                                <div id="command-list"></div>
+                            </article>
+                            <div class="pane-sticky command-side">
+                                <article class="card">
+                                    <form id="command-form">
+                                        <div class="editor-head">
+                                            <h2 id="command-title"></h2>
+                                            <code id="command-usage"></code>
+                                        </div>
+                                        <div id="command-arguments" class="account-fields"></div>
+                                        <p id="command-hint" class="muted"></p>
+                                        <button class="primary">预览操作</button>
+                                    </form>
+                                </article>
+                                <article class="card">
+                                    <h2>命令台</h2>
+                                    <form id="terminal-form" class="toolbar">
+                                        <label class="search-field"
+                                            ><span class="visually-hidden">命令</span
+                                            ><input
+                                                name="command"
+                                                placeholder="/item 300000 10"
+                                                maxlength="512"
+                                                required
+                                                autocomplete="off"
+                                                spellcheck="false"
+                                        /></label>
+                                        <button class="secondary">预览命令</button>
+                                    </form>
+                                    <p id="terminal-hint" class="muted"></p>
+                                </article>
+                            </div>
+                        </div>
                     </section>
                     <section id="panel-records" class="panel" hidden>
                         <article class="card">
                             <div class="section-title">
-                                <h2>操作记录</h2>
-                                <button id="refresh-records" class="secondary">刷新</button>
+                                <h2>最近操作</h2>
+                                <button id="refresh-records" class="secondary" type="button">刷新</button>
                             </div>
                             <div id="record-list" class="record-list"></div>
                             <div id="record-pages" class="pagination"></div>
                         </article>
                     </section>
                 </main>
+            </div>
+            <div id="notice" class="notice" role="status" hidden>
+                <p id="notice-text"></p>
+                <button id="notice-close" class="notice-close" type="button" aria-label="关闭提示">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <use href="/gm/assets/menu-icons.svg#ui-close" />
+                    </svg>
+                </button>
             </div>
         </div>
         <div id="modal-backdrop" class="modal-backdrop" hidden aria-hidden="true"></div>

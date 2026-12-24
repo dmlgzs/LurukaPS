@@ -6,9 +6,14 @@ const state = {
     resource: null,
     resourceMeta: null,
     commands: [],
+    command: '',
+    history: [],
+    historyIndex: 0,
     playerPage: 1,
     resourcePage: 1,
     recordPage: 1,
+    assetPage: 1,
+    taskPage: 1,
     draft: null,
     busy: false,
     refreshBusy: false,
@@ -31,6 +36,8 @@ const titles = {
     commands: '快捷 GM',
     records: '操作记录',
 }
+const PLAYER_KEY = 'lurukaps-gm-player'
+const AVATAR = '/gm/assets/starborn-female-avatar-v1.webp'
 const kinds = { 1: '角色', 3: '物品', 5: '奇波', 9: '灵子', 10: '货币' }
 const mobileNavigation = matchMedia('(max-width: 800px)')
 function setNavigation(open = false) {
@@ -64,6 +71,8 @@ function svgIcon(symbol, className) {
     node.append(use)
     return node
 }
+let playerSelectSerial = 0,
+    pickerSerial = 0
 let previewMotionToken = 0
 let previewClosing = false
 function showPreviewDialog() {
@@ -118,10 +127,18 @@ async function closePreviewDialog(immediate = false) {
     previewClosing = false
 }
 
+let noticeTimer = 0
+function dismissNotice() {
+    clearTimeout(noticeTimer)
+    $('#notice').hidden = true
+}
 function notice(message, failure = false) {
+    clearTimeout(noticeTimer)
     $('#notice').hidden = false
     $('#notice').classList.toggle('failure', failure)
-    $('#notice').textContent = message
+    $('#notice-text').textContent = message
+    // Failures stay until dismissed because they may need follow-up.
+    if (!failure) noticeTimer = setTimeout(dismissNotice, 8000)
 }
 function showError(error) {
     notice(error.message || '请求失败，请稍后重试。', true)
@@ -129,20 +146,18 @@ function showError(error) {
 function loggedOut() {
     state.csrf = ''
     state.player = null
+    state.resource = null
     state.draft = null
+    state.history = []
     state.pickSignature = ''
     state.resourceMeta = null
+    sessionStorage.removeItem(PLAYER_KEY)
+    closePicker()
+    dismissNotice()
+    renderResourceChoice()
     resetPetAppearance()
-    state.accountProfile = null
-    state.accountPlayerId = null
     state.rollbackBackup = null
-    $('#account-editor').reset()
-    $('#account-editor').hidden = true
-    $('#backup-file').value = ''
-    resetAssetEditor()
-    $('#asset-list').replaceChildren()
-    resetTaskEditor()
-    $('#task-list').replaceChildren()
+    renderPlayer()
     void closePreviewDialog(true)
     $('#workspace').hidden = true
     $('#login-screen').hidden = false
@@ -172,8 +187,98 @@ async function api(path, body) {
 function badge(online) {
     return el('span', `badge${online ? '' : ' offline'}`, online ? '在线' : '离线')
 }
-function empty(container, text) {
-    container.replaceChildren(el('div', 'empty-state', text))
+function empty(container, text, action) {
+    const node = el('div', 'empty-state', text)
+    if (action) node.append(action)
+    container.replaceChildren(node)
+}
+function needPlayer(container) {
+    empty(container, '请先选择目标玩家。', button('选择玩家', openPicker, 'primary'))
+}
+// Keep the previous rows visible while a list reloads, so live search does not flicker.
+async function whileLoading(container, text, load) {
+    const stale = container.childElementCount > 0 && !container.querySelector(':scope > .empty-state')
+    if (stale) container.setAttribute('aria-busy', 'true')
+    else empty(container, text)
+    const placeholder = container.firstChild
+    try {
+        return await load()
+    } catch (error) {
+        if (!stale && container.firstChild === placeholder) empty(container, '读取失败，请稍后重试。')
+        throw error
+    } finally {
+        container.removeAttribute('aria-busy')
+    }
+}
+function liveSearch(input, action) {
+    let timer = 0
+    const schedule = () => {
+        clearTimeout(timer)
+        timer = setTimeout(() => state.csrf && Promise.resolve(action()).catch(showError), 300)
+    }
+    input.addEventListener('input', (event) => {
+        if (!event.isComposing) schedule()
+    })
+    input.addEventListener('compositionend', schedule)
+}
+function playerRow(player, onSelect) {
+    const selected = state.player?.id === player.id,
+        row = button('', () => onSelect(player.id), 'player-row'),
+        avatar = el('img', 'avatar'),
+        copy = el('span', 'player-copy')
+    avatar.src = AVATAR
+    avatar.alt = ''
+    row.dataset.player = String(player.id)
+    row.setAttribute('aria-pressed', String(selected))
+    copy.append(el('strong', '', player.name || '未命名玩家'), el('small', '', `UID ${player.id} · Lv.${player.level}`))
+    row.append(avatar, copy, badge(player.online))
+    if (selected) row.append(svgIcon('ui-check', 'icon selected-icon'))
+    return row
+}
+async function selectPlayer(id) {
+    if (state.accountBusy) throw new Error('正在处理当前玩家，请稍候再切换。')
+    const serial = ++playerSelectSerial
+    const player = await api(`players/${id}`)
+    if (serial !== playerSelectSerial) return
+    state.player = player
+    sessionStorage.setItem(PLAYER_KEY, String(id))
+    renderPlayer()
+    if (state.page === 'saves') await loadSaves()
+    if (state.page === 'tasks') await loadTasks()
+}
+function closePicker() {
+    ++pickerSerial
+    $('#player-picker').hidden = true
+    $('#target-button').setAttribute('aria-expanded', 'false')
+}
+function openPicker() {
+    $('#player-picker').hidden = false
+    $('#target-button').setAttribute('aria-expanded', 'true')
+    $('#picker-query').value = ''
+    $('#picker-list').replaceChildren()
+    $('#picker-query').focus()
+    return loadPicker()
+}
+async function loadPicker() {
+    if ($('#player-picker').hidden) return
+    const serial = ++pickerSerial,
+        list = $('#picker-list'),
+        query = $('#picker-query').value.trim()
+    const result = await whileLoading(list, '正在查找玩家…', () => api(`players?q=${encodeURIComponent(query)}`))
+    if (serial !== pickerSerial) return
+    const players = [...result.items].sort((a, b) => Number(b.online) - Number(a.online))
+    list.replaceChildren(
+        ...players.map((player) =>
+            playerRow(player, async (id) => {
+                closePicker()
+                $('#target-button').focus()
+                await selectPlayer(id)
+            }),
+        ),
+    )
+    if (!players.length) empty(list, '没有找到玩家，试试其他 UID 或昵称。')
+    $('#picker-more').hidden = result.total <= players.length
+    $('#picker-more').textContent = `共 ${result.total} 位玩家，输入关键词缩小范围。`
 }
 function paginate(container, result, size, callback) {
     const count = Math.max(1, Math.ceil(result.total / size))
@@ -186,7 +291,8 @@ function paginate(container, result, size, callback) {
 async function navigate(page) {
     if (!titles[page]) page = 'overview'
     state.page = page
-    $('#notice').hidden = true
+    dismissNotice()
+    closePicker()
     location.hash = page
     for (const node of document.querySelectorAll('.panel')) node.hidden = node.id !== `panel-${page}`
     for (const node of document.querySelectorAll('[data-page]')) {
@@ -194,43 +300,55 @@ async function navigate(page) {
         if (node.dataset.page === page) node.setAttribute('aria-current', 'page')
         else node.removeAttribute('aria-current')
     }
-    $('#page-title').textContent = $('#breadcrumb').textContent = titles[page]
+    $('#page-title').textContent = titles[page]
+    document.title = `${titles[page]} · LurukaPS GM`
     setNavigation()
     window.scrollTo(0, 0)
     if (page === 'players') await loadPlayers(state.playerPage)
     if (page === 'resources') await loadResources(state.resourcePage)
     if (page === 'records') await loadRecords(state.recordPage)
-    if (page === 'tasks') await loadTasks()
+    if (page === 'tasks') await loadTasks(state.taskPage)
     if (page === 'saves') await loadSaves()
     if (page === 'overview') await refresh()
 }
 function renderPlayer() {
     const player = state.player
-    $('#target-name').textContent = player ? player.name || '未命名玩家' : '未选择'
-    $('#target-meta').textContent = player
-        ? `UID ${player.id} · Lv.${player.level} · ${player.online ? '在线' : '离线'}`
+    $('#target-name').textContent = player ? player.name || '未命名玩家' : '选择目标玩家'
+    $('#target-meta').textContent = player ? `UID ${player.id} · Lv.${player.level}` : '尚未选择'
+    $('#target-button').classList.toggle('unselected', !player)
+    $('#target-button').classList.toggle('online', !!player?.online)
+    $('#target-button').title = player
+        ? `${player.name || '未命名玩家'} · UID ${player.id} · ${player.online ? '在线' : '离线'}，点击切换`
         : ''
-    $('#choose-player').textContent = player ? '切换玩家' : '选择玩家'
+    $('#overview-player').textContent = player ? '切换玩家' : '选择玩家'
     $('#player-detail').hidden = !player
+    $('#player-empty').hidden = !!player
     $('#save-empty').hidden = !!player
     $('#save-workspace').hidden = !player
-    if (state.accountPlayerId !== player?.id) {
+    if (!player && !$('#save-empty').childElementCount) needPlayer($('#save-empty'))
+    $('#grant-target').textContent = player
+        ? `发放给 ${player.name || '未命名玩家'}（UID ${player.id}，${player.online ? '在线' : '离线'}）`
+        : '尚未选择目标玩家。'
+    renderCommandHint()
+    for (const row of document.querySelectorAll('#player-list .player-row')) {
+        const selected = Number(row.dataset.player) === player?.id
+        row.setAttribute('aria-pressed', String(selected))
+        if (!selected) row.querySelector('.selected-icon')?.remove()
+        else if (!row.querySelector('.selected-icon')) row.append(svgIcon('ui-check', 'icon selected-icon'))
+    }
+    if (state.accountPlayerId !== (player?.id ?? null)) {
         state.accountPlayerId = player?.id ?? null
         state.accountProfile = null
+        state.assetPage = state.taskPage = 1
         $('#account-editor').reset()
         $('#account-editor').hidden = true
         $('#backup-file').value = ''
         $('#account-error').textContent = ''
-        state.assetKind = 'items'
         $('#asset-search').reset()
         resetAssetEditor()
         resetTaskEditor()
         $('#asset-error').textContent = ''
-        $('#asset-list').replaceChildren()
-        if (player && state.page === 'saves' && state.saveView === 'assets')
-            loadAssets().catch((error) => {
-                $('#asset-error').textContent = error.message
-            })
+        for (const id of ['#asset-list', '#asset-pages', '#task-list', '#task-pages']) $(id).replaceChildren()
     }
     $('#edit-player').disabled = !player || state.accountBusy
     $('#import-backup').disabled = !player || player.online || state.accountBusy
@@ -241,12 +359,6 @@ function renderPlayer() {
         node.title = reason || ''
         node.readOnly = state.accountBusy
     }
-    for (const node of document.querySelectorAll('#account-editor button')) node.disabled = !player || state.accountBusy
-    $('#asset-save').disabled =
-        !player ||
-        state.accountBusy ||
-        !state.assetSelection?.item.canEdit ||
-        (player.online && state.assetSelection.item.fields.every((field) => field.onlineReason))
     $('#task-save').disabled = $('#task-release').disabled =
         !player ||
         state.accountBusy ||
@@ -269,23 +381,78 @@ function renderPlayer() {
     $('#account-status').textContent = player?.online
         ? '玩家在线，支持资料和资产属性修改；任务编辑限普通世界已接任务，删除与恢复需离线。'
         : '编辑与恢复下次登录生效。备份仅恢复到当前UID。'
+    renderChanges()
     if (!player) return
-    const detail = el('div', 'detail-grid')
-    for (const [label, value] of [
-        ['玩家 UID', player.id],
-        ['等级', player.level],
-        ['地图', player.mapId],
-        ['状态', player.online ? '在线' : '离线'],
-        ['尤尼', player.gold],
-        ['秘虹晶', player.diamond],
-        ['角色 / 奇波', `${player.heroes} / ${player.pets}`],
-        ['灵子', player.essences],
-    ]) {
-        const item = el('div')
-        item.append(el('small', '', label), el('strong', '', String(value ?? '—')))
-        detail.append(item)
+    $('#detail-name').textContent = player.name || '未命名玩家'
+    $('#detail-meta').textContent = `UID ${player.id} · ${player.online ? '在线' : '离线'}`
+    $('#detail-grid').replaceChildren(
+        ...[
+            ['等级', player.level],
+            ['地图', player.mapId],
+            ['尤尼', player.gold?.toLocaleString('zh-CN')],
+            ['秘虹晶', player.diamond?.toLocaleString('zh-CN')],
+            ['角色', player.heroes],
+            ['奇波', player.pets],
+            ['灵子', player.essences],
+        ].map(([label, value]) => {
+            const item = el('div')
+            item.append(el('dt', '', label), el('dd', '', String(value ?? '—')))
+            return item
+        }),
+    )
+}
+function accountChanges() {
+    const profile = state.accountProfile,
+        changes = {}
+    if (!profile) return changes
+    for (const [key, before] of Object.entries(profile.values)) {
+        const node = $('#account-editor').elements[key]
+        if (!node || node.disabled) continue
+        const text = ['name', 'sign'].includes(key)
+        // Textareas normalise line endings, which is not an edit by itself.
+        const original = text ? String(before).replace(/\r\n?/g, '\n') : before
+        const value = text ? node.value : Number(node.value)
+        if (value !== original) changes[key] = value
     }
-    $('#player-detail').replaceChildren(el('h2', '', `${player.name || '未命名玩家'} 的资料`), detail)
+    return changes
+}
+function assetChanges() {
+    const changes = {}
+    for (const field of state.assetSelection?.item.fields ?? []) {
+        if (state.player?.online && field.onlineReason) continue
+        const node = $('#asset-editor').elements.namedItem(field.key)
+        const value =
+            field.type === 'boolean'
+                ? node.checked
+                : ['number', 'select'].includes(field.type)
+                  ? Number(node.value)
+                  : node.value
+        if (value !== state.assetSelection.item.values[field.key]) changes[field.key] = value
+    }
+    return changes
+}
+function markChanges(kind, changes, ready) {
+    const count = Object.keys(changes).length
+    for (const node of $(`#${kind}-editor`).elements)
+        if (node.name) node.closest('label')?.classList.toggle('changed', Object.hasOwn(changes, node.name))
+    $(`#${kind}-save`).textContent = count ? `预览修改（${count} 项）` : '预览修改'
+    $(`#${kind}-save`).disabled = $(`#${kind}-revert`).disabled = !ready || state.accountBusy || !count
+}
+function renderChanges() {
+    markChanges('account', accountChanges(), !!state.accountProfile)
+    markChanges('asset', assetChanges(), !!state.assetSelection?.item.canEdit)
+}
+function revertChanges(kind) {
+    const values = kind === 'account' ? state.accountProfile?.values : state.assetSelection?.item.values
+    for (const [key, value] of Object.entries(values ?? {})) {
+        const node = $(`#${kind}-editor`).elements.namedItem(key)
+        if (!node) continue
+        if (node.type === 'checkbox') node.checked = value
+        else node.value = String(value)
+        // The skill summary listens to input; change would also reset linked experience.
+        node.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    renderPlayer()
 }
 function downloadBackup(backup, prefix = 'backup') {
     const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' })
@@ -316,9 +483,14 @@ async function accountTask(action, errorTarget = '#account-error') {
 }
 function previewRows(rows) {
     $('#preview-content').replaceChildren(
-        ...rows.map(([title, value]) => {
-            const row = el('div', 'preview-row')
-            row.append(el('span', '', title), el('strong', '', String(value)))
+        ...rows.map(([title, value, tone]) => {
+            const row = el('div', `preview-row${tone ? ' ' + tone : ''}`),
+                text = String(value),
+                change = text.split(' → ')
+            const content = el('strong', '', change.length === 2 ? undefined : text)
+            if (change.length === 2)
+                content.append(el('span', 'before', change[0]), ' → ', el('span', 'after', change[1]))
+            row.append(el('span', '', title), content)
             return row
         }),
     )
@@ -349,11 +521,12 @@ async function accountPreview(id, kind, input) {
                       : '恢复个人存档'),
         ],
         ...result.summary,
-        ...result.warnings.map((text) => [kind === 'task' ? '影响' : '来源提示', text]),
+        ...result.warnings.map((text) => [kind === 'task' ? '影响' : '来源提示', text, 'warning']),
         ['生效方式', result.online ? '保存后向在线客户端推送；预览5分钟有效' : '保存后，下次登录同步；预览5分钟有效'],
     ])
     $('#download-rollback').hidden = !state.rollbackBackup
-    $('#download-rollback').textContent = kind === 'restore' ? '下载覆盖前备份' : '下载修改前备份'
+    $('#download-rollback').textContent = kind === 'restore' ? '先下载覆盖前备份' : '先下载修改前备份'
+    $('#download-rollback').classList.remove('done')
     $('#risk-row').hidden = false
     $('#risk-check').checked = false
     $('#risk-check').required = true
@@ -377,7 +550,7 @@ function resetAssetEditor() {
     $('#asset-fields').replaceChildren()
     $('#asset-save').disabled = $('#asset-delete').disabled = true
     $('#save-selection').hidden = state.saveView !== 'assets'
-    for (const row of document.querySelectorAll('.asset-row')) row.classList.remove('selected')
+    for (const row of document.querySelectorAll('.asset-row')) row.setAttribute('aria-pressed', 'false')
 }
 let accountDetailSerial = 0
 function renderSaveView() {
@@ -386,16 +559,7 @@ function renderSaveView() {
     $('#backup-tools').hidden = state.saveView !== 'backup'
     $('#asset-tools').hidden = !assets
     $('#save-selection').hidden = !assets || !!state.assetSelection
-    $('#save-title').textContent = assets
-        ? { items: '背包物品', pets: '奇波', heroes: '角色' }[state.assetKind]
-        : state.saveView === 'backup'
-          ? '备份与还原'
-          : '基础资料'
-    $('#save-browser-note').textContent = assets
-        ? ''
-        : state.saveView === 'backup'
-          ? '个人存档导出与恢复'
-          : '玩家资料与进度'
+    $('#save-layout').classList.toggle('single', !assets)
     for (const node of document.querySelectorAll('[data-save-view], [data-asset-kind]')) {
         const active = node.dataset.saveView
             ? node.dataset.saveView === state.saveView
@@ -419,7 +583,7 @@ async function readAccountProfile() {
 async function loadSaves() {
     renderSaveView()
     if (!state.player) return
-    if (state.saveView === 'assets') await loadAssets()
+    if (state.saveView === 'assets') await loadAssets(state.assetPage).catch(assetError)
     else if (state.saveView === 'profile' && !state.accountProfile) await readAccountProfile()
 }
 async function selectSaveView(view, kind = state.assetKind) {
@@ -427,6 +591,9 @@ async function selectSaveView(view, kind = state.assetKind) {
     ++assetListSerial
     state.saveView = view
     state.assetKind = kind
+    state.assetPage = 1
+    $('#asset-list').replaceChildren()
+    $('#asset-pages').replaceChildren()
     state.accountProfile = null
     $('#account-editor').hidden = true
     $('#account-error').textContent = $('#asset-error').textContent = ''
@@ -442,10 +609,12 @@ async function loadAssets(page = 1) {
     const id = state.player.id,
         kind = state.assetKind,
         serial = ++assetListSerial
+    state.assetPage = page
     renderSaveView()
-    empty($('#asset-list'), '正在读取已有实例…')
     const query = new FormData($('#asset-search')).get('query')
-    const result = await api(`players/${id}/assets?kind=${kind}&page=${page}&q=${encodeURIComponent(query)}`)
+    const result = await whileLoading($('#asset-list'), '正在读取已有实例…', () =>
+        api(`players/${id}/assets?kind=${kind}&page=${page}&q=${encodeURIComponent(query)}`),
+    )
     if (
         serial !== assetListSerial ||
         state.player?.id !== id ||
@@ -456,17 +625,13 @@ async function loadAssets(page = 1) {
     state.player.online = result.online
     $('#asset-list').replaceChildren(
         ...result.items.map((item) => {
-            const row = el('div', 'asset-row'),
-                copy = el('div')
+            const row = button('', () => loadAsset(id, kind, item.key).catch(assetError), 'list-row asset-row')
             row.dataset.key = item.key
-            copy.append(
+            row.setAttribute('aria-pressed', String(state.assetSelection?.item.key === item.key))
+            row.append(
                 el('strong', '', item.name),
                 el('small', '', `${item.detail} · ID ${item.configId}`),
                 el('small', '', `实例 ${item.key}`),
-            )
-            row.append(
-                copy,
-                button('编辑', () => loadAsset(id, kind, item.key).catch(assetError)),
             )
             return row
         }),
@@ -490,7 +655,7 @@ async function loadAsset(id, kind, key) {
     state.player.online = result.online
     state.assetSelection = { id, kind, version: result.version, item: result.item }
     for (const row of document.querySelectorAll('.asset-row'))
-        row.classList.toggle('selected', row.dataset.key === String(key))
+        row.setAttribute('aria-pressed', String(row.dataset.key === String(key)))
     $('#save-selection').hidden = true
     const item = result.item,
         form = $('#asset-editor')
@@ -504,13 +669,14 @@ async function loadAsset(id, kind, key) {
     $('#asset-delete-reason').textContent = item.deleteReason
     const groups = new Map()
     const renderedFields = item.fields.map((field) => {
-        const label = el('label', '', field.label),
+        const label = el('label'),
             input = el(field.type === 'select' ? 'select' : 'input')
+        label.append(el('span', '', field.label))
         input.name = field.key
         if (field.type === 'boolean') {
             input.type = 'checkbox'
             input.checked = item.values[field.key]
-            label.className = 'check-row'
+            label.className = 'check-row field-check'
         } else {
             if (field.type === 'select') {
                 input.replaceChildren(
@@ -535,7 +701,8 @@ async function loadAsset(id, kind, key) {
         }
         input.disabled = !item.canEdit || (result.online && !!field.onlineReason)
         input.title = result.online ? field.onlineReason || '' : ''
-        label.append(input)
+        if (field.type === 'boolean') label.prepend(input)
+        else label.append(input)
         if (field.group) {
             if (!groups.has(field.group)) {
                 const details = el('details', 'asset-field-group'),
@@ -600,8 +767,7 @@ async function loadAsset(id, kind, key) {
     }
     form.hidden = false
     renderPlayer()
-    const first = form.querySelector('input,select')
-    if (first && !first.disabled) first.focus()
+    if (matchMedia('(max-width: 1050px)').matches) form.scrollIntoView({ block: 'start' })
 }
 async function previewAsset(action) {
     await accountTask(async (id) => {
@@ -609,19 +775,7 @@ async function previewAsset(action) {
         if (!selected || selected.id !== id) throw new Error('请重新选择实例。')
         const operation = { kind: selected.kind, key: selected.item.key, action }
         if (action === 'update') {
-            const changes = {}
-            for (const field of selected.item.fields) {
-                if (state.player.online && field.onlineReason) continue
-                const node = $('#asset-editor').elements.namedItem(field.key)
-                const value =
-                    field.type === 'boolean'
-                        ? node.checked
-                        : ['number', 'select'].includes(field.type)
-                          ? Number(node.value)
-                          : node.value
-                if (value !== selected.item.values[field.key]) changes[field.key] = value
-            }
-            operation.changes = changes
+            operation.changes = assetChanges()
         }
         await accountPreview(id, 'asset', { version: selected.version, operation })
     }, '#asset-error')
@@ -633,11 +787,13 @@ function resetTaskEditor() {
     ++taskDetailSerial
     state.taskSelection = null
     $('#task-detail').hidden = true
+    $('#task-empty').hidden = false
     $('#task-nodes').replaceChildren()
+    for (const row of document.querySelectorAll('.task-list-entry')) row.setAttribute('aria-pressed', 'false')
 }
 async function loadTasks(page = 1) {
     if (!state.player) {
-        empty($('#task-list'), '请先选择目标玩家。')
+        needPlayer($('#task-list'))
         $('#task-pages').replaceChildren()
         resetTaskEditor()
         return
@@ -645,9 +801,11 @@ async function loadTasks(page = 1) {
     const id = state.player.id,
         serial = ++taskListSerial,
         form = new FormData($('#task-search'))
-    empty($('#task-list'), '正在读取任务…')
-    const result = await api(
-        `players/${id}/tasks?page=${page}&type=${form.get('type')}&status=${form.get('status')}&q=${encodeURIComponent(form.get('query'))}`,
+    state.taskPage = page
+    const result = await whileLoading($('#task-list'), '正在读取任务…', () =>
+        api(
+            `players/${id}/tasks?page=${page}&type=${form.get('type')}&status=${form.get('status')}&q=${encodeURIComponent(form.get('query'))}`,
+        ),
     )
     if (serial !== taskListSerial || state.player?.id !== id) return
     const type = $('#task-search select[name="type"]'),
@@ -664,10 +822,13 @@ async function loadTasks(page = 1) {
     type.value = selected
     $('#task-list').replaceChildren(
         ...result.items.map((task) => {
-            const node = button('', () => loadTask(id, task.id).catch(showError), 'task-list-entry')
+            const node = button('', () => loadTask(id, task.id).catch(showError), 'list-row task-list-entry')
+            node.dataset.task = String(task.id)
+            node.setAttribute('aria-pressed', String(state.taskSelection?.item.id === task.id))
             node.append(
                 el('strong', '', task.name),
-                el('small', '', `${task.id} · ${task.typeName} · ${taskStates[task.status]}`),
+                el('span', `badge task-${task.status}`, taskStates[task.status]),
+                el('small', '', `${task.typeName} · ID ${task.id}`),
             )
             return node
         }),
@@ -685,12 +846,36 @@ function taskControls() {
     for (const row of document.querySelectorAll('.task-node')) {
         const select = row.querySelector('.task-node-state')
         const node = selection?.item.nodes.find((node) => node.id === Number(select.dataset.node))
+        row.dataset.state = active ? select.value : ''
         select.disabled = disabled || !active || (online && node?.state === 'finished')
         select.title = online ? node?.onlineReason || '' : ''
         for (const input of row.querySelectorAll('.task-goal'))
             input.disabled = disabled || !active || select.value !== 'active' || input.dataset.supported !== 'true'
     }
     $('#task-save').disabled = $('#task-release').disabled = disabled || state.accountBusy
+    $('#task-locate').disabled = !document.querySelector('.task-node[data-state="active"]')
+}
+function locateTaskNode() {
+    const node = document.querySelector('.task-node[data-state="active"]')
+    if (!node) return
+    if ($('#task-node-query').value) {
+        $('#task-node-query').value = ''
+        filterTaskNodes()
+    }
+    node.scrollIntoView({
+        block: 'center',
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    })
+}
+function filterTaskNodes() {
+    const q = $('#task-node-query').value.toLocaleLowerCase()
+    const visible = new Set()
+    for (const row of document.querySelectorAll('.task-node')) {
+        row.hidden = !row.dataset.search.includes(q)
+        if (!row.hidden) visible.add(row.dataset.node)
+    }
+    for (const connector of document.querySelectorAll('.task-connector'))
+        connector.hidden = !visible.has(connector.dataset.from) || !visible.has(connector.dataset.to)
 }
 async function loadTask(id, taskId) {
     resetTaskEditor()
@@ -700,12 +885,16 @@ async function loadTask(id, taskId) {
     const item = result.item
     state.player.online = result.online
     state.taskSelection = { id, version: result.version, item }
-    $('#task-title').textContent = `${item.name} · ${item.id}`
+    for (const row of document.querySelectorAll('.task-list-entry'))
+        row.setAttribute('aria-pressed', String(row.dataset.task === String(taskId)))
+    $('#task-title').textContent = item.name
+    $('#task-badge').textContent = taskStates[item.status]
+    $('#task-badge').className = `badge task-${item.status}`
     $('#task-description').textContent = item.description
     $('#task-context').textContent =
         item.reason ||
         (result.online && item.onlineReason) ||
-        `${item.typeName} · ${taskStates[item.status]} · 已完成次数 ${item.completionCount}${result.online ? ' · 在线仅修改当前节点和目标，完成记录保持' : ''}`
+        `ID ${item.id} · ${item.typeName} · 已完成次数 ${item.completionCount}${result.online ? ' · 在线仅修改当前节点和目标，完成记录保持' : ''}`
     $('#task-error').textContent = ''
     $('#task-node-query').value = ''
     $('#task-status').value = item.status
@@ -716,11 +905,11 @@ async function loadTask(id, taskId) {
             row.dataset.node = String(node.id)
             row.dataset.search = `${node.id} ${node.name} ${node.typeName}`.toLocaleLowerCase()
             row.append(
-                el('strong', '', `${node.id} · ${node.typeName}${node.name ? ' · ' + node.name : ''}`),
+                el('strong', '', node.name || node.typeName),
                 el(
                     'small',
                     '',
-                    `${node.reachable === false ? '未连接起点 · ' : ''}后续：${node.next.join('、') || '无'}`,
+                    `节点 ${node.id}${node.name ? ' · ' + node.typeName : ''} · 后续 ${node.next.join('、') || '无'}${node.reachable === false ? ' · 未连接起点' : ''}`,
                 ),
             )
             const select = el('select', 'task-node-state')
@@ -749,7 +938,7 @@ async function loadTask(id, taskId) {
             row.append(select)
             const goals = el('div', 'task-goals')
             for (const goal of node.conditions) {
-                const label = el('label', '', `目标${goal.index + 1} · 条件${goal.id}`),
+                const label = el('label'),
                     input = el('input', 'task-goal')
                 input.type = 'number'
                 input.min = '0'
@@ -760,10 +949,14 @@ async function loadTask(id, taskId) {
                 input.dataset.node = String(node.id)
                 input.dataset.index = String(goal.index)
                 input.dataset.supported = String(goal.target !== null)
-                label.append(el('small', '', goal.error || `当前 ${goal.value} / 目标 ${goal.target}`), input)
+                label.append(
+                    el('span', '', `目标 ${goal.index + 1} · 条件 ${goal.id}`),
+                    input,
+                    el('small', '', goal.error || `当前 ${goal.value} / 目标 ${goal.target}`),
+                )
                 goals.append(label)
             }
-            row.append(goals)
+            if (goals.childElementCount) row.append(goals)
             const previous = item.nodes[index - 1]
             if (previous?.next.includes(node.id)) {
                 const connector = el('div', 'task-connector')
@@ -777,9 +970,11 @@ async function loadTask(id, taskId) {
         }),
     )
     $('#task-detail').hidden = false
+    $('#task-empty').hidden = true
     if (item.nodes.filter((node) => node.state === 'active').length > 1)
         $('#task-error').textContent = '当前存档有多个当前节点，请重新选择一个后再预览保存。'
     taskControls()
+    if (matchMedia('(max-width: 1050px)').matches) $('#task-detail').scrollIntoView({ block: 'start' })
 }
 async function previewTask(release = false) {
     await accountTask(async (id) => {
@@ -811,12 +1006,32 @@ async function previewTask(release = false) {
         await accountPreview(id, 'task', { version: selected.version, operation })
     }, '#task-error')
 }
+async function loadPicks(force = false) {
+    const list = $('#overview-players')
+    const players = await api('players')
+    const picks = [...players.items].sort((a, b) => Number(b.online) - Number(a.online)).slice(0, 5)
+    const signature = JSON.stringify([picks, state.player?.id])
+    // Do not replace rows under the keyboard focus during background refreshes.
+    if (!force && (state.pickSignature === signature || list.contains(document.activeElement))) return
+    state.pickSignature = signature
+    list.replaceChildren(
+        ...picks.map((player) =>
+            playerRow(player, async (id) => {
+                await selectPlayer(id)
+                await loadPicks(true)
+                list.querySelector('[aria-pressed="true"]')?.focus()
+            }),
+        ),
+    )
+    if (!picks.length) empty(list, '暂无玩家')
+}
 async function refresh() {
     if (!state.csrf || state.refreshBusy) return
     state.refreshBusy = true
     try {
         const summary = await api('overview')
         $('#service-status').textContent = summary.gmEnabled ? '服务运行中' : 'GM 已关闭'
+        $('#service-status').title = `更新于 ${new Date().toLocaleTimeString('zh-CN')}`
         $('#service-status').classList.toggle('warning', !summary.gmEnabled)
         const cards = [
             ['目标版本', summary.version || '未知', 'status-version'],
@@ -837,7 +1052,6 @@ async function refresh() {
                 return card
             }),
         )
-        $('#last-refresh').textContent = `更新于 ${new Date().toLocaleTimeString('zh-CN')}`
         if (state.player) {
             const id = state.player.id
             const player = await api(`players/${id}`)
@@ -846,42 +1060,7 @@ async function refresh() {
                 renderPlayer()
             }
         }
-        if (state.page === 'overview') {
-            const players = await api('players')
-            const picks = [...players.items].sort((a, b) => Number(b.online) - Number(a.online)).slice(0, 4)
-            const signature = JSON.stringify([picks, state.player?.id])
-            if (state.pickSignature === signature || $('#overview-players').contains(document.activeElement)) return
-            state.pickSignature = signature
-            $('#overview-players').replaceChildren(
-                ...picks.map((player) => {
-                    const row = el('div', 'pick-row'),
-                        copy = el('div')
-                    const avatar = el('img', 'pick-avatar')
-                    avatar.src = '/gm/assets/starborn-female-avatar-v1.webp'
-                    avatar.alt = ''
-                    copy.append(
-                        el('strong', '', player.name || '未命名玩家'),
-                        el('small', '', `UID ${player.id} · Lv.${player.level}`),
-                    )
-                    row.append(
-                        avatar,
-                        copy,
-                        badge(player.online),
-                        button(
-                            state.player?.id === player.id ? '已选中' : '选择',
-                            async () => {
-                                state.player = await api(`players/${player.id}`)
-                                renderPlayer()
-                                await navigate('resources')
-                            },
-                            'pick-select',
-                        ),
-                    )
-                    return row
-                }),
-            )
-            if (!picks.length) empty($('#overview-players'), '暂无玩家')
-        }
+        if (state.page === 'overview') await loadPicks()
     } catch (error) {
         $('#service-status').textContent = '连接中断'
         $('#service-status').classList.add('warning')
@@ -933,36 +1112,43 @@ async function loadPetAppearance(resource) {
 async function loadPlayers(page = 1) {
     state.playerPage = page
     const version = ++playerSearchVersion
-    empty($('#player-list'), '正在查找玩家…')
     const query = new FormData($('#player-search')).get('query')
-    const result = await api(`players?page=${page}&q=${encodeURIComponent(query)}`)
+    const result = await whileLoading($('#player-list'), '正在查找玩家…', () =>
+        api(`players?page=${page}&q=${encodeURIComponent(query)}`),
+    )
     if (version !== playerSearchVersion) return
-    const rows = result.items.map((player) => {
-        const row = el('div', 'player-row'),
-            name = el('div'),
-            avatar = el('img', 'player-avatar')
-        avatar.src = '/gm/assets/starborn-female-avatar-v1.webp'
-        avatar.alt = ''
-        name.append(
-            el('strong', '', player.name || '未命名玩家'),
-            el('small', '', `UID ${player.id} · Lv.${player.level}`),
-        )
-        row.append(
-            avatar,
-            name,
-            badge(player.online),
-            button(state.player?.id === player.id ? '已选中' : '选择玩家', async () => {
-                state.player = await api(`players/${player.id}`)
-                renderPlayer()
-                await loadPlayers(page)
-                notice(`已选择 ${state.player.name || '未命名玩家'}（UID ${player.id}）。`)
-            }),
-        )
-        return row
-    })
+    const rows = result.items.map((player) => playerRow(player, selectPlayer))
     $('#player-list').replaceChildren(...rows)
     if (!rows.length) empty($('#player-list'), '没有找到玩家，试试其他 UID 或昵称。')
     paginate($('#player-pages'), result, 20, loadPlayers)
+}
+const quantityPresets = { 3: [1, 10, 100, 999], 10: [100, 1000, 10000, 100000], 5: [1, 5, 10], 9: [1, 5, 10] }
+function resourceType() {
+    return document.querySelector('#resource-types input:checked')?.value ?? '3'
+}
+function renderResourceChoice() {
+    const resource = state.resource,
+        choice = $('#resource-choice')
+    $('#grant-form').classList.toggle('has-choice', !!resource)
+    choice.dataset.rarity = resource?.rarity || ''
+    if (!resource) {
+        choice.textContent = '从列表中选择要发放的资源'
+        $('#quantity-presets').replaceChildren()
+        return
+    }
+    choice.replaceChildren(
+        el('strong', '', resource.name),
+        el('small', '', `${resource.categoryName || kinds[resource.type]} · ID ${resource.id}`),
+    )
+    $('#quantity').value = '1'
+    $('#quantity').max = resource.type === 1 ? '1' : '1000000'
+    $('#quantity-presets').replaceChildren(
+        ...(quantityPresets[resource.type] ?? []).map((value) =>
+            button(value.toLocaleString('zh-CN'), () => {
+                $('#quantity').value = String(value)
+            }),
+        ),
+    )
 }
 async function loadResources(page = 1) {
     state.resourcePage = page
@@ -971,16 +1157,20 @@ async function loadResources(page = 1) {
         const metadata = await api('resource-categories')
         if (version !== resourceSearchVersion) return
         state.resourceMeta = metadata
-        const typeSelect = $('#resource-search select[name="type"]'),
-            selectedType = typeSelect.value
-        typeSelect.replaceChildren(
+        const selectedType = resourceType()
+        $('#resource-types').replaceChildren(
+            $('#resource-types legend'),
             ...metadata.types.map((row) => {
-                const option = el('option', '', row.name)
-                option.value = String(row.id)
-                return option
+                const label = el('label'),
+                    input = el('input')
+                input.type = 'radio'
+                input.name = 'type'
+                input.value = String(row.id)
+                input.checked = input.value === selectedType
+                label.append(input, el('span', '', row.name))
+                return label
             }),
         )
-        typeSelect.value = selectedType
         $('#resource-search select[name="category"]').replaceChildren(
             ...metadata.itemCategories.map((row) => {
                 const option = el('option', '', row.name)
@@ -989,13 +1179,14 @@ async function loadResources(page = 1) {
             }),
         )
     }
-    const commonItems = $('#resource-search select[name="type"]').value === '3'
+    const commonItems = resourceType() === '3'
     $('#item-category-field').hidden = !commonItems
     if (!commonItems) $('#resource-search select[name="category"]').value = ''
     const form = new FormData($('#resource-search'))
-    empty($('#resource-list'), '正在读取当前版本资源…')
-    const result = await api(
-        `resources?page=${page}&type=${form.get('type')}&category=${encodeURIComponent(form.get('category') || '')}&q=${encodeURIComponent(form.get('query'))}`,
+    const result = await whileLoading($('#resource-list'), '正在读取当前版本资源…', () =>
+        api(
+            `resources?page=${page}&type=${form.get('type')}&category=${encodeURIComponent(form.get('category') || '')}&q=${encodeURIComponent(form.get('query'))}`,
+        ),
     )
     if (version !== resourceSearchVersion) return
     $('#resource-list').replaceChildren(
@@ -1004,54 +1195,157 @@ async function loadResources(page = 1) {
                 '',
                 async () => {
                     state.resource = resource
-                    for (const item of document.querySelectorAll('.resource-item')) item.classList.remove('selected')
-                    node.classList.add('selected')
-                    $('#resource-choice').textContent =
-                        `${resource.name}\n${resource.categoryName || kinds[resource.type]} · ID ${resource.id}`
-                    $('#quantity').value = '1'
-                    $('#quantity').max = resource.type === 1 ? '1' : '1000000'
+                    for (const item of document.querySelectorAll('.resource-item'))
+                        item.setAttribute('aria-pressed', String(item === node))
+                    renderResourceChoice()
                     await loadPetAppearance(resource)
                 },
                 'resource-item',
             )
-            if (state.resource?.id === resource.id && state.resource?.type === resource.type)
-                node.classList.add('selected')
-            const copy = el('div')
-            copy.append(
-                el('strong', '', resource.name),
-                el(
-                    'small',
-                    '',
-                    `ID ${resource.id} · ${resource.categoryName || kinds[resource.type]}${resource.rarity ? ` · 稀有度 ${resource.rarity}` : ''}`,
-                ),
+            node.setAttribute(
+                'aria-pressed',
+                String(state.resource?.id === resource.id && state.resource?.type === resource.type),
             )
-            node.append(copy)
+            node.dataset.rarity = resource.rarity || ''
+            node.append(el('strong', '', resource.name))
+            if (resource.rarity) node.append(el('span', 'rarity', `稀有度 ${resource.rarity}`))
+            node.append(el('small', '', `${resource.categoryName || kinds[resource.type]} · ID ${resource.id}`))
             return node
         }),
     )
     if (!result.items.length) empty($('#resource-list'), '没有匹配的资源，请调整类别或关键词。')
     paginate($('#resource-pages'), result, 30, loadResources)
 }
-function renderCommand() {
-    const definition = state.commands.find((item) => item.name === $('#command-select').value)
+const commandGroups = [
+    ['发放资源', ['item', 'give', 'gold', 'diamond', 'monthcard']],
+    ['一键补齐', ['giveall', 'giveallgifts', 'giveallheroes', 'giveallpets', 'unlockallsaddles']],
+    ['角色与战斗', ['level', 'statboost', 'heal', 'tp']],
+    ['任务与地图', ['acceptall', 'cleardevtasks', 'taskgoal', 'unlockmaps', 'unlockpoints']],
+]
+function commandUsage(definition) {
+    return `/${definition.name}${definition.args.map((argument) => (argument.startsWith('可选') ? ` [${argument.replace(/^可选\s*/, '')}]` : ` <${argument}>`)).join('')}`
+}
+function renderCommandList() {
+    const query = $('#command-query').value.trim().toLocaleLowerCase().replace(/^\//, '')
+    const known = new Set(commandGroups.flatMap(([, names]) => names))
+    // Commands added by the server later still appear, under the last group.
+    const groups = [
+        ...commandGroups,
+        ['其他', state.commands.map((item) => item.name).filter((name) => !known.has(name))],
+    ]
+    const sections = groups.flatMap(([title, names]) => {
+        const items = names
+            .map((name) => state.commands.find((item) => item.name === name))
+            .filter(
+                (item) =>
+                    item &&
+                    [item.label, item.name, title, ...item.aliases].some((text) =>
+                        text.toLocaleLowerCase().includes(query),
+                    ),
+            )
+        if (!items.length) return []
+        const section = el('section', 'command-group'),
+            grid = el('div', 'command-grid')
+        for (const item of items) {
+            const node = button('', () => selectCommand(item.name, true), 'list-row command-item')
+            node.dataset.command = item.name
+            node.setAttribute('aria-pressed', String(item.name === state.command))
+            node.append(el('strong', '', item.label), el('code', '', `/${item.name}`))
+            if (!item.offline) node.append(el('span', 'tag', '需在线'))
+            grid.append(node)
+        }
+        section.append(el('h2', '', title), grid)
+        return [section]
+    })
+    if (sections.length) $('#command-list').replaceChildren(...sections)
+    else empty($('#command-list'), '没有匹配的操作。')
+}
+function selectCommand(name, focus = false) {
+    const definition = state.commands.find((item) => item.name === name)
     if (!definition) return
+    state.command = name
+    for (const node of document.querySelectorAll('.command-item'))
+        node.setAttribute('aria-pressed', String(node.dataset.command === name))
+    $('#command-title').textContent = definition.label
+    $('#command-usage').textContent = commandUsage(definition)
     $('#command-arguments').replaceChildren(
         ...definition.args.map((argument, index) => {
-            const label = el('label', '', argument),
-                input = el('input')
+            const optional = argument.startsWith('可选'),
+                title = argument.replace(/^可选\s*/, '')
+            const choices = {
+                'on|off': [
+                    ['on', '开启'],
+                    ['off', '关闭'],
+                ],
+                dev: [
+                    ['', '仅正式任务'],
+                    ['dev', '包含开发测试任务'],
+                ],
+            }[title]
+            const label = el('label'),
+                input = el(choices ? 'select' : 'input')
+            label.append(
+                el(
+                    'span',
+                    '',
+                    ({ id: 'ID', 'on|off': '状态', dev: '范围' }[title] ?? title) +
+                        (optional && !choices ? '（可选）' : ''),
+                ),
+                input,
+            )
             input.name = `arg${index}`
-            input.maxLength = 128
-            input.required = !argument.startsWith('可选')
-            if (argument === 'on|off') input.value = 'on'
-            label.append(input)
+            if (choices)
+                input.append(
+                    ...choices.map(([value, text]) => {
+                        const option = el('option', '', text)
+                        option.value = value
+                        return option
+                    }),
+                )
+            else {
+                input.maxLength = 128
+                input.required = !optional
+                input.autocomplete = 'off'
+                input.inputMode = 'numeric'
+                if (title === '类型') input.placeholder = '例如 3'
+            }
             return label
         }),
     )
-    $('#command-hint').textContent = definition.offline
-        ? definition.name === 'give'
+    renderCommandHint()
+    if (!focus) return
+    if (matchMedia('(max-width: 1050px)').matches) $('#command-form').scrollIntoView({ block: 'center' })
+    $('#command-form').querySelector('input,select,button').focus({ preventScroll: true })
+}
+function renderCommandHint() {
+    const definition = state.commands.find((item) => item.name === state.command)
+    if (!definition) return
+    const blocked = !definition.offline && !!state.player && !state.player.online
+    $('#command-hint').classList.toggle('blocked', blocked)
+    $('#command-hint').textContent = blocked
+        ? '当前玩家离线，此操作需要玩家在线。'
+        : !definition.offline
+          ? '需要玩家在线。'
+          : definition.name === 'give'
             ? '离线可用类型：1 角色 · 3 物品 · 5 奇波 · 9 灵子 · 10 货币'
-            : ''
-        : '需要玩家在线'
+            : '玩家离线时也可执行，下次登录同步。'
+}
+function renderTerminalHint() {
+    const name = $('#terminal-form').elements.command.value.trim().split(/\s+/)[0].toLowerCase().replace(/^\//, '')
+    const matches = name
+        ? state.commands.filter((item) => [item.name, ...item.aliases].some((text) => text.startsWith(name)))
+        : []
+    const exact = matches.find((item) => item.name === name || item.aliases.includes(name))
+    $('#terminal-hint').textContent = !name
+        ? '输入命令名可查看用法，按 ↑ ↓ 调出本次登录用过的命令。'
+        : exact
+          ? `${commandUsage(exact)}　${exact.label}${exact.offline ? '' : '，需要玩家在线'}`
+          : matches.length
+            ? `可用命令：${matches
+                  .slice(0, 6)
+                  .map((item) => '/' + item.name)
+                  .join('　')}`
+            : '没有匹配的命令。'
 }
 function requestId() {
     if (globalThis.crypto?.randomUUID) return crypto.randomUUID()
@@ -1061,7 +1355,7 @@ function requestId() {
 async function preview(command, args, label) {
     if (!state.player) {
         notice('请先选择目标玩家。', true)
-        await navigate('players')
+        await openPicker()
         return
     }
     state.player = await api(`players/${state.player.id}`)
@@ -1116,6 +1410,8 @@ async function execute(event) {
     $('#execute-error').textContent = ''
     try {
         const account = state.draft.account
+        const asset = state.assetSelection,
+            task = state.taskSelection
         const result = await api(account ? `players/${state.draft.playerId}/account-commit` : 'execute', state.draft)
         await closePreviewDialog()
         notice(
@@ -1131,8 +1427,19 @@ async function execute(event) {
             resetTaskEditor()
         }
         await refresh()
-        if (account && state.page === 'saves') await loadSaves()
-        if (account && state.page === 'tasks') await loadTasks()
+        if (account && state.page === 'saves') {
+            await loadSaves()
+            // Reopen the edited entry so several changes can be made in a row.
+            const row = [...document.querySelectorAll('.asset-row')].find(
+                (node) => node.dataset.key === asset?.item.key,
+            )
+            if (row && asset.id === state.player?.id)
+                await loadAsset(asset.id, asset.kind, asset.item.key).catch(assetError)
+        }
+        if (account && state.page === 'tasks') {
+            await loadTasks(state.taskPage)
+            if (task && task.id === state.player?.id) await loadTask(task.id, task.item.id)
+        }
         if (state.page === 'records') await loadRecords()
     } catch (error) {
         $('#execute-error').textContent = error.message
@@ -1144,44 +1451,49 @@ async function execute(event) {
         $('#execute-button').disabled = $('#cancel-preview').disabled = false
     }
 }
+const recordLabels = {
+    'account-edit': '修改玩家资料',
+    'account-restore': '恢复个人存档',
+    'account-asset': '修改存档资产',
+    'account-task': '修改任务流程',
+}
+function recordRow(record) {
+    const row = el('article', 'record'),
+        head = el('div', 'record-head'),
+        account = recordLabels[record.command],
+        { persisted, sync, message } = record.result
+    const trouble = !persisted || ['failed', 'pending', 'unknown'].includes(sync)
+    head.append(
+        el(
+            'strong',
+            '',
+            account || state.commands.find((item) => item.name === record.command)?.label || record.command,
+        ),
+        el('span', `badge${trouble ? ' warning' : ''}`, persisted ? '已保存' : '未提交'),
+        el(
+            'small',
+            'record-meta',
+            `UID ${record.player_id} · ${record.mode === 'online' ? '在线' : '离线'} · ${new Date(record.created_at).toLocaleString('zh-CN')}`,
+        ),
+    )
+    row.append(head)
+    const args = record.args.join(' ')
+    if (!account) row.append(el('code', '', `/${record.command} ${args}`.trim()))
+    row.append(
+        el('p', 'record-message', `${message}\n${syncLabels[sync] || sync}`),
+        el('small', 'record-id', `请求 ${record.request_id}`),
+    )
+    if (account && args) {
+        const details = el('details', 'record-args')
+        details.append(el('summary', '', '查看参数'), el('code', '', args))
+        row.append(details)
+    }
+    return row
+}
 async function loadRecords(page = 1) {
     state.recordPage = page
-    empty($('#record-list'), '正在读取操作记录…')
-    const result = await api(`operations?page=${page}`)
-    $('#record-list').replaceChildren(
-        ...result.items.map((record) => {
-            const row = el('article', 'record'),
-                name = el('div'),
-                metadata = el('div', 'subtle')
-            const accountLabel = {
-                'account-edit': '修改玩家资料',
-                'account-restore': '恢复个人存档',
-                'account-asset': '修改存档资产',
-                'account-task': '修改任务流程',
-            }[record.command]
-            name.append(
-                el(
-                    'strong',
-                    '',
-                    `${accountLabel || `/${record.command} ${record.args.join(' ')}`} · UID ${record.player_id}`,
-                ),
-            )
-            if (['account-edit', 'account-asset', 'account-task'].includes(record.command))
-                name.append(el('small', 'subtle', record.args.join(' ')))
-            metadata.textContent = `${new Date(record.created_at).toLocaleString('zh-CN')} · ${record.mode === 'online' ? '在线' : '离线'} · ${record.request_id}`
-            row.append(
-                name,
-                el(
-                    'span',
-                    `badge${record.result.persisted ? '' : ' warning'}`,
-                    record.result.persisted ? '已保存' : '未提交',
-                ),
-                metadata,
-                el('pre', '', `${record.result.message}\n${syncLabels[record.result.sync] || record.result.sync}`),
-            )
-            return row
-        }),
-    )
+    const result = await whileLoading($('#record-list'), '正在读取操作记录…', () => api(`operations?page=${page}`))
+    $('#record-list').replaceChildren(...result.items.map(recordRow))
     if (!result.items.length) empty($('#record-list'), '还没有操作记录。每次执行的结果都会保存在这里。')
     paginate($('#record-pages'), result, 20, loadRecords)
 }
@@ -1190,21 +1502,25 @@ async function enterWorkspace(csrf) {
     $('#login-screen').hidden = true
     $('#workspace').hidden = false
     state.commands = (await api('commands')).items
-    $('#command-select').replaceChildren(
-        ...state.commands.map((command) => {
-            const option = el('option', '', command.label)
-            option.value = command.name
-            return option
-        }),
-    )
-    renderCommand()
+    renderCommandList()
+    selectCommand(state.command || state.commands[0]?.name)
+    renderTerminalHint()
+    const remembered = Number(sessionStorage.getItem(PLAYER_KEY))
+    if (remembered)
+        try {
+            state.player = await api(`players/${remembered}`)
+        } catch (error) {
+            if (error.status === 401) throw error
+            sessionStorage.removeItem(PLAYER_KEY)
+        }
+    renderResourceChoice()
     renderPlayer()
     await navigate(location.hash.slice(1) || 'overview')
     await refresh()
 }
 $('#login-form').addEventListener('submit', async (event) => {
     event.preventDefault()
-    const submit = event.submitter
+    const submit = $('#login-form button')
     submit.disabled = true
     $('#login-error').textContent = ''
     try {
@@ -1227,8 +1543,34 @@ $('#logout').addEventListener('click', async () => {
 })
 for (const node of document.querySelectorAll('[data-page], [data-go]'))
     node.addEventListener('click', () => navigate(node.dataset.page || node.dataset.go).catch(showError))
-$('#choose-player').addEventListener('click', () => navigate('players').catch(showError))
-$('#overview-player').addEventListener('click', () => navigate('players').catch(showError))
+$('#target-button').addEventListener('click', () => {
+    if ($('#player-picker').hidden) openPicker().catch(showError)
+    else closePicker()
+})
+$('#overview-player').addEventListener('click', () => openPicker().catch(showError))
+liveSearch($('#picker-query'), loadPicker)
+document.addEventListener('pointerdown', (event) => {
+    if (!$('#target').contains(event.target)) closePicker()
+})
+$('#target').addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !$('#target').contains(event.relatedTarget)) closePicker()
+})
+$('#target').addEventListener('keydown', (event) => {
+    if ($('#player-picker').hidden || event.isComposing) return
+    if (event.key === 'Escape') {
+        closePicker()
+        $('#target-button').focus()
+        return
+    }
+    const step =
+        { ArrowDown: 1, ArrowUp: -1 }[event.key] ??
+        (event.key === 'Enter' && event.target === $('#picker-query') ? 1 : 0)
+    if (!step) return
+    const stops = [$('#picker-query'), ...document.querySelectorAll('#picker-list .player-row')]
+    event.preventDefault()
+    stops[Math.max(0, Math.min(stops.length - 1, stops.indexOf(document.activeElement) + step))].focus()
+})
+$('#notice-close').addEventListener('click', dismissNotice)
 $('#menu').addEventListener('click', () => {
     setNavigation(!$('#sidebar').classList.contains('open'))
     if (mobileNavigation.matches) $('#close-menu').focus()
@@ -1247,11 +1589,12 @@ $('#player-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadPlayers().catch(showError)
 })
+liveSearch($('#player-search').elements.query, () => loadPlayers())
 $('#edit-player').addEventListener('click', readAccountProfile)
-$('#cancel-editor').addEventListener('click', () => {
-    $('#account-editor').hidden = true
-    state.accountProfile = null
-})
+for (const kind of ['account', 'asset']) {
+    $(`#${kind}-revert`).addEventListener('click', () => revertChanges(kind))
+    for (const type of ['input', 'change']) $(`#${kind}-editor`).addEventListener(type, renderChanges)
+}
 $('#account-editor').elements.level.addEventListener('change', () => {
     $('#account-editor').elements.experience.value = '0'
 })
@@ -1260,12 +1603,7 @@ $('#account-editor').addEventListener('submit', (event) => {
     void accountTask(async (id) => {
         const profile = state.accountProfile
         if (!profile || profile.playerId !== id) throw new Error('请重新读取玩家资料。')
-        const changes = {}
-        for (const [key, value] of new FormData($('#account-editor'))) {
-            const parsed = ['name', 'sign'].includes(key) ? value : Number(value)
-            if (parsed !== profile.values[key]) changes[key] = parsed
-        }
-        await accountPreview(id, 'edit', { version: profile.version, changes })
+        await accountPreview(id, 'edit', { version: profile.version, changes: accountChanges() })
     })
 })
 $('#export-backup').addEventListener('click', () =>
@@ -1297,6 +1635,8 @@ $('#backup-file').addEventListener('change', () => {
 $('#download-rollback').addEventListener('click', () => {
     if (!state.rollbackBackup) return
     downloadBackup(state.rollbackBackup, state.draft?.accountKind === 'restore' ? 'before-restore' : 'before-change')
+    $('#download-rollback').textContent = '已下载备份，可再次下载'
+    $('#download-rollback').classList.add('done')
     $('#risk-check').disabled = false
     $('#execute-button').disabled = false
 })
@@ -1308,9 +1648,9 @@ for (const node of document.querySelectorAll('[data-save-view]'))
     node.addEventListener('click', () => selectSaveView(node.dataset.saveView).catch(showError))
 $('#asset-search').addEventListener('submit', (event) => {
     event.preventDefault()
-    resetAssetEditor()
     loadAssets().catch(assetError)
 })
+liveSearch($('#asset-search').elements.query, () => loadAssets().catch(assetError))
 $('#asset-editor').addEventListener('submit', (event) => {
     event.preventDefault()
     void previewAsset('update')
@@ -1318,12 +1658,13 @@ $('#asset-editor').addEventListener('submit', (event) => {
 $('#asset-delete').addEventListener('click', () => {
     void previewAsset('delete')
 })
-$('#asset-close').addEventListener('click', resetAssetEditor)
 $('#task-search').addEventListener('submit', (event) => {
     event.preventDefault()
-    resetTaskEditor()
     loadTasks().catch(showError)
 })
+liveSearch($('#task-search').elements.query, () => loadTasks())
+for (const name of ['type', 'status'])
+    $('#task-search').elements[name].addEventListener('change', () => loadTasks().catch(showError))
 $('#task-status').addEventListener('change', () => {
     const item = state.taskSelection?.item
     if (item && $('#task-status').value === 'active' && item.status !== 'active') {
@@ -1338,16 +1679,8 @@ $('#task-status').addEventListener('change', () => {
     }
     taskControls()
 })
-$('#task-node-query').addEventListener('input', () => {
-    const q = $('#task-node-query').value.toLocaleLowerCase()
-    const visible = new Set()
-    for (const row of document.querySelectorAll('.task-node')) {
-        row.hidden = !row.dataset.search.includes(q)
-        if (!row.hidden) visible.add(row.dataset.node)
-    }
-    for (const connector of document.querySelectorAll('.task-connector'))
-        connector.hidden = !visible.has(connector.dataset.from) || !visible.has(connector.dataset.to)
-})
+$('#task-node-query').addEventListener('input', filterTaskNodes)
+$('#task-locate').addEventListener('click', locateTaskNode)
 $('#task-editor').addEventListener('submit', (event) => {
     event.preventDefault()
     void previewTask()
@@ -1359,16 +1692,15 @@ $('#resource-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadResources().catch(showError)
 })
-$('#resource-search select[name="type"]').addEventListener('change', () => {
-    state.resource = null
-    resetPetAppearance()
-    $('#resource-choice').textContent = '未选择资源'
-    loadResources().catch(showError)
-})
-$('#resource-search select[name="category"]').addEventListener('change', () => {
-    state.resource = null
-    resetPetAppearance()
-    $('#resource-choice').textContent = '未选择资源'
+liveSearch($('#resource-search').elements.query, () => loadResources())
+$('#resource-search').addEventListener('change', (event) => {
+    if (!['type', 'category'].includes(event.target.name)) return
+    if (event.target.name === 'type') {
+        state.resource = null
+        resetPetAppearance()
+        renderResourceChoice()
+        $('#resource-list').replaceChildren()
+    }
     loadResources().catch(showError)
 })
 $('#grant-form').addEventListener('submit', (event) => {
@@ -1390,18 +1722,31 @@ $('#grant-form').addEventListener('submit', (event) => {
     }
     preview('give', args, `发放 ${state.resource.name}${specialLabel} × ${$('#quantity').value}`).catch(showError)
 })
-$('#command-select').addEventListener('change', renderCommand)
+$('#command-query').addEventListener('input', renderCommandList)
 $('#command-form').addEventListener('submit', (event) => {
     event.preventDefault()
-    const args = [...$('#command-arguments').querySelectorAll('input')]
+    const args = [...$('#command-arguments').querySelectorAll('input,select')]
         .map((input) => input.value.trim())
         .filter(Boolean)
-    preview($('#command-select').value, args).catch(showError)
+    preview(state.command, args).catch(showError)
 })
 $('#terminal-form').addEventListener('submit', (event) => {
     event.preventDefault()
-    const [command, ...args] = new FormData(event.currentTarget).get('command').trim().split(/\s+/)
+    const line = event.currentTarget.elements.command.value.trim()
+    if (!line) return
+    if (state.history.at(-1) !== line) state.history.push(line)
+    state.historyIndex = state.history.length
+    const [command, ...args] = line.split(/\s+/)
     preview(command, args).catch(showError)
+})
+$('#terminal-form').elements.command.addEventListener('input', renderTerminalHint)
+$('#terminal-form').elements.command.addEventListener('keydown', (event) => {
+    const step = { ArrowUp: -1, ArrowDown: 1 }[event.key]
+    if (!step || event.isComposing || !state.history.length) return
+    event.preventDefault()
+    state.historyIndex = Math.max(0, Math.min(state.history.length, state.historyIndex + step))
+    event.currentTarget.value = state.history[state.historyIndex] ?? ''
+    renderTerminalHint()
 })
 $('#execute-form').addEventListener('submit', execute)
 $('#cancel-preview').addEventListener('click', () => {

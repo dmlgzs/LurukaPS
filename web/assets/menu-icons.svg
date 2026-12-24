@@ -19,6 +19,21 @@
             <path d="m6 6 12 12M18 6 6 18" />
         </g>
     </symbol>
+    <symbol id="ui-chevron" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m7 10 5 5 5-5" />
+        </g>
+    </symbol>
+    <symbol id="ui-check" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m5 12.5 4.5 4.5L19 7.5" />
+        </g>
+    </symbol>
+    <symbol id="ui-logout" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l-4 4 4 4M6 12h9" />
+        </g>
+    </symbol>
     <symbol id="status-version" viewBox="0 0 24 24">
         <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 4.5V11l9 9a2 2 0 0 0 2.8 0l5.2-5.2a2 2 0 0 0 0-2.8l-9-9H4.5A1.5 1.5 0 0 0 3 4.5Z" />
