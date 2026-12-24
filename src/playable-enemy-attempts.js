@@ -1,3 +1,4 @@
+import { activateCombatGroup, combatEnemyRoot } from './combat-enemy-lifecycle.js'
 // Playable enemies keep their identities, because the client may reuse the ones
 // it already fetched. A new attempt therefore changes the activation scope, and
 // activateCombatGroup then clears the previous attempt's damage and deaths.
@@ -10,6 +11,28 @@ const fallen = (state, entry) =>
         const enemy = state.combat?.entities?.[uuid]
         return !!state.combat?.enemyTerminals?.[uuid] || (!!enemy && (enemy.hp === 0 || enemy.alive_state === 1))
     })
+// The client batches its create requests, so an enemy may join the fight before
+// one arrives. Until the new attempt is active the group still counts as beaten
+// and that relation would be refused, ending the fight as it starts.
+function activateAttempt(state, key, entry) {
+    const battle = state.combat
+    if (battle?.map_id !== state.world.map_id) return
+    const packs = new Map()
+    for (const source of entry.entities) {
+        const root = combatEnemyRoot(source.uuid)
+        if (!packs.has(root)) packs.set(root, { source, ids: [] })
+        packs.get(root).ids[source.slot] = source.config_id
+    }
+    for (const [root, { source, ids }] of packs)
+        if (battle.enemyActivations?.[root])
+            activateCombatGroup(state, {
+                root,
+                scopeKey: playableEnemyScope(key, source, entry),
+                packIds: ids,
+                activatedAtMs: entry.created_at * 1000,
+                sourceKind: 'playable',
+            })
+}
 // Starts a new attempt for the given playables on the current map. Untouched
 // rosters are left alone.
 export function restartPlayableEnemies(state, playIds) {
@@ -19,7 +42,9 @@ export function restartPlayableEnemies(state, playIds) {
     for (const [key, entry] of Object.entries(state.playableEnemies ?? {})) {
         const [mapId, , playId] = key.split(':')
         if (mapId !== map || !wanted.has(Number(playId)) || !fallen(state, entry)) continue
-        state.playableEnemies[key] = { ...entry, attempt: (entry.attempt ?? 0) + 1 }
+        const next = { ...entry, attempt: (entry.attempt ?? 0) + 1 }
+        state.playableEnemies[key] = next
+        activateAttempt(state, key, next)
         changed = true
     }
     return changed

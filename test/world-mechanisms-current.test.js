@@ -6,6 +6,7 @@ import { Tables } from '../src/player.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { enemyDefinition } from '../src/enemy-state.js'
+import { playerIsInBattle } from '../src/player-battle-state.js'
 import { currentCombatSeasonNow, qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 
 const config = configuration(),
@@ -241,6 +242,36 @@ test('opening another chest does not drop the playable that is running', () => {
             sync.plays.map((p) => [p.play_id, p.status]),
             [[10040, 1]],
         )
+    } finally {
+        f.close()
+    }
+})
+
+test('a wave fought again can join the fight before the client asks to create it', () => {
+    const f = fixture('mechanism-pollution-rejoin'),
+        play = 10040,
+        { obj_id } = sources.find(({ row }) => row.id === play),
+        engage = (id) =>
+            f
+                .call('ObjHatredIncSync', { inc: true, info: { id, player_obj_ids: [f.state().player.basic_info.id] } })
+                .find((p) => p.id === 10805).data.inc
+    try {
+        const { monsters } = f.call('WorldObjEnemyInfo', { play_id: play, obj_id }).find((p) => p.id === 9136)
+                .data.monster_info,
+            wave = monsters.filter((m) => m.index === monsters[0].index).map((m) => m.uuid)
+        f.call('PlayableStart', { u32: play })
+        assert.equal(engage(wave[0]), true)
+        for (const uuid of wave) f.kill(uuid)
+        assert.equal(engage(wave[0]), false, 'a beaten group stays out of the fight')
+        f.call('PlayableCancel', { playId: play })
+        f.call('PlayableStart', { u32: play })
+        assert.equal(engage(wave[0]), true)
+        assert.equal(playerIsInBattle(f.state()), true)
+        // The first hit belongs to the same attempt and must not reset it.
+        const { generation } = f.state().combat.enemyActivations[wave[0]]
+        f.kill(wave[1])
+        assert.equal(f.state().combat.enemyActivations[wave[0]].generation, generation)
+        assert.equal(playerIsInBattle(f.state()), true)
     } finally {
         f.close()
     }
