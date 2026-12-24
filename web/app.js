@@ -143,25 +143,41 @@ function notice(message, failure = false) {
 function showError(error) {
     notice(error.message || '请求失败，请稍后重试。', true)
 }
-function loggedOut() {
+function showLogin() {
     state.csrf = ''
+    state.draft = null
+    closePicker()
+    dismissNotice()
+    answerDiscard(false)
+    void closePreviewDialog(true)
+    $('#workspace').hidden = true
+    $('#login-screen').hidden = false
+}
+// The session ended on its own: keep the player and every editor so work can go on after login.
+function sessionExpired() {
+    if (state.csrf) {
+        const changes = unsavedChanges()
+        $('#login-notice').hidden = false
+        $('#login-notice').textContent = changes.length
+            ? `登录已失效。重新登录后可继续编辑未保存的修改：\n${changes.join('\n')}`
+            : '登录已失效，请重新登录。'
+    }
+    showLogin()
+}
+function loggedOut() {
     state.player = null
     state.resource = null
-    state.draft = null
+    state.command = ''
     state.history = []
     state.pickSignature = ''
     state.resourceMeta = null
     sessionStorage.removeItem(PLAYER_KEY)
-    closePicker()
-    dismissNotice()
     renderResourceChoice()
     resetPetAppearance()
     state.rollbackBackup = null
     renderPlayer()
-    void closePreviewDialog(true)
-    answerDiscard(false)
-    $('#workspace').hidden = true
-    $('#login-screen').hidden = false
+    $('#login-notice').hidden = true
+    showLogin()
 }
 async function api(path, body) {
     let response
@@ -177,7 +193,7 @@ async function api(path, body) {
     }
     const data = await response.json()
     if (!response.ok) {
-        if (response.status === 401) loggedOut()
+        if (response.status === 401) sessionExpired()
         const error = new Error(data.message || '请求失败')
         error.status = response.status
         error.data = data
@@ -1562,10 +1578,11 @@ async function loadRecords(page = 1) {
 async function enterWorkspace(csrf) {
     state.csrf = csrf
     $('#login-screen').hidden = true
+    $('#login-notice').hidden = true
     $('#workspace').hidden = false
     state.commands = (await api('commands')).items
     renderCommandList()
-    selectCommand(state.command || state.commands[0]?.name)
+    if (!state.command) selectCommand(state.commands[0]?.name)
     renderTerminalHint()
     const remembered = Number(sessionStorage.getItem(PLAYER_KEY))
     if (remembered)
@@ -1573,9 +1590,12 @@ async function enterWorkspace(csrf) {
             state.player = await api(`players/${remembered}`)
         } catch (error) {
             if (error.status === 401) throw error
-            sessionStorage.removeItem(PLAYER_KEY)
+            if (error.status === 404) {
+                sessionStorage.removeItem(PLAYER_KEY)
+                state.player = null
+            }
         }
-    renderResourceChoice()
+    for (const id of ['#account-error', '#asset-error', '#task-error']) $(id).textContent = ''
     renderPlayer()
     await navigate(location.hash.slice(1) || 'overview')
     await refresh()
@@ -1601,7 +1621,9 @@ $('#logout').addEventListener('click', async () => {
         await api('logout', {})
         loggedOut()
     } catch (error) {
-        showError(error)
+        // Already signed out on the server; the user has agreed to leave.
+        if (error.status === 401) loggedOut()
+        else showError(error)
     }
 })
 for (const node of document.querySelectorAll('[data-page], [data-go]'))
@@ -1846,7 +1868,7 @@ $('#preview-dialog').addEventListener('close', () => {
 $('#refresh-records').addEventListener('click', () => loadRecords().catch(showError))
 window.addEventListener('beforeunload', (event) => {
     // Browsers show their own wording here; custom text is not supported.
-    if (state.csrf && unsavedChanges().length) event.preventDefault()
+    if (unsavedChanges().length) event.preventDefault()
 })
 window.addEventListener('hashchange', () => {
     if (state.csrf && location.hash.slice(1) !== state.page) navigate(location.hash.slice(1)).catch(showError)

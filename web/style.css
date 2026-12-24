@@ -1587,6 +1587,17 @@ dialog h2 {
     font-weight: 650;
     margin: 0 0 28px;
 }
+.login-notice {
+    margin-bottom: 20px;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid #efdfbd;
+    border-radius: 7px;
+    background: #fff7e9;
+    color: var(--warning);
+    font-size: 14px;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
 .login-card label {
     color: #526579;
     font-size: 14px;
