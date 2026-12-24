@@ -6,7 +6,10 @@ import { Protocol } from '../src/protocol.js'
 import { fixtureStore } from './helpers/committed-player.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
-import { grantRewards } from '../src/rewards.js'
+import { grantRewards, parseRewards } from '../src/rewards.js'
+import { addItems } from '../src/inventory.js'
+import { journeyLedger, journeyModel } from '../src/journey.js'
+import { reconcilePetChoiceReceiptGroup } from '../src/pet-choice-receipt-group.js'
 import { ErrorCode } from '../src/error-codes.js'
 const config = configuration(),
     tables = new Tables(config.tables),
@@ -179,6 +182,79 @@ test('current closed-page recovery and assets roll back on task-sync encoding fa
         assert.equal(f.state().pets.length, before.pets.length)
     } finally {
         protocol.encode = encode
+        f.store.close()
+    }
+})
+
+test('finished legacy starter choice repairs owned echoes and future journey grants after the run is evicted', () => {
+    const f = fixture(3)
+    try {
+        const key = '106010:1:60001',
+            previous = 56
+        f.store.transact(f.id(), 0, (s) => {
+            delete s.playableRuns[60001] // A later top-level PlayableStart evicts the transient run.
+            s.taskPetChoices[106010] = previous
+            s.playableFinishes[60001].selected_pet_group = previous
+            s.playableChoiceReceipts[key].pet_group = previous
+            addItems(s, [{ itemtype: 3, itemid: 441001, itemnum: 5 }])
+            const model = journeyModel(tables),
+                ledger = journeyLedger(s)
+            for (const id of model.byTask.get(20000).ids)
+                ledger.targets[id] = { value: model.byTarget.get(id).targetParam, complete: true, claimed: true }
+        })
+        const before = f.state()
+        for (const breakProof of [
+            (s) => delete s.playableFinishes[60001],
+            (s) => {
+                s.playableFinishes[60001].selected_pet_guid = '1'
+            },
+            (s) => {
+                s.playableChoiceReceipts['106010:2:60001'] = { ...s.playableChoiceReceipts[key] }
+            },
+            (s) => {
+                s.playableChoiceReceipts[key].drop_id = 0
+            },
+            (s) => {
+                s.pets = s.pets.filter((p) => p.guid !== s.playableChoiceReceipts[key].pet_guid)
+            },
+        ]) {
+            const broken = structuredClone(before)
+            breakProof(broken)
+            const untouched = structuredClone(broken)
+            assert.equal(reconcilePetChoiceReceiptGroup(tables, broken), false)
+            assert.deepEqual(broken, untouched)
+        }
+        const stock = (s, id) =>
+            s.player.sbag_infos.items.filter((r) => r.itemid === id).reduce((n, r) => n + r.itemnum, 0)
+        const pet = before.pets.find((p) => p.guid === before.playableChoiceReceipts[key].pet_guid)
+        const echo = tables.find('pet', pet.config_id).starsoulItem
+        const oldEcho = stock(before, echo)
+        assert.equal(stock(before, 441001), 5)
+        f.login()
+        const fixed = f.state()
+        assert.equal(fixed.playableRuns?.[60001], undefined)
+        assert.equal(fixed.playableChoiceReceipts[key].pet_group, f.group)
+        assert.equal(fixed.playableFinishes[60001].selected_pet_group, f.group)
+        assert.equal(fixed.starterPetChoice.custom_id, pet.customized_id)
+        assert.equal(stock(fixed, 441001), 0)
+        assert.equal(stock(fixed, echo), oldEcho + 5)
+        assert.deepEqual(fixed.itemAcquisitionCounts, before.itemAcquisitionCounts)
+        const claim = () => {
+            const e = protocol.byName.get('CSProtoJourneyTaskFinish')
+            const packets = f.call('JourneyTaskFinish', { u32s: [20000] })
+            return protocol.decode(e.rsp, packets.find((p) => p.id === e.id).payload).rewards ?? []
+        }
+        const quantity = parseRewards(tables.find('journey_task', 20000).taskReward).find(
+            (r) => r.itemid === 441001,
+        ).itemnum
+        const rewards = claim()
+        assert(rewards.some((r) => r.itemtype === 3 && r.itemid === echo && r.itemnum === quantity))
+        assert(!rewards.some((r) => r.itemid === 441001))
+        f.login()
+        assert.deepEqual(claim(), [])
+        assert.equal(stock(f.state(), echo), oldEcho + 5 + quantity)
+        assert.equal(stock(f.state(), 441001), 0)
+    } finally {
         f.store.close()
     }
 })

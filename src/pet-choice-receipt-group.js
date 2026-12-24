@@ -7,13 +7,18 @@ export function reconcilePetChoiceReceiptGroup(tables, state, taskId = 106010, p
         group = state.taskPetChoices?.[taskId]
     if (
         !receipt ||
-        !run ||
+        // A later top-level PlayableStart can evict the run. Only use the
+        // durable finish in its place when it identifies one unambiguous receipt.
+        (!run &&
+            (finish?.play_id !== playId ||
+                Object.keys(state.playableChoiceReceipts).filter((key) => key.endsWith(':' + playId)).length !== 1)) ||
         !Number.isSafeInteger(group) ||
         group <= 0 ||
         receipt.pet_group !== group ||
-        run.selected_pet_group !== group ||
-        run.selected_step !== receipt.step ||
-        run.selected_pet_guid !== receipt.pet_guid ||
+        (run &&
+            (run.selected_pet_group !== group ||
+                run.selected_step !== receipt.step ||
+                run.selected_pet_guid !== receipt.pet_guid)) ||
         (finish && (finish.selected_pet_group !== group || finish.selected_pet_guid !== receipt.pet_guid))
     )
         return false
@@ -46,7 +51,7 @@ export function reconcilePetChoiceReceiptGroup(tables, state, taskId = 106010, p
     const current = [...groups][0]
     if (!Number.isSafeInteger(current) || current <= 0 || current === group) return false
     receipt.pet_group = current
-    run.selected_pet_group = current
+    if (run) run.selected_pet_group = current
     if (finish) finish.selected_pet_group = current
     state.taskPetChoices[taskId] = current
     state.compatibilityDiagnostics ??= {}
