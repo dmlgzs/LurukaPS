@@ -4,6 +4,8 @@ import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { currentCaptureResult } from '../src/pet-capture-scope.js'
+import { petGrade } from '../src/pets.js'
+import { petReleaseRewards } from '../src/pet-release.js'
 import { noviceCounters } from '../src/novice-counters.js'
 
 test('captured static UUID drains its old batch but a real later world entry admits a fresh actor, preserving card replays and history', () => {
@@ -48,9 +50,25 @@ test('captured static UUID drains its old batch but a real later world entry adm
         }
         move()
         admit()
+        const query = () => {
+            const e = f.protocol.byName.get('CSProtoSyncCatchPetInfo')
+            return decode(
+                f.call('GetCatchPetInfo', { tar_id: [guid], day_weather: 1, reason: 1 }).find((p) => p.id === e.id),
+            ).pets[0]
+        }
+        const level = enemyDefinition(f.tables, f.state(), guid).level,
+            preview = query()
+        assert.equal(level, 13)
+        assert.deepEqual(query(), preview)
         const firstKey = reserve('1'),
             first = capture(firstKey),
             epoch = f.state().combat.runtimeEpoch
+        const owned = f.state().pets.find((pet) => pet.guid === first.guid)
+        assert.equal(owned.lv, level)
+        assert.equal(owned.base_lv, level)
+        assert.equal(owned.grade, petGrade(f.tables, owned))
+        assert.equal(owned.grade, preview.grade)
+        assert.equal(petReleaseRewards(f.tables, owned).bonusEligible, true)
         assert.equal(f.state().petCaptureResults[guid].capture_scope.runtime_epoch, epoch)
         const oldBatch = admit()
         assert.deepEqual(decode(oldBatch.find((p) => p.id === 11234)).objs, [])

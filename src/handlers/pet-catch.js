@@ -133,6 +133,25 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
             specimen?.enemy_id === enemy.config_id &&
             specimen?.customized_id === customizedId &&
             (!scoped || sameCaptureSpawnScope(specimen.capture_scope, spawn))
+        // The world actor supplies a normal catch's birth level. A retained
+        // profile (including its published grade) wins over a new roll.
+        if (!customizedId && !(sameSource && specimen?.profile)) {
+            const levels = c.tables.get('pet_level'),
+                level = Math.min(enemy.level, Math.max(...levels.map((row) => row.lv)))
+            ensure(
+                Number.isSafeInteger(enemy.level) &&
+                    enemy.level > 0 &&
+                    levels.some((row) => row.lv === level) &&
+                    c.tables.find('template_value', 5001000 + level),
+                'Invalid wild catch level or growth configuration',
+                ErrorCode.GameConfig,
+            )
+            if (rolled.lv !== level) {
+                // Refund only EXP gained after capture, not the wild levels.
+                rolled.lv = rolled.base_lv = level
+                rolled.grade = petGrade(c.tables, rolled)
+            }
+        }
         // Upgrade only uncaught legacy previews. Keep all their other already
         // published attributes; owned pets and paid result receipts are untouched.
         if (sameSource && specimen.profile) {
