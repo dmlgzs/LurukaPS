@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { abyssTables } from './abyss-catalog.js'
 import { activeAbyssRotation } from './abyss-rotation.js'
 import { ensure } from './handlers/common.js'
@@ -38,12 +39,13 @@ export function journeyAbyssStars(tables, state, mode, now, facts = new Map()) {
     if (mode === 3 && !Number.isSafeInteger(now)) return null
     const key = 'abyss-stars:' + mode
     if (facts.has(key)) return facts.get(key)
-    const current = abyssTables(tables)
+    const current = abyssTables(tables),
+        abyss = readDraftField(state, 'abyss')
     let definition = current.find('abbys_mode', mode),
-        saved = state.abyss?.modes?.[mode]
+        saved = abyss?.modes?.[mode]
     if (mode === 3) {
         definition = activeAbyssRotation(current, now)
-        saved = definition && state.abyss?.rotation?.id === definition.id ? state.abyss.rotation : undefined
+        saved = definition && abyss?.rotation?.id === definition.id ? abyss.rotation : undefined
     }
     const list = ids(definition?.level)
     ensure(

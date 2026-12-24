@@ -444,9 +444,10 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     return guidedConditionValue(0, state, undefined, { condition: row.condition })
 }
 function entrustFacts(model, state) {
+    const records = readDraftField(state, 'entrust')?.records
     return new Map(
         model.sourceEntrustIds.map((id) => {
-            const stars = state.entrust?.records?.[id]?.entrust_star ?? 0
+            const stars = records?.[id]?.entrust_star ?? 0
             ensure(uint(stars) && stars <= 3, 'Invalid journey commission star history', ErrorCode.GameConfig)
             return [id, stars]
         }),

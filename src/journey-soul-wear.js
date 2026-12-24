@@ -67,8 +67,9 @@ export function journeyTeamSoulRule(tables, tokens) {
     )
 }
 function currentTeam(state) {
-    ensure(Array.isArray(state.player?.group_mgrs), 'Invalid team soul formation managers', ErrorCode.GameConfig)
-    const manager = effectiveFormationManager(state)
+    const managers = state.player && readDraftField(state.player, 'group_mgrs')
+    ensure(Array.isArray(managers), 'Invalid team soul formation managers', ErrorCode.GameConfig)
+    const manager = effectiveFormationManager(state, true)
     if (!manager) return { manager, group: null }
     ensure(Array.isArray(manager.groups), 'Invalid team soul formation groups', ErrorCode.GameConfig)
     const group = manager.groups.find((r) => r.id === manager.cur_group)

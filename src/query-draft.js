@@ -14,7 +14,7 @@ export function aliasQueryDraft(source, target) {
     if (privateDrafts.has(source)) privateDrafts.add(target)
 }
 const nested = new Map([
-    ['', new Set(['player', 'home', 'combat', 'gacha', 'journey', 'achievements', 'worldObjectAoi'])],
+    ['', new Set(['player', 'world', 'home', 'combat', 'gacha', 'journey', 'achievements', 'worldObjectAoi'])],
     ['player', new Set(['sbag_infos', 'heros_info'])],
 ])
 

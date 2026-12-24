@@ -107,7 +107,7 @@ export function prepareStamina(tables, state, now) {
         set(state, 200031, 0)
         saved.period = v.period
     }
-    const anchor = Number(state.player.attr_infos.attrs.find((a) => a.attr_id === 200030).attr_val)
+    const anchor = Number(readDraftField(state.player, 'attr_infos').attrs.find((a) => a.attr_id === 200030).attr_val)
     if (v.amount >= v.cap) {
         saved.full = true
         return

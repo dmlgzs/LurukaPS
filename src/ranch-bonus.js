@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import policy from '../configs/ranch-bonus-policy.json' with { type: 'json' }
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
@@ -192,11 +193,10 @@ export function ranchBonusCatalog(tables) {
 }
 export function selectedRanchBonuses(tables, state) {
     const data = ranchBonusCatalog(tables),
+        levels = state.home && readDraftField(state.home, 'technology')?.levels,
         selected = new Map()
     for (const kind of kinds) {
-        const active = data.definitions.filter(
-            (row) => row.kind === kind && state.home?.technology?.levels?.[row.type]?.level === row.level,
-        )
+        const active = data.definitions.filter((row) => row.kind === kind && levels?.[row.type]?.level === row.level)
         const best = active.filter((row) => active.every((other) => data.descends(other.type, row.type)))
         ensure(
             best.length <= 1 && (!active.length || best.length === 1),

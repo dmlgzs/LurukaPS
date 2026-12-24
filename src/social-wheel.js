@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeCondition } from './home-grid.js'
@@ -37,7 +38,7 @@ function available(tables, state) {
     )
 }
 function wheel(state) {
-    const data = state.socialWheel
+    const data = readDraftField(state, 'socialWheel')
     ensure(
         data === undefined || (data && typeof data === 'object' && !Array.isArray(data)),
         'Invalid stored social wheel',
@@ -67,8 +68,9 @@ export function socialWheelSnapshot(tables, state) {
 }
 export function prepareSocialWheel(tables, state) {
     const open = opened(tables, state)
-    const saved = projectSavedSocialWheel(tables, state.socialWheel, wheel(state))
-    if (state.socialWheel?.open === open && !saved.needsWrite) return false
+    const current = readDraftField(state, 'socialWheel'),
+        saved = projectSavedSocialWheel(tables, current, wheel(state))
+    if (current?.open === open && !saved.needsWrite) return false
     state.socialWheel = {
         ...state.socialWheel,
         slots: saved.slots.map((r) => ({ ...r })),
