@@ -1467,6 +1467,17 @@ dialog h2 {
     margin-bottom: 0.9rem;
     font-size: 20px;
 }
+.discard-dialog::backdrop {
+    background: #25374a60;
+}
+.discard-dialog ul {
+    margin: 0.7rem 0 0;
+    padding-left: 1.3rem;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+}
 #preview-content {
     max-height: 50dvh;
     overflow-y: auto;

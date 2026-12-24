@@ -523,6 +523,22 @@
             </div>
         </div>
         <div id="modal-backdrop" class="modal-backdrop" hidden aria-hidden="true"></div>
+        <dialog
+            id="discard-dialog"
+            class="discard-dialog"
+            aria-labelledby="discard-title"
+            aria-describedby="discard-text"
+        >
+            <form method="dialog">
+                <h2 id="discard-title">放弃未保存的修改？</h2>
+                <p id="discard-text"></p>
+                <ul id="discard-list"></ul>
+                <div class="dialog-actions">
+                    <button value="" class="secondary" autofocus>继续编辑</button>
+                    <button value="discard" class="primary">放弃并切换</button>
+                </div>
+            </form>
+        </dialog>
         <dialog id="preview-dialog" aria-labelledby="preview-title">
             <form id="execute-form">
                 <h2 id="preview-title">确认操作</h2>

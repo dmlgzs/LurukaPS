@@ -159,6 +159,7 @@ function loggedOut() {
     state.rollbackBackup = null
     renderPlayer()
     void closePreviewDialog(true)
+    $('#discard-dialog').close()
     $('#workspace').hidden = true
     $('#login-screen').hidden = false
 }
@@ -235,8 +236,35 @@ function playerRow(player, onSelect) {
     if (selected) row.append(svgIcon('ui-check', 'icon selected-icon'))
     return row
 }
+// Editors keep their edits while other pages are open, so all of them are checked.
+function unsavedChanges() {
+    const account = Object.keys(accountChanges()).length,
+        asset = Object.keys(assetChanges()).length,
+        task = state.taskSelection
+    return [
+        account && `基础资料：${account} 项`,
+        asset &&
+            `${{ items: '背包物品', pets: '奇波', heroes: '角色' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
+        task && taskSnapshot() !== task.snapshot && `任务「${task.item.name}」的流程设置`,
+    ].filter(Boolean)
+}
+function confirmDiscard(changes) {
+    const dialog = $('#discard-dialog')
+    $('#discard-text').textContent =
+        `${state.player.name || '未命名玩家'}（UID ${state.player.id}）的以下修改尚未保存，切换玩家后会丢失：`
+    $('#discard-list').replaceChildren(...changes.map((text) => el('li', '', text)))
+    dialog.returnValue = ''
+    dialog.showModal()
+    return new Promise((resolve) => {
+        dialog.addEventListener('close', () => resolve(dialog.returnValue === 'discard'), { once: true })
+    })
+}
 async function selectPlayer(id) {
     if (state.accountBusy) throw new Error('正在处理当前玩家，请稍候再切换。')
+    if (state.player && state.player.id !== id) {
+        const changes = unsavedChanges()
+        if (changes.length && !(await confirmDiscard(changes))) return
+    }
     const serial = ++playerSelectSerial
     const player = await api(`players/${id}`)
     if (serial !== playerSelectSerial) return
@@ -855,6 +883,13 @@ function taskControls() {
     $('#task-save').disabled = $('#task-release').disabled = disabled || state.accountBusy
     $('#task-locate').disabled = !document.querySelector('.task-node[data-state="active"]')
 }
+function taskSnapshot() {
+    return JSON.stringify([
+        $('#task-status').value,
+        $('#task-trace').checked,
+        ...[...document.querySelectorAll('.task-node-state, .task-goal')].map((node) => node.value),
+    ])
+}
 function locateTaskNode() {
     const node = document.querySelector('.task-node[data-state="active"]')
     if (!node) return
@@ -974,6 +1009,7 @@ async function loadTask(id, taskId) {
     if (item.nodes.filter((node) => node.state === 'active').length > 1)
         $('#task-error').textContent = '当前存档有多个当前节点，请重新选择一个后再预览保存。'
     taskControls()
+    state.taskSelection.snapshot = taskSnapshot()
     if (matchMedia('(max-width: 1050px)').matches) $('#task-detail').scrollIntoView({ block: 'start' })
 }
 async function previewTask(release = false) {
