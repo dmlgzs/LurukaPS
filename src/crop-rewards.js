@@ -1,7 +1,7 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { homeCondition } from './home-grid.js'
-import { cropBuffs, waterUpgradeChance } from './crop-buffs.js'
+import { cropBuffs, waterUpgradeChance, workerGrowthReduction } from './crop-buffs.js'
 
 const catalogs = new WeakMap()
 const ids = (value) =>
@@ -51,7 +51,7 @@ function canUpgrade(tables, state, config) {
         })
 }
 
-export function cropGrowth(config, tables, state, build) {
+export function cropGrowth(config, tables, state, build, sown) {
     const phases = String(config.growParam)
         .split('|')
         .map((phase) => phase.split('#').map(Number))
@@ -65,7 +65,11 @@ export function cropGrowth(config, tables, state, build) {
         ErrorCode.GameConfig,
     )
     const base = phases.reduce((n, phase) => n + phase[1], 0)
-    const reduction = tables && state ? cropBuffs(tables, state, build, config).growthReduction : 0
+    const reduction =
+        tables && state
+            ? cropBuffs(tables, state, build, config).growthReduction +
+              workerGrowthReduction(tables, state, build, sown)
+            : 0
     const factor = Math.max(0, 10000 - reduction) / 10000
     return { grow: Math.max(1, Math.floor(base * factor)), pre: Math.max(0, Math.floor(pre * factor)) }
 }
@@ -73,15 +77,36 @@ export function cropGrowth(config, tables, state, build) {
 export function applyWateringUpgrade(tables, state, build, rng) {
     const config = tables.find('home_seeds', build.crop_info.seed_id)
     ensure(config, 'Missing planted crop configuration', ErrorCode.HomeSeedIdNotInSeedConf)
-    const chance = waterUpgradeChance(tables, state, build, config)
-    if (chance > 0 && canUpgrade(tables, state, config) && draw(rng, 10000) < Math.min(chance, 10000)) {
-        build.crop_info.seed_id = config.nextLevelSeedId
-        return true
-    }
-    return false
+    const upgraded = wateringUpgrade(tables, state, config.id, waterUpgradeChance(tables, state, build, config), rng)
+    if (upgraded) build.crop_info.seed_id = upgraded
+    return !!upgraded
+}
+export function wateringUpgrade(tables, state, seedId, chance, rng) {
+    if (!(chance > 0)) return null
+    const config = tables.find('home_seeds', seedId)
+    return canUpgrade(tables, state, config) && draw(rng, 10000) < Math.min(chance, 10000)
+        ? config.nextLevelSeedId
+        : null
 }
 
-export function planCropHarvest(tables, state, seedId, fieldType, rng, { build } = {}) {
+// A harvesting pet's extra seed for one-season crops. Trees have none.
+export function planExtraSeed(tables, seedId, chance, rng) {
+    const config = tables.find('home_seeds', seedId)
+    if (config?.harvestType !== 1 || !(chance > 0) || draw(rng, 10000) >= Math.min(chance, 10000)) return []
+    return ids(config.homeDropSeedId).map((id) => {
+        const drop = row(tables, id)
+        return { itemtype: drop.itemType, itemid: Number(drop.itemId), itemnum: Math.max(1, drop.minValue) }
+    })
+}
+
+export function planCropHarvest(
+    tables,
+    state,
+    seedId,
+    fieldType,
+    rng,
+    { build, buffs = cropBuffs(tables, state, build, tables.find('home_seeds', seedId)) } = {},
+) {
     const config = tables.find('home_seeds', seedId)
     ensure(config, 'Missing planted crop configuration', ErrorCode.HomeSeedIdNotInSeedConf)
     ensure(
@@ -90,7 +115,6 @@ export function planCropHarvest(tables, state, seedId, fieldType, rng, { build }
         ErrorCode.FunctionClosed,
     )
     const parameters = catalog(tables)
-    const buffs = cropBuffs(tables, state, build, config)
     const fertile = fieldType === 3
     // Derived mapping, documented in crop-system-20261017.md: the first slot
     // vanishes at the highest star alongside both next-star drop columns.

@@ -1,0 +1,94 @@
+import { readDraftField } from './dirty-rows.js'
+import { ErrorCode } from './error-codes.js'
+import { ensure } from './handlers/common.js'
+
+// One reader for home_talent and home_technology bonuses. The condition rules
+// are those of the client's homeBuffManager._checkBuffCondition.
+const catalogs = new WeakMap()
+const numbers = (value) =>
+    String(value ?? '')
+        .split('|')
+        .filter(Boolean)
+        .map(Number)
+
+function compile(row) {
+    const ids = numbers(row.buffId)
+    if (!ids.length) return []
+    const params = String(row.buffParams ?? '').split('|'),
+        terms = String(row.buffCondition ?? '')
+            .split('|')
+            .filter(Boolean)
+            .map((term) => term.split('#').map(Number)),
+        any = row.buffConditionLogic === 2
+    return ids.map((id, index) => ({
+        id,
+        terms,
+        any,
+        values: String(params[index] ?? '')
+            .split('#')
+            .map(Number),
+    }))
+}
+function catalog(tables) {
+    let data = catalogs.get(tables)
+    if (!data) {
+        const group = (rows, key) => {
+            const result = new Map()
+            for (const row of rows) for (const buff of compile(row)) add(result, buff.id, { ...buff, key: key(row) })
+            return result
+        }
+        const add = (map, id, value) => (map.has(id) ? map.get(id).push(value) : map.set(id, [value]))
+        data = {
+            talents: group(tables.get('home_talent'), (row) => row.talentId),
+            technology: group(tables.get('home_technology'), (row) => [row.type, row.level]),
+            constants: new Map(tables.get('game').map((row) => [row.title, Number(row.value)])),
+        }
+        catalogs.set(tables, data)
+    }
+    return data
+}
+export function homeConstant(tables, title) {
+    const value = catalog(tables).constants.get(title)
+    ensure(Number.isFinite(value), `Missing home constant ${title}`, ErrorCode.GameConfig)
+    return value
+}
+export function homeBuffMatches(buff, context) {
+    if (!buff.terms.length) return true
+    const match = ([kind, value]) => context[kind] === value
+    return buff.any ? buff.terms.some(match) : buff.terms.every(match)
+}
+// Every active [value, count...] tuple for one bonus. Percentages stay in
+// basis points so callers choose their own exact arithmetic.
+export function homeBuffValues(tables, state, id, context = {}, pet) {
+    const home = readDraftField(state, 'home'),
+        levels = home && readDraftField(home, 'technology')?.levels,
+        result = []
+    if (!levels && !pet?.talent_id?.length) return result
+    const data = catalog(tables),
+        talents = data.talents.get(id)
+    if (talents && pet?.talent_id?.length)
+        for (const buff of talents)
+            if (pet.talent_id.includes(buff.key) && homeBuffMatches(buff, context)) result.push(buff.values)
+    const technology = data.technology.get(id)
+    if (technology && levels)
+        for (const buff of technology)
+            if (levels[buff.key[0]]?.level === buff.key[1] && homeBuffMatches(buff, context)) result.push(buff.values)
+    for (const values of result)
+        ensure(values.every(Number.isFinite), 'Invalid home bonus parameters', ErrorCode.GameConfig)
+    return result
+}
+export const homeBuffRate = (tables, state, id, context, pet) =>
+    homeBuffValues(tables, state, id, context, pet).reduce((sum, [value]) => sum + value, 0)
+
+// home_labor_efficiency in basis points for a pet's ability, reduced while the
+// pet is tired. The client uses the last matching ability in wire order.
+export function laborEfficiency(tables, pet, laborType, column, decrease) {
+    const labor = pet?.labor_infos?.filter((row) => row.labor_id === laborType && row.labor_grade > 0).at(-1)
+    if (!labor) return 0
+    const row = tables.find('home_labor_efficiency', labor.labor_grade)
+    ensure(row && Number.isFinite(row[column]), 'Missing home labor efficiency', ErrorCode.GameConfig)
+    const value = Math.max(0, row[column])
+    return pet.satiety_val < homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
+        ? (value * homeConstant(tables, decrease)) / 10000
+        : value
+}

@@ -1,5 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
-import { registerFarmStorage } from '../farm-storage.js'
+import { registerFarmStorage, requireHomeManagement } from '../farm-storage.js'
 import { farmWorkSlots } from '../farm-work-context.js'
 import { ensureHome, ensureHomeFarmHouses } from '../home.js'
 import { homeHubStationAdmission, removeHomeHubStationPet } from '../home-hub.js'
@@ -30,11 +30,7 @@ export function registerFarmWorkers(on, tables) {
     registerFarmStorage(on, tables)
     const capacities = new Map(tables.get('home_labor_capacity').map((row) => [row.laborCapacityId, row]))
     on('ChoseAutoWorkPet', (c, r) => {
-        ensure(
-            c.state.world.map_id === Number(tables.get('game').find((row) => row.title === 'HOME_ID')?.value),
-            'Farm dispatch requires the home scene',
-            ErrorCode.PlayerNotInHome,
-        )
+        requireHomeManagement(c)
         ensure((r.operate_type ?? 0) === 0, 'Unsupported farm dispatch operation', ErrorCode.InvalidProtoID)
         const home = ensureHome(tables, c.state),
             build = home.builds.find((item) => item.guid === r.build_guid)

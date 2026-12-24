@@ -12,6 +12,7 @@ import { ensure } from './handlers/common.js'
 import { ensureHomeDormitories, dormPayload } from './home-dorm.js'
 import { defaultHomeBuildings } from './home-default-placement.js'
 import { homeBuildingPresentation } from './home-building-presentation.js'
+import { cropStagePresentation } from './home-automation.js'
 import { requestHeaderWrite, requestStateWrite } from './request-writes.js'
 export function ensureHome(tables, state) {
     if (state.home) {
@@ -101,7 +102,7 @@ export function homePayload(tables, state) {
     const technology = technologyPayload(tables, state),
         tree = homeTreePayload(tables, state),
         homeBuilds = [
-            ...h.builds.map((build) => homeCollectionPresentation(tables, state, build)),
+            ...h.builds.map((build) => cropStagePresentation(state, homeCollectionPresentation(tables, state, build))),
             ...ranchPayloads(tables, state),
             ...worldCollectionPayloads(state),
         ]

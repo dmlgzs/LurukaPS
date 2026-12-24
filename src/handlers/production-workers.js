@@ -10,6 +10,7 @@ import { clearRanchPetSlots, ranchWorkerLimit } from '../ranch.js'
 import { collectionStation, stopCollection } from '../home-collection.js'
 import { playerIsInBattle } from '../player-battle-state.js'
 import { detachDisplayedPet } from '../home-pet-show-state.js'
+import { isFreeStation, markPreciseStation } from '../home-free-station.js'
 
 export function clearProductionPetSlots(state, guid, now) {
     let cleared = false
@@ -62,6 +63,13 @@ export function registerProductionWorkers(on, tables) {
         )
         const id = String(r.pet_guid ?? '0')
         const current = String(build.station_pet_guid ?? '0')
+        // Picking the pet that is only working here freely pins it instead.
+        if (id !== '0' && id === current && isFreeStation(c.state, build.guid, current)) {
+            markPreciseStation(c.state, build.guid)
+            c.state.homeRevision = (c.state.homeRevision || 0) + 1
+            return {}
+        }
+        markPreciseStation(c.state, build.guid)
         const chosen = id === '0' || id === current ? null : pet(c.state, id)
         let outHub = !!r.out_hub
         if (chosen) {

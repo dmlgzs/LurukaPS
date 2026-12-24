@@ -1,5 +1,6 @@
 import { petView } from './roster-draft.js'
 import { parsePetGuid } from './pet-guid.js'
+import { isFreeStation } from './home-free-station.js'
 
 const indices = new WeakMap(),
     warned = new Set(),
@@ -13,7 +14,15 @@ function diagnose(reason) {
 }
 function index(tables, state) {
     const home = state.home,
-        keys = [tables, state.petRevision, state.homeRevision, petView(state), home?.builds, home?.ranches],
+        keys = [
+            tables,
+            state.petRevision,
+            state.homeRevision,
+            petView(state),
+            home?.builds,
+            home?.ranches,
+            home?.automation?.free,
+        ],
         previous = indices.get(state)
     if (previous && keys.every((key, i) => key === previous.keys[i])) return previous
     const owned = new Map(),
@@ -82,6 +91,8 @@ function index(tables, state) {
                     build.build_id,
                 ),
                 capacity = build.build_type === 24 ? station?.petCapacity : station?.petHomeAttribute
+            // Free dispatch uses the same binding without the lock.
+            if (isFreeStation(state, build.guid, pet.guid)) continue
             if (Number.isSafeInteger(capacity) && capacity > 0 && pet.capacity_id === capacity) add(pet)
         }
         if (ranches.some((ranch) => owned.has(String(ranch?.harvest_pet ?? '0')))) {

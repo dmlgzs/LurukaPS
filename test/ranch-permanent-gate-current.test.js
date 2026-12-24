@@ -73,7 +73,7 @@ test('current UI-open171 can manage its owned ranch worker without re-earning th
         assert.deepEqual(after.taskRecords, before.state.taskRecords)
         const assigned = legacy.store.load(legacy.session.id)
         assert.throws(
-            () => legacy.call('RanchGetStoreReward', { u32: 201 }),
+            () => legacy.call('RanchPetAutoGetReward', { block_id: 201, reward_guid: 1 }),
             (e) => e.code === ErrorCode.PlayerNotInHome,
         )
         assert.deepEqual(legacy.store.load(legacy.session.id), assigned)

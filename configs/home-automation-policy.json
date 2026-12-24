@@ -1,0 +1,31 @@
+{
+    "schemaVersion": 1,
+    "policyId": "home-automation-local-v1",
+    "origin": "LOCAL",
+    "requestedByUser": true,
+    "detailRulesApproved": false,
+    "officiallyVerified": false,
+    "enabled": true,
+    "freeStation": {
+        "selection": "client-preview-highest-grade-then-level-then-roster",
+        "types": [2, 8, 10, 12, 24],
+        "vacancyOrder": "production-before-collection-then-building-guid"
+    },
+    "farm": {
+        "driver": "client-while-in-home-server-otherwise",
+        "cooldowns": ["HOME_PET_AUTOSOW_COOLDOWN", "HOME_PET_AUTOWATER_COOLDOWN", "HOME_PET_AUTOHARVEST_COOLDOWN"],
+        "maxActionsPerPass": 8000,
+        "settleSeconds": 60
+    },
+    "satiety": {
+        "rate": "home_labor_capacity.satietyScore-seconds-per-point",
+        "refillAt": "HOME_PET_SATIETY_RESTORE_BOUNDARY",
+        "refill": "fill-up-with-whole-dishes-without-waste",
+        "empty": "pause-until-food"
+    },
+    "todo": [
+        "The user asked for automatic dispatch, offline farm work and satiety. The official server cadence, building priority and feeding order are not recovered; the rules above follow current client code and tables where they exist and are local otherwise.",
+        "HOME_PET_OFFLINE_WORK_INTERVAL and HOME_PET_AUTO*_COST have no recovered consumer or unit and are not used.",
+        "Repeated watering and DNA fruit generation of trees still happen only while the player is in the home scene."
+    ]
+}

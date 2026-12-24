@@ -351,6 +351,14 @@ import { refreshProduction, productionDue } from './production.js'
 import { retimeProduction } from './production-time.js'
 import { settleProductionWork, reconcileProductionWork, productionWorkDue } from './production-work.js'
 import { refreshHomeWorkState } from './home-work-state.js'
+import {
+    homeAutomationDue,
+    homeClientDriven,
+    reconcileHomeAutomation,
+    settleHomeAutomation,
+    validateHomeAutomationPolicy,
+} from './home-automation.js'
+import { sealProductionBonuses } from './production-bonus.js'
 import { captureWorkFoodTaskSnapshot, recordWorkFoodTaskWitnesses } from './task-work-food-witness.js'
 import { ranchDue, settleRanches, retimeRanches, reconcileRanchTechnology } from './ranch.js'
 import { collectionDue, settleCollections, retimeCollections } from './home-collection.js'
@@ -975,6 +983,8 @@ export class Game {
                 now,
                 this.productionWorkPolicy,
             ),
+            // Before a free worker can be released from a finished queue.
+            sealed = sealProductionBonuses(this.tables, state, now, this.rng),
             retimed = retimeProduction(this.tables, state, now),
             projected = refreshProduction(state, now),
             taskWitnessChanged = recordWorkFoodTaskWitnesses(state, captured, now)
@@ -982,7 +992,7 @@ export class Game {
         if (result.petChanged && (state.petRevision ?? 0) === base.pet) state.petRevision = base.pet + 1
         return {
             ...result,
-            changed: result.changed || retimed || projected || taskWitnessChanged,
+            changed: result.changed || sealed || retimed || projected || taskWitnessChanged,
             taskWitnessChanged,
             homeChanged: result.homeChanged || retimed || projected || (state.homeRevision ?? 0) !== base.home,
             petChanged: result.petChanged || (state.petRevision ?? 0) !== base.pet,
@@ -1007,6 +1017,7 @@ export class Game {
             tourPolicy = undefined,
             giftCodeConfig = undefined,
             productionWorkPolicy = undefined,
+            homeAutomationPolicy = undefined,
             mutationSourceRuntime = undefined,
             rebornDoorRuntime = undefined,
         } = {},
@@ -1024,6 +1035,7 @@ export class Game {
         // The runtime supplies the approved local model; isolated verification
         // may inject the same model explicitly without changing its rules.
         this.productionWorkPolicy = productionWorkPolicy
+        this.homeAutomationPolicy = validateHomeAutomationPolicy(homeAutomationPolicy)
         this.rebornDoors = rebornDoorRuntime ?? createRebornDoorRuntime(tables)
         ensure(
             mutationSourceRuntime === undefined ||
@@ -1582,6 +1594,8 @@ export class Game {
                 restartUnprogressedPlayables(state)
                 repairWorldVirtualStates(this.tables, state, state.world.map_id, now)
                 settleSimpleProducts(this.tables, state, now)
+                // Everything the home did while nobody was connected.
+                settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy)
                 settleRanches(this.tables, state, now, this.rng)
                 settleCollections(this.tables, state, now, this.rng)
                 prepareHomeExchange({ state, tables: this.tables, now, randomInt: this.rng }, { publish: false })
@@ -1674,6 +1688,8 @@ export class Game {
                     this.reviewProduction(state, now)
                     refreshTaskProgress(this.tables, state)
                 } else retimeProduction(this.tables, state, now)
+                if (reconcileHomeAutomation(this.tables, state, now, this.homeAutomationPolicy))
+                    if (this.productionWorkPolicy) this.reviewProduction(state, now, 'reconcile')
                 retimeRanches(this.tables, state, now)
                 retimeCollections(this.tables, state, now)
                 if (!this.productionWorkPolicy) refreshProduction(state, now)
@@ -2513,7 +2529,11 @@ export class Game {
                     prepareStamina(this.tables, state, now)
                     preparePetHandbook(this.tables, state)
                 }
+                const automation = household && this.homeAutomationPolicy,
+                    clientDriven = automation && homeClientDriven(this.tables, state, session)
                 if (household) {
+                    if (homeAutomationDue(state, now, automation) || (automation && e.name === 'CSProtoEnterHome'))
+                        settleHomeAutomation(this.tables, state, now, this.rng, automation, { clientDriven })
                     settleRanches(this.tables, state, now, this.rng)
                     settleCollections(this.tables, state, now, this.rng)
                     prepareHomeExchange(context, { historyNotice: e.name !== 'CSProtoCSHistoryReport' })
@@ -2601,6 +2621,9 @@ export class Game {
                 if ((state.playerCardRevision || 0) !== cardRevision)
                     context.pushBefore('CSProtoStandPlatesBagInfo', playerCardSnapshot(this.tables, state))
                 if (household) {
+                    reconcileHomeAutomation(this.tables, state, now, automation, {
+                        clientDriven: homeClientDriven(this.tables, state, session),
+                    })
                     if (this.productionWorkPolicy) context.reconcileProductionWork()
                     else if (retimeProduction(this.tables, state, now)) refreshProduction(state, now)
                     retimeRanches(this.tables, state, now)
@@ -3236,6 +3259,7 @@ export class Game {
             dnaReady = dnaTreesDue(this.tables, current, now),
             ranchReady = !sleeping && ranchDue(this.tables, current, now),
             collectionReady = !sleeping && collectionDue(current, now),
+            automationReady = !sleeping && homeAutomationDue(current, now, this.homeAutomationPolicy),
             exchangeReady = !sleeping && homeExchangeDue(this.tables, current, now),
             simpleDue = simpleProductionDue(current, now),
             dormDue = dormDayDue(this.tables, current, now),
@@ -3265,6 +3289,7 @@ export class Game {
                 homeDue ||
                 ranchReady ||
                 collectionReady ||
+                automationReady ||
                 exchangeReady ||
                 simpleDue ||
                 dormDue ||
@@ -3303,6 +3328,7 @@ export class Game {
             homeDue,
             ranchReady,
             collectionReady,
+            automationReady,
             exchangeReady,
             simpleDue,
             dormDue,
@@ -3342,6 +3368,7 @@ export class Game {
             homeDue,
             ranchReady,
             collectionReady,
+            automationReady,
             exchangeReady,
             simpleDue,
             dormDue,
@@ -3550,6 +3577,21 @@ export class Game {
                     )
                     if (tasks.length) packets.push(this.packet('CSProtoTaskSync', { tasks }))
                 }
+                // The timed home work runs last: it reads the pets and builds that the
+                // finished production above has just released.
+                const automation = this.homeAutomationPolicy && (automationReady || homeDue || collectionReady),
+                    automated =
+                        automation &&
+                        settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy, {
+                            clientDriven: homeClientDriven(this.tables, state, session),
+                        }),
+                    dispatched =
+                        automation &&
+                        reconcileHomeAutomation(this.tables, state, now, this.homeAutomationPolicy, {
+                            clientDriven: homeClientDriven(this.tables, state, session),
+                        }),
+                    automationChanged = dispatched || !!automated?.homeChanged || !!automated?.petChanged
+                if (dispatched && this.productionWorkPolicy) this.reviewProduction(state, now, 'reconcile')
                 if (exchangeReady) {
                     const receiptBefore = state.homeExchange?.settlementReceipt,
                         context = {
@@ -3569,7 +3611,7 @@ export class Game {
                 const collectionChanged = collectionReady && settleCollections(this.tables, state, now, this.rng)
                 const emptyWorkRevision = state.homeEmptyWorkProgress?.revision ?? 0
                 const workStateChanged =
-                    (homeDue || ranchReady || collectionReady || emptyWorkReady) &&
+                    (homeDue || ranchReady || collectionReady || emptyWorkReady || automationReady) &&
                     refreshHomeWorkState(this.tables, state, now, session?.token)
                 if ((state.homeEmptyWorkProgress?.revision ?? 0) !== emptyWorkRevision || emptyWorkReady)
                     notifyConditionAchievements(
@@ -3586,6 +3628,7 @@ export class Game {
                     productionPetChanged ||
                     ranchChanged ||
                     collectionChanged ||
+                    automationChanged ||
                     workStateChanged
                 ) {
                     if ((state.eggRevision || 0) !== eggRevision)
@@ -3596,7 +3639,7 @@ export class Game {
                                 egg_infos: { eggs: state.petEggs || [] },
                             }),
                         )
-                    if (productionChanged || ranchChanged || collectionChanged)
+                    if (productionChanged || ranchChanged || collectionChanged || automationChanged)
                         packets.push(this.packet('CSProtoHomeSync', homePayload(this.tables, state)))
                     if ((state.petRevision || 0) !== petRevision)
                         packets.push(

@@ -37,7 +37,7 @@ test('farm source works before or after whole-family consumers and keeps literal
         const once = f.state()
         assert.throws(
             () => f.harvest(),
-            (e) => e.code === ErrorCode.InvalidArgument,
+            (e) => e.code === ErrorCode.HomeFieldNoCrop,
         )
         assert.deepEqual(f.state(), once)
         for (const tokens of [

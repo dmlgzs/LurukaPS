@@ -82,7 +82,7 @@ export function claimAllBuildRewards(c, request) {
             claimProductionStock(c, { guid: build.guid, is_all: true }, { allowEmpty: true, includeHatch: false })
                 .reward,
         )
-    for (const guid of selected.farms) add(16, claimFarmStorage(c, guid, { viaHomeCenter: true }).reward)
+    for (const guid of selected.farms) add(16, claimFarmStorage(c, guid).reward)
     if (selected.collection.length) {
         const rewards = claimCollectionStock(c, collectionClaimTargets(c.state, selected.collection), {
             allowEmpty: true,

@@ -65,7 +65,7 @@ function termsOf(row) {
             ErrorCode.GameConfig,
         )
         ensure(
-            [2034, 2012, 2036].includes(term[0]),
+            [2034, 2012, 2024, 2036].includes(term[0]),
             'Collection buff condition requires support',
             ErrorCode.FunctionClosed,
         )
@@ -74,11 +74,12 @@ function termsOf(row) {
     buffTerms.set(row, terms)
     return terms
 }
-function matches(row, station, product, planId) {
+function matches(row, station, product, planId, element) {
     const terms = termsOf(row)
     const match = ([key, value]) => {
         if (key === 2034) return value === station.groupId
         if (key === 2012) return value === product
+        if (key === 2024) return value === element
         return value === planId
     }
     // Current HomeBuff0601cd2e/0601cd2f treats2036 as a selected-plan
@@ -197,7 +198,12 @@ export function collectionPlan(tables, state, build) {
             drop.dropTime * (1 - reduction) * (1 - speed),
         )
         ensure(Number.isFinite(seconds) && seconds > 0, 'Invalid collection production period', ErrorCode.GameConfig)
-        return { product: id, drop, itemIds, seconds }
+        // 2004: every successful gathering may yield twice the amount.
+        let doubleChance = 0
+        for (const row of rows)
+            if (values(row, 2004).length && matches(row, station, id, selected.id, drop.elementTypeId))
+                for (const amount of values(row, 2004)) doubleChance += amount
+        return { product: id, drop, itemIds, seconds, doubleChance: Math.min(10000, doubleChance) }
     })
     return { station, pet, streams, slots, stack: station.collectionlatticelimit, planId: selected.id }
 }
@@ -407,10 +413,14 @@ export function retimeCollections(tables, state, now) {
             [1, 4].includes(build.status) &&
             plan.pet &&
             plan.pet.work_build === build.guid &&
-            [1, 2].includes(plan.pet.work_status)
+            [1, 2].includes(plan.pet.work_status) &&
+            // An empty stomach stops the clocks with their progress kept.
+            !plan.pet.work_pause
         if (!active) {
             if ((job?.pet !== undefined && job.pet !== '0') || build.collect_build_data.start_time) {
                 stopCollection(build, state, now)
+                if (plan.pet?.work_pause && plan.pet.work_build === build.guid)
+                    build.collect_build_data.pet_guid = plan.pet.guid
                 updated = true
             }
             continue
@@ -488,6 +498,7 @@ export function settleCollections(tables, state, now, rng = randomInt) {
             ![1, 4].includes(build.status) ||
             plan.pet?.guid !== job.pet ||
             plan.pet.work_build !== build.guid ||
+            plan.pet.work_pause ||
             ![1, 2].includes(plan.pet.work_status)
         ) {
             stopCollection(build, state, now)
@@ -523,12 +534,13 @@ export function settleCollections(tables, state, now, rng = randomInt) {
             ensure(stream, 'Saved collection clock has no product', ErrorCode.CollectProductConfNotFound)
             const at = clock.next
             if (clock.pending === undefined) {
-                const quantity =
+                let quantity =
                     stream.drop.rate === 10000 || (stream.drop.rate > 0 && rng(0, 10000) < stream.drop.rate)
                         ? stream.drop.minValue === stream.drop.maxValue
                             ? stream.drop.minValue
                             : rng(stream.drop.minValue, stream.drop.maxValue + 1)
                         : 0
+                if (quantity > 0 && stream.doubleChance > 0 && rng(0, 10000) < stream.doubleChance) quantity *= 2
                 if (stream.itemIds.length === 1) clock.pending = quantity
                 else {
                     const index = quantity > 0 ? rng(0, stream.itemIds.length) : 0

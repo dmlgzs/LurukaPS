@@ -6,6 +6,7 @@ import { productionTables } from './production-tables.js'
 import { productionSeconds } from './production-time.js'
 import { planProductionFeeding, applyProductionFeeding } from './production-work-food.js'
 import { stopHomeEmptyWork } from './home-empty-work-progress.js'
+import { homeBuffRate } from './home-buffs.js'
 import {
     workFraction as F,
     workAdd as add,
@@ -23,6 +24,8 @@ const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
 const positive = (v) => uint(v) && v > 0
 const object = (v) => v && typeof v === 'object' && !Array.isArray(v)
 const zero = () => serial(0)
+// Satiety for one unit after the worker's and technology's 5001 savings.
+const unitCost = (entry) => (entry.saving ? mul(entry.budget, F(10000 - entry.saving, 10000)) : F(entry.budget))
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const min = (a, b) => (cmp(a, b) < 0 ? F(a) : F(b))
 const kind = (job) => job.kind ?? 'ordinary'
@@ -588,6 +591,10 @@ function prepare(tables, state, ledger, rows, at) {
             record.pauseOwned = false
         }
         entry.seconds = secondsFor(tables, state, build, job, record.balance, entry.seconds)
+        const type = tables.find('home_building_production', build.build_id)?.type,
+            saving = Math.min(9999, Math.floor(homeBuffRate(tables, state, 5001, { 2021: type }, pet)))
+        if (saving > 0) entry.saving = saving
+        else delete entry.saving
     }
     return rows
 }
@@ -599,12 +606,12 @@ function horizon(tables, row, at) {
     if (record) {
         const remainder = sub(entry.progress, F(floor(entry.progress)))
         const current = sub(1, remainder)
-        const afterCurrent = sub(record.balance, mul(current, entry.budget))
+        const cost = unitCost(entry)
+        const afterCurrent = sub(record.balance, mul(current, cost))
         ensure(cmp(afterCurrent, 0) >= 0, 'An admitted production unit has insufficient balance', ErrorCode.GameConfig)
-        quantity = min(quantity, add(current, F(floor(div(afterCurrent, entry.budget)))))
+        quantity = min(quantity, add(current, F(floor(div(afterCurrent, cost)))))
         const threshold = Number(tables.get('game').find((item) => item.title === 'PET_HOME_TIRED_SATIETY').value)
-        if (cmp(record.balance, threshold) > 0)
-            quantity = min(quantity, div(sub(record.balance, threshold), entry.budget))
+        if (cmp(record.balance, threshold) > 0) quantity = min(quantity, div(sub(record.balance, threshold), cost))
     }
     return mul(quantity, entry.seconds)
 }
@@ -617,7 +624,7 @@ function advance(ledger, rows, duration, to) {
         entry.progress = serial(next)
         entry.lastAt = serial(to)
         if (record) {
-            const fee = mul(quantity, entry.budget)
+            const fee = mul(quantity, unitCost(entry))
             record.balance = serial(nonnegative(sub(record.balance, fee), 'Production balance became negative'))
             ledger.stats.spent = serial(add(ledger.stats.spent, fee))
             entry.admittedUnit = cmp(next, floor(next)) === 0 ? null : number(F(floor(next)))
@@ -710,7 +717,7 @@ function nextEvent(tables, state, ledger, at) {
                 // remainder has been spent. At an exact integer it therefore
                 // changes at the next whole server second, never at this one.
                 const remainder = sub(row.record.balance, F(floor(row.record.balance)))
-                const boundary = add(at, div(mul(remainder, row.entry.seconds), row.entry.budget))
+                const boundary = add(at, div(mul(remainder, row.entry.seconds), unitCost(row.entry)))
                 const wireAt = F(floor(boundary) + 1n)
                 next = min(next, wireAt)
             }

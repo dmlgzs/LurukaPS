@@ -48,6 +48,7 @@ function productionState(state, build, pet, now) {
 }
 
 function collectionState(tables, state, build, pet) {
+    if (pet.work_pause) return states.pause
     const job = state.home.collectionProduction?.[build.guid]
     if (job?.pet !== pet.guid || !Array.isArray(job.clocks) || !job.clocks.length) return states.normal
     if (

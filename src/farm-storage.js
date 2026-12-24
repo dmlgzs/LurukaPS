@@ -3,7 +3,9 @@ import { dnaTreeDefinition } from './dna-fruit-trees.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { ensureHome, ensureHomeFarmHouses } from './home.js'
-import { findFarmWork } from './farm-work-context.js'
+import { farmWorkCandidates, findFarmWork } from './farm-work-context.js'
+import { homeConstant } from './home-buffs.js'
+import { playerIsInBattle } from './player-battle-state.js'
 import { spend } from './inventory.js'
 import { grantRewards } from './rewards.js'
 import { recordWorkerFarmClaim } from './farm-harvest-progress.js'
@@ -64,7 +66,7 @@ export function farmWorker(tables, state, field, slot) {
     ensure(worker, 'No assigned farm worker for this field', ErrorCode.BuildPetAutoWorkInvalid)
     return worker.house
 }
-export function consumeFarmSeed(tables, state, house, id, count) {
+export function consumeFarmSeed(tables, state, house, id, count, { saved = false } = {}) {
     seedConfig(tables, id)
     const stacks = house.auto_info.seeds.filter((item) => item.itemid === id)
     ensure(
@@ -72,6 +74,7 @@ export function consumeFarmSeed(tables, state, house, id, count) {
         'Not enough seeds in the farm house',
         ErrorCode.SeedNumNotEnough,
     )
+    if (saved) return
     for (const item of stacks) {
         const n = Math.min(item.itemnum, count)
         item.itemnum -= n
@@ -79,20 +82,62 @@ export function consumeFarmSeed(tables, state, house, id, count) {
     }
     house.auto_info.seeds = house.auto_info.seeds.filter((item) => item.itemnum > 0)
 }
-export function storeFarmHarvest(house, rewards) {
-    merge((house.auto_info.crops ??= []), rewards)
+// HomeStoreModule_Crop option bits: 2 is the reward panel's "receive seeds
+// automatically" switch, 4 the seed box's high-star seed priority.
+export const cropOption = { receiveSeeds: 2, highStarFirst: 4 }
+const isSeed = (tables, item) => item.itemtype === 3 && tables.find('common_item', item.itemid)?.type === 310
+
+export function storeFarmHarvest(tables, state, house, rewards) {
+    let stored = rewards
+    if ((state.home.cropOptions ?? 0) & cropOption.receiveSeeds) {
+        const seeds = house.auto_info.seeds
+        stored = rewards.filter((item) => {
+            if (!isSeed(tables, item)) return true
+            let target = seeds.find((entry) => entry.itemid === item.itemid)
+            if (!target) {
+                if (seeds.length >= seedSlots) return true
+                target = { itemtype: 3, itemid: item.itemid, itemnum: 0, guid: allocateFarmSeedGuid(state) }
+                seeds.push(target)
+            }
+            if (target.itemnum + item.itemnum > 0xffffffff) return true
+            target.itemnum += item.itemnum
+            return false
+        })
+    }
+    merge((house.auto_info.crops ??= []), stored)
 }
-function atHome(c) {
+function sowable(tables, item, fieldType) {
+    if (!(item.itemnum > 0) || !isSeed(tables, item)) return null
+    const config = tables.find('home_seeds', tables.find('common_item', item.itemid).subId)
+    if (!config || ![1, 2, 3].includes(config.harvestType)) return null
+    if (!String(config.fieldType).split('|').map(Number).includes(fieldType)) return null
+    const size = String(config.homeItemSize).split('|').map(Number)
+    return size.length === 2 && size.every((n) => n > 0 && n <= 2) ? config : null
+}
+// A sowing pet reports only the field: both client paths (HomePet._OnBoardCast
+// and HomeModule_Pet.TryRunOffscreenFieldWork) send seed_id 0, so the server
+// picks from the farm house. Box order decides unless high-star seeds go first.
+export function chooseFarmSeed(tables, state, field, workers) {
+    for (const worker of workers ?? farmWorkCandidates(tables, state, field, 'plant_pet')) {
+        const options = (worker.house.auto_info.seeds ?? [])
+            .map((item) => ({ item, config: sowable(tables, item, field.crop_info.field_type) }))
+            .filter((entry) => entry.config)
+        if ((state.home.cropOptions ?? 0) & cropOption.highStarFirst)
+            options.sort((a, b) => b.config.cropStar - a.config.cropStar)
+        if (options.length) return { ...worker, itemId: options[0].item.itemid }
+    }
+    return null
+}
+// PageHomeCenter opens the farm house and pet table pages from any scene and
+// refuses to open during battle. Neither page checks for the home scene.
+export function requireHomeManagement(c) {
     ensure(
-        c.state.world.map_id === Number(c.tables.get('game').find((r) => r.title === 'HOME_ID').value),
-        'Farm storage requires the home scene',
-        ErrorCode.InvalidArgument,
+        c.state.world.map_id === homeConstant(c.tables, 'HOME_ID') || !playerIsInBattle(c.state),
+        'Home management is unavailable during battle',
+        ErrorCode.PlayerInFight,
     )
 }
-export function claimFarmStorage(c, guid, { viaHomeCenter = false } = {}) {
-    // Only the server aggregate route supplies this context. Direct farm
-    // interaction still requires the home scene.
-    if (!viaHomeCenter) atHome(c)
+export function claimFarmStorage(c, guid) {
     const house = farmHouse(c.tables, c.state, guid),
         items = house.auto_info.crops || []
     const exp = items
@@ -106,7 +151,7 @@ export function claimFarmStorage(c, guid, { viaHomeCenter = false } = {}) {
 }
 export function registerFarmStorage(on, tables) {
     const deposit = (c, buildGuid, items) => {
-        atHome(c)
+        requireHomeManagement(c)
         const house = farmHouse(tables, c.state, buildGuid),
             costs = new Map()
         ensure(items.length > 0 && items.length <= seedSlots, 'Invalid seed selection', ErrorCode.InvalidArgument)
@@ -146,7 +191,7 @@ export function registerFarmStorage(on, tables) {
     on('QuickOperateSeedStore', (c, r) => deposit(c, r.build_guid, r.items))
     on('OperateSeedStorehouse', (c, r) => {
         if (r.operate_type === 1) return deposit(c, r.build_guid, [r.seed])
-        atHome(c)
+        requireHomeManagement(c)
         ensure(r.operate_type === 2 && r.seed, 'Invalid seed store operation', ErrorCode.AutoWorkTypeInvaild)
         const house = farmHouse(tables, c.state, r.build_guid),
             item = house.auto_info.seeds.find(
@@ -163,7 +208,7 @@ export function registerFarmStorage(on, tables) {
         return {}
     })
     on('ExchangeSeedLoc', (c, r) => {
-        atHome(c)
+        requireHomeManagement(c)
         const seeds = farmHouse(tables, c.state, r.build_guid).auto_info.seeds
         const a = findFarmSeedIndex(seeds, r.guid),
             b = findFarmSeedIndex(seeds, r.target_guid)
@@ -172,6 +217,7 @@ export function registerFarmStorage(on, tables) {
         return {}
     })
     on('GetAutoWorkCropReward', (c, r) => {
+        requireHomeManagement(c)
         return claimFarmStorage(c, r.u32)
     })
 }

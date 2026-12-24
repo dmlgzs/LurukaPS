@@ -92,6 +92,9 @@ export function configuration({ adminByDefault = false } = {}) {
             policyFile ?? resourcePath('configs/production-work-policy.json'),
             { optional: policyFile === undefined },
         )
+    const homeAutomationPolicy = JSON.parse(
+        fs.readFileSync(resourcePath('configs/home-automation-policy.json'), 'utf8'),
+    )
     // The CLI opts into the default listener; embedded callers retain explicit
     // control over management ports instead of opening one during test setup.
     const journalMode = environment('AZUR_JOURNAL_MODE') || 'wal'
@@ -103,6 +106,7 @@ export function configuration({ adminByDefault = false } = {}) {
     return {
         base,
         ...(productionWorkPolicy ? { productionWorkPolicy } : {}),
+        homeAutomationPolicy,
         diagnosticsFile: environment('AZUR_DIAGNOSTICS_FILE') ?? path.join(base, 'data/protocol-errors.jsonl'),
         offlinePayments: environment('AZUR_OFFLINE_PAYMENTS') !== '0',
         gmEnabled: environment('AZUR_ENABLE_GM') !== '0',

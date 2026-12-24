@@ -162,10 +162,9 @@ test('6156 exposes accurate errors and does not reinterpret unused legacy operat
         f.store.transact(f.session.id, 0, (s) => {
             s.world.map_id = 100
         })
-        assert.throws(
-            () => f.call('ChoseAutoWorkPet', req(f.plant)),
-            (e) => e.code === ErrorCode.PlayerNotInHome,
-        )
+        // The home centre opens the farm house page from any scene.
+        f.call('ChoseAutoWorkPet', req(f.plant))
+        assert.equal(f.state().pets.find((p) => p.guid === f.plant).work_status, 5)
     } finally {
         f.store.close()
     }

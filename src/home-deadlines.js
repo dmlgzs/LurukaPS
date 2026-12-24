@@ -91,6 +91,7 @@ export function scheduleHomeTimers(session, token, tables, policy, state, now, m
         if (!Array.isArray(job.clocks)) return
         for (const clock of job.clocks) at = Math.min(at, clock?.next)
     }
+    if (home?.automation?.nextAt) at = Math.min(at, home.automation.nextAt)
     for (const row of state.homeExchange?.box ?? []) at = Math.min(at, row.shippingAt)
     for (const row of state.homeExchange?.shipments ?? []) at = Math.min(at, row.settleAt)
     for (const row of Object.values(state.medicine?.cooldowns ?? {}))

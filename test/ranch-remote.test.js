@@ -57,7 +57,7 @@ test('6162 remotely assigns, keeps existing products and clocks, switches roles 
     }
 })
 
-test('6162 keeps battle, block unlock, ownership and slot rules while physical ranch protocols remain home-only', () => {
+test('6162 keeps battle, block unlock, ownership and slot rules while physical pickup remains home-only', () => {
     const f = ranchFixture('ranch-remote-guards')
     try {
         remote(f)
@@ -100,8 +100,13 @@ test('6162 keeps battle, block unlock, ownership and slot rules while physical r
         f.store.transact(f.session.id, 0, (state) => {
             state.combat = undefined
         })
+        // PageHomeRanch claims storage from any scene; picking drops up does not.
+        unchangedFailure(
+            f,
+            () => f.call('RanchGetStoreReward', { u32: 201 }),
+            (error) => error.code === ErrorCode.HomeRanchStoreIsNull,
+        )
         for (const [name, request] of [
-            ['RanchGetStoreReward', { u32: 201 }],
             ['RanchPetAutoGetReward', { block_id: 201, reward_guid: 1 }],
             ['RanchPlayerGetReward', { block_id: 201, reward_guids: [1] }],
         ])

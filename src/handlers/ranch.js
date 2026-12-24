@@ -26,6 +26,7 @@ import { createHash } from 'node:crypto'
 import { isPreciseStationLocked } from '../home-station-lock.js'
 import { detachDisplayedPet } from '../home-pet-show-state.js'
 import { preparedSystemAccess } from '../system-access.js'
+import { requireHomeManagement } from '../farm-storage.js'
 
 function workReceipt(c, request) {
     if (!c.requestKey) return { repeated: false, commit() {} }
@@ -123,7 +124,10 @@ function ranchDispatchContext(c, block) {
 }
 export function registerRanch(on, tables) {
     on('RanchGetStoreReward', (c, request) => {
-        const ranch = ranchContext(c, request.u32)
+        // ModuleHomeRanchReward claims storage from the remotely opened page.
+        requireHomeManagement(c)
+        ensureHome(tables, c.state)
+        const ranch = ranchAt(tables, c.state, request.u32)
         ensure(ranch.stores.length > 0, 'Ranch storage is empty', ErrorCode.HomeRanchStoreIsNull)
         const rewards = grantRewards(tables, c.state, ranchStoreItems(tables, ranch.stores))
         ranch.stores = []

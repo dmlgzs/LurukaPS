@@ -13,6 +13,7 @@ import { recordForgeProgressClaim } from './forge-progress.js'
 import { refundAcquisitionContext } from './home-currency-acquisition.js'
 import { productionJobOutput } from './production-output.js'
 import { recordBattlePassProductionOutput } from './battle-pass-tasks.js'
+import { sealProductionBonuses, takeProductionBonus } from './production-bonus.js'
 
 export function multiplyProductionRows(rows, count) {
     return rows.map((row) => {
@@ -63,6 +64,7 @@ export function claimProductionStock(c, request, { cancel = false, allowEmpty = 
     const rewards = [],
         triggeredAffixes = new Set()
     let claimed = 0
+    if (c.randomInt) sealProductionBonuses(c.tables, c.state, c.now, c.randomInt)
     for (const job of selected) {
         if (job.kind === 'hatch-receipt') {
             if (!cancel) for (const id of job.receipt.triggered) triggeredAffixes.add(id)
@@ -83,7 +85,8 @@ export function claimProductionStock(c, request, { cancel = false, allowEmpty = 
             available = done - job.claimed
         if (available > 0) {
             const { rewards: output, productCounts } = productionJobOutput(job, job.claimed, available)
-            rewards.push(...grantRewards(tables, c.state, output))
+            const bonus = takeProductionBonus(job)
+            rewards.push(...grantRewards(tables, c.state, bonus.length ? [...output, ...bonus] : output))
             recordProductionOutput(tables, c.state, b, output)
             recordBattlePassProductionOutput(c.tables, c.state, b, output, c.now)
             recordForgeProgressClaim(tables, c.state, job, output)

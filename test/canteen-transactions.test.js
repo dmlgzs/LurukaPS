@@ -198,9 +198,9 @@ test('6540 rejects duplicate, malformed or inconsistent saved whole-dish ledgers
     }
 })
 
-test('6540 enforces existing home scene, account building ownership, placement, type and configuration as separate failures', () => {
+test('6540 enforces battle state, account building ownership, placement, type and configuration as separate failures', () => {
     const cases = [
-        ['scene', ErrorCode.PlayerNotInHome],
+        ['battle', ErrorCode.PlayerInFight],
         ['unknown', ErrorCode.HomeBuildGuidInvild],
         ['unplaced', ErrorCode.HomeBuildInvalidStatus],
         ['status', ErrorCode.HomeBuildInvalidStatus],
@@ -213,7 +213,18 @@ test('6540 enforces existing home scene, account building ownership, placement, 
         try {
             const damage = (s) => {
                 const b = s.home.builds.find((x) => x.guid === 19)
-                if (kind === 'scene') s.world.map_id = 100
+                // PageHomeCenter opens the table from any scene, but not in a fight.
+                if (kind === 'battle') {
+                    const id = String(s.player.basic_info.id)
+                    s.world.map_id = 100
+                    s.combat = {
+                        map_id: 100,
+                        hatred: {
+                            players: { [id]: { id, target_obj_ids: ['999999999'], player_obj_ids: [] } },
+                            objects: {},
+                        },
+                    }
+                }
                 if (kind === 'unplaced') delete b.locate
                 if (kind === 'status') b.status = 2
                 if (kind === 'type') b.build_type = 2

@@ -4,6 +4,7 @@ import { spend, addItems } from '../inventory.js'
 import { ensure } from './common.js'
 import { canteenFoodScore, readCanteenFoodLedger } from '../canteen-food-ledger.js'
 import { recordCanteenFoodAddition } from '../canteen-food-additions.js'
+import { requireHomeManagement } from '../farm-storage.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const positive = (value) => uint(value) && value > 0
@@ -33,9 +34,7 @@ function validateBag(state, items, withdraw) {
 
 export function registerCanteen(on, tables) {
     on('AddPetFood', (c, r) => {
-        const homeMapId = Number(tables.get('game').find((row) => row.title === 'HOME_ID')?.value)
-        ensure(positive(homeMapId), 'Home scene configuration is invalid', ErrorCode.GameConfig)
-        ensure(c.state.world.map_id === homeMapId, 'Pet table requires the home scene', ErrorCode.PlayerNotInHome)
+        requireHomeManagement(c)
         const home = ensureHome(tables, c.state)
         ensure(positive(r.build_guid), 'Invalid pet table identity', ErrorCode.HomeBuildGuidInvild)
         ensure(Array.isArray(home.builds), 'Invalid owned building list', ErrorCode.GameConfig)

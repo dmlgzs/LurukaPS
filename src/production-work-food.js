@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { canteenFoodScore, readCanteenFoodLedger } from './canteen-food-ledger.js'
+import { homeBuffRate } from './home-buffs.js'
 import {
     workFraction,
     workAdd,
@@ -73,6 +74,23 @@ function argumentsFor(balance, budget, cap) {
     return value
 }
 
+// Satiety a hungry pet gets by filling up on whole dishes without waste. When
+// every stocked dish is larger than the pet's capacity, one dish must do.
+export function fullMeal(tables, state, cap) {
+    const bonus = homeBuffRate(tables, state, 1047),
+        rows = sources(state).flatMap((build) =>
+            [...readCanteenFoodLedger(tables, build.pet_canteen ?? emptyCanteen())].map(([itemId, count]) => {
+                const base = canteenFoodScore(tables, itemId, true)
+                return { count, score: base + Math.floor((base * bonus) / 10000) }
+            }),
+        )
+    if (!rows.length) return 0
+    rows.sort((a, b) => b.score - a.score)
+    let space = cap
+    for (const { count, score } of rows) space -= Math.min(count, Math.floor(space / score)) * score
+    return cap - space || 1
+}
+
 // Review-only local whole-dish policy. This function never initializes or edits state.
 export function planProductionFeeding(tables, state, { balance, budget, cap }) {
     const original = argumentsFor(balance, budget, cap)
@@ -97,6 +115,9 @@ export function planProductionFeeding(tables, state, { balance, budget, cap }) {
     })
     // Retained old balances above cap remain valid; cap limits recovery only.
     if (workCompare(original, budget) >= 0) return result(true)
+    // Technology 1047 raises what a stocked dish gives. The table itself keeps
+    // counting plain scores, as its capacity display does.
+    const bonus = homeBuffRate(tables, state, 1047)
     const builds = sources(state),
         preimage = sourcePreimage(state, builds),
         ledgers = new Map(),
@@ -112,8 +133,9 @@ export function planProductionFeeding(tables, state, { balance, budget, cap }) {
             foods = readCanteenFoodLedger(tables, canteen)
         ledgers.set(build.guid, { build, canteen, foods })
         for (const [itemId, count] of foods) {
-            const score = canteenFoodScore(tables, itemId, true)
-            rows.push({ buildGuid: build.guid, itemId, count, score })
+            const base = canteenFoodScore(tables, itemId, true),
+                score = base + Math.floor((base * bonus) / 10000)
+            rows.push({ buildGuid: build.guid, itemId, count, score, base })
             total += BigInt(count) * BigInt(score)
         }
     }
@@ -149,7 +171,14 @@ export function planProductionFeeding(tables, state, { balance, budget, cap }) {
         row.count -= amount
         const previous = transfers.get(key)
         if (previous) previous.count += amount
-        else transfers.set(key, { buildGuid: row.buildGuid, itemId: row.itemId, count: amount, score: row.score })
+        else
+            transfers.set(key, {
+                buildGuid: row.buildGuid,
+                itemId: row.itemId,
+                count: amount,
+                score: row.score,
+                ...(row.base === row.score ? {} : { base: row.base }),
+            })
         usedBuilds.add(row.buildGuid)
     }
     const updates = [...usedBuilds]
@@ -161,7 +190,7 @@ export function planProductionFeeding(tables, state, { balance, budget, cap }) {
             for (const transfer of transfers.values())
                 if (transfer.buildGuid === buildGuid) {
                     deductions.set(transfer.itemId, transfer.count)
-                    removed += BigInt(transfer.count) * BigInt(transfer.score)
+                    removed += BigInt(transfer.count) * BigInt(transfer.base ?? transfer.score)
                 }
             return {
                 buildGuid,
@@ -231,6 +260,7 @@ export function applyProductionFeeding(state, plan) {
                 positive(transfer.count) &&
                 positive(transfer.score) &&
                 transfer.score <= 0x7fffffff &&
+                (transfer.base === undefined || (positive(transfer.base) && transfer.base <= transfer.score)) &&
                 byGuid.has(transfer.buildGuid),
             'Invalid production food transfer',
             ErrorCode.GameConfig,
@@ -268,7 +298,7 @@ export function applyProductionFeeding(state, plan) {
                 ErrorCode.GameConfig,
             )
             old.set(id, old.get(id) - transfer.count)
-            removed += BigInt(transfer.count) * BigInt(transfer.score)
+            removed += BigInt(transfer.count) * BigInt(transfer.base ?? transfer.score)
         }
         const expected = [...old].filter(([, count]) => count > 0)
         ensure(

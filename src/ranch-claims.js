@@ -1,7 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards } from './rewards.js'
-import { ranchCatalog } from './ranch.js'
+import { drainRanchPending, ranchCatalog, writableRanch } from './ranch.js'
 import { ranchItem, ranchStoreItems, ranchItemSlots } from './ranch-items.js'
 
 export function ranchStoredSlots(stores, tables) {
@@ -34,6 +34,29 @@ export function storeRanchDrop(tables, state, ranch, guid) {
     rememberRanchClaim(ranch, 'reward', guid)
     state.homeRevision = (state.homeRevision || 0) + 1
     return true
+}
+
+// Pickup by the assigned harvester while the client is away. In the home scene
+// the pet's own behaviour tree sends RanchPetAutoGetReward for each drop.
+export function storeRanchDropsInBackground(tables, state, now) {
+    let stored = false
+    for (const { block_id, harvest_pet } of Object.values(state.home?.ranches ?? {})) {
+        const pet = state.pets.find((row) => row.guid === harvest_pet)
+        if (pet?.work_status !== 6 || pet.work_build !== block_id || pet.work_pause) continue
+        for (;;) {
+            const ranch = state.home.ranches[block_id]
+            if (!ranch.drops.length) break
+            const draft = writableRanch(state, block_id)
+            try {
+                for (const drop of ranch.drops) if (storeRanchDrop(tables, state, draft, drop.guid)) stored = true
+            } catch (error) {
+                if (error.code !== ErrorCode.BagItemFull) throw error
+                break
+            }
+            if (!drainRanchPending(tables, state, draft, now).changed) break
+        }
+    }
+    return stored
 }
 
 export function rememberRanchClaim(ranch, kind, guid) {

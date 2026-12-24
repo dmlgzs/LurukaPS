@@ -16,10 +16,9 @@ test('6119 actual default-manual batch credits every mature root and actual prod
         assert.equal(value(f, 19), 4)
         assert.deepEqual(f.state().home.farmHarvestProgress.roots, { '15:31': 1, '19:32': 1 })
         const once = f.state()
-        assert.throws(
-            () => f.call('FieldHarvestList', { build_guids: [100, 101] }),
-            (e) => e.code === ErrorCode.InvalidArgument,
-        )
+        // The client reports every crop a swing touched, ripe or not.
+        const empty = f.call('FieldHarvestList', { build_guids: [100, 101] }).find((r) => r.id === 6119)
+        assert.equal((f.protocol.decode(f.protocol.byId.get(6119).rsp, empty.payload).results ?? []).length, 0)
         assert.deepEqual(f.state(), once)
     } finally {
         f.close()

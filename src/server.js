@@ -26,6 +26,7 @@ import { collectStartupGarbage } from './memory-pauses.js'
 import { Tables } from './player.js'
 import { Game } from './game.js'
 import { validateProductionWorkPolicy } from './production-work.js'
+import { validateHomeAutomationPolicy } from './home-automation.js'
 import { ARENA_TIMER_MS } from './npc-kibo-time.js'
 import { FrameReader, encodeFrame, PEER_MAX_FRAME } from './wire.js'
 import { GateGcmCipher, GATE_GCM_OVERHEAD } from './wire-gcm.js'
@@ -92,6 +93,7 @@ export async function startServer(config, logger = console) {
     validateAdminConfig(config)
     configureSourceDiagnostics(config, logger, { summarize: true })
     validateProductionWorkPolicy(config.productionWorkPolicy)
+    validateHomeAutomationPolicy(config.homeAutomationPolicy)
     const gachaArtwork = new GachaArtwork()
     const runtime = {
         revision: sourceRevision(config.base),
@@ -126,6 +128,7 @@ export async function startServer(config, logger = console) {
                 offlinePayments: config.offlinePayments ?? true,
                 gachaPolicy: config.gachaPolicy,
                 productionWorkPolicy: config.productionWorkPolicy,
+                homeAutomationPolicy: config.homeAutomationPolicy,
             }),
         game = createGame(store)
     if (config.warmUp) {

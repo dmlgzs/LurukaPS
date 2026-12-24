@@ -1,6 +1,7 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { findFarmWork } from './farm-work-context.js'
+import { homeBuffRate, homeConstant, laborEfficiency } from './home-buffs.js'
 
 function matches(row, crop) {
     const terms = String(row.buffCondition || '')
@@ -60,6 +61,49 @@ export function cropBuffs(tables, state, build, crop) {
         extraCount: extra[1],
         goldenChance: values(tables, harvest, crop, 1041)[0],
     }
+}
+// 1013 belongs to the pet that sowed the field and is fixed at sowing. 1023 and
+// the watering ability belong to the pet that watered it. All of them shorten
+// the same growth time, which the client adds up before applying (ADD buffs).
+export function sowingGrowthReduction(tables, state, pet) {
+    return pet ? homeBuffRate(tables, state, 1013, {}, pet) : 0
+}
+export function workerGrowthReduction(tables, state, build, sown = Number(state.home?.cropSowers?.[build?.guid] ?? 0)) {
+    const guid = String(build?.crop_info?.water_pet ?? '0')
+    if (guid === '0') return sown
+    const pet = state.pets?.find((row) => row.guid === guid)
+    if (!pet) return sown
+    return (
+        sown +
+        homeBuffRate(tables, state, 1023, {}, pet) +
+        laborEfficiency(
+            tables,
+            pet,
+            homeConstant(tables, 'HOME_PET_AUTOWATER__LABORTYPE'),
+            'WaterTimeReduct',
+            'HOME_LABOR_WATERING__DECREASE',
+        )
+    )
+}
+// Chance, in basis points, that a sowing pet does not use up the seed.
+export function seedSavingChance(tables, pet) {
+    return laborEfficiency(
+        tables,
+        pet,
+        homeConstant(tables, 'HOME_PET_AUTOSOW_LABORTYPE'),
+        'SeedRecycle',
+        'HOME_LABOR_PLANT_DECREASE',
+    )
+}
+// Added chance, in basis points, that a harvesting pet also brings back a seed.
+export function seedHarvestChance(tables, pet) {
+    return laborEfficiency(
+        tables,
+        pet,
+        homeConstant(tables, 'HOME_PET_AUTOHARVEST__LABORTYPE'),
+        'SeedHarvest',
+        'HOME_LABOR_HARVEST_DECREASE',
+    )
 }
 export function waterUpgradeChance(tables, state, build, crop) {
     return values(tables, talents(tables, state, build, 'water_pet'), crop, 1040)[0]
