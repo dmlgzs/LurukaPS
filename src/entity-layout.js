@@ -765,6 +765,33 @@ function decode(spec, key, values, positions, previous) {
     }
     return spec.wrap ? row[spec.wrap] : row
 }
+// A new column takes over a field that existing rows still hold in extra. A
+// later save would fill the column and leave the old copy behind, and such a
+// row can no longer be read. Move the values when the column is added.
+export function recodeRows(db, table, added) {
+    const accounts = db.prepare('SELECT account_id FROM players').pluck().all()
+    let moved = 0
+    for (const [name, spec] of layouts) {
+        const dimensions = Object.entries(spec.dimensions ?? {}),
+            columns = [...spec.fields.map((f) => f.column), 'extra', ...dimensions.map(([column]) => column)]
+        if (spec.table !== table || !columns.some((column) => added.includes(column))) continue
+        const read = db.prepare(`SELECT ${spec.pk},${columns} FROM ${table} WHERE account_id=? AND kind=?`).raw(),
+            save = db.prepare(
+                `UPDATE ${table} SET ${columns.map((c) => c + '=?')} WHERE account_id=? AND kind=? AND ${spec.pk}=?`,
+            )
+        for (const id of accounts)
+            for (const [key, ...stored] of read.all(id, name)) {
+                const value = decode(spec, key, stored),
+                    next = [...encode(spec, value), ...dimensions.map(([, get]) => get(key))]
+                if (next.every((item, i) => item === stored[i])) continue
+                if (!isDeepStrictEqual(decode(spec, key, next), value))
+                    throw Error(`Layout upgrade changed ${name} ${key} of player ${id}`)
+                save.run(...next, id, name, key)
+                moved++
+            }
+    }
+    return moved
+}
 export function collectionWriter(db, update) {
     const queries = new Map()
     return (id, changes) => {
