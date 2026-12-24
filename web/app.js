@@ -37,6 +37,7 @@ const titles = {
     records: '操作记录',
 }
 const PLAYER_KEY = 'lurukaps-gm-player'
+const DRAFT_KEY = 'lurukaps-gm-draft'
 const AVATAR = '/gm/assets/starborn-female-avatar-v1.webp'
 const kinds = { 1: '角色', 3: '物品', 5: '奇波', 9: '灵子', 10: '货币' }
 const mobileNavigation = matchMedia('(max-width: 800px)')
@@ -172,6 +173,8 @@ function loggedOut() {
     state.pickSignature = ''
     state.resourceMeta = null
     sessionStorage.removeItem(PLAYER_KEY)
+    sessionStorage.removeItem(DRAFT_KEY)
+    draftReady = true
     renderResourceChoice()
     resetPetAppearance()
     state.rollbackBackup = null
@@ -287,6 +290,136 @@ function answerDiscard(agreed) {
     discardAnswer = null
     $('#discard-dialog').close()
     answer?.(agreed)
+}
+// Until the stored draft has been restored, nothing on this page may replace it.
+let draftReady = false
+function storedDraft() {
+    const draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null')
+    return draft?.format === 1 ? draft : null
+}
+function saveDraft() {
+    if (!draftReady) return
+    const labels = unsavedChanges()
+    if (!labels.length) {
+        sessionStorage.removeItem(DRAFT_KEY)
+        return
+    }
+    const pairs = (changes, before) =>
+        Object.entries(changes).map(([key, value]) => ({ key, before: before[key], value }))
+    const account = pairs(accountChanges(), state.accountProfile?.values),
+        { assetSelection: asset, taskSelection: task } = state
+    const assetFields = pairs(assetChanges(), asset?.item.values)
+    sessionStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({
+            format: 1,
+            playerId: state.player.id,
+            labels,
+            account: account.length ? account : null,
+            asset: assetFields.length
+                ? {
+                      kind: asset.kind,
+                      key: asset.item.key,
+                      name: asset.item.name,
+                      page: state.assetPage,
+                      fields: assetFields,
+                  }
+                : null,
+            task:
+                task && taskSnapshot() !== task.snapshot
+                    ? {
+                          id: task.item.id,
+                          name: task.item.name,
+                          page: state.taskPage,
+                          before: task.snapshot,
+                          value: taskSnapshot(),
+                      }
+                    : null,
+        }),
+    )
+}
+// Only fields that still hold the value the user started from are filled in again.
+function restoreFields(form, fields, current, blocked) {
+    const skipped = []
+    for (const { key, before, value } of fields) {
+        const node = form.elements.namedItem(key)
+        const label = node?.closest('label')?.querySelector('span')?.textContent ?? key
+        if (!node || current[key] !== before || blocked(key)) {
+            skipped.push(
+                typeof value === 'boolean' || node?.tagName === 'SELECT' ? label : `${label}（填写的是 ${value}）`,
+            )
+            continue
+        }
+        if (node.type === 'checkbox') node.checked = value
+        else node.value = String(value)
+        node.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    return skipped
+}
+async function restoreDraft(draft) {
+    const id = draft.playerId,
+        skipped = []
+    // A missing entry is final; other failures keep the draft for another try.
+    const load = async (name, action) => {
+        try {
+            await action()
+            return true
+        } catch (error) {
+            if (error.status !== 404) throw error
+            skipped.push(`${name}：已不存在`)
+            return false
+        }
+    }
+    if (draft.account) {
+        state.saveView = 'profile'
+        await readAccountProfile()
+        if (!state.accountProfile) throw new Error($('#account-error').textContent || '读取玩家资料失败')
+        const { values, fieldReasons } = state.accountProfile
+        skipped.push(
+            ...restoreFields(
+                $('#account-editor'),
+                draft.account,
+                values,
+                (key) => state.player.online && !!fieldReasons?.[key],
+            ).map((text) => `基础资料 · ${text}`),
+        )
+    }
+    if (draft.asset) {
+        const { kind, key, name, fields, page } = draft.asset
+        Object.assign(state, { saveView: 'assets', assetKind: kind, assetPage: page })
+        if (await load(name, () => loadAsset(id, kind, key))) {
+            const { item } = state.assetSelection
+            skipped.push(
+                ...restoreFields(
+                    $('#asset-editor'),
+                    fields,
+                    item.values,
+                    (field) =>
+                        !item.canEdit ||
+                        (state.player.online && !!item.fields.find((row) => row.key === field)?.onlineReason),
+                ).map((text) => `${name} · ${text}`),
+            )
+        }
+    }
+    if (draft.task) {
+        const { id: taskId, name, before, value, page } = draft.task
+        state.taskPage = page
+        if (await load(`任务「${name}」`, () => loadTask(id, taskId))) {
+            // A task is saved as a whole, so it is restored only onto the same progress.
+            if (taskSnapshot() !== before) skipped.push(`任务「${name}」的流程设置`)
+            else {
+                const [status, trace, ...nodes] = JSON.parse(value)
+                $('#task-status').value = status
+                $('#task-trace').checked = trace
+                taskFields().forEach((node, index) => {
+                    node.value = nodes[index][1]
+                })
+                taskControls()
+            }
+        }
+    }
+    renderPlayer()
+    return skipped
 }
 async function selectPlayer(id) {
     if (state.accountBusy) throw new Error('正在处理当前玩家，请稍候再切换。')
@@ -919,11 +1052,14 @@ function taskControls() {
     $('#task-save').disabled = $('#task-release').disabled = disabled || state.accountBusy
     $('#task-locate').disabled = !document.querySelector('.task-node[data-state="active"]')
 }
+function taskFields() {
+    return [...document.querySelectorAll('.task-node-state, .task-goal')]
+}
 function taskSnapshot() {
     return JSON.stringify([
         $('#task-status').value,
         $('#task-trace').checked,
-        ...[...document.querySelectorAll('.task-node-state, .task-goal')].map((node) => node.value),
+        ...taskFields().map((node) => [Number(node.dataset.node), node.value]),
     ])
 }
 function locateTaskNode() {
@@ -1597,8 +1733,35 @@ async function enterWorkspace(csrf) {
         }
     for (const id of ['#account-error', '#asset-error', '#task-error']) $(id).textContent = ''
     renderPlayer()
+    const draft = draftReady ? null : storedDraft()
+    let report = null
+    if (draft && state.player?.id === draft.playerId)
+        try {
+            const skipped = await restoreDraft(draft),
+                kept = unsavedChanges()
+            report = [
+                [
+                    kept.length ? `已恢复刷新前未保存的修改：\n${kept.join('\n')}` : '',
+                    skipped.length ? `以下内容在此期间已变化，没有恢复：\n${skipped.join('\n')}` : '',
+                ]
+                    .filter(Boolean)
+                    .join('\n'),
+                skipped.length > 0,
+            ]
+            draftReady = true
+        } catch (error) {
+            // Signed out again: the draft stays and is restored after the next login.
+            if (!state.csrf) throw error
+            report = [`未保存的修改暂时没有恢复，刷新网页可重试。\n${error.message}`, true]
+        }
+    // Without the player (for example after a network error) keep the draft for the next load.
+    else if (!draft || state.player || !sessionStorage.getItem(PLAYER_KEY)) {
+        draftReady = true
+        if (draft) report = [`玩家 UID ${draft.playerId} 已不存在，没有恢复：\n${draft.labels.join('\n')}`, true]
+    }
     await navigate(location.hash.slice(1) || 'overview')
     await refresh()
+    if (report) notice(...report)
 }
 $('#login-form').addEventListener('submit', async (event) => {
     event.preventDefault()
@@ -1866,6 +2029,11 @@ $('#preview-dialog').addEventListener('close', () => {
     state.rollbackBackup = null
 })
 $('#refresh-records').addEventListener('click', () => loadRecords().catch(showError))
+// Drafts live in this tab's session storage: they survive a reload but not closing the tab.
+window.addEventListener('pagehide', saveDraft)
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) saveDraft()
+})
 window.addEventListener('beforeunload', (event) => {
     // Browsers show their own wording here; custom text is not supported.
     if (unsavedChanges().length) event.preventDefault()
@@ -1880,4 +2048,9 @@ try {
     await enterWorkspace((await api('session')).csrf)
 } catch (error) {
     if (error.status !== 401) $('#login-error').textContent = error.message
+    const draft = storedDraft()
+    if (draft && !state.csrf) {
+        $('#login-notice').hidden = false
+        $('#login-notice').textContent = `登录后会恢复未保存的修改：\n${draft.labels.join('\n')}`
+    }
 }
