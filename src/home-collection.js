@@ -14,11 +14,14 @@ import { compileCollectionPlans, resolveCollectionPlan } from './home-collection
 import { stopHomeEmptyWork } from './home-empty-work-progress.js'
 
 const catalogs = new WeakMap()
-const list = (value) =>
-    String(value ?? '')
-        .split('|')
-        .filter(Boolean)
-        .map(Number)
+// Table rows never change once loaded. Every request reads the same few again.
+const lists = new Map()
+const list = (value) => {
+    const text = String(value ?? '')
+    let parsed = lists.get(text)
+    if (!parsed) lists.set(text, (parsed = Object.freeze(text.split('|').filter(Boolean).map(Number))))
+    return parsed
+}
 const changed = (state) => {
     state.homeRevision = (state.homeRevision || 0) + 1
 }
@@ -48,7 +51,9 @@ function catalog(tables) {
 export function collectionStation(tables, build) {
     return build?.build_type === 24 ? catalog(tables).stations.get(build.build_id) : undefined
 }
-function matches(row, station, product, planId) {
+const buffTerms = new WeakMap()
+function termsOf(row) {
+    if (buffTerms.has(row)) return buffTerms.get(row)
     const terms = String(row.buffCondition || '')
         .split('|')
         .filter(Boolean)
@@ -66,6 +71,11 @@ function matches(row, station, product, planId) {
         )
     }
     ensure([1, 2].includes(row.buffConditionLogic), 'Invalid collection buff condition logic', ErrorCode.GameConfig)
+    buffTerms.set(row, terms)
+    return terms
+}
+function matches(row, station, product, planId) {
+    const terms = termsOf(row)
     const match = ([key, value]) => {
         if (key === 2034) return value === station.groupId
         if (key === 2012) return value === product
@@ -84,9 +94,18 @@ function matches(row, station, product, planId) {
     }
     return row.buffConditionLogic === 2 ? !terms.length || terms.some(match) : terms.every(match)
 }
+const buffValues = new WeakMap()
+const none = Object.freeze([])
 function values(row, id) {
-    const params = String(row.buffParams || '').split('|')
-    return list(row.buffId).flatMap((key, i) => (key === id ? [Number(params[i])] : []))
+    let byId = buffValues.get(row)
+    if (!byId) {
+        const params = String(row.buffParams || '').split('|')
+        byId = new Map()
+        for (const [i, key] of list(row.buffId).entries())
+            byId.set(key, [...(byId.get(key) ?? none), Number(params[i])])
+        buffValues.set(row, byId)
+    }
+    return byId.get(id) ?? none
 }
 function buffRows(tables, state, station, pet) {
     const data = catalog(tables),

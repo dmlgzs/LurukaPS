@@ -60,10 +60,13 @@ function eligible(row, state, source) {
         }
         if (!uint(amount) || amount === 0) return false
         if (kind === 12023) {
-            source.heroes ??= readDraftField(state.player, 'heros_info').heros.filter(
-                (h) => !h.trail && [0, 1].includes(h.type ?? 0),
-            )
-            return source.heroes.some((h) => h.conf_id === id && h.hero_lv >= amount)
+            if (!source.levels) {
+                source.levels = new Map()
+                for (const h of readDraftField(state.player, 'heros_info').heros)
+                    if (!h.trail && [0, 1].includes(h.type ?? 0) && !(h.hero_lv <= source.levels.get(h.conf_id)))
+                        source.levels.set(h.conf_id, h.hero_lv)
+            }
+            return source.levels.get(id) >= amount
         }
         if (kind === 12284) {
             source.skins ??= new Set(Object.values(readDraftField(state, 'unlockedHeroSkins') ?? {}).flat())
