@@ -1,3 +1,4 @@
+import { restartPlayableEnemies } from '../playable-enemy-attempts.js'
 import { ErrorCode } from '../error-codes.js'
 import fs from 'node:fs'
 import { ensure } from './common.js'
@@ -47,6 +48,10 @@ export function registerPlayableEnemies(on, tables, store) {
             }
             cache[key] = entry
         }
+        // Asking for the roster without a running attempt means the client is
+        // about to build the playable from its start.
+        if (c.state.playableRuns?.[r.play_id]?.status !== 1 && restartPlayableEnemies(c.state, [r.play_id]))
+            entry = cache[key]
         let hasAIHero = false
         for (const entity of entry.entities)
             if (tables.find('enemy_pack', entity.config_id)?.specialCreateType === 1) {

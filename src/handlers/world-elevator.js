@@ -4,7 +4,7 @@ import { worldView, putWorld } from '../world-object-draft.js'
 import fs from 'node:fs'
 import { ensure } from './common.js'
 import { WorldObjectCatalog } from '../world-objects.js'
-import { worldVirtualStateRule, validVirtualStateCode } from '../world-virtual-state.js'
+import { applyVirtualStateSync, worldVirtualStateRule, validVirtualStateCode } from '../world-virtual-state.js'
 const configured = JSON.parse(
     fs.readFileSync(new URL('../../configs/world-elevator-rules.json', import.meta.url), 'utf8'),
 )
@@ -70,6 +70,9 @@ export function registerWorldElevator(on, tables) {
             putWorld(c.state, key, record)
         }
         const { claims, ...obj } = record
+        // Fully synchronised switch groups wait for the server to move their
+        // targets: chains, doors and locked chests all arrive in this one 9103.
+        const targets = controllers && changed ? applyVirtualStateSync(tables, c.state, map, r.obj_id, c.now) : []
         if (changed)
             c.pushBefore('CSProtoWorldMapSync', {
                 cmd: 2,
@@ -77,7 +80,13 @@ export function registerWorldElevator(on, tables) {
                 player_id: c.id,
                 notify_id: c.id,
                 map_id: map,
-                map_info: { creator_id: c.id, map_id: map, exist: true, area_id: c.state.world.area_id, objs: [obj] },
+                map_info: {
+                    creator_id: c.id,
+                    map_id: map,
+                    exist: true,
+                    area_id: c.state.world.area_id,
+                    objs: [obj, ...targets],
+                },
             })
         // Blueprint callbacks and virtual-state receivers consume this exact step.
         // Do not conflate the mechanism state with chest collection/completion.

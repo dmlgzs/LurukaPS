@@ -1,3 +1,4 @@
+import { restartPlayableEnemies } from '../playable-enemy-attempts.js'
 import { readTable } from '../table-source.js'
 import { revokePlayableHeroPreparation } from '../playable-hero-preparation.js'
 import { currentAutoRunPlayableSources } from '../auto-run-playable-source.js'
@@ -236,7 +237,10 @@ export function registerPlayableLifecycle(on, tables) {
         // Client simulator keeps children of the newly started parent, replaces other runs.
         if (!row.parentID)
             for (const [id, run] of Object.entries(runs))
-                if (configs.get(run.play_id)?.parentID !== row.id) delete runs[id]
+                if (configs.get(run.play_id)?.parentID !== row.id) {
+                    delete runs[id]
+                    if (run.play_id !== row.id) restartPlayableEnemies(c.state, [run.play_id])
+                }
         runs[row.id] = {
             play_id: row.id,
             map_id: c.state.world.map_id,
@@ -266,6 +270,7 @@ export function registerPlayableLifecycle(on, tables) {
                 }
         }
         for (const id of removed) delete runs[id]
+        restartPlayableEnemies(c.state, removed)
         revokePlayableHeroPreparation(tables, c.state, removed)
         sync(c)
         return {}

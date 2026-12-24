@@ -1,3 +1,5 @@
+import { restartUnprogressedPlayables } from './playable-enemy-attempts.js'
+import { repairWorldVirtualStates } from './world-virtual-state.js'
 import { isDeepStrictEqual } from 'node:util'
 import { copyData, freezeData, sameData, equalData } from './plain-data.js'
 import { BattleResident } from './battle-resident.js'
@@ -1577,6 +1579,8 @@ export class Game {
                 reconcileSceneMountState(state, this.tables)
                 this.preparePetChoiceState(state)
                 recoverInterruptedFlyTravel(this.tables, state)
+                restartUnprogressedPlayables(state)
+                repairWorldVirtualStates(this.tables, state, state.world.map_id, now)
                 settleSimpleProducts(this.tables, state, now)
                 settleRanches(this.tables, state, now, this.rng)
                 settleCollections(this.tables, state, now, this.rng)

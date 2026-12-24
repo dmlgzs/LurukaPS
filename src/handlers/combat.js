@@ -1,3 +1,4 @@
+import { playableEnemyScope } from '../playable-enemy-attempts.js'
 import { stopArenaCastsOnWipe } from '../npc-kibo-interrupt.js'
 import { findActor } from '../roster-index.js'
 import { syncBulletLinkVisual } from '../bullet-link-visual-sync.js'
@@ -532,7 +533,7 @@ export function registerCombat(on) {
                         continue
                     // registerPlayableEnemies allocates a fresh durable container
                     // for a new activation; reconnecting the same entry reuses it.
-                    sourceScope = `playable:${key}:${source.container}:${entry.created_at}:${entry.config_fingerprint}`
+                    sourceScope = playableEnemyScope(key, source, entry)
                     sourceTime = entry.created_at * 1000
                     sourceKind = 'playable'
                     break

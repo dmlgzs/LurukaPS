@@ -1,3 +1,4 @@
+import { playableEnemyScope } from './playable-enemy-attempts.js'
 import { randomHabitatActorScope, inactiveRandomHabitatGroup } from './world-random-habitats.js'
 import { worldView } from './world-object-draft.js'
 import { readDraftField, sealSceneRows, trackedRows } from './dirty-rows.js'
@@ -475,7 +476,7 @@ function enemyAdmission(c, descriptor, battle) {
                         entry.config_fingerprint.length > 0,
                     'Playable enemy activation source is malformed',
                 )
-                scopeKey = `playable:${key}:${source.container}:${entry.created_at}:${entry.config_fingerprint}`
+                scopeKey = playableEnemyScope(key, source, entry)
                 sourceKind = 'playable'
                 activatedAtMs = entry.created_at * 1000
                 break

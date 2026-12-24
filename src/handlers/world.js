@@ -1,3 +1,4 @@
+import { repairWorldVirtualStates } from '../world-virtual-state.js'
 import { refreshRandomHabitats } from '../world-random-habitats.js'
 import { retireDepartedEcology } from '../ecology-scene.js'
 import { refreshWorldEnemyRespawns } from '../world-enemy-respawn.js'
@@ -199,6 +200,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
     const s = c.state,
         w = s.world
     if ([WORLD_MAP_CMD_ENTER, 49, 19].includes(cmd)) {
+        repairWorldVirtualStates(c.tables, s, w.map_id, c.now)
         // A full rebuild invalidates scene-local playable reset admissions.
         // The9410 pose-only publisher deliberately does not call worldSync.
         if (!options.replay) delete s.playableResetOrigins

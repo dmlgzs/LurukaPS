@@ -48,6 +48,208 @@
                     ]
                 }
             ]
+        },
+        {
+            "path": "FieldItem/World/whiteboxObject/pre_mechanism_Lock_Chest.prefab",
+            "packageVersion": "35614636",
+            "asset_sha256": "f416f82ef3e0d989ba1457283f93ff8e4f3c0513f831e12e8a7a1f6c9de7b36c",
+            "prefab_file_sha256": "3a6a9f3aa50b9cdddcab673d2123c47af17129ee4a6366beb0c9eba1be20bfc4",
+            "controllers": [
+                {
+                    "index": 0,
+                    "name": "1",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Lock"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        },
+                        {
+                            "index": 2,
+                            "name": "Off"
+                        }
+                    ]
+                },
+                {
+                    "index": 1,
+                    "name": "Chain2",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Off"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        }
+                    ]
+                },
+                {
+                    "index": 2,
+                    "name": "Chain3",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Off"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        }
+                    ]
+                },
+                {
+                    "index": 3,
+                    "name": "Chain1",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Off"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "path": "FieldItem/World/whiteboxObject/pre_mechanism_XS_Grain.prefab",
+            "packageVersion": "35614636",
+            "asset_sha256": "97bf7bbe13a96429e95dceb9bc7043395c012d0815108a57a137794a0aa01060",
+            "prefab_file_sha256": "87966ebfacb85605955cfe56b07a07cc46dedbc67e177405494ffac025d9ea8d",
+            "controllers": [
+                {
+                    "index": 0,
+                    "name": "1",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Off"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "path": "FieldItem/World/whiteboxObject/pre_mechanism_XS_Grain_logic_601131.prefab",
+            "packageVersion": "35614636",
+            "asset_sha256": "04f3e7bb3c6869085f161fe56d54d00b1f0f86004efe5af3cd162bf7a04e7cde",
+            "prefab_file_sha256": "424da83f8a93d4222f77edfcb4b16d85608b70cb0254e0b2e4850cfa13d80cec",
+            "controllers": [
+                {
+                    "index": 0,
+                    "name": "1",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Off"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "path": "FieldItem/World/whiteboxObject/pre_mechanism_XS_Grain_logic_601132.prefab",
+            "packageVersion": "35614636",
+            "asset_sha256": "69fa661056182f2c6b0da37db44bfac41788401b2acb30cd0a93c10f4a98f554",
+            "prefab_file_sha256": "cda4fa20fbed3dcf12fc406bddae232c09cada83e39f7637f34d66aa1c8327d2",
+            "controllers": [
+                {
+                    "index": 0,
+                    "name": "1",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Off"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "path": "FieldItem/World/whiteboxObject/pre_mechanism_chest_gold.prefab",
+            "packageVersion": "35614636",
+            "asset_sha256": "7f68a07495af603d447616f60a1a7ac0836146837b13c7f0d4dfcf22b875f621",
+            "prefab_file_sha256": "fcca896595399bb55ecfed54a6a9929bd949e8bb170eaf1e714d06f844dae1a8",
+            "controllers": [
+                {
+                    "index": 0,
+                    "name": "Chain2",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Off"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        }
+                    ]
+                },
+                {
+                    "index": 1,
+                    "name": "Chain1",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Off"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        }
+                    ]
+                },
+                {
+                    "index": 2,
+                    "name": "1",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Lock"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        },
+                        {
+                            "index": 2,
+                            "name": "Off"
+                        }
+                    ]
+                },
+                {
+                    "index": 3,
+                    "name": "Chain3",
+                    "states": [
+                        {
+                            "index": 0,
+                            "name": "Off"
+                        },
+                        {
+                            "index": 1,
+                            "name": "On"
+                        }
+                    ]
+                }
+            ]
         }
     ]
 }
