@@ -22,6 +22,7 @@ import { setImmediate as yieldTurn } from 'node:timers/promises'
 import { Protocol } from './protocol.js'
 import { Store } from './store.js'
 import { warmUp } from './warmup.js'
+import { collectStartupGarbage } from './memory-pauses.js'
 import { Tables } from './player.js'
 import { Game } from './game.js'
 import { validateProductionWorkPolicy } from './production-work.js'
@@ -127,7 +128,10 @@ export async function startServer(config, logger = console) {
                 productionWorkPolicy: config.productionWorkPolicy,
             }),
         game = createGame(store)
-    if (config.warmUp) await warmUp({ protocol, store, createGame, logger })
+    if (config.warmUp) {
+        await warmUp({ protocol, store, createGame, logger })
+        collectStartupGarbage()
+    }
     const diagnostics = new ProtocolDiagnostics(
         config.database === ':memory:' && !config.diagnosticsForTests ? null : config.diagnosticsFile,
         logger,

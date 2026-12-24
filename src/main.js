@@ -1,4 +1,5 @@
 import { configuration, tableDirectory } from './config.js'
+import { keepHeapReserved } from './memory-pauses.js'
 import { requireTableDirectory, reportStartupError } from './startup-error.js'
 import packageInfo from '../package.json' with { type: 'json' }
 
@@ -12,6 +13,7 @@ if (process.argv.includes('--version')) {
     try {
         config = configuration({ adminByDefault: true })
         requireTableDirectory(config.tables)
+        keepHeapReserved()
         const { startServer } = await import('./server.js')
         const server = await startServer(config)
         console.log(
