@@ -62,7 +62,7 @@ function view(tables, state, now) {
     const config = settings(tables),
         time = epoch(now),
         attrs = attributes(state)
-    const cap = tables.find('player_level', state.player.basic_info.lv)?.stamina
+    const cap = tables.find('player_level', readDraftField(state.player, 'basic_info').lv)?.stamina
     ensure(
         Number.isSafeInteger(cap) && cap > 0 && cap <= 0x7fffffff,
         'Missing stamina recovery level cap',

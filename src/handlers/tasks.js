@@ -482,7 +482,7 @@ export function registerTasks(register, tables) {
         handlers.get('TaskClientAfter')(c, pending)
     }
     const recoverCompletedCampaignTasks = (c) => {
-        if (c.state.storyCampaign || c.state.entrust?.run || c.state.multiCampaign) return []
+        if (c.state.storyCampaign || readDraftField(c.state, 'entrust')?.run || c.state.multiCampaign) return []
         // A negative recovery scan is read-only. Request the original writable
         // task list only when a configured cleared-dungeon candidate exists;
         // keep its established mutation/handler ordering for the recovery path.

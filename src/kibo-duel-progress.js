@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { maximumLevel, advanceLevel } from './handlers/progression.js'
@@ -11,7 +12,7 @@ export function duelAreaLevel(tables, state, areaId) {
         'Duel area definition is unavailable',
         ErrorCode.KiboDuelAreaNotExist,
     )
-    const areas = state.kiboDuelAreas
+    const areas = readDraftField(state, 'kiboDuelAreas')
     ensure(
         areas === undefined || (areas && typeof areas === 'object' && !Array.isArray(areas)),
         'Invalid authoritative duel area ledger',

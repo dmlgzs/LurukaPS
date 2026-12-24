@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { heroModules, petModules, templateProducts, specialAttributes } from './battle.js'
 import { temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { enemyDefinition } from './enemy-state.js'
@@ -35,7 +36,7 @@ export function breakActor(c, uuid) {
         c,
         'actor:' + uuid,
         (state) => ownedBreakActor(c.tables, state, uuid),
-        gmBattleBoosted(c.tables, c.state.player.basic_info.id),
+        gmBattleBoosted(c.tables, readDraftField(c.state.player, 'basic_info').id),
     )
     if (owned) {
         c.breakActors.set(uuid, owned)

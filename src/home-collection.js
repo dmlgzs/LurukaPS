@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { petView } from './roster-draft.js'
 import { randomInt } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
@@ -89,10 +90,13 @@ function values(row, id) {
 }
 function buffRows(tables, state, station, pet) {
     const data = catalog(tables),
-        rows = []
+        rows = [],
+        saved = (field) => state.home && readDraftField(state.home, field),
+        points = saved('worldCollections'),
+        levels = saved('technology')?.levels
     for (const world of data.worlds) {
         if (!list(station.collectiontype).includes(world.collectionType)) continue
-        const unlocked = state.home?.worldCollections?.[world.id]
+        const unlocked = points?.[world.id]
         if (!unlocked) continue
         const building = data.buildings.find((r) => r.id === unlocked.build_id && r.groupId === world.groupId)
         ensure(building, 'Saved collection point has no matching building', ErrorCode.CollectBuildNotExist)
@@ -103,8 +107,7 @@ function buffRows(tables, state, station, pet) {
         }
     }
     rows.push(...currentHomeTalentRows(tables, pet))
-    for (const row of data.technology)
-        if (state.home?.technology?.levels?.[row.type]?.level === row.level) rows.push(row)
+    for (const row of data.technology) if (levels?.[row.type]?.level === row.level) rows.push(row)
     return rows
 }
 export function collectionPlan(tables, state, build) {

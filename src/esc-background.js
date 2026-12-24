@@ -24,8 +24,7 @@ function catalogue(tables) {
     catalogs.set(tables, data)
     return data
 }
-function ledger(state) {
-    const data = state.escBackground
+function ledger(state, data = state.escBackground) {
     ensure(
         data === undefined || (data && typeof data === 'object' && !Array.isArray(data)),
         'Invalid saved ESC background',
@@ -82,13 +81,14 @@ function eligible(row, state, source) {
     })
 }
 export function prepareEscBackground(tables, state) {
-    const old = ledger(state),
+    const saved = readDraftField(state, 'escBackground'),
+        old = ledger(state, saved),
         source = {}
     const unlocked = new Set(old.unlocked ?? [])
     for (const row of catalogue(tables)) if (!unlocked.has(row.id) && eligible(row, state, source)) unlocked.add(row.id)
     const next = [...unlocked].sort((a, b) => a - b)
-    if (state.escBackground && JSON.stringify(next) === JSON.stringify(old.unlocked)) return false
-    state.escBackground = { ...old, unlocked: next }
+    if (saved && JSON.stringify(next) === JSON.stringify(old.unlocked)) return false
+    state.escBackground = { ...ledger(state), unlocked: next }
     return true
 }
 function selected(state, tab) {

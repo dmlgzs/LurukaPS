@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { homeExchangeCurrency } from './home-exchange-currency.js'
 
 const maximum = 0xffffffffffffffffn
@@ -17,7 +18,7 @@ function warn(state, reason) {
     }
 }
 function counter(state) {
-    const saved = state.homeExchange?.saleIncome
+    const saved = readDraftField(state, 'homeExchange')?.saleIncome
     if (saved === undefined) return { resourceId: null, total: 0n }
     if (
         !saved ||

@@ -415,7 +415,7 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (kind === 12014)
         return (
             state.noviceCounters?.captures ??
-            Object.values(state.petCaptureResults ?? {}).filter((r) => r.guid && r.pet_id > 0).length
+            Object.values(readDraftField(state, 'petCaptureResults') ?? {}).filter((r) => r.guid && r.pet_id > 0).length
         )
     if (kind === 12046) return capturedPetVarieties(tables, state)
     if (kind === 12229) return heroes().filter((h) => h.favorability_lv >= p[0]).length
@@ -766,6 +766,9 @@ const dirtyKinds = [
     ],
 ]
 function sourceRevisions(state, model, now) {
+    // Revisions only. Opening a ledger here would copy it for every request.
+    const saved = (field) => readDraftField(state, field),
+        farmHarvest = readDraftField(state.home, 'farmHarvestProgress')
     const sources = {
         npcDuelConditions: npcDuelConditionFacts(state).revision,
         treePlant: treePlantRevision(state),
@@ -776,21 +779,21 @@ function sourceRevisions(state, model, now) {
         crisisClears: crisisRevision(state),
         // Full typed root validation belongs to evaluation after a real revision
         // change, not a scan of every historical puzzle on stable requests.
-        petPuzzle: state.petPuzzleProgress?.revision ?? 0,
+        petPuzzle: saved('petPuzzleProgress')?.revision ?? 0,
         captureTalent: readDraftField(state, 'captureTalentProgress')?.revision ?? 0,
         pet: state.petRevision ?? 0,
         home: state.homeRevision ?? 0,
-        chest: state.worldChestHistory?.total ?? 0,
+        chest: saved('worldChestHistory')?.total ?? 0,
         reputation: state.reputationRevision ?? 0,
         forge: forgeProgressRevision(state),
         material: materialClearRevision(state),
         gift: heroGiftProgressFacts(state).revision,
-        orders: state.homeExchange?.completedOrders ?? 0,
-        farmHarvest: state.home?.farmHarvestProgress === undefined ? 0 : state.home.farmHarvestProgress?.revision,
-        hatch: state.hatchSuccessProgress?.revision ?? 0,
+        orders: saved('homeExchange')?.completedOrders ?? 0,
+        farmHarvest: farmHarvest === undefined ? 0 : farmHarvest?.revision,
+        hatch: saved('hatchSuccessProgress')?.revision ?? 0,
         ornament: state.ornamentRevision ?? 0,
-        enhancement: state.ornamentEnhanceProgress?.revision ?? 0,
-        homeAggregate: state.homeAggregateClaimProgress?.revision ?? 0,
+        enhancement: saved('ornamentEnhanceProgress')?.revision ?? 0,
+        homeAggregate: saved('homeAggregateClaimProgress')?.revision ?? 0,
         shopPurchase: shopPurchaseRevision(state),
         spending: resourceSpendingRevision(state),
         worldBossKill: worldBossKillRevision(state),

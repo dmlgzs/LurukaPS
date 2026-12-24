@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { petView } from './roster-draft.js'
 import { npcDuelConditionValue } from './npc-duel-condition-progress.js'
 import { readTable } from './table-source.js'
@@ -209,7 +210,7 @@ export function guidedConditionValue(id, state, context, providedRow) {
     ) {
         const [, shopId, rewardType, itemType, itemId] = parts
         if (rewardType !== 3 || commonItemTypes.get(itemId) !== itemType) return 0
-        return Object.entries(state.shopPurchases ?? {}).reduce((total, [key, record]) => {
+        return Object.entries(readDraftField(state, 'shopPurchases') ?? {}).reduce((total, [key, record]) => {
             const [purchasedShop, slot] = key.split(':').map(Number)
             if (purchasedShop !== shopId) return total
             const item = goods.get(shopSlots.get(slot))

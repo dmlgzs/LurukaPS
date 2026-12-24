@@ -119,7 +119,26 @@ export function homeExchangeDue(tables, state, now) {
         (exchange.shipments ?? []).some((row) => row.settleAt <= now)
     )
 }
+// Whether prepareHomeExchange() would leave this ledger exactly as it is.
+function exchangeSettled({ tables, state, now }) {
+    const exchange = readDraftField(state, 'homeExchange')
+    if (!Array.isArray(exchange?.history) || !Array.isArray(exchange.box)) return false
+    if (exchange.box.some((row) => row.shippingAt <= now)) return false
+    if ((exchange.shipments ?? []).some((row) => row.settleAt <= now)) return false
+    if (exchange.marketChecked !== exchangeMarketKey(tables, state, now)) return false
+    const eligible = exchangeEligibleEvents(tables, state)
+    if (!eligible.length) return exchange.marketUnavailable === true
+    return !Object.hasOwn(exchange, 'marketUnavailable') && marketCurrent(tables, exchange, eligible, now)
+}
+function marketCurrent(tables, exchange, eligible, now) {
+    return (
+        exchange.market?.day === exchangeClock(tables, now).businessDay &&
+        eligible.some((row) => row.EventId === exchange.market.eventId) &&
+        (!exchangeCatalogue(tables).currentRanges || exchange.marketSourceVersion === exchangePolicy.resourceVersion)
+    )
+}
 export function prepareHomeExchange(c, { publish = true, historyNotice = true } = {}) {
+    if (exchangeSettled(c)) return false
     const previousMarket = c.state.homeExchange?.market
     if (!c.state.homeExchange && !exchangeEligibleEvents(c.tables, c.state).length) return false
     const exchange = (c.state.homeExchange ??= { history: [], box: [], pendingNotice: { rewards: [] } })
@@ -460,11 +479,7 @@ export function ensureHomeExchange(tables, state, now, rng = randomInt) {
         return exchange
     }
     delete exchange.marketUnavailable
-    if (
-        exchange.market?.day !== clock.businessDay ||
-        !eligible.some((row) => row.EventId === exchange.market.eventId) ||
-        (config.currentRanges && exchange.marketSourceVersion !== exchangePolicy.resourceVersion)
-    ) {
+    if (!marketCurrent(tables, exchange, eligible, now)) {
         const pick = (rows) => rows[rng(0, rows.length)]
         const old = exchange.market
         if (
@@ -528,7 +543,7 @@ export function exchangeEventUnlocked(tables, state, row) {
     const level =
         exchangePolicy.eventUnlock === 'home-level-inclusive-range'
             ? (state.home?.level ?? 1)
-            : state.player.basic_info.lv
+            : readDraftField(state.player, 'basic_info').lv
     ensure(Number.isSafeInteger(level) && level > 0, 'Invalid home level for exchange event', ErrorCode.GameConfig)
     return level >= bounds[0] && level <= bounds[1]
 }

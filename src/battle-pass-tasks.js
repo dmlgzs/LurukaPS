@@ -267,7 +267,11 @@ function value(tables, state, row, taskPeriod, now) {
         )
     if (row.kind === 80003) {
         const activity = tables.get('game_events').find((r) => r.type === 60 && r.systemId === row.args[0])
-        return new Set((state.activities?.[activity?.id]?.growup?.end_data?.complete_end ?? []).map((x) => x.id)).size
+        return new Set(
+            (readDraftField(state, 'activities')?.[activity?.id]?.growup?.end_data?.complete_end ?? []).map(
+                (x) => x.id,
+            ),
+        ).size
     }
     if (row.kind === 12029)
         return state.battlePassResources?.[state.battlePass?.activeKey]?.[row.args[0] + ':' + row.args[1]] ?? 0

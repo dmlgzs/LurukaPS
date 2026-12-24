@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { currentWorldPointCatalogue } from './world-point-catalogue.js'
@@ -28,7 +29,7 @@ function model(tables) {
     return result
 }
 function unlockedPoints(state) {
-    const points = state.world?.points ?? []
+    const points = (state.world && readDraftField(state.world, 'points')) ?? []
     ensure(
         Array.isArray(points) && points.every(positive),
         'Malformed unlocked point completion source',

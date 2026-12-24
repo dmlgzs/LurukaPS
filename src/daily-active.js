@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { compileCurrentFinishCondition, evaluateCurrentFinishCondition } from './finish-condition-service.js'
 import { compilePeriodCounterSource, readPeriodCounterSource } from './period-counter-condition-source.js'
 import { recordBattlePassProgress } from './battle-pass-tasks.js'
@@ -79,9 +80,10 @@ export function activePeriodDue(tables, state, now) {
     const current = keys(activeCatalogue(tables), now)
     return state.dailyActive?.day?.key !== current.day || state.dailyActive?.week?.key !== current.week
 }
-export function ensureActivePeriods(tables, state, now) {
-    const key = keys(activeCatalogue(tables), now),
-        old = state.dailyActive ?? {}
+// Validates the saved periods. They stay borrowed unless one has to be reset.
+function currentPeriods(tables, state, now) {
+    const key = keys(activeCatalogue(tables), now)
+    let old = readDraftField(state, 'dailyActive') ?? {}
     ensure(
         typeof old === 'object' &&
             !Array.isArray(old) &&
@@ -107,19 +109,23 @@ export function ensureActivePeriods(tables, state, now) {
                 ErrorCode.GameConfig,
             )
         }
-    if (old.day?.key !== key.day || old.week?.key !== key.week)
-        state.dailyActive = {
-            ...old,
-            resetTypes: [
-                ...new Set([
-                    ...(old.resetTypes ?? []),
-                    ...(old.day && old.day.key !== key.day ? [1] : []),
-                    ...(old.week && old.week.key !== key.week ? [2] : []),
-                ]),
-            ],
-            day: old.day?.key === key.day ? old.day : fresh(key.day),
-            week: old.week?.key === key.week ? old.week : { ...fresh(key.week), loginDays: [] },
-        }
+    if (old.day?.key === key.day && old.week?.key === key.week) return old
+    old = state.dailyActive ?? {}
+    return (state.dailyActive = {
+        ...old,
+        resetTypes: [
+            ...new Set([
+                ...(old.resetTypes ?? []),
+                ...(old.day && old.day.key !== key.day ? [1] : []),
+                ...(old.week && old.week.key !== key.week ? [2] : []),
+            ]),
+        ],
+        day: old.day?.key === key.day ? old.day : fresh(key.day),
+        week: old.week?.key === key.week ? old.week : { ...fresh(key.week), loginDays: [] },
+    })
+}
+export function ensureActivePeriods(tables, state, now) {
+    currentPeriods(tables, state, now)
     return state.dailyActive
 }
 export function recordActiveProgress(tables, state, kind, amount, now) {
@@ -144,7 +150,7 @@ export function recordActiveProgress(tables, state, kind, amount, now) {
     return true
 }
 export function observeActiveSession(tables, state, now) {
-    const ledger = ensureActivePeriods(tables, state, now),
+    const ledger = currentPeriods(tables, state, now),
         days = ledger.week.loginDays ?? []
     ensure(
         Array.isArray(days) && days.every(Number.isSafeInteger) && days.length <= 7,
@@ -171,7 +177,7 @@ export function activeTaskCondition(tables, state, row, period, now, facts = new
 }
 export function activeSnapshot(tables, state, now) {
     const data = activeCatalogue(tables),
-        ledger = ensureActivePeriods(tables, state, now),
+        ledger = currentPeriods(tables, state, now),
         facts = new Map()
     return {
         group_infos: [1, 2].map((type) => {
@@ -204,8 +210,9 @@ export function initialActiveSnapshot(tables, state, now) {
 export function notifyActive(c) {
     const data = activeSnapshot(c.tables, c.state, c.now),
         signature = JSON.stringify(data)
-    const resets = c.state.dailyActive.resetTypes ?? []
-    if (c.state.dailyActive.signature === signature && !resets.length) return
+    const saved = readDraftField(c.state, 'dailyActive'),
+        resets = saved.resetTypes ?? []
+    if (saved.signature === signature && !resets.length) return
     let ledger = { ...c.state.dailyActive, signature, resetTypes: [] }
     const completed = []
     for (const g of data.group_infos) {

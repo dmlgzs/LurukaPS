@@ -541,10 +541,10 @@ function requiredTaskLevel(config) {
 export function taskVisibleAtLevel(tables, state, task) {
     if (!taskPackageEligible(tables.find('task', task.task_id))) return false
     const required = requiredTaskLevel(tables.find('task', task.task_id))
-    return !required || state.player.basic_info.lv >= required
+    return !required || readDraftField(state.player, 'basic_info').lv >= required
 }
 function nextLevelLockedMain(tables, state) {
-    const level = state.player.basic_info.lv
+    const level = readDraftField(state.player, 'basic_info').lv
     let graphs = automaticGraphs.get(tables)
     if (!graphs) {
         graphs = new TaskGraphs(tables)

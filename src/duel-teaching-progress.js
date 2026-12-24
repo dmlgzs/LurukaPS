@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -65,8 +66,12 @@ function successfulRecord(record, duelId) {
 export { successfulRecord as teachingDuelRecordComplete }
 
 function completion(tables, state) {
-    const explicit = state.teachingRecords === undefined ? [] : state.teachingRecords,
-        records = state.kiboDuelRecords === undefined ? {} : state.kiboDuelRecords
+    const saved = (field, missing) => {
+        const value = readDraftField(state, field)
+        return value === undefined ? missing : value
+    }
+    const explicit = saved('teachingRecords', []),
+        records = saved('kiboDuelRecords', {})
     ensure(
         Array.isArray(explicit) && explicit.every(positive) && object(records),
         'Invalid saved duel teaching completion sources',

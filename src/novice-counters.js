@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { markAchievementSource } from './dirty-rows.js'
@@ -6,7 +7,8 @@ import { markAchievementSource } from './dirty-rows.js'
 // sandbox's prefilled pet box and GM grants must not become capture progress.
 export function noviceCounters(state) {
     state.noviceCounters ??= {
-        captures: Object.values(state.petCaptureResults ?? {}).filter((r) => r.guid && r.pet_id > 0).length,
+        captures: Object.values(readDraftField(state, 'petCaptureResults') ?? {}).filter((r) => r.guid && r.pet_id > 0)
+            .length,
         staminaSpent: 0,
     }
     for (const value of Object.values(state.noviceCounters))

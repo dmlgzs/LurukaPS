@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeCondition } from './home-grid.js'
@@ -133,7 +134,11 @@ function eligible(data, state, row, now, completionPolicy) {
     })
 }
 function signature(data, state, now) {
-    const heroes = new Map(state.player.heros_info.heros.filter((h) => !h.trail).map((h) => [h.conf_id, h]))
+    const heroes = new Map(
+        readDraftField(state.player, 'heros_info')
+            .heros.filter((h) => !h.trail)
+            .map((h) => [h.conf_id, h]),
+    )
     const gates = [...data.categories.values()].map((c) => (categoryUnlocked(data, state, c) ? 1 : 0))
     const favor = [...data.groups.values()]
         .filter((g) => g.heroId > 0)

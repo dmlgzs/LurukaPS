@@ -1,5 +1,5 @@
 import { copyData, equalData } from './plain-data.js'
-import { markAchievementSource, onlyObserved, readBag, readDraftField, trackedRows } from './dirty-rows.js'
+import { markAchievementSource, onlyObserved, readDraftField, trackedRows } from './dirty-rows.js'
 import { worldWriteCheck } from './world-object-draft.js'
 import { hasPetDraft, petView } from './roster-draft.js'
 import { worldAchievementSources } from './achievement-world-sources.js'
@@ -155,29 +155,29 @@ export function checkAchievementWrites(state) {
 // the condition inputs that have escaped, advancing the checkpoint after a write.
 const inputs = {
     player: {
-        level: (p) => p?.basic_info?.lv,
+        level: (p) => readDraftField(p, 'basic_info')?.lv,
         'hero-roster ornaments': (p) => readDraftField(p, 'heros_info')?.heros,
         'starter-formation': (p) => readDraftField(p, 'group_mgrs'),
         'shared-counter': (p) => readDraftField(p, 'soulessence_infos')?.soulessences,
-        'card-stock': (p) => readBag(p)?.items,
+        'card-stock': (p) => readDraftField(p, 'sbag_infos')?.items,
     },
-    combat: { 'starter-formation': (b) => !!b?.npcDuel },
+    combat: { 'starter-formation': (b) => !!readDraftField(b, 'npcDuel') },
     world: {
-        'all-world-points': (w) => w?.points,
+        'all-world-points': (w) => readDraftField(w, 'points'),
         'starter-formation': (w) => w?.map_id,
         'pet-state': (w) => w?.map_id,
     },
     home: {
         'home-state': (h) => h != null,
         'state-counter': (h) => h?.level,
-        'building-placement home-precise-station': (h) => h?.builds,
-        'home-precise-station': (h) => h?.ranches,
-        'world-collection-restore': (h) => h?.worldCollections,
-        'reclaimed-fields': (h) => h?.reclamationProgress,
-        'farm-harvest': (h) => h?.farmHarvestProgress,
-        'canteen-food': (h) => h?.canteenFoodAdditions,
-        forge: (h) => h?.forgeProgress,
-        'production production-category cooking-variety': (h) => h?.productionProgress,
+        'building-placement home-precise-station': (h) => readDraftField(h, 'builds'),
+        'home-precise-station': (h) => readDraftField(h, 'ranches'),
+        'world-collection-restore': (h) => readDraftField(h, 'worldCollections'),
+        'reclaimed-fields': (h) => readDraftField(h, 'reclamationProgress'),
+        'farm-harvest': (h) => readDraftField(h, 'farmHarvestProgress'),
+        'canteen-food': (h) => readDraftField(h, 'canteenFoodAdditions'),
+        forge: (h) => readDraftField(h, 'forgeProgress'),
+        'production production-category cooking-variety': (h) => readDraftField(h, 'productionProgress'),
     },
 }
 const identity = (value) => value
@@ -231,7 +231,13 @@ export function watchAchievementWrites(state, base, borrowed, sourceTables) {
         }
         function compare() {
             if (!exposed) return
-            const value = managed ? managed(state) : readDraftField(state, field)
+            // An opened branch reads each input through its own view. A whole
+            // projection would first expand every other field, hit history included.
+            const value = managed
+                ? managed(state)
+                : borrowed && selectors.has(field)
+                  ? state[field]
+                  : readDraftField(state, field)
             for (let i = 0; i < values.length; i++) {
                 const [key, get] = values[i],
                     current = get(value)

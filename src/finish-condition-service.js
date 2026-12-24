@@ -1,3 +1,4 @@
+import { readDraftField } from './dirty-rows.js'
 import { compileFinishCondition, evaluateFinishCondition } from './finish-condition-engine.js'
 import { compileRegisteredFinishSource, readRegisteredFinishSource } from './finish-condition-sources.js'
 import { compileSnapshotFinishSource, readSnapshotFinishSource } from './finish-condition-snapshot-sources.js'
@@ -33,7 +34,7 @@ export function currentFinishEvaluator(context, scope) {
     const ctx = { ...context, facts: context.facts ?? new Map(), scope }
     const prefix = JSON.stringify([
         'finish-source',
-        ctx.state?.player?.basic_info?.id,
+        readDraftField(ctx.state?.player, 'basic_info')?.id,
         ctx.scope,
         ctx.activityId,
         ctx.taskType,

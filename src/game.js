@@ -914,7 +914,7 @@ function requireProductionWorkModel(state, policy, inspectEpochs = true) {
     const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
     const ledgerPresent = Object.hasOwn(home, 'productionWork')
     if (ledgerPresent) {
-        const ledger = home.productionWork
+        const ledger = readDraftField(home, 'productionWork')
         ensure(
             object(ledger) &&
                 ledger.version === 1 &&
@@ -929,7 +929,7 @@ function requireProductionWorkModel(state, policy, inspectEpochs = true) {
     } else if (inspectEpochs) {
         // Only the already-loaded login/tick state is inspected. An isolated
         // epoch must not fall back to wall-clock completion without its ledger.
-        for (const jobs of Object.values(home.productionJobs ?? {})) {
+        for (const jobs of Object.values(readDraftField(home, 'productionJobs') ?? {})) {
             if (!Array.isArray(jobs)) continue
             for (const job of jobs) {
                 if (!object(job) || !Object.hasOwn(job, 'workEpoch')) continue
@@ -2655,7 +2655,7 @@ export class Game {
                         .map((task) => task.task_id)
                     context.push('CSProtoTaskSync', { ...taskSnapshot(this.tables, state), new_task_ids: newlyVisible })
                 }
-                if (state.home?.technology && state.player.basic_info.lv !== playerLevelBefore) {
+                if (readDraftField(state.player, 'basic_info').lv !== playerLevelBefore && state.home?.technology) {
                     technologyPoints(this.tables, state)
                     state.homeRevision = (state.homeRevision || 0) + 1
                 }
