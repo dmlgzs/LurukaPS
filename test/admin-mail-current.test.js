@@ -141,6 +141,91 @@ test('panel mail reaches an offline mailbox once and an online client immediatel
     assert.equal(JSON.parse(records.items.find((row) => row.request_id === requestId).args[0]).title, note.title)
 })
 
+test('mail to all players reaches everyone once, resumes after an interruption and reports unreachable players', async (t) => {
+    const { server, client, id, request, state } = await fixture(t),
+        { store } = server
+    const join = (name) =>
+        store.login(name, (id, open) => seedPlayer(server.game.tables, id, open, { mode: 'normal' })).id
+    const others = ['all-a', 'all-b', 'all-c', 'all-full'].map(join),
+        full = others.at(-1),
+        everyone = [id, ...others]
+    const { capacity } = (await request('mail-limits')).data
+    store.transact(full, 0, (saved) => {
+        const sample = saved.mail[0]
+        while (saved.mail.length < capacity)
+            saved.mail.push({ ...structuredClone(sample), guid: String(1000 + saved.mail.length) })
+    })
+    assert.equal(await client.login('admin-mail-player'), id)
+    const mail = { sender: '系统', title: '全员邮件', content: '正文', attachments: [{ type: 10, id: 2, count: 9 }] },
+        body = { requestId: randomUUID(), mail },
+        received = (player) => store.load(player).state.mail.filter((row) => text(row.title) === mail.title)
+
+    // Stop after two players, as a server shutdown would.
+    const { gm } = server.admin,
+        writer = gm.mailWriter
+    let writes = 0
+    gm.mailWriter = function (...args) {
+        if (++writes === 2) this.closing = true
+        return writer.apply(this, args)
+    }
+    const interrupted = await request('mail-all', body)
+    gm.mailWriter = writer
+    gm.closing = false
+    assert.equal(interrupted.status, 503)
+    assert.deepEqual(
+        everyone.map((player) => received(player).length),
+        [1, 1, 0, 0, 0],
+    )
+    assert.equal((await request('operations')).data.total, 0)
+    assert.equal((await request('mail-all', { ...body, mail: { ...mail, title: '换了内容' } })).status, 409)
+
+    // Hold the run open so that the retry and the second mailing meet it in progress.
+    const gate = Promise.withResolvers(),
+        reached = Promise.withResolvers(),
+        wait = store.afterFlush.bind(store)
+    t.mock.method(store, 'afterFlush', async (operation) => {
+        reached.resolve()
+        await gate.promise
+        return wait(operation)
+    })
+    const running = request('mail-all', body)
+    await reached.promise
+    const other = await request('mail-all', { requestId: randomUUID(), mail })
+    const retry = request('mail-all', body)
+    gate.resolve()
+    const [first, joined] = await Promise.all([running, retry])
+    const { repeated: late, ...same } = joined.data
+    assert.equal(first.status, 200, JSON.stringify(first.data))
+    assert.deepEqual(same, first.data)
+    assert(late === undefined || late === true)
+    assert.equal(other.status, 409)
+    assert.deepEqual([first.data.total, first.data.sent, first.data.failed], [5, 4, 1])
+    assert.match(first.data.message, new RegExp(`UID ${full}：.*邮箱已有`))
+    const repeated = await request('mail-all', body)
+    assert.equal(repeated.data.repeated, true)
+    assert.deepEqual(
+        everyone.map((player) => received(player).length),
+        [1, 1, 1, 1, 0],
+    )
+    assert.equal(new Set(everyone.flatMap((player) => received(player).map((row) => row.guid))).size, 4)
+    assert.equal(store.db.prepare('SELECT count(*) AS n FROM admin_mail_deliveries').get().n, 0)
+    const records = (await request('operations')).data
+    assert.equal(records.total, 1, 'One audit row covers the whole mailing')
+    assert.equal(records.items[0].command, 'mail-all')
+
+    const pushed = server.protocol.byName.get('SCProtoMailboxDelta'),
+        { delta } = server.protocol.decode(pushed.rsp, (await client.wait(pushed.id)).payload),
+        change = delta.changes.find((row) => row.mail && text(row.mail.title) === mail.title)
+    const before = state().player.basic_info.gold
+    const claimed = await client.call('MailClaim', {
+        selector: 1,
+        mails: [{ mail_id: change.mail.mail_id }],
+        request_id: Buffer.alloc(16, 6).toString('base64'),
+    })
+    assert.equal(claimed.data.code, 0)
+    assert.equal(state().player.basic_info.gold, before + 9)
+})
+
 test('panel mail rejects content the client cannot show and attachments that cannot be claimed', async (t) => {
     const { server, id, request, state, send } = await fixture(t)
     const limits = (await request('mail-limits')).data,

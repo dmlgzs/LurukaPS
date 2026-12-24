@@ -469,6 +469,19 @@
                                     <h2>邮件内容</h2>
                                     <button id="mail-clear" class="text-button" type="button">清空</button>
                                 </div>
+                                <fieldset class="segmented mail-recipients">
+                                    <legend class="visually-hidden">收件人</legend>
+                                    <label
+                                        ><input type="radio" name="recipients" value="one" checked /><span
+                                            >当前玩家</span
+                                        ></label
+                                    >
+                                    <label
+                                        ><input type="radio" name="recipients" value="all" /><span
+                                            >全部玩家</span
+                                        ></label
+                                    >
+                                </fieldset>
                                 <div class="mail-fields">
                                     <label class="mail-title"
                                         ><span>标题</span><input name="title" required autocomplete="off"

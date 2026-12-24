@@ -292,6 +292,10 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 json(result.status, result.body)
                 return
             }
+            if (req.method === 'POST' && url.pathname === '/api/admin/mail-all') {
+                json(200, await gm.sendMailToAll(await jsonBody(req, 64 * 1024)))
+                return
+            }
             if (req.method === 'POST' && url.pathname === '/api/admin/mail') {
                 const body = await jsonBody(req, 64 * 1024)
                 const result = await write(() => gm.sendMail(body))
@@ -320,6 +324,7 @@ export async function startAdminServer(config, dependencies, logger = console) {
         accounts,
         close: () =>
             new Promise((resolve) => {
+                gm.closing = true
                 sessions.clear()
                 accounts.previews.clear()
                 server.close(resolve)

@@ -1,4 +1,6 @@
 import { createGMRunner } from './handlers/gm.js'
+import { createHash } from 'node:crypto'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import { syncBattle } from './battle.js'
 import { initializeFlightMount } from './mounts.js'
 import { gmRosterCatalogue } from './gm-roster-catalogue.js'
@@ -65,6 +67,14 @@ export class AdminGM {
             player_id INTEGER NOT NULL, mode TEXT NOT NULL, command TEXT NOT NULL, args TEXT NOT NULL,
             created_at INTEGER NOT NULL, status INTEGER NOT NULL, result TEXT NOT NULL CHECK(json_valid(result))
         )`)
+        // Progress of a mail to all players. Each row commits together with that
+        // player's mail, so a repeated request only reaches those still missing.
+        store.db.exec(`CREATE TABLE IF NOT EXISTS admin_mail_deliveries (
+            request_id TEXT NOT NULL, player_id INTEGER NOT NULL, digest TEXT NOT NULL,
+            PRIMARY KEY(request_id, player_id)
+        ) WITHOUT ROWID`)
+        this.broadcast = null
+        this.closing = false
         this.find = store.db.prepare('SELECT * FROM admin_operations WHERE request_id=?')
         this.insert = store.db.prepare(`INSERT INTO admin_operations
             (request_id,fingerprint,player_id,mode,command,args,created_at,status,result) VALUES (?,?,?,?,?,?,?,?,?)`)
@@ -291,30 +301,148 @@ export class AdminGM {
     mailLimits() {
         return adminMailLimits(this.game.tables)
     }
-    sendMail(input) {
-        const { tables } = this.game
-        const mail = parseAdminMail(tables, input.mail, (type, id) => {
+    parseMail(input) {
+        return parseAdminMail(this.game.tables, input, (type, id) => {
             if (![1, 3, 5, 9, 10].includes(type)) return undefined
             if (!this.catalogue?.has(type)) this.resources(type, '', 1)
             return this.catalogue.get(type).find((row) => row.id === id)
         })
-        return this.perform(input, {
-            name: 'mail',
-            args: [JSON.stringify(mail)],
-            fingerprint: ['mail', mail],
-            message: () =>
-                `邮件「${mail.title}」已发送${mail.rewards.length ? `，附件 ${mail.rewards.length} 种` : ''}`,
+    }
+    mailWriter(playerId, mail) {
+        const { tables } = this.game
+        return {
             online: (live) =>
                 this.game.dispatchAdminEdit(live.session, (context) => {
                     const saved = appendAdminMail(tables, context.state, this.store, mail, context.now)
                     context.push('CSProtoMailSync', { mails: [saved] })
                 }),
             offline: () =>
-                this.store.transact(input.playerId, 0, (state) => {
+                this.store.transact(playerId, 0, (state) => {
                     appendAdminMail(tables, state, this.store, mail, this.game.clock())
                     return []
                 }),
+        }
+    }
+    sendMail(input) {
+        const mail = this.parseMail(input.mail)
+        return this.perform(input, {
+            name: 'mail',
+            args: [JSON.stringify(mail)],
+            fingerprint: ['mail', mail],
+            message: () =>
+                `邮件「${mail.title}」已发送${mail.rewards.length ? `，附件 ${mail.rewards.length} 种` : ''}`,
+            ...this.mailWriter(input.playerId, mail),
         })
+    }
+    async sendMailToAll({ requestId, mail: input }) {
+        if (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId))
+            throw new AdminError(400, '请求 ID 无效')
+        const mail = this.parseMail(input),
+            fingerprint = JSON.stringify(['mail-all', mail])
+        const conflict = () => new AdminError(409, '请求 ID 已用于其他操作')
+        const previous = this.find.get(requestId)
+        if (previous) {
+            if (previous.fingerprint !== fingerprint) throw conflict()
+            return { ...JSON.parse(previous.result), repeated: true }
+        }
+        if (!this.gmEnabled) throw new AdminError(403, '服务端 GM 已关闭')
+        if (this.broadcast) {
+            // A retry after a lost response joins the run that is still going.
+            if (this.broadcast.requestId !== requestId)
+                throw new AdminError(409, '另一封全员邮件正在发送，请等它完成后再试')
+            if (this.broadcast.fingerprint !== fingerprint) throw conflict()
+            return this.broadcast.result
+        }
+        const digest = createHash('sha256').update(fingerprint).digest('hex')
+        const started = this.store.db
+            .prepare('SELECT digest FROM admin_mail_deliveries WHERE request_id=? LIMIT 1')
+            .get(requestId)
+        if (started && started.digest !== digest) throw conflict()
+        const result = this.deliverToAll(requestId, mail, fingerprint, digest)
+        this.broadcast = { requestId, fingerprint, result }
+        try {
+            return await result
+        } finally {
+            this.broadcast = null
+        }
+    }
+    async deliverToAll(requestId, mail, fingerprint, digest) {
+        const { db } = this.store
+        const ids = db
+            .prepare('SELECT account_id FROM players ORDER BY account_id')
+            .all()
+            .map((row) => row.account_id)
+        const delivered = db.prepare('SELECT 1 FROM admin_mail_deliveries WHERE request_id=? AND player_id=?'),
+            mark = db.prepare('INSERT INTO admin_mail_deliveries (request_id,player_id,digest) VALUES (?,?,?)')
+        const failures = []
+        let sent = 0,
+            pushed = 0
+        for (const id of ids) {
+            // Let game traffic run between players.
+            await nextTurn()
+            if (this.closing) throw new AdminError(503, '服务端正在关闭，重启后可重试以补发其余玩家')
+            try {
+                await this.store.afterFlush(() => {
+                    if (delivered.get(requestId, id)) return
+                    const live = this.connection(id),
+                        writer = this.mailWriter(id, mail)
+                    const packets = this.store.withCommitHook(
+                        id,
+                        () => mark.run(requestId, id, digest),
+                        () => (live ? writer.online(live) : writer.offline()),
+                    )
+                    if (live && this.push(live, packets)) pushed++
+                })
+                sent++
+            } catch (error) {
+                // The mail is saved once its marker is; only the live push failed.
+                if (delivered.get(requestId, id)) {
+                    sent++
+                    continue
+                }
+                const known = !!error.status || Number.isInteger(error.code)
+                if (!known) this.logger.warn(`Administrative mail to ${id} failed: ${error.message}`)
+                failures.push({ id, reason: known ? error.message : '存档写入失败，请检查服务端日志' })
+            }
+        }
+        const shown = failures.slice(0, 20).map(({ id, reason }) => `UID ${id}：${reason}`)
+        if (failures.length > shown.length) shown.push(`其余 ${failures.length - shown.length} 位从略`)
+        const body = {
+            requestId,
+            playerId: 0,
+            mode: 'all',
+            persisted: sent > 0,
+            sync: 'broadcast',
+            total: ids.length,
+            sent,
+            failed: failures.length,
+            message: [
+                `邮件「${mail.title}」已发送给 ${sent} / ${ids.length} 位玩家，其中 ${pushed} 位在线并已收到推送`,
+                ...(failures.length ? [`未送达 ${failures.length} 位：`, ...shown] : []),
+            ].join('\n'),
+        }
+        db.transaction(() => {
+            this.insert.run(
+                requestId,
+                fingerprint,
+                0,
+                'all',
+                'mail-all',
+                JSON.stringify([JSON.stringify(mail)]),
+                Date.now(),
+                200,
+                JSON.stringify(body),
+            )
+            db.prepare('DELETE FROM admin_mail_deliveries WHERE request_id=?').run(requestId)
+        })()
+        return body
+    }
+    push(live, packets) {
+        const command = this.protocol.byName.get('CSProtoGMCommand').id
+        return this.deliver(
+            live,
+            packets.filter((packet) => packet.id !== command),
+        )
     }
     // Runs one administrative write with its durable request ID and audit row.
     perform(
@@ -373,13 +501,7 @@ export class AdminGM {
             )
             if (live) {
                 try {
-                    if (
-                        !this.deliver(
-                            live,
-                            packets.filter((packet) => packet.id !== this.protocol.byName.get('CSProtoGMCommand').id),
-                        )
-                    )
-                        throw Error('connection unavailable')
+                    if (!this.push(live, packets)) throw Error('connection unavailable')
                     body.sync = 'enqueued'
                 } catch {
                     body.sync = 'failed'

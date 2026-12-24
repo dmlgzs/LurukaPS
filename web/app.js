@@ -535,7 +535,7 @@ function renderPlayer() {
     $('#grant-target').textContent = player
         ? `发放给 ${player.name || '未命名玩家'}（UID ${player.id}，${player.online ? '在线' : '离线'}）`
         : '尚未选择目标玩家。'
-    $('#mail-target').textContent = $('#grant-target').textContent.replace(/^发放给/, '发送给')
+    renderMailTarget()
     renderCommandHint()
     for (const row of document.querySelectorAll('#player-list .player-row')) {
         const selected = Number(row.dataset.player) === player?.id
@@ -1594,6 +1594,14 @@ function mailInput() {
         attachments: state.attachments.map(({ type, id, count }) => ({ type, id, count })),
     }
 }
+function mailToAll() {
+    return $('#mail-form').elements.recipients.value === 'all'
+}
+function renderMailTarget() {
+    $('#mail-target').textContent = mailToAll()
+        ? '发送给服务器上的全部玩家，在线玩家立即收到，其他人下次登录后收到。'
+        : $('#grant-target').textContent.replace(/^发放给/, '发送给')
+}
 function mailLabel(input) {
     return `邮件「${input.title.trim() || '未填写标题'}」`
 }
@@ -1607,7 +1615,7 @@ function saveMail() {
     else
         sessionStorage.setItem(
             MAIL_KEY,
-            JSON.stringify({ input, attachments: state.attachments, unsent: state.mailUnsent }),
+            JSON.stringify({ input, attachments: state.attachments, unsent: state.mailUnsent, all: mailToAll() }),
         )
 }
 function restoreMail() {
@@ -1617,6 +1625,7 @@ function restoreMail() {
     if (!saved) return
     for (const name of ['sender', 'title', 'content', 'days'])
         $('#mail-form').elements[name].value = String(saved.input[name])
+    $('#mail-form').elements.recipients.value = saved.all ? 'all' : 'one'
     state.attachments = saved.attachments
     state.mailUnsent = saved.unsent
     renderAttachments()
@@ -1628,6 +1637,7 @@ function clearMail() {
     state.attachments = []
     state.mailUnsent = false
     renderAttachments()
+    renderMailTarget()
 }
 function mailChanged() {
     state.mailUnsent = true
@@ -1739,21 +1749,31 @@ async function previewMail() {
     const mail = mailInput()
     if (!mail.content.trim() && !mail.attachments.length) throw new Error('正文和附件不能同时为空。')
     if (/\{[^]*?\}/.test(mail.content)) throw new Error('正文不能包含成对的花括号 { }，客户端会隐藏其中的内容。')
-    if (!state.player) {
+    const all = mailToAll()
+    if (!all && !state.player) {
         await openPicker('请先选择目标玩家。')
         return
     }
-    state.player = await api(`players/${state.player.id}`)
-    renderPlayer()
-    state.draft = {
-        mailRequest: true,
-        playerId: state.player.id,
-        expectedOnline: state.player.online,
-        mail,
-        requestId: requestId(),
+    let target
+    if (all) {
+        const { players, online } = await api('overview')
+        if (!players) throw new Error('服务器上还没有玩家。')
+        target = `全部玩家（共 ${players} 位，${online} 位在线）`
+        state.draft = { mailRequest: 'mail-all', mail, requestId: requestId() }
+    } else {
+        state.player = await api(`players/${state.player.id}`)
+        renderPlayer()
+        target = `${state.player.name || '未命名玩家'} · UID ${state.player.id}`
+        state.draft = {
+            mailRequest: 'mail',
+            playerId: state.player.id,
+            expectedOnline: state.player.online,
+            mail,
+            requestId: requestId(),
+        }
     }
     previewRows([
-        ['目标玩家', `${state.player.name || '未命名玩家'} · UID ${state.player.id}`],
+        ['目标玩家', target, all ? 'warning' : ''],
         ['操作', '发送自定义邮件'],
         ['标题', mail.title],
         ['发件人', mail.sender],
@@ -1763,9 +1783,17 @@ async function previewMail() {
             index ? '' : '附件',
             `${item.name} × ${item.count.toLocaleString('zh-CN')}`,
         ]),
-        ['生效方式', state.player.online ? '立即送达在线玩家的邮箱' : '下次登录后在邮箱中显示'],
+        [
+            '生效方式',
+            all
+                ? '在线玩家立即收到，其他人下次登录后收到；发出后无法撤回'
+                : state.player.online
+                  ? '立即送达在线玩家的邮箱'
+                  : '下次登录后在邮箱中显示',
+        ],
     ])
-    openSimplePreview(false)
+    openSimplePreview(all)
+    if (all) $('#risk-label').textContent = '确认向全部玩家发送这封邮件及其附件'
 }
 function requestId() {
     if (globalThis.crypto?.randomUUID) return crypto.randomUUID()
@@ -1829,6 +1857,7 @@ async function execute(event) {
     if (state.busy || previewClosing || !state.draft) return
     state.busy = true
     $('#execute-button').disabled = $('#cancel-preview').disabled = true
+    if (state.draft.mailRequest === 'mail-all') $('#execute-button').textContent = '正在发送…'
     $('#execute-error').textContent = ''
     try {
         const account = state.draft.account
@@ -1836,16 +1865,24 @@ async function execute(event) {
             task = state.taskSelection
         const mail = state.draft.mailRequest
         const result = await api(
-            account ? `players/${state.draft.playerId}/account-commit` : mail ? 'mail' : 'execute',
+            account ? `players/${state.draft.playerId}/account-commit` : mail || 'execute',
             state.draft,
         )
         await closePreviewDialog()
-        notice(
-            `${result.repeated ? '已查询到原请求结果' : '操作已保存'} · UID ${result.playerId}\n${result.message}\n${syncLabels[result.sync] || result.sync}`,
-            ['failed', 'pending', 'unknown'].includes(result.sync),
-        )
+        if (mail === 'mail-all')
+            notice(`${result.repeated ? '已查询到原请求结果\n' : ''}${result.message}`, result.failed > 0)
+        else
+            notice(
+                `${result.repeated ? '已查询到原请求结果' : '操作已保存'} · UID ${result.playerId}\n${result.message}\n${syncLabels[result.sync] || result.sync}`,
+                ['failed', 'pending', 'unknown'].includes(result.sync),
+            )
         state.draft = null
-        if (mail) state.mailUnsent = false
+        if (mail) {
+            state.mailUnsent = false
+            // The next mail must not go to everyone just because the last one did.
+            $('#mail-form').elements.recipients.value = 'one'
+            renderMailTarget()
+        }
         if (account) {
             state.accountProfile = null
             $('#account-editor').hidden = true
@@ -1884,31 +1921,33 @@ const recordLabels = {
     'account-asset': '修改存档资产',
     'account-task': '修改任务流程',
     mail: '发送自定义邮件',
+    'mail-all': '发送全员邮件',
 }
 function recordRow(record) {
     const row = el('article', 'record'),
         head = el('div', 'record-head'),
         account = recordLabels[record.command],
-        { persisted, sync, message } = record.result
-    const trouble = !persisted || ['failed', 'pending', 'unknown'].includes(sync)
+        { persisted, sync, message, failed } = record.result,
+        all = record.mode === 'all'
+    const trouble = !persisted || failed > 0 || ['failed', 'pending', 'unknown'].includes(sync)
     head.append(
         el(
             'strong',
             '',
             account || state.commands.find((item) => item.name === record.command)?.label || record.command,
         ),
-        el('span', `badge${trouble ? ' warning' : ''}`, persisted ? '已保存' : '未提交'),
+        el('span', `badge${trouble ? ' warning' : ''}`, !persisted ? '未提交' : failed ? '部分送达' : '已保存'),
         el(
             'small',
             'record-meta',
-            `UID ${record.player_id} · ${record.mode === 'online' ? '在线' : '离线'} · ${new Date(record.created_at).toLocaleString('zh-CN')}`,
+            `${all ? '全部玩家' : `UID ${record.player_id} · ${record.mode === 'online' ? '在线' : '离线'}`} · ${new Date(record.created_at).toLocaleString('zh-CN')}`,
         ),
     )
     row.append(head)
     const args = record.args.join(' ')
     if (!account) row.append(el('code', '', `/${record.command} ${args}`.trim()))
     row.append(
-        el('p', 'record-message', `${message}\n${syncLabels[sync] || sync}`),
+        el('p', 'record-message', all ? message : `${message}\n${syncLabels[sync] || sync}`),
         el('small', 'record-id', `请求 ${record.request_id}`),
     )
     if (account && args) {
@@ -2198,6 +2237,7 @@ $('#mail-form').addEventListener('submit', (event) => {
         $('#mail-error').textContent = error.message
     })
 })
+for (const node of $('#mail-form').elements.recipients) node.addEventListener('change', renderMailTarget)
 $('#mail-clear').addEventListener('click', clearMail)
 $('#mail-resource-search').addEventListener('submit', (event) => {
     event.preventDefault()
