@@ -1,5 +1,4 @@
-import { isDeepStrictEqual } from 'node:util'
-import { copyData } from './plain-data.js'
+import { copyData, equalData } from './plain-data.js'
 import { requestRowWrite } from './request-writes.js'
 export function aliasWorldDraft(source, target) {
     if (drafts.has(source)) drafts.set(target, drafts.get(source))
@@ -74,7 +73,7 @@ export function worldWriteCheck(state, notify) {
                 saved.clear()
             }
             const current = worldView(state)
-            if (isDeepStrictEqual(previous, current)) return false
+            if (equalData(previous, current)) return false
             if (ready) notify?.(undefined, previous, current)
             previous = copyData(current)
             return true
@@ -83,7 +82,7 @@ export function worldWriteCheck(state, notify) {
         for (const key of draft.keys) {
             const current = row(draft.rows, key)
             const before = saved.has(key) ? saved.get(key) : row(previous, key)
-            if (isDeepStrictEqual(current, before)) continue
+            if (equalData(current, before)) continue
             if (ready) notify?.(key, before === missing ? undefined : before, current === missing ? undefined : current)
             saved.set(key, current === missing ? missing : copyData(current))
             dirty = true

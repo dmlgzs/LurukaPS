@@ -64,9 +64,18 @@ export function compactBindings(state, previous) {
     return { heroes: actors, ornaments: equipment }
 }
 
+// A commit creates a new group map even when none of these four changed.
+const latest = new WeakMap()
+const bindingNames = ['ornaments', 'pets', soulList]
 function project(groups) {
     const cached = projections.get(groups)
     if (cached) return cached
+    const heroGroup = groups.get(heroList),
+        kept = heroGroup && latest.get(heroGroup)
+    if (kept && bindingNames.every((name, i) => groups.get(name) === kept.sources[i])) {
+        projections.set(groups, kept.value)
+        return kept.value
+    }
     const actors = groups.get(heroList)?.value
     const gear = groups.get('ornaments')?.value
     const slots = new Map()
@@ -123,7 +132,14 @@ function project(groups) {
     if (heroes) indexRoster({ value: heroes, rows: new Map(heroes.map((value) => [value.guid, { value }])) })
     const value = { heroes, ornaments }
     projections.set(groups, value)
+    if (heroGroup) latest.set(heroGroup, { sources: bindingNames.map((name) => groups.get(name)), value })
     return value
+}
+export function shareBindings(draft, groups) {
+    if (!groups.has(heroList)) return
+    const { heroes, ornaments } = project(groups)
+    draft.share(heroList.split('.'), heroes)
+    if (groups.has('ornaments')) draft.share(['ornaments'], ornaments)
 }
 export function restoreBindings(state, groups, borrow) {
     if (!groups.has(heroList)) return

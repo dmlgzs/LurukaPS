@@ -1,6 +1,7 @@
 // Tables and columns come exclusively from this registry, never from save keys.
 // Nullable columns represent an absent property. Explicit nulls and legacy
 // values of a different wire type retain their exact shape in extra.
+import { equalData } from './plain-data.js'
 import { isDeepStrictEqual } from 'node:util'
 import { worldDelta, reinsertedWorldKeys } from './world-object-draft.js'
 import { splitPity, joinPity } from './gacha-storage.js'
@@ -8,7 +9,14 @@ import { activityOwner, activityRows, joinActivities, seasonRows, joinSeasons } 
 import { indexRoster } from './roster-index.js'
 import { petDelta } from './roster-draft.js'
 import { createHomeIndexes, workDeadline, queueDeadline, collectionDeadline, ranchDeadline } from './home-deadlines.js'
-import { compactBindings, restoreBindings, bindingFlags, accessorySlot, heroList } from './binding-layout.js'
+import {
+    compactBindings,
+    restoreBindings,
+    shareBindings,
+    bindingFlags,
+    accessorySlot,
+    heroList,
+} from './binding-layout.js'
 import { changedRows, publishRows, managedFields, readDraftField } from './dirty-rows.js'
 import { coreDelta } from './player-core-layout.js'
 
@@ -1263,6 +1271,24 @@ export function restoreCollections(state, index, borrow, managedRows, freeze, lo
     for (const name of index.collections.keys())
         if (!Object.hasOwn(sizes, name)) throw Error('Orphan collection ' + name)
 }
+// Roots and records whose stored value omits a separately stored child.
+export const collectionParents = new Set(
+    [...layouts.values()].flatMap(({ path }) => path.slice(1).map((_, i) => path.slice(0, i + 1).join('.'))),
+)
+// Install the same views restoreCollections() would lend to a local draft.
+export function adoptCollections(draft, index, freeze) {
+    for (const [name, group] of index.collections) {
+        const spec = layouts.get(name)
+        if (!spec || group.pending || name === heroList || name === 'ornaments' || collectionParents.has(name)) continue
+        if (spec.single && !spec.split) continue
+        draft.share(
+            spec.path,
+            collectionView(name, group, freeze),
+            ['sbag_infos', 'soulessence_infos'].includes(spec.path[1]),
+        )
+    }
+    shareBindings(draft, index.collections)
+}
 const progressFields = ['journey.targets', 'achievements.entries']
 const tracked = [...progressFields, ...managedFields, 'worldObjectAoi.agents', 'tasks']
 // The combat notice validator has compared every collection except the
@@ -1331,7 +1357,7 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
             throw Error('Invalid appended or replaced ' + name + ' identity')
         if (patch.has(key)) throw Error('Duplicate v5 collection key ' + key)
         const appendAgain = moved?.has(key)
-        if (!appendAgain && before && isDeepStrictEqual(before.value, value)) continue
+        if (!appendAgain && before && equalData(before.value, value)) continue
         if (!before) count++
         const ordinal = before && !appendAgain ? before.ordinal : nextOrdinal++
         const row = change(changes, name, spec, key, before, ordinal, value, freeze)
@@ -1381,7 +1407,7 @@ export function sameCollection(input, previous) {
             before = Object.keys(previous)
         if (keys.length !== before.length || keys.some((key, i) => key !== before[i])) return false
     }
-    return isDeepStrictEqual(input, previous)
+    return equalData(input, previous)
 }
 export function packCollections(state, previous, freeze, collect, plan) {
     const owned = new Set()
@@ -1452,7 +1478,7 @@ export function packCollections(state, previous, freeze, collect, plan) {
                 if (value === undefined && !spec.array) continue
                 const key = keyOf(spec, value, k)
                 let row = old?.rows.get(key)
-                if (!row || row.ordinal < ordinal || !isDeepStrictEqual(value, row.value)) {
+                if (!row || row.ordinal < ordinal || !equalData(value, row.value)) {
                     row = change(changes, name, spec, key, row, ordinal, value, freeze)
                 }
                 ordinal = row.ordinal + 1

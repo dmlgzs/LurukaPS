@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+
 // Saves, decoded packets and drafts are trees of ordinary data. The platform
 // clone pays for cycles, transferables and exotic objects on every call;
 // anything that is not ordinary data still goes to it.
@@ -48,4 +50,25 @@ export function sameData(a, b) {
     if (keys.length !== Object.keys(b).length) return false
     for (const key of keys) if (!Object.hasOwn(b, key) || !sameData(a[key], b[key])) return false
     return true
+}
+// isDeepStrictEqual() for ordinary trees. Anything unusual, including the Symbol
+// columns of the storage view, is still decided by the platform.
+export function equalData(a, b) {
+    if (a === b) return a !== 0 || Object.is(a, b)
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a !== a && b !== b
+    const prototype = Object.getPrototypeOf(a)
+    if (prototype !== Object.getPrototypeOf(b)) return isDeepStrictEqual(a, b)
+    const keys = Object.keys(a)
+    if (keys.length !== Object.keys(b).length) return isDeepStrictEqual(a, b)
+    if (Array.isArray(a)) {
+        if (prototype !== Array.prototype || !Array.isArray(b) || a.length !== b.length || keys.length !== a.length)
+            return isDeepStrictEqual(a, b)
+        for (let i = 0; i < a.length; i++) if (!Object.hasOwn(b, i) || !equalData(a[i], b[i])) return false
+    } else {
+        if (!plain(prototype) || Array.isArray(b)) return isDeepStrictEqual(a, b)
+        for (const key of keys) if (!Object.hasOwn(b, key) || !equalData(a[key], b[key])) return false
+    }
+    return (
+        (!Object.getOwnPropertySymbols(a).length && !Object.getOwnPropertySymbols(b).length) || isDeepStrictEqual(a, b)
+    )
 }

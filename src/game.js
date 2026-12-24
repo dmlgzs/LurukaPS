@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { copyData, freezeData, sameData } from './plain-data.js'
+import { copyData, freezeData, sameData, equalData } from './plain-data.js'
 import { BattleResident } from './battle-resident.js'
 import { RequestKernel } from './request-kernel.js'
 import { RequestProjections, publishRequestProjections, retainRequestObservation } from './request-projections.js'
@@ -492,8 +492,8 @@ function taskProgressChanged(draft, base) {
         // The first movement on the destination map only closes an existing
         // transition. The transfer itself was durable before the client moved.
         (draft.world.scene_transition && draft.world.scene_transition !== base.world.scene_transition) ||
-        (draft.taskEvents !== base.taskEvents && !isDeepStrictEqual(draft.taskEvents, base.taskEvents)) ||
-        (draft.tasks !== base.tasks && !isDeepStrictEqual(draft.tasks, base.tasks))
+        (draft.taskEvents !== base.taskEvents && !equalData(draft.taskEvents, base.taskEvents)) ||
+        (draft.tasks !== base.tasks && !equalData(draft.tasks, base.tasks))
     )
 }
 // These client deltas have replies, but must not reset the relation graph or
@@ -774,7 +774,7 @@ function prepareBattleAssets(state, original) {
 function assetChanged(player, key, original) {
     const before = original[key]
     const d = Object.getOwnPropertyDescriptor(player, key)
-    if (d?.get || isDeepStrictEqual(before, player[key])) {
+    if (d?.get || equalData(before, player[key])) {
         player[key] = before
         return false
     }

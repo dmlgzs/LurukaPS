@@ -1,5 +1,4 @@
-import { isDeepStrictEqual } from 'node:util'
-import { copyData } from './plain-data.js'
+import { copyData, equalData } from './plain-data.js'
 import { markAchievementSource, readBag, readDraftField, trackedRows } from './dirty-rows.js'
 import { worldWriteCheck } from './world-object-draft.js'
 import { hasPetDraft, petView } from './roster-draft.js'
@@ -236,7 +235,7 @@ export function watchAchievementWrites(state, base, borrowed, sourceTables) {
             for (let i = 0; i < values.length; i++) {
                 const [key, get] = values[i],
                     current = get(value)
-                if (isDeepStrictEqual(current, old[i])) continue
+                if (equalData(current, old[i])) continue
                 if (key) for (const source of key) markAchievementSource(state, source)
                 else for (const source of keys) markAchievementSource(state, source)
                 // Published tracked rows are immutable, as at initial capture.

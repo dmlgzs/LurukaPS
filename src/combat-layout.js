@@ -1,7 +1,8 @@
 // v5 P1: one current combat context per player, distinguished by runtimeEpoch.
 // The v3/v4 source remains usable until an explicit offline cutover.
+import { equalData } from './plain-data.js'
+import { SharedDraft } from './shared-draft.js'
 import { deflateSync, inflateSync } from 'node:zlib'
-import { isDeepStrictEqual } from 'node:util'
 import { isEnergySnapshot } from './roster-index.js'
 import { BreakReceiptSnapshot } from './damage-journal.js'
 import { lazyMailHistory, historyBodyReader } from './mail-history.js'
@@ -41,6 +42,8 @@ import {
     sealCollection,
     inOrder,
     restoreCollections,
+    adoptCollections,
+    collectionParents,
     collectionView,
 } from './entity-layout.js'
 const location = {
@@ -869,7 +872,7 @@ function restoreRow(state, kind, key, value) {
 // The resident index contains only published rows. The next index is private
 // until the matching account revision commits. An evicted index can be rebuilt.
 const maxChars = 8 * 1024 * 1024
-const same = (a, b) => a === b || isDeepStrictEqual(a, b)
+const same = (a, b) => a === b || equalData(a, b)
 function entry(kind, key, value, ordinal, chars) {
     const shared =
         (kind === 'checkpoint' && key === 'energySpecs') ||
@@ -1234,6 +1237,30 @@ export class CombatLayout {
     }
     onlineIndex(id) {
         return this.#online.get(id)
+    }
+    // `state` was packed into `index`, so both describe the same save. Return a
+    // shallow view of it that carries the index's own immutable collections and
+    // rows. Later requests then recognise untouched data by identity.
+    adopt(state, index) {
+        const draft = new SharedDraft(state)
+        adoptCollections(draft, index, freeze)
+        for (const [kind, group] of index.groups) {
+            // Combat keeps its own block journals; its fields stay as they are.
+            if (group.pending || kind === mailHistory || kind === 'energySpec' || kind === 'gacha.draw') continue
+            if (kind.startsWith(cooldown)) continue
+            const pair = nestedDomain.get(kind)
+            const path = kind.startsWith(trackingDeaths)
+                ? ['petTrackingDeaths', kind.slice(trackingDeaths.length)]
+                : kind.startsWith(presentation)
+                  ? ['combatEnemyPresentations', kind.slice(presentation.length)]
+                  : (pair ?? [byDomain.get(kind) ?? kind])
+            draft.share(path, group.value)
+        }
+        // A root row omits children that are stored separately.
+        for (const { kind, key, value } of index.rows.values())
+            if (kind === 'ext.root' && !nested.has(key) && !collectionParents.has(key) && object(value))
+                draft.share([key], freeze(value))
+        return draft.state
     }
     // Rebind only the two branches owned by packPresence. No mutable handler
     // reference or chain of older player generations is kept alive.

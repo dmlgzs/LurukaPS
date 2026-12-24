@@ -1,3 +1,4 @@
+import { equalData } from './plain-data.js'
 import {
     CombatLayout,
     copySceneRoot,
@@ -113,7 +114,7 @@ function derivedEnergy(state, connection) {
     const { energySpecs, energyActorKey } = battle
     if (matchesEnergyRoster(energySpecs, energyActorKey)) return { energySpecs, energyActorKey }
     const previous = connection.energy
-    if (previous && previous.energyActorKey === energyActorKey && isDeepStrictEqual(previous.energySpecs, energySpecs))
+    if (previous && previous.energyActorKey === energyActorKey && equalData(previous.energySpecs, energySpecs))
         return previous
 }
 function mergeRequestPrefix(snap, prefix) {
@@ -655,6 +656,13 @@ export class Store {
         }
         return forkAchievementSources(session, session.resident.state, true)
     }
+    // Tests and replays compare every reused state with a real decode.
+    static verifyAccepted = false
+    #verifyAccepted(id, row, state) {
+        const plain = (value) => JSON.parse(JSON.stringify(value))
+        if (!isDeepStrictEqual(plain(state), plain(this.#decode(id, row, true, { local: true }))))
+            throw Error('Accepted player state differs from its committed row')
+    }
     #edit(id, query = false, managedRows = false, local = false) {
         this.#assertWritable(id)
         if (this.layoutVersion !== 5) return this.load(id)
@@ -673,6 +681,11 @@ export class Store {
         if (!source && index?.header === row && owner.resident?.header === row && owner.revision === row.revision) {
             transaction.baseline = index
             source = forkAchievementSources(owner, owner.resident.state, true)
+        }
+        // The state this connection just committed is the decoded row.
+        if (!source && local && index?.header === row && (source = this.#acceptedRead(id, row))) {
+            transaction.baseline = index
+            owner.resident = { header: row, state: source }
         }
         if (!source) {
             source = this.#decode(id, row, query || local, transaction)
@@ -694,7 +707,8 @@ export class Store {
         forkAchievementSources(source, transaction.state, true)
         if (transaction.projection) {
             const project = transaction.projection
-            transaction.projection = () => forkAchievementSources(transaction.state, project(), true)
+            transaction.projection = (runtime = false) =>
+                forkAchievementSources(transaction.state, project(runtime), true)
         }
         return transaction
     }
@@ -801,8 +815,16 @@ export class Store {
     #acceptedRead(id, row) {
         const owner = this.#connections.get(id),
             accepted = owner?.accepted
-        if (accepted && accepted.revision === row.revision && owner.revision === row.revision)
-            return forkAchievementSources(owner, accepted.state, true)
+        if (!accepted || accepted.revision !== row.revision || owner.revision !== row.revision) return
+        // Rebase it once on the committed collections, so that every reader
+        // recognises untouched data by identity, as after a real decode.
+        const index = this.#sections.onlineIndex(id)
+        if (accepted.index !== index && index?.revision === row.revision) {
+            accepted.state = forkAchievementSources(accepted.state, this.#sections.adopt(accepted.state, index), true)
+            accepted.index = index
+            if (Store.verifyAccepted) this.#verifyAccepted(id, row, accepted.state)
+        }
+        return forkAchievementSources(owner, accepted.state, true)
     }
     #sceneRead(id, row) {
         const owner = this.#connections.get(id)
@@ -1420,7 +1442,8 @@ export class Store {
             staged,
             cleanIndex,
             checkedState,
-            committed
+            committed,
+            accepted
         const result = this.db
             .transaction(() => {
                 const writes = background && this.#totalChanges.get()
@@ -1519,12 +1542,14 @@ export class Store {
                     if (background && !related.size && !state.sharedTeamRun && this.#totalChanges.get() === writes) {
                         const logs = [...(this.pending.get(id)?.logs ?? []), { messageId, createdAt: Date.now() }]
                         prepared = { id, revision: draft.revision, logs, ...snap }
+                        if (local) accepted = draft.projection?.(true)
                         if (!observation?.calendar)
                             staged = this.#stageScene(id, owner, primary.baseline, prepared, prior?.state)
                         return result
                     }
                     this.#sql.save(peer, draft.revision, snap)
                     published.set(peer, [draft.revision + 1, snap.journal, snap.index])
+                    if (local && peer === id) accepted = draft.projection?.(true)
                     if (!related.size && !this.commitHook) committed = snap
                 }
                 for (const peer of ids) this.#sql.audit(peer, this.pending.get(peer)?.logs, messageId)
@@ -1546,7 +1571,7 @@ export class Store {
             }
             // The private generation is never visible through pending. Keep the
             // original pending prefix intact until the worker commits both.
-            const job = { direct: id, rows: [prepared], ...Promise.withResolvers() }
+            const job = { direct: id, rows: [prepared], accepted, ...Promise.withResolvers() }
             this.#sendFlush(job)
             this.#flight = job
             return job.promise.then(() => result)
@@ -1567,7 +1592,10 @@ export class Store {
                 this.savedReadTokens.delete(peer)
                 this.#flushed.delete(peer)
             }
-        if (committed && !this.db.inTransaction) retainSnapshot(this.#flushed, id, published.get(id)[0], committed)
+        if (committed && !this.db.inTransaction) {
+            retainSnapshot(this.#flushed, id, published.get(id)[0], committed)
+            if (accepted) this.#retainAccepted(id, published.get(id)[0], accepted)
+        }
         return result
     }
     #enqueueDraft(id, draft, movementOnly) {
