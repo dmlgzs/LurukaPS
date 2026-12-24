@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 const after = (a, b) => {
     const d = (a - b) >>> 0
     return d > 0 && d < 0x80000000
@@ -28,19 +27,24 @@ export class ReplayWindow {
         this.bytes -= this.entryRetry.size
         this.entryRetry = null
     }
-    fingerprint(frame) {
-        return createHash('sha256').update(String(frame.id)).update(':').update(frame.payload).digest('hex')
+    // Only the latest request and the entry are kept, so holding their bytes is
+    // cheaper than hashing every request that is never sent again.
+    identity(frame) {
+        return { id: frame.id, payload: frame.payload }
+    }
+    same(identity, frame) {
+        return identity.id === frame.id && Buffer.compare(identity.payload, frame.payload) === 0
     }
     find(frame) {
         if (!frame.seq) return null
-        if (frame.seq === this.entryIdentity?.seq && this.fingerprint(frame) === this.entryIdentity.key) {
+        if (frame.seq === this.entryIdentity?.seq && this.same(this.entryIdentity.key, frame)) {
             if (!this.entryRetry?.buffers) throw Error('Entry retry requires state resynchronization')
             return this.entryRetry.buffers
         }
         this.clearEntryRetry()
         const record = this.cache.get(frame.seq)
         if (record) {
-            if (record.key !== this.fingerprint(frame)) throw Error('Sequence reused for a different request')
+            if (!this.same(record.key, frame)) throw Error('Sequence reused for a different request')
             return record.buffers
         }
         if (this.floor !== null && !after(frame.seq, this.floor)) throw Error('Request is outside replay window')
@@ -69,7 +73,7 @@ export class ReplayWindow {
                     fits = size <= this.maxBytes
                 this.entryRetry = {
                     seq: frame.seq,
-                    key: this.fingerprint(frame),
+                    key: this.identity(frame),
                     buffers: fits ? buffers : null,
                     size: fits ? size : 0,
                 }
@@ -102,7 +106,7 @@ export class ReplayWindow {
         this.bytes = 0
         const size = buffers.reduce((n, b) => n + b.length, 0)
         if (size <= this.maxBytes && this.maxEntries > 0) {
-            this.cache.set(frame.seq, { key: this.fingerprint(frame), buffers })
+            this.cache.set(frame.seq, { key: this.identity(frame), buffers })
             this.bytes = size
         }
     }

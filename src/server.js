@@ -564,7 +564,11 @@ export async function startServer(config, logger = console) {
                     replay.save(frame, encoded, {
                         resetSequence: packets.some((packet) => packet.resetRequestSequence === true),
                     })
+                    // One system call for a reply and its notifications. Corking
+                    // a single packet would only delay it.
+                    if (encoded.length > 1) socket.cork()
                     for (const buffer of encoded) socket.write(buffer)
+                    if (encoded.length > 1) socket.uncork()
                     if (session.close) {
                         socket.end()
                         break
