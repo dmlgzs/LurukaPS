@@ -16,12 +16,17 @@ test('terminal achievement checks still notify retained writes without copying a
         tables = {},
         reset = () => acceptAchievementSources(state, tables, 1, new Map()),
         dirty = () => pendingAchievementSources(state, tables, 1, new Map(), true),
-        clone = globalThis.structuredClone,
-        builds = state.home.builds
+        clone = globalThis.structuredClone
+    // A row with its own prototype can only be copied by structuredClone, and
+    // comparing never calls it. That makes each checkpoint countable.
+    class Build {
+        id = 1
+    }
+    const row = (state.home.builds[0] = new Build())
     let checkpoints = 0
     globalThis.structuredClone = (value, ...args) => {
-        if (value === builds) checkpoints++
-        return clone(value, ...args)
+        if (value === row) checkpoints++
+        return Object.assign(new Build(), clone(value, ...args))
     }
     reset()
     const finish = watchAchievementWrites(state)

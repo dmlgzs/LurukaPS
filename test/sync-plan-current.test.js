@@ -85,13 +85,14 @@ test('sync plans validate and detach at creation, encode only sent deltas, and p
         expected = optimizeSyncPackets(protocol, baseline, [raw(source), raw(source)], 'CSProtoUpgradeOrnament'),
         plan = new SyncPlan(protocol, session),
         type = protocol.type(entry.rsp),
-        encode = type.encode,
+        encode = protocol.encode,
         decode = protocol.decode
     let encodes = 0,
         decodes = 0
-    type.encode = function (...args) {
-        encodes++
-        return encode.apply(this, args)
+    // Only a call without a conversion produces bytes for the client.
+    protocol.encode = function (name, value, prepare) {
+        if (name === entry.rsp && !prepare) encodes++
+        return encode.call(this, name, value, prepare)
     }
     protocol.decode = function (name, ...args) {
         if (name === entry.rsp) decodes++
@@ -115,7 +116,7 @@ test('sync plans validate and detach at creation, encode only sent deltas, and p
         assert.deepEqual(session.syncCache, baseline.syncCache)
         assert.equal(encodes, 1, 'post-commit publication does no repeated encoding')
     } finally {
-        type.encode = encode
+        protocol.encode = encode
         protocol.decode = decode
     }
 })

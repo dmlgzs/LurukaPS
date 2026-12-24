@@ -19,10 +19,12 @@ test('matched native combo reports record lifetime peaks with exact uint64 damag
         const transact = f.store.transact
         f.store.transact = function (id, message, apply, options) {
             if ([11231, 11232].includes(message)) {
-                assert.equal(options.local, true)
+                // Starting a combo joins the pending combat state. Ending one can
+                // settle achievements and keeps the durable local transaction.
+                assert.equal(message === 11231 ? options.defer : options.local, true)
                 const run = apply
                 apply = (draft, tx) => {
-                    assert(isQueryDraft(draft))
+                    assert(message === 11231 || isQueryDraft(draft))
                     return run(draft, tx)
                 }
             }
