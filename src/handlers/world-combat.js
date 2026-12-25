@@ -173,6 +173,18 @@ export function retireCapturedEnemy(c, id) {
     if (!alive && root !== String(id)) clearHatredWithDeltas(c, battle, root)
     battle.entities[id] = { ...previous, uuid: id, hp: 0, alive_state: 1, captured: true, updated_at: c.now }
 }
+// A successful catch only shrinks and hides the actor. The client removes it
+// when 10009 reports alive_state 1, which the official server sends once the
+// catch animation is over (11224), ahead of that reply.
+export function finishCapturedEnemy(c, id) {
+    const battle = c.state.combat,
+        life = battle?.entities?.[id]
+    if (!life?.captured || !currentCaptureResult(c.state, id)) return false
+    if (!life.catch_finished) battle.entities[id] = { ...life, catch_finished: true }
+    pushEnemyBattleInfo(c, { infos: [capturedLife(id, life)] }, { before: true })
+    return true
+}
+const capturedLife = (id, life) => ({ uuid: id, hp: 0, sp: life.sp ?? 0, alive_state: 1, reason: 0 })
 export function pruneInactiveCampaignRelations(c, ids = []) {
     const battle = runtime(c),
         groups = new Map()
@@ -234,8 +246,8 @@ export function finishEnemyGroupRelations(c, id, authoritativeGroup = null) {
 export function replayCombatEnemyTerminals(c) {
     const battle = c.state.combat
     if (battle?.map_id !== c.state.world.map_id) return 0
-    const terminals = battle && readDraftField(battle, 'enemyTerminals')
-    if (!terminals) return 0
+    if (!battle) return 0
+    const terminals = readDraftField(battle, 'enemyTerminals') ?? {}
     const infos = [],
         definitions = new Map(),
         publication = {}
@@ -262,6 +274,18 @@ export function replayCombatEnemyTerminals(c) {
             reason: 0,
             ...(terminal.final_blow_guid ? { final_blow_guid: terminal.final_blow_guid } : {}),
         })
+    }
+    // Caught actors have no kill terminal. Replay them too, but never while
+    // the catch animation is still playing on the client.
+    const entities = readDraftField(battle, 'entities') ?? {}
+    for (const id of Object.keys(readDraftField(c.state, 'petCaptureResults') ?? {})) {
+        if (!currentCaptureResult(c.state, id)) continue
+        const life = entities[id]
+        if (!life?.captured || !life.catch_finished) continue
+        const current = enemyDefinition(c.tables, c.state, id, null, publication)
+        if (!current || current.npc_duel) continue
+        definitions.set(id, current)
+        infos.push(capturedLife(id, life))
     }
     for (let index = 0; index < infos.length; index += 256)
         pushEnemyBattleInfo(c, { infos: infos.slice(index, index + 256) }, { before: true, definitions })

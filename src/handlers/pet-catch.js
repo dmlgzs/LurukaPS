@@ -11,7 +11,7 @@ import { ensure } from './common.js'
 import { enemyDefinition } from '../enemy-state.js'
 import { createPetFromSpecimen, customizedPetData, customizedPetRewardDefinition, petData, petGrade } from '../pets.js'
 import { addItems, spend } from '../inventory.js'
-import { retireCapturedEnemy } from './world-combat.js'
+import { finishCapturedEnemy, retireCapturedEnemy } from './world-combat.js'
 import { catchCardDefinition, petCatchOutcome } from '../pet-catch-policy.js'
 import { captureSpawnScope, currentCaptureResult, sameCaptureSpawnScope } from '../pet-capture-scope.js'
 import { combatState } from '../combat-state.js'
@@ -377,10 +377,8 @@ export function registerPetCatch(on, policy = catchPolicy) {
         c.rebornDoors?.settle(c)
         settleWorldEnemyCapture(c, id)
         observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.StarSoul)
-        // The SCCatchPet success response drives CBT3's local catch result state
-        // (SingleReceivePetCatch / OnRealTimeCatchResult). Single-player has no
-        // server AOI despawn; SCProtoObjDisappearNtf is MultiTeam-only.
-        // c.push('SCProtoObjDisappearNtf', { agent_uid: id })
+        // This response only starts the client's catch animation. The actor is
+        // removed by the 10009 that answers CatchPetPlayOver.
         const rewards = [{ itemtype: 5, itemid: petId, itemnum: 1, guid: pet.guid }]
         return {
             tar_id: id,
@@ -427,6 +425,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
     on('CatchPetPlayOver', (c, r) => {
         const id = String(r.tar_id ?? '0')
         ensure(c.state.petCaptureResults?.[id] || hasCurrentCatchAttempt(c, id), 'Catch target has no result')
+        finishCapturedEnemy(c, id)
         return { tar_id: id }
     })
 }

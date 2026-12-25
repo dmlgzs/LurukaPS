@@ -87,6 +87,11 @@ function fixture(name) {
             hit(uuid, 1)
             return hit(uuid, state().combat.entities[uuid].hp)
         },
+        playOver: (uuid) => call('CatchPetPlayOver', { tar_id: uuid, day_weather: 1 }),
+        relogin() {
+            for (const key of Object.keys(session)) delete session[key]
+            return [...call('EnterGame', { open_id: name }), ...call('MapLoadFinish')]
+        },
         close: () => store.close(),
     }
 }
@@ -125,6 +130,42 @@ test('a group whose first member was caught before the fight can be fought and f
         assert.equal(f.fighting(), true)
         assert.equal(exits(f.kill(f.members[2]), f.root), 1)
         assert.equal(f.fighting(), false)
+    } finally {
+        f.close()
+    }
+})
+
+const lives = (packets, uuid) =>
+    packets.filter((p) => p.id === 10009).flatMap((p) => p.data.infos.filter((info) => info.uuid === uuid))
+
+test('the caught actor is removed when its catch animation ends, and only that actor', () => {
+    const f = fixture('caught-removal')
+    try {
+        const [caught, other] = f.members
+        f.engage()
+        assert(!lives(f.catch(caught), caught).some((info) => info.alive_state === 1), 'the animation still needs it')
+        const packets = f.playOver(caught),
+            [info] = lives(packets, caught)
+        assert.deepEqual([info.hp, info.alive_state], [0, 1])
+        assert(packets.findIndex((p) => p.id === 10009) < packets.findIndex((p) => p.id === 11224))
+        assert.equal(lives(packets, other).length, 0)
+        assert.equal(f.state().combat.entities[caught].catch_finished, true)
+        assert.equal(f.fighting(), true)
+        // A repeat after a reconnect is still answered.
+        assert.equal(f.playOver(caught).at(-1).data.tar_id, caught)
+    } finally {
+        f.close()
+    }
+})
+
+test('a login after a catch whose animation never ended replays the removal', () => {
+    const f = fixture('caught-relogin')
+    try {
+        const [caught, other] = f.members
+        f.catch(caught)
+        const packets = f.relogin()
+        assert(lives(packets, caught).some((info) => info.hp === 0 && info.alive_state === 1))
+        assert(!lives(packets, other).some((info) => info.alive_state === 1))
     } finally {
         f.close()
     }

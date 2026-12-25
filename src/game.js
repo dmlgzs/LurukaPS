@@ -1695,7 +1695,14 @@ export class Game {
                 if (!this.productionWorkPolicy) refreshProduction(state, now)
                 refreshHomeWorkState(this.tables, state, now, session.token)
                 for (const id of Object.keys(state.petCaptureResults ?? {})) {
-                    if (!currentCaptureResult(state, id) || state.combat?.entities?.[id]?.captured === true) continue
+                    if (!currentCaptureResult(state, id)) continue
+                    const caught = state.combat?.entities?.[id]
+                    if (caught?.captured === true) {
+                        // No catch animation survives a login, so its actor is
+                        // replayed as removed with the scene.
+                        if (!caught.catch_finished) state.combat.entities[id] = { ...caught, catch_finished: true }
+                        continue
+                    }
                     // Clearing hatred settles energy before loginPackets resets the old clock.
                     // The full login snapshot below publishes the recovered state.
                     resetCombatEnergyClock(state)
@@ -1712,6 +1719,7 @@ export class Game {
                         },
                         id,
                     )
+                    state.combat.entities[id].catch_finished = true
                 }
                 const battle = []
                 recoverBossFirstClears(this.tables, state, now)
