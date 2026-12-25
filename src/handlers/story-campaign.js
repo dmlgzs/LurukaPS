@@ -1,4 +1,4 @@
-import { markAchievementSource } from '../dirty-rows.js'
+import { markAchievementSource, readDraftField } from '../dirty-rows.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
 import { hasWorldDraft, worldView, removeWorld, putWorld } from '../world-object-draft.js'
 import { currentEmptyVictoryTaskChain, currentTaskChainFinished } from '../task-chain-completion.js'
@@ -312,9 +312,12 @@ function creditStoryCampaign(c, dungeonId) {
         if (activityChanged) c.activityCatalog.notify(c, true)
         return true
     }
-    const clears = (c.state.storyCampaignClears ??= {})
-    const existing = clears[dungeonId]
-    const clear = (clears[dungeonId] ??= { count: 1, time: c.now })
+    // Battle reports borrow the published ledger. Own only its container
+    // and this receipt; other dungeon records stay shared and untouched.
+    const previous = readDraftField(c.state, 'storyCampaignClears') ?? {},
+        existing = previous[dungeonId],
+        clear = { ...(existing ?? { count: 1, time: c.now }) }
+    c.state.storyCampaignClears = { ...previous, [dungeonId]: clear }
     const mapping = c.tables.get('dungeon_task').find((row) => row.dungeonId === dungeonId)
     const ids = String(mapping?.taskIds ?? '')
         .split('|')
