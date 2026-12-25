@@ -337,6 +337,7 @@ import {
 } from './household-memo.js'
 import { prepareFrame } from './wire.js'
 import { requestWatch } from './request-watch.js'
+import { localRequests } from './local-requests.js'
 import { monsterSceneChangeUpdates } from './monster-scene-change.js'
 import { registerTransform } from './handlers/transform.js'
 import { registerWorldCombat } from './handlers/world-combat.js'
@@ -1998,7 +1999,7 @@ export class Game {
         const localDurable =
             this.store.layoutVersion === 5 &&
             (e.name === 'CSProtoActivityConditionOpen' ||
-                e.name === 'CSProtoShopBuyItems' ||
+                localRequests.has(e.name) ||
                 e.name === 'CSProtoClientBehaviourRecord' ||
                 (deferredTaskProgress.has(e.name) && durableProgress.has(e.name)))
         // The handler declares its isolation policy; unconverted handlers and
