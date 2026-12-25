@@ -1545,7 +1545,12 @@ export class Store {
                         : undefined
                 let result
                 try {
-                    result = fn(state, { editPlayer, observed })
+                    result = fn(state, {
+                        editPlayer,
+                        observed,
+                        // Only a private draft leaves its source untouched.
+                        source: primary.unchanged ? primary.source : undefined,
+                    })
                 } finally {
                     finishSources?.()
                 }

@@ -21,6 +21,8 @@ export function recordRowEdit(base, next, position) {
 // A borrowed field belongs to this transaction only. Never mutate or retain it.
 const views = new WeakMap()
 const branchViews = new WeakMap()
+// Read-only stand-ins for a state; see request-watch.js.
+export const observedReads = new WeakMap()
 export function registerDraftView(state, read, branch) {
     views.set(state, read)
     if (branch) branchViews.set(state, branch)

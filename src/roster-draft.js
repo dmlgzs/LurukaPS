@@ -1,3 +1,4 @@
+import { observedReads } from './dirty-rows.js'
 // Borrow an immutable roster until the first targeted edit. Unmigrated
 // handlers may mutate nested fields or splice the array, so ordinary access
 // must detach every remaining row and discard the sparse write hint.
@@ -11,7 +12,7 @@ function current(state) {
     if (draft && Object.getOwnPropertyDescriptor(state, 'pets')?.get === draft.open) return draft
 }
 export function petView(state) {
-    return current(state)?.rows ?? state.pets
+    return current(state)?.rows ?? observedReads.get(state)?.('pets') ?? state.pets
 }
 export function petProjection(state) {
     const draft = current(state)

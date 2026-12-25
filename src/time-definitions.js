@@ -3,8 +3,12 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
 const zone = 8 * 3600
+// The tables repeat a few hundred dates, and some are looked up per request.
+const parsed = new Map()
 export function configTime(value) {
     if (!value) return 0
+    const known = parsed.get(value)
+    if (known !== undefined) return known
     const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(value)
     ensure(m, 'Invalid shop date', ErrorCode.GameConfig)
     const [y, mo, d, h, mi, s] = m.slice(1).map(Number)
@@ -20,6 +24,7 @@ export function configTime(value) {
         'Invalid shop date',
         ErrorCode.GameConfig,
     )
+    if (typeof value === 'string' && parsed.size < 4096) parsed.set(value, n)
     return n
 }
 

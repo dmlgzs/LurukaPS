@@ -8,6 +8,7 @@ import { ErrorCode } from './error-codes.js'
 import { readDraftField } from './query-draft.js'
 import { trackedRows, recordRowEdit } from './dirty-rows.js'
 import { taskIdIndex } from './task-id-index.js'
+import { worldView } from './world-object-draft.js'
 import { mutableTaskEvents } from './task-event-state.js'
 import { guideGroupComplete } from './guide-progress.js'
 import { cultivatedLandTaskValue, clearTaskCultivationWitnesses } from './task-cultivated-land.js'
@@ -131,7 +132,9 @@ export class TaskGraphs {
 export function conditionValue(condition, state, context) {
     const base = condition.__type_TaskConditionBaseData || {}
     if (context?.taskId !== undefined && context.nodeId !== undefined && context.index !== undefined) {
-        const override = state.taskGoalOverrides?.[deliveryKey(state, context.taskId, context.nodeId, context.index)]
+        const override = readDraftField(state, 'taskGoalOverrides')?.[
+            deliveryKey(state, context.taskId, context.nodeId, context.index)
+        ]
         if (override !== undefined) return override
     }
     if (condition.conditionId === 2004) {
@@ -142,7 +145,7 @@ export function conditionValue(condition, state, context) {
     if (condition.conditionId === 2007) {
         const id = base.__type_TaskCondCompleteTaskData?.taskId
         ensure(Number.isInteger(id), 'Invalid task prerequisite', ErrorCode.GameConfig)
-        return (state.taskRecords || []).some((r) => r.task_id === id && r.count > 0) ? 1 : 0
+        return (readDraftField(state, 'taskRecords') || []).some((r) => r.task_id === id && r.count > 0) ? 1 : 0
     }
     if (condition.conditionId === 2521) {
         if (
@@ -152,7 +155,7 @@ export function conditionValue(condition, state, context) {
             return 0
         const d = base.__type_TaskCondEntityStatusData
         if (!d || d.status !== 1) return 0
-        const obj = state.worldObjects?.[`${d.sceneId}:${d.npcId}`]
+        const obj = worldView(state)?.[`${d.sceneId}:${d.npcId}`]
         return obj && (obj.complete || obj.state_data?.step === d.status) ? 1 : 0
     }
     if (condition.conditionId === 2505) return state.characterCustomized ? 1 : 0
@@ -205,13 +208,13 @@ export function conditionValue(condition, state, context) {
     }
     if (condition.conditionId === 2525) {
         const d = base.__type_TaskCondCompletePlayableData,
-            finish = state.playableFinishes?.[d?.playableId],
+            finish = readDraftField(state, 'playableFinishes')?.[d?.playableId],
             scene = base.mapData?.sceneId || d?.playableData?.sceneId
         return d && finish && (!scene || finish.map_id === scene) ? 1 : 0
     }
     if (condition.conditionId === 2519 && base.__type_TaskCondPlayableIsFinishData) {
         const data = base.__type_TaskCondPlayableIsFinishData,
-            finish = state.playableFinishes?.[data.playableID],
+            finish = readDraftField(state, 'playableFinishes')?.[data.playableID],
             scene = data.sceneID || base.mapData?.sceneId
         return Number.isSafeInteger(data.playableID) &&
             data.playableID > 0 &&
@@ -222,7 +225,7 @@ export function conditionValue(condition, state, context) {
     }
     if (condition.conditionId === 2523 && context) {
         const group = base.__type_TaskCondPetCheckData?.petId
-        return Number.isInteger(group) && state.taskPetChoices?.[context.taskId] === group ? 1 : 0
+        return Number.isInteger(group) && readDraftField(state, 'taskPetChoices')?.[context.taskId] === group ? 1 : 0
     }
     if ([1100, 2508, 2526].includes(condition.conditionId) && context)
         return (
@@ -247,7 +250,7 @@ export function conditionValue(condition, state, context) {
         const recorded =
             readDraftField(state, 'taskEvents')?.[deliveryKey(state, context.taskId, context.nodeId, context.index)] ??
             0
-        const node = state.tasks
+        const node = readDraftField(state, 'tasks')
             ?.find((task) => task.task_id === context.taskId)
             ?.nodes.find((node) => node.node_id === context.nodeId)
         return recorded > 0 || node?.client_cond_after?.[context.index] === true ? 1 : 0
@@ -272,7 +275,9 @@ export function conditionValue(condition, state, context) {
     if (condition.conditionId === 2506) {
         const d = base.__type_TaskCondComplateStoryData
         return d &&
-            Object.values(state.storyWatches ?? {}).some((w) => w.story_id === d.storyId && w.tag === (d.storyTag ?? 0))
+            Object.values(readDraftField(state, 'storyWatches') ?? {}).some(
+                (w) => w.story_id === d.storyId && w.tag === (d.storyTag ?? 0),
+            )
             ? 1
             : 0
     }
@@ -636,7 +641,9 @@ export function taskSnapshot(tables, state) {
 function storyReported(state, storyId, tag = 0) {
     return (
         state.storyIds?.includes(storyId) ||
-        Object.values(state.storyWatches ?? {}).some((watch) => watch.story_id === storyId && watch.tag === tag)
+        Object.values(readDraftField(state, 'storyWatches') ?? {}).some(
+            (watch) => watch.story_id === storyId && watch.tag === tag,
+        )
     )
 }
 
@@ -807,13 +814,18 @@ export function refreshTaskProgress(tables, state) {
     }
     const changed = [],
         source = readDraftField(state, 'tasks')
-    let rows = trackedRows(source) ? source : state.tasks
+    // Borrowed until a task really changes.
+    let rows = source
     for (let i = 0; i < rows.length; i++) {
         let task = rows[i]
         const graph = graphs.get(task.task_id)
         // v5 combat drafts can borrow completed snapshot rows. Detach the
         // specific task before a graph transition or a verified node edit.
         function edit() {
+            if (rows === source && !trackedRows(source)) {
+                rows = state.tasks
+                task = rows[i]
+            }
             if (Object.isFrozen(rows)) state.tasks = rows = rows.slice()
             if (Object.isFrozen(task)) {
                 task = rows[i] = structuredClone(task)
@@ -868,7 +880,7 @@ export function refreshTaskProgress(tables, state) {
                         enemies.length &&
                         enemies.every((_, slot) => {
                             const uuid = ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(d.npcId)).toString(),
-                                e = state.combat.entities[uuid]
+                                e = readDraftField(state.combat, 'entities')[uuid]
                             return e?.object_id === d.npcId && e.slot === slot && e.hp === 0
                         })
                     ) {
@@ -909,7 +921,7 @@ export function refreshTaskProgress(tables, state) {
                                             (BigInt(slot) << 32n) |
                                             BigInt(group.createNpcId)
                                         ).toString()
-                                        const entity = state.combat.entities[uuid]
+                                        const entity = readDraftField(state.combat, 'entities')[uuid]
                                         return (
                                             entity?.object_id === group.createNpcId &&
                                             entity.slot === slot &&
@@ -936,7 +948,7 @@ export function refreshTaskProgress(tables, state) {
                         enemies.length > 0 &&
                         enemies.every((pack, slot) => {
                             const uuid = ((4n << 56n) | (BigInt(slot) << 32n) | BigInt(id)).toString()
-                            const e = state.combat.entities[uuid]
+                            const e = readDraftField(state.combat, 'entities')[uuid]
                             return e?.object_id === id && e.slot === slot && e.pack_id === pack && e.hp === 0
                         })
                     )
@@ -963,7 +975,15 @@ export function refreshTaskProgress(tables, state) {
         for (let n = 0; n < task.nodes.length; n++) {
             const node = task.nodes[n]
             if (node.client_before) continue
-            if (reconcileTaskBefore(tables, graph, task, Object.isFrozen(task) ? { ...node } : node, state)) {
+            if (
+                reconcileTaskBefore(
+                    tables,
+                    graph,
+                    task,
+                    Object.isFrozen(task) || rows === source ? { ...node } : node,
+                    state,
+                )
+            ) {
                 edit().nodes[n].client_before = true
                 dirty = true
             }

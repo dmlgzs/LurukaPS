@@ -91,7 +91,7 @@ import { pushPermanent } from './growup-permanent.js'
 import { publishGrowupCredit } from './growup-finance.js'
 import { publishGrowupShop } from './growup-shop.js'
 import { growupArchiveSnapshot } from './growup-archive.js'
-import { notifyBattlePassTasks } from './battle-pass-tasks.js'
+import { battlePassPeriod, notifyBattlePassTasks } from './battle-pass-tasks.js'
 import { registerBattlePass } from './handlers/battle-pass.js'
 import { withPetAcquisitionRequest } from './pet-acquisition-context.js'
 import { settlePetHandbookReports, takePetHandbookReports } from './pet-handbook-report.js'
@@ -148,7 +148,14 @@ import { registerWorldDifficulty } from './handlers/world-difficulty.js'
 import { worldDifficultySnapshot } from './world-difficulty.js'
 import { registerAchievements } from './handlers/achievements.js'
 import { registerJourney } from './handlers/journey.js'
-import { journeySnapshot, observeJourney, notifyJourney, notifyJourneySystemUnlock } from './journey.js'
+import {
+    journeyNamed,
+    journeyPeriod,
+    journeySnapshot,
+    observeJourney,
+    notifyJourney,
+    notifyJourneySystemUnlock,
+} from './journey.js'
 import {
     achievementSnapshot,
     notifyAchievements,
@@ -226,6 +233,7 @@ import { claimBossFirstChest, bossFirstChestInfo, recoverBossFirstClears } from 
 import { registerDailyActive } from './handlers/daily-active.js'
 import {
     observeActiveSession,
+    activePeriod,
     activeCounterSample,
     observeActiveCounters,
     notifyActive,
@@ -328,6 +336,7 @@ import {
     sameHousehold,
 } from './household-memo.js'
 import { prepareFrame } from './wire.js'
+import { requestWatch } from './request-watch.js'
 import { monsterSceneChangeUpdates } from './monster-scene-change.js'
 import { registerTransform } from './handlers/transform.js'
 import { registerWorldCombat } from './handlers/world-combat.js'
@@ -2541,13 +2550,29 @@ export class Game {
                     ? null
                     : (saddlesBefore ?? ownedMountSaddles(this.tables, state))
                 const booksBefore = readDraftField(state, 'readingBooks')
+                // Checks that found nothing to do wait for a change of what they read.
+                const source = transaction?.source ?? published,
+                    watch =
+                        !battleReport && source && this.store.layoutVersion === 5
+                            ? requestWatch(this, session, source)
+                            : undefined,
+                    check = (key, observe, clock) =>
+                        watch ? watch.check(key, context, observe, clock) : observe(context)
+                const activeTime = (at) => activePeriod(this.tables, at),
+                    journeyTime = (at) => journeyPeriod(this.tables, at),
+                    guideTime = (at) => this.activities.guidePeriod(at),
+                    battlePassTime = (at) => battlePassPeriod(this.tables, at)
                 // A report starts from an unmodified copy of the published player.
                 const basicBefore = resident ? null : JSON.stringify(readDraftField(state.player, 'basic_info')),
                     attrsBefore = resident ? null : JSON.stringify(readDraftField(state.player, 'attr_infos'))
                 // Repair a stale level-derived link power before pet validators
                 // consume it; the existing attribute delta publishes the change.
-                const linkPower = (view) => syncLinkPower(this.tables, view)
-                observeSettled(resident, 'link-power', state, linkPower)
+                const linkPower = (view) => syncLinkPower(this.tables, view),
+                    settleLinkPower = () =>
+                        watch
+                            ? check('link-power', (c) => linkPower(c.state))
+                            : observeSettled(resident, 'link-power', state, linkPower)
+                settleLinkPower()
                 let essenceBefore, borrowedSouls, bagBefore
                 if (original) prepareBattleAssets(state, original)
                 else {
@@ -2633,8 +2658,9 @@ export class Game {
                         )
                 }
                 if (e.name === 'CSProtoPlayableStart' && r.u32 === 60001) this.preparePetChoiceState(state)
-                if (!battleReport) this.noviceTasks?.observe(state)
-                if (!battleReport) observeActiveSession(this.tables, state, now)
+                if (!battleReport) check('novice-progress', (c) => this.noviceTasks?.observe(c.state))
+                if (!battleReport)
+                    check('active-session', (c) => observeActiveSession(c.tables, c.state, c.now), activeTime)
                 const activeCountersBefore = battleReport ? null : activeCounterSample(state)
                 const repeatRosterBefore = battleReport ? null : repeatFormationBefore(this.tables, state)
                 if (
@@ -2670,8 +2696,9 @@ export class Game {
                 if (e.name === 'CSProtoMultiCampaignPlayerLoaded') session.petHandbookReportReady = true
                 if (household) refreshPerennialWater(this.tables, state, now)
                 if (household) refreshDnaTrees(this.tables, state, now)
-                if (!battleReport) reconcileCultTrialPreparation(context)
-                this.teamV2.observe(context, battleTeamRead)
+                if (!battleReport) check('cult-trial', reconcileCultTrialPreparation)
+                if (battleReport || !this.teamV2.routeIndex.solo(session.id))
+                    this.teamV2.observe(context, battleTeamRead)
                 if (e.name === 'CSProtoHomeTechnologyLevelUp') reconcileRanchTechnology(this.tables, state)
                 // 9596 is the current client readiness report; 9509 is only
                 // reached after its existing dungeon-domain validation.
@@ -2686,7 +2713,7 @@ export class Game {
                 }
                 reconcileMedicine(context)
                 syncMedicineExpiry(context)
-                if (!battleReport) notifyEscBackground(context)
+                if (!battleReport) check('esc-background', notifyEscBackground)
                 // Between Login and EnterGame the previous directory is still
                 // authoritative. Rebuild dependent views at the entry snapshot.
                 const pendingDirectory =
@@ -2694,18 +2721,21 @@ export class Game {
                     state.systemUnlockProgress !== undefined &&
                     state.systemUnlockProgress?.sourceHash !== this.systemUnlocks.model.hash
                 const notifySystems = !battleReport && !pendingDirectory
-                if (notifySystems) notifySocialWheel(context)
+                if (notifySystems) check('social-wheel', notifySocialWheel)
                 if (notifySystems) notifyPamiMail(context, e.name)
                 if (!battleReport) notifyNovicePack(context, e.name)
-                if (notifySystems) notifyJourney(context, e.name)
+                if (notifySystems) {
+                    if (journeyNamed(e.name)) notifyJourney(context, e.name)
+                    else check('journey', (c) => notifyJourney(c, e.name), journeyTime)
+                }
                 if (!battleReport) {
                     observeActiveCounters(context, activeCountersBefore)
                     observeRepeatStamina(context, activeCountersBefore)
-                    notifyActive(context)
+                    check('active', notifyActive, activeTime)
                 }
                 if ((state.reputationRevision ?? 0) !== reputationRevision)
                     context.pushBefore('CSProtoReputationInfo', reputationSnapshot(this.tables, state))
-                if (!battleReport) this.noviceTasks?.notify(context)
+                if (!battleReport) check('novice-tasks', (c) => this.noviceTasks?.notify(c))
                 if ((state.playerCardRevision || 0) !== cardRevision)
                     context.pushBefore('CSProtoStandPlatesBagInfo', playerCardSnapshot(this.tables, state))
                 if (household) {
@@ -2751,17 +2781,19 @@ export class Game {
                 )
                     refreshHomeWorkState(this.tables, state, now, session.token)
                 if (e.name === 'CSProtoPlayerCustomData') this.finishPendingCharacterTask(context)
-                if (!battleReport) this.recoverCompletedCampaignTasks(context)
+                if (!battleReport) check('campaign-tasks', (c) => this.recoverCompletedCampaignTasks(c))
                 if ((state.taskItemRevision ?? 0) !== taskItemRevision)
                     context.pushBefore('CSProtoTaskSync', taskItemSnapshot(state))
                 syncCurrencyMirrors(state.player)
-                observeSettled(resident, 'link-power', state, linkPower)
+                settleLinkPower()
                 let updatedTasks = []
-                observeSettled(resident, 'task-progress', state, (view) => {
-                    const changed = refreshTaskProgress(this.tables, view)
-                    if (view === state) updatedTasks = changed
-                    return changed.length > 0
-                })
+                if (watch) updatedTasks = check('task-progress', (c) => refreshTaskProgress(c.tables, c.state))
+                else
+                    observeSettled(resident, 'task-progress', state, (view) => {
+                        const changed = refreshTaskProgress(this.tables, view)
+                        if (view === state) updatedTasks = changed
+                        return changed.length > 0
+                    })
                 const visibleUpdates = (
                     (state.taskWorkFoodWitnessRevision ?? 0) !== workTaskRevision ? state.tasks : updatedTasks
                 ).filter(
@@ -2771,11 +2803,16 @@ export class Game {
                 )
                 if (visibleUpdates.length) context.push('CSProtoTaskSync', { tasks: visibleUpdates })
                 const levelChanged = readDraftField(state.player, 'basic_info').lv !== playerLevelBefore
-                const activityGuides = notifySystems ? this.activities.ensureGuideTasks(state, now) : []
+                const activityGuides = notifySystems
+                    ? check('guide-tasks', (c) => this.activities.ensureGuideTasks(c.state, now), guideTime)
+                    : []
                 const newTasks =
                     battleReport && !levelChanged
                         ? []
-                        : [...activityGuides, ...unlockAutomaticTasks(this.tables, state, now)]
+                        : [
+                              ...activityGuides,
+                              ...check('unlock-tasks', (c) => unlockAutomaticTasks(c.tables, c.state, now)),
+                          ]
                 if (newTasks.length)
                     context.push('CSProtoTaskSync', { ...taskSnapshot(this.tables, state), new_task_ids: newTasks })
                 else if (levelChanged) {
@@ -2802,13 +2839,13 @@ export class Game {
                     technologyPoints(this.tables, state)
                     state.homeRevision = (state.homeRevision || 0) + 1
                 }
-                if (!battleReport && prepareTaskScenes(this.tables, state)) {
+                if (!battleReport && check('task-scenes', (c) => prepareTaskScenes(c.tables, c.state))) {
                     markAchievementSource(state, 'pet-roster')
                     markAchievementSource(state, 'hero-roster')
                     worldSync({ ...context, push: context.pushBefore })
                     syncBattle({ ...context, push: context.pushBefore })
                 }
-                if (!battleReport && expireTaskTrialGroup(this.tables, state)) {
+                if (!battleReport && check('trial-group', (c) => expireTaskTrialGroup(c.tables, c.state))) {
                     context.pushBefore('CSProtoTrialDatas', trialPayload(state))
                     context.pushBefore('CSProtoSyncPlayerData', {
                         heros_info: state.player.heros_info,
@@ -2816,7 +2853,7 @@ export class Game {
                     })
                     syncBattle({ ...context, push: context.pushBefore })
                 }
-                if (!battleReport) refreshRandomHabitats(context)
+                if (!battleReport) check('habitats', refreshRandomHabitats)
                 refreshWorldEnemyRespawns(context, { checkBlocked: !battleReport })
                 const mountAcquisition =
                     !battleReport &&
@@ -2828,7 +2865,7 @@ export class Game {
                     (state.petRevision ?? 0) !== petRevision ? observePetExploration(this.tables, state, now) : null
                 const reportRewardsChanged = !battleReport && settlePetHandbookReports(this.tables, state)
                 if (!battleReport) preparePetHandbook(this.tables, state)
-                if (notifySystems) notifyBattlePassTasks(context)
+                if (notifySystems) check('battle-pass', notifyBattlePassTasks, battlePassTime)
                 // Survey reads the same settled acquisition fact as11020.
                 // Publish after settlement, including hatch/evolution/reward
                 // producers that are not named CatchPet or GMCommand.
@@ -2917,7 +2954,8 @@ export class Game {
                               }),
                           ]
                         : []
-                observeSettled(resident, 'home-stage', state, (view) => reconcileHomeStage(this.tables, view))
+                if (watch) check('home-stage', (c) => reconcileHomeStage(c.tables, c.state))
+                else observeSettled(resident, 'home-stage', state, (view) => reconcileHomeStage(this.tables, view))
                 if (!battleReport) finishStamina(this.tables, state, now)
                 if (!battleReport) observeMountNoFood(context)
                 if (battleReport || combatNotice) {
@@ -2931,7 +2969,7 @@ export class Game {
                     (state.homeRevision || 0) !== homeRevision
                         ? observeCollectionExploration(this.tables, state, now)
                         : null
-                if (!battleReport) refreshPendingFruitTreeStars(this.tables, state)
+                if (!battleReport) check('fruit-stars', (c) => refreshPendingFruitTreeStars(c.tables, c.state))
                 // Building this message settles technology and fills defaults in
                 // place. A battle report still shares its home with saved data.
                 if (battleReport && (state.homeRevision || 0) !== homeRevision) state.home = copyData(state.home)

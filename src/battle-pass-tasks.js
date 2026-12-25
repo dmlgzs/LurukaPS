@@ -13,14 +13,23 @@ import { mainEntrustClearRule, mainEntrustClearKey, mainEntrustClearPeriodValue 
 import { ErrorCode } from './error-codes.js'
 import { readDraftField } from './query-draft.js'
 import { ensure } from './handlers/common.js'
-import { battlePassModel, battlePassRow, prepareBattlePass, readBattlePass, requireBattlePass } from './battle-pass.js'
+import {
+    activeBattlePass,
+    battlePassModel,
+    battlePassRow,
+    prepareBattlePass,
+    readBattlePass,
+    requireBattlePass,
+} from './battle-pass.js'
 import { battlePassLevelInfo } from './battle-pass-buy-level.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
 import { battlePassAbyssRule, battlePassAbyssValue } from './battle-pass-abyss.js'
 import { reconcileBattlePassGachaHistory } from './battle-pass-gacha-history.js'
 import { reconcileBattlePassOrderHistory } from './battle-pass-order-history.js'
-import { kiboSurveyTaskRule, kiboSurveyTaskValue } from './activity-kibo-survey.js'
+import { kiboSurveyPeriod, kiboSurveyTaskRule, kiboSurveyTaskValue } from './activity-kibo-survey.js'
+import { activeAbyssRotation } from './abyss-rotation.js'
+import { abyssTables } from './abyss-catalog.js'
 import {
     productionProgressRule,
     productionProgressPeriodKey,
@@ -392,6 +401,22 @@ export function notifyChangedBattlePassTasks(c) {
     if (signature === prepared.ledger.taskSignature) return false
     pushTaskSnapshot(c, prepared, data, signature)
     return true
+}
+// Everything in the comparison below that changes with time alone.
+export function battlePassPeriod(tables, now) {
+    const season = activeBattlePass(tables, now)
+    if (!season) return ''
+    const model = battlePassTaskModel(tables),
+        rules = model.rows.flatMap((row) => row.showRules ?? []).filter(([kind]) => kind === 16075)
+    return [
+        season.row.id,
+        season.start,
+        Math.floor((now + (8 - model.hour) * 3600) / 86400),
+        model.visibilityTimes.filter((time) => time <= now).length,
+        ...rules.map(([, id]) => Number(conditionTimeValue(tables, id, now))),
+        model.abyssLevelIds.length ? activeAbyssRotation(abyssTables(tables), now)?.id : 0,
+        ...model.surveyIds.map((id) => kiboSurveyPeriod(tables, id, now)),
+    ].join(':')
 }
 export function notifyBattlePassTasks(c) {
     // Most requests change none of the sources. Open the ledger only then.

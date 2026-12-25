@@ -71,6 +71,16 @@ export class ActivityCatalog {
     taskDone(state, id) {
         return (readDraftField(state, 'taskRecords') ?? []).some((r) => r.task_id === id && r.count > 0)
     }
+    // Which guides are open; the only thing below that changes with time alone.
+    guidePeriod(now) {
+        return this.rows
+            .filter((row) => row.guideTaskId)
+            .map((row) => {
+                const w = this.window(row, now)
+                return Number(now >= w.start_time && now <= w.end_time)
+            })
+            .join('')
+    }
     ensureGuideTasks(state, now) {
         const added = []
         for (const row of this.rows) {

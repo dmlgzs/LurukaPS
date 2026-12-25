@@ -4,7 +4,7 @@ import { ensure } from './handlers/common.js'
 import { deliveryKey } from './task-delivery.js'
 import { guidedConditionValue, guidedWorkFoodRule } from './guided-conditions.js'
 import { workFraction, workCompare, workSerialize } from './production-work-fractions.js'
-import { readDraftField } from './dirty-rows.js'
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
 
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -146,8 +146,10 @@ function validateWitness(state, record, context, rule) {
 
 // Pure and narrow: no task scan when no managed production/usable stock exists.
 export function captureWorkFoodTaskSnapshot(state, policy, getGraphs) {
-    if (!state.tasks?.length || !state.home || !Array.isArray(policy?.scope)) return null
-    const jobs = Object.values(state.home.productionJobs ?? {})
+    const tasks = readDraftField(state, 'tasks'),
+        home = readDraftBranch(state, 'home')
+    if (!tasks?.length || !home || !Array.isArray(policy?.scope)) return null
+    const jobs = Object.values(readDraftField(home, 'productionJobs') ?? {})
     if (
         !jobs.some(
             (queue) =>
@@ -161,7 +163,7 @@ export function captureWorkFoodTaskSnapshot(state, policy, getGraphs) {
     )
         return null
     if (
-        !state.home.builds?.some(
+        !readDraftField(home, 'builds')?.some(
             (build) =>
                 build.build_type === 6 &&
                 build.locate &&
@@ -173,7 +175,7 @@ export function captureWorkFoodTaskSnapshot(state, policy, getGraphs) {
     const graphs = getGraphs(),
         stockBefore = snapshot(state),
         candidates = []
-    for (const task of state.tasks) {
+    for (const task of tasks) {
         const ready =
             task.nodes?.filter((node) => node.client_before === true && !task.finish_nodes?.includes(node.node_id)) ??
             []
@@ -191,7 +193,7 @@ export function captureWorkFoodTaskSnapshot(state, policy, getGraphs) {
                 if (value < rule.target) return
                 candidates.push({
                     context: { taskId: task.task_id, nodeId: node.node_id, index },
-                    epoch: state.taskEpochs?.[task.task_id] ?? 0,
+                    epoch: readDraftField(state, 'taskEpochs')?.[task.task_id] ?? 0,
                     condition: structuredClone(condition),
                     rule,
                     value,

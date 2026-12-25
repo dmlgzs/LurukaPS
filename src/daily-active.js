@@ -75,6 +75,15 @@ function keys(data, now) {
     const day = Math.floor((Math.floor(now) + (8 - data.hour) * 3600) / 86400)
     return { day, week: Math.floor((day + 4 - data.weekday) / 7) }
 }
+// Both periods begin with a day. Counters do not depend on time otherwise; any
+// other kind of condition might.
+export function activePeriod(tables, now) {
+    const data = activeCatalogue(tables)
+    data.counted ??= data.rows.every((row) =>
+        row.conditionProgram.leaves.every((leaf) => leaf.sourceKey === 'period-counter'),
+    )
+    return data.counted ? keys(data, now).day : now
+}
 const fresh = (key) => ({ key, counts: {}, claimed: [], rewardIds: [], active: 0, notices: [] })
 export function activePeriodDue(tables, state, now) {
     const current = keys(activeCatalogue(tables), now)

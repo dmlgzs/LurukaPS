@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { worldView, putWorld } from './world-object-draft.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 import { taskActionData } from './task-action-data.js'
 import { WorldObjectCatalog } from './world-objects.js'
 
@@ -38,7 +39,9 @@ export function pendingTaskOrganReset(state, taskId, nodeId, config, condition) 
             change.worldMapObjStateType === 0 &&
             change.sceneId === target.sceneId &&
             change.worldMapId === target.npcId &&
-            !state.taskWorldStateActionReceipts?.[receiptKey(state, taskId, nodeId, 'before', index)],
+            !readDraftField(state, 'taskWorldStateActionReceipts')?.[
+                receiptKey(state, taskId, nodeId, 'before', index)
+            ],
     )
 }
 

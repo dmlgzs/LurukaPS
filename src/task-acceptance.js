@@ -1,12 +1,13 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 
 // TaskEntityStoryOpenTask.PlayStoryOver0602e783 accepts any end tag when
 // configured tag<=0; a positive tag must match.6060 is emitted before the
 // real-end callback that requests9850. The unrelated storyIds list is not proof.
 export function taskAcceptStoryCompleted(state, storyId, requiredTag = 0) {
     if (!Number.isSafeInteger(storyId) || storyId <= 0 || !Number.isSafeInteger(requiredTag)) return false
-    return Object.values(state.storyWatches ?? {}).some(
+    return Object.values(readDraftField(state, 'storyWatches') ?? {}).some(
         (watch) =>
             watch?.story_id === storyId &&
             Number.isSafeInteger(watch.tag) &&

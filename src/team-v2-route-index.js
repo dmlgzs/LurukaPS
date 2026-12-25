@@ -54,6 +54,13 @@ class TeamRouteIndex {
         const team = this.#members.get(id)
         return team === undefined ? undefined : { team_id: team }
     }
+    // True only if the committed members are current and this player is none of
+    // them. Every write is signalled at once, so that also holds for reads in a
+    // transaction that wrote nothing here; after any write the answer is no.
+    solo(id) {
+        if (!this.db.inTransaction) this.#refresh()
+        return this.#seen === this.#writes && !this.#members.has(id)
+    }
     route(id, statement) {
         if (this.db.inTransaction) return statement.get(id)
         this.#refresh()

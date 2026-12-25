@@ -172,6 +172,13 @@ export function kiboSurveyTaskRule(tables, tokens) {
     const group = model(tables, tokens[1])
     return !!group && tokens[2] <= group.days.reduce((sum, day) => sum + day.missions.length, 0)
 }
+// The survey day, which decides what counts. It changes with time alone.
+export function kiboSurveyPeriod(tables, systemId, now) {
+    const group = model(tables, systemId)
+    if (!group) return ''
+    const start = activityWindow(tables, group.activity, now).start_time
+    return now >= start ? kiboSurveyCalendar(start, now, group.hour, group.days.length).day : 0
+}
 export function kiboSurveyTaskValue(tables, state, systemId, now, facts = new Map()) {
     const group = model(tables, systemId)
     return group ? snapshot(tables, state, group, now, facts).taskCount : null

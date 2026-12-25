@@ -1,5 +1,6 @@
 import { copyData, equalData } from './plain-data.js'
 import { requestRowWrite } from './request-writes.js'
+import { observedReads } from './dirty-rows.js'
 export function aliasWorldDraft(source, target) {
     if (drafts.has(source)) drafts.set(target, drafts.get(source))
 }
@@ -45,7 +46,7 @@ export function reinsertedWorldKeys(rows) {
     return changes.get(rows)?.moved
 }
 export function worldView(state) {
-    return draftOf(state)?.rows ?? state.worldObjects
+    return draftOf(state)?.rows ?? observedReads.get(state)?.('worldObjects') ?? state.worldObjects
 }
 export function hasWorldDraft(state) {
     return !!draftOf(state)

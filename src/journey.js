@@ -29,6 +29,8 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { taskNodeCompleted } from './tasks.js'
 import { conditionTimeValue } from './condition-time.js'
+import { activeAbyssRotation } from './abyss-rotation.js'
+import { abyssTables } from './abyss-catalog.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { guidedConditionValue } from './guided-conditions.js'
 import { grantRewards, parseRewards } from './rewards.js'
@@ -824,6 +826,13 @@ function sourceRevisions(state, model, now) {
         activeTasks: [...activeTaskFacts(model, state)].sort((a, b) => a - b).join(','),
         conditionTimes: [...model.timeFacts(now)].map(([id, open]) => `${id}:${Number(open)}`).join(','),
     }
+}
+// Requests whose name alone makes notifyJourney() look at some targets.
+export const journeyNamed = (name) => /Journey|GM/.test(name) || dirtyKinds.some(([pattern]) => pattern.test(name))
+// Everything in sourceRevisions() that changes with time alone.
+export function journeyPeriod(tables, now) {
+    const times = [...journeyModel(tables).timeFacts(now).values()]
+    return `${activeAbyssRotation(abyssTables(tables), now)?.id}:${times.map(Number).join('')}`
 }
 export function notifyJourney(c, protocolName) {
     const model = journeyModel(c.tables)
