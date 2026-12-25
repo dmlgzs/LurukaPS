@@ -37,6 +37,7 @@ import { randomUUID, createHash } from 'node:crypto'
 import { PlayerSections, createLegacySections } from './player-sections.js'
 import { Worker } from 'node:worker_threads'
 import { ErrorCode } from './error-codes.js'
+import { isSealedWrite } from './borrowed-state.js'
 import { publicProfile } from './public-profile.js'
 import { profileColumns, coreProfile, coreBasic } from './player-core-layout.js'
 import Database from 'better-sqlite3'
@@ -1487,7 +1488,30 @@ export class Store {
             },
         }
     }
-    transact(
+    // Drafts borrow published data that a request is not expected to write. If
+    // one does, its attempt is discarded whole, like any failed request, and
+    // runs once more on a copy that borrows nothing. Without a listener, as in
+    // tests, the write stays an error.
+    transact(id, messageId, fn, options = {}) {
+        try {
+            return this.#transact(id, messageId, fn, options)
+        } catch (error) {
+            const { defer, skipUnchanged, fork, local, managedRows } = options
+            if (!this.onBorrowedWrite || !isSealedWrite(error)) throw error
+            if (this.commitHook || !(fork || local || managedRows || skipUnchanged)) throw error
+            this.onBorrowedWrite(id, messageId, error)
+            const { persistWhen, logDeferred, commitOwner, asyncCommit } = options
+            return this.#transact(id, messageId, fn, {
+                defer,
+                fork: fork && ((base) => fork(structuredClone(base), true)),
+                persistWhen,
+                logDeferred,
+                commitOwner,
+                asyncCommit,
+            })
+        }
+    }
+    #transact(
         id,
         messageId,
         fn,

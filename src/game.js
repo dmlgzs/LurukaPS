@@ -765,8 +765,13 @@ function priorIds(rows = [], field = 'guid') {
 function ledgerChanged(previous, current) {
     return previous !== current && JSON.stringify(previous) !== JSON.stringify(current)
 }
-function forkV5Report(base) {
+function forkV5Report(base, owned = false) {
     const state = forkBattleReport(base, true)
+    // A redone report may write anywhere, including lists normally sealed.
+    if (owned) {
+        state.player.basic_info = copyData(base.player.basic_info)
+        state.tasks = copyData(base.tasks)
+    }
     const player = state.player
     const original = base.player
     assetsBefore.set(state, { player: original, events: base.taskEvents })
@@ -2406,11 +2411,19 @@ export class Game {
             e.name === 'CSProtoBattleInfoReduce' && deferredMessages.has(e.name)
                 ? this.teamV2.readBattleRouting(session.id)
                 : undefined
-        let projections
+        let projections,
+            attempted = false
         return this.store.transact(
             session.id,
             e.id,
             (state, transaction, published) => {
+                // A battle report is expanded in place, so a redone one starts
+                // again from the bytes the client sent.
+                if (attempted) {
+                    r = this.protocol.decode(e.req, frame.payload)
+                    projections = undefined
+                }
+                attempted = true
                 repairEmptyCampaignRuntime(state)
                 const stageProjection = (key, value) =>
                     (projections ??= new RequestProjections(this, session, now)).set(key, value)
@@ -3223,7 +3236,7 @@ export class Game {
                             e.name === 'CSProtoBattleInfoReduce'
                                 ? this.store.layoutVersion === 5
                                     ? forkV5Report
-                                    : forkBattleReport
+                                    : (base) => forkBattleReport(base)
                                 : deferredMessages.has(e.name)
                                   ? (base) => forkAchievementSources(base, forkWithoutPets(base), true)
                                   : undefined,

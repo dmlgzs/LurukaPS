@@ -4,6 +4,10 @@ import { copyFields } from './shared-draft.js'
 // that fact per report; allocate editors and copies only on an actual write.
 const borrowed = new WeakSet()
 const editors = new WeakMap()
+// V8 and JavaScriptCore word a write to sealed data differently.
+const sealedWrite =
+    /^(Cannot assign to read only property|Cannot (add|define) property .* is not extensible|Cannot delete property|Cannot redefine property|Cannot set property .* only a getter|Attempted to assign to readonly property|Attempting to define property on object that is not extensible|Attempting to change value of a readonly property|Unable to delete property|Array length is not writable)/
+export const isSealedWrite = (error) => error instanceof TypeError && sealedWrite.test(error.message)
 export function markBorrowedState(state) {
     borrowed.add(state)
     return state

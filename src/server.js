@@ -142,6 +142,14 @@ export async function startServer(config, logger = console) {
         config.database === ':memory:' && !config.diagnosticsForTests ? null : config.diagnosticsFile,
         logger,
     )
+    const borrowedWrites = new Set()
+    store.onBorrowedWrite = (id, messageId, error) => {
+        const place = String(error.stack ?? error.message).slice(0, 2048)
+        if (borrowedWrites.has(place) || borrowedWrites.size >= 256) return
+        borrowedWrites.add(place)
+        const name = protocol.byId.get(messageId)?.name ?? messageId
+        logger.warn(`[borrowed-write] ${name} was redone on a private copy: ${place}`)
+    }
     const sockets = new Set(),
         owners = new Map(),
         sessions = new Map()
