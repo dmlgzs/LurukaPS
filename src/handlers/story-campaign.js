@@ -298,7 +298,7 @@ function creditStoryCampaign(c, dungeonId) {
     const teaching = c.state.storyCampaign?.teaching_id
     if (teaching) {
         const activityChanged = creditActivityTeaching(c.tables, c.state, c.state.storyCampaign)
-        const records = (c.state.teachingRecords ??= [])
+        const records = readDraftField(c.state, 'teachingRecords') ?? []
         if (records.includes(teaching)) {
             if (activityChanged) c.activityCatalog.notify(c, true)
             return activityChanged
@@ -306,8 +306,8 @@ function creditStoryCampaign(c, dungeonId) {
         const train = c.tables.get('train_task').find((row) => row.taskid === teaching)
         ensure(train, 'Unknown teaching task', ErrorCode.TrainTaskConfNone)
         c.state.storyCampaign.rewards = grantRewards(c.tables, c.state, parseRewards(train.passReward))
-        records.push(teaching)
-        c.pushBefore('CSProtoTeachInfoSync', { u32s: records })
+        c.state.teachingRecords = [...records, teaching]
+        c.pushBefore('CSProtoTeachInfoSync', { u32s: c.state.teachingRecords })
         c.pushBefore('CSProtoSyncPlayerData', c.state.player)
         if (activityChanged) c.activityCatalog.notify(c, true)
         return true
