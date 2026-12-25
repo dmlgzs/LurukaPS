@@ -3,17 +3,17 @@
     "clientVersion": "1.0.0",
     "source": {
         "azurconfig": {
-            "packageVersion": "3217420",
-            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+            "packageVersion": "35614636",
+            "sha256": "dd7c45cd24c2b4bd043c4ca6db1ca6acf3526b6ff36b7f194f09f0d42ebe7f0b"
         },
         "vstring": {
-            "packageVersion": "3217420",
-            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+            "packageVersion": "35614636",
+            "sha256": "148bc000c1093d1d050e3df9d55d7dc431a0863ec4dd3718190912fa4e04264e"
         },
-        "schemaSha256": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
-        "assemblySha256": "7caa834e06c6b4bdc6a2d0300f20cc88314102895a9abbfd5342c339b3d74ae0",
+        "schemaSha256": "aace75e8c4cde0621af0293a550b07a14c540a4310c3bef61d68c89ee612472b",
+        "assemblySha256": "a7ac36323cb2507028bab1bca56919dc474f1befeaa2a80ed5647a4cd63c2435",
         "tables": {
-            "hero_grade": "bbfd63a0425df469a89babf32b8c545d29c915838b910b3c50673b0e7649a900",
+            "hero_grade": "c5f89a73e0a42fadc111e7c2c374b3a1bb5a39039050fb5263db47c96ddf7708",
             "hero_grade_effect": "e59971e7f571b5d45e75a19dc7d8f253e8ef6c009a5863f159775cc6593c0b4c"
         }
     },
@@ -208,6 +208,14 @@
             "snapshot": false,
             "isLasting": false,
             "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_103002453.asset",
+            "local_id": "0"
+        },
+        "104001061": {
+            "id": 104001061,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_104001061.asset",
             "local_id": "0"
         },
         "107001280": {
