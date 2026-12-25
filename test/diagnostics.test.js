@@ -5,6 +5,47 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { ProtocolDiagnostics, redactRequest } from '../src/diagnostics.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('unexpected dispatch exceptions retain bounded stacks without expanding normal rejection logs', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azur-diag-stack-'))
+    try {
+        const file = path.join(dir, 'errors.jsonl'),
+            log = new ProtocolDiagnostics(file)
+        function readonlyStateWrite() {
+            const row = Object.freeze({ active: false })
+            row.active = true
+        }
+        let failure
+        try {
+            readonlyStateWrite()
+        } catch (error) {
+            failure = error
+        }
+        assert(failure instanceof TypeError)
+        log.record({ error: failure })
+        const error = new TypeError('readonly')
+        error.stack = 'TypeError: readonly\n' + 'x'.repeat(20000)
+        log.record({ error })
+        log.record({ error: Object.assign(new Error('rejected'), { code: ErrorCode.InvalidTarget }) })
+        log.record({ phase: 'framing', error: failure })
+        const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse)
+        assert.match(rows[0].stack, /readonlyStateWrite/)
+        assert.equal(rows[0].error_code, null)
+        assert.equal(rows[1].stack.length, 8192)
+        assert.equal(rows[2].stack, undefined)
+        assert.equal(rows[3].stack, undefined)
+        const limitedFile = path.join(dir, 'limited.jsonl'),
+            limited = new ProtocolDiagnostics(limitedFile, console, { maxEntryBytes: 1200 })
+        limited.record({ error })
+        const line = fs.readFileSync(limitedFile, 'utf8')
+        assert(Buffer.byteLength(line) <= 1200)
+        assert.equal(JSON.parse(line).stack_omitted, 'entry size limit')
+    } finally {
+        assert(dir.startsWith(path.join(os.tmpdir(), 'azur-diag-stack-')))
+        fs.rmSync(dir, { recursive: true, force: true })
+    }
+})
 test('request diagnostics redact private fields and bound recursive data', () => {
     const source = {
         purchase_sdk_id: 2001,

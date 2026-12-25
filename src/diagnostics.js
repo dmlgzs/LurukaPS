@@ -60,6 +60,10 @@ export class ProtocolDiagnostics {
                 payload_sha256: frame?.payload ? createHash('sha256').update(frame.payload).digest('hex') : undefined,
                 request,
             }
+            // Runtime exceptions need a source location. Expected protocol
+            // rejections and framing noise keep their compact existing logs.
+            if (phase === 'dispatch' && entry.error_code === null && typeof error?.stack === 'string')
+                entry.stack = error.stack.slice(0, 8192)
             if (error?.arenaSpContext) entry.arena_sp = redactRequest(error.arenaSpContext)
             if (error?.interactionContext) entry.interaction = redactRequest(error.interactionContext)
             if (phase === 'framing') {
@@ -70,6 +74,11 @@ export class ProtocolDiagnostics {
             if (Buffer.byteLength(line) > this.maxEntryBytes) {
                 entry.request = { omitted: 'entry size limit' }
                 line = JSON.stringify(entry) + '\n'
+                if (entry.stack && Buffer.byteLength(line) > this.maxEntryBytes) {
+                    delete entry.stack
+                    entry.stack_omitted = 'entry size limit'
+                    line = JSON.stringify(entry) + '\n'
+                }
             }
             fs.mkdirSync(path.dirname(this.filename), { recursive: true })
             const size = fs.existsSync(this.filename) ? fs.statSync(this.filename).size : 0
