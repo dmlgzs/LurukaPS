@@ -292,7 +292,7 @@ export class Store {
             const known = new Set(paths.map((path) => path.join('.')))
             for (const path of earlier) if (!known.has(path.join('.'))) paths.push(path)
         }
-        return this.#packFields(id, draft.patched(paths), draft, base, paths, connection, !pending)
+        return this.#packFields(id, draft.patched(paths), draft, base, paths, connection)
     }
     // The same for state that waited for the next timed save.
     #waitingSnapshot(id, draft, connection) {
@@ -304,7 +304,7 @@ export class Store {
         if (paths) return this.#packFields(id, copyChanged(draft.state, paths), draft, base, paths, connection)
     }
     // `state` is private and differs from `base`, the committed one, in `paths`.
-    #packFields(id, state, draft, base, paths, connection, settled = this.#adopted.has(base)) {
+    #packFields(id, state, draft, base, paths, connection) {
         const { revision } = draft,
             live = this.#journals.get(id)
         if (paths.length > 96 || (live ? live.revision !== revision : base.combat?.breakDamageElements)) return
@@ -365,7 +365,8 @@ export class Store {
             values,
             energy,
         })
-        if (settled) this.#adopted.add(state)
+        // A decoded state has copies of its own, which adopt() still replaces.
+        if (this.#adopted.has(base)) this.#adopted.add(state)
         this.#savedStates.set(snap.index, forkAchievementSources(draft.state, state, true))
         return snap
     }

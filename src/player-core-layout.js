@@ -82,6 +82,10 @@ function merge(root, chunk) {
 export const isContextField = (name) => contextKeys.includes(name)
 export const isCoreField = (name, owner) =>
     fields.some((f) => f.owner === owner && f.field === name) || (owner === 'root' && allocatorKeys.includes(name))
+// The columns that describe basic_info and the balances mirrored from it.
+export const walletColumns = fields.flatMap(({ owner, field }, i) =>
+    owner === 'basic' || owner === 'attributes' || field === 'basic_extra' ? i : [],
+)
 export const coreColumns = fields.map((f) => f.column)
 export function requestCoreSources(changes) {
     const paths = []
@@ -117,6 +121,18 @@ export function movementCore(previous, world) {
     if (context === previous[contextColumn]) return previous
     const next = previous.slice()
     next[contextColumn] = context
+    return next
+}
+const allocatorColumn = coreColumns.indexOf('allocators')
+export const isAllocator = (name) => allocatorKeys.includes(name)
+// Every allocator shares one column.
+export function allocatorCore(previous, state) {
+    const kept = {}
+    for (const key of allocatorKeys) if (Object.hasOwn(state, key)) kept[key] = state[key]
+    const value = Object.keys(kept).length ? JSON.stringify(kept) : null
+    if (value === previous[allocatorColumn]) return previous
+    const next = previous.slice()
+    next[allocatorColumn] = value
     return next
 }
 export const profileColumns = fields

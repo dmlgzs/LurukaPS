@@ -24,8 +24,11 @@ import {
     columnWriter,
     completeRequestContext,
     requestCoreSources,
+    allocatorCore,
+    isAllocator,
     isContextField,
     isCoreField,
+    walletColumns,
 } from './player-core-layout.js'
 import {
     createCollections,
@@ -1220,6 +1223,8 @@ function encodeRow(previous, changes, order, k, kind, key, value, ordinal, held)
     }
     return row
 }
+const bagItems = 'player.sbag_infos.items'
+const walletFields = new Set(['basic_info', 'attr_infos', 'sbag_infos'])
 const positionFields = new Set(['pos', 'angle', 'area_id'])
 const isLocated = (name) => Object.hasOwn(location, name) || isCoreField(name, 'world')
 // These decide how the rest of the battle is stored.
@@ -2210,7 +2215,7 @@ export class CombatLayout {
                 positionFields.has(name) ||
                 !(isLocated(name) || this.#layouts.has('world.' + name))
             )
-        if (branch === 'player') return name === 'heros_info'
+        if (branch === 'player') return name === 'heros_info' || walletFields.has(name)
         if (branch) return this.#collectionRoot(branch)
         if (!this.#splitRoots) {
             this.#splitRoots = new Set([
@@ -2220,7 +2225,7 @@ export class CombatLayout {
                 ...linkedRoots,
             ])
         }
-        return !this.#splitRoots.has(name) && !isCoreField(name, 'root')
+        return isAllocator(name) || (!this.#splitRoots.has(name) && !isCoreField(name, 'root'))
     }
     #splitRoots
     // The collections below one root, for roots that hold no equipment links.
@@ -2262,7 +2267,8 @@ export class CombatLayout {
             next = new Map()
         let { chars, core, groups, position, tails, collections } = previous,
             world = false,
-            moved = false
+            moved = false,
+            allocated = false
         const set = (k, row, old) => {
             // A row that moved to the end of its kind is also listed there.
             if (old && old.ordinal !== row.ordinal) rows.delete(k)
@@ -2348,7 +2354,6 @@ export class CombatLayout {
             const part = Object.hasOwn(state, root) ? { [root]: state[root] } : {},
                 found = packCollections(part, previous.collections, freeze, undefined, plan)
             packed.push(...found.changes)
-            const changed = new Map()
             for (const name of plan.keys()) {
                 const old = previous.collections.get(name),
                     now = found.groups.get(name)
@@ -2358,14 +2363,43 @@ export class CombatLayout {
                 if (now) collections.set(name, now)
                 else collections.delete(name)
                 chars += (now?.chars ?? 0) - (old?.chars ?? 0)
-                if (now) changed.set(name, now)
             }
             if (put('ext.root', root, found.rest) === false) return false
-            if (changed.size) {
+            // Unchanged collections are shared again too, not kept as copies.
+            if (found.groups.size) {
                 const draft = new SharedDraft(part)
-                adoptCollections(draft, { collections: changed }, freeze)
+                adoptCollections(draft, { collections: found.groups }, freeze)
                 state[root] = draft.state[root]
             }
+            return true
+        }
+        // Balances are stored once for basic_info and its mirror in attr_infos.
+        const wallet = () => {
+            const { basic_info, attr_infos, sbag_infos } = state.player,
+                old = base.player
+            if (![basic_info, attr_infos, sbag_infos, old.basic_info, old.attr_infos, old.sbag_infos].every(object))
+                return false
+            const part = { player: { basic_info, attr_infos, sbag_infos } },
+                plan = new Map([[bagItems, this.#layouts.get(bagItems)]]),
+                found = packCollections(part, previous.collections, freeze, undefined, plan),
+                items = found.groups.get(bagItems),
+                columns = packCore(found.rest)
+            if (!items || !previous.collections.has(bagItems)) return false
+            packed.push(...found.changes)
+            counts.set(bagItems, found.sizes[bagItems])
+            if (items !== previous.collections.get(bagItems)) {
+                if (collections === previous.collections) collections = new Map(collections)
+                collections.set(bagItems, items)
+                chars += items.chars - previous.collections.get(bagItems).chars
+            }
+            const draft = new SharedDraft(part)
+            adoptCollections(draft, { collections: found.groups }, freeze)
+            state.player.sbag_infos = draft.state.player.sbag_infos
+            core = core.slice()
+            for (const i of walletColumns) core[i] = columns[i]
+            if (Object.keys(found.rest.player.basic_info).length) return false
+            for (const name of ['attr_infos', 'sbag_infos'])
+                if (put('ext.player', name, found.rest.player) === false) return false
             return true
         }
         const done = new Set()
@@ -2373,7 +2407,8 @@ export class CombatLayout {
             if (this.#collectionRoot(branch)) {
                 if (!done.has(branch) && !collected(branch)) return
                 done.add(branch)
-            } else if (name === undefined) {
+            } else if (name === undefined && isAllocator(branch)) allocated = true
+            else if (name === undefined) {
                 const kind = byRoot.get(branch) ?? (businessReceipts.has(branch) ? branch : undefined)
                 if (kind) {
                     const a = base[branch],
@@ -2387,6 +2422,9 @@ export class CombatLayout {
                 if (isContextField(name)) world = true
                 else if (positionFields.has(name)) moved = true
                 else if (put('ext.world', name, state.world) === false) return
+            } else if (branch === 'player' && walletFields.has(name)) {
+                if (!done.has('wallet') && !wallet()) return
+                done.add('wallet')
             } else if (branch === 'player') {
                 const a = base.player.heros_info,
                     b = state.player.heros_info
@@ -2438,6 +2476,7 @@ export class CombatLayout {
             } else if (!connectionOnly.has(name) && put('checkpoint', name, state.combat) === false) return
         }
         if (world) core = movementCore(core, state.world)
+        if (allocated) core = allocatorCore(core, state)
         if (moved) {
             // Only plain coordinates of the shape already stored; see packMovement().
             const { pos } = state.world,

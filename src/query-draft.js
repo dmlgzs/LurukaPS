@@ -245,6 +245,12 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
             } else if (Object.hasOwn(base, key)) return
             const value = view(key),
                 child = branches.get(key)
+            if (known && child && child.state === value && within) {
+                if (child.unchanged()) continue
+                if (!accept(key, within)) return
+                result.push([within, key])
+                continue
+            }
             if (known && child && child.state === value) {
                 const inner = child.touched(accept, key)
                 if (!inner) return
@@ -254,8 +260,7 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
             if (known && value === base[key]) continue
             if (value === undefined) return
             const simple = accept(key, within)
-            const rows = key === 'pets' || key === 'worldObjects'
-            if (known && !rows && equalData(value, base[key])) continue
+            if (known && equalData(value, base[key])) continue
             if (!simple) return
             result.push(within ? [within, key] : [key])
         }

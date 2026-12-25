@@ -10,9 +10,15 @@ import { Store } from '../src/store.js'
 
 const seed = () => ({
     player: {
-        basic_info: { id: 1, lv: 5 },
+        basic_info: { id: 1, lv: 5, gold: 50, title: 'kept' },
+        attr_infos: { attrs: [{ attr_id: 2, attr_val: '50' }] },
+        sbag_infos: { items: [{ guid: '71', itemid: 5, itemnum: 9, itemtype: 3 }] },
         heros_info: { heros: [], battle_infos: [{ hero_id: '11', hp: 90 }] },
     },
+    pets: [
+        { guid: '21', config_id: 3, lv: 1 },
+        { guid: '22', config_id: 4, lv: 2 },
+    ],
     world: { map_id: 100, pos: { x: 1, y: 2, z: 3 }, angle: 7, area_id: 4, pause: { operate: false } },
     combat: {
         map_id: 100,
@@ -177,6 +183,17 @@ test('a few changed fields are saved without the rest and read back the same', (
         (s) => void (s.itemAcquisitionCounts['3:2'] = 5),
         (s) => void (s.journey.targets[2] = { value: 3 }),
         (s) => void (s.journey.traceId = 4),
+        (s) => void (s.nextItemGuid = '77'),
+        (s) => void (s.player.basic_info.lv = 6),
+        (s) => {
+            s.player.basic_info.gold = 70
+            s.player.attr_infos.attrs[0].attr_val = '70'
+        },
+        (s) => void s.player.attr_infos.attrs.push({ attr_id: 700, attr_val: '3' }),
+        (s) => void (s.player.sbag_infos.items[0].itemnum = 4),
+        (s) => void s.player.sbag_infos.items.push({ guid: '78', itemid: 6, itemnum: 1, itemtype: 3 }),
+        (s) => void s.player.sbag_infos.items.shift(),
+        (s) => void (s.pets[1].lv = 9),
         (s) => void (s.first = { a: 1 }),
         (s) => void (s.second = 2),
         (s) => void delete s.first,
@@ -188,17 +205,16 @@ test('a few changed fields are saved without the rest and read back the same', (
         change(expected)
         return short(change)
     })
-    assert.ok(taken.filter(Boolean).length >= 22, taken.join())
+    assert.ok(taken.filter(Boolean).length >= 30, taken.join())
     assert.deepEqual(store.load(1).state, expected)
     const order = Object.keys(reopened())
     assert.ok(order.indexOf('second') < order.indexOf('first'), 'a field added again comes last')
     assert.deepEqual(reopened(), expected)
     // Anything it does not know is still saved in full.
     for (const change of [
-        (s) => void (s.player.basic_info.lv = 6),
+        (s) => void (s.player.settings = { quality: 1 }),
         (s) => void (s.world.weather = 2),
         (s) => void (s.combat.runtimeEpoch = 5),
-        (s) => void (s.nextItemGuid = '77'),
     ]) {
         change(expected)
         assert.equal(short(change), false, String(change))
@@ -341,4 +357,29 @@ test('a move right after connecting and older files are saved as before', async 
     old.flushPending()
     assert.equal(old.load(1).state.flag, 5)
     old.close()
+})
+
+test('data a request only opened stays shared with the next one', (t) => {
+    const { store, request, short } = open(t)
+    request((s) => void (s.flag = 0))
+    request((s) => void s.flag++)
+    const held = () =>
+            store.read(1, (s) => [s.pets, s.tasks, s.journey.targets, s.player.sbag_infos.items], { cacheKey: {} }),
+        before = held()
+    assert.ok(before.every(Object.isFrozen))
+    // Reading through the plain accessors copies all of it.
+    const change = (s) => {
+        assert.equal(s.pets.length + s.tasks.length + s.player.sbag_infos.items.length, 4)
+        assert.equal(s.journey.targets[1].value, 1)
+        s.flag++
+    }
+    assert.ok(short(change))
+    held().forEach((value, i) => assert.equal(value, before[i]))
+    // One edited pet replaces the list, but not the other pets.
+    assert.ok(short((s) => void (s.pets[0].lv = 8)))
+    const [pets, ...rest] = held()
+    assert.ok(Object.isFrozen(pets))
+    assert.equal(pets[1], before[0][1])
+    assert.equal(pets[0].lv, 8)
+    rest.forEach((value, i) => assert.equal(value, before[i + 1]))
 })
