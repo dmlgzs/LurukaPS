@@ -1053,8 +1053,10 @@ export class Store {
             else {
                 const row = this.#savedRow(id)
                 if (!row) throw Error('Player not found')
+                // An online player's committed state is in memory already.
                 state =
-                    (cacheKey && (this.#sceneRead(id, row) ?? this.#acceptedRead(id, row))) ||
+                    this.#sceneRead(id, row) ??
+                    this.#acceptedRead(id, row) ??
                     this.#decode(id, row, true, cacheKey ? { sessionRead: true } : undefined)
                 // Opt-in snapshots belong to their live owner, not a global
                 // profile cache. Only trusted read-only callbacks may borrow them.
