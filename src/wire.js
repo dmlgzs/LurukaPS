@@ -13,6 +13,25 @@ function transform(buffer) {
     for (let i = 7; i < buffer.length; i++) buffer[i] ^= key[(offset + i - 7) % key.length]
     return buffer
 }
+// A login compresses its packets while other players are still served, before
+// anything is sent. The payload is never written to after encoding.
+const compressedPayloads = new WeakMap()
+function compressPayload(payload) {
+    if (payload.length < 1024) return
+    if (compressedPayloads.has(payload)) return compressedPayloads.get(payload)
+    let compressed
+    try {
+        compressed = compressLz4(payload, MAX_FRAME)
+    } catch (error) {
+        // Incompressible data near the local work budget can exceed the
+        // compressor's bounded scratch output. Never truncate that body.
+        if (!(error instanceof RangeError) || error.message !== 'LZ4 output limit') throw error
+    }
+    return compressed?.length > 0 && compressed.length < payload.length ? compressed : undefined
+}
+export function prepareFrame(payload) {
+    compressedPayloads.set(payload, compressPayload(payload))
+}
 export function encodeFrame(
     { id, seq = 0, pushSeq = 0, error = 0, flag = 0, signature = 0n },
     payload = Buffer.alloc(0),
@@ -21,19 +40,10 @@ export function encodeFrame(
     if (HEADER_SIZE + payload.length > MAX_FRAME) throw Error('Frame exceeds raw size limit')
     validateFlags(flag)
     if (flag & GATE_GCM_FLAG && !gcmCipher) throw Error('Gate GCM key is not installed')
-    if (!(flag & 1) && payload.length >= 1024) {
-        let compressed
-        try {
-            compressed = compressLz4(payload, MAX_FRAME)
-        } catch (error) {
-            // Incompressible data near the local work budget can exceed the
-            // compressor's bounded scratch output. Never truncate that body.
-            if (!(error instanceof RangeError) || error.message !== 'LZ4 output limit') throw error
-        }
-        if (compressed?.length > 0 && compressed.length < payload.length) {
-            payload = compressed
-            flag |= 1
-        }
+    const compressed = flag & 1 ? undefined : compressPayload(payload)
+    if (compressed) {
+        payload = compressed
+        flag |= 1
     }
     const size = HEADER_SIZE + payload.length
     if (size + (gcmCipher ? GATE_GCM_OVERHEAD : 0) > PEER_MAX_FRAME) throw Error('Frame exceeds peer size limit')

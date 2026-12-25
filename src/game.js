@@ -232,7 +232,7 @@ import {
     activePeriodDue,
 } from './daily-active.js'
 import { announcementSnapshot } from './announcements.js'
-import { optimizeSyncPackets, finishPreparedSync } from './sync-delta.js'
+import { prepareSyncPackets, optimizeSyncPackets, finishPreparedSync } from './sync-delta.js'
 import { SyncPlan } from './sync-plan.js'
 import { registerRepeatEvent } from './handlers/repeat-event.js'
 import { claimRepeatFirstPass } from './repeat-event-rewards.js'
@@ -317,6 +317,7 @@ import { registerWorldObjects } from './handlers/world-objects.js'
 import { registerWorldObjectAoi } from './handlers/world-object-aoi.js'
 import { resetWorldObjectAoiSession } from './world-object-aoi.js'
 import { sceneObservation, recordEntryWork } from './scene-observation.js'
+import { prepareFrame } from './wire.js'
 import { monsterSceneChangeUpdates } from './monster-scene-change.js'
 import { registerTransform } from './handlers/transform.js'
 import { registerWorldCombat } from './handlers/world-combat.js'
@@ -968,6 +969,12 @@ function requireProductionWorkModel(state, policy, inspectEpochs = true) {
 // No network protocol, command string or decoded request can supply a handler.
 const administrativeEdits = new WeakMap()
 
+function complete(steps) {
+    let step
+    do step = steps.next()
+    while (!step.done)
+    return step.value
+}
 export class Game {
     reviewProduction(state, now, phase = 'settle', revisionBase) {
         if (!this.productionWorkPolicy) return { changed: false, homeChanged: false, petChanged: false }
@@ -1379,7 +1386,8 @@ export class Game {
         })
         return this.dispatch(session, frame)
     }
-    dispatch(session, frame, commitOwner) {
+    // `pause` lets a login give way to other players between its steps.
+    dispatch(session, frame, commitOwner, pause) {
         if (
             this.equipmentCommand &&
             this.store.activeFlush &&
@@ -1389,7 +1397,7 @@ export class Game {
         const execute = () =>
             withCultRankSource(this.activities.cultRankReader, () =>
                 withPetAcquisitionRequest(() =>
-                    withCurrencySpendingRequest(() => this.dispatchRequest(session, frame, commitOwner)),
+                    withCurrencySpendingRequest(() => this.dispatchRequest(session, frame, commitOwner, pause)),
                 ),
             )
         // Login establishes identity inside the existing atomic route. Stateless
@@ -1443,8 +1451,10 @@ export class Game {
         if (packets?.then) return packets.then((result) => this.finishDispatch(session, frame, result))
         return this.finishDispatch(session, frame, packets)
     }
-    dispatchRequest(session, frame, commitOwner) {
-        const packets = withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame, commitOwner))
+    dispatchRequest(session, frame, commitOwner, pause) {
+        const packets = withGmBattleSession(this.tables, session, () =>
+            this.dispatchRaw(session, frame, commitOwner, undefined, pause),
+        )
         if (packets?.then) return packets.then((result) => this.finishDispatch(session, frame, result))
         return this.finishDispatch(session, frame, packets)
     }
@@ -1464,7 +1474,7 @@ export class Game {
             : undefined
         return optimizeSyncPackets(this.protocol, session, packets, entry?.name, taskId)
     }
-    dispatchRaw(session, frame, commitOwner, acceptedAt) {
+    dispatchRaw(session, frame, commitOwner, acceptedAt, pause) {
         const e = this.protocol.byId.get(frame.id)
         const now = acceptedAt?.now ?? this.clock(),
             arenaNowMs = acceptedAt?.arenaNowMs ?? this.arenaTime(now)
@@ -1522,7 +1532,7 @@ export class Game {
                 return [reply({ open_id: r.open_id, pid: a.id, guid: a.id, server_token: session.token })]
             }
             let resumeArena = false
-            const enter = (state, transaction) => {
+            const enter = function* (state, transaction) {
                 requireProductionWorkModel(state, this.productionWorkPolicy)
                 enterHeroFoodSession(state, now, session.token)
                 restoreWorldTimeProjection(state)
@@ -1534,7 +1544,7 @@ export class Game {
                 resetWorldObjectAoiSession(state, session.token)
                 advanceBulletSourceScope(state)
                 suspendUnavailableTasks(this.tables, state, new TaskGraphs(this.tables))
-                this.legacyMatchTeams.onLogin(session.id)
+                if (!transaction.staged) this.legacyMatchTeams.onLogin(session.id)
                 const previousMapId = state.world.map_id
                 delete state.world.mountActionLifecycle // A login never inherits prior-session exit authorization.
                 delete state.mountNoFoodRuntime
@@ -1552,6 +1562,7 @@ export class Game {
                 delete state.pendingTaskStorySync
                 delete state.taskLiveEditGuards // Retired callbacks are scoped to the previous connection.
                 if (state.storyCampaign) delete state.storyCampaign.task_context_loaded_map
+                yield
                 repairPendingDuelEntry(state, now, this.tables)
                 ensureHome(this.tables, state)
                 ensureReputations(this.tables, state)
@@ -1570,6 +1581,7 @@ export class Game {
                     const point = this.activities.guideReturnPoint(state, now)
                     if (point) Object.assign(state.world, this.tables.position(point))
                 }
+                yield
                 reconcileDuelAreaLevels(this.tables, state)
                 unlockAutomaticTasks(this.tables, state, now)
                 repairMainTaskTrace(this.tables, state)
@@ -1584,23 +1596,28 @@ export class Game {
                 suspendUnavailableHeroFormations(this.tables, state)
                 ensureArenaFormationManager(state)
                 reconcileFormationPets(state)
+                yield
                 upgradeInventory(state)
                 repairHeroAccessorySlots(this.tables, state)
                 rebaseHistoricalWorldObjects(this.tables, state, now)
                 repairSavedWorldRepairs(this.tables, state)
                 reconcileSceneMountState(state, this.tables)
+                yield
                 this.preparePetChoiceState(state)
                 recoverInterruptedFlyTravel(this.tables, state)
                 restartUnprogressedPlayables(state)
                 repairWorldVirtualStates(this.tables, state, state.world.map_id, now)
+                yield
                 settleSimpleProducts(this.tables, state, now)
                 // Everything the home did while nobody was connected.
                 settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy)
+                yield
                 settleRanches(this.tables, state, now, this.rng)
                 settleCollections(this.tables, state, now, this.rng)
                 prepareHomeExchange({ state, tables: this.tables, now, randomInt: this.rng }, { publish: false })
                 recoverStoryCampaignClear({ state, tables: this.tables, now, pushBefore: () => {} })
                 recoverCachedTaskTimeEvent({ state, tables: this.tables, id: session.id, now })
+                yield
                 recoverMissingTaskItems(this.tables, new TaskGraphs(this.tables), state)
                 refreshTaskProgress(this.tables, state)
                 this.recoverCompletedCampaignTasks({
@@ -1612,6 +1629,7 @@ export class Game {
                     push: () => {},
                     pushBefore: () => {},
                 })
+                yield
                 ensureAppearance(this.tables, state)
                 recoverRetiredAbyssRun(this.tables, state, now)
                 prepareTaskScenes(this.tables, state, { login: true })
@@ -1627,6 +1645,7 @@ export class Game {
                     pushBefore: () => {},
                 })
                 ensureStoryCampaignScene(this.tables, state, now)
+                yield
                 ensureCultTrialScene(this.tables, state, now)
                 ensureAbyssScene(this.tables, state, now)
                 if (state.abyssRun?.map_id === state.world.map_id) installAbyssFormation(state)
@@ -1648,10 +1667,12 @@ export class Game {
                 repairSoulEssenceStars(state)
                 refundPendingCatchCards(state)
                 syncCurrencyMirrors(state.player)
+                yield
                 syncLinkPower(this.tables, state)
                 restoreMissingStamina(this.tables, state)
                 repairPetProfiles(this.tables, state, now)
                 repairCaptureCardOrigins(this.tables, state)
+                yield
                 repairPetCatalog(this.tables, state)
                 repairPetModelBindings(this.tables, state)
                 repairMountSelection(this.tables, state)
@@ -1660,14 +1681,17 @@ export class Game {
                     state.mountFlightDefaultsVersion = 1
                 }
                 ensureFlightUnlocked(this.tables, state, now)
+                yield
                 observeWorldPointExploration(this.tables, state, now)
                 observePetExploration(this.tables, state, now)
                 observeCollectionExploration(this.tables, state, now)
                 observeRegionalPlayableExploration(this.tables, state, now)
+                yield
                 observeRegionalPuzzleExploration(this.tables, state, now)
                 observePhotoExploration(this.tables, state, now)
                 upgradeSkillState(this.tables, state)
                 initializePetSignatureUse(state)
+                yield
                 preparePetHandbook(this.tables, state, { force: true })
                 takePetHandbookSync(state)
                 upgradeEggState(state)
@@ -1676,12 +1700,14 @@ export class Game {
                 ensureHomeFarmHouses(this.tables, state)
                 prepareCropOutcomes(this.tables, state, this.rng)
                 preparePerennialCrops(this.tables, state, now)
+                yield
                 prepareDnaTrees(this.tables, state, now)
                 prepareFruitTreeStars(this.tables, state)
                 ensureHomeDormitories(this.tables, state)
                 syncDormResidents(state)
                 dormTopics(this.tables, state, now)
                 if (state.home.dormVisit && !activeDormVisit(this.tables, state)) delete state.home.dormVisit
+                yield
                 reconcileHomeBuildShortcuts(this.tables, state)
                 reconcileHomeCropShortcuts(this.tables, state)
                 if (this.productionWorkPolicy) {
@@ -1690,6 +1716,7 @@ export class Game {
                 } else retimeProduction(this.tables, state, now)
                 if (reconcileHomeAutomation(this.tables, state, now, this.homeAutomationPolicy))
                     if (this.productionWorkPolicy) this.reviewProduction(state, now, 'reconcile')
+                yield
                 retimeRanches(this.tables, state, now)
                 retimeCollections(this.tables, state, now)
                 if (!this.productionWorkPolicy) refreshProduction(state, now)
@@ -1721,6 +1748,7 @@ export class Game {
                     )
                     state.combat.entities[id].catch_finished = true
                 }
+                yield
                 const battle = []
                 recoverBossFirstClears(this.tables, state, now)
                 syncBattle({ state, tables: this.tables, push: (name, value) => battle.push(this.packet(name, value)) })
@@ -1730,6 +1758,7 @@ export class Game {
                     recordLoginDay(this.tables, state, now)
                     recordActivityLoginDays(this.activities, state, now)
                 }
+                yield
                 technologyPoints(this.tables, state)
                 const entryPushes = [],
                     entryContext = {
@@ -1754,19 +1783,49 @@ export class Game {
                     !state.abyssRun
                 )
                     this.clearSoloCampaignMembers(entryContext)
-                const entryPackets = this.teamV2.runs.withSessionEntry(entryContext, () => [
-                    ...this.loginPackets(state, session, r, frame, e.id),
+                yield
+                const own = () => [
                     ...battle,
                     this.packet('SCProtoMedicineInfo', medicineCooldownPayload(state, now)),
                     ...personalBuffFrames(medicineDeliveryPayload({ state, now, tables: this.tables })).map((value) =>
                         this.packet('CSProtoWorldBuffSync', value),
                     ),
                     ...entryPushes,
+                ]
+                if (transaction.staged) {
+                    const login = yield* this.loginStages(state, session, r, frame, e.id)
+                    return { packets: login.packets, shared: login.shared, rest: own() }
+                }
+                const entryPackets = this.teamV2.runs.withSessionEntry(entryContext, () => [
+                    ...this.loginPackets(state, session, r, frame, e.id),
+                    ...own(),
                 ])
                 resumeArena = !!state.multiCampaign?.arena_status
                 return entryPackets
+            }.bind(this)
+            // A full snapshot is not a lightweight replay. The current client
+            // completes task recovery when the EnterGame response is received,
+            // so all snapshots (especially9853) must already have been applied.
+            const placeReply = (packets) => {
+                if (e.name === 'CSProtoEnterGame' && r.reconnect) {
+                    const index = packets.findIndex((packet) => packet.id === e.id && packet.seq === frame.seq)
+                    ensure(index >= 0, 'Full reconnect entry response missing', ErrorCode.GameConfig)
+                    packets.push(...packets.splice(index, 1))
+                }
+                return packets
             }
-            const packets = this.store.transact(session.id, e.id, enter, { managedRows: true })
+            if (pause)
+                return this.stageEntry(session, e, enter, placeReply, now, pause).then(
+                    (packets) =>
+                        packets ??
+                        withGmBattleSession(this.tables, session, () => this.dispatchRaw(session, frame, commitOwner)),
+                )
+            const packets = this.store.transact(
+                session.id,
+                e.id,
+                (state, transaction) => complete(enter(state, transaction)),
+                { managedRows: true },
+            )
             session.entered = true
             recordEntryWork(this, session, now)
             // Only arena or room restoration needs another detached save.
@@ -1885,15 +1944,7 @@ export class Game {
                     }),
                 )
             }
-            // A full snapshot is not a lightweight replay. The current client
-            // completes task recovery when the EnterGame response is received,
-            // so all snapshots (especially9853) must already have been applied.
-            if (e.name === 'CSProtoEnterGame' && r.reconnect) {
-                const index = packets.findIndex((packet) => packet.id === e.id && packet.seq === frame.seq)
-                ensure(index >= 0, 'Full reconnect entry response missing', ErrorCode.GameConfig)
-                packets.push(...packets.splice(index, 1))
-            }
-            return packets
+            return placeReply(packets)
         }
         ensure(session.id, 'Login required', ErrorCode.HaveNotEnterGame)
         if (e.name === 'CSProtoCreatePlayer') {
@@ -3802,6 +3853,7 @@ export class Game {
                 skipUnchanged: achievementReady,
                 defer: !durable,
                 managedRows: durable,
+                local: durable && this.store.layoutVersion === 5,
                 fork: durable
                     ? undefined
                     : energyReady
@@ -3818,6 +3870,11 @@ export class Game {
         )
     }
     loginPackets(state, session, r, frame, id) {
+        const { packets, shared } = complete(this.loginStages(state, session, r, frame, id))
+        return [...packets, ...shared()]
+    }
+    // `shared` reads what other players can change, so it comes last.
+    *loginStages(state, session, r, frame, id) {
         resetCombatEnergyClock(state)
         repairEmptyCampaignRuntime(state)
         const now = this.clock()
@@ -3863,7 +3920,9 @@ export class Game {
         prepareStamina(this.tables, state, now)
         prepareWeeklyQuota(this.tables, state, now)
         pruneItemShortcuts(state, now)
+        yield
         observeJourney(this.tables, state, undefined, now)
+        yield
         const novice = prepareNovicePack(this.tables, state, now).payload
         this.systemUnlocks.prepare(state)
         preparePamiMail(this.tables, state, now)
@@ -3919,6 +3978,9 @@ export class Game {
                 },
                 { seq: frame.seq, pushSeq: frame.pushSeq },
             ),
+        ]
+        yield
+        packets.push(
             this.packet('CSProtoRedPointSync', redPointSnapshot(state)),
             // PageAbbysMain.OnPreOpen reads mode lists immediately after its
             // asynchronous11449 request. Prime the registered11450 consumer
@@ -3953,6 +4015,9 @@ export class Game {
                   ]
                 : []),
             this.packet('CSProtoPetHandbookInfoSync', petHandbookSnapshot(state)),
+        )
+        yield
+        packets.push(
             this.packet(
                 'CSProtoPetInfoSync',
                 petSyncPresentation(this.tables, state, {
@@ -3968,6 +4033,9 @@ export class Game {
                 egg_infos: { eggs: state.petEggs || [] },
             }),
             this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }),
+        )
+        yield
+        packets.push(
             this.packet('CSProtoPetSkinInfoSync', petSkinsSnapshot(this.tables, state)),
             this.packet('CSProtoKiboDuelGroupInfoSync', kiboDuelSnapshot(state, this.tables)),
             this.packet('CSProtoWorldExplorationSync', explorationSnapshot(state)),
@@ -3978,6 +4046,9 @@ export class Game {
             this.packet('SCProtoJourneySync', journeySnapshot(this.tables, state, now)),
             this.packet('SCProtoBattlePassSync', battlePassSnapshot(this.tables, state, now)),
             this.packet('CSProtoDailyActiveInfoSync', initialActiveSnapshot(this.tables, state, now)),
+        )
+        yield
+        packets.push(
             this.packet('CSProtoStandPlatesBagInfo', playerCardSnapshot(this.tables, state)),
             this.packet('SCProtoClothesInfoSync', clothesSnapshot(this.tables, state)),
             this.packet('SCProtoPresetWardrobeSync', { info_list: state.wardrobePresets ?? [] }),
@@ -4068,6 +4139,9 @@ export class Game {
             ...(state.storyCampaign?.map_id === state.world.map_id
                 ? [this.packet('CSProtoCampaignInfoSync', storyCampaignSnapshot(state))]
                 : []),
+        )
+        yield
+        packets.push(
             this.packet('CSProtoTaskSync', taskSnapshot(this.tables, state)),
             this.packet('CSProtoSyncCommonTimeConf', this.activities.commonTimes(now, state)),
             // PageGacha.CheckPool reads this cache before Created requests9700.
@@ -4077,6 +4151,9 @@ export class Game {
                 .growupHistorySnapshots(state, now)
                 .map((data) => this.packet('CSProtoActivityGrowUpEndQuerySync', data)),
             ...permanentSync,
+        )
+        yield
+        packets.push(
             this.packet('CSProtoActivitySync', this.activities.snapshot(state, now, { id: session.id })),
             this.packet('CSProtoShareFirstRewardSync', firstShareSnapshot(state)),
             this.packet('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(this.activities, state)),
@@ -4092,8 +4169,14 @@ export class Game {
                 ? []
                 : [this.packet('CSProtoMailSync', { mails: state.mail })]),
             this.packet('CSProtoStorySync', { infos: { infos: state.storyIds || [] } }),
+        )
+        yield
+        packets.push(
             this.packet('CSProtoHomeSync', homePayload(this.tables, state)),
             this.packet('CSProtoReputationInfo', reputationSnapshot(this.tables, state)),
+        )
+        yield
+        packets.push(
             ...homeExchangeLoginData(this.tables, state, now).map(([name, value]) => this.packet(name, value)),
             this.packet('SCProtoHomeHeroStoryInfoNtf', dormTopics(this.tables, state, now)),
             ...(activeDormVisit(this.tables, state)
@@ -4108,6 +4191,9 @@ export class Game {
             ...escBackgroundSnapshots(this.tables, state).map((value) =>
                 this.packet('SCProtoEscBackgroundInfo', value),
             ),
+        )
+        yield
+        packets.push(
             this.packet('CSProtoReadHandbookInfoSync', {
                 infos: Object.values(state.readingBooks ?? {}),
                 send_type: 0,
@@ -4127,6 +4213,9 @@ export class Game {
             this.packet('SCProtoChatBubbleSync', chatBubbleSnapshot(this.tables, state)),
             this.packet('SCProtoChatBackgroundSync', chatBackgroundSnapshot(this.tables, state)),
             this.packet('CSProtoChatRoomSync', { chat_type: 2, sysId: String(state.chatWorldRoom ?? 1) }),
+        )
+        yield
+        const shared = () => [
             this.packet('CSProtoChatListSync', chatSnapshots(this.store, state, session.id).list),
             this.packet('CSProtoChatMsgCntSync', chatSnapshots(this.store, state, session.id).counts),
             ...this.teamV2
@@ -4151,6 +4240,63 @@ export class Game {
             'CSProtoAchievementSync',
             achievementSnapshot(this.tables, state, now, undefined, tracked ? 'tracked' : false),
         )
-        return packets
+        return { packets, shared }
+    }
+    // The same steps as an ordinary login, on a private copy and with turns for
+    // the other players in between. Resolves to nothing when the account shares
+    // a team or changed meanwhile; the caller then logs in at one go.
+    async stageEntry(session, entry, enter, placeReply, now, pause) {
+        let deadline
+        const turn = async (force) => {
+            if (!force && performance.now() < deadline) return
+            await pause()
+            deadline = performance.now() + 3
+        }
+        // Resume in a turn of its own, with no commit under way.
+        const idle = async () => {
+            do {
+                while (this.store.activeFlush) await this.store.activeFlush.catch(() => {})
+                await turn(true)
+            } while (this.store.activeFlush)
+        }
+        // A save left over from the last session would land in the middle and
+        // look like a change by someone else.
+        if (this.store.pending.has(session.id)) await this.store.flushDeferred().catch(() => {})
+        await idle()
+        const work = this.store.openEntry(session.id)
+        if (!work || work.state.sharedTeamRun || work.state.multiCampaign) return
+        const alone = () =>
+            work.current() && !this.legacyMatchTeams.roomFor(session.id) && !this.teamV2.roomFor(session.id)
+        const steps = enter(work.state, { staged: true }),
+            advance = () => withGmBattleSession(this.tables, session, () => steps.next())
+        let step
+        do {
+            await turn()
+            try {
+                if (!alone()) return
+                step = advance()
+            } catch (error) {
+                // The ordinary login decides whether this is a real failure.
+                console.warn('[login] staged entry abandoned: ' + error.message)
+                return
+            }
+        } while (!step.done)
+        const { packets, shared, rest } = step.value
+        for (const packet of [...packets, ...rest]) {
+            await turn()
+            prepareFrame(packet.payload)
+        }
+        await turn(true)
+        work.prepare()
+        await idle()
+        // From here on nothing else may run: what other players can change is
+        // read, the login is stored and the session starts receiving pushes.
+        if (!alone()) return
+        const reply = placeReply([...packets, ...shared(), ...rest]),
+            output = this.syncOptimization ? prepareSyncPackets(this.protocol, session, reply, entry.name) : reply
+        if (!work.commit(entry.id, () => this.legacyMatchTeams.onLogin(session.id))) return
+        session.entered = true
+        recordEntryWork(this, session, now)
+        return output
     }
 }

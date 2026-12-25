@@ -286,6 +286,13 @@ export async function startServer(config, logger = console) {
             replay = new ReplayWindow(),
             crc = new DelayedCrc()
         const commitOwner = () => !socket.destroyed && owners.get(session.id) === socket
+        async function pauseEntry() {
+            await yieldTurn()
+            if (closing || !commitOwner())
+                throw Object.assign(Error('Player connection replaced during login'), {
+                    code: ErrorCode.PlayerNotOnline,
+                })
+        }
         // One outstanding timer or writer waiter per entered owner. RPCs may
         // advance a sleeping deadline, but cannot postpone an active fight.
         let timer,
@@ -467,6 +474,9 @@ export async function startServer(config, logger = console) {
                             store.layoutVersion === 5 && (session.entered || store.activeFlush)
                                 ? commitOwner
                                 : undefined,
+                            // Only a connection that already owns its account can
+                            // tell a lost connection from one not yet registered.
+                            entering && session.id ? pauseEntry : undefined,
                         )
                         if (packets?.then) {
                             if (!paused) {

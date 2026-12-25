@@ -1265,8 +1265,13 @@ export class CombatLayout {
         }
     }
     setOnline(id, online) {
-        if (!online) this.#online.delete(id)
-        else if (!this.#online.has(id)) {
+        if (!online) {
+            const index = this.#online.get(id)
+            this.#online.delete(id)
+            // An unsaved last state still has to be compared with these rows.
+            // Reading them back takes longer than any request of the session.
+            if (index && this.#pinned?.(id)) this.publish(id, index.revision, { ...index, session: undefined })
+        } else if (!this.#online.has(id)) {
             this.#online.set(id, this.#cache.get(id))
             this.#cache.delete(id)
         }

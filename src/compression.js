@@ -46,6 +46,8 @@ function readBlock(input, maxOutput, out) {
 
 // Raw LZ4 block: token/literals/LE16 offset/match length, without a frame or
 // original-size prefix. The caller chooses whether compression is worthwhile.
+// One table for every packet: compression never yields, so it cannot be shared.
+const positions = new Int32Array(1 << 16)
 export function compressLz4(input, maxOutput = 4 * 1024 * 1024) {
     if (!(input instanceof Uint8Array)) throw TypeError('LZ4 input must be bytes')
     if (!Number.isSafeInteger(maxOutput) || maxOutput < 0) throw RangeError('Invalid LZ4 output limit')
@@ -55,11 +57,12 @@ export function compressLz4(input, maxOutput = 4 * 1024 * 1024) {
     if (size > 0x7e000000) throw RangeError('LZ4 input size limit')
     const bound = size + Math.floor(size / 255) + 16,
         out = Buffer.allocUnsafe(Math.min(bound, maxOutput)),
-        positions = new Int32Array(1 << 16).fill(-1),
         matchLimit = size - 12,
         matchEndLimit = size - 5,
-        hash = (position) => Math.imul(source.readUInt32LE(position), 0x9e3779b1) >>> 16,
+        word = (at) => source[at] | (source[at + 1] << 8) | (source[at + 2] << 16) | (source[at + 3] << 24),
+        hash = (position) => Math.imul(word(position), 0x9e3779b1) >>> 16,
         extensionBytes = (length) => (length < 15 ? 0 : Math.floor((length - 15) / 255) + 1)
+    positions.fill(-1)
     let cursor = 0,
         anchor = 0,
         op = 0
@@ -79,11 +82,7 @@ export function compressLz4(input, maxOutput = 4 * 1024 * 1024) {
         const key = hash(cursor),
             previous = positions[key]
         positions[key] = cursor
-        if (
-            previous < 0 ||
-            cursor - previous > 0xffff ||
-            source.readUInt32LE(previous) !== source.readUInt32LE(cursor)
-        ) {
+        if (previous < 0 || cursor - previous > 0xffff || word(previous) !== word(cursor)) {
             cursor++
             continue
         }

@@ -725,6 +725,45 @@ export class Store {
         }
         return transaction
     }
+    // Prepare a login on a private copy, outside any transaction, so that other
+    // players can be served in between. Nothing is visible before commit, and
+    // commit refuses once anyone else has touched the account.
+    openEntry(id) {
+        if (this.layoutVersion !== 5 || this.commitHook || this.db.inTransaction || this.#flight) return
+        const pending = this.pending.get(id),
+            draft = this.#edit(id, false, true)
+        invalidateAchievementSources(draft.state)
+        const current = () =>
+            !this.commitHook &&
+            this.pending.get(id) === pending &&
+            (pending ?? this.playerById.get(id))?.revision === draft.revision
+        let snap
+        return {
+            state: draft.state,
+            current,
+            prepare: () => {
+                snap = this.#snapshot(id, draft.projection ? draft.projection() : draft.state, draft.revision)
+                snap.index.requestSources = requestChangeSources(snap.changes)
+            },
+            // The caller has waited for the writer and does not yield any more.
+            commit: (messageId, within) => {
+                if (this.#flight || !snap || !current()) return false
+                this.db
+                    .transaction(() => {
+                        within()
+                        this.#sql.save(id, draft.revision, snap)
+                        this.#sql.audit(id, pending?.logs, messageId)
+                    })
+                    .immediate()
+                this.#publish(id, draft.revision + 1, snap.journal, snap.index)
+                this.pending.delete(id)
+                this.savedReadTokens.delete(id)
+                this.#flushed.delete(id)
+                retainSnapshot(this.#flushed, id, draft.revision + 1, snap)
+                return true
+            },
+        }
+    }
     // Candidate filter only. Unknown locations stay eligible for the normal
     // scope check. No profile or connection is retained in the buckets.
     #maps = new Map()

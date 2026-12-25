@@ -775,6 +775,8 @@ export class TeamV2Service {
         ensure(typeof online === 'boolean' && uint(now), 'TeamV2 presence is malformed', ErrorCode.GameConfig)
         if (!this.store.hasPlayer(id)) return []
         ensure(typeof this.encodeNotice === 'function', 'TeamV2 notice encoder is unavailable', ErrorCode.GameConfig)
+        // Most players are in no room. Do not decode a whole save to find that out.
+        if (!this.roomFor(id)) return []
         return this.store.transact(
             id,
             0,
