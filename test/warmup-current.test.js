@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configuration } from '../src/config.js'
 import { Game } from '../src/game.js'
+import { prepareEquipmentRules } from '../src/equipment-command.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Tables } from '../src/player.js'
@@ -59,6 +60,51 @@ test('a failed rehearsal is reported and never blocks startup', async () => {
         }
         assert.equal(await warmUp({ protocol, store, createGame, logger: { warn: (x) => warnings.push(x) } }), false)
         assert.match(warnings[0], /broken/)
+    } finally {
+        store.close()
+    }
+})
+
+test('the rehearsal plays a short fight and prepares the enhancement rules for the real game', async () => {
+    const tables = new Tables(config.tables),
+        replies = [],
+        createGame = (store) => {
+            const game = new Game(protocol, store, tables, {}),
+                dispatch = game.dispatch
+            game.dispatch = async function (session, frame, ...rest) {
+                const packets = await dispatch.call(this, session, frame, ...rest)
+                replies.push([protocol.byId.get(frame.id).name, packets.map((packet) => packet.id)])
+                return packets
+            }
+            return game
+        },
+        store = new Store(':memory:', { layoutVersion: 5 }),
+        game = new Game(protocol, store, tables, {}),
+        session = {},
+        warnings = []
+    try {
+        for (const name of ['CSProtoLogin', 'CSProtoEnterGame']) {
+            const entry = protocol.byName.get(name)
+            await game.dispatch(session, {
+                id: entry.id,
+                seq: 1,
+                payload: protocol.encode(entry.req, { open_id: 'a' }),
+            })
+        }
+        const before = JSON.stringify(store.db.prepare('SELECT * FROM players').all())
+        assert.equal(
+            await warmUp({ protocol, store, createGame, logger: { warn: (text) => warnings.push(text) } }),
+            true,
+            warnings.join(),
+        )
+        assert.equal(JSON.stringify(store.db.prepare('SELECT * FROM players').all()), before)
+        const hits = replies.filter(([name]) => name === 'CSProtoBattleInfoReduce'),
+            accepted = protocol.byName.get('SCProtoBattleInfoReduceNtf')
+        assert.equal(hits.length, 3)
+        for (const [, ids] of hits) assert(ids.includes(accepted.id), JSON.stringify(ids))
+        const lookups = tables.cache.size
+        assert.equal(prepareEquipmentRules(game), prepareEquipmentRules({ tables }))
+        assert.equal(tables.cache.size, lookups)
     } finally {
         store.close()
     }
