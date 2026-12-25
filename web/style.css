@@ -534,7 +534,7 @@ main:focus {
     grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr);
 }
 .split-commands {
-    grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
 }
 .pane-sticky {
     position: sticky;
@@ -1350,7 +1350,7 @@ main:focus {
 }
 .command-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
     gap: 0.6rem;
 }
 .command-item {
@@ -1362,8 +1362,17 @@ main:focus {
 .command-item:hover {
     border-color: #c9d5e0;
 }
+.command-item strong {
+    grid-column: 1 / -1;
+}
 .command-item code {
     grid-column: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.command-item .tag {
+    grid-row: 2;
 }
 .tag {
     grid-column: 2;
