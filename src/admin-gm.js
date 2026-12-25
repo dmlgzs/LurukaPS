@@ -5,6 +5,7 @@ import { syncBattle } from './battle.js'
 import { initializeFlightMount } from './mounts.js'
 import { adminResourceRows, adminResourceTypeInfo, adminResourceTypes } from './admin-resources.js'
 import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
+import { adminDuelHand, adminTeleportRows } from './admin-points.js'
 import { adminMailLimits, appendAdminMail, parseAdminMail } from './admin-mail.js'
 
 export const adminCommands = [
@@ -20,8 +21,10 @@ export const adminCommands = [
     ['level', '设置玩家等级', ['等级']],
     ['monthcard', '本地模拟月卡', ['份数']],
     ['statboost', '战斗加成（当前连接有效）', ['on|off']],
+    ['catchalways', '必定捕捉（当前连接有效）', ['on|off']],
     ['heal', '治疗已拥有角色', []],
-    ['tp', '传送至出生点', ['出生点id'], ['teleport']],
+    ['duelsp', '对决充能（仅本场有效）', ['对决奇波']],
+    ['tp', '传送到指定地点', ['出生点id'], ['teleport']],
     ['acceptall', '接取可接非主线任务', ['可选 dev'], [], true],
     ['cleardevtasks', '清除开发测试任务', [], [], true],
     ['taskgoal', '仅完成当前第一个未完成目标', [], [], true],
@@ -218,6 +221,21 @@ export class AdminGM {
                 (String(row.id).includes(search) || row.name.toLocaleLowerCase().includes(search)),
         )
         return { items: rows.slice((page - 1) * 30, page * 30), total: rows.length, page }
+    }
+    teleports(query, page) {
+        this.teleportRows ??= adminTeleportRows(this.game.tables)
+        const search = query.trim().toLocaleLowerCase()
+        const rows = this.teleportRows.filter((row) =>
+            [String(row.id), row.name, row.map].some((text) => text.toLocaleLowerCase().includes(search)),
+        )
+        return { items: rows.slice((page - 1) * 30, page * 30), total: rows.length, page }
+    }
+    duelHand(id) {
+        this.player(id)
+        const { tables } = this.game
+        return this.store.read(id, (state) =>
+            adminDuelHand(state, (petId) => tables.find('pet', petId)?.name || `奇波 ${petId}`),
+        )
     }
     records(page) {
         return {

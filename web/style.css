@@ -1375,6 +1375,21 @@ main:focus {
     font-size: 12px;
     white-space: nowrap;
 }
+#command-arguments:has(.command-picker) {
+    display: block;
+}
+.command-picker-list {
+    max-height: 340px;
+    margin: 0.6rem 0;
+    overflow-y: auto;
+}
+.command-picker .tag {
+    grid-row: 1;
+}
+.tag.plain {
+    background: var(--accent-soft);
+    color: var(--accent);
+}
 #command-hint {
     margin-bottom: 0.9rem;
 }

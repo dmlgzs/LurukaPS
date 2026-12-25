@@ -262,6 +262,9 @@ export async function startAdminServer(config, dependencies, logger = console) {
                         json(200, gm.resources(type, query, pageNumber(url), category))
                         return
                     }
+                    case '/api/admin/teleports':
+                        json(200, gm.teleports(query, pageNumber(url)))
+                        return
                     case '/api/admin/mail-limits':
                         json(200, gm.mailLimits())
                         return
@@ -272,6 +275,11 @@ export async function startAdminServer(config, dependencies, logger = console) {
                         json(200, gm.records(pageNumber(url)))
                         return
                     default: {
+                        const duel = /^\/api\/admin\/players\/([1-9]\d*)\/duel-hand$/.exec(url.pathname)
+                        if (duel && Number.isSafeInteger(Number(duel[1]))) {
+                            json(200, gm.duelHand(Number(duel[1])))
+                            return
+                        }
                         const match = /^\/api\/admin\/players\/([1-9]\d*)$/.exec(url.pathname)
                         if (match && Number.isSafeInteger(Number(match[1]))) {
                             json(200, gm.player(Number(match[1])))

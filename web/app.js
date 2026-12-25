@@ -556,6 +556,7 @@ function renderPlayer() {
         : '尚未选择目标玩家。'
     renderMailTarget()
     renderCommandHint()
+    if (commandPick?.perPlayer && commandPick.player !== player?.id) commandPick.reload().catch(showError)
     for (const row of document.querySelectorAll('#player-list .player-row')) {
         const selected = Number(row.dataset.player) === player?.id
         row.setAttribute('aria-pressed', String(selected))
@@ -1506,8 +1507,8 @@ async function loadResources(page = 1) {
 const commandGroups = [
     ['发放资源', ['item', 'give', 'gold', 'diamond', 'monthcard']],
     ['一键补齐', ['giveall', 'giveallgifts', 'giveallheroes', 'giveallpets', 'unlockallsaddles']],
-    ['角色与战斗', ['level', 'statboost', 'heal', 'tp']],
-    ['任务与地图', ['acceptall', 'cleardevtasks', 'taskgoal', 'unlockmaps', 'unlockpoints']],
+    ['角色与战斗', ['level', 'statboost', 'catchalways', 'heal', 'duelsp']],
+    ['任务与地图', ['tp', 'acceptall', 'cleardevtasks', 'taskgoal', 'unlockmaps', 'unlockpoints']],
 ]
 function commandUsage(definition) {
     return `/${definition.name}${definition.args.map((argument) => (argument.startsWith('可选') ? ` [${argument.replace(/^可选\s*/, '')}]` : ` <${argument}>`)).join('')}`
@@ -1547,6 +1548,113 @@ function renderCommandList() {
     if (sections.length) $('#command-list').replaceChildren(...sections)
     else empty($('#command-list'), '没有匹配的操作。')
 }
+// Arguments chosen from a searchable list instead of typed as an ID.
+const commandPickers = {
+    出生点id: {
+        title: '目的地',
+        placeholder: '搜索地点、地图或 ID，例如 狼嚎平原',
+        missing: '请先从列表中选择目的地。',
+        async load(query, page) {
+            const result = await api(`teleports?page=${page}&q=${encodeURIComponent(query)}`)
+            return {
+                ...result,
+                empty: '没有匹配的地点，请换个关键词。',
+                items: result.items.map((item) => ({
+                    value: String(item.id),
+                    name: item.name,
+                    detail: `${item.map} · ID ${item.id} · 坐标 ${item.position.join(', ')}`,
+                    tag: item.warning ? '特殊场景' : item.node ? '传送节点' : '',
+                    label: `传送到 ${item.map} · ${item.name}`,
+                    warning: item.warning,
+                })),
+            }
+        },
+    },
+    对决奇波: {
+        title: '手牌中的奇波',
+        missing: '请先从列表中选择手牌中的奇波。',
+        perPlayer: true,
+        async load() {
+            if (!state.player) return { items: [], empty: '请先选择目标玩家。' }
+            const result = await api(`players/${state.player.id}/duel-hand`)
+            return {
+                empty: result.active
+                    ? '手牌中没有可充能的奇波，已上场或已倒下的不能充能。'
+                    : '该玩家没有正在进行的奇波对决，请在对决开始后刷新。',
+                items: result.items.map((item) => ({
+                    value: item.id,
+                    name: item.name,
+                    detail: `ID ${item.petId}`,
+                    tag: '',
+                    label: `为 ${item.name} 充满技能能量`,
+                    warning: '',
+                })),
+            }
+        },
+    },
+}
+let commandPick = null
+function commandPicker(picker, name) {
+    const box = el('div', 'command-picker'),
+        value = el('input'),
+        list = el('div', 'command-picker-list'),
+        pages = el('div', 'pagination')
+    value.type = 'hidden'
+    value.name = name
+    const pick = { ...picker, value, choice: null, player: state.player?.id }
+    let version = 0
+    const load = async (page = 1) => {
+        const current = ++version
+        const result = await whileLoading(list, '正在读取…', () => picker.load(search?.value.trim() ?? '', page))
+        if (current !== version) return
+        list.replaceChildren(
+            ...result.items.map((item) => {
+                const node = button(
+                    '',
+                    () => {
+                        pick.choice = item
+                        dismissNotice()
+                        value.value = item.value
+                        for (const other of list.children) other.setAttribute('aria-pressed', String(other === node))
+                    },
+                    'list-row',
+                )
+                node.setAttribute('aria-pressed', String(item.value === value.value))
+                node.append(el('strong', '', item.name))
+                if (item.tag) node.append(el('span', item.warning ? 'tag' : 'tag plain', item.tag))
+                node.append(el('small', '', item.detail))
+                return node
+            }),
+        )
+        if (!result.items.length) empty(list, result.empty)
+        if (result.total === undefined) pages.replaceChildren(button('刷新', () => pick.reload()))
+        else paginate(pages, result, 30, load)
+    }
+    pick.reload = () => {
+        pick.choice = null
+        value.value = ''
+        pick.player = state.player?.id
+        return load()
+    }
+    let search
+    if (picker.placeholder) {
+        const label = el('label', 'search-field')
+        search = el('input')
+        search.type = 'search'
+        search.maxLength = 100
+        search.placeholder = picker.placeholder
+        search.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') event.preventDefault()
+        })
+        liveSearch(search, () => load())
+        label.append(el('span', 'visually-hidden', `搜索${picker.title}`), search)
+        box.append(label)
+    } else box.append(el('span', 'muted', picker.title))
+    box.append(value, list, pages)
+    commandPick = pick
+    load().catch(showError)
+    return box
+}
 function selectCommand(name, focus = false) {
     const definition = state.commands.find((item) => item.name === name)
     if (!definition) return
@@ -1555,10 +1663,12 @@ function selectCommand(name, focus = false) {
         node.setAttribute('aria-pressed', String(node.dataset.command === name))
     $('#command-title').textContent = definition.label
     $('#command-usage').textContent = commandUsage(definition)
+    commandPick = null
     $('#command-arguments').replaceChildren(
         ...definition.args.map((argument, index) => {
             const optional = argument.startsWith('可选'),
                 title = argument.replace(/^可选\s*/, '')
+            if (commandPickers[title]) return commandPicker(commandPickers[title], `arg${index}`)
             const choices = {
                 'on|off': [
                     ['on', '开启'],
@@ -1602,7 +1712,7 @@ function selectCommand(name, focus = false) {
     renderCommandHint()
     if (!focus) return
     if (matchMedia('(max-width: 1050px)').matches) $('#command-form').scrollIntoView({ block: 'center' })
-    $('#command-form').querySelector('input,select,button').focus({ preventScroll: true })
+    $('#command-form').querySelector('input:not([type=hidden]),select,button').focus({ preventScroll: true })
 }
 function renderCommandHint() {
     const definition = state.commands.find((item) => item.name === state.command)
@@ -1863,7 +1973,7 @@ function requestId() {
     // getRandomValues is available on LAN HTTP even where randomUUID is not.
     return [...crypto.getRandomValues(new Uint8Array(24))].map((n) => n.toString(16).padStart(2, '0')).join('')
 }
-async function preview(command, args, label) {
+async function preview(command, args, label, warning) {
     if (!state.player) {
         await openPicker('请先选择目标玩家。')
         return
@@ -1890,9 +2000,10 @@ async function preview(command, args, label) {
         ['命令', `/${definition.name} ${args.join(' ')}`.trim()],
         ['生效方式', state.player.online ? '立即保存，向在线客户端推送更新' : '立即保存，下次登录同步'],
     ]
-    if (info?.warning) rows.push(['提醒', info.warning, 'warning'])
+    warning ||= info?.warning
+    if (warning) rows.push(['提醒', warning, 'warning'])
     previewRows(rows)
-    openSimplePreview(definition.confirm || !!info?.warning)
+    openSimplePreview(definition.confirm || !!warning)
 }
 function openSimplePreview(confirm) {
     state.rollbackBackup = null
@@ -2312,10 +2423,14 @@ clearMail()
 $('#command-query').addEventListener('input', renderCommandList)
 $('#command-form').addEventListener('submit', (event) => {
     event.preventDefault()
-    const args = [...$('#command-arguments').querySelectorAll('input,select')]
+    if (commandPick && !commandPick.choice) {
+        showError(new Error(commandPick.missing))
+        return
+    }
+    const args = [...$('#command-arguments').querySelectorAll('[name^=arg]')]
         .map((input) => input.value.trim())
         .filter(Boolean)
-    preview(state.command, args).catch(showError)
+    preview(state.command, args, commandPick?.choice.label, commandPick?.choice.warning).catch(showError)
 })
 $('#terminal-form').addEventListener('submit', (event) => {
     event.preventDefault()
