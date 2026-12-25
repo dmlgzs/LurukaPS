@@ -1,5 +1,6 @@
-import { copyData } from './plain-data.js'
-import { forkCombatJournal, carryDamageJournal, carryHistory } from './damage-journal.js'
+import { copyData, equalData } from './plain-data.js'
+import { copyFields } from './shared-draft.js'
+import { forkCombatJournal, carryDamageJournal, carryHistory, sameHistory } from './damage-journal.js'
 import { trackedRows, registerBagView, registerDraftView, readDraftField, readDraftBranch } from './dirty-rows.js'
 import { manageWorld, worldView, aliasWorldDraft } from './world-object-draft.js'
 import { managePets, petView, petProjection, aliasPetDraft } from './roster-draft.js'
@@ -23,6 +24,57 @@ export function aliasQueryDraft(source, target) {
     aliasWorldDraft(source, target)
     aliasPetDraft(source, target)
     if (privateDrafts.has(source)) privateDrafts.add(target)
+}
+const historyFields = new Set(['elements', 'serverBreakHurtReceipts', 'breakDamageElements'])
+// The same list for two published states, of which the second was derived from
+// the first by copying what it changed. Both are only read.
+export function changedFields(before, after, accept, within) {
+    const names = Object.keys(before),
+        result = []
+    let i = 0
+    for (const key of Object.keys(after)) {
+        while (i < names.length && names[i] !== key && !Object.hasOwn(after, names[i])) {
+            if (!accept(names[i], within)) return
+            result.push(within ? [within, names[i]] : [names[i]])
+            i++
+        }
+        const known = i < names.length && names[i] === key
+        if (known) i++
+        else if (Object.hasOwn(before, key)) return
+        const value = Object.getOwnPropertyDescriptor(after, key),
+            old = known && Object.getOwnPropertyDescriptor(before, key)
+        // What loads on demand must still be the very same field.
+        if (value.get || old?.get) {
+            if (within !== 'combat' || !historyFields.has(key)) {
+                if (value.get === old?.get && !within) continue
+                return
+            }
+            if (sameHistory(before, after, key)) continue
+            if (!accept(key, within)) return
+            result.push([within, key])
+            continue
+        }
+        if (known && value.value === old.value) continue
+        if (
+            known &&
+            !within &&
+            nested.get('').has(key) &&
+            [value.value, old.value].every((x) => x && Object.getPrototypeOf(x) === Object.prototype)
+        ) {
+            const inner = changedFields(old.value, value.value, accept, key)
+            if (!inner) return
+            result.push(...inner)
+            continue
+        }
+        if (known && equalData(value.value, old.value)) continue
+        if (value.value === undefined || !accept(key, within)) return
+        result.push(within ? [within, key] : [key])
+    }
+    for (; i < names.length; i++) {
+        if (Object.hasOwn(after, names[i]) || !accept(names[i], within)) return
+        result.push(within ? [within, names[i]] : [names[i]])
+    }
+    return result
 }
 const nested = new Map([
     ['', new Set(['player', 'world', 'home', 'combat', 'gacha', 'journey', 'achievements', 'worldObjectAoi'])],
@@ -165,6 +217,72 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
         }
         return result
     }
+    // The fields this request changed, added or removed, as [name] or
+    // [branch, name] in key order. Undefined when that is more than `accept`
+    // allows or when a field moved to another position.
+    function touched(accept, within) {
+        const before = Object.keys(base),
+            result = []
+        let i = 0
+        for (const key of Object.keys(state)) {
+            while (i < before.length && before[i] !== key && !Object.hasOwn(state, before[i])) {
+                if (!accept(before[i], within)) return
+                result.push(within ? [within, before[i]] : [before[i]])
+                i++
+            }
+            const known = i < before.length && before[i] === key
+            if (known) {
+                i++
+                if (borrowed(key)) continue
+            } else if (Object.hasOwn(base, key)) return
+            const value = view(key),
+                child = branches.get(key)
+            if (known && child && child.state === value) {
+                const inner = child.touched(accept, key)
+                if (!inner) return
+                result.push(...inner)
+                continue
+            }
+            if (known && value === base[key]) continue
+            if (value === undefined) return
+            const simple = accept(key, within)
+            const rows = key === 'pets' || key === 'worldObjects'
+            if (known && !rows && equalData(value, base[key])) continue
+            if (!simple) return
+            result.push(within ? [within, key] : [key])
+        }
+        for (; i < before.length; i++) {
+            if (Object.hasOwn(state, before[i]) || !accept(before[i], within)) return
+            result.push(within ? [within, before[i]] : [before[i]])
+        }
+        return result
+    }
+    // The base with only those fields replaced. Everything else keeps its identity.
+    function patched(paths) {
+        const result = copyFields(base),
+            copies = new Map()
+        for (const path of paths) {
+            const key = path.at(-1)
+            let target = result,
+                source = state
+            if (path.length > 1) {
+                source = branches.get(path[0])?.state ?? base[path[0]]
+                target = copies.get(path[0])
+                if (!target) {
+                    target = path[0] === 'combat' ? forkCombatJournal(base.combat, true) : copyFields(base[path[0]])
+                    copies.set(path[0], target)
+                    result[path[0]] = target
+                }
+            }
+            if (Object.hasOwn(source, key))
+                target[key] =
+                    path.length === 1 && key === 'pets' && managedRows
+                        ? petProjection(state)
+                        : readDraftField(source, key)
+            else delete target[key]
+        }
+        return result
+    }
     function unchangedBranch(key, except) {
         const child = branches.get(key)
         return !!child && child.state === state[key] && child.unchanged(except)
@@ -210,5 +328,5 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
         },
         (key) => (borrowed(key) ? base[key] : view(key)),
     )
-    return { state, unchanged, projection, borrowed, unchangedBranch, changesWithin }
+    return { state, unchanged, projection, borrowed, unchangedBranch, changesWithin, touched, patched }
 }

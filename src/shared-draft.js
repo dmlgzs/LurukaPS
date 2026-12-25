@@ -11,6 +11,23 @@ function shallow(source) {
     }
     return copy
 }
+// Copies known to hold no on-demand field can be spread, which is far cheaper.
+const loaded = new WeakSet()
+export function copyFields(source) {
+    if (loaded.has(source)) {
+        const copy = { ...source }
+        loaded.add(copy)
+        return copy
+    }
+    const copy = shallow(source)
+    if (
+        Object.getPrototypeOf(source) === Object.prototype &&
+        Reflect.ownKeys(copy).every((key) => typeof key === 'string' && key !== '__proto__') &&
+        !Object.values(Object.getOwnPropertyDescriptors(copy)).some((field) => field.get)
+    )
+        loaded.add(copy)
+    return copy
+}
 // Replace nested values with equal, already published ones. The source and
 // every container it shares stay untouched; only containers on a changed path
 // are copied. Fields that still load on demand are left alone.

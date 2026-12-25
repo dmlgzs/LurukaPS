@@ -5,9 +5,11 @@ import {
     createLayout,
     ensureLayoutColumns,
     indexedMap,
+    derivedCombat,
+    sessionCombat,
     requestChangeSources,
 } from './combat-layout.js'
-import { lentFields, lentCooldowns, queryDraft, readDraftField } from './query-draft.js'
+import { changedFields, lentFields, lentCooldowns, queryDraft, readDraftField } from './query-draft.js'
 import { recordRequestSources } from './request-writes.js'
 import { manageWorld, worldView } from './world-object-draft.js'
 import { managePets } from './roster-draft.js'
@@ -118,6 +120,7 @@ function derivedEnergy(state, connection) {
     if (previous && previous.energyActorKey === energyActorKey && equalData(previous.energySpecs, energySpecs))
         return previous
 }
+const plainJournal = (journal) => journal && JSON.parse(JSON.stringify(journal.breakDamageElements ?? journal))
 function mergeRequestPrefix(snap, prefix) {
     if (!prefix) return snap
     snap.json ??= prefix.json
@@ -245,6 +248,104 @@ export class Store {
             return this.#pack(id, state, revision, undefined, connection, draft.requestWrites, draft.beforeWrite)
         return this.#snapshot(id, state, revision, undefined, connection)
     }
+    // An ordinary request usually changes a few clocks and flags. Save just
+    // those on top of the committed rows, and derive the next accepted state
+    // from the one it started with instead of from every field.
+    #fieldSnapshot(id, draft) {
+        const connection = this.#connections.get(id),
+            index = this.#sections.onlineIndex(id),
+            live = this.#journals.get(id)
+        if (
+            !draft.touched ||
+            !index?.header ||
+            draft.revision !== index.revision ||
+            connection?.revision !== draft.revision ||
+            (live && live.revision !== draft.revision)
+        )
+            return
+        // Moves or reports still waiting to be saved belong to this save too.
+        const pending = this.pending.get(id),
+            base = pending ? this.#committed(connection, index) : draft.baseline === index && draft.source
+        if (!base || (!live && base.combat?.breakDamageElements)) return
+        const alone = (name, branch) => this.#sections.storedAlone(name, branch),
+            paths = draft.touched(alone)
+        if (!paths) return
+        if (pending) {
+            const earlier = changedFields(base, draft.source, alone)
+            if (!earlier) return
+            const known = new Set(paths.map((path) => path.join('.')))
+            for (const path of earlier) if (!known.has(path.join('.'))) paths.push(path)
+        }
+        if (paths.length > 64) return
+        const state = draft.patched(paths),
+            fought = paths.flatMap(([branch, name]) => (branch === 'combat' ? name : []))
+        let { energy, values } = connection,
+            journal = live?.journal
+        if (fought.some((name) => derivedCombat.has(name))) {
+            // Rows exist only while there is a roster that cannot be derived.
+            const absent = (combat) => ![...derivedCombat].some((name) => Object.hasOwn(combat, name))
+            if (!energy && !absent(base.combat)) return
+            energy = derivedEnergy(state, connection)
+            if (!energy && !absent(state.combat)) return
+            if (energy && Object.isFrozen(energy.energySpecs)) state.combat.energySpecs = energy.energySpecs
+        }
+        if (fought.some((name) => sessionCombat.has(name))) {
+            const { scope, token } = connection,
+                battle = state.combat,
+                owns = battle.summonSession === token,
+                kept = (combat, key) => !Object.hasOwn(combat, key) || connectionField(key, combat[key], scope, owns)
+            if (!fought.every((key) => !sessionCombat.has(key) || (kept(base.combat, key) && kept(battle, key)))) return
+            const session = {}
+            if (bossTrace(state.bossBattleTrace)) session.bossBattleTrace = state.bossBattleTrace
+            for (const key of Object.keys(battle))
+                if (
+                    (sessionCombat.has(key) || key === 'summonSession') &&
+                    connectionField(key, battle[key], scope, owns)
+                )
+                    (session.combat ??= {})[key] = battle[key]
+            values = Object.keys(session).length ? sealSession(session) : undefined
+        }
+        if (fought.includes('breakDamageElements')) {
+            journal = sealDamageJournal(state.combat)
+            const flat = !journal && state.combat.breakDamageElements
+            if (flat) journal = copyJournal(flat, live?.journal, true)
+        }
+        const snap = this.#sections.packFields(id, state, base, draft.revision, paths)
+        if (!snap) return
+        if (CombatLayout.verifyCarried) {
+            const full = this.#pack(id, state, draft.revision, undefined, connection),
+                { scope } = connection
+            this.#sections.checkFields(id, full.saved, draft.revision, snap)
+            const kept = full.index.session
+            if (
+                kept.scope !== scope ||
+                !isDeepStrictEqual(kept.values && openSession(kept.values), values && openSession(values)) ||
+                !isDeepStrictEqual(kept.energy, energy) ||
+                !isDeepStrictEqual(plainJournal(full.journal), plainJournal(journal))
+            )
+                throw Error('Reused connection data differs from a full save')
+        }
+        if (journal) {
+            snap.journal = journal
+            if (Number.isSafeInteger(state.combat?.runtimeEpoch)) snap.index.journalEpoch = state.combat.runtimeEpoch
+        }
+        snap.index.sourceChanges = snap.changes
+        snap.index.session = forkAchievementSources(draft.state, {
+            scope: connection.scope,
+            values,
+            energy,
+        })
+        this.#adopted.add(state)
+        snap.accepted = forkAchievementSources(draft.state, state, true)
+        return snap
+    }
+    // The state the online rows describe, in the form later requests share.
+    #committed({ accepted, resident }, index) {
+        if (accepted?.index === index) return accepted.state
+        if (resident?.header === index.header) return resident.state
+    }
+    // Accepted states that already carry the rows of their own revision.
+    #adopted = new WeakSet()
     #pack(id, state, revision, baseline, connection, requestWrites, beforeWrite) {
         const project = (state) =>
             requestWrites
@@ -300,6 +401,7 @@ export class Store {
             }
         }
         const snap = project(saved)
+        if (CombatLayout.verifyCarried) snap.saved = saved
         const sealed = battle && this.layoutVersion === 5 && sealDamageJournal(battle)
         if (sealed) snap.journal = sealed
         else if (battle?.breakDamageElements)
@@ -872,7 +974,12 @@ export class Store {
         // recognises untouched data by identity, as after a real decode.
         const index = this.#sections.onlineIndex(id)
         if (accepted.index !== index && index?.revision === row.revision) {
-            accepted.state = forkAchievementSources(accepted.state, this.#sections.adopt(accepted.state, index), true)
+            if (!this.#adopted.has(accepted.state))
+                accepted.state = forkAchievementSources(
+                    accepted.state,
+                    this.#sections.adopt(accepted.state, index),
+                    true,
+                )
             accepted.index = index
             if (Store.verifyAccepted) this.#verifyAccepted(id, row, accepted.state)
         }
@@ -1584,6 +1691,12 @@ export class Store {
                         primary.baseline &&
                         primary.unchanged &&
                         this.#presenceSnapshot(peer, draft, owner, prefix, clock, !!observation.calendar)
+                    let next
+                    if (!snap && peer === id && local && !observation && !related.size) {
+                        snap = this.#fieldSnapshot(id, draft)
+                        next = snap?.accepted
+                        if (snap) delete snap.accepted
+                    }
                     if (!snap) {
                         if (clock) draft.state.home.productionWork.settledAt = clock
                         snap = this.#snapshot(
@@ -1609,14 +1722,14 @@ export class Store {
                     if (background && !related.size && !state.sharedTeamRun && this.#totalChanges.get() === writes) {
                         const logs = [...(this.pending.get(id)?.logs ?? []), { messageId, createdAt: Date.now() }]
                         prepared = { id, revision: draft.revision, logs, ...snap }
-                        if (local) accepted = draft.projection?.(true)
+                        if (local) accepted = next ?? draft.projection?.(true)
                         if (!observation?.calendar)
                             staged = this.#stageScene(id, owner, primary.baseline, prepared, prior?.state)
                         return result
                     }
                     this.#sql.save(peer, draft.revision, snap)
                     published.set(peer, [draft.revision + 1, snap.journal, snap.index])
-                    if (local && peer === id) accepted = draft.projection?.(true)
+                    if (local && peer === id) accepted = next ?? draft.projection?.(true)
                     if (!related.size && !this.commitHook) committed = snap
                 }
                 for (const peer of ids) this.#sql.audit(peer, this.pending.get(peer)?.logs, messageId)

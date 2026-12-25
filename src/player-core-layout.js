@@ -79,6 +79,9 @@ function merge(root, chunk) {
     }
 }
 
+export const isContextField = (name) => contextKeys.includes(name)
+export const isCoreField = (name, owner) =>
+    fields.some((f) => f.owner === owner && f.field === name) || (owner === 'root' && allocatorKeys.includes(name))
 export const coreColumns = fields.map((f) => f.column)
 export function requestCoreSources(changes) {
     const paths = []

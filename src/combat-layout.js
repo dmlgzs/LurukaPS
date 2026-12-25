@@ -5,10 +5,11 @@ import { SharedDraft } from './shared-draft.js'
 import { deflateSync, inflateSync } from 'node:zlib'
 import { isDeepStrictEqual } from 'node:util'
 import { isEnergySnapshot } from './roster-index.js'
-import { BreakReceiptSnapshot, heldEffects } from './damage-journal.js'
+import { BreakReceiptSnapshot, heldEffects, savedEffects } from './damage-journal.js'
 import { lazyMailHistory, historyBodyReader } from './mail-history.js'
 import { changedRows, publishRows } from './dirty-rows.js'
 import { lentFields } from './query-draft.js'
+import { petDelta } from './roster-draft.js'
 import {
     createCore,
     removeCore,
@@ -23,6 +24,8 @@ import {
     columnWriter,
     completeRequestContext,
     requestCoreSources,
+    isContextField,
+    isCoreField,
 } from './player-core-layout.js'
 import {
     createCollections,
@@ -1138,6 +1141,84 @@ function groupList(group, length) {
 // dictionary was stored as, so that a save need not compare it again.
 const replacedOnly = new Set(['enemyActivations', 'enemyTerminals'])
 const storedRows = new WeakMap()
+// The fields both have follow each other in the same order, new ones come last.
+function sameOrder(before, after) {
+    const kept = Object.keys(before).filter((key) => Object.hasOwn(after, key)),
+        keys = Object.keys(after)
+    return kept.every((key, i) => key === keys[i])
+}
+// Saved with the connection as long as they can be derived again.
+export const derivedCombat = new Set(['energySpecs', 'energyActorKey'])
+// Kept for this connection only; the store decides whether that applies.
+export const sessionCombat = new Set(
+    'summonRequests hurt_receipts hitSpRecovery energyTrace nearDeathReports kiboDuelTreeReport'.split(' '),
+)
+const connectionOnly = new Set([...derivedCombat, ...sessionCombat, 'breakDamageElements'])
+// Encode one row against the previous revision, keeping its position while no
+// earlier row of its kind (`order`) moved past it. Undefined stores nothing.
+function encodeRow(previous, changes, order, k, kind, key, value, ordinal, held) {
+    if (value === undefined) return
+    const old = previous.rows.get(k)
+    if (ordinal === undefined) {
+        const min = order.get(kind) ?? 0
+        if (previous.partial) {
+            ordinal = old?.ordinal
+            if (ordinal === undefined) {
+                let next = order.get(kind)
+                if (next === undefined) {
+                    next = 0
+                    for (const row of previous.ordinalSource.values())
+                        if (row.kind === kind) next = Math.max(next, row.ordinal + 1)
+                }
+                ordinal = next
+            }
+        } else ordinal = old && old.ordinal >= min ? old.ordinal : min
+        if (!previous.partial || !old) order.set(kind, ordinal + 1)
+    }
+    let row = old
+    if (actorFields.has(kind)) {
+        const vector = actorVector(kind, ordinal, value)
+        if (old) {
+            const diff = coreDelta(old.vector, vector)
+            if (diff.length) {
+                changes.push([kind, key, -2, diff])
+                row = actorRow(kind, key, vector)
+            }
+        } else {
+            const data = {},
+                cols = columnLists.get(kind)
+            for (let i = 2; i < cols.length; i++) if (vector[i] !== null) data[cols[i]] = vector[i]
+            changes.push([kind, key, ordinal, vector[1], data])
+            row = actorRow(kind, key, vector)
+        }
+    } else if (encodedKinds.has(kind)) {
+        if (held && old?.ordinal === ordinal && sameRecords(old, value)) row = old
+        else if (!old?.pairs || old.ordinal !== ordinal || !samePairs(old.pairs, value)) {
+            const encoded = JSON.stringify(value)
+            if (encoded === undefined) return
+            if (old?.ordinal !== ordinal || old.encoded !== encoded) {
+                changes.push([kind, key, ordinal, encoded, {}])
+                row = encodedRow(kind, key, ordinal, encoded, value)
+            }
+            if (held) encodedFrom.set(row, freeze(value).flat())
+        }
+    } else if (!old || old.ordinal !== ordinal || !same(old.value, value)) {
+        const [rest, columns] = split(kind, key, value)
+        const payload = JSON.stringify(rest)
+        if (payload === undefined) return
+        changes.push([kind, key, ordinal, payload, columns])
+        const data =
+            payload === '{}' && (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string')
+                ? value
+                : assemble(kind, key, { payload, ...columns })
+        row = entry(kind, key, data, ordinal, payload.length + key.length + 128)
+    }
+    return row
+}
+const positionFields = new Set(['pos', 'angle', 'area_id'])
+const isLocated = (name) => Object.hasOwn(location, name) || isCoreField(name, 'world')
+// These decide how the rest of the battle is stored.
+const wholeCombat = new Set(['energyModel', 'npcDuel', 'runtimeEpoch', 'summonSession'])
 // Roots whose stored form also depends on other roots, or is split further.
 const linkedRoots = new Set(['player', 'world', 'combat', 'gacha', 'ornaments', 'starterProfile'])
 // A block of the very records a row was encoded from needs no second encoding.
@@ -2114,6 +2195,310 @@ export class CombatLayout {
         }
         return packed
     }
+    // Whether packFields() can save a change of this field by itself. Every
+    // other one takes the full path.
+    storedAlone(name, branch) {
+        if (branch === 'combat') return !wholeCombat.has(name)
+        if (branch === 'world')
+            return (
+                isContextField(name) ||
+                positionFields.has(name) ||
+                !(isLocated(name) || this.#layouts.has('world.' + name))
+            )
+        if (branch === 'player') return name === 'heros_info'
+        if (branch) return this.#collectionRoot(branch)
+        if (!this.#splitRoots) {
+            this.#splitRoots = new Set([
+                ...['player', 'world', 'combat', 'mail', 'chatWorldRoom', 'cultRankProgress', 'schema'],
+                ...['starterProfile', 'bossBattleTrace', 'combatEnemyPresentations', 'petTrackingDeaths'],
+                ...nested.keys(),
+                ...linkedRoots,
+            ])
+        }
+        return !this.#splitRoots.has(name) && !isCoreField(name, 'root')
+    }
+    #splitRoots
+    // The collections below one root, for roots that hold no equipment links.
+    #collectionRoot(root) {
+        if (!this.#rootPlans) {
+            this.#rootPlans = new Map()
+            for (const [name, spec] of this.#layouts) {
+                const [root] = spec.path
+                if (linkedRoots.has(root) || nested.has(root) || name === 'gacha.history') continue
+                if (!this.#rootPlans.has(root)) this.#rootPlans.set(root, new Map())
+                this.#rootPlans.get(root).set(name, spec)
+            }
+        }
+        return this.#rootPlans.has(root)
+    }
+    #rootPlans
+    // The header lists the size of every collection, in layout order.
+    #resized(json, counts) {
+        const mark = ',"__collections":',
+            at = json.lastIndexOf(mark),
+            end = json.lastIndexOf(',"__v5Rows":')
+        if (at < 0 || end < at) return
+        const old = JSON.parse(json.slice(at + mark.length, end)),
+            sizes = {}
+        for (const name of this.#layouts.keys()) {
+            const n = counts.has(name) ? counts.get(name) : old[name]
+            if (n !== undefined) sizes[name] = n
+        }
+        return json.slice(0, at + mark.length) + JSON.stringify(sizes) + json.slice(end)
+    }
+    // Save a few fields on top of the rows of the previous revision. The result
+    // equals a full save of `state`, which differs from `base`, the state those
+    // rows describe, only in `paths`. Undefined when it cannot be done this way.
+    packFields(id, state, base, revision, paths) {
+        const previous = this.#online.get(id)
+        if (previous?.revision !== revision || previous.header?.revision !== revision || previous.partial) return
+        const changes = [],
+            rows = new Map(previous.rows),
+            next = new Map()
+        let { chars, core, groups, position, tails, collections } = previous,
+            world = false,
+            moved = false
+        const set = (k, row, old) => {
+            // A row that moved to the end of its kind is also listed there.
+            if (old && old.ordinal !== row.ordinal) rows.delete(k)
+            rows.set(k, row)
+            chars += row.chars - (old?.chars ?? 0)
+        }
+        const remove = (k, kind, key) => {
+            const old = previous.rows.get(k)
+            if (!old) return
+            changes.push([kind, key, -1])
+            rows.delete(k)
+            chars -= old.chars
+        }
+        // One field of a kind that also holds others.
+        const put = (kind, key, holder) => {
+            const k = rowKey(kind, key),
+                old = previous.rows.get(k)
+            if (!Object.hasOwn(holder, key)) return remove(k, kind, key)
+            if (old?.value !== undefined && same(old.value, holder[key])) return
+            let ordinal = old?.ordinal
+            if (ordinal === undefined) {
+                ordinal = next.get(kind)
+                if (ordinal === undefined) {
+                    ordinal = 0
+                    for (const row of rows.values()) if (row.kind === kind) ordinal = Math.max(ordinal, row.ordinal + 1)
+                }
+                next.set(kind, ordinal + 1)
+            }
+            const row = encodeRow(previous, changes, next, k, kind, key, holder[key], ordinal)
+            if (!row) return false
+            set(k, row, old)
+            // As adopt() does after a full save.
+            if (kind === 'ext.root' && object(row.value)) holder[key] = freeze(row.value)
+        }
+        // Every row of a kind, in the order of its dictionary.
+        const order = new Map()
+        const emit = (kind, key, value, ordinal, held) => {
+            const k = rowKey(kind, key),
+                row = encodeRow(previous, changes, order, k, kind, key, value, ordinal, held)
+            if (!row) return
+            seen.add(k)
+            if (row !== previous.rows.get(k)) set(k, row, previous.rows.get(k))
+        }
+        const seen = new Set()
+        const drop = (kind, keys) => {
+            for (const key of keys) {
+                const k = rowKey(kind, key)
+                if (!seen.has(k)) remove(k, kind, key)
+            }
+        }
+        const history = (kind, values) => {
+            const old = []
+            for (const row of previous.rows.values()) if (row.kind === kind) old.push(row.key)
+            tails = { ...tails }
+            delete tails[kind]
+            receiptBlocks(emit, kind, values, previous.tails, tails)
+            drop(kind, old)
+        }
+        const group = (kind, value) => {
+            const old = previous.groups.get(kind)
+            if (!old) return false
+            const now = packGroup(kind, value, old, changes)
+            if (now === old) return old
+            if (groups === previous.groups) groups = new Map(groups)
+            groups.set(kind, now)
+            chars += now.chars - old.chars
+            return now
+        }
+        const packed = [],
+            counts = new Map()
+        // One root with everything stored below it.
+        const collected = (root) => {
+            const plan = this.#rootPlans.get(root)
+            if (root === 'pets') {
+                // Heroes are stored relative to the pets they carry.
+                const old = previous.collections.get('pets')?.value,
+                    pets = state.pets,
+                    dirty = old && pets && (petDelta(old, pets) ?? pets.keys())
+                if (!dirty || old.length !== pets.length) return false
+                for (const i of dirty)
+                    if (old[i]?.guid !== pets[i]?.guid || old[i].hero_id !== pets[i].hero_id) return false
+            }
+            const part = Object.hasOwn(state, root) ? { [root]: state[root] } : {},
+                found = packCollections(part, previous.collections, freeze, undefined, plan)
+            packed.push(...found.changes)
+            const changed = new Map()
+            for (const name of plan.keys()) {
+                const old = previous.collections.get(name),
+                    now = found.groups.get(name)
+                counts.set(name, found.sizes[name])
+                if (now === old) continue
+                if (collections === previous.collections) collections = new Map(collections)
+                if (now) collections.set(name, now)
+                else collections.delete(name)
+                chars += (now?.chars ?? 0) - (old?.chars ?? 0)
+                if (now) changed.set(name, now)
+            }
+            if (put('ext.root', root, found.rest) === false) return false
+            if (changed.size) {
+                const draft = new SharedDraft(part)
+                adoptCollections(draft, { collections: changed }, freeze)
+                state[root] = draft.state[root]
+            }
+            return true
+        }
+        const done = new Set()
+        for (const [branch, name] of paths) {
+            if (this.#collectionRoot(branch)) {
+                if (!done.has(branch) && !collected(branch)) return
+                done.add(branch)
+            } else if (name === undefined) {
+                const kind = byRoot.get(branch) ?? (businessReceipts.has(branch) ? branch : undefined)
+                if (kind) {
+                    const a = base[branch],
+                        b = state[branch]
+                    if (!a || !b || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return
+                    const now = group(kind, b)
+                    if (!now) return
+                    if (object(b) && object(now.value)) state[branch] = now.value
+                } else if (put(actorRoots.has(branch) ? 'actorRoot' : 'ext.root', branch, state) === false) return
+            } else if (branch === 'world') {
+                if (isContextField(name)) world = true
+                else if (positionFields.has(name)) moved = true
+                else if (put('ext.world', name, state.world) === false) return
+            } else if (branch === 'player') {
+                const a = base.player.heros_info,
+                    b = state.player.heros_info
+                if (!object(a) || !object(b) || Object.keys(a).join() !== Object.keys(b).join()) return
+                if (Object.keys(a).some((key) => key !== 'battle_infos' && !same(a[key], b[key]))) return
+                if (!Array.isArray(a.battle_infos) || !Array.isArray(b.battle_infos)) return
+                const ids = b.battle_infos.map((actor) => String(actor.hero_id))
+                if (new Set(ids).size !== ids.length || !ids.every((key) => /^\d+$/.test(key))) return
+                for (const [i, key] of ids.entries()) emit('vital', key, b.battle_infos[i], i)
+                drop(
+                    'vital',
+                    a.battle_infos.map((actor) => String(actor.hero_id)),
+                )
+            } else if (name === 'heroCooldowns') {
+                const a = base.combat.heroCooldowns,
+                    b = state.combat.heroCooldowns
+                if (!object(a) || !object(b) || !object(a.actors) || !object(b.actors)) return
+                if (!sameOrder(a, b)) return
+                let kept = b
+                if (same(a.actors, b.actors)) kept = state.combat.heroCooldowns = { ...b, actors: a.actors }
+                else {
+                    const guids = Object.keys(b.actors)
+                    if (guids.length !== Object.keys(a.actors).length || !sameOrder(a.actors, b.actors)) return
+                    for (const guid of guids)
+                        if (!object(b.actors[guid]) || !group(cooldown + guid, b.actors[guid])) return
+                }
+                for (const key of new Set([...Object.keys(a), ...Object.keys(b)]))
+                    if (key !== 'actors' && put(name, key, kept) === false) return
+            } else if (name === 'elements') {
+                if (!object(base.combat.elements) || !object(state.combat.elements)) return
+                history('effectBlock', savedEffects(state.combat))
+            } else if (name === 'serverBreakHurtReceipts') {
+                if (!object(base.combat[name]) || !object(state.combat[name])) return
+                history('breakBlock', BreakReceiptSnapshot.from(state.combat))
+            } else if (dictionaries.has(name) && !connectionOnly.has(name)) {
+                const a = base.combat[name],
+                    b = state.combat[name]
+                if (!object(a) || !object(b)) return
+                for (const key of Object.keys(b)) emit(name, key, b[key])
+                drop(name, Object.keys(a))
+            } else if (!connectionOnly.has(name) && put('checkpoint', name, state.combat) === false) return
+        }
+        if (world) core = movementCore(core, state.world)
+        if (moved) {
+            // Only plain coordinates of the shape already stored; see packMovement().
+            const { pos } = state.world,
+                old = base.world.pos
+            if (!object(pos) || !object(old) || previous.rows.has(rowKey('ext.world', 'angle'))) return
+            if (
+                previous.rows.has(rowKey('ext.world', 'area_id')) ||
+                Object.keys(pos).join() !== Object.keys(old).join()
+            )
+                return
+            position = position.slice()
+            for (const key of Object.keys(pos)) {
+                if (!['x', 'y', 'z'].includes(key)) {
+                    if (!same(pos[key], old[key])) return
+                } else if (Number.isSafeInteger(pos[key]) && Number.isSafeInteger(old[key]))
+                    position[coords.indexOf(location[key])] = pos[key]
+                else return
+            }
+            for (const key of ['angle', 'area_id']) {
+                const value = state.world[key]
+                if (!Number.isSafeInteger(value) && value !== undefined) return
+                position[coords.indexOf(location[key])] = value ?? null
+            }
+        }
+        chars += core === previous.core ? 0 : coreSize(core) - coreSize(previous.core)
+        let json = previous.header.state
+        if (counts.size && !(json = this.#resized(json, counts))) return
+        const before = previous.rows.size + groupSize(previous.groups),
+            size = rows.size + groupSize(groups)
+        if (size !== before) {
+            const end = `"__v5Rows":${before}}`
+            if (!json.endsWith(end)) return
+            json = json.slice(0, -end.length) + `"__v5Rows":${size}}`
+        }
+        return {
+            json: json === previous.header.state ? null : json,
+            sections: {},
+            index: {
+                tails,
+                header: { state: json, revision: revision + 1 },
+                remote: previous.remote?.open ? previous.remote : undefined,
+                rows,
+                groups,
+                core,
+                collections,
+                chars,
+                position,
+            },
+            changes: {
+                rows: changes,
+                core: coreDelta(previous.core, core),
+                collections: packed,
+                position: coreDelta(previous.position, position),
+            },
+        }
+    }
+    // Compare such a save with a full one of the same state. Only the order of
+    // rows within a kind has a meaning.
+    checkFields(id, state, revision, snap) {
+        const sorted = (list) => list.map((x) => JSON.stringify(x)).sort()
+        const plain = (x) => [
+            x.json,
+            sorted(x.changes.rows),
+            x.changes.core,
+            sorted(x.changes.collections),
+            x.changes.position,
+            sorted([...x.index.rows].map(([k, row]) => [k, row.ordinal, row.chars, row.value])),
+            sorted([...x.index.groups].map(([k, g]) => [k, [...g.rows.keys()], g.chars])),
+            sorted([...x.index.collections].map(([k, g]) => [k, g.count ?? g.rows.size, g.chars])),
+            [x.index.chars, x.index.core, x.index.position],
+        ]
+        if (!isDeepStrictEqual(plain(snap), plain(this.#pack(id, state, revision))))
+            throw Error('Reused rows differ from a full save')
+    }
     // What a lent value was stored as: its rows, groups and header remainder.
     // Recorded once the value is lent, when no writer can hold it any more.
     #carried = new WeakMap()
@@ -2259,64 +2644,9 @@ export class CombatLayout {
             order = new Map()
         let chars = 0
         function emit(kind, key, value, ordinal, held) {
-            if (value === undefined) return
             const k = rowKey(kind, key),
-                old = previous.rows.get(k)
-            if (ordinal === undefined) {
-                const min = order.get(kind) ?? 0
-                if (previous.partial) {
-                    ordinal = old?.ordinal
-                    if (ordinal === undefined) {
-                        let next = order.get(kind)
-                        if (next === undefined) {
-                            next = 0
-                            for (const row of previous.ordinalSource.values())
-                                if (row.kind === kind) next = Math.max(next, row.ordinal + 1)
-                        }
-                        ordinal = next
-                    }
-                } else ordinal = old && old.ordinal >= min ? old.ordinal : min
-                if (!previous.partial || !old) order.set(kind, ordinal + 1)
-            }
-            let row = old
-            if (actorFields.has(kind)) {
-                const vector = actorVector(kind, ordinal, value)
-                if (old) {
-                    const diff = coreDelta(old.vector, vector)
-                    if (diff.length) {
-                        changes.push([kind, key, -2, diff])
-                        row = actorRow(kind, key, vector)
-                    }
-                } else {
-                    const data = {},
-                        cols = columnLists.get(kind)
-                    for (let i = 2; i < cols.length; i++) if (vector[i] !== null) data[cols[i]] = vector[i]
-                    changes.push([kind, key, ordinal, vector[1], data])
-                    row = actorRow(kind, key, vector)
-                }
-            } else if (encodedKinds.has(kind)) {
-                if (held && old?.ordinal === ordinal && sameRecords(old, value)) row = old
-                else if (!old?.pairs || old.ordinal !== ordinal || !samePairs(old.pairs, value)) {
-                    const encoded = JSON.stringify(value)
-                    if (encoded === undefined) return
-                    if (old?.ordinal !== ordinal || old.encoded !== encoded) {
-                        changes.push([kind, key, ordinal, encoded, {}])
-                        row = encodedRow(kind, key, ordinal, encoded, value)
-                    }
-                    if (held) encodedFrom.set(row, freeze(value).flat())
-                }
-            } else if (!old || old.ordinal !== ordinal || !same(old.value, value)) {
-                const [rest, columns] = split(kind, key, value)
-                const payload = JSON.stringify(rest)
-                if (payload === undefined) return
-                changes.push([kind, key, ordinal, payload, columns])
-                const data =
-                    payload === '{}' &&
-                    (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string')
-                        ? value
-                        : assemble(kind, key, { payload, ...columns })
-                row = entry(kind, key, data, ordinal, payload.length + key.length + 128)
-            }
+                row = encodeRow(previous, changes, order, k, kind, key, value, ordinal, held)
+            if (!row) return
             rows.set(k, row)
             chars += row.chars
             carry?.row(k, row)

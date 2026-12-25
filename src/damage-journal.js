@@ -142,6 +142,26 @@ export function carryHistory(base, draft, name) {
     field.attach(draft, source.blocks.slice(), source.size, source.top)
     return true
 }
+// Whether a history field of two images of a battle still has the same blocks.
+export function sameHistory(base, draft, name) {
+    const field =
+        name === 'elements'
+            ? effects
+            : name === 'serverBreakHurtReceipts'
+              ? receipts
+              : name === 'breakDamageElements'
+                ? damage
+                : null
+    const a = field?.active(base),
+        b = a && field.active(draft)
+    return (
+        !!b &&
+        a.size === b.size &&
+        a.top === b.top &&
+        a.blocks.length === b.blocks.length &&
+        a.blocks.every((block, i) => block === b.blocks[i])
+    )
+}
 export function sharesDamageJournal(base, draft) {
     const a = active(base)
     if (!a) return false
