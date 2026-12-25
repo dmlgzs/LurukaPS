@@ -33,6 +33,9 @@ test('panel searches teleport destinations and runs tp and catchalways for an on
         await server.close()
     })
     const { tables } = server.game,
+        earlier = server.store.login('admin-commands-earlier', (id, open) =>
+            seedPlayer(tables, id, open, { mode: 'normal' }),
+        ).id,
         id = server.store.login('admin-commands-player', (id, open) =>
             seedPlayer(tables, id, open, { mode: 'normal' }),
         ).id
@@ -68,6 +71,9 @@ test('panel searches teleport destinations and runs tp and catchalways for an on
 
     assert.equal((await execute('tp', ['10110'], false)).status, 409, 'teleporting needs an online player')
     assert.equal(await client.login('admin-commands-player'), id)
+    const order = async (route) => (await get(route)).items.map((player) => player.id)
+    assert.deepEqual(await order('players'), [earlier, id])
+    assert.deepEqual(await order('players?online=first'), [id, earlier])
     const moved = await execute('tp', [String(found.items[0].id)])
     assert.equal(moved.status, 200, JSON.stringify(moved.data))
     assert.equal(moved.data.sync, 'enqueued')

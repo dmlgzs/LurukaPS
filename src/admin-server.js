@@ -243,7 +243,7 @@ export async function startAdminServer(config, dependencies, logger = console) {
                         json(200, gm.overview())
                         return
                     case '/api/admin/players':
-                        json(200, gm.players(query, pageNumber(url)))
+                        json(200, gm.players(query, pageNumber(url), url.searchParams.get('online') === 'first'))
                         return
                     case '/api/admin/resource-categories':
                         json(200, gm.resourceMetadata())

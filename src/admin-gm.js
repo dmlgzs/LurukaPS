@@ -104,13 +104,14 @@ export class AdminGM {
             }
         })
     }
-    players(query, page) {
+    players(query, page, onlineFirst = false) {
         const search = query.toLocaleLowerCase()
         const rows = this.store.db
             .prepare('SELECT account_id FROM players ORDER BY account_id')
             .all()
             .map(({ account_id }) => this.player(account_id))
             .filter((row) => String(row.id).includes(search) || row.name.toLocaleLowerCase().includes(search))
+        if (onlineFirst) rows.sort((a, b) => b.online - a.online)
         return { items: rows.slice((page - 1) * 20, page * 20), total: rows.length, page }
     }
     overview() {

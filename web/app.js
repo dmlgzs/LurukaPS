@@ -483,26 +483,58 @@ function openPicker(hint = '') {
     $('#picker-query').focus()
     return loadPicker()
 }
+let pickerPage = null
 async function loadPicker() {
     if ($('#player-picker').hidden) return
     const serial = ++pickerSerial,
         list = $('#picker-list'),
         query = $('#picker-query').value.trim()
-    const result = await whileLoading(list, '正在查找玩家…', () => api(`players?q=${encodeURIComponent(query)}`))
+    pickerPage = null
+    const result = await whileLoading(list, '正在查找玩家…', () => pickerPlayers(query, 1))
     if (serial !== pickerSerial) return
-    const players = [...result.items].sort((a, b) => Number(b.online) - Number(a.online))
-    list.replaceChildren(
-        ...players.map((player) =>
-            playerRow(player, async (id) => {
-                closePicker()
-                $('#target-button').focus()
-                await selectPlayer(id)
-            }),
-        ),
+    list.replaceChildren()
+    list.scrollTop = 0
+    pickerPage = { query, page: 0, loading: false }
+    showPickerPlayers(result)
+    if (!result.items.length) empty(list, '没有找到玩家，试试其他 UID 或昵称。')
+}
+function pickerPlayers(query, page) {
+    return api(`players?online=first&page=${page}&q=${encodeURIComponent(query)}`)
+}
+function showPickerPlayers(result) {
+    const list = $('#picker-list'),
+        // The order moves when somebody logs in or out between two pages.
+        shown = new Set([...list.querySelectorAll('.player-row')].map((row) => Number(row.dataset.player)))
+    list.append(
+        ...result.items
+            .filter((player) => !shown.has(player.id))
+            .map((player) =>
+                playerRow(player, async (id) => {
+                    closePicker()
+                    $('#target-button').focus()
+                    await selectPlayer(id)
+                }),
+            ),
     )
-    if (!players.length) empty(list, '没有找到玩家，试试其他 UID 或昵称。')
-    $('#picker-more').hidden = result.total <= players.length
-    $('#picker-more').textContent = `共 ${result.total} 位玩家，输入关键词缩小范围。`
+    pickerPage.page = result.page
+    pickerPage.more = result.page * 20 < result.total
+    $('#picker-more').hidden = result.total <= 20
+    $('#picker-more').textContent = pickerPage.more
+        ? `已显示 ${list.childElementCount} / ${result.total} 位玩家，向下滚动继续加载。`
+        : `共 ${result.total} 位玩家，已全部显示。`
+}
+// Reaching the end of the list fetches the next page.
+async function continuePicker() {
+    const list = $('#picker-list'),
+        current = pickerPage
+    if (!current?.more || current.loading || list.scrollHeight - list.scrollTop - list.clientHeight > 160) return
+    current.loading = true
+    try {
+        const result = await pickerPlayers(current.query, current.page + 1)
+        if (pickerPage === current && !$('#player-picker').hidden) showPickerPlayers(result)
+    } finally {
+        current.loading = false
+    }
 }
 function paginate(container, result, size, callback) {
     const count = Math.max(1, Math.ceil(result.total / size))
@@ -2225,6 +2257,7 @@ $('#target-button').addEventListener('click', () => {
 })
 $('#overview-player').addEventListener('click', () => openPicker().catch(showError))
 liveSearch($('#picker-query'), loadPicker)
+$('#picker-list').addEventListener('scroll', () => continuePicker().catch(showError))
 document.addEventListener('pointerdown', (event) => {
     if (!$('#target').contains(event.target)) closePicker()
 })
