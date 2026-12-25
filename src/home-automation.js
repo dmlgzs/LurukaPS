@@ -1,6 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { readDraftField } from './dirty-rows.js'
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { petView } from './roster-draft.js'
 import { homeConstant } from './home-buffs.js'
 import { advanceFarm, farmHasWorkers, nextFarmAction } from './farm-automation.js'
@@ -36,7 +36,7 @@ export function validateHomeAutomationPolicy(policy) {
     )
     return policy
 }
-const inHome = (tables, state) => readDraftField(state, 'world')?.map_id === homeConstant(tables, 'HOME_ID')
+const inHome = (tables, state) => readDraftBranch(state, 'world')?.map_id === homeConstant(tables, 'HOME_ID')
 
 // state.home.automation = { version, nextAt, farm: { from, next, driven },
 //   labor: { [pet]: { key, from, paused } }, free: { [build]: pet } }
@@ -57,7 +57,7 @@ function ledger(state, now) {
 }
 export function homeAutomationDue(state, now, policy) {
     if (!policy) return false
-    const home = readDraftField(state, 'home'),
+    const home = readDraftBranch(state, 'home'),
         saved = home && readDraftField(home, 'automation')
     return !!saved?.version && saved.nextAt !== null && now >= saved.nextAt
 }

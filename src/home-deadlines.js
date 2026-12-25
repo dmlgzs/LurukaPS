@@ -61,7 +61,13 @@ export function homeTimersSleeping(session, token, tables, policy, now) {
     )
 }
 export function scheduleHomeTimers(session, token, tables, policy, state, now, marketAt) {
-    if (!session || !token || !Number.isSafeInteger(now) || now < 1) return
+    if (!session || !token) return
+    const at = nextHomeAt(policy, state, now, marketAt)
+    if (at > now) wakes.set(session, { token, tables, policy, from: now, at })
+}
+// Nothing when a clock is unknown and every check must run as before.
+export function nextHomeAt(policy, state, now, marketAt) {
+    if (!Number.isSafeInteger(now) || now < 1) return
     const home = state.home
     let at = marketAt
     if (policy && home?.productionWork) {
@@ -96,7 +102,7 @@ export function scheduleHomeTimers(session, token, tables, policy, state, now, m
     for (const row of state.homeExchange?.shipments ?? []) at = Math.min(at, row.settleAt)
     for (const row of Object.values(state.medicine?.cooldowns ?? {}))
         if (!row.expiryNotified) at = Math.min(at, row.expire)
-    if (at > now) wakes.set(session, { token, tables, policy, from: now, at })
+    return at
 }
 export function createHomeIndexes(db) {
     for (const table of ['home', 'home_buildings']) {

@@ -7,8 +7,8 @@ import { TaskGraphs } from './tasks.js'
 import { battleMessageCount } from './battle-message-events.js'
 import { projectCurrentHeroes } from './hero-compatibility.js'
 import { noticeSourceFingerprint } from './source-diagnostics.js'
-import { readDraftField } from './dirty-rows.js'
-const basicInfo = (state) => readDraftField(readDraftField(state, 'player'), 'basic_info')
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
+const basicInfo = (state) => readDraftField(readDraftBranch(state, 'player'), 'basic_info')
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0

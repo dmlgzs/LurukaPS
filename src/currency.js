@@ -1,6 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { readDraftField } from './dirty-rows.js'
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
 export function restoreMissingStamina(tables, state) {
     const attrs = state.player.attr_infos.attrs
     if (attrs.some((attr) => attr.attr_id === 3)) return false
@@ -135,7 +135,7 @@ export function technologyLinkPower(tables, state) {
         }
         linkPowerTechnologies.set(rows, definitions)
     }
-    const learned = readDraftField(readDraftField(state, 'home'), 'technology')?.levels
+    const learned = readDraftField(readDraftBranch(state, 'home'), 'technology')?.levels
     let total = 0
     for (const [type, levels] of definitions) {
         const level = learned?.[type]?.level ?? 0
@@ -164,7 +164,7 @@ function linkPowerValue(value) {
 // acquired credits. Recalculating a level/technology never absorbs those credits.
 export function syncLinkPower(tables, state) {
     const initialTotal = initialLinkPower(tables),
-        player = readDraftField(state, 'player'),
+        player = readDraftBranch(state, 'player'),
         levelTotal = playerLevelLinkPower(tables, readDraftField(player, 'basic_info').lv),
         technologyTotal = String(technologyLinkPower(tables, state)),
         base = BigInt(initialTotal) + BigInt(levelTotal) + BigInt(technologyTotal),

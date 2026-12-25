@@ -2,7 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeHubStationPets } from './home-hub.js'
 import { petView } from './roster-draft.js'
-import { readDraftField } from './dirty-rows.js'
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
 
 const catalogs = new WeakMap(),
     homeStatuses = new Set([1, 2, 5, 6, 7]),
@@ -46,7 +46,7 @@ function identity(value) {
 function counts(tables, state) {
     const model = catalog(tables),
         hub = new Set(homeHubStationPets(state).map(identity)),
-        ranches = Object.values(readDraftField(readDraftField(state, 'home'), 'ranches') ?? {}).filter((row) =>
+        ranches = Object.values(readDraftField(readDraftBranch(state, 'home'), 'ranches') ?? {}).filter((row) =>
             model.blocks.has(row.block_id),
         ),
         pasture = new Set(),

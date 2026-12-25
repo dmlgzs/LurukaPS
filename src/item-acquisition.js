@@ -1,4 +1,4 @@
-import { readBag, readDraftField } from './dirty-rows.js'
+import { readBag, readDraftBranch, readDraftField } from './dirty-rows.js'
 
 const acquisitionDrafts = new WeakSet()
 // Acquisition counters are distinct from current stock (HaveCommonItem).
@@ -11,7 +11,7 @@ export function ownedResourceCount(state, type, id) {
         )
     if (type === 13)
         return (
-            readDraftField(readDraftField(state, 'home'), 'inventory')?.find((item) => item.build_id === id)
+            readDraftField(readDraftBranch(state, 'home'), 'inventory')?.find((item) => item.build_id === id)
                 ?.total_num ?? 0
         )
     return 0

@@ -48,6 +48,7 @@ import {
     trackedRows,
     registerBagView,
     registerDraftView,
+    readDraftBranch,
     readBag,
     forkAchievementSources,
     markAchievementSource,
@@ -316,7 +317,16 @@ import { registerSceneShowcase } from './handlers/scene-showcase.js'
 import { registerWorldObjects } from './handlers/world-objects.js'
 import { registerWorldObjectAoi } from './handlers/world-object-aoi.js'
 import { resetWorldObjectAoiSession } from './world-object-aoi.js'
+import { workCompare, workSerialize } from './production-work-fractions.js'
 import { sceneObservation, recordEntryWork } from './scene-observation.js'
+import {
+    householdCalm,
+    householdChecks,
+    householdInputs,
+    productionIdle,
+    rememberHousehold,
+    sameHousehold,
+} from './household-memo.js'
 import { prepareFrame } from './wire.js'
 import { monsterSceneChangeUpdates } from './monster-scene-change.js'
 import { registerTransform } from './handlers/transform.js'
@@ -2590,18 +2600,35 @@ export class Game {
                 }
                 const automation = household && this.homeAutomationPolicy,
                     clientDriven = automation && homeClientDriven(this.tables, state, session)
+                // An unchanged household is settled again only when something is due.
+                const homeBefore = household && this.store.layoutVersion === 5 ? householdInputs(state) : undefined,
+                    calm =
+                        homeBefore && e.name !== 'CSProtoEnterHome'
+                            ? householdCalm(this, session, homeBefore, now)
+                            : undefined
                 if (household) {
-                    if (homeAutomationDue(state, now, automation) || (automation && e.name === 'CSProtoEnterHome'))
-                        settleHomeAutomation(this.tables, state, now, this.rng, automation, { clientDriven })
-                    settleRanches(this.tables, state, now, this.rng)
-                    settleCollections(this.tables, state, now, this.rng)
-                    prepareHomeExchange(context, { historyNotice: e.name !== 'CSProtoCSHistoryReport' })
-                    if (this.productionWorkPolicy)
+                    if (!calm || householdChecks.verify) {
+                        if (homeAutomationDue(state, now, automation) || (automation && e.name === 'CSProtoEnterHome'))
+                            settleHomeAutomation(this.tables, state, now, this.rng, automation, { clientDriven })
+                        settleRanches(this.tables, state, now, this.rng)
+                        settleCollections(this.tables, state, now, this.rng)
+                        prepareHomeExchange(context, { historyNotice: e.name !== 'CSProtoCSHistoryReport' })
+                    }
+                    if (calm && !householdChecks.verify && productionIdle(state)) {
+                        const work = readDraftField(readDraftBranch(state, 'home'), 'productionWork')
+                        if (work && workCompare(work.settledAt, now) < 0)
+                            state.home.productionWork.settledAt = workSerialize(now)
+                    } else if (this.productionWorkPolicy)
                         this.reviewProduction(state, now, 'settle', { home: homeRevision, pet: petRevision })
                     else {
                         retimeProduction(this.tables, state, now)
                         refreshProduction(state, now)
                     }
+                    if (calm && householdChecks.verify && productionIdle(state))
+                        ensure(
+                            sameHousehold(homeBefore, householdInputs(state)),
+                            'Skipped home settlement had an effect',
+                        )
                 }
                 if (e.name === 'CSProtoPlayableStart' && r.u32 === 60001) this.preparePetChoiceState(state)
                 if (!battleReport) this.noviceTasks?.observe(state)
@@ -2680,13 +2707,39 @@ export class Game {
                 if ((state.playerCardRevision || 0) !== cardRevision)
                     context.pushBefore('CSProtoStandPlatesBagInfo', playerCardSnapshot(this.tables, state))
                 if (household) {
-                    reconcileHomeAutomation(this.tables, state, now, automation, {
-                        clientDriven: homeClientDriven(this.tables, state, session),
-                    })
-                    if (this.productionWorkPolicy) context.reconcileProductionWork()
-                    else if (retimeProduction(this.tables, state, now)) refreshProduction(state, now)
-                    retimeRanches(this.tables, state, now)
-                    retimeCollections(this.tables, state, now)
+                    const driven = homeClientDriven(this.tables, state, session),
+                        homeAfter = homeBefore && householdInputs(state),
+                        untouched = calm?.driven === driven && sameHousehold(homeBefore, homeAfter),
+                        skip = untouched && productionIdle(state)
+                    if (!skip || householdChecks.verify) {
+                        reconcileHomeAutomation(this.tables, state, now, automation, { clientDriven: driven })
+                        if (this.productionWorkPolicy) context.reconcileProductionWork()
+                        else if (retimeProduction(this.tables, state, now)) refreshProduction(state, now)
+                        const settled = homeBefore && householdInputs(state)
+                        if (!untouched || householdChecks.verify || !sameHousehold(homeAfter, settled)) {
+                            retimeRanches(this.tables, state, now)
+                            retimeCollections(this.tables, state, now)
+                        }
+                        if (skip)
+                            ensure(
+                                sameHousehold(homeAfter, householdInputs(state)),
+                                'Skipped home timing had an effect',
+                            )
+                        else if (
+                            homeBefore &&
+                            calm?.driven !== driven &&
+                            sameHousehold(homeBefore, householdInputs(state))
+                        )
+                            rememberHousehold(
+                                this,
+                                session,
+                                state,
+                                homeBefore,
+                                now,
+                                driven,
+                                exchangeClock(this.tables, now).settleAt,
+                            )
+                    }
                 } else if (observation?.idleClock) {
                     state.home.productionWork.settledAt = observation.idleClock
                 }

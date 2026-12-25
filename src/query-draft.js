@@ -1,6 +1,6 @@
 import { copyData } from './plain-data.js'
 import { forkCombatJournal, carryDamageJournal, carryHistory } from './damage-journal.js'
-import { trackedRows, registerBagView, registerDraftView, readDraftField } from './dirty-rows.js'
+import { trackedRows, registerBagView, registerDraftView, readDraftField, readDraftBranch } from './dirty-rows.js'
 import { manageWorld, worldView, aliasWorldDraft } from './world-object-draft.js'
 import { managePets, petView, petProjection, aliasPetDraft } from './roster-draft.js'
 import { isEnergySnapshot } from './roster-index.js'
@@ -15,7 +15,11 @@ export const lentFields = (projection) => lent.get(projection)?.keys
 export const lentCooldowns = (projection) => lent.get(projection)?.cooldowns
 export const isQueryDraft = (state) => privateDrafts.has(state)
 export function aliasQueryDraft(source, target) {
-    registerDraftView(target, (key) => readDraftField(source, key))
+    registerDraftView(
+        target,
+        (key) => readDraftField(source, key),
+        (key) => readDraftBranch(source, key),
+    )
     aliasWorldDraft(source, target)
     aliasPetDraft(source, target)
     if (privateDrafts.has(source)) privateDrafts.add(target)
@@ -196,11 +200,15 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
         }
         if (i === keys.length) return changed
     }
-    registerDraftView(state, (key) => {
-        if (borrowed(key)) return base[key]
-        const value = view(key),
-            child = branches.get(key)
-        return child && child.state === value ? child.projection() : value
-    })
+    registerDraftView(
+        state,
+        (key) => {
+            if (borrowed(key)) return base[key]
+            const value = view(key),
+                child = branches.get(key)
+            return child && child.state === value ? child.projection() : value
+        },
+        (key) => (borrowed(key) ? base[key] : view(key)),
+    )
     return { state, unchanged, projection, borrowed, unchangedBranch, changesWithin }
 }

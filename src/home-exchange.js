@@ -3,7 +3,7 @@ import { ensure } from './handlers/common.js'
 import { homeCondition } from './home-grid.js'
 import { randomInt } from 'node:crypto'
 import { spend } from './inventory.js'
-import { editStacks, readDraftField } from './dirty-rows.js'
+import { editStacks, readDraftBranch, readDraftField } from './dirty-rows.js'
 import { refreshAutoCropShortcut } from './home.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
@@ -525,7 +525,7 @@ function exchangeMarketKey(tables, state, now) {
     const active =
         (readDraftField(state, 'tasks') ?? []).some((task) => task.task_id === first) &&
         !(readDraftField(state, 'taskRecords') ?? []).some((task) => task.task_id === first && task.count > 0)
-    return `${exchangeClock(tables, now).businessDay}:${exchangePolicy.eventUnlock}:${readDraftField(state, 'home')?.level ?? 1}:${readDraftField(readDraftField(state, 'player'), 'basic_info').lv}:${active}`
+    return `${exchangeClock(tables, now).businessDay}:${exchangePolicy.eventUnlock}:${readDraftBranch(state, 'home')?.level ?? 1}:${readDraftField(readDraftBranch(state, 'player'), 'basic_info').lv}:${active}`
 }
 export function exchangeEventUnlocked(tables, state, row) {
     if (!exchangeCatalogue(tables).currentRanges) return homeCondition(row.EventUnlock, state)

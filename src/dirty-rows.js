@@ -20,12 +20,20 @@ export function recordRowEdit(base, next, position) {
 // Trusted observers may inspect a branch without requesting an editable copy.
 // A borrowed field belongs to this transaction only. Never mutate or retain it.
 const views = new WeakMap()
-export function registerDraftView(state, read) {
+const branchViews = new WeakMap()
+export function registerDraftView(state, read, branch) {
     views.set(state, read)
+    if (branch) branchViews.set(state, branch)
 }
 export function readDraftField(state, key) {
     const read = views.get(state)
     return read ? read(key) : state?.[key]
+}
+// For reading single fields of a large branch, always with readDraftField. An
+// opened branch is returned as it is, instead of being put together each time.
+export function readDraftBranch(state, key) {
+    const branch = branchViews.get(state)
+    return branch ? branch(key) : readDraftField(state, key)
 }
 // Transient metadata follows only trusted combat forks. A draft never writes
 // through to the pending generation. Unknown forks and reloads start cold.

@@ -1,5 +1,5 @@
 import policy from '../configs/fruit-tree-star-policy.json' with { type: 'json' }
-import { readDraftField } from './dirty-rows.js'
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { ensure, GameError } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -37,7 +37,7 @@ function diagnose(reason, seed) {
     )
 }
 function homeView(state) {
-    return readDraftField(state, 'home')
+    return readDraftBranch(state, 'home')
 }
 function ledger(state) {
     const home = homeView(state),

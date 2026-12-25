@@ -1,4 +1,4 @@
-import { readDraftField } from './dirty-rows.js'
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -60,7 +60,7 @@ export function homeBuffMatches(buff, context) {
 // Every active [value, count...] tuple for one bonus. Percentages stay in
 // basis points so callers choose their own exact arithmetic.
 export function homeBuffValues(tables, state, id, context = {}, pet) {
-    const home = readDraftField(state, 'home'),
+    const home = readDraftBranch(state, 'home'),
         levels = home && readDraftField(home, 'technology')?.levels,
         result = []
     if (!levels && !pet?.talent_id?.length) return result
