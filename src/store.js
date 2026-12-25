@@ -9,7 +9,7 @@ import {
     sessionCombat,
     requestChangeSources,
 } from './combat-layout.js'
-import { changedFields, lentFields, lentCooldowns, queryDraft, readDraftField } from './query-draft.js'
+import { changedFields, copyChanged, lentFields, lentCooldowns, queryDraft, readDraftField } from './query-draft.js'
 import { recordRequestSources } from './request-writes.js'
 import { manageWorld, worldView } from './world-object-draft.js'
 import { managePets } from './roster-draft.js'
@@ -120,7 +120,14 @@ function derivedEnergy(state, connection) {
     if (previous && previous.energyActorKey === energyActorKey && equalData(previous.energySpecs, energySpecs))
         return previous
 }
-const plainJournal = (journal) => journal && JSON.parse(JSON.stringify(journal.breakDamageElements ?? journal))
+// Reading a journal through its field would flatten the shared one.
+function plainJournal(journal) {
+    if (!journal) return
+    const copy = {}
+    return JSON.parse(
+        JSON.stringify(restoreDamageJournal(copy, journal, true, copyJournal) ? copy.breakDamageElements : journal),
+    )
+}
 function mergeRequestPrefix(snap, prefix) {
     if (!prefix) return snap
     snap.json ??= prefix.json
@@ -213,6 +220,21 @@ export class Store {
             throw error
         }
     }
+    // Only the v5 layout keeps its rows; older files are always saved whole.
+    #online(id) {
+        return this.layoutVersion === 5 ? this.#sections.onlineIndex(id) : undefined
+    }
+    // The rows of a timed save, and the state they will describe once saved.
+    #waiting(id, draft, connection = this.#connections.get(id)) {
+        const snap = this.#pendingSnapshot(id, draft, connection)
+        if (snap.index && !this.#savedStates.has(snap.index)) {
+            this.#savedStates.set(snap.index, draft.state)
+            // A move copies nothing but the world.
+            const base = draft.movementOnly && connection && this.#committed(connection, this.#online(id))
+            if (base && this.#adopted.has(base)) this.#adopted.add(draft.state)
+        }
+        return snap
+    }
     #pendingSnapshot(id, draft, connection = this.#connections.get(id)) {
         const { state, revision } = draft
         if (draft.scene && connection?.revision === revision && draft.scene.index.session?.scope === connection.scope) {
@@ -246,27 +268,21 @@ export class Store {
         }
         if (draft.requestWrites)
             return this.#pack(id, state, revision, undefined, connection, draft.requestWrites, draft.beforeWrite)
-        return this.#snapshot(id, state, revision, undefined, connection)
+        return (
+            this.#waitingSnapshot(id, draft, connection) ?? this.#snapshot(id, state, revision, undefined, connection)
+        )
     }
     // An ordinary request usually changes a few clocks and flags. Save just
     // those on top of the committed rows, and derive the next accepted state
     // from the one it started with instead of from every field.
     #fieldSnapshot(id, draft) {
         const connection = this.#connections.get(id),
-            index = this.#sections.onlineIndex(id),
-            live = this.#journals.get(id)
-        if (
-            !draft.touched ||
-            !index?.header ||
-            draft.revision !== index.revision ||
-            connection?.revision !== draft.revision ||
-            (live && live.revision !== draft.revision)
-        )
-            return
+            index = this.#online(id)
+        if (!draft.touched || !index?.header || connection?.revision !== draft.revision) return
         // Moves or reports still waiting to be saved belong to this save too.
         const pending = this.pending.get(id),
             base = pending ? this.#committed(connection, index) : draft.baseline === index && draft.source
-        if (!base || (!live && base.combat?.breakDamageElements)) return
+        if (!base) return
         const alone = (name, branch) => this.#sections.storedAlone(name, branch),
             paths = draft.touched(alone)
         if (!paths) return
@@ -276,9 +292,23 @@ export class Store {
             const known = new Set(paths.map((path) => path.join('.')))
             for (const path of earlier) if (!known.has(path.join('.'))) paths.push(path)
         }
-        if (paths.length > 64) return
-        const state = draft.patched(paths),
-            fought = paths.flatMap(([branch, name]) => (branch === 'combat' ? name : []))
+        return this.#packFields(id, draft.patched(paths), draft, base, paths, connection, !pending)
+    }
+    // The same for state that waited for the next timed save.
+    #waitingSnapshot(id, draft, connection) {
+        const index = this.#online(id)
+        if (!index?.header || connection?.revision !== draft.revision || this.#connections.get(id) !== connection)
+            return
+        const base = this.#committed(connection, index),
+            paths = base && changedFields(base, draft.state, (name, branch) => this.#sections.storedAlone(name, branch))
+        if (paths) return this.#packFields(id, copyChanged(draft.state, paths), draft, base, paths, connection)
+    }
+    // `state` is private and differs from `base`, the committed one, in `paths`.
+    #packFields(id, state, draft, base, paths, connection, settled = this.#adopted.has(base)) {
+        const { revision } = draft,
+            live = this.#journals.get(id)
+        if (paths.length > 96 || (live ? live.revision !== revision : base.combat?.breakDamageElements)) return
+        const fought = paths.flatMap(([branch, name]) => (branch === 'combat' ? name : []))
         let { energy, values } = connection,
             journal = live?.journal
         if (fought.some((name) => derivedCombat.has(name))) {
@@ -310,12 +340,12 @@ export class Store {
             const flat = !journal && state.combat.breakDamageElements
             if (flat) journal = copyJournal(flat, live?.journal, true)
         }
-        const snap = this.#sections.packFields(id, state, base, draft.revision, paths)
+        const snap = this.#sections.packFields(id, state, base, revision, paths)
         if (!snap) return
         if (CombatLayout.verifyCarried) {
-            const full = this.#pack(id, state, draft.revision, undefined, connection),
+            const full = this.#pack(id, state, revision, undefined, connection),
                 { scope } = connection
-            this.#sections.checkFields(id, full.saved, draft.revision, snap)
+            this.#sections.checkFields(id, full.saved, revision, snap)
             const kept = full.index.session
             if (
                 kept.scope !== scope ||
@@ -335,15 +365,19 @@ export class Store {
             values,
             energy,
         })
-        this.#adopted.add(state)
-        snap.accepted = forkAchievementSources(draft.state, state, true)
+        if (settled) this.#adopted.add(state)
+        this.#savedStates.set(snap.index, forkAchievementSources(draft.state, state, true))
         return snap
     }
     // The state the online rows describe, in the form later requests share.
-    #committed({ accepted, resident }, index) {
+    #committed({ accepted, resident, committed }, index) {
+        if (!index?.header) return
         if (accepted?.index === index) return accepted.state
+        if (committed?.index === index) return committed.state
         if (resident?.header === index.header) return resident.state
     }
+    // What a waiting save stored. Never changed again: later edits copy it.
+    #savedStates = new WeakMap()
     // Accepted states that already carry the rows of their own revision.
     #adopted = new WeakSet()
     #pack(id, state, revision, baseline, connection, requestWrites, beforeWrite) {
@@ -443,6 +477,7 @@ export class Store {
         const connection = this.#connections.get(id)
         if (connection) {
             connection.accepted = undefined
+            connection.committed = undefined
             connection.revision = revision
             const session = index?.session?.scope === connection.scope ? index.session : undefined
             connection.values = session?.values
@@ -957,6 +992,12 @@ export class Store {
         }
         return this.playerById.get(id)
     }
+    // A flush overtaken by newer edits: only the next save compares with this.
+    #keepCommitted(id, state) {
+        const owner = this.#connections.get(id),
+            index = this.#online(id)
+        if (owner && index && owner.revision === index.revision) owner.committed = { index, state }
+    }
     // A completed flush without a newer edit leaves the accepted draft equal to
     // the saved row. Keep it as the next base, exactly as a flush overtaken by
     // an edit does, instead of decoding the whole save again. Revision, header
@@ -974,12 +1015,14 @@ export class Store {
         // recognises untouched data by identity, as after a real decode.
         const index = this.#sections.onlineIndex(id)
         if (accepted.index !== index && index?.revision === row.revision) {
-            if (!this.#adopted.has(accepted.state))
+            if (!this.#adopted.has(accepted.state)) {
                 accepted.state = forkAchievementSources(
                     accepted.state,
                     this.#sections.adopt(accepted.state, index),
                     true,
                 )
+                this.#adopted.add(accepted.state)
+            }
             accepted.index = index
             if (Store.verifyAccepted) this.#verifyAccepted(id, row, accepted.state)
         }
@@ -1694,8 +1737,7 @@ export class Store {
                     let next
                     if (!snap && peer === id && local && !observation && !related.size) {
                         snap = this.#fieldSnapshot(id, draft)
-                        next = snap?.accepted
-                        if (snap) delete snap.accepted
+                        next = snap && this.#savedStates.get(snap.index)
                     }
                     if (!snap) {
                         if (clock) draft.state.home.productionWork.settledAt = clock
@@ -2037,7 +2079,7 @@ export class Store {
                         revision,
                         logs,
                         token,
-                        ...this.#pendingSnapshot(id, draft, connection),
+                        ...this.#waiting(id, draft, connection),
                     })
                 } catch (error) {
                     const current = this.pending.get(id)
@@ -2150,7 +2192,9 @@ export class Store {
             const { id, revision, logs, token, journal, index } = row
             const pending = this.pending.get(id)
             const newer = !job.direct && pending && this.readCacheToken(id) !== token
+            const stored = !job.direct && this.#savedStates.get(index)
             this.#publish(id, revision + 1, journal, index, newer ? pending : undefined, !!job.direct)
+            if (newer && stored) this.#keepCommitted(id, stored)
             this.savedReadTokens.delete(id)
             if (job.direct) {
                 this.pending.delete(id)
@@ -2167,7 +2211,7 @@ export class Store {
             if (!newer) {
                 this.pending.delete(id)
                 retainSnapshot(this.#flushed, id, revision + 1, row)
-                this.#retainAccepted(id, revision + 1, pending.state)
+                this.#retainAccepted(id, revision + 1, stored || pending.state)
             } else if (logs.length && pending.logs) {
                 const saved = new Set(logs)
                 pending.logs = pending.logs.filter((entry) => !saved.has(entry))
@@ -2194,7 +2238,7 @@ export class Store {
                     account === undefined && this.pending.size > 1 ? [...queued].sort(([a], [b]) => a - b) : queued
                 for (const [id, draft] of ordered) {
                     const revision = draft.revision
-                    const snap = this.#pendingSnapshot(id, draft)
+                    const snap = this.#waiting(id, draft)
                     this.#sql.save(id, revision, snap)
                     retainSnapshot(flushed, id, revision + 1, snap)
                     published.set(id, [revision + 1, snap.journal, snap.index])
@@ -2204,8 +2248,8 @@ export class Store {
             .immediate()
         this.#flushed = flushed
         for (const [id, detail] of published) {
+            const state = this.#savedStates.get(detail[2]) ?? this.pending.get(id).state
             this.#publish(id, detail[0], detail[1], detail[2], undefined, false)
-            const { state } = this.pending.get(id)
             this.savedReadTokens.delete(id)
             this.pending.delete(id)
             this.#retainAccepted(id, detail[0], state)

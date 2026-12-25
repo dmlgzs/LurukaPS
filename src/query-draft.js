@@ -25,6 +25,14 @@ export function aliasQueryDraft(source, target) {
     aliasPetDraft(source, target)
     if (privateDrafts.has(source)) privateDrafts.add(target)
 }
+// A private copy of a published state and of its branches with such a field.
+export function copyChanged(state, paths) {
+    const copy = copyFields(state)
+    for (const [branch, name] of paths)
+        if (name !== undefined && copy[branch] === state[branch])
+            copy[branch] = branch === 'combat' ? forkCombatJournal(state.combat, true) : copyFields(state[branch])
+    return copy
+}
 const historyFields = new Set(['elements', 'serverBreakHurtReceipts', 'breakDamageElements'])
 // The same list for two published states, of which the second was derived from
 // the first by copying what it changed. Both are only read.
@@ -259,20 +267,17 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
     }
     // The base with only those fields replaced. Everything else keeps its identity.
     function patched(paths) {
-        const result = copyFields(base),
-            copies = new Map()
+        const result = copyChanged(base, paths)
         for (const path of paths) {
             const key = path.at(-1)
             let target = result,
                 source = state
             if (path.length > 1) {
-                source = branches.get(path[0])?.state ?? base[path[0]]
-                target = copies.get(path[0])
-                if (!target) {
-                    target = path[0] === 'combat' ? forkCombatJournal(base.combat, true) : copyFields(base[path[0]])
-                    copies.set(path[0], target)
-                    result[path[0]] = target
-                }
+                const branch = branches.get(path[0])
+                // Changed before this request, so the copy has it already.
+                if (!branch) continue
+                source = branch.state
+                target = result[path[0]]
             }
             if (Object.hasOwn(source, key))
                 target[key] =

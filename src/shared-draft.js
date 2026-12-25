@@ -19,13 +19,18 @@ export function copyFields(source) {
         loaded.add(copy)
         return copy
     }
-    const copy = shallow(source)
-    if (
-        Object.getPrototypeOf(source) === Object.prototype &&
-        Reflect.ownKeys(copy).every((key) => typeof key === 'string' && key !== '__proto__') &&
-        !Object.values(Object.getOwnPropertyDescriptors(copy)).some((field) => field.get)
-    )
-        loaded.add(copy)
+    const copy = Object.create(Object.getPrototypeOf(source))
+    let plain = Object.getPrototypeOf(source) === Object.prototype
+    for (const key of Reflect.ownKeys(source)) {
+        const field = Object.getOwnPropertyDescriptor(source, key)
+        if (!field.get && key !== '__proto__') copy[key] = field.value
+        else {
+            Object.defineProperty(copy, key, { ...field, configurable: true })
+            plain = false
+        }
+        if (typeof key !== 'string') plain = false
+    }
+    if (plain) loaded.add(copy)
     return copy
 }
 // Replace nested values with equal, already published ones. The source and

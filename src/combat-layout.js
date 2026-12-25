@@ -1141,6 +1141,11 @@ function groupList(group, length) {
 // dictionary was stored as, so that a save need not compare it again.
 const replacedOnly = new Set(['enemyActivations', 'enemyTerminals'])
 const storedRows = new WeakMap()
+// Reading a history that is kept in blocks would flatten it.
+function heldMap(combat, name) {
+    const field = Object.getOwnPropertyDescriptor(combat, name)
+    return !!field && (!!field.get || object(field.value))
+}
 // The fields both have follow each other in the same order, new ones come last.
 function sameOrder(before, after) {
     const kept = Object.keys(before).filter((key) => Object.hasOwn(after, key)),
@@ -2411,16 +2416,24 @@ export class CombatLayout {
                 for (const key of new Set([...Object.keys(a), ...Object.keys(b)]))
                     if (key !== 'actors' && put(name, key, kept) === false) return
             } else if (name === 'elements') {
-                if (!object(base.combat.elements) || !object(state.combat.elements)) return
+                if (!heldMap(base.combat, name) || !heldMap(state.combat, name)) return
                 history('effectBlock', savedEffects(state.combat))
             } else if (name === 'serverBreakHurtReceipts') {
-                if (!object(base.combat[name]) || !object(state.combat[name])) return
+                if (!heldMap(base.combat, name) || !heldMap(state.combat, name)) return
                 history('breakBlock', BreakReceiptSnapshot.from(state.combat))
             } else if (dictionaries.has(name) && !connectionOnly.has(name)) {
                 const a = base.combat[name],
                     b = state.combat[name]
                 if (!object(a) || !object(b)) return
-                for (const key of Object.keys(b)) emit(name, key, b[key])
+                for (const key of Object.keys(b)) {
+                    const k = rowKey(name, key),
+                        old = b[key] === a[key] && previous.rows.get(k)
+                    // The very same record in the same place keeps its row.
+                    if (old && old.ordinal >= (order.get(name) ?? 0)) {
+                        order.set(name, old.ordinal + 1)
+                        seen.add(k)
+                    } else emit(name, key, b[key])
+                }
                 drop(name, Object.keys(a))
             } else if (!connectionOnly.has(name) && put('checkpoint', name, state.combat) === false) return
         }

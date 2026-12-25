@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { CombatLayout } from '../src/combat-layout.js'
+import { forkCombatJournal, sameHistory, writeEffect } from '../src/damage-journal.js'
 import { changedFields, queryDraft } from '../src/query-draft.js'
 import { Store } from '../src/store.js'
 
@@ -133,6 +134,8 @@ function open(t) {
     return {
         store,
         request,
+        // How many saves took the short path.
+        taken: () => short,
         // Whether saving this change took the short path.
         short(change) {
             const before = short
@@ -253,4 +256,89 @@ test('a new connection starts with a full save', (t) => {
     store.setOnline(1, true, 'second')
     assert.equal(short(step), false)
     assert.ok(short(step))
+})
+
+test('timed saves store only what reports changed, also while newer ones arrive', async (t) => {
+    const { store, request, reopened, ...saves } = open(t)
+    request((s) => void (s.flag = 0))
+    const first = saves.taken(),
+        taken = () => saves.taken() - first
+    const fork = (base) => ({ ...base, combat: { ...base.combat, entities: { ...base.combat.entities } } }),
+        report = (change) => store.transact(1, 10705, change, { defer: true, fork }),
+        hit = (hp) => report((s) => void (s.combat.entities[1] = { hp }))
+    hit(6)
+    await store.flushDeferred()
+    assert.equal(taken(), 1)
+    // The rows of an untouched entity are reused, a removed and a new one saved.
+    report((s) => {
+        delete s.combat.entities[1]
+        s.combat.entities[3] = { hp: 30 }
+        s.combat.report_count++
+    })
+    await store.flushDeferred()
+    assert.equal(taken(), 2)
+    assert.deepEqual(reopened().combat.entities, { 2: { hp: 8 }, 3: { hp: 30 } })
+    for (let i = 0; i < 4; i++) {
+        hit(100 + i)
+        const saving = store.flushDeferred()
+        // This one is not part of the save that has just started.
+        report((s) => void (s.combat.entities[2] = { hp: 200 + i }))
+        await saving
+    }
+    assert.equal(taken(), 6, 'the state of an overtaken save is still a base for the next')
+    await store.flushDeferred()
+    assert.equal(taken(), 7)
+    const state = reopened()
+    assert.deepEqual([state.combat.entities[1].hp, state.combat.entities[2].hp], [103, 203])
+    assert.deepEqual(store.load(1).state, state)
+    // An ordinary request goes on from there.
+    request((s) => void assert.equal(s.combat.entities[2].hp, 203))
+})
+
+test('saving a battle does not flatten its histories', async (t) => {
+    const { store, request } = open(t),
+        rows = (n, make) => Object.fromEntries(Array.from({ length: n }, (_, i) => [String(4294967300 + i), make(i)]))
+    request((s) => void (s.combat.elements = rows(200, (i) => ({ op: 1, uniqueId: String(i), tar_id: '9' }))))
+    const report = (id) =>
+            store.transact(1, 10705, (s) => writeEffect(s.combat, id, { op: 1, uniqueId: id, tar_id: '9' }, {}), {
+                defer: true,
+                fork: (base) => ({ ...base, combat: forkCombatJournal(base.combat, false, true) }),
+            }),
+        lazy = () =>
+            store.read(1, (s) => sameHistory(s.combat, forkCombatJournal(s.combat, true), 'elements'), { cacheKey: {} })
+    CombatLayout.verifyCarried = Store.verifyAccepted = false
+    report('4294969000')
+    assert.equal(lazy(), true)
+    await store.flushDeferred()
+    assert.equal(lazy(), true)
+    report('4294969001')
+    await store.flushDeferred()
+    assert.equal(lazy(), true)
+    assert.equal(Object.keys(store.load(1).state.combat.elements).length, 202)
+})
+
+test('a move right after connecting and older files are saved as before', async (t) => {
+    const { store, reopened } = open(t),
+        move = (x) =>
+            store.transact(1, 11073, (s) => void (s.world.pos.x = x), {
+                defer: true,
+                fork: (base) => ({ ...base, world: { ...base.world, pos: { ...base.world.pos } } }),
+                movementOnly: () => true,
+            })
+    store.setOnline(1, false)
+    store.setOnline(1, true, 'second')
+    move(21)
+    store.flushPending()
+    assert.equal(reopened().world.pos.x, 21)
+    move(22)
+    await store.flushDeferred()
+    assert.equal(reopened().world.pos.x, 22)
+
+    const old = new Store(':memory:', { layoutVersion: 4 })
+    old.login('older', seed)
+    old.setOnline(1, true, 'first')
+    old.transact(1, 10705, (s) => void (s.flag = 5), { defer: true, fork: (base) => structuredClone(base) })
+    old.flushPending()
+    assert.equal(old.load(1).state.flag, 5)
+    old.close()
 })
