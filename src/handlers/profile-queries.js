@@ -1,3 +1,4 @@
+import { petView } from '../roster-draft.js'
 import { markAchievementSource } from '../dirty-rows.js'
 import { queryPlayerInfo } from '../query-player-info.js'
 import { ErrorCode } from '../error-codes.js'
@@ -32,7 +33,7 @@ export function registerProfileQueries(on, tables, store) {
                         !guids.has(guid),
                     'Duplicate or invalid displayed pet slot',
                 )
-                const pet = c.state.pets.find((row) => row.guid === guid)
+                const pet = petView(c.state).find((row) => row.guid === guid)
                 ensure(pet, 'Displayed pet is not owned', ErrorCode.PetNotExist)
                 ensure(
                     tables.find('pet', pet.config_id),

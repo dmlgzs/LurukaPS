@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { u64 } from './combat-state.js'
@@ -71,7 +72,7 @@ function pets(tables, state, entries, duel, slot) {
         } else {
             ensure(!duel || duel.levelType !== 2, 'This duel only permits trial pets', ErrorCode.LKiboDuelOnlyTrialPet)
             const selected = guid !== '0' ? guid : id
-            owned = state.pets.find((pet) => String(pet.guid) === selected)
+            owned = petView(state).find((pet) => String(pet.guid) === selected)
             ensure(owned && !owned.trial && !owned.trail, 'Duel pet instance is not owned', ErrorCode.PetNotExist)
             // Managed TrialPet.id is int32 while .guid retains uint64; its
             // sender writes id as uint32. Never find an instance by a truncated ID.

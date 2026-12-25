@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { arenaTrainer } from './npc-kibo-trainer.js'
@@ -31,7 +32,7 @@ export function validateNpcDuelFormation(tables, state, duel, formation) {
             )
         } else {
             ensure(duel.levelType !== 2, 'This duel requires trial pets')
-            const owned = state.pets.find((candidate) => String(candidate.guid) === id)
+            const owned = petView(state).find((candidate) => String(candidate.guid) === id)
             ensure(owned, 'Arena pet not owned')
             requirePetModel(tables, owned)
         }

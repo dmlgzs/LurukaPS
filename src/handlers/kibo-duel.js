@@ -151,7 +151,7 @@ function lockedFormation(tables, state, row) {
     for (const configId of ids(row.kiboLockList)) {
         if (selected.length >= 8) break
         if (usedConfigs.has(configId)) continue
-        const pet = state.pets.find((p) => Number(p.config_id) === configId)
+        const pet = petView(state).find((p) => Number(p.config_id) === configId)
         if (!pet) continue
         selected.push({ is_trial: false, id: String(pet.guid) })
         usedConfigs.add(configId)
@@ -194,7 +194,7 @@ export function arenaAttributePayload(tables, state) {
             // The arena roster carries its species/level and intrinsic skills;
             // permanent DNA, aptitude and appearance never leak into it.
             profile = { guid: entry.guid, config_id: trial.trialPet, lv: trial.trialPetLevel }
-        } else profile = state.pets.find((p) => p.guid === entry.id)
+        } else profile = petView(state).find((p) => p.guid === entry.id)
         ensure(profile, 'Arena pet unavailable')
         const attributes = arenaPetAttributes(tables, profile.config_id, profile.lv, entry.is_trial ? null : profile)
         infos.push({

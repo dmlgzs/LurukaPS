@@ -1,3 +1,4 @@
+import { petView } from '../roster-draft.js'
 import { recordRandomHabitatRelation } from '../world-random-habitats.js'
 import { worldView } from '../world-object-draft.js'
 import { readDraftField, isQueryDraft } from '../query-draft.js'
@@ -370,7 +371,7 @@ export function registerWorldCombat(on) {
         const uuid = u64(r.uuid),
             type = r.type ?? 0
         if (isRetiredTrialActor(c.state, uuid)) return
-        const owned = c.state.pets.find((pet) => pet.guid === uuid)
+        const owned = petView(c.state).find((pet) => pet.guid === uuid)
         ensure(owned || temporaryPets(c.state).some((p) => p.guid === uuid), 'Pet not owned')
         if (owned) requirePetModel(c.tables, owned)
         // Remote presentation only. Echoing this to the owner sets remoteSwitch locally.

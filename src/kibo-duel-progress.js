@@ -1,3 +1,4 @@
+import { editPet } from './roster-draft.js'
 import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -41,7 +42,7 @@ export function grantDuelPetExperience(tables, state, guids, amount) {
         cap = maximumLevel(rows, state.player.basic_info.lv),
         infos = []
     for (const guid of new Set(guids.map(String))) {
-        const pet = state.pets.find((entry) => entry.guid === guid)
+        const pet = editPet(state, guid)
         if (!pet) continue // Trial pets are not permanent inventory pets.
         const before = { pet_guid: pet.guid, old_lv: pet.lv, old_exp: pet.exp ?? 0 }
         if (pet.lv < cap) {

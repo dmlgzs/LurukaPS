@@ -172,7 +172,7 @@ export function registerPlayableLifecycle(on, tables) {
                 'Playable pet choice must grant one pet',
                 ErrorCode.GameConfig,
             )
-            const pet = c.state.pets.find((p) => p.guid === rewards[0].guid)
+            const pet = petView(c.state).find((p) => p.guid === rewards[0].guid)
             const group = tables.get('pet_rank').find((rank) => rank.petId === pet?.config_id)?.petGroup
             ensure(Number.isInteger(group) && group > 0, 'Playable pet group unavailable', ErrorCode.GameConfig)
             receipt = { step, drop_id: drop, pet_guid: pet.guid, pet_group: group }

@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards, parseRewards } from './rewards.js'
@@ -82,7 +83,7 @@ export function claimCharKibo(tables, state, request, now) {
     // Current UI switches to "view" whenever this permanent species exists.
     // Retain a private receipt as well: no undocumented char_kibo_state enum is
     // invented, and removal/import tools cannot accidentally reissue the reward.
-    const existing = state.pets.find((p) => p.config_id === petId && p.type !== 2)
+    const existing = petView(state).find((p) => p.config_id === petId && p.type !== 2)
     ensure(!existing || validGuid(existing.guid), 'Invalid owned exclusive pet identity', ErrorCode.GameConfig)
     let granted = []
     if (!existing) {

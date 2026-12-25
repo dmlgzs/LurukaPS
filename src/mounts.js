@@ -80,7 +80,7 @@ export function recordMountChoice(tables, state, mount) {
 }
 
 export function ownedMount(tables, state, id) {
-    const mount = state.pets.find((entry) => entry.guid === String(id))
+    const mount = petView(state).find((entry) => entry.guid === String(id))
     if (!mount) return { mount: ownedVehicle(tables, state, id), vehicle: true }
     ensure(!mount.work_status, 'Stationed pet cannot be mounted')
     ensure(tables.find('mount', mount.config_id), 'Pet is not a mount', ErrorCode.PetIsNotMount)

@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import policy from '../configs/manual-pet-food-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure, syncPlayer } from './handlers/common.js'
@@ -73,7 +74,7 @@ export function useManualPetFood(c, request) {
         ensure(false, 'Hero food effects are not implemented', ErrorCode.FunctionClosed)
     }
     ensure(id !== '0', 'Food pet target is missing', ErrorCode.UseItemArgFail)
-    const pet = c.state.pets.find((row) => String(row.guid) === id)
+    const pet = petView(c.state).find((row) => String(row.guid) === id)
     ensure(pet, 'Food pet is not owned', ErrorCode.PetNotExist)
     ensure(
         !pet.trail &&

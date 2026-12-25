@@ -1,3 +1,4 @@
+import { editPet } from '../roster-draft.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { planPetEvolution } from '../pet-evolution.js'
@@ -8,7 +9,7 @@ import { observePermanentPetAcquisition, PetAcquisitionSource } from '../pet-acq
 
 export function registerPetEvolution(on) {
     on('RankUpPet', (c, r) => {
-        const pet = c.state.pets.find((pet) => pet.guid === String(r.u64))
+        const pet = editPet(c.state, String(r.u64))
         ensure(pet, 'Pet is not owned', ErrorCode.PetNotExist)
         const plan = planPetEvolution(c.tables, c.state, pet, c.randomInt),
             bag = new Map()

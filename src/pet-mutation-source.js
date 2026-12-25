@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -118,7 +119,7 @@ export function captureMutationClaimPets(state, now) {
             excluded.push({ pet_guid: petId, binding, reason: 'current-temporary-instance-no-owned-remap' })
             continue
         }
-        const owned = state.pets.filter((pet) => object(pet) && identity(pet.guid) === petId)
+        const owned = petView(state).filter((pet) => object(pet) && identity(pet.guid) === petId)
         const existing = members.get(petId) ?? { pet_guid: petId, bindings: [], invalid_bindings: [], audit: null }
         members.set(petId, existing)
         if (owned.length !== 1) {

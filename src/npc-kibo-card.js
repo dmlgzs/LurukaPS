@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -22,7 +23,7 @@ export function arenaFirstCardInfo(tables, state, id, sourceGuid, owned = false)
         }
         catalogs.set(tables, catalog)
     }
-    const item = owned ? state.pets.find((p) => p.guid === sourceGuid)?.catch_item : undefined,
+    const item = owned ? petView(state).find((p) => p.guid === sourceGuid)?.catch_item : undefined,
         type = catalog.items.get(item)
     if (item && !catalog.types.has(type) && !catalog.warned.has(item)) {
         catalog.warned.add(item)

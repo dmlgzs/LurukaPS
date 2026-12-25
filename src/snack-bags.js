@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { spend, upgradeInventory } from './inventory.js'
@@ -216,7 +217,7 @@ export function setSnackBagNum(c, r) {
 // LOCAL approved slot-order whole-portion policy. Storage/threshold changes
 // never invoke this; only a current accepted positive-cost mount action does.
 export function consumeMountSnacks(c, guid) {
-    const pet = c.state.pets.find((p) => p.guid === guid),
+    const pet = petView(c.state).find((p) => p.guid === guid),
         num = threshold(c.tables, c.state, 1)
     if (!num || pet.satiety_val >= num) return null
     const bag = readBag(c.tables, c.state, 1, c.now),
@@ -262,7 +263,7 @@ export function consumeMountSnacks(c, guid) {
         ErrorCode.GameConfig,
     )
     creditMountPetSatiety(c.state, guid, gain, cap)
-    const afterWire = c.state.pets.find((p) => p.guid === guid).satiety_val
+    const afterWire = petView(c.state).find((p) => p.guid === guid).satiety_val
     c.state.snackBags = { ...(c.state.snackBags ?? {}), 1: bag }
     c.state.mountSnackRevision = (c.state.mountSnackRevision ?? 0) + 1
     return { bag_type: 1, target_id: guid, cost_items: costs, satiety_val: afterWire - beforeWire }

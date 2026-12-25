@@ -2314,7 +2314,7 @@ export class Game {
                         if ((state.mountNoFoodProgress?.revision ?? 0) !== hungryRevision)
                             notifyConditionAchievements(context, 'mount-no-food')
                         if ((state.petRevision ?? 0) !== petRevision) {
-                            const pet = state.pets.find((p) => p.guid === state.world.mount)
+                            const pet = petView(state).find((p) => p.guid === state.world.mount)
                             if (pet)
                                 before.unshift(
                                     this.packet(

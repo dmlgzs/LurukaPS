@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import policy from '../configs/mount-satiety-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -53,7 +54,7 @@ export function settleMountActionSatiety(c, pet, action) {
     const before = pet.satiety_val
     debitMountPetSatiety(c.state, pet.guid, workFraction(cost, policy.costScale))
     const food = consumeMountSnacks(c, pet.guid),
-        after = c.state.pets.find((p) => p.guid === pet.guid).satiety_val
+        after = petView(c.state).find((p) => p.guid === pet.guid).satiety_val
     if (before !== after || food) c.state.petRevision = (c.state.petRevision ?? 0) + 1
     if (food) {
         c.pushBefore('CSProtoAllSnackBagInfoSync', snackBagsSnapshot(c.tables, c.state, c.now))

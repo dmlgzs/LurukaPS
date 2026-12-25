@@ -1,3 +1,4 @@
+import { petView, editPet } from './roster-draft.js'
 import defaults from '../configs/kibo-tour-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -218,7 +219,7 @@ export class KiboTourSystem {
             ErrorCode.GameConfig,
         )
         const petExperience = ids.map((id) => {
-            const pet = state.pets.find((p) => String(p.guid) === id)
+            const pet = petView(state).find((p) => String(p.guid) === id)
             ensure(
                 pet && !pet.trial && !pet.trail && pet.type !== 2,
                 'Tour pet is not a permanent owned pet',
@@ -255,7 +256,7 @@ export class KiboTourSystem {
             rewards: structuredClone(config.rewards),
         }
         ledger.runs[config.id] = run
-        for (const id of ids) state.pets.find((p) => String(p.guid) === id).tour_state = 1
+        for (const id of ids) editPet(state, id).tour_state = 1
         state.petRevision = (state.petRevision ?? 0) + 1
         return { created: true, run }
     }

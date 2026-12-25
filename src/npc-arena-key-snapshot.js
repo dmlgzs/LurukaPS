@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { npcOriginalPetCost } from './npc-duel-original-cost.js'
 import { selectNpcArenaKeyCandidate } from './npc-arena-key-selection.js'
 
@@ -15,7 +16,7 @@ export function savedPetNumericGrade(pet) {
 }
 
 export function snapshotNpcArenaKey(tables, state, infos) {
-    const owned = new Map((state.pets ?? []).map((pet) => [String(pet.guid), pet]))
+    const owned = new Map((petView(state) ?? []).map((pet) => [String(pet.guid), pet]))
     const candidates = []
     for (const [formation_index, info] of infos.entries()) {
         const original_cost = npcOriginalPetCost(tables, info.pet_conf_id)

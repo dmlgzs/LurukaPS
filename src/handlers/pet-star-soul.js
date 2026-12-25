@@ -1,3 +1,4 @@
+import { editPet } from '../roster-draft.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { planPetSoulUpgrade } from '../pet-star-soul.js'
@@ -6,7 +7,7 @@ import { spend, spendCurrency } from '../inventory.js'
 import { recordPetStarSoulProgress } from '../pet-star-soul-progress.js'
 export function registerPetStarSoul(on) {
     on('KiboStarLinkSoulUpdate', (c, r) => {
-        const pet = c.state.pets.find((p) => p.guid === String(r.u64))
+        const pet = editPet(c.state, String(r.u64))
         ensure(pet, 'Pet is not owned', ErrorCode.PetNotExist)
         ensure(!pet.trial && !pet.trail, 'Temporary pet cannot be trained', ErrorCode.InvalidArgument)
         ensure(!petInActiveNpcDuel(c.state, pet.guid), 'Pet is in the active duel roster', ErrorCode.PetInBattle)
