@@ -10,6 +10,10 @@ const { skills } = JSON.parse(
     fs.readFileSync(new URL('../configs/npc-arena-trainer-skills.json', import.meta.url), 'utf8'),
 )
 
+// A new arena formation of the client always lists its two trainer skill slots
+// and fills in only the skill ID, which is 0 until the player picks one.
+export const chosenTrainerSkills = (slots) => (slots ?? []).filter((slot) => slot.skill_id > 0)
+
 export function recordArenaTrainerSkill(c, uuid, request) {
     c = arenaContext(c)
     const run = c.state.combat?.npcDuel,

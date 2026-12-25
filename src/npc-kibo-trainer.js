@@ -1,3 +1,4 @@
+import { chosenTrainerSkills } from './npc-kibo-trainer-skills.js'
 import { invalidateTrackedHeroes } from './medicine-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -27,7 +28,7 @@ export function arenaTrainerInfo(tables, state, hero, selectedSkills) {
         ensure(tables.find('skill', id), 'Arena summon presentation skill unavailable', ErrorCode.GameConfig)
         skills.set(`0:${id}`, { skill_slot: 0, skill_id: id, skill_lv: 1, type: 0 })
     }
-    for (const skill of selectedSkills) skills.set(`${skill.skill_slot}:${skill.skill_id}`, skill)
+    for (const skill of chosenTrainerSkills(selectedSkills)) skills.set(`${skill.skill_slot}:${skill.skill_id}`, skill)
     return {
         hero_guid: hero.guid,
         hero_conf_id: hero.conf_id,

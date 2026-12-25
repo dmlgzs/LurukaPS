@@ -1,3 +1,4 @@
+import { chosenTrainerSkills } from './npc-kibo-trainer-skills.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
@@ -104,7 +105,8 @@ export function registerClientReports(on, protocol) {
                 [2, 3].includes(c.state.multiCampaign?.arena_status) &&
                 arena.trainer_skill_infos?.length
             ) {
-                const skills = new Set(arena.trainer_skill_infos.map((skill) => skill.skill_id))
+                // Duels started before empty slots were left out still list them.
+                const skills = new Set(chosenTrainerSkills(arena.trainer_skill_infos).map((skill) => skill.skill_id))
                 c.push('CSProtoSkillChgNtf', readySkillSnapshot(c.tables, arena.trainer_guid, skills))
                 c.state.combat.npcDuel = { ...arena, trainer_cooldowns_sent: true }
             } else if (!arena) publishHeroCooldowns(c)
