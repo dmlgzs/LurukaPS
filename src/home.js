@@ -14,6 +14,7 @@ import { defaultHomeBuildings } from './home-default-placement.js'
 import { homeBuildingPresentation } from './home-building-presentation.js'
 import { cropStagePresentation } from './home-automation.js'
 import { requestHeaderWrite, requestStateWrite } from './request-writes.js'
+import { editStatePath } from './borrowed-state.js'
 export function ensureHome(tables, state) {
     if (state.home) {
         reconcileHomeExperience(tables, state)
@@ -160,11 +161,19 @@ export function refreshAutoBuildShortcut(home, id) {
 export function refreshAutoCropShortcut(tables, state, id) {
     const item = tables.find('common_item', id)
     if (!item || item.type !== 310 || !tables.get('home_seeds').some((seed) => seed.id === item.subId)) return false
-    const home = ensureHome(tables, state)
+    ensureHome(tables, state)
+    const home = editStatePath(state, ['home'])
+    editStatePath(state, ['home', 'shortcuts'])
+    const index = home.shortcuts.findIndex((entry) => entry.type === 2)
+    if (index >= 0) {
+        editStatePath(state, ['home', 'shortcuts', index])
+        editStatePath(state, ['home', 'shortcuts', index, 'item_id'])
+    }
     const count = state.player.sbag_infos.items
         .filter((entry) => entry.itemid === id)
         .reduce((sum, entry) => sum + entry.itemnum, 0)
-    const autoIds = (home.autoCropShortcutIds ??= [])
+    home.autoCropShortcutIds ??= []
+    const autoIds = editStatePath(state, ['home', 'autoCropShortcutIds'])
     const bar = home.shortcuts.find((entry) => entry.type === 2)
     if (count > 0) {
         if (home.suppressedCropShortcuts?.includes(id) || !addShortcut(home, 2, id)) return false

@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { editStatePath } from './borrowed-state.js'
 
 const MAX = 0xffffffff
 const uint = (n, name) => {
@@ -55,10 +56,13 @@ function write(state, view) {
         tech.pointLedger.extraTotal !== extraTotal ||
         tech.spent !== spent ||
         attr?.attr_val !== String(available)
-    state.home.technology = tech
+    if (!changed) return { total: view.total, available }
+    const home = editStatePath(state, ['home']),
+        target = editStatePath(state, ['home', 'technology']) ?? { ...tech }
+    home.technology = target
     state.technologyPointVersion = 1
-    tech.spent = spent
-    tech.pointLedger = { version: 1, extraTotal, levelTotal }
+    target.spent = spent
+    target.pointLedger = { version: 1, extraTotal, levelTotal }
     if (attr) attr.attr_val = String(available)
     else attrs.push({ attr_id: 205, attr_val: String(available) })
     if (changed) state.homeRevision = (state.homeRevision || 0) + 1

@@ -1,5 +1,6 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { editStatePath } from './borrowed-state.js'
 
 const catalogs = new WeakMap()
 function catalog(tables) {
@@ -39,16 +40,17 @@ export function reconcileHomeExperience(tables, state) {
     const wallet = BigInt(state.player.attr_infos.attrs.find((a) => a.attr_id === 1003)?.attr_val ?? '0')
     const total = wallet > saved ? wallet : saved
     ensure(total >= 0n && total <= 0xffffffffffffffffn, 'Invalid home experience', ErrorCode.InvalidLogic)
-    Object.assign(home, levelFromTotal(rows, total), { experienceVersion: 1, experienceTotal: String(total) })
+    const target = editStatePath(state, ['home'])
+    Object.assign(target, levelFromTotal(rows, total), { experienceVersion: 1, experienceTotal: String(total) })
     // Repair the old resource-only ledger without paying historical level rewards twice.
-    home.levelRewardedThrough = home.level
+    target.levelRewardedThrough = target.level
     if (total > 0n || wallet > 0n) mirror(state, total)
     state.homeRevision = (state.homeRevision || 0) + 1
     return true
 }
 export function grantHomeExperience(tables, state, count) {
     reconcileHomeExperience(tables, state)
-    const home = state.home,
+    const home = editStatePath(state, ['home']),
         rows = catalog(tables),
         previous = home.level
     const total = BigInt(home.experienceTotal) + BigInt(count)

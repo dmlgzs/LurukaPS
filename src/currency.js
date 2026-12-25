@@ -231,6 +231,6 @@ export function creditLinkPower(tables, state, amount) {
             linkPowerValue(ledger.technologyTotal) +
             extraTotal
     ensure(total <= LINK_POWER_MAX, 'Link-power overflow', ErrorCode.GameConfig)
-    ledger.extraTotal = String(extraTotal)
+    state.linkPowerLedger = { ...ledger, extraTotal: String(extraTotal) }
     state.player.attr_infos.attrs.find((row) => row.attr_id === 22).attr_val = String(total)
 }

@@ -2,6 +2,7 @@ import { restartUnprogressedPlayables } from './playable-enemy-attempts.js'
 import { repairWorldVirtualStates } from './world-virtual-state.js'
 import { isDeepStrictEqual } from 'node:util'
 import { copyData, freezeData, sameData, equalData } from './plain-data.js'
+import { markBorrowedState } from './borrowed-state.js'
 import { BattleResident } from './battle-resident.js'
 import { RequestKernel } from './request-kernel.js'
 import { RequestProjections, publishRequestProjections, retainRequestObservation } from './request-projections.js'
@@ -830,7 +831,7 @@ function forkBattleReport(base, lazy = false) {
                   energyNaturalRemainders: { ...base.combat.energyNaturalRemainders },
               })
             : undefined
-    return forkWorldObjects(base, {
+    const draft = forkWorldObjects(base, {
         ...base,
         combat,
         player: {
@@ -869,6 +870,7 @@ function forkBattleReport(base, lazy = false) {
               }
             : {}),
     })
+    return markBorrowedState(draft)
 }
 function forkFastCombat(base, name, request) {
     if (name === 'CSProtoReportSKillVector3') return { ...base, world: { ...base.world } }

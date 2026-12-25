@@ -5,6 +5,7 @@ import { currentEmptyVictoryTaskChain } from './task-chain-completion.js'
 import { verifiedStoryCampaignStoryClear } from './story-campaign-story-receipts.js'
 import { hasHistoricalParentDungeonClear } from './story-clear-proof-migration.js'
 import { ErrorCode } from './error-codes.js'
+import { editStatePath } from './borrowed-state.js'
 import { readDraftField } from './query-draft.js'
 import { trackedRows, recordRowEdit } from './dirty-rows.js'
 import { taskIdIndex } from './task-id-index.js'
@@ -404,7 +405,8 @@ export function acceptTask(graph, state, now, initialNodes = [graph.start]) {
     clearWorkFoodTaskWitnesses(state, id)
     clearTaskCultivationWitnesses(state, id)
     state.taskEpochs ??= {}
-    state.taskEpochs[id] = (state.taskEpochs[id] ?? 0) + 1
+    const epochs = editStatePath(state, ['taskEpochs'])
+    epochs[id] = (epochs[id] ?? 0) + 1
     const task = {
         task_id: id,
         nodes: initialNodes.map((id) => makeNode(graph, id, state)),

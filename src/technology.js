@@ -2,10 +2,11 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeCondition } from './home-grid.js'
 import { reconcileTechnologyPoints } from './technology-points.js'
+import { editStatePath } from './borrowed-state.js'
 export function technologyState(tables, state) {
     ensure(state.home, 'Home state missing', ErrorCode.GameConfig)
     if (!state.home.technology) {
-        state.home.technology = { levels: {}, spent: 0 }
+        editStatePath(state, ['home']).technology = { levels: {}, spent: 0 }
         state.homeRevision = (state.homeRevision || 0) + 1
     }
     reconcileAutomaticTechnology(tables, state)
@@ -13,7 +14,7 @@ export function technologyState(tables, state) {
 }
 const automaticRows = new WeakMap()
 export function reconcileAutomaticTechnology(tables, state) {
-    const tech = state.home?.technology
+    let tech = state.home?.technology
     if (!tech) return false
     let rows = automaticRows.get(tables)
     if (!rows) {
@@ -38,7 +39,12 @@ export function reconcileAutomaticTechnology(tables, state) {
                 !homeCondition(row.unlockCondi1, state)
             )
                 continue
-            tech.levels[tree.id] = { level: 1, lastTime: 0, isOpened: false }
+            tech = editStatePath(state, ['home', 'technology'])
+            editStatePath(state, ['home', 'technology', 'levels'])[tree.id] = {
+                level: 1,
+                lastTime: 0,
+                isOpened: false,
+            }
             added = changed = true
         }
     } while (added)
