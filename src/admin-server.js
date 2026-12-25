@@ -301,6 +301,11 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 json(result.status, result.body)
                 return
             }
+            if (req.method === 'POST' && url.pathname === '/api/admin/ban') {
+                const body = await jsonBody(req)
+                json(200, await write(() => gm.setBan(body)))
+                return
+            }
             if (req.method === 'POST' && url.pathname === '/api/admin/mail-all') {
                 json(200, await gm.sendMailToAll(await jsonBody(req, 64 * 1024)))
                 return

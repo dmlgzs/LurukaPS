@@ -890,6 +890,48 @@ main:focus {
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
 }
+.badge.banned {
+    background: #fff3f5;
+    border-color: #ecd0d8;
+    color: #ab3e5c;
+}
+.ban-section {
+    display: grid;
+    gap: 0.8rem;
+    margin-top: 1.2rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid #edf0f4;
+}
+.ban-status {
+    padding: 0.7rem 0.8rem;
+    border-radius: 7px;
+    background: #fff3f5;
+    color: #ab3e5c;
+    font-size: 14px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+.ban-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+#ban-form {
+    display: grid;
+    gap: 0.8rem;
+}
+/* The open form brings its own buttons. */
+.ban-section:has(#ban-form:not([hidden])) > .ban-actions {
+    display: none;
+}
+#ban-form[hidden] {
+    display: none;
+}
+#ban-form label {
+    display: grid;
+    gap: 0.35rem;
+}
 .detail-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

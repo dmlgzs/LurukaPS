@@ -231,8 +231,9 @@ async function api(path, body) {
     }
     return data
 }
-function badge(online) {
-    return el('span', `badge${online ? '' : ' offline'}`, online ? '在线' : '离线')
+function badge(player) {
+    if (player.ban) return el('span', 'badge banned', '已封禁')
+    return el('span', `badge${player.online ? '' : ' offline'}`, player.online ? '在线' : '离线')
 }
 function empty(container, text, action) {
     const node = el('div', 'empty-state', text)
@@ -282,7 +283,7 @@ function playerRow(player, onSelect) {
     row.dataset.player = String(player.id)
     row.setAttribute('aria-pressed', String(selected))
     copy.append(el('strong', '', player.name || '未命名玩家'), el('small', '', `UID ${player.id} · Lv.${player.level}`))
-    row.append(avatar, copy, badge(player.online))
+    row.append(avatar, copy, badge(player))
     if (selected) row.append(svgIcon('ui-check', 'icon selected-icon'))
     return row
 }
@@ -644,6 +645,7 @@ function renderPlayer() {
     if (!player) return
     $('#detail-name').textContent = player.name || '未命名玩家'
     $('#detail-meta').textContent = `UID ${player.id} · ${player.online ? '在线' : '离线'}`
+    renderBan(player)
     $('#detail-grid').replaceChildren(
         ...[
             ['等级', player.level],
@@ -1948,6 +1950,46 @@ async function loadMailResources(page = 1) {
     if (!result.items.length) empty(list, '没有匹配的资源，请调整类别或关键词。')
     paginate($('#mail-resource-pages'), result, 30, loadMailResources)
 }
+function banEnd(ban) {
+    return ban.until ? new Date(ban.until * 1000).toLocaleString('zh-CN') : '永久'
+}
+function closeBanForm() {
+    $('#ban-form').hidden = true
+    $('#ban-form').reset()
+}
+function renderBan(player) {
+    // An open form belongs to the player it was opened for.
+    if (Number($('#ban-form').dataset.player) !== player.id) closeBanForm()
+    const { ban } = player
+    $('#ban-status').hidden = !ban
+    $('#ban-status').textContent = ban ? `账号已封禁，结束时间：${banEnd(ban)}\n理由：${ban.reason}` : ''
+    $('#ban-open').textContent = ban ? '修改封禁' : '封禁账号'
+    $('#unban').hidden = !ban
+}
+async function previewBan(ban) {
+    const { id } = state.player
+    state.player = await api(`players/${id}`)
+    renderPlayer()
+    const { name, online, ban: current } = state.player
+    state.draft = { playerId: id, requestId: requestId(), ban }
+    previewRows([
+        ['目标玩家', `${name || '未命名玩家'} · UID ${id}`],
+        ['操作', ban.banned ? (current ? '修改封禁' : '封禁账号') : '解除封禁'],
+        ...(ban.banned
+            ? [
+                  ['封禁时长', $('#ban-form').elements.hours.selectedOptions[0].textContent],
+                  ['封禁理由', ban.reason],
+                  [
+                      '生效方式',
+                      online ? '立即踢下线并显示封号提示，封禁期间无法登录' : '下次登录时显示封号提示，无法进入游戏',
+                      'warning',
+                  ],
+              ]
+            : [['生效方式', '立即生效，玩家可以重新登录']]),
+    ])
+    openSimplePreview(ban.banned)
+    if (ban.banned) $('#risk-label').textContent = '确认封禁这名玩家'
+}
 async function previewMail() {
     $('#mail-error').textContent = ''
     const mail = mailInput()
@@ -2051,6 +2093,7 @@ function openSimplePreview(confirm) {
     showPreviewDialog()
 }
 const syncLabels = {
+    done: '已生效',
     enqueued: '已发送至在线玩家',
     'next-login': '下次登录同步',
     failed: '已保存，同步失败；请重新登录，勿重复发放',
@@ -2071,7 +2114,7 @@ async function execute(event) {
             task = state.taskSelection
         const mail = state.draft.mailRequest
         const result = await api(
-            account ? `players/${state.draft.playerId}/account-commit` : mail || 'execute',
+            account ? `players/${state.draft.playerId}/account-commit` : state.draft.ban ? 'ban' : mail || 'execute',
             state.draft,
         )
         await closePreviewDialog()
@@ -2082,6 +2125,8 @@ async function execute(event) {
                 `${result.repeated ? '已查询到原请求结果' : '操作已保存'} · UID ${result.playerId}\n${result.message}\n${syncLabels[result.sync] || result.sync}`,
                 ['failed', 'pending', 'unknown'].includes(result.sync),
             )
+        const banned = !!state.draft.ban
+        if (banned) closeBanForm()
         state.draft = null
         if (mail) {
             state.mailUnsent = false
@@ -2097,6 +2142,7 @@ async function execute(event) {
             resetTaskEditor()
         }
         await refresh()
+        if (banned && state.page === 'players') await loadPlayers(state.playerPage)
         if (account && state.page === 'saves') {
             await loadSaves()
             // Reopen the edited entry so several changes can be made in a row.
@@ -2126,6 +2172,8 @@ const recordLabels = {
     'account-restore': '恢复个人存档',
     'account-asset': '修改存档资产',
     'account-task': '修改任务流程',
+    ban: '封禁账号',
+    unban: '解除封禁',
     mail: '发送自定义邮件',
     'mail-all': '发送全员邮件',
 }
@@ -2453,6 +2501,24 @@ $('#mail-resource-search').addEventListener('submit', (event) => {
 $('#mail-resource-types').addEventListener('change', () => loadMailResources().catch(showError))
 liveSearch($('#mail-resource-search').elements.query, () => loadMailResources())
 clearMail()
+$('#ban-open').addEventListener('click', () => {
+    const form = $('#ban-form')
+    form.dataset.player = String(state.player.id)
+    form.hidden = false
+    form.elements.reason.value ||= state.player.ban?.reason ?? ''
+    form.elements.reason.focus()
+})
+$('#ban-cancel').addEventListener('click', closeBanForm)
+$('#ban-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    const { hours, reason } = event.currentTarget.elements
+    if (!reason.value.trim()) {
+        showError(new Error('请填写封禁理由。'))
+        return
+    }
+    previewBan({ banned: true, hours: Number(hours.value), reason: reason.value.trim() }).catch(showError)
+})
+$('#unban').addEventListener('click', () => previewBan({ banned: false }).catch(showError))
 $('#command-query').addEventListener('input', renderCommandList)
 $('#command-form').addEventListener('submit', (event) => {
     event.preventDefault()

@@ -12,6 +12,7 @@ import { sceneRoutingInfo, sceneAudienceAllows } from './scene-routing.js'
 import { announcementHttpData, announcementBody } from './announcements.js'
 import { ProtocolDiagnostics } from './diagnostics.js'
 import { sourceRevision } from './build-info.js'
+import { AccountBans } from './account-bans.js'
 import { DelayedCrc } from './wire-crc.js'
 import { randomBytes } from 'node:crypto'
 import { ReplayWindow } from './replay.js'
@@ -132,6 +133,7 @@ export async function startServer(config, logger = console) {
                 homeAutomationPolicy: config.homeAutomationPolicy,
             }),
         game = createGame(store)
+    game.bans = new AccountBans(store.db)
     if (config.warmUp) {
         await warmUp({ protocol, store, createGame, logger })
         collectStartupGarbage()
@@ -188,6 +190,12 @@ export async function startServer(config, logger = console) {
     function drop(socket, reason) {
         if (!closeReasons.has(socket)) closeReasons.set(socket, reason)
         socket.destroy()
+    }
+    // Nothing more is read from the connection. The client closes it once it has
+    // read the notice; closing first could hide the notice behind a reconnect.
+    function expel(socket, session) {
+        session.expelled = true
+        setTimeout(() => drop(socket, 'account-banned'), 3000).unref()
     }
     function deliverTo(id, packet) {
         const target = owners.get(id),
@@ -285,7 +293,7 @@ export async function startServer(config, logger = console) {
             session = {},
             replay = new ReplayWindow(),
             crc = new DelayedCrc()
-        const commitOwner = () => !socket.destroyed && owners.get(session.id) === socket
+        const commitOwner = () => !socket.destroyed && !session.expelled && owners.get(session.id) === socket
         async function pauseEntry() {
             await yieldTurn()
             if (closing || !commitOwner())
@@ -400,6 +408,7 @@ export async function startServer(config, logger = console) {
             }
         }
         socket.on('data', async (chunk) => {
+            if (session.expelled) return
             let activeFrame
             let paused = false
             session.recentFrames ??= []
@@ -558,6 +567,7 @@ export async function startServer(config, logger = console) {
                         if (
                             closing ||
                             socket.destroyed ||
+                            session.expelled ||
                             (session.id && owners.has(session.id) && owners.get(session.id) !== socket)
                         )
                             return
@@ -569,6 +579,12 @@ export async function startServer(config, logger = console) {
                                 error: err.code && Number.isInteger(err.code) ? err.code : ErrorCode.Game,
                             },
                         ]
+                        if (err.notice) {
+                            // The notice must come first: it carries the text for the same error.
+                            // Inside the world the failed reply would only resume the login movie.
+                            packets = session.entryAttempt?.reconnect ? [err.notice] : [err.notice, ...packets]
+                            expel(socket, session)
+                        }
                     } finally {
                         pendingGate?.material.fill(0)
                     }
@@ -610,6 +626,7 @@ export async function startServer(config, logger = console) {
                     if (encoded.length > 1) socket.cork()
                     for (const buffer of encoded) socket.write(buffer)
                     if (encoded.length > 1) socket.uncork()
+                    if (session.expelled) break
                     if (session.close) {
                         closeReasons.set(socket, 'server-requested')
                         socket.end()
@@ -908,7 +925,20 @@ export async function startServer(config, logger = console) {
                 connection: (id) => {
                     const socket = owners.get(id),
                         connection = socket && sessions.get(socket)
-                    return socket && !socket.destroyed && connection?.session.entered ? { socket, ...connection } : null
+                    return socket && !socket.destroyed && connection?.session.entered && !connection.session.expelled
+                        ? { socket, ...connection }
+                        : null
+                },
+                // Also reaches a connection that is still entering the game.
+                expel: (id, packet) => {
+                    const socket = owners.get(id),
+                        connection = socket && sessions.get(socket)
+                    if (!connection || socket.destroyed || connection.session.expelled) return
+                    try {
+                        sendUpdates(socket, connection.session, connection.replay, [packet])
+                    } finally {
+                        expel(socket, connection.session)
+                    }
                 },
                 deliver: (live, packets) => {
                     if (live.socket.destroyed || owners.get(live.session.id) !== live.socket) return false
