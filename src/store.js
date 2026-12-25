@@ -146,6 +146,36 @@ function mergeRequestPrefix(snap, prefix) {
     }
     return snap
 }
+// Running totals of unfinished achievements and the combo display. Both are
+// telemetry of a fight that itself waits for the timed save. Reaching or
+// claiming an achievement is not among them.
+const progressFields = (name, branch) => (branch === 'combat' ? name === 'combo' : (branch ?? name) === 'achievements')
+const totals = new Set(['value', 'leafCounts'])
+const sameExcept = (before, after, except) =>
+    Object.keys(before).length === Object.keys(after).length &&
+    Object.keys(after).every(
+        (key) => Object.hasOwn(before, key) && (except.has(key) || readDraftField(after, key) === before[key]),
+    )
+function onlyProgress(draft) {
+    const paths = draft.touched?.(progressFields)
+    // A request that changed nothing keeps its own path, which also records
+    // what a later scene refresh may skip.
+    if (!paths?.length) return false
+    if (!paths.some(([branch]) => branch === 'achievements')) return true
+    const before = draft.source.achievements,
+        after = readDraftField(draft.state, 'achievements')
+    if (!before || !after || !sameExcept(before, after, new Set(['entries']))) return false
+    const old = readDraftField(before, 'entries'),
+        entries = readDraftField(after, 'entries'),
+        ids = Object.keys(entries)
+    return (
+        ids.length === Object.keys(old).length &&
+        ids.every((id) => {
+            const next = entries[id]
+            return equalData(next, old[id]) || (!!old[id] && !next.finishTime && sameExcept(old[id], next, totals))
+        })
+    )
+}
 // Damage-element attribution lives for this Store. Real connection-scoped
 // receipts can only match that connection. Cross-session Break stays durable.
 export class Store {
@@ -1682,7 +1712,8 @@ export class Store {
             cleanIndex,
             checkedState,
             committed,
-            accepted
+            accepted,
+            waiting
         const result = this.db
             .transaction(() => {
                 const writes = background && this.#totalChanges.get()
@@ -1747,6 +1778,24 @@ export class Store {
                     if (achievementSources) checkedState = state
                     return result
                 }
+                // Nothing here needs the disk before the reply: the timed save
+                // stores it together with the fight it was counted from.
+                if (
+                    background &&
+                    local &&
+                    related.size === 0 &&
+                    !(observed && observation.idleClock) &&
+                    !state.sharedTeamRun &&
+                    !this.deferredFull(id) &&
+                    this.#totalChanges.get() === writes &&
+                    onlyProgress(primary)
+                ) {
+                    // The comparison mode checks these requests like any other.
+                    if (CombatLayout.verifyCarried && !this.#fieldSnapshot(id, primary))
+                        this.#snapshot(id, primary.projection(), primary.revision, primary.baseline)
+                    waiting = primary
+                    return result
+                }
                 const ids = [id, ...related.keys()]
                 for (const peer of related.size ? ids.slice().sort((a, b) => a - b) : ids) {
                     const draft = peer === id ? primary : related.get(peer)
@@ -1809,6 +1858,20 @@ export class Store {
                 return result
             })
             [background ? 'deferred' : 'immediate']()
+        if (waiting) {
+            if (!commitOwner())
+                throw Object.assign(Error('Player connection replaced before commit'), {
+                    code: ErrorCode.PlayerNotOnline,
+                })
+            const draft = {
+                state: waiting.projection(true),
+                revision: waiting.revision,
+                logs: [...(this.pending.get(id)?.logs ?? []), { messageId, createdAt: Date.now() }],
+            }
+            if (observersComplete?.()) draft.requestSources = []
+            this.#enqueueDraft(id, draft, false)
+            return result
+        }
         if (prepared) {
             if (!commitOwner())
                 throw Object.assign(Error('Player connection replaced before commit'), {

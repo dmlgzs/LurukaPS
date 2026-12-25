@@ -71,6 +71,8 @@ async function save({ store, file, expected }, t, change = () => {}) {
         return snap
     })
     await store.transact(1, 1, change, { local: true, managedRows: true, commitOwner: () => true })
+    // A combo or a running total waits for the timed save.
+    await store.flushDeferred()
     spy.mock.restore()
     change(expected)
     const reader = new Store(file, { readonly: true })
