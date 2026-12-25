@@ -1950,19 +1950,36 @@ async function loadMailResources(page = 1) {
     if (!result.items.length) empty(list, '没有匹配的资源，请调整类别或关键词。')
     paginate($('#mail-resource-pages'), result, 30, loadMailResources)
 }
-function banEnd(ban) {
-    return ban.until ? new Date(ban.until * 1000).toLocaleString('zh-CN') : '永久'
+const LATEST_BAN_END = 4102415999
+const banEnd = (until) => new Date(until * 1000).toLocaleString('zh-CN')
+// Value of a datetime-local field, which has no time zone and means local time.
+function localDateTime(seconds) {
+    const date = new Date(seconds * 1000)
+    return new Date(date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
+}
+function renderBanLength() {
+    const { hours, until } = $('#ban-form').elements,
+        custom = hours.value === 'custom'
+    $('#ban-until').hidden = !custom
+    until.required = custom
+    until.disabled = !custom
+    if (!custom) return
+    const now = Math.floor(Date.now() / 1000)
+    until.min = localDateTime(now)
+    until.max = localDateTime(LATEST_BAN_END)
+    until.value ||= localDateTime(state.player.ban?.until ?? now + 86400)
 }
 function closeBanForm() {
     $('#ban-form').hidden = true
     $('#ban-form').reset()
+    renderBanLength()
 }
 function renderBan(player) {
     // An open form belongs to the player it was opened for.
     if (Number($('#ban-form').dataset.player) !== player.id) closeBanForm()
     const { ban } = player
     $('#ban-status').hidden = !ban
-    $('#ban-status').textContent = ban ? `账号已封禁，结束时间：${banEnd(ban)}\n理由：${ban.reason}` : ''
+    $('#ban-status').textContent = ban ? `账号已封禁，结束时间：${banEnd(ban.until)}\n理由：${ban.reason}` : ''
     $('#ban-open').textContent = ban ? '修改封禁' : '封禁账号'
     $('#unban').hidden = !ban
 }
@@ -1977,7 +1994,9 @@ async function previewBan(ban) {
         ['操作', ban.banned ? (current ? '修改封禁' : '封禁账号') : '解除封禁'],
         ...(ban.banned
             ? [
-                  ['封禁时长', $('#ban-form').elements.hours.selectedOptions[0].textContent],
+                  ban.until
+                      ? ['到期时间', banEnd(ban.until)]
+                      : ['封禁时长', $('#ban-form').elements.hours.selectedOptions[0].textContent],
                   ['封禁理由', ban.reason],
                   [
                       '生效方式',
@@ -2508,15 +2527,24 @@ $('#ban-open').addEventListener('click', () => {
     form.elements.reason.value ||= state.player.ban?.reason ?? ''
     form.elements.reason.focus()
 })
+$('#ban-form').elements.hours.addEventListener('change', renderBanLength)
 $('#ban-cancel').addEventListener('click', closeBanForm)
 $('#ban-form').addEventListener('submit', (event) => {
     event.preventDefault()
-    const { hours, reason } = event.currentTarget.elements
+    const { hours, until, reason } = event.currentTarget.elements
     if (!reason.value.trim()) {
         showError(new Error('请填写封禁理由。'))
         return
     }
-    previewBan({ banned: true, hours: Number(hours.value), reason: reason.value.trim() }).catch(showError)
+    const end = {
+        latest: () => ({ until: LATEST_BAN_END }),
+        custom: () => ({ until: Math.floor(new Date(until.value) / 1000) }),
+    }[hours.value]?.() ?? { hours: Number(hours.value) }
+    if (end.until <= Date.now() / 1000) {
+        showError(new Error('到期时间必须晚于现在。'))
+        return
+    }
+    previewBan({ banned: true, ...end, reason: reason.value.trim() }).catch(showError)
 })
 $('#unban').addEventListener('click', () => previewBan({ banned: false }).catch(showError))
 $('#command-query').addEventListener('input', renderCommandList)

@@ -1,8 +1,8 @@
 import { ErrorCode } from './error-codes.js'
 
-// The client only fills in the ban text when the end time is positive, so a
-// permanent ban (until = 0 here) is shown with a date far in the future.
-const PERMANENT_END = 4102415999
+// 2099-12-31 23:59:59 +08:00. The client only fills in the ban text when it
+// gets an end time, so there is no permanent ban, only this latest end.
+export const LATEST_BAN_END = 4102415999
 
 // Bans belong to the account, not to the player's save, so restoring a backup
 // neither lifts nor brings back a ban. Rows are few and read on every entry;
@@ -20,7 +20,8 @@ export class AccountBans {
                 .all()
                 .map(({ account_id, until, reason, created_at }) => [
                     account_id,
-                    { until, reason, createdAt: created_at },
+                    // Bans saved as permanent (0) before this limit existed.
+                    { until: until || LATEST_BAN_END, reason, createdAt: created_at },
                 ]),
         )
         this.insert = db.prepare(`INSERT INTO account_bans(account_id,until,reason,created_at) VALUES (?,?,?,?)
@@ -29,7 +30,7 @@ export class AccountBans {
     }
     active(id, now) {
         const ban = this.#rows.get(id)
-        return ban && (ban.until === 0 || ban.until > now) ? ban : null
+        return ban?.until > now ? ban : null
     }
     // `also` commits together with the ban, such as its audit row.
     change(id, ban, also) {
@@ -54,7 +55,7 @@ export function banNotice(game, id, ban) {
         ...game.packet('CSProtoKickOffline', {
             uid: id,
             uuid: String(id),
-            timestamp: ban.until || PERMANENT_END,
+            timestamp: ban.until,
             reason: ban.reason,
         }),
         error: ErrorCode.Ban,

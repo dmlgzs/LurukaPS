@@ -6,7 +6,7 @@ import { initializeFlightMount } from './mounts.js'
 import { adminResourceRows, adminResourceTypeInfo, adminResourceTypes } from './admin-resources.js'
 import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
 import { adminDuelHand, adminTeleportRows } from './admin-points.js'
-import { banNotice } from './account-bans.js'
+import { LATEST_BAN_END, banNotice } from './account-bans.js'
 import { adminMailLimits, appendAdminMail, parseAdminMail } from './admin-mail.js'
 
 export const adminCommands = [
@@ -453,14 +453,19 @@ export class AdminGM {
             typeof input?.banned !== 'boolean'
         )
             throw new AdminError(400, '玩家、封禁状态或请求 ID 无效')
-        const { banned, hours, reason } = input
+        // The end is given either as a length counted from now or as an exact time.
+        const { banned, hours, until, reason } = input
         if (banned) {
-            if (!Number.isSafeInteger(hours) || hours < 0 || hours > MAX_BAN_HOURS)
-                throw new AdminError(400, `封禁时长须为 0 至 ${MAX_BAN_HOURS} 小时的整数，0 表示永久`)
+            if ((hours === undefined) === (until === undefined))
+                throw new AdminError(400, '封禁时长和到期时间须填写其中一个')
+            if (hours !== undefined && (!Number.isSafeInteger(hours) || hours < 1 || hours > MAX_BAN_HOURS))
+                throw new AdminError(400, `封禁时长须为 1 至 ${MAX_BAN_HOURS} 小时的整数`)
+            if (until !== undefined && (!Number.isSafeInteger(until) || until > LATEST_BAN_END))
+                throw new AdminError(400, '到期时间无效，最晚为 2099 年底')
             if (typeof reason !== 'string' || !reason.trim() || reason.length > 100 || /\p{Cc}/u.test(reason))
                 throw new AdminError(400, '封禁理由须为 1 至 100 个字符，且不能换行')
         }
-        const args = banned ? [String(hours), reason.trim()] : [],
+        const args = banned ? [hours ? `${hours}h` : String(until), reason.trim()] : [],
             command = banned ? 'ban' : 'unban',
             fingerprint = JSON.stringify([command, playerId, ...args])
         const previous = this.find.get(requestId)
@@ -472,7 +477,8 @@ export class AdminGM {
         const player = this.player(playerId),
             now = this.game.clock()
         if (!banned && !player.ban) throw new AdminError(409, '该玩家当前没有被封禁')
-        const ban = banned ? { until: hours && now + hours * 3600, reason: args[1], createdAt: now } : null
+        if (until <= now) throw new AdminError(400, '到期时间必须晚于现在')
+        const ban = banned ? { until: until ?? now + hours * 3600, reason: args[1], createdAt: now } : null
         const body = {
             requestId,
             playerId,
@@ -480,7 +486,7 @@ export class AdminGM {
             persisted: true,
             sync: 'done',
             message: banned
-                ? `已封禁账号，时长：${!hours ? '永久' : hours % 24 ? `${hours} 小时` : `${hours / 24} 天`}，理由：${ban.reason}${player.online ? '；玩家在线，已踢下线' : ''}`
+                ? `已封禁账号，到期时间：${new Date(ban.until * 1000).toLocaleString('zh-CN')}，理由：${ban.reason}${player.online ? '；玩家在线，已踢下线' : ''}`
                 : '已解除封禁，玩家可以重新登录',
         }
         this.game.bans.change(playerId, ban, () =>

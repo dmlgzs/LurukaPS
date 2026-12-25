@@ -928,7 +928,7 @@ main:focus {
 #ban-form[hidden] {
     display: none;
 }
-#ban-form label {
+#ban-form label:not([hidden]) {
     display: grid;
     gap: 0.35rem;
 }

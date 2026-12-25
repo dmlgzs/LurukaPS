@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { configuration } from '../src/config.js'
 import { startServer } from '../src/server.js'
 import { seedPlayer } from '../src/player.js'
-import { AccountBans } from '../src/account-bans.js'
+import { AccountBans, LATEST_BAN_END } from '../src/account-bans.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { connectObtClient } from './helpers/obt-tcp-client.js'
 
@@ -70,7 +70,11 @@ test('panel bans refuse entry with the client notice, expel online players and a
         { banned: true, hours: 1, reason: ' ' },
         { banned: true, hours: 1, reason: '两\n行' },
         { banned: true, hours: 1.5, reason: '理由' },
-        { banned: true, hours: -1, reason: '理由' },
+        { banned: true, hours: 0, reason: '理由' },
+        { banned: true, reason: '理由' },
+        { banned: true, hours: 1, until: LATEST_BAN_END, reason: '理由' },
+        { banned: true, until: LATEST_BAN_END + 1, reason: '理由' },
+        { banned: true, until: server.game.clock(), reason: '理由' },
         {},
     ])
         assert.equal((await setBan(ban)).status, 400, JSON.stringify(ban))
@@ -102,16 +106,20 @@ test('panel bans refuse entry with the client notice, expel online players and a
     const online = await connect()
     assert.equal(await online.login(name), id)
     const before = server.store.load(id).state.player.basic_info.gold
-    const banned = await setBan({ banned: true, hours: 0, reason: '永久封禁测试' })
+    const until = server.game.clock() + 4321,
+        banned = await setBan({ banned: true, until, reason: '指定到期时间' })
     assert.equal(banned.status, 200)
     assert.equal(banned.data.mode, 'online')
-    const permanent = readNotice(await online.wait(kick.id))
-    assert(permanent.timestamp > Date.now() / 1000 + 50 * 365 * 86400, 'the client needs a positive end time')
+    assert.equal(readNotice(await online.wait(kick.id)).timestamp, until)
     assert.equal((await player()).online, false)
     online.send('GMCommand', { command: Buffer.from('gold 5').toString('base64') })
     await once(online.socket, 'close')
     assert.equal(server.store.load(id).state.player.basic_info.gold, before, 'requests after the notice are ignored')
     await (await refused(false)).client.close()
+
+    // Bans saved as permanent before the latest end existed keep working.
+    server.store.db.prepare('UPDATE account_bans SET until=0 WHERE account_id=?').run(id)
+    assert.equal(new AccountBans(server.store.db).active(id, server.game.clock()).until, LATEST_BAN_END)
 
     // An expired ban no longer applies.
     server.game.bans.change(id, { until: server.game.clock() - 1, reason: '已过期', createdAt: 1 })

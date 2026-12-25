@@ -230,9 +230,14 @@
                                                     <option value="72">3 天</option>
                                                     <option value="168">7 天</option>
                                                     <option value="720">30 天</option>
-                                                    <option value="0">永久</option>
+                                                    <option value="latest">长期（到 2099 年底）</option>
+                                                    <option value="custom">自定义到期时间</option>
                                                 </select></label
                                             >
+                                            <label id="ban-until" hidden
+                                                ><span>到期时间（精确到秒，按本机时区）</span
+                                                ><input name="until" type="datetime-local" step="1"
+                                            /></label>
                                             <label
                                                 ><span>封禁理由（玩家会看到）</span
                                                 ><input
