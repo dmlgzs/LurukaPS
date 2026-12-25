@@ -45,7 +45,26 @@ const PLAYER_KEY = 'lurukaps-gm-player'
 const DRAFT_KEY = 'lurukaps-gm-draft'
 const MAIL_KEY = 'lurukaps-gm-mail'
 const AVATAR = '/gm/assets/starborn-female-avatar-v1.webp'
-const kinds = { 1: '角色', 3: '物品', 5: '奇波', 9: '灵子', 10: '货币' }
+const kinds = {
+    3: '物品',
+    10: '货币',
+    1: '角色',
+    5: '奇波',
+    9: '灵子',
+    33: '装备',
+    14: '奇波蛋',
+    25: '骑鞍',
+    41: '载具',
+    39: '角色皮肤',
+    34: '服装',
+    37: '奇波皮肤',
+    40: '宿舍装扮',
+    26: '名片装扮',
+    17: '称号',
+    28: '图鉴读物',
+    13: '家园建筑',
+    20: '任务物品',
+}
 const mobileNavigation = matchMedia('(max-width: 800px)')
 function setNavigation(open = false) {
     $('#sidebar').classList.toggle('open', open)
@@ -1356,25 +1375,61 @@ async function loadPlayers(page = 1) {
     if (!rows.length) empty($('#player-list'), '没有找到玩家，试试其他 UID 或昵称。')
     paginate($('#player-pages'), result, 20, loadPlayers)
 }
-const quantityPresets = { 3: [1, 10, 100, 999], 10: [100, 1000, 10000, 100000], 5: [1, 5, 10], 9: [1, 5, 10] }
-function resourceType() {
-    return document.querySelector('#resource-types input:checked')?.value ?? '3'
+const quantityPresets = {
+    3: [1, 10, 100, 999],
+    10: [100, 1000, 10000, 100000],
+    5: [1, 5, 10],
+    9: [1, 5, 10],
+    13: [1, 10, 50],
+    14: [1, 5, 10],
+    20: [1, 5, 10],
+    33: [1, 5, 10],
 }
-function renderResourceTypes(container, name, types) {
-    const selected = container.querySelector('input:checked')?.value ?? '3'
-    container.replaceChildren(
-        container.querySelector('legend'),
-        ...types.map((row) => {
-            const label = el('label'),
-                input = el('input')
-            input.type = 'radio'
-            input.name = name
-            input.value = String(row.id)
-            input.checked = input.value === selected
-            label.append(input, el('span', '', row.name))
-            return label
+let resourceMetaRequest = null
+async function loadResourceMeta() {
+    if (state.resourceMeta) return state.resourceMeta
+    resourceMetaRequest ??= api('resource-categories').finally(() => {
+        resourceMetaRequest = null
+    })
+    const metadata = await resourceMetaRequest
+    if (state.resourceMeta) return state.resourceMeta
+    state.resourceMeta = metadata
+    renderResourceTypes($('#resource-types'), metadata.types)
+    renderResourceTypes($('#mail-resource-types'), metadata.types)
+    $('#resource-search').elements.category.replaceChildren(
+        ...metadata.itemCategories.map((row) => {
+            const option = el('option', '', row.name)
+            option.value = row.id
+            return option
         }),
     )
+    return metadata
+}
+function resourceTypeInfo(type) {
+    return state.resourceMeta?.types.find((row) => row.id === type)
+}
+function renderResourceTypes(select, types) {
+    const selected = select.value,
+        all = el('option', '', '全部类型')
+    all.value = '0'
+    select.replaceChildren(
+        all,
+        ...[...new Set(types.map((row) => row.group))].map((name) => {
+            const group = el('optgroup')
+            group.label = name
+            group.append(
+                ...types
+                    .filter((row) => row.group === name)
+                    .map((row) => {
+                        const option = el('option', '', row.name)
+                        option.value = String(row.id)
+                        return option
+                    }),
+            )
+            return group
+        }),
+    )
+    select.value = selected
 }
 function resourceButton(resource, action) {
     const node = button('', action, 'resource-item')
@@ -1392,14 +1447,20 @@ function renderResourceChoice() {
     if (!resource) {
         choice.textContent = '从列表中选择要发放的资源'
         $('#quantity-presets').replaceChildren()
+        $('#resource-note').hidden = true
         return
     }
+    const info = resourceTypeInfo(resource.type),
+        note = info?.warning || info?.note || ''
+    $('#resource-note').hidden = !note
+    $('#resource-note').textContent = note
+    $('#resource-note').classList.toggle('warning', !!info?.warning)
     choice.replaceChildren(
         el('strong', '', resource.name),
         el('small', '', `${resource.categoryName || kinds[resource.type]} · ID ${resource.id}`),
     )
     $('#quantity').value = '1'
-    $('#quantity').max = resource.type === 1 ? '1' : '1000000'
+    $('#quantity').max = String(info?.maximum ?? 1000000)
     $('#quantity-presets').replaceChildren(
         ...(quantityPresets[resource.type] ?? []).map((value) =>
             button(value.toLocaleString('zh-CN'), () => {
@@ -1411,20 +1472,9 @@ function renderResourceChoice() {
 async function loadResources(page = 1) {
     state.resourcePage = page
     const version = ++resourceSearchVersion
-    if (!state.resourceMeta) {
-        const metadata = await api('resource-categories')
-        if (version !== resourceSearchVersion) return
-        state.resourceMeta = metadata
-        renderResourceTypes($('#resource-types'), 'type', metadata.types)
-        $('#resource-search select[name="category"]').replaceChildren(
-            ...metadata.itemCategories.map((row) => {
-                const option = el('option', '', row.name)
-                option.value = row.id
-                return option
-            }),
-        )
-    }
-    const commonItems = resourceType() === '3'
+    await loadResourceMeta()
+    if (version !== resourceSearchVersion) return
+    const commonItems = $('#resource-types').value === '3'
     $('#item-category-field').hidden = !commonItems
     if (!commonItems) $('#resource-search select[name="category"]').value = ''
     const form = new FormData($('#resource-search'))
@@ -1564,7 +1614,9 @@ function renderCommandHint() {
         : !definition.offline
           ? '需要玩家在线。'
           : definition.name === 'give'
-            ? '离线可用类型：1 角色 · 3 物品 · 5 奇波 · 9 灵子 · 10 货币'
+            ? `可用类型：${Object.entries(kinds)
+                  .map(([type, name]) => `${type} ${name}`)
+                  .join(' · ')}`
             : '玩家离线时也可执行，下次登录同步。'
 }
 function renderTerminalHint() {
@@ -1650,6 +1702,9 @@ function renderMailCount() {
     $('#mail-attachment-count').textContent =
         state.attachments.length && limits ? `${state.attachments.length} / ${limits.attachments} 种` : ''
 }
+function mailWarning() {
+    return state.attachments.map((item) => resourceTypeInfo(item.type)?.warning).find(Boolean) ?? ''
+}
 function renderAttachments() {
     const rows = state.attachments.map((item) => {
         const row = el('div', 'attachment'),
@@ -1665,13 +1720,15 @@ function renderAttachments() {
                 'icon-remove',
             )
         row.dataset.rarity = item.rarity || ''
+        const info = resourceTypeInfo(item.type)
         copy.append(
             el('strong', '', item.name),
             el('small', '', `${item.categoryName || kinds[item.type]} · ID ${item.id}`),
         )
         input.type = 'number'
         input.min = '1'
-        input.max = item.type === 1 ? '1' : '2147483647'
+        input.max = String(info?.maximum ?? 2147483647)
+        if (info?.warning) copy.append(el('span', 'tag', '可能影响任务'))
         input.step = '1'
         input.required = true
         input.value = String(item.count)
@@ -1686,6 +1743,9 @@ function renderAttachments() {
         return row
     })
     $('#mail-attachments').replaceChildren(...rows)
+    const warning = mailWarning()
+    $('#mail-warning').hidden = !warning
+    $('#mail-warning').textContent = warning
     if (!rows.length) empty($('#mail-attachments'), '没有附件。从资源列表点击即可加入。')
     for (const node of document.querySelectorAll('#mail-resource-list .resource-item'))
         node.setAttribute(
@@ -1712,18 +1772,20 @@ let mailSearchVersion = 0
 async function loadMailResources(page = 1) {
     state.mailPage = page
     const version = ++mailSearchVersion
+    // Attachments restored before this point learn their limits and warnings below.
+    const first = !state.mailLimits || !state.resourceMeta
     if (!state.mailLimits) {
-        const [limits, metadata] = await Promise.all([api('mail-limits'), api('resource-categories')])
+        const limits = await api('mail-limits')
         if (state.mailLimits === null) {
             state.mailLimits = limits
             const form = $('#mail-form').elements
             for (const name of ['sender', 'title', 'content']) form[name].maxLength = limits[name]
-            renderResourceTypes($('#mail-resource-types'), 'mail-type', metadata.types)
-            renderMailCount()
         }
-        if (version !== mailSearchVersion) return
     }
-    const type = $('#mail-resource-types input:checked').value,
+    await loadResourceMeta()
+    if (first) renderAttachments()
+    if (version !== mailSearchVersion) return
+    const type = $('#mail-resource-types').value,
         query = $('#mail-resource-search').elements.query.value
     const list = $('#mail-resource-list')
     const result = await whileLoading(list, '正在读取当前版本资源…', () =>
@@ -1783,6 +1845,7 @@ async function previewMail() {
             index ? '' : '附件',
             `${item.name} × ${item.count.toLocaleString('zh-CN')}`,
         ]),
+        ...(mailWarning() ? [['提醒', mailWarning(), 'warning']] : []),
         [
             '生效方式',
             all
@@ -1792,7 +1855,7 @@ async function previewMail() {
                   : '下次登录后在邮箱中显示',
         ],
     ])
-    openSimplePreview(all)
+    openSimplePreview(all || !!mailWarning())
     if (all) $('#risk-label').textContent = '确认向全部玩家发送这封邮件及其附件'
 }
 function requestId() {
@@ -1810,11 +1873,10 @@ async function preview(command, args, label) {
     const normalized = command.toLowerCase().replace(/^\//, '')
     const definition = state.commands.find((item) => item.name === normalized || item.aliases.includes(normalized))
     if (!definition) throw new Error('不支持的 GM 命令，请从快捷操作中选择。')
-    if (
-        !state.player.online &&
-        (!definition.offline || (definition.name === 'give' && ![1, 3, 5, 9, 10].includes(Number(args[0]))))
-    )
-        throw new Error('该操作要求玩家在线。离线仅支持五类资源发放。')
+    if (definition.name === 'give') await loadResourceMeta()
+    const info = definition.name === 'give' ? resourceTypeInfo(Number(args[0])) : null
+    if (!state.player.online && (!definition.offline || (definition.name === 'give' && !info)))
+        throw new Error('该操作要求玩家在线。离线仅支持资源列表中的类型。')
     state.draft = {
         playerId: state.player.id,
         expectedOnline: state.player.online,
@@ -1828,8 +1890,9 @@ async function preview(command, args, label) {
         ['命令', `/${definition.name} ${args.join(' ')}`.trim()],
         ['生效方式', state.player.online ? '立即保存，向在线客户端推送更新' : '立即保存，下次登录同步'],
     ]
+    if (info?.warning) rows.push(['提醒', info.warning, 'warning'])
     previewRows(rows)
-    openSimplePreview(definition.confirm)
+    openSimplePreview(definition.confirm || !!info?.warning)
 }
 function openSimplePreview(confirm) {
     state.rollbackBackup = null

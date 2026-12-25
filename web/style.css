@@ -1243,6 +1243,25 @@ main:focus {
     font-size: 15px;
     font-weight: 650;
 }
+.resource-type {
+    flex: 0 1 150px;
+}
+.resource-note {
+    margin-top: 0.6rem;
+    color: var(--muted);
+    font-size: 13px;
+}
+.resource-note.warning {
+    padding: 0.6rem 0.8rem;
+    border: 1px solid #efdfbd;
+    border-radius: 7px;
+    background: #fff7e9;
+    color: var(--warning);
+}
+.attachment .tag {
+    display: inline-block;
+    margin-top: 0.2rem;
+}
 .presets {
     display: flex;
     flex-wrap: wrap;

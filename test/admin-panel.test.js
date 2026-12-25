@@ -411,7 +411,8 @@ test('capacity failure and audit failure roll back the grant while preserving pe
         assert.equal(full.data.persisted, false)
         assert.deepEqual(server.store.load(id).state, before)
         assert.equal((await b.execute(id, 'tp', [10045])).status, 409)
-        assert.equal((await b.execute(id, 'give', [25, 500072, 1])).status, 409)
+        // World points (type 21) are not in the panel catalogue and still need an online player.
+        assert.equal((await b.execute(id, 'give', [21, 1, 1])).status, 409)
         server.store.transact(
             id,
             0,

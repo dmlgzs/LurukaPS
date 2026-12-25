@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { syncBattle } from './battle.js'
 import { initializeFlightMount } from './mounts.js'
-import { gmRosterCatalogue } from './gm-roster-catalogue.js'
+import { adminResourceRows, adminResourceTypeInfo, adminResourceTypes } from './admin-resources.js'
 import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
 import { adminMailLimits, appendAdminMail, parseAdminMail } from './admin-mail.js'
 
@@ -177,13 +177,7 @@ export class AdminGM {
                   (item.subType && item.subType !== allSubTab ? ' / ' + name(tabs.get(item.subType)) : '')
                 : '未分类'
         this.resourceMeta = {
-            types: [
-                { id: 3, name: '物品' },
-                { id: 10, name: '货币' },
-                { id: 1, name: '角色' },
-                { id: 5, name: '奇波' },
-                { id: 9, name: name(bags.get(1)) },
-            ],
+            types: adminResourceTypeInfo(tables),
             itemCategories,
         }
         return this.resourceMeta
@@ -191,43 +185,31 @@ export class AdminGM {
     petAppearances(id) {
         return { petId: id, items: gmPetAppearanceOptions(this.game.tables, id) }
     }
+    resourceRows(type) {
+        this.catalogue ??= new Map()
+        if (!this.catalogue.has(type)) {
+            const { tables } = this.game,
+                rows = adminResourceRows(tables, type)
+            // Bag tabs of common items come from the current client tables.
+            if (type === 3)
+                for (const row of rows) {
+                    const item = tables.find('common_item', row.id)
+                    Object.assign(row, {
+                        categoryName: this.resourceBagName(item),
+                        bagType: item.bagType,
+                        subType: item.subType,
+                    })
+                }
+            this.catalogue.set(type, rows)
+        }
+        return this.catalogue.get(type)
+    }
     resources(type, query, page, category = '') {
-        const metadata = this.resourceMetadata()
+        this.resourceMetadata()
         if (category && type !== 3) throw new AdminError(400, '物品分类仅适用于物品资源')
         const filter = this.resourceFilters.get(category)
         if (!filter) throw new AdminError(400, '当前物品分类不存在')
-        if (!this.catalogue) this.catalogue = new Map()
-        const labels = new Map(metadata.types.map((row) => [row.id, row.name])),
-            catalogue = [
-                [3, 'common_item'],
-                [10, 'currency'],
-                [1, 'hero'],
-                [5, 'pet'],
-                [9, 'soulessence'],
-            ]
-                .filter(([kind]) => !type || kind === type)
-                .flatMap(([kind, table]) => {
-                    if (!this.catalogue.has(kind)) {
-                        const roster =
-                            kind === 1 || kind === 5
-                                ? gmRosterCatalogue(this.game.tables, kind === 1 ? 'heroes' : 'pets')
-                                : null
-                        const rows = this.game.tables
-                            .get(table)
-                            .filter((row) => !roster || (kind === 1 ? roster.heroes : roster.pets).includes(row.id))
-                            .map((row) => ({
-                                type: kind,
-                                id: row.id,
-                                name: row.name || `未命名 · ${row.id}`,
-                                rarity: row.rarity ?? 0,
-                                typeLabel: labels.get(kind),
-                                categoryName: kind === 3 ? this.resourceBagName(row) : labels.get(kind),
-                                ...(kind === 3 ? { bagType: row.bagType, subType: row.subType } : {}),
-                            }))
-                        this.catalogue.set(kind, rows)
-                    }
-                    return this.catalogue.get(kind)
-                })
+        const catalogue = (type ? [type] : adminResourceTypes).flatMap((kind) => this.resourceRows(kind))
         const search = query.toLocaleLowerCase()
         const rows = catalogue.filter(
             (row) =>
@@ -264,8 +246,11 @@ export class AdminGM {
             args,
             fingerprint: [name, args],
             check: (live) => {
-                if (!live && (!definition.offline || (name === 'give' && ![1, 3, 5, 9, 10].includes(Number(args[0])))))
-                    throw new AdminError(409, '该操作需要玩家在线；离线仅支持物品、货币、角色、奇波和灵子发放')
+                if (
+                    !live &&
+                    (!definition.offline || (name === 'give' && !adminResourceTypes.includes(Number(args[0]))))
+                )
+                    throw new AdminError(409, '该操作需要玩家在线；离线仅支持面板资源列表中的类型')
             },
             message: (output) => {
                 const packet = output.find((value) => value.id === this.protocol.byName.get('CSProtoGMCommandsSync').id)
@@ -302,11 +287,10 @@ export class AdminGM {
         return adminMailLimits(this.game.tables)
     }
     parseMail(input) {
-        return parseAdminMail(this.game.tables, input, (type, id) => {
-            if (![1, 3, 5, 9, 10].includes(type)) return undefined
-            if (!this.catalogue?.has(type)) this.resources(type, '', 1)
-            return this.catalogue.get(type).find((row) => row.id === id)
-        })
+        this.resourceMetadata()
+        return parseAdminMail(this.game.tables, input, (type, id) =>
+            adminResourceTypes.includes(type) ? this.resourceRows(type).find((row) => row.id === id) : undefined,
+        )
     }
     mailWriter(playerId, mail) {
         const { tables } = this.game

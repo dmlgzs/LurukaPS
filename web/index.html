@@ -429,9 +429,12 @@
                         <div class="split split-resources">
                             <article class="card">
                                 <form id="resource-search" class="toolbar">
-                                    <fieldset class="segmented" id="resource-types">
-                                        <legend class="visually-hidden">资源类型</legend>
-                                    </fieldset>
+                                    <label class="resource-type"
+                                        ><span class="visually-hidden">资源类型</span
+                                        ><select id="resource-types" name="type">
+                                            <option value="3">物品</option>
+                                        </select></label
+                                    >
                                     <label class="search-field"
                                         ><span class="visually-hidden">搜索资源</span
                                         ><input name="query" type="search" placeholder="搜索名称或 ID" maxlength="100"
@@ -449,6 +452,7 @@
                             <form id="grant-form" class="card pane-sticky grant-card">
                                 <h2>发放资源</h2>
                                 <div id="resource-choice" class="resource-choice">从列表中选择要发放的资源</div>
+                                <p id="resource-note" class="resource-note" hidden></p>
                                 <label id="pet-special-field" hidden
                                     ><span>奇波特殊类型</span
                                     ><select id="pet-special" disabled></select
@@ -509,6 +513,7 @@
                                     <small id="mail-attachment-count"></small>
                                 </div>
                                 <div id="mail-attachments" class="attachment-list"></div>
+                                <p id="mail-warning" class="resource-note warning" hidden></p>
                                 <p id="mail-error" class="error" role="alert"></p>
                                 <div class="action-bar">
                                     <button class="primary">预览并发送</button>
@@ -517,9 +522,12 @@
                             </form>
                             <article class="card pane-sticky">
                                 <form id="mail-resource-search" class="toolbar">
-                                    <fieldset class="segmented" id="mail-resource-types">
-                                        <legend class="visually-hidden">附件类型</legend>
-                                    </fieldset>
+                                    <label class="resource-type"
+                                        ><span class="visually-hidden">附件类型</span
+                                        ><select id="mail-resource-types" name="type">
+                                            <option value="3">物品</option>
+                                        </select></label
+                                    >
                                     <label class="search-field"
                                         ><span class="visually-hidden">搜索附件</span
                                         ><input
