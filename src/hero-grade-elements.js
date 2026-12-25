@@ -1,10 +1,11 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { heroGradeEffects, heroGradeElementIds } from './hero-grade.js'
-import { temporaryHeroes, activeFormationManager } from './trial-actors.js'
+import { temporaryHeroes, readFormationManager } from './trial-actors.js'
 import policy from '../configs/hero-grade-element-policy.json' with { type: 'json' }
 import resources from '../configs/hero-grade-elements.json' with { type: 'json' }
 import { observeArtifactSource } from './source-diagnostics.js'
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
 
 observeArtifactSource('hero-grade-elements', resources)
 ensure(
@@ -46,11 +47,14 @@ function requireCurrentRoot(id) {
 
 function projection(c, selected) {
     const known = new Map(
-            [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].map((hero) => [hero.guid, hero]),
+            [
+                ...readDraftField(readDraftBranch(c.state.player, 'heros_info'), 'heros'),
+                ...temporaryHeroes(c.state),
+            ].map((hero) => [hero.guid, hero]),
         ),
         ids = new Set(),
-        regular = c.state.player.group_mgrs.find((manager) => manager.type === 1),
-        active = activeFormationManager(c.state)
+        regular = readDraftField(c.state.player, 'group_mgrs').find((manager) => manager.type === 1),
+        active = readFormationManager(c.state)
     // Official11904 preview requests also restore the permanent party's grade
     // roots. Keep admitted temporary-party grades supported by the current tables.
     for (const manager of new Set([regular, active])) {

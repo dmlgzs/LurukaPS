@@ -75,6 +75,7 @@ import {
     updateWorldMarks,
     worldMarkPayload,
 } from '../world-marks.js'
+import { readDraftField } from '../dirty-rows.js'
 
 export const WORLD_MAP_CMD_ENTER = 256
 
@@ -278,7 +279,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
             },
         })
         const cultivationExtra = cultActivityAttrExtra(s)
-        c.push('CSProtoWorldMapPointSync', { u32s: w.points })
+        c.push('CSProtoWorldMapPointSync', { u32s: readDraftField(w, 'points') })
         if (includeMarks)
             c.push('CSProtoWorldMapMarkListSync', { ...worldMarkPayload(s), ...c.rebornDoors?.snapshot(s) })
         if (s.sharedTeamRun && s.entrust?.run?.map_id === w.map_id) {

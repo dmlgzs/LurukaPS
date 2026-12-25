@@ -202,15 +202,19 @@ export function applyEnemyPresentations(state, changes) {
     // A pending mutable generation must detach before sharing any descendants.
     const maps = Object.isFrozen(view) ? (view ?? {}) : state.combatEnemyPresentations
     const actors = maps[map] ?? {}
+    const next = sealSceneRows(actors, { ...actors, ...changes }, ids)
     // Spreading the map directory would open every historical region.
     const descriptors = Object.getOwnPropertyDescriptors(maps)
     descriptors[map] = {
-        value: sealSceneRows(actors, { ...actors, ...changes }, ids),
+        value: next,
         enumerable: true,
         writable: true,
         configurable: true,
     }
-    state.combatEnemyPresentations = Object.defineProperties({}, descriptors)
+    const directory = Object.defineProperties({}, descriptors)
+    // Sealed regions only: the next scene can borrow it instead of copying all.
+    if (Object.isFrozen(view) && Object.isFrozen(next)) Object.freeze(directory)
+    state.combatEnemyPresentations = directory
     requestStateWrite(state, 'combatEnemyPresentations.' + map)
 }
 

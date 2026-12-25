@@ -62,6 +62,8 @@ export function petStateAchievementRule(tables, tokens) {
         highestTalent(tables, tokens[1])
     )
 }
+// An accepted roster is sealed. One that needs a diagnostic is walked each time.
+const rosters = new WeakMap()
 export function permanentPets(tables, state, facts) {
     const key = 'owned-permanent-pets-for-state-achievements'
     if (facts.has(key)) return facts.get(key)
@@ -73,7 +75,14 @@ export function permanentPets(tables, state, facts) {
         facts.set(key, null)
         return null
     }
-    for (const pet of petView(state)) {
+    const roster = petView(state),
+        known = rosters.get(roster)
+    if (known?.owner === owner && known.tables === tables) {
+        facts.set(key, known.pets)
+        return known.pets
+    }
+    let regular = Object.isFrozen(roster)
+    for (const pet of roster) {
         if (pet?.type !== 1 || pet.trail || pet.trial || pet.is_trial || pet.abyss) continue
         try {
             const id = parsePetGuid(pet.guid)
@@ -82,12 +91,15 @@ export function permanentPets(tables, state, facts) {
             if (pets.has(id.guid) || duplicates.has(id.guid)) {
                 pets.delete(id.guid)
                 duplicates.add(id.guid)
+                regular = false
                 diagnose('duplicate-owned-pet', id.guid)
             } else pets.set(id.guid, pet)
         } catch {
+            regular = false
             diagnose('invalid-owned-pet-identity', String(pet.guid))
         }
     }
+    if (regular) rosters.set(roster, { owner, tables, pets })
     facts.set(key, pets)
     return pets
 }

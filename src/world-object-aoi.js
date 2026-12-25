@@ -878,9 +878,12 @@ export function dynamicWorldObjectSnapshot(tables, state, mapId) {
     ensure(positive(mapId) && tables.find('world_city', mapId), 'Unknown dynamic-object map', ErrorCode.InvalidTarget)
     const records = worldView(state)
     valid(records === undefined || object(records), 'Dynamic world-object storage is malformed')
-    const objs = []
-    for (const [key, record] of Object.entries(records ?? {})) {
-        if (!key.startsWith(mapId + ':') || !record?.expand_data?.dynamic_obj) continue
+    const objs = [],
+        prefix = mapId + ':'
+    for (const key of Object.keys(records ?? {})) {
+        if (!key.startsWith(prefix)) continue
+        const record = records[key]
+        if (!record?.expand_data?.dynamic_obj) continue
         const id = Number(key.slice(String(mapId).length + 1)),
             dynamic = record.expand_data.dynamic_obj
         valid(

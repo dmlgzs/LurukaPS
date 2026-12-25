@@ -1,6 +1,7 @@
 import { abyssTables } from './abyss-catalog.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     positive = (n) => uint(n) && n > 0,
@@ -28,7 +29,7 @@ export function activityAbyssStarValue(tables, state, tokens) {
         ErrorCode.GameConfig,
     )
     if (!ids.includes(id)) return null
-    const abyss = state.abyss,
+    const abyss = readDraftField(state, 'abyss'),
         modes = abyss?.modes,
         savedMode = modes?.[level.mode],
         levels = savedMode?.levels,

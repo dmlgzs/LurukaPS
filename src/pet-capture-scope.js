@@ -1,6 +1,7 @@
 import { combatEnemyRoot } from './combat-enemy-lifecycle.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { readDraftField } from './dirty-rows.js'
 
 const positive = (n) => Number.isSafeInteger(n) && n > 0
 export function sameCaptureSpawnScope(a, b) {
@@ -27,7 +28,7 @@ export function captureSpawnScope(state, id) {
 // the admitted scene/wave. Static world UUIDs are reused on later spawns.
 export function currentCaptureResult(state, value) {
     const id = String(value ?? '0')
-    const result = state.petCaptureResults?.[id]
+    const result = readDraftField(state, 'petCaptureResults')?.[id]
     if (!result || !/^\d+$/.test(id)) return null // private history namespace is never an actor.
     if (result.map_id !== state.world.map_id) return null
     const current = captureSpawnScope(state, id)
@@ -58,7 +59,7 @@ export function currentCaptureResult(state, value) {
 }
 
 export function clearSupersededCaptureTombstone(state, id) {
-    const receipt = state.petCaptureResults?.[id],
+    const receipt = readDraftField(state, 'petCaptureResults')?.[id],
         battle = state.combat
     if (!receipt || receipt.map_id !== state.world.map_id || !battle || currentCaptureResult(state, id)) return
     for (const name of ['entities', 'enemyTerminals']) {

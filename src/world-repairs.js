@@ -6,17 +6,19 @@ import { WorldObjectCatalog } from './world-objects.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
+const retiredRepairObject = 2610017
 function unavailableSavedRepair(tables, map, id, record) {
     // This 1.0.0 export retains recipe 10121, but removed world object
     // 2610017. Only this proven historical identity is retired; unrelated
     // current map additions/removals cannot invalidate its saved receipt.
-    if (map !== 100 || id !== 2610017 || record.claims?.repair?.id !== 10121) return false
+    if (map !== 100 || id !== retiredRepairObject || record.claims?.repair?.id !== 10121) return false
     const ids = catalogIds(tables.get('worldmap_100'))
     ensure(ids, 'Current repair map identity catalogue is malformed', ErrorCode.GameConfig)
     return !ids.has(id)
 }
 
 export function isCurrentSavedWorldObject(tables, state, key) {
+    if (!key.endsWith(':' + retiredRepairObject)) return true
     const [map, id] = key.split(':').map(Number)
     return !unavailableSavedRepair(tables, map, id, worldView(state)?.[key] ?? {})
 }

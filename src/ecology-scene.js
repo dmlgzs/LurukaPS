@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 
 const deleted = (ids) => ({ event_data: [], del_event: ids, group_data: [], del_group: [] })
 function transitionScope(state) {
@@ -15,6 +16,8 @@ function transitionScope(state) {
 // Retire client visibility before CutWorld. Preserve progress, rewards and
 // selected templates so returning to the source world does not reroll them.
 export function retireDepartedEcology(c) {
+    const visible = readDraftField(c.state, 'ecology')?.visible
+    if (!visible?.some((id) => c.tables.find('world_eep', id)?.worldMapID !== c.state.world.map_id)) return
     const ecology = c.state.ecology
     if (!ecology?.visible?.length) return
     const removed = [],

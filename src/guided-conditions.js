@@ -1,4 +1,4 @@
-import { readDraftField } from './dirty-rows.js'
+import { readDraftField, readDraftBranch } from './dirty-rows.js'
 import { petView } from './roster-draft.js'
 import { npcDuelConditionValue } from './npc-duel-condition-progress.js'
 import { readTable } from './table-source.js'
@@ -193,8 +193,10 @@ export function guidedConditionValue(id, state, context, providedRow) {
     ) {
         // The client counts dry and fertile fields from placed home builds.
         if (fieldGroups.has(parts[1]))
-            return (state.home?.builds ?? []).filter((build) => buildingGroups.get(build.build_id) === parts[1]).length
-        return (state.home?.inventory ?? []).reduce(
+            return (readDraftField(readDraftBranch(state, 'home'), 'builds') ?? []).filter(
+                (build) => buildingGroups.get(build.build_id) === parts[1],
+            ).length
+        return (readDraftField(readDraftBranch(state, 'home'), 'inventory') ?? []).reduce(
             (sum, entry) =>
                 sum + (buildingGroups.get(entry.build_id) === parts[1] ? Math.max(0, Number(entry.used_num) || 0) : 0),
             0,

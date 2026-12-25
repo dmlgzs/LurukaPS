@@ -10,6 +10,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
 import { grantRebornDoorKillRewards, grantRebornDoorCaptureRewards } from './reborn-door-rewards.js'
+import { readDraftField } from './dirty-rows.js'
 
 const position = (raw) => {
     const values = String(raw).split('|').map(Number)
@@ -104,7 +105,7 @@ export function createRebornDoorRuntime(tables, policy, options) {
         const abandoned = engine.active(c.state)
         if (abandoned && abandoned.portal.entry.cityId !== c.state.world.map_id) retire(c, abandoned)
         const state = c.state,
-            ledger = state.rebornDoors,
+            ledger = readDraftField(state, 'rebornDoors'),
             active = engine.active(state)
         if (!hasWorldDraft(state)) state.worldObjects = { ...state.worldObjects }
         for (const portal of engine.model().portals.values()) {

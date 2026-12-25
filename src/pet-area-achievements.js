@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { currentPetExplorationMissions } from './pet-exploration.js'
 import policy from '../configs/pet-area-achievement-policy.json' with { type: 'json' }
+import { readDraftField } from './dirty-rows.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     models = new WeakMap()
@@ -69,7 +70,7 @@ export function petAreaAchievementValue(tables, state, tokens, facts = new Map()
     const key = 'completed-pet-area-exploration',
         source = model(tables)
     if (!facts.has(key)) {
-        const saved = state.exploration?.mission_info ?? [],
+        const saved = readDraftField(state, 'exploration')?.mission_info ?? [],
             completed = new Set(),
             seen = new Set()
         ensure(Array.isArray(saved), 'Pet-area exploration history is unavailable', ErrorCode.GameConfig)

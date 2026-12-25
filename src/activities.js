@@ -18,7 +18,7 @@ import { activityRepeatStarValue } from './activity-repeat-star.js'
 import { staticTimeRows, shopTimeDefinitions, mergeCommonTime } from './time-definitions.js'
 import { mallCommonTimeDefinitions } from './mall-time-policy.js'
 import { activityWindow, activityUnlocked, activitySystemUnlocked, activityGuideIssues } from './activity-access.js'
-import { readDraftField } from './dirty-rows.js'
+import { readDraftField, readDraftBranch } from './dirty-rows.js'
 import { activityTeachingComplete } from './activity-teaching.js'
 import { conditionCommonTimes } from './condition-time.js'
 import { versionSignSnapshot } from './activity-version-sign.js'
@@ -223,10 +223,10 @@ export class ActivityCatalog {
             return Math.max(0, ...ends.map((x) => Number(x.top_rating ?? 0)))
         }
         if (kind === 61014) return Number(activityTeachingComplete(this.external, state, a, b, activityId))
-        if (kind === 13044) return (state.entrust?.records?.[a]?.entrust_star ?? 0) >= b ? b : 0
+        if (kind === 13044) return (readDraftField(state, 'entrust')?.records?.[a]?.entrust_star ?? 0) >= b ? b : 0
         if (kind === 12046)
             return new Set(
-                Object.values(state.petCaptureResults ?? {})
+                Object.values(readDraftField(state, 'petCaptureResults') ?? {})
                     .map((x) => x.pet_id)
                     .filter((id) => this.tables.find('pet', id)),
             ).size
@@ -260,7 +260,11 @@ export class ActivityCatalog {
             }
             return this.productionTargets
                 .get(key)
-                .reduce((n, x) => n + (state.home?.craftCounts?.[x.id] ?? 0) * x.count, 0)
+                .reduce(
+                    (n, x) =>
+                        n + (readDraftField(readDraftBranch(state, 'home'), 'craftCounts')?.[x.id] ?? 0) * x.count,
+                    0,
+                )
         }
         // TODO: cumulative activity gameplay conditions require authoritative event counters.
         return null

@@ -23,6 +23,7 @@ import {
     combatEntityStates,
     combatEntityView,
     combatEnemyRoot,
+    applyEnemyPresentations,
     rememberCombatEnemyPresentation,
 } from '../combat-enemy-lifecycle.js'
 import {
@@ -310,6 +311,8 @@ export function publishCombatEnemyActivations(c) {
         if (presentations[id].runtimeEpoch !== battle.runtimeEpoch) pending.set(id, null)
     const states = combatEntityStates(battle, { readOnly: true }),
         publication = {},
+        presented = {},
+        definitions = new Map(),
         infos = []
     // A full scene rebuild discards the client's cached phase, even when the
     // logical encounter/runtime is unchanged. Restore accepted aggregate HP.
@@ -347,14 +350,17 @@ export function publishCombatEnemyActivations(c) {
         infos.push(
             plannedCombatInitialization(c, { uuid: id, hp, sp, alive_state: 0, final_blow_guid: '0', reason: 0 }),
         )
-        rememberCombatEnemyPresentation(c.state, id, definition.pack_id)
+        definitions.set(id, definition)
+        rememberCombatEnemyPresentation(c.state, id, definition.pack_id, presented)
     }
+    // One write for the whole scene: each one copies the map's directory.
+    applyEnemyPresentations(c.state, presented)
     // Only explicit pending events are consumed. Historical candidates never
     // need to be inserted into, copied with, or deleted from the draft.
     battle.enemyAlivePending = {}
     for (let index = 0; index < infos.length; index += 256) {
         const chunk = infos.slice(index, index + 256)
-        pushEnemyBattleInfo(c, { infos: chunk }, { before: true })
+        pushEnemyBattleInfo(c, { infos: chunk }, { before: true, definitions })
         recordCombatInitialization(c, chunk)
     }
     return infos.length

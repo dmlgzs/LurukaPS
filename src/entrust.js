@@ -781,12 +781,7 @@ export function ensureEntrustSceneObjects(
             battle_group: { monsters, world_indexes },
         }
     }
-    run.scene_objects = Object.entries(worldView(state))
-        .filter(([key]) => key.startsWith(`${run.map_id}:`))
-        .map(([, value]) => {
-            const { claims, ...object } = value
-            return object
-        })
+    run.scene_objects = runSceneObjects(state, run)
     if (
         settleEntrustVictory(tables, state, now, {
             freshMaterialVictory,
@@ -797,6 +792,17 @@ export function ensureEntrustSceneObjects(
     )
         changed = true
     return changed
+}
+
+function runSceneObjects(state, run) {
+    const records = worldView(state),
+        prefix = `${run.map_id}:`
+    return Object.keys(records)
+        .filter((key) => key.startsWith(prefix))
+        .map((key) => {
+            const { claims, ...object } = records[key]
+            return object
+        })
 }
 
 export function refreshSharedEntrustChest(tables, state) {
@@ -813,12 +819,7 @@ export function refreshSharedEntrustChest(tables, state) {
     record.complete = finished
     record.state_data = { ...record.state_data, step: finished ? 1 : 0, complete: finished }
     run.stage_index = last.index + (finished ? 1 : 0)
-    run.scene_objects = Object.entries(worldView(state))
-        .filter(([key]) => key.startsWith(`${run.map_id}:`))
-        .map(([, value]) => {
-            const { claims, ...object } = value
-            return object
-        })
+    run.scene_objects = runSceneObjects(state, run)
     return changed
 }
 

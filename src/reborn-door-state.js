@@ -2,6 +2,7 @@ import policyDefault from '../configs/reborn-door-policy.json' with { type: 'jso
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { rebornDoorCatalogue } from './reborn-door-catalogue.js'
+import { readDraftField } from './dirty-rows.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff,
     object = (value) => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -52,7 +53,7 @@ export function createRebornDoorState(tables, policy = policyDefault, { candidat
     // A committed ledger is sealed, so one validation holds until it is replaced.
     const validated = new WeakMap()
     function saved(state) {
-        const row = state.rebornDoors
+        const row = readDraftField(state, 'rebornDoors')
         if (row === undefined) return null
         const owner = state.player.basic_info.id
         if (object(row) && validated.get(row) === owner) return row

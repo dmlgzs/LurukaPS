@@ -3,6 +3,7 @@ import { repeatEventTables } from './repeat-event.js'
 import { repeatStarTrustedCount, repeatStarWireRecord } from './repeat-star-progress.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const positive = (value) => uint(value) && value > 0
@@ -94,7 +95,7 @@ export function activityRepeatStarValue(tables, state, tokens, activityId) {
         return null
     const levels = levelsFor(tables, activityId)
     if (!levels) return null
-    const saved = state.repeatEvent
+    const saved = readDraftField(state, 'repeatEvent')
     ensure(saved === undefined || object(saved), 'Malformed repeat activity progress', ErrorCode.GameConfig)
     const records = saved?.levels
     ensure(records === undefined || object(records), 'Malformed repeat activity level records', ErrorCode.GameConfig)

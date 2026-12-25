@@ -1,5 +1,5 @@
 import policy from '../configs/dungeon-entry-cooldown-policy.json' with { type: 'json' }
-import { activeFormationManager } from './trial-actors.js'
+import { readFormationManager } from './trial-actors.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -22,7 +22,7 @@ export function dungeonEntryCooldowns(c, attributes) {
     )
     if (!policy.enabled) return []
     if (c.state.combat) delete c.state.combat.heroCooldowns
-    const manager = activeFormationManager(c.state),
+    const manager = readFormationManager(c.state),
         group = manager?.groups.find((entry) => entry.id === manager.cur_group),
         actors = new Map(attributes.map((actor) => [actor.hero_guid, actor]))
     ensure(group?.heros.length, 'Dungeon entry formation is unavailable', ErrorCode.GameConfig)

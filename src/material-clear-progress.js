@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import policy from '../configs/material-clear-progress-policy.json' with { type: 'json' }
+import { readDraftField } from './dirty-rows.js'
 const catalogues = new WeakMap()
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
@@ -71,7 +72,7 @@ export function materialClearRevision(state) {
 export function materialClearFacts(tables, state, facts = new Map()) {
     if (facts.has('material-clears')) return facts.get('material-clears')
     const c = materialClearCatalogue(tables),
-        records = state.materialDungeonRecords
+        records = readDraftField(state, 'materialDungeonRecords')
     ensure(
         records === undefined || (records && typeof records === 'object' && !Array.isArray(records)),
         'Invalid material clear history',

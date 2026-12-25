@@ -4,6 +4,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { loginDayCalendar, loginDayFacts } from './login-day-progress.js'
 import policy from '../configs/login-day-progress-policy.json' with { type: 'json' }
+import { readDraftField } from './dirty-rows.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     positive = (n) => uint(n) && n > 0,
@@ -70,8 +71,8 @@ function model(catalog, activityId, tokens, now) {
     return { source, active: now >= source.start && (!source.end || now <= source.end) }
 }
 
-function ledger(state) {
-    const saved = state.activityLoginDays
+function ledger(state, borrow = false) {
+    const saved = borrow ? readDraftField(state, 'activityLoginDays') : state.activityLoginDays
     if (saved === undefined) return { data: { version: 1, windows: {} } }
     if (!object(saved) || !positive(saved.version))
         return { error: 'Malformed limited-login ledger', code: ErrorCode.GameConfig }
@@ -158,7 +159,7 @@ export function recordActivityLoginDays(catalog, state, now) {
 export function activityLoginDayValue(catalog, state, tokens, activityId, now, strict = false) {
     if (now === undefined) return null
     const current = model(catalog, activityId, tokens, now),
-        saved = ledger(state)
+        saved = ledger(state, true)
     const issue = current.error ? current : saved.error ? saved : null
     if (issue) {
         if (strict) ensure(false, issue.error, issue.code)

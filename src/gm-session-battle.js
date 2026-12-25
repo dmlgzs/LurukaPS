@@ -1,5 +1,6 @@
 import { ensure } from './handlers/common.js'
 import { activeFormationManager } from './trial-actors.js'
+import { readDraftField } from './dirty-rows.js'
 
 // LOCAL GM overlay. Tables belongs to one server runtime; no flag, token or
 // bonus module is stored in the player's JSON. Only the owning connection can
@@ -72,7 +73,7 @@ export function gmBattleBoosted(tables, id) {
     return !!(current?.session.id === id ? current.enabled : live?.owners.get(id)?.enabled)
 }
 export function gmBattleBoostModule(tables, state, actor, kind) {
-    const enabled = gmBattleBoosted(tables, state.player.basic_info.id),
+    const enabled = gmBattleBoosted(tables, readDraftField(state.player, 'basic_info').id),
         manager = enabled && Array.isArray(state.player.group_mgrs) ? activeFormationManager(state) : undefined,
         formation = manager?.groups.find((row) => row.id === manager.cur_group),
         field = kind === 'hero' ? 'hero_id' : 'pet_id',

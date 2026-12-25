@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 
 const catalogues = new WeakMap()
 export function worldDifficultyCatalogue(tables) {
@@ -39,7 +40,7 @@ export function selectedWorldDifficulty(tables, state, mapId = state.world.map_i
     // Current worldMapLvState delegates missing maps to the table template's
     // default1. Legacy choices may only migrate into a declared map level.
     if (!levels) return 1
-    const saved = state.worldDifficulties?.[mapId]
+    const saved = readDraftField(state, 'worldDifficulties')?.[mapId]
     if (saved) {
         ensure(
             Number.isSafeInteger(saved.difficulty) && levels.has(saved.difficulty),

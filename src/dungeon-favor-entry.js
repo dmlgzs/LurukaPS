@@ -1,6 +1,7 @@
-import { activeFormationManager, temporaryHeroes } from './trial-actors.js'
+import { readFormationManager, temporaryHeroes } from './trial-actors.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const guid = (value) => typeof value === 'string' && /^[1-9][0-9]*$/.test(value) && BigInt(value) <= 0xffffffffffffffffn
@@ -32,7 +33,7 @@ export function captureDungeonFavorEntry(tables, state, run, now) {
         'Unsupported dungeon favor entry kind',
         ErrorCode.GameConfig,
     )
-    const manager = activeFormationManager(state),
+    const manager = readFormationManager(state),
         group = manager?.groups?.find((row) => row.id === manager.cur_group)
     ensure(
         group && Array.isArray(group.heros) && group.heros.length > 0 && group.heros.length <= 3,
@@ -41,13 +42,14 @@ export function captureDungeonFavorEntry(tables, state, run, now) {
     )
     const members = [],
         seen = new Set(),
-        trial = trialHeroes(state)
+        trial = trialHeroes(state),
+        heroes = readDraftField(readDraftBranch(state.player, 'heros_info'), 'heros')
     for (const [slotIndex, slot] of group.heros.entries()) {
         const id = String(slot.hero_id ?? '0')
         if (id === '0') continue
         ensure(guid(id) && !seen.has(id), 'Invalid or duplicate dungeon entry hero identity', ErrorCode.GameConfig)
         seen.add(id)
-        const owned = state.player.heros_info.heros.filter((hero) => hero.guid === id),
+        const owned = heroes.filter((hero) => hero.guid === id),
             temporary = trial.find((hero) => hero?.guid === id)
         ensure(owned.length <= 1, 'Duplicate owned dungeon entry identity', ErrorCode.GameConfig)
         const hero = owned[0] ?? temporary
@@ -78,7 +80,7 @@ export function captureDungeonFavorEntry(tables, state, run, now) {
     return {
         version: 1,
         source: 'verified-local-dungeon-entry',
-        owner_id: state.player.basic_info.id,
+        owner_id: readDraftField(state.player, 'basic_info').id,
         instance_id: run.instance_id,
         dungeon_id: run.dungeon_id,
         map_id: run.map_id,

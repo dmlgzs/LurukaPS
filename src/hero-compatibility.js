@@ -1,6 +1,7 @@
 import { catalogIds } from './catalog-ids.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
 
 // CBT3's 104001 was an owned Han Youyou variant. The current client has no row
 // for it and HeroData.SetConfigIds does not remap normal server IDs.
@@ -19,13 +20,12 @@ export function currentHeroAvailable(tables, hero) {
 // Projection only: preserve owned heroes, equipment, favor and original group
 // bindings in the save. A missing actor cannot enter this client's HeroStore.
 export function projectCurrentHeroes(tables, state, player = state.player) {
+    const roster = readDraftField(readDraftBranch(state.player, 'heros_info'), 'heros')
     const unavailable = new Set(
-        state.player.heros_info.heros
-            .filter((hero) => !currentHeroAvailable(tables, hero))
-            .map((hero) => String(hero.guid)),
+        roster.filter((hero) => !currentHeroAvailable(tables, hero)).map((hero) => String(hero.guid)),
     )
     if (!unavailable.size) return player
-    const available = state.player.heros_info.heros.filter((hero) => !unavailable.has(String(hero.guid)))
+    const available = roster.filter((hero) => !unavailable.has(String(hero.guid)))
     const fallback = String(available.find((hero) => hero.type === 1)?.guid ?? '0')
     return {
         ...player,

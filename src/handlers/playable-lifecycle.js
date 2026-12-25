@@ -24,6 +24,7 @@ import { WorldObjectCatalog } from '../world-objects.js'
 import { TaskGraphs, nodeConditions } from '../tasks.js'
 import { grantRewards, parseRewards } from '../rewards.js'
 import { registerPlayableResetPosition } from '../playable-reset-position.js'
+import { readDraftField } from '../dirty-rows.js'
 const configs = new Map(readTable('playable').map((r) => [r.id, r]))
 // Only confirmed empty rewards are listed here. Unknown missing drops still
 // fail; if the original table later supplies a group, its real rewards win.
@@ -33,14 +34,16 @@ const emptyScoreRewards = new Set(
     ),
 )
 export function playableSnapshot(state) {
-    const finish = Object.values(state.playableFinishes ?? {}).filter((r) => r.map_id === state.world.map_id)
+    const finish = Object.values(readDraftField(state, 'playableFinishes') ?? {}).filter(
+        (r) => r.map_id === state.world.map_id,
+    )
     return {
-        plays: Object.values(state.playableRuns ?? {})
+        plays: Object.values(readDraftField(state, 'playableRuns') ?? {})
             .filter((r) => r.map_id === state.world.map_id && r.status !== 3)
             .map(playableWire),
         finish_plays: finish.map((r) => r.play_id),
         finish: finish.map(({ play_id, score, reward_info }) => ({ play_id, score, reward_info })),
-        step_flags: Object.entries(state.playableStageClaims ?? {})
+        step_flags: Object.entries(readDraftField(state, 'playableStageClaims') ?? {})
             .filter(([, entry]) => entry.map_id === state.world.map_id)
             .map(([id, entry]) => ({ play_id: Number(id), flag: entry.flag })),
         all_sync: true,

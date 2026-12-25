@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { repairMountSelection, mountPayload } from './mounts.js'
+import { readDraftField } from './dirty-rows.js'
 
 const uint = (n) => Number.isInteger(n) && n > 0 && n <= 0xffffffff
 const validGuid = (id) => typeof id === 'string' && /^[1-9]\d*$/.test(id) && BigInt(id) < 1n << 64n
@@ -18,7 +19,7 @@ export function vehicleDefinition(tables, id) {
 }
 
 export function vehicleSnapshot(tables, state) {
-    const vehicles = state.vehicles ?? []
+    const vehicles = readDraftField(state, 'vehicles') ?? []
     ensure(Array.isArray(vehicles), 'Invalid vehicle ownership state', ErrorCode.GameConfig)
     const identities = new Set(),
         definitions = new Set(),

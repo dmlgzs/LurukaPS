@@ -423,7 +423,7 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (kind === 12229) return heroes().filter((h) => h.favorability_lv >= p[0]).length
     if (kind === 12235) return journeySoulWearValue(tables, state, row.tokens)
     if (kind === 15038) return journeyTeamSoulValue(tables, state, row.tokens)
-    if (kind === 13104) return state.exploration?.map_info?.find((r) => r.map_id === p[0])?.lv ?? 0
+    if (kind === 13104) return readDraftField(state, 'exploration')?.map_info?.find((r) => r.map_id === p[0])?.lv ?? 0
     if (kind === 13111) return journeyAbyssValue(tables, state, p[0])
     if (kind === 15017) return state.home?.level ?? 0
     if (kind === 12055) return heroRankProgressValue(tables, state, row.tokens)

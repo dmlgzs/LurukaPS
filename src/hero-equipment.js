@@ -2,6 +2,7 @@ import { heroTrialOrnaments } from './trial-equipment.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { pairs } from './battle.js'
+import { readDraftField } from './dirty-rows.js'
 import { ornamentValueTables } from './ornament-values.js'
 import { ornamentEntryEffects } from './ornament-entry-effects.js'
 
@@ -101,11 +102,32 @@ export function heroSystemSkillLevels(tables, hero, bonuses = runeBonuses(tables
 function wornOrnaments(tables, state, hero) {
     const trial = heroTrialOrnaments(tables, hero)
     if (trial) return trial
-    return (hero.oguid ?? []).filter(Boolean).map((guid) => {
-        const item = state.ornaments?.find((x) => x.guid === guid && x.wear_hero === hero.guid)
-        ensure(item, 'Equipped ornament missing', ErrorCode.OrnamentNotExist)
-        return item
+    const worn = equippedOrnaments(state, hero)
+    for (const item of worn) ensure(item, 'Equipped ornament missing', ErrorCode.OrnamentNotExist)
+    return worn
+}
+// Undefined for one that is missing.
+export function equippedOrnaments(state, hero) {
+    const owned = readDraftField(state, 'ornaments'),
+        wanted = (hero.oguid ?? []).filter(Boolean)
+    if (!wanted.length) return []
+    const index = ornamentIndex(owned)
+    return wanted.map((guid) => {
+        const item = index?.get(guid)
+        return item?.wear_hero === hero.guid ? item : owned?.find((x) => x.guid === guid && x.wear_hero === hero.guid)
     })
+}
+// Only for a sealed list; one a request is editing is searched as it is now.
+const ornamentIndices = new WeakMap()
+function ornamentIndex(owned) {
+    if (!Array.isArray(owned) || !Object.isFrozen(owned)) return
+    let index = ornamentIndices.get(owned)
+    if (!index) {
+        index = new Map()
+        for (const item of owned) if (!index.has(item.guid)) index.set(item.guid, item)
+        ornamentIndices.set(owned, index)
+    }
+    return index
 }
 export function ornamentAttributes(tables, state, hero) {
     const external = tables

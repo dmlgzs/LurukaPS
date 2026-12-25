@@ -1,8 +1,9 @@
 import { rebornDoorCatalogue } from './reborn-door-catalogue.js'
+import { readDraftField } from './dirty-rows.js'
 
 // Read-only registration proof. Incoming IDs alone never establish a source.
 export function rebornDoorEnemySource(tables, state, objectId) {
-    const ledger = state.rebornDoors,
+    const ledger = readDraftField(state, 'rebornDoors'),
         identity = ledger?.active,
         door = identity && ledger.cycles?.[identity.cycle]?.doors?.[identity.portalKey]
     if (
@@ -51,7 +52,7 @@ export function rebornDoorEnemySource(tables, state, objectId) {
 export function isRebornDoorActivation(tables, state, row, record) {
     if (!tables || tables.find('world_spawner', row.spawnerId)?.objectType !== 601) return false
     const source = record?.claims?.rebornDoor,
-        ledger = state.rebornDoors,
+        ledger = readDraftField(state, 'rebornDoors'),
         key = `${row.cityId}:${row.id}`,
         door = source && ledger?.cycles?.[source.cycle]?.doors?.[key]
     if (!source || !ledger) return false

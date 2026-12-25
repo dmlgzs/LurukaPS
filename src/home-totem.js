@@ -1,6 +1,7 @@
 import policy from '../configs/home-totem-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { petView } from './roster-draft.js'
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 
 const caches = new WeakMap(),
@@ -86,14 +87,15 @@ export function homeTotemLevel(tables, build) {
     return { current, next: levels.get(current.lv + 1) }
 }
 export function homeTotemAttributes(tables, state) {
-    if (!state.home) return new Map()
-    const cached = sums.get(state.home),
+    const home = readDraftBranch(state, 'home')
+    if (!home) return new Map()
+    const cached = sums.get(home),
         revision = state.homeRevision ?? 0
     if (cached?.tables === tables && cached.revision === revision) return new Map(cached.attrs)
     const selected = new Map(),
         seen = new Set(),
-        placed = state.home.builds ?? [],
-        stored = state.home.storedBuilds ?? []
+        placed = readDraftField(home, 'builds') ?? [],
+        stored = readDraftField(home, 'storedBuilds') ?? []
     valid(Array.isArray(placed) && Array.isArray(stored), 'Saved home totem instance lists are malformed')
     for (const build of [...placed, ...stored]) {
         valid(build && typeof build === 'object' && !Array.isArray(build), 'Saved home building is malformed')
@@ -107,12 +109,13 @@ export function homeTotemAttributes(tables, state) {
     const attrs = new Map()
     for (const row of selected.values())
         for (const [id, value] of row.attrs) attrs.set(id, (attrs.get(id) ?? 0) + value)
-    sums.set(state.home, { tables, revision, attrs })
+    sums.set(home, { tables, revision, attrs })
     return new Map(attrs)
 }
 export function isHomeTotemRecipient(state, actor, kind, slot) {
     if (actor.trial || actor.trail || actor.is_trial || actor.abyss || actor.type === 2) return false
-    const owned = kind === 'hero' ? state.player.heros_info.heros : petView(state)
+    const owned =
+        kind === 'hero' ? readDraftField(readDraftBranch(state.player, 'heros_info'), 'heros') : petView(state)
     // Full roster sync already knows this position. A reordered list or
     // detached actor still needs the ordinary ownership check.
     if (Number.isInteger(slot) && slot >= 0 && slot < owned.length && owned[slot] === actor) return true

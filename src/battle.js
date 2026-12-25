@@ -1,13 +1,20 @@
 import { invalidateTrackedHeroes, observeAcceptedHeroVitals } from './medicine-state.js'
 import { numericGeneAttributes } from './pet-gene-numeric.js'
 import { petView } from './roster-draft.js'
-import { readDraftField } from './dirty-rows.js'
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
+import { isQueryDraft } from './query-draft.js'
 import { requestStateWrite } from './request-writes.js'
 import { geneStartupSkills } from './pet-dna-skills.js'
 import { vehicleBattleAttributes } from './vehicles.js'
 import { petSoulAttributes } from './pet-star-soul.js'
-import { runeBonuses, heroSystemSkillLevels, ornamentAttributes, ornamentSkills } from './hero-equipment.js'
-import { temporaryHeroes, temporaryPets, activeFormationManager } from './trial-actors.js'
+import {
+    runeBonuses,
+    heroSystemSkillLevels,
+    ornamentAttributes,
+    ornamentSkills,
+    equippedOrnaments,
+} from './hero-equipment.js'
+import { temporaryHeroes, temporaryPets, readFormationManager } from './trial-actors.js'
 import { heroTrialSoulEssence } from './trial-equipment.js'
 import { soulEssenceGrade } from './equipment.js'
 import { soulSkillsAtGrade } from './skills.js'
@@ -303,6 +310,44 @@ export function heroModules(tables, state, hero, readOnlyBase = false) {
     modules.push(gmBattleBoostModule(tables, state, hero, 'hero'))
     return { hero_guid: hero.guid, hero_conf_id: hero.conf_id, type: hero.trail ? 5 : 1, modules }
 }
+// The attributes of an accepted, sealed hero follow from its row, what it wears
+// and the home totems. They are calculated again only when one of those changed.
+const heroAttributes = new WeakMap()
+function sharedHeroModules(tables, state, hero) {
+    const calculate = () => heroModules(tables, state, hero, true)
+    if (!Object.isFrozen(hero) || hero.abyss || hero.trail) return calculate()
+    if (gmBattleBoosted(tables, readDraftField(state.player, 'basic_info').id)) return calculate()
+    const worn = equippedOrnaments(state, hero)
+    if (worn.includes(undefined)) return calculate()
+    const souls = readDraftField(state.player, 'soulessence_infos').soulessences,
+        soul = souls.find((x) => x.guid === hero.wguid),
+        equipment = soul ? [soul, ...worn] : worn,
+        totem = [...actorTotemAttributes(tables, state, hero, 'hero')].join(),
+        known = heroAttributes.get(hero)
+    // A sealed item cannot have changed; a request's own copy may be edited again.
+    if (!equipment.every(Object.isFrozen)) return calculate()
+    if (
+        known?.tables === tables &&
+        known.totem === totem &&
+        known.equipment.length === equipment.length &&
+        known.equipment.every((item, slot) => item === equipment[slot])
+    )
+        return known.info
+    const info = sealed(calculate())
+    heroAttributes.set(hero, { tables, totem, equipment, info })
+    return info
+}
+function sealed(value) {
+    if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+        for (const item of Object.values(value)) sealed(item)
+        Object.freeze(value)
+    }
+    return value
+}
+// Reading the roster must not copy it into the request.
+function heroRoster(state) {
+    return readDraftField(readDraftBranch(state.player, 'heros_info'), 'heros')
+}
 function totemModule(tables, state, actor, kind, slot) {
     return {
         module_type: 12,
@@ -353,13 +398,12 @@ export function heroBattleLimits(info, attrs = battleAttributeTotals(info)) {
     return { hp, sp }
 }
 export function refreshBattleState(tables, state, readOnlyBase = false, actorIds = null) {
-    const info = actorIds === null ? state.player.heros_info : readDraftField(state.player, 'heros_info'),
-        roster = info.heros,
-        oldInfos = info.battle_infos || []
+    const roster = heroRoster(state),
+        oldInfos = readDraftField(readDraftBranch(state.player, 'heros_info'), 'battle_infos') || []
     const heros = [...roster, ...temporaryHeroes(state)]
         .filter((hero) => actorIds === null || actorIds.has(hero.guid))
         .filter((hero) => currentHeroAvailable(tables, hero))
-        .map((hero) => heroModules(tables, state, hero, readOnlyBase))
+        .map((hero) => (readOnlyBase ? sharedHeroModules : heroModules)(tables, state, hero))
     const previous = new Map(oldInfos.map((x) => [x.hero_id, x]))
     const oldTracked = readDraftField(state, 'medicine')?.tracked
     const suspended = actorIds
@@ -401,7 +445,9 @@ export function refreshBattleState(tables, state, readOnlyBase = false, actorIds
         next = actorIds ? oldInfos.map((row) => updates.get(row.hero_id) ?? row) : refreshed
     if (actorIds) for (const row of refreshed) if (!previous.has(row.hero_id)) next.push(row)
     if (actorIds === null || next.length !== oldInfos.length || next.some((row, index) => row !== oldInfos[index])) {
-        state.player.heros_info = { ...info, battle_infos: next }
+        const info = state.player.heros_info
+        if (isQueryDraft(info)) info.battle_infos = next
+        else state.player.heros_info = { ...info, battle_infos: next }
         requestStateWrite(state, 'player.heros_info.battle_infos')
     }
     if (state.battleHpUnitsVersion !== 1) {
@@ -457,7 +503,7 @@ export function syncBattle(
         ...pets,
         ...(refreshActorIds ? [] : vehicleBattleAttributes(c.tables, c.state)),
     ].filter((actor) => selected(actor.hero_guid))
-    const active = activeFormationManager(c.state),
+    const active = readFormationManager(c.state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
         heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
         petSp = c.state.combat?.map_id === c.state.world.map_id ? (c.state.combat.petSp ?? {}) : {}
@@ -483,7 +529,9 @@ export function syncBattle(
                     },
             ),
     ].filter((actor) => selected(actor.uuid))
-    c.push('CSProtoHeroAttrInfoSync', { heros: attributes })
+    c.push('CSProtoHeroAttrInfoSync', {
+        heros: attributes.map((actor) => (heros.includes(actor) && sharedAttributes(c.protocol, actor)) || actor),
+    })
     if (publishDungeonScene) {
         const cooldowns = dungeonEntryCooldowns(c, attributes),
             byGuid = new Map(cooldowns.map((row) => [row.guid, row])),
@@ -501,9 +549,7 @@ export function syncBattle(
         // it cannot replace the selected HeroItemInfo records used on rebuild.
         c.push('CSProtoSyncPlayerData', {
             heros_info: {
-                heros: [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].filter((hero) =>
-                    selected(hero.guid),
-                ),
+                heros: [...heroRoster(c.state), ...temporaryHeroes(c.state)].filter((hero) => selected(hero.guid)),
                 battle_infos: c.state.player.heros_info.battle_infos.filter((hero) => selected(hero.hero_id)),
             },
         })
@@ -529,13 +575,13 @@ export function syncEquipmentBattle(c) {
         before.handbook !== readDraftField(state, 'petHandbookBonuses')
     )
         return syncBattle(c)
-    const heroes = [...state.player.heros_info.heros, ...temporaryHeroes(state)],
+    const heroes = [...heroRoster(state), ...temporaryHeroes(state)],
         heroIds = new Set(heroes.map((hero) => hero.guid)),
         actorIds = new Set(heroIds),
         friendly = readDraftField(readDraftField(state, 'combat'), 'friendlyPets')
     for (const id of Object.keys(friendly ?? {})) actorIds.add(id)
     for (const pet of temporaryPets(state)) actorIds.add(pet.guid)
-    const manager = activeFormationManager(state),
+    const manager = readFormationManager(state),
         group = manager?.groups.find((r) => r.id === manager.cur_group)
     for (const slot of group?.heros ?? []) if (slot.pet_id) actorIds.add(slot.pet_id)
     if (state.world.mount) actorIds.add(state.world.mount)
@@ -551,7 +597,7 @@ export function syncEquipmentBattle(c) {
 // team. Fresh-entry cooldown clearing is a separate user-approved LOCAL rule;
 // ordinary syncBattle callers never implicitly reset cooldowns.
 export function syncDungeonEntryBattle(c, publishDungeonScene) {
-    const manager = activeFormationManager(c.state),
+    const manager = readFormationManager(c.state),
         group = manager?.groups.find((entry) => entry.id === manager.cur_group)
     ensure(group?.heros.length, 'Dungeon entry formation is unavailable', ErrorCode.GameConfig)
     ensure(typeof publishDungeonScene === 'function', 'Dungeon scene publisher is unavailable', ErrorCode.GameConfig)
@@ -571,16 +617,14 @@ export function syncDungeonReturnBattle(c, publishWorld) {
         syncBattle(c)
         return
     }
-    const manager = activeFormationManager(c.state),
+    const manager = readFormationManager(c.state),
         group = manager?.groups.find((row) => row.id === manager.cur_group)
     ensure(group?.heros.length, 'Return formation is unavailable', ErrorCode.GameConfig)
     const actorIds = new Set(group.heros.flatMap((s) => [s.hero_id, s.pet_id]).filter((id) => id && id !== '0'))
     syncBattle(c, { actorIds, heroSyncReason: 0, petSyncReason: 0 })
     c.push('CSProtoSyncPlayerData', {
         heros_info: {
-            heros: [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].filter((h) =>
-                actorIds.has(h.guid),
-            ),
+            heros: [...heroRoster(c.state), ...temporaryHeroes(c.state)].filter((h) => actorIds.has(h.guid)),
             battle_infos: c.state.player.heros_info.battle_infos.filter((h) => actorIds.has(h.hero_id)),
         },
     })
@@ -604,12 +648,15 @@ function inheritanceCatalog(tables) {
     inheritanceCatalogs.set(rows, catalog)
     return catalog
 }
+function sharedAttributes(protocol, actor) {
+    return sharedRow(protocol, 'CSProtoHeroAttrInfoSync', actor, '', () => actor, { hero_guid: actor.hero_guid })
+}
 // The attributes of a pet without an owner depend on its own row, the handbook
 // and the home totems only. Those of the many unchanged ones are sent again as
 // they were encoded. Undefined for a pet that has to be calculated.
 function sharedPetSource(c, heroes) {
     const { tables, state, protocol } = c
-    if (!protocol || gmBattleBoosted(tables, state.player.basic_info.id)) return
+    if (!protocol || gmBattleBoosted(tables, readDraftField(state.player, 'basic_info').id)) return
     const owners = new Set(heroes.map((hero) => hero.hero_guid)),
         friendly = readDraftField(state.combat, 'friendlyPets') ?? {},
         sources = JSON.stringify([
