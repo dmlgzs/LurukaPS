@@ -36,7 +36,7 @@ const titles = {
     players: '玩家管理',
     saves: '存档管理',
     resources: '资源发放',
-    mail: '自定义邮件',
+    mail: '邮件发送',
     tasks: '任务流程',
     commands: '快捷 GM',
     records: '操作记录',
