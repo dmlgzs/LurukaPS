@@ -3,10 +3,12 @@
 import { equalData } from './plain-data.js'
 import { SharedDraft } from './shared-draft.js'
 import { deflateSync, inflateSync } from 'node:zlib'
+import { isDeepStrictEqual } from 'node:util'
 import { isEnergySnapshot } from './roster-index.js'
 import { BreakReceiptSnapshot, heldEffects } from './damage-journal.js'
 import { lazyMailHistory, historyBodyReader } from './mail-history.js'
 import { changedRows, publishRows } from './dirty-rows.js'
+import { lentFields } from './query-draft.js'
 import {
     createCore,
     removeCore,
@@ -496,6 +498,7 @@ function assemble(kind, key, row) {
 }
 // The worker compresses only bounded blocks. Text remains readable without
 // negotiation; the zlib wrapper checks the checksum when reopening a save.
+const receiptKinds = new Set(['breakBlock', 'recentBlock', 'effectBlock'])
 const isBlock = (k) => k === 'breakBlock' || k === 'recentBlock' || k === 'effectBlock'
 function storedPayload(kind, text) {
     if (!isBlock(kind) || text.length < 768 || text.length > 128 * 1024) return text
@@ -695,10 +698,11 @@ function receiptBlocks(emit, kind, values, previous, tails) {
 
 // Copy only the shape of moved containers. JSON represents absent vs empty
 // collections exactly. No config lookup, rewards, or login logic on migration.
-function project(state, emit, collect, previous, tails, keep) {
+function project(state, emit, collect, previous, tails, keep, carry) {
     const head = {},
         position = coords.map(() => null)
     for (const [k, v] of Object.entries(state)) {
+        if (carry?.root(k, head)) continue
         if (['chatWorldRoom', 'cultRankProgress', 'schema', 'starterProfile'].includes(k)) head[k] = v
         else if (k === 'player' && object(v)) {
             head.player = {}
@@ -708,6 +712,7 @@ function project(state, emit, collect, previous, tails, keep) {
                     head.player.heros_info = {}
                     for (const [field, value] of Object.entries(x)) {
                         if (field === 'battle_infos' && Array.isArray(value)) {
+                            if (carry?.field('vital', field, value, head.player.heros_info)) continue
                             head.player.heros_info.battle_infos = []
                             const ids = new Set()
                             for (const [i, actor] of value.entries()) {
@@ -716,6 +721,7 @@ function project(state, emit, collect, previous, tails, keep) {
                                 ids.add(key)
                                 emit('vital', key, actor, i)
                             }
+                            carry?.done('vital', head.player.heros_info)
                         } else emit('ext.heroes', field, value)
                     }
                 } else emit('ext.player', name, x)
@@ -741,20 +747,24 @@ function project(state, emit, collect, previous, tails, keep) {
         } else if (k === 'combat' && object(v)) {
             const combat = (head.combat = {})
             for (const [name, x] of Object.entries(v)) {
-                if (name === 'breakDamageElements') continue
+                if (name === 'breakDamageElements' || carry?.field('combat', name, x, combat)) continue
                 if (name === 'energySpecs' && object(x) && (isEnergySnapshot(x) || Object.values(x).every(object))) {
                     combat[name] = {}
                     collect('energySpec', x)
                 } else if (dictionaries.has(name) && object(x)) {
                     combat[name] = {}
                     if (name === 'heroCooldowns' && object(x.actors)) {
-                        const actors = {}
-                        for (const [guid, skills] of Object.entries(x.actors)) {
-                            if (!object(skills)) throw Error('Malformed stored cooldowns')
-                            assign(actors, guid, {})
-                            collect(cooldown + guid, skills)
+                        const shell = { actors: {} },
+                            { actors } = shell
+                        if (!carry?.field('cooldowns', 'actors', x.actors, shell)) {
+                            for (const [guid, skills] of Object.entries(x.actors)) {
+                                if (!object(skills)) throw Error('Malformed stored cooldowns')
+                                assign(actors, guid, {})
+                                collect(cooldown + guid, skills)
+                            }
+                            carry?.done('cooldowns', shell)
                         }
-                        for (const key of Object.keys(x)) emit(name, key, key === 'actors' ? actors : x[key])
+                        for (const key of Object.keys(x)) emit(name, key, key === 'actors' ? shell.actors : x[key])
                     } else if (name === 'elements') receiptBlocks(emit, 'effectBlock', x, previous, tails)
                     else if (name === 'serverBreakHurtReceipts') receiptBlocks(emit, 'breakBlock', x, previous, tails)
                     else if (!keep?.(name, x)) for (const key of Object.keys(x)) emit(name, key, x[key])
@@ -763,6 +773,7 @@ function project(state, emit, collect, previous, tails, keep) {
                     emit('hurt_receipts', '', { ...x, receipt: { ...other, recent: {} } })
                     receiptBlocks(emit, 'recentBlock', recent, previous, tails)
                 } else emit('checkpoint', name, x)
+                carry?.done('combat', combat)
             }
         } else if (businessReceipts.has(k) && (object(v) || Array.isArray(v))) {
             head[k] = Array.isArray(v) ? [] : {}
@@ -799,6 +810,7 @@ function project(state, emit, collect, previous, tails, keep) {
                 }
             emit('ext.root', k, shell)
         } else emit('ext.root', k, v)
+        carry?.done('', head)
     }
     return { head, position }
 }
@@ -1126,6 +1138,8 @@ function groupList(group, length) {
 // dictionary was stored as, so that a save need not compare it again.
 const replacedOnly = new Set(['enemyActivations', 'enemyTerminals'])
 const storedRows = new WeakMap()
+// Roots whose stored form also depends on other roots, or is split further.
+const linkedRoots = new Set(['player', 'world', 'combat', 'gacha', 'ornaments', 'starterProfile'])
 // A block of the very records a row was encoded from needs no second encoding.
 const encodedFrom = new WeakMap()
 function sameRecords(row, block) {
@@ -2077,7 +2091,161 @@ export class CombatLayout {
             },
         }
     }
-    pack(id, state, revision, baseline) {
+    // Tests and replays compare every save that reuses rows with a full one.
+    static verifyCarried = false
+    pack(id, state, revision, baseline, lent) {
+        const packed = this.#pack(id, state, revision, baseline, lent)
+        if (CombatLayout.verifyCarried && lent) {
+            const plain = (x) => [
+                x.json,
+                x.changes,
+                [...x.index.rows].map(([k, row]) => [k, row.ordinal, row.chars]),
+                [...x.index.groups].map(([k, g]) => [k, [...g.rows.keys()], g.chars]),
+                [...x.index.collections].map(([k, g]) => [k, g.count ?? g.rows.size, g.chars]),
+                [x.index.chars, x.index.tails, x.index.core, x.index.position],
+            ]
+            if (!isDeepStrictEqual(plain(packed), plain(this.#pack(id, state, revision, baseline))))
+                throw Error('Reused rows differ from a full save')
+        }
+        return packed
+    }
+    // What a lent value was stored as: its rows, groups and header remainder.
+    // Recorded once the value is lent, when no writer can hold it any more.
+    #carried = new WeakMap()
+    #storedAs = new WeakMap()
+    #rootNames
+    #carry(state, previous, rows, groups, tails, order, lent) {
+        const kept = new Map()
+        if (!lent || previous.partial || !previous.rows.size) return
+        const known = this.#carried,
+            storedAs = this.#storedAs
+        if (!this.#rootNames) {
+            this.#rootNames = new Map()
+            for (const [name, { path }] of this.#layouts) {
+                if (!this.#rootNames.has(path[0])) this.#rootNames.set(path[0], [])
+                this.#rootNames.get(path[0]).push(name)
+            }
+        }
+        const names = this.#rootNames
+        let trace,
+            packed,
+            chars = 0
+        function find(scope, name, value) {
+            const found = known.get(value)
+            if (found?.scope !== scope || found.name !== name) return
+            for (let i = 0; i < found.rows.length; i += 2)
+                if (previous.rows.get(found.rows[i]) !== found.rows[i + 1]) return
+            for (const [kind, group] of found.groups) if (previous.groups.get(kind) !== group) return
+            for (const [kind, tail] of found.tails) if (previous.tails?.[kind] !== tail) return
+            if (found.collections)
+                for (const [kind, group] of found.collections) if (previous.collections.get(kind) !== group) return
+            return found
+        }
+        function apply(found, target) {
+            // A row keeps its position only while no earlier row of its kind moved past it.
+            const next = new Map()
+            for (let i = 1; i < found.rows.length; i += 2) {
+                const { kind, ordinal } = found.rows[i]
+                if (receiptKinds.has(kind)) continue
+                if (ordinal < (next.get(kind) ?? order.get(kind) ?? 0)) return false
+                next.set(kind, ordinal + 1)
+            }
+            for (const [kind, ordinal] of next) order.set(kind, ordinal)
+            for (let i = 0; i < found.rows.length; i += 2) rows.set(found.rows[i], found.rows[i + 1])
+            for (const [kind, group] of found.groups) groups.set(kind, group)
+            for (const [kind, tail] of found.tails) tails[kind] = tail
+            if (found.head !== undefined) target[found.name] = found.head
+            chars += found.chars
+            return true
+        }
+        function untouched(path) {
+            let at = state
+            for (let i = 0; i < path.length; i++) {
+                if ((i ? lentFields(at) : lent.roots)?.has(path[i])) return true
+                at = at?.[path[i]]
+                if (at === null || typeof at !== 'object') return false
+            }
+            return false
+        }
+        // The request replaced the enclosing record and kept this part of it.
+        const inherited = (scope, value) =>
+            scope === 'vital' ? untouched(['player', 'heros_info', 'battle_infos']) : value === lent.cooldowns
+        const start = (scope, name, value, shell) => {
+            trace = { scope, name, value, shell, rows: [], groups: [], tails: [], chars: 0 }
+        }
+        for (const name of lent.roots) {
+            const value = state[name]
+            if (value === null || typeof value !== 'object' || linkedRoots.has(name)) continue
+            const found = find('', name, value)
+            if (found) kept.set(name, found)
+        }
+        return {
+            kept,
+            // Rows shared with other callers are only collected while tracing.
+            row(key, row) {
+                if (trace) {
+                    trace.rows.push(key, row)
+                    trace.chars += row.chars
+                }
+            },
+            group(kind, group) {
+                if (trace) {
+                    trace.groups.push([kind, group])
+                    trace.chars += group.chars
+                }
+            },
+            collections(result) {
+                packed = result
+                // Stored entirely as collections: nothing is left to project.
+                for (const name of lent.roots) {
+                    const value = state[name]
+                    if (Object.hasOwn(result.rest, name) || value === null || typeof value !== 'object') continue
+                    if (kept.has(name) || linkedRoots.has(name)) continue
+                    start('', name, value)
+                    this.done('', {})
+                }
+            },
+            root(name, head) {
+                const found = kept.get(name)
+                if (found && apply(found, head)) return true
+                const value = state[name]
+                if (value !== null && typeof value === 'object' && lent.roots.has(name) && !linkedRoots.has(name))
+                    start('', name, value, packed.rest[name])
+                return false
+            },
+            field(scope, name, value, target) {
+                if (trace || value === null || typeof value !== 'object') return false
+                if (scope === 'combat' ? !lent.fields?.has(name) : !inherited(scope, value)) return false
+                const found = find(scope, name, value)
+                if (found && apply(found, target)) return true
+                start(scope, name, value)
+                return false
+            },
+            lent: untouched,
+            storedAs: (value) => storedAs.get(value),
+            stored: (value, group) => {
+                if (value !== null && typeof value === 'object') storedAs.set(value, group)
+            },
+            done(scope, target) {
+                if (trace?.scope !== scope) return
+                const { value, ...found } = trace
+                trace = undefined
+                for (const kind of receiptKinds)
+                    if (tails[kind] && found.rows.some((row, i) => i % 2 && row.kind === kind))
+                        found.tails.push([kind, tails[kind]])
+                found.head = target[found.name]
+                if (found.scope === '')
+                    found.collections = new Map(
+                        (names.get(found.name) ?? [])
+                            .filter((name) => packed.groups.has(name))
+                            .map((name) => [name, packed.groups.get(name)]),
+                    )
+                known.set(value, found)
+            },
+            chars: () => chars,
+        }
+    }
+    #pack(id, state, revision, baseline, lent) {
         if (baseline && (baseline.accountId !== id || baseline.revision !== revision))
             throw Error('Mismatched player baseline')
         const previous = baseline ?? this.#index(id, revision)
@@ -2146,17 +2314,21 @@ export class CombatLayout {
             }
             rows.set(k, row)
             chars += row.chars
+            carry?.row(k, row)
         }
-        const groups = new Map()
+        const groups = new Map(),
+            tails = {}
+        const carry = this.#carry(state, previous, rows, groups, tails, order, lent)
         function collect(kind, input, unopened = false) {
             const old = previous.groups.get(kind)
             const g = unopened && input === old ? old : packGroup(kind, unopened ? input.value : input, old, changes)
             groups.set(kind, g)
             chars += g.chars
+            carry?.group(kind, g)
         }
-        const collections = packCollections(state, previous.collections, freeze, collect, this.#layouts)
+        const collections = packCollections(state, previous.collections, freeze, collect, this.#layouts, carry)
+        carry?.collections(collections)
         const core = packCore(collections.rest)
-        const tails = {}
         function keep(kind, input) {
             // A new account's seed still belongs to its caller.
             if (!replacedOnly.has(kind) || previous.partial || !previous.rows.size) return false
@@ -2168,6 +2340,7 @@ export class CombatLayout {
                     for (i = 0; i < known.length; i += 2) {
                         rows.set(known[i], known[i + 1])
                         chars += known[i + 1].chars
+                        carry?.row(known[i], known[i + 1])
                     }
                     return true
                 }
@@ -2183,7 +2356,7 @@ export class CombatLayout {
             if (stored.length === keys.length * 2) storedRows.set(freeze(input), stored)
             return true
         }
-        const { head, position } = project(collections.rest, emit, collect, previous.tails, tails, keep)
+        const { head, position } = project(collections.rest, emit, collect, previous.tails, tails, keep, carry)
         for (const [kind, g] of previous.groups)
             if (!groups.has(kind)) {
                 g.source?.open?.()
@@ -2209,7 +2382,7 @@ export class CombatLayout {
                 groups,
                 core,
                 collections: collections.groups,
-                chars: chars + collections.chars + coreSize(core),
+                chars: chars + (carry?.chars() ?? 0) + collections.chars + coreSize(core),
                 position,
             },
             changes: {

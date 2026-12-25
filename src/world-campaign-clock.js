@@ -8,8 +8,9 @@ function mode(tables, state) {
     const map = state.world.map_id
     if (state.sharedTeamRun || tables.find('world_city', map)?.type !== 1) return null
     if (
-        [state.entrust?.run, state.storyCampaign, state.cultTrial, state.abyssRun, state.multiCampaign].some(
-            (run) => run?.map_id === map,
+        readDraftField(state, 'entrust')?.run?.map_id === map ||
+        ['storyCampaign', 'cultTrial', 'abyssRun', 'multiCampaign'].some(
+            (field) => readDraftField(state, field)?.map_id === map,
         )
     )
         return null

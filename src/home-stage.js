@@ -1,4 +1,5 @@
 import { homeCondition } from './home-grid.js'
+import { readDraftField } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -13,7 +14,7 @@ export function reconcileHomeStage(tables, state) {
         0,
     )
     ensure(stage > 0, 'No unlocked home scene stage', ErrorCode.GameConfig)
-    if (state.home.stage === stage && state.player.basic_info.home_lv === stage) return false
+    if (state.home.stage === stage && readDraftField(state.player, 'basic_info').home_lv === stage) return false
     state.home.stage = stage
     state.player.basic_info.home_lv = stage
     state.homeRevision = (state.homeRevision || 0) + 1

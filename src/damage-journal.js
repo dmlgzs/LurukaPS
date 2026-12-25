@@ -274,18 +274,33 @@ export function findEffect(battle, predicate) {
 // The same dictionary its getter returns, for a save that must not flatten the
 // live journal: the next report would have to split it into blocks again.
 const journalEffects = new WeakSet()
+// Blocks of a lent history are copied before a write, so the same blocks still
+// describe the same records and their dictionary can be handed out again.
+const savedBlocks = new WeakMap()
+function savedOnce(journal, lent, build) {
+    const last = lent && journal.blocks.at(-1)
+    if (!last) return build()
+    const known = savedBlocks.get(last)
+    if (known?.blocks.length === journal.blocks.length && known.blocks.every((block, i) => block === journal.blocks[i]))
+        return known.value
+    const value = build()
+    savedBlocks.set(last, { blocks: journal.blocks.slice(), value })
+    return value
+}
 // Only records a report journal holds are known to be replaced, never edited.
 export const heldEffects = (map) => journalEffects.has(map)
-export function savedEffects(battle) {
+export function savedEffects(battle, lent = false) {
     const journal = effects.active(battle)
     if (!journal) return battle.elements
-    const map = Object.create(null)
-    const put = (row, id) => {
-        map[id] = row
-    }
-    for (const block of journal.blocks) block.forEach(put)
-    journalEffects.add(map)
-    return Object.setPrototypeOf(map, Object.prototype)
+    return savedOnce(journal, lent, () => {
+        const map = Object.create(null)
+        const put = (row, id) => {
+            map[id] = row
+        }
+        for (const block of journal.blocks) block.forEach(put)
+        journalEffects.add(map)
+        return Object.setPrototypeOf(map, Object.prototype)
+    })
 }
 export function effectValues(battle, context) {
     const journal = effects.active(battle)
@@ -320,9 +335,10 @@ export function recordBreakReceipt(battle, key) {
 // Only native, true-valued receipts can use this transient SQL projection.
 // Do not expose mutable blocks to a writer or expand the live journal.
 export class BreakReceiptSnapshot {
-    static from(battle) {
+    static from(battle, lent = false) {
         const journal = receipts.active(battle)
-        return journal ? new BreakReceiptSnapshot(journal) : battle.serverBreakHurtReceipts
+        if (!journal) return battle.serverBreakHurtReceipts
+        return savedOnce(journal, lent, () => new BreakReceiptSnapshot(journal))
     }
     constructor(journal) {
         this.keys = new Array(journal.size)

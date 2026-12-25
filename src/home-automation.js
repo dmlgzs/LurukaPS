@@ -192,11 +192,11 @@ function publish(tables, state, next, now, policy, clientDriven) {
 // Called after a handler: follows new dispatches, feeds stopped pets when food
 // was added, and staffs empty stations from the hub.
 export function reconcileHomeAutomation(tables, state, now, policy, { clientDriven = false } = {}) {
-    if (!policy || !state.home?.builds) return false
+    if (!policy || !readDraftField(state.home, 'builds')) return false
     const homeRevision = state.homeRevision ?? 0,
         petRevision = state.petRevision ?? 0,
         source = `${homeRevision}:${petRevision}:${clientDriven}`
-    const saved = state.home.automation
+    const saved = readDraftField(state.home, 'automation')
     if (saved?.version && saved.source === source) return false
     const stationed = reconcileFreeStations(tables, state, now, policy)
     if (stationed) retimeCollections(tables, state, now)

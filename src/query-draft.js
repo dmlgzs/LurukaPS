@@ -7,6 +7,12 @@ import { isEnergySnapshot } from './roster-index.js'
 
 export { readDraftField } from './dirty-rows.js'
 const privateDrafts = new WeakSet()
+// Fields a projection took from its base, untouched by the request. The base
+// is only ever read, so such a value is still what an earlier save stored.
+const lent = new WeakMap()
+export const lentFields = (projection) => lent.get(projection)?.keys
+// Replacing the cooldown record keeps its per-hero table when only a clock moved.
+export const lentCooldowns = (projection) => lent.get(projection)?.cooldowns
 export const isQueryDraft = (state) => privateDrafts.has(state)
 export function aliasQueryDraft(source, target) {
     registerDraftView(target, (key) => readDraftField(source, key))
@@ -107,7 +113,13 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
                 writes.some((field) => field === path || field.startsWith(path + '.') || path.startsWith(field + '.')),
             result = combat
                 ? forkCombatJournal(base, true)
-                : Object.create(runtime ? Object.getPrototypeOf(base) : null)
+                : Object.create(runtime ? Object.getPrototypeOf(base) : null),
+            untouched = new Set()
+        // Never hold the base itself: each generation would keep the one before it.
+        lent.set(result, {
+            keys: untouched,
+            cooldowns: scope === 'combat' ? base.heroCooldowns?.actors : undefined,
+        })
         // Keep the native block journals on runtime-only scene publications.
         // Enumerating their compatibility getters destroys the COW baseline.
         if (combat)
@@ -115,6 +127,8 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
                 if (!Object.hasOwn(state, key) && selected(scope + '.' + key)) delete result[key]
         for (const key of Object.keys(state)) {
             const path = scope ? scope + '.' + key : key
+            const own = !borrowed(key)
+            if (Object.hasOwn(base, key) && (!own || !selected(path))) untouched.add(key)
             if (!selected(path)) {
                 if (!combat && Object.hasOwn(base, key))
                     Object.defineProperty(result, key, {
@@ -125,16 +139,16 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
                     })
                 continue
             }
-            if (combat && borrowed(key)) continue
+            if (combat && !own) continue
             // An untouched hit journal keeps its blocks. Reading it here would
             // expand and then copy the whole history for every request.
-            if (scope === 'combat' && key === 'breakDamageElements' && borrowed(key)) {
+            if (scope === 'combat' && key === 'breakDamageElements' && !own) {
                 carryDamageJournal(base, result)
                 continue
             }
-            if (scope === 'combat' && borrowed(key) && carryHistory(base, result, key)) continue
+            if (scope === 'combat' && !own && carryHistory(base, result, key)) continue
             const child = branches.get(key)
-            const value = borrowed(key) ? base[key] : key === 'pets' && managedRows ? petProjection(state) : view(key)
+            const value = !own ? base[key] : key === 'pets' && managedRows ? petProjection(state) : view(key)
             const next = child && child.state === value ? child.projection(runtime, writes) : value
             if (runtime && (combat || key === '__proto__'))
                 Object.defineProperty(result, key, {

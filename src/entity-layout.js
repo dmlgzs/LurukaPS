@@ -1436,13 +1436,20 @@ export function sameCollection(input, previous) {
     }
     return equalData(input, previous)
 }
-export function packCollections(state, previous, freeze, collect, plan) {
+// `carry` knows what the request left untouched. A kept root reuses its groups
+// and what remained of it once they were taken out; any other lent collection
+// only skips the comparison with the group it was last found equal to.
+export function packCollections(state, previous, freeze, collect, plan, carry) {
     const owned = new Set()
     const changes = [],
         groups = new Map(),
         sizes = {}
     // This detached dictionary is consumed by the persistence projection.
     const rest = Object.assign(Object.create(null), state)
+    if (carry)
+        for (const [root, { shell }] of carry.kept)
+            if (shell === undefined) delete rest[root]
+            else rest[root] = shell
     const bindings = compactBindings(state, previous)
     if (rest.gacha?.draw_receipts) {
         if (Array.isArray(rest.gacha.draw_receipts) || typeof rest.gacha.draw_receipts !== 'object')
@@ -1453,12 +1460,22 @@ export function packCollections(state, previous, freeze, collect, plan) {
     let chars = 0
     for (const [name, spec] of plan) {
         const old = previous.get(name),
-            input =
-                bindings && name === heroList
-                    ? bindings.heroes
-                    : bindings && name === 'ornaments'
-                      ? bindings.ornaments
-                      : spec.path.reduce((x, k) => x?.[k], rest)
+            same = carry?.kept.get(spec.path[0])
+        if (same) {
+            const group = same.collections.get(name)
+            if (group) {
+                sizes[name] = group.count ?? group.rows.size
+                groups.set(name, group)
+                chars += group.chars
+            } else if (old) for (const key of old.rows.keys()) changes.push([name, key, -1])
+            continue
+        }
+        const input =
+            bindings && name === heroList
+                ? bindings.heroes
+                : bindings && name === 'ornaments'
+                  ? bindings.ornaments
+                  : spec.path.reduce((x, k) => x?.[k], rest)
         if (input === undefined || (input === null && name !== rankKind)) {
             if (old) for (const key of old.rows.keys()) changes.push([name, key, -1])
             continue
@@ -1470,7 +1487,14 @@ export function packCollections(state, previous, freeze, collect, plan) {
         )
             throw Error('Invalid ' + name)
         delete detach(rest, spec.path, owned)[spec.path.at(-1)]
+        const lent = carry && !(bindings && (name === heroList || name === 'ornaments')) && carry.lent(spec.path)
         let group = old
+        if (lent && old && carry.storedAs(input) === old) {
+            sizes[name] = old.count ?? old.rows.size
+            groups.set(name, old)
+            chars += old.chars
+            continue
+        }
         const dirty =
             old &&
             old.value !== input &&
@@ -1514,6 +1538,7 @@ export function packCollections(state, previous, freeze, collect, plan) {
             if (old) for (const key of old.rows.keys()) if (!group.rows.has(key)) changes.push([name, key, -1])
             sealCollection(group.value)
         }
+        if (lent) carry.stored(input, group)
         sizes[name] = group.count ?? group.rows.size
         groups.set(name, group)
         chars += group.chars

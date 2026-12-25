@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { readDraftField } from './dirty-rows.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 export function gridPosition(anchor) {
     ensure(Number.isInteger(anchor) && anchor >= 0 && anchor <= 0xffffffff, 'Invalid home anchor')
@@ -22,7 +23,7 @@ export function homeCondition(text, state) {
               .map((s) => s.split('#').map(Number))
         : [String(text).split('|').map(Number)]
     return terms.every(([id, n, level]) => {
-        if (id === 2004) return state.player.basic_info.lv >= n
+        if (id === 2004) return readDraftField(state.player, 'basic_info').lv >= n
         if (id === 12045) return taskNodeFinishedCurrentAttempt(state, n, level)
         if (id === 11009) return (state.home?.stage || 1) >= n
         // Current CheckHomeLevel(15017) reads HomeLevelNewBase.level;

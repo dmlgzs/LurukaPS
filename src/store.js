@@ -7,7 +7,7 @@ import {
     indexedMap,
     requestChangeSources,
 } from './combat-layout.js'
-import { queryDraft, readDraftField } from './query-draft.js'
+import { lentFields, lentCooldowns, queryDraft, readDraftField } from './query-draft.js'
 import { recordRequestSources } from './request-writes.js'
 import { manageWorld, worldView } from './world-object-draft.js'
 import { managePets } from './roster-draft.js'
@@ -259,8 +259,15 @@ export class Store {
                       ),
                       beforeWrite,
                   )
-                : this.#sections.pack(id, state, revision, baseline)
-        const battle = state.combat
+                : this.#sections.pack(id, state, revision, baseline, lent)
+        const battle = state.combat,
+            roots = lentFields(state),
+            fields = roots?.has('combat') ? new Set(Object.keys(battle ?? {})) : lentFields(battle),
+            lent = roots && {
+                roots,
+                fields,
+                cooldowns: roots.has('combat') ? battle?.heroCooldowns?.actors : lentCooldowns(battle),
+            }
         if (!connection && (!battle || !Object.hasOwn(battle, 'breakDamageElements'))) return project(state)
         const energy = derivedEnergy(state, connection)
         // An equal detached copy would be compared again by every later save.
@@ -283,9 +290,9 @@ export class Store {
                 if (energy && (key === 'energySpecs' || key === 'energyActorKey')) continue
                 const value =
                     key === 'serverBreakHurtReceipts' && this.layoutVersion === 5
-                        ? BreakReceiptSnapshot.from(battle)
+                        ? BreakReceiptSnapshot.from(battle, !!lent && fields?.has(key))
                         : key === 'elements' && this.layoutVersion === 5
-                          ? savedEffects(battle)
+                          ? savedEffects(battle, !!lent && fields?.has(key))
                           : battle[key]
                 if (connection && connectionField(key, value, connection.scope, ownsSummons))
                     (session.combat ??= {})[key] = value

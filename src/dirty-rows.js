@@ -82,7 +82,7 @@ export function pendingAchievementSources(state, tables, now, deadlines, ordinar
         !prior.invalidated &&
         (!prior.entry || ordinary) &&
         prior.tables === tables &&
-        prior.owner === state.player.basic_info.id &&
+        prior.owner === readDraftField(state.player, 'basic_info').id &&
         prior.entries === entryToken(state)
     ) {
         if (deadlines && (!Number.isSafeInteger(now) || !prior.deadlines || now < prior.now)) return
@@ -108,7 +108,7 @@ export function acceptAchievementSources(state, tables, now, deadlines, entrySou
     if (entries)
         achievementChanges.set(state, {
             tables,
-            owner: state.player.basic_info.id,
+            owner: readDraftField(state.player, 'basic_info').id,
             now,
             deadlines,
             entries,

@@ -1,5 +1,6 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { readDraftField } from './dirty-rows.js'
 import { sceneModePayload } from './scene-mode.js'
 
 // MultiplePlayingData0602bf60/69 consumes MultiCampaignInfo.startTime in ms;
@@ -88,12 +89,12 @@ export function publishMaterialCampaignClock(c) {
 }
 
 export function updateMaterialCampaignPause(c, request) {
-    const run = c.state.entrust?.run
+    const saved = readDraftField(c.state, 'entrust')?.run
     if (
-        !run ||
-        !['entrust', 'material', 'weekly'].includes(run.kind ?? 'entrust') ||
+        !saved ||
+        !['entrust', 'material', 'weekly'].includes(saved.kind ?? 'entrust') ||
         c.state.sharedTeamRun ||
-        run.map_id !== c.state.world.map_id
+        saved.map_id !== c.state.world.map_id
     )
         return false
     const mode = sceneModePayload(c.tables, c.state)
@@ -118,7 +119,8 @@ export function updateMaterialCampaignPause(c, request) {
         publishMaterialCampaignClock(c)
         return true
     }
-    const nowMs = c.arena_now_ms ?? c.now * 1000
+    const nowMs = c.arena_now_ms ?? c.now * 1000,
+        { run } = c.state.entrust
     if (request.operate) run.campaign_pause_at_ms ??= nowMs
     else {
         const pausedAt =
