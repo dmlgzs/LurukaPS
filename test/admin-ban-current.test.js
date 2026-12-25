@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { configuration } from '../src/config.js'
 import { startServer } from '../src/server.js'
 import { seedPlayer } from '../src/player.js'
-import { AccountBans, LATEST_BAN_END } from '../src/account-bans.js'
+import { AccountBans } from '../src/account-bans.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { connectObtClient } from './helpers/obt-tcp-client.js'
 
@@ -72,8 +72,8 @@ test('panel bans refuse entry with the client notice, expel online players and a
         { banned: true, hours: 1.5, reason: '理由' },
         { banned: true, hours: 0, reason: '理由' },
         { banned: true, reason: '理由' },
-        { banned: true, hours: 1, until: LATEST_BAN_END, reason: '理由' },
-        { banned: true, until: LATEST_BAN_END + 1, reason: '理由' },
+        { banned: true, hours: 1, until: 4102415999, reason: '理由' },
+        { banned: true, until: 8.64e12 + 1, reason: '理由' },
         { banned: true, until: server.game.clock(), reason: '理由' },
         {},
     ])
@@ -101,6 +101,14 @@ test('panel bans refuse entry with the client notice, expel online players and a
     assert.equal((await player()).online, false)
     assert.deepEqual(new AccountBans(server.store.db).active(id, ban.createdAt), ban, 'a restart keeps the ban')
 
+    // An end beyond the client's uint32 seconds is kept and shown as the latest one.
+    const distant = 253402300800
+    assert.equal((await setBan({ banned: true, until: distant, reason: '超长封禁' })).status, 200)
+    assert.equal((await player()).ban.until, distant)
+    const capped = await refused(false)
+    assert.equal(capped.notice.timestamp, 0xffffffff)
+    await capped.client.close()
+
     // Lifted: the same account enters normally, then an online ban expels it.
     assert.equal((await setBan({ banned: false })).status, 200)
     const online = await connect()
@@ -119,7 +127,7 @@ test('panel bans refuse entry with the client notice, expel online players and a
 
     // Bans saved as permanent before the latest end existed keep working.
     server.store.db.prepare('UPDATE account_bans SET until=0 WHERE account_id=?').run(id)
-    assert.equal(new AccountBans(server.store.db).active(id, server.game.clock()).until, LATEST_BAN_END)
+    assert.equal(new AccountBans(server.store.db).active(id, server.game.clock()).until, 4102415999)
 
     // An expired ban no longer applies.
     server.game.bans.change(id, { until: server.game.clock() - 1, reason: '已过期', createdAt: 1 })
@@ -128,6 +136,6 @@ test('panel bans refuse entry with the client notice, expel online players and a
     const records = await (await fetch(origin + '/api/admin/operations', { headers })).json()
     assert.deepEqual(
         records.items.map((row) => row.command),
-        ['ban', 'unban', 'ban'],
+        ['ban', 'unban', 'ban', 'ban'],
     )
 })

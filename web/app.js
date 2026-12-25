@@ -1950,12 +1950,20 @@ async function loadMailResources(page = 1) {
     if (!result.items.length) empty(list, '没有匹配的资源，请调整类别或关键词。')
     paginate($('#mail-resource-pages'), result, 30, loadMailResources)
 }
-const LATEST_BAN_END = 4102415999
+const LONG_BAN_END = 4102415999
+// The game's own prompt cannot show anything later (uint32 seconds).
+const LATEST_SHOWN_END = 0xffffffff
 const banEnd = (until) => new Date(until * 1000).toLocaleString('zh-CN')
-// Value of a datetime-local field, which has no time zone and means local time.
-function localDateTime(seconds) {
+// A datetime-local field has no time zone: its number is the local time read as UTC.
+// Numbers also cover years beyond 9999, which its text form does not parse back.
+function setLocalTime(input, seconds) {
     const date = new Date(seconds * 1000)
-    return new Date(date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
+    input.valueAsNumber = date - date.getTimezoneOffset() * 60000
+}
+function readLocalTime(input) {
+    const date = new Date(input.valueAsNumber),
+        local = new Date(2000, 0, 1, date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds())
+    return Math.floor(local.setFullYear(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 1000)
 }
 function renderBanLength() {
     const { hours, until } = $('#ban-form').elements,
@@ -1963,11 +1971,7 @@ function renderBanLength() {
     $('#ban-until').hidden = !custom
     until.required = custom
     until.disabled = !custom
-    if (!custom) return
-    const now = Math.floor(Date.now() / 1000)
-    until.min = localDateTime(now)
-    until.max = localDateTime(LATEST_BAN_END)
-    until.value ||= localDateTime(state.player.ban?.until ?? now + 86400)
+    if (custom && !until.value) setLocalTime(until, state.player.ban?.until ?? Math.floor(Date.now() / 1000) + 86400)
 }
 function closeBanForm() {
     $('#ban-form').hidden = true
@@ -1997,6 +2001,15 @@ async function previewBan(ban) {
                   ban.until
                       ? ['到期时间', banEnd(ban.until)]
                       : ['封禁时长', $('#ban-form').elements.hours.selectedOptions[0].textContent],
+                  ...(ban.until > LATEST_SHOWN_END
+                      ? [
+                            [
+                                '提醒',
+                                `封禁按所选时间到期，但游戏内的提示最晚只能显示 ${banEnd(LATEST_SHOWN_END)}`,
+                                'warning',
+                            ],
+                        ]
+                      : []),
                   ['封禁理由', ban.reason],
                   [
                       '生效方式',
@@ -2537,11 +2550,11 @@ $('#ban-form').addEventListener('submit', (event) => {
         return
     }
     const end = {
-        latest: () => ({ until: LATEST_BAN_END }),
-        custom: () => ({ until: Math.floor(new Date(until.value) / 1000) }),
+        latest: () => ({ until: LONG_BAN_END }),
+        custom: () => ({ until: readLocalTime(until) }),
     }[hours.value]?.() ?? { hours: Number(hours.value) }
-    if (end.until <= Date.now() / 1000) {
-        showError(new Error('到期时间必须晚于现在。'))
+    if (end.until !== undefined && !(end.until > Date.now() / 1000)) {
+        showError(new Error('到期时间已经过去，封禁不会生效，请选择晚于现在的时间。'))
         return
     }
     previewBan({ banned: true, ...end, reason: reason.value.trim() }).catch(showError)

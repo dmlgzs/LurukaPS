@@ -6,7 +6,7 @@ import { initializeFlightMount } from './mounts.js'
 import { adminResourceRows, adminResourceTypeInfo, adminResourceTypes } from './admin-resources.js'
 import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
 import { adminDuelHand, adminTeleportRows } from './admin-points.js'
-import { LATEST_BAN_END, banNotice } from './account-bans.js'
+import { banNotice } from './account-bans.js'
 import { adminMailLimits, appendAdminMail, parseAdminMail } from './admin-mail.js'
 
 export const adminCommands = [
@@ -42,6 +42,8 @@ export const adminCommands = [
 }))
 
 const MAX_BAN_HOURS = 87600
+// Last second a JavaScript Date can represent.
+const MAX_DATE = 8.64e12
 
 export class AdminError extends Error {
     constructor(status, message) {
@@ -460,8 +462,8 @@ export class AdminGM {
                 throw new AdminError(400, '封禁时长和到期时间须填写其中一个')
             if (hours !== undefined && (!Number.isSafeInteger(hours) || hours < 1 || hours > MAX_BAN_HOURS))
                 throw new AdminError(400, `封禁时长须为 1 至 ${MAX_BAN_HOURS} 小时的整数`)
-            if (until !== undefined && (!Number.isSafeInteger(until) || until > LATEST_BAN_END))
-                throw new AdminError(400, '到期时间无效，最晚为 2099 年底')
+            if (until !== undefined && (!Number.isSafeInteger(until) || until > MAX_DATE))
+                throw new AdminError(400, '到期时间无效')
             if (typeof reason !== 'string' || !reason.trim() || reason.length > 100 || /\p{Cc}/u.test(reason))
                 throw new AdminError(400, '封禁理由须为 1 至 100 个字符，且不能换行')
         }

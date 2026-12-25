@@ -1,8 +1,10 @@
 import { ErrorCode } from './error-codes.js'
 
-// 2099-12-31 23:59:59 +08:00. The client only fills in the ban text when it
-// gets an end time, so there is no permanent ban, only this latest end.
-export const LATEST_BAN_END = 4102415999
+// 2099-12-31 23:59:59 +08:00, the end of bans once saved as permanent (0).
+const LONG_BAN_END = 4102415999
+// Kickout.timestamp is uint32. A later end is enforced here all the same, but
+// the client can only show this moment (2106-02-07) for it.
+const LATEST_SHOWN_END = 0xffffffff
 
 // Bans belong to the account, not to the player's save, so restoring a backup
 // neither lifts nor brings back a ban. Rows are few and read on every entry;
@@ -20,8 +22,7 @@ export class AccountBans {
                 .all()
                 .map(({ account_id, until, reason, created_at }) => [
                     account_id,
-                    // Bans saved as permanent (0) before this limit existed.
-                    { until: until || LATEST_BAN_END, reason, createdAt: created_at },
+                    { until: until || LONG_BAN_END, reason, createdAt: created_at },
                 ]),
         )
         this.insert = db.prepare(`INSERT INTO account_bans(account_id,until,reason,created_at) VALUES (?,?,?,?)
@@ -55,7 +56,7 @@ export function banNotice(game, id, ban) {
         ...game.packet('CSProtoKickOffline', {
             uid: id,
             uuid: String(id),
-            timestamp: ban.until,
+            timestamp: Math.min(ban.until, LATEST_SHOWN_END),
             reason: ban.reason,
         }),
         error: ErrorCode.Ban,
