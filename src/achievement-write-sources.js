@@ -181,6 +181,14 @@ const inputs = {
     },
 }
 const identity = (value) => value
+// Pets nobody edited are still the sealed rows of the save. Only the others
+// can change again and need a copy.
+function checkpoint(value, sealed) {
+    if (trackedRows(value) && Object.isFrozen(value)) return value
+    if (sealed && Array.isArray(value)) return value.map((row) => (frozenRow(row) ? row : copyData(row)))
+    return copyData(value)
+}
+const frozenRow = (row) => row !== null && typeof row === 'object' && Object.isFrozen(row)
 // One observed value can drive several conditions. Compare and checkpoint it
 // once, then fan the same change out to every original source.
 const selectors = new Map(
@@ -250,7 +258,7 @@ export function watchAchievementWrites(state, base, borrowed, sourceTables) {
                 else for (const source of keys) markAchievementSource(state, source)
                 // Published tracked rows are immutable, as at initial capture.
                 // Retain that identity; escaped mutable values still detach.
-                if (!terminal) old[i] = trackedRows(current) && Object.isFrozen(current) ? current : copyData(current)
+                if (!terminal) old[i] = checkpoint(current, !!managed)
             }
         }
         if (managed) {

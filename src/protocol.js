@@ -5,7 +5,7 @@ import protobuf from 'protobufjs'
 import { protocolSchemaShape, protocolSchemaOptions } from './protocol-schema.js'
 import compiledCodecs from './protocol-codecs.js'
 import { bindProtocolCodecs } from './protocol-static.js'
-import { DirectEncoder } from './protocol-encoder.js'
+import { DirectEncoder, EncodedMessage } from './protocol-encoder.js'
 import { installProtocolWireDefaults } from './protocol-wire-defaults.js'
 import { resourcePath } from './runtime-paths.js'
 const sourceTextBytes = (bytes, source) =>
@@ -205,6 +205,7 @@ export class Protocol {
         const type = this.type(name)
         const direct = typeof prepare === 'function' ? null : this.#direct.encode(type, value)
         if (direct) return direct
+        value = this.#expand(type, value)
         // Reject silently discarded field names, including nested objects.
         this.checkFields(type, value)
         const msg = type.fromObject(value)
@@ -212,6 +213,33 @@ export class Protocol {
         if (error) throw Error(`${name}: ${error}`)
         if (typeof prepare === 'function') return prepare(type, msg)
         return Buffer.from(type.encode(msg).finish())
+    }
+    // The type of the entries in one list of a server message.
+    rowType(name, path) {
+        let type = this.type(this.byName.get(name).rsp)
+        for (const field of path) type = type.fields[field].resolve().resolvedType
+        return type
+    }
+    encodeRow(type, value) {
+        return this.#direct.encode(type, value)
+    }
+    // protobufjs needs the fields of a message that is already encoded.
+    #expand(type, value, depth = 0) {
+        if (value instanceof EncodedMessage) return this.decode(type.fullName, value.bytes)
+        if (depth > 2 || value === null || typeof value !== 'object') return value
+        let copy
+        for (const key of Object.keys(value)) {
+            const field = type.fields[key],
+                item = value[key]
+            if (!(field?.resolvedType instanceof protobuf.Type) || field.map || !item) continue
+            const next = Array.isArray(item)
+                ? item.some((row) => row instanceof EncodedMessage)
+                    ? item.map((row) => this.#expand(field.resolvedType, row, depth + 1))
+                    : item
+                : this.#expand(field.resolvedType, item, depth + 1)
+            if (next !== item) (copy ??= { ...value })[key] = next
+        }
+        return copy ?? value
     }
     checkFields(type, value) {
         // Preserve eager value reads before walking children, without per-entry

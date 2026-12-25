@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { gridPosition } from './home-grid.js'
 
 export const farmWorkSlots = new Map([
@@ -13,7 +14,7 @@ export function farmWorkCandidates(tables, state, field, slot) {
     const target = gridPosition(field.locate.anchor)
     const candidates = (state.home?.builds || []).flatMap((house) => {
         const guid = house.auto_info?.[slot],
-            pet = state.pets?.find((p) => p.guid === guid)
+            pet = petView(state)?.find((p) => p.guid === guid)
         if (
             !guid ||
             guid === '0' ||

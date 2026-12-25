@@ -1,3 +1,4 @@
+import { petView } from '../roster-draft.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { cancelArenaSummonPresentation } from '../npc-arena-summon-presentation.js'
 import { startCultTrialBattle } from '../cult-trial.js'
@@ -227,7 +228,7 @@ export function registerKiboDuel(on, tables, protocol) {
         for (const id of ids(row.kiboList)) {
             const trial = tables.find('trial_pet', id)
             ensure(trial, 'Trial pet configuration unavailable', ErrorCode.TrialPetNotExist)
-            if (c.state.pets.some((p) => p.config_id === trial.trialPet) || c.state.kiboDuelTrialProfiles?.[id])
+            if (petView(c.state).some((p) => p.config_id === trial.trialPet) || c.state.kiboDuelTrialProfiles?.[id])
                 continue
             const profile = petData(
                 tables,
@@ -299,7 +300,7 @@ export function registerKiboDuel(on, tables, protocol) {
                 is_trial = !!p.is_trial
             if (id !== '0')
                 ensure(
-                    is_trial ? !!tables.find('trial_pet', Number(id)) : c.state.pets.some((pet) => pet.guid === id),
+                    is_trial ? !!tables.find('trial_pet', Number(id)) : petView(c.state).some((pet) => pet.guid === id),
                     'Invalid arena pet',
                 )
             return { is_trial, id }

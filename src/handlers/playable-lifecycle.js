@@ -1,3 +1,4 @@
+import { petView } from '../roster-draft.js'
 import { restartPlayableEnemies } from '../playable-enemy-attempts.js'
 import { readTable } from '../table-source.js'
 import { revokePlayableHeroPreparation } from '../playable-hero-preparation.js'
@@ -157,7 +158,7 @@ export function registerPlayableLifecycle(on, tables) {
         if (receipt) {
             ensure(receipt.step === step, 'Playable pet choice already made')
             ensure(
-                c.state.pets.some((p) => p.guid === receipt.pet_guid),
+                petView(c.state).some((p) => p.guid === receipt.pet_guid),
                 'Recorded playable pet is missing',
                 ErrorCode.GameConfig,
             )

@@ -142,6 +142,8 @@ function needsWorkDefaults(pet) {
 // Current native PetData copies tag45 into stationLock, which drives the
 // cancellation button and isStationLock AI blackboard. Keep one authority:
 // existing explicit work bindings, rather than a second persisted true flag.
+// The same row for an unchanged pet, so that its encoding is found again.
+const presented = new WeakMap()
 export function preciseStationPetPresentation(tables, state, payload) {
     const pets = payload?.pet_infos?.pets
     if (!Array.isArray(pets)) return payload
@@ -155,14 +157,19 @@ export function preciseStationPetPresentation(tables, state, payload) {
                 const owned = source.owned.get(pet.guid)
                 const fixed = owned?.config_id === pet.config_id && source.locked.has(pet.guid)
                 if (!needsWorkDefaults(pet) && (!fixed || pet.station_lock === true)) return pet
+                const station_lock = fixed || (pet.station_lock ?? false),
+                    known = presented.get(pet)
+                if (known?.station_lock === station_lock) return known
                 // Match hub withdrawal on the wire without rewriting legacy saves or clearing real assignments.
-                return {
+                const row = {
                     ...pet,
                     work_status: pet.work_status ?? 0,
                     work_build: pet.work_build ?? 0,
                     capacity_id: pet.capacity_id ?? 0,
-                    station_lock: fixed || (pet.station_lock ?? false),
+                    station_lock,
                 }
+                if (Object.isFrozen(pet)) presented.set(pet, Object.freeze(row))
+                return row
             }),
         },
     }

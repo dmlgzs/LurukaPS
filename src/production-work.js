@@ -360,8 +360,14 @@ function writeIdlePetBalance(state, pet, balance, wire) {
         pets: { ...(state.petSatietyBalances?.pets ?? {}), [pet.guid]: { balance: serial(balance), lastWire: wire } },
     }
 }
+// A request copies the one pet. A plain state gets a new list, because its
+// caller may still roll back to the old one.
+function writePetSatiety(state, guid, wire) {
+    if (hasPetDraft(state)) editPet(state, guid).satiety_val = wire
+    else state.pets = state.pets.map((pet) => (pet.guid === guid ? { ...pet, satiety_val: wire } : pet))
+}
 export function debitMountPetSatiety(state, guid, cost) {
-    const pet = state.pets.find((row) => row.guid === guid),
+    const pet = petView(state).find((row) => row.guid === guid),
         balance = currentPetSatietyBalance(state, pet),
         debit = nonnegative(cost, 'Invalid mount satiety cost'),
         after = sub(balance, min(balance, debit)),
@@ -379,9 +385,9 @@ export function debitMountPetSatiety(state, guid, cost) {
             },
         }
     else writeIdlePetBalance(state, pet, after, wire)
-    if (wire !== pet.satiety_val)
-        state.pets = state.pets.map((p) => (p.guid === guid ? { ...p, satiety_val: wire } : p))
-    return { spent: serial(spent), wireChanged: wire !== pet.satiety_val }
+    const wireChanged = wire !== pet.satiety_val
+    if (wireChanged) writePetSatiety(state, guid, wire)
+    return { spent: serial(spent), wireChanged }
 }
 function creditPetSatiety(state, guid, gain, cap, source) {
     ensure(
@@ -389,8 +395,7 @@ function creditPetSatiety(state, guid, gain, cap, source) {
         'Invalid manual satiety recovery',
         ErrorCode.GameConfig,
     )
-    const index = state.pets.findIndex((pet) => String(pet.guid) === guid),
-        pet = state.pets[index]
+    const pet = petView(state).find((row) => String(row.guid) === guid)
     ensure(pet && uint(pet.satiety_val), 'Invalid manual satiety target', ErrorCode.PetSatietyInvalid)
     const ledger = state.home?.productionWork
     if (ledger !== undefined) validateLedger(ledger)
@@ -445,7 +450,7 @@ function creditPetSatiety(state, guid, gain, cap, source) {
         }
     }
     // Build new branches only after validation, preserving rollback references.
-    state.pets = state.pets.map((value, i) => (i === index ? { ...value, satiety_val: wire } : value))
+    writePetSatiety(state, pet.guid, wire)
     if (nextLedger) state.home = { ...state.home, productionWork: nextLedger }
     else if (state.petSatietyBalances?.pets?.[guid]) writeIdlePetBalance(state, pet, after, wire)
     return { recovery: serial(recovery), waste: serial(waste), managed: !!record }
@@ -526,7 +531,7 @@ function prepare(tables, state, ledger, rows, at) {
         entry.pauseReason = null
         if (id === '0' || entry.budget === null) {
             entry.seconds = secondsFor(tables, state, build, job, null, entry.seconds)
-            const legacyPet = id === '0' ? null : state.pets.find((pet) => pet.guid === id)
+            const legacyPet = id === '0' ? null : petView(state).find((pet) => pet.guid === id)
             if (legacyPet?.canteen_id || legacyPet?.work_pause) {
                 stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
                 entry.paused = true

@@ -1,3 +1,4 @@
+import { petView, editPet } from './roster-draft.js'
 import { isQueryDraft } from './query-draft.js'
 import {
     ranchBonusEnabled,
@@ -219,7 +220,7 @@ export function clearRanchPetSlots(state, guid) {
         }
     }
     if (cleared) {
-        const chosen = state.pets.find((pet) => pet.guid === guid)
+        const chosen = editPet(state, guid)
         if (chosen) chosen.station_lock = false
         changed(state)
     }
@@ -357,7 +358,7 @@ export function retimeRanches(tables, state, now) {
         const changes = []
         for (let slotIndex = 0; slotIndex < ranch.product_pets.length; slotIndex++) {
             const slot = ranch.product_pets[slotIndex],
-                pet = state.pets.find((item) => item.guid === slot.pet_guid)
+                pet = petView(state).find((item) => item.guid === slot.pet_guid)
             ensure(pet, 'Missing assigned ranch pet', ErrorCode.GameConfig)
             const drops = ranchPetDrops(tables, pet)
             if (prepareRanchSlotClocks(tables, pet, slot, drops, now, (row) => ranchSeconds(tables, state, pet, row))) {
@@ -484,7 +485,7 @@ export function settleRanches(tables, state, now, randomInt) {
         const room = Math.max(0, floorLimit(tables, ranch) - ranch.drops.length),
             pending = []
         for (const slot of ranch.product_pets) {
-            const pet = state.pets.find((item) => item.guid === slot.pet_guid)
+            const pet = petView(state).find((item) => item.guid === slot.pet_guid)
             ensure(
                 pet && pet.work_status === 6 && pet.work_build === ranch.block_id,
                 'Inconsistent ranch production assignment',

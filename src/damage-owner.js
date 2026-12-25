@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { currentSummonRecord } from './current-summon-record.js'
 // GUID bit layouts are not an ownership check: older pet saves can still use
@@ -18,7 +19,7 @@ export function isPlayerDamageSource(state, source) {
         source,
         (id) =>
             state.player.heros_info.heros.some((hero) => String(hero.guid) === id) ||
-            state.pets.some((pet) => String(pet.guid) === id) ||
+            petView(state).some((pet) => String(pet.guid) === id) ||
             temporaryHeroes(state).some((hero) => String(hero.guid) === id) ||
             temporaryPets(state).some((pet) => String(pet.guid) === id),
     )
@@ -35,7 +36,7 @@ export function playerDamageSourceMatcher(state) {
             )
             if (heroIds.has(id)) return true
             // Hero-only reports need not scan a potentially large pet roster.
-            petIds ??= new Set([...state.pets, ...temporaryPets(state)].map((actor) => String(actor.guid)))
+            petIds ??= new Set([...petView(state), ...temporaryPets(state)].map((actor) => String(actor.guid)))
             return petIds.has(id)
         })
 }

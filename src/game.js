@@ -2429,7 +2429,8 @@ export class Game {
                         return delta ? this.packet('SCProtoMailboxDelta', delta, meta) : null
                     }
                     if (name === 'CSProtoWorldBuffSync') preparePersonalBuffPacket(state, this.tables, value)
-                    if (name === 'CSProtoPetInfoSync') value = petSyncPresentation(this.tables, state, value)
+                    if (name === 'CSProtoPetInfoSync')
+                        value = petSyncPresentation(this.tables, state, value, syncPlan ? undefined : this.protocol)
                     if (name === 'CSProtoSyncPlayerData' && value) {
                         if (!meta.audience && (!meta.recipient || meta.recipient === session.id))
                             value = systemUnlockPlayerPacket(state, value)
@@ -2456,6 +2457,8 @@ export class Game {
                 const pushes = []
                 const context = {
                     id: session.id,
+                    // Planned messages are compared before they are encoded.
+                    protocol: syncPlan ? undefined : this.protocol,
                     stageProjection,
                     readProjection: (key) => projections?.get(key) ?? session.requestProjections?.get(key),
                     combatSnapshotsHandled: true,

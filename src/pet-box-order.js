@@ -1,3 +1,4 @@
+import { editPet, petView } from './roster-draft.js'
 import policy from '../configs/pet-box-order-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -17,7 +18,7 @@ function limits(tables) {
 function persistentPets(state, boxes, size) {
     const temporary = new Set(temporaryPets(state).map((p) => p.guid)),
         occupied = new Set()
-    return state.pets.filter((pet) => {
+    return petView(state).filter((pet) => {
         let kind
         try {
             kind = Number(BigInt(pet.guid) >> 56n)
@@ -108,7 +109,7 @@ export function orderPetBoxes(c, r) {
     let changed = false
     sorted.forEach(({ pet }, i) => {
         if (pet.box_id !== slots[i]) {
-            pet.box_id = slots[i]
+            editPet(c.state, pet.guid).box_id = slots[i]
             changed = true
         }
     })

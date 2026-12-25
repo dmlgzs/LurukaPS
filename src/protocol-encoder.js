@@ -150,6 +150,13 @@ function nested(write, value, depth) {
     varint(size)
     at += size
 }
+// A nested message that is written exactly as it was before.
+export class EncodedMessage {
+    constructor(type, bytes) {
+        this.type = type
+        this.bytes = bytes
+    }
+}
 // Fewer fields were read than the value owns. That is an error only if one of
 // them is unknown: protobufjs also ignores a known field holding undefined.
 function checkNames(type, value) {
@@ -249,6 +256,13 @@ export class DirectEncoder {
     // Compile a message only when a value of it is first written.
     #child(type) {
         let write
-        return (value, depth) => (write ??= this.#writer(type))(value, depth)
+        return (value, depth) => {
+            if (value instanceof EncodedMessage) {
+                if (value.type !== type) throw bail
+                reserve(value.bytes.length + 10)
+                bytes.set(value.bytes, at)
+                at += value.bytes.length
+            } else (write ??= this.#writer(type))(value, depth)
+        }
     }
 }

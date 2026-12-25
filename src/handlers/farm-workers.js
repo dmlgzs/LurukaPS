@@ -1,3 +1,4 @@
+import { editPet } from '../roster-draft.js'
 import { ErrorCode } from '../error-codes.js'
 import { registerFarmStorage, requireHomeManagement } from '../farm-storage.js'
 import { farmWorkSlots } from '../farm-work-context.js'
@@ -20,7 +21,7 @@ export function clearFarmPetSlots(state, guid) {
             changed = true
         }
     if (changed) {
-        const chosen = state.pets.find((pet) => pet.guid === guid)
+        const chosen = editPet(state, guid)
         if (chosen) chosen.station_lock = false
     }
     return changed
@@ -97,7 +98,7 @@ export function registerFarmWorkers(on, tables) {
             clearRanchPetSlots(c.state, chosen.guid)
         }
         if (oldId !== '0' && oldId !== chosen?.guid) {
-            const old = c.state.pets.find((item) => item.guid === oldId)
+            const old = editPet(c.state, oldId)
             ensure(old, 'Saved farm worker is missing', ErrorCode.GameConfig)
             clearFarmPetSlots(c.state, oldId)
             old.work_status = outHub ? 0 : 7

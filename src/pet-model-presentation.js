@@ -104,7 +104,7 @@ export function petModelPresentation(tables, state, payload) {
     }
 }
 
-export function petSyncPresentation(tables, state, payload) {
+export function petSyncPresentation(tables, state, payload, protocol) {
     return petDuelComprehensionPresentation(
         tables,
         preciseStationPetPresentation(
@@ -116,5 +116,6 @@ export function petSyncPresentation(tables, state, payload) {
                 taskPetPresentation(tables, state, petModelPresentation(tables, state, payload)),
             ),
         ),
+        protocol,
     )
 }

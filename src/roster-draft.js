@@ -36,6 +36,10 @@ export function editPet(state, guid, slot) {
     }
     return draft.rows[i]
 }
+// Change every pet that matches, and copy no other.
+export function editPets(state, matches, change) {
+    for (const [slot, pet] of [...petView(state)].entries()) if (matches(pet)) change(editPet(state, pet.guid, slot))
+}
 export function petDelta(base, rows) {
     const change = edits.get(rows)
     if (change?.base === base) return change.keys

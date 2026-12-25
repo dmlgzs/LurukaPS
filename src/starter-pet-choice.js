@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { addItems } from './inventory.js'
 import { GameError } from './handlers/common.js'
 import policy from '../configs/starter-pet-choice-policy.json' with { type: 'json' }
@@ -135,7 +136,7 @@ function choiceFromReceipt(tables, state, taskId, epoch, playId, receipt, proof)
         receipt.drop_id !== expected.drop_id
     )
         return null
-    const pet = state.pets.find((p) => p.guid === receipt.pet_guid)
+    const pet = petView(state).find((p) => p.guid === receipt.pet_guid)
     if (!pet || pet.customized_id !== expected.custom_id || pet.config_id !== expected.pet_id) return null
     const groups = new Set(
         tables

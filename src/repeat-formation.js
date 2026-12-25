@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { readDraftField } from './dirty-rows.js'
 import { readTable } from './table-source.js'
 import { ErrorCode } from './error-codes.js'
@@ -42,7 +43,7 @@ function roster(state) {
             ErrorCode.GameConfig,
         )
         if (petId !== '0') {
-            const pet = state.pets.find((pet) => pet.guid === petId)
+            const pet = petView(state).find((pet) => pet.guid === petId)
             ensure(
                 pet && !pet.trail && !seenPets.has(petId) && String(pet.hero_id ?? '0') === heroId,
                 'Repeat member pet binding is invalid',

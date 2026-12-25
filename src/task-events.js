@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { deferTaskNpcRangeReport } from './task-npc-range-reports.js'
 import { receiveTaskRangeReport } from './task-range-signals.js'
 import { ErrorCode } from './error-codes.js'
@@ -40,7 +41,9 @@ function ownsFractalPet(c, data) {
         basePetId = customized ? customized.petId : petId,
         petGroup = petTables.pet_rank.find((r) => r.petId === basePetId)?.petGroup
     ensure(Number.isInteger(petGroup) && petGroup > 0, 'Task catch pet configuration unavailable', ErrorCode.GameConfig)
-    return c.state.pets.some((p) => petTables.pet_rank.some((r) => r.petId === p.config_id && r.petGroup === petGroup))
+    return petView(c.state).some((p) =>
+        petTables.pet_rank.some((r) => r.petId === p.config_id && r.petGroup === petGroup),
+    )
 }
 function scopedConditionMatches(condition, event, args) {
     if (condition.conditionId !== event.key) return false

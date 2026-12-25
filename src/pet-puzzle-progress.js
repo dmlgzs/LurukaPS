@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -82,7 +83,7 @@ export function petPuzzleContextActor(tables, state, context) {
     if (!id) return null
     const registered = temporaryPets(state)
     const kind = Number(BigInt(id) >> 56n)
-    const owned = (state.pets ?? []).filter(
+    const owned = (petView(state) ?? []).filter(
         (pet) =>
             (kind === 2 || (kind === 0 && BigInt(id) <= 0xffffffffn)) &&
             uuid(pet.guid) === id &&

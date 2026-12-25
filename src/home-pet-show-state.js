@@ -1,3 +1,4 @@
+import { editPets } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -44,11 +45,14 @@ export function clearPetShowBindings(state, guids) {
         build.pet_show_info = { ...build.pet_show_info, pet_guid: '0' }
         builds.push(build)
     }
-    for (const pet of state.pets) {
-        if (!ids.has(String(pet.guid)) || !(pet.show_build_guid > 0)) continue
-        pet.show_build_guid = 0
-        pets.push(pet)
-    }
+    editPets(
+        state,
+        (pet) => ids.has(String(pet.guid)) && pet.show_build_guid > 0,
+        (pet) => {
+            pet.show_build_guid = 0
+            pets.push(pet)
+        },
+    )
     return { builds, pets, changed: !!(builds.length || pets.length) }
 }
 export function detachDisplayedPet(c, guid) {

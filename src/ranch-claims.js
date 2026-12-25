@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards } from './rewards.js'
@@ -16,7 +17,7 @@ export function storeRanchDrop(tables, state, ranch, guid) {
     const drop = ranch.drops.find((drop) => drop.guid === guid)
     if (!drop && ranch.claimedRewardGuids?.includes(guid)) return false
     ensure(drop, 'Ranch drop is no longer present', ErrorCode.HomeRanchDropNotExist)
-    const pet = state.pets.find((pet) => pet.guid === ranch.harvest_pet)
+    const pet = petView(state).find((pet) => pet.guid === ranch.harvest_pet)
     ensure(
         pet?.work_status === 6 &&
             pet.work_build === ranch.block_id &&
@@ -41,7 +42,7 @@ export function storeRanchDrop(tables, state, ranch, guid) {
 export function storeRanchDropsInBackground(tables, state, now) {
     let stored = false
     for (const { block_id, harvest_pet } of Object.values(state.home?.ranches ?? {})) {
-        const pet = state.pets.find((row) => row.guid === harvest_pet)
+        const pet = petView(state).find((row) => row.guid === harvest_pet)
         if (pet?.work_status !== 6 || pet.work_build !== block_id || pet.work_pause) continue
         for (;;) {
             const ranch = state.home.ranches[block_id]

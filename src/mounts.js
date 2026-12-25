@@ -1,3 +1,4 @@
+import { editPet, petView } from './roster-draft.js'
 import { endMountActionLifecycle } from './mount-action-lifecycle.js'
 import { ErrorCode } from './error-codes.js'
 import { randomInt } from 'node:crypto'
@@ -43,11 +44,11 @@ export function initializeFlightMount(tables, state) {
     if (existing.some((mount) => mount.guid === state.mountLastFlyRideId)) return false
     let selected = existing[0]
     if (!selected) {
-        const pet = state.pets.find((pet) => availablePetMount(tables, state, pet) && mountCanFly(tables, pet)),
-            used = new Set(state.pets.map((pet) => pet.roulette_pos)),
+        const pet = petView(state).find((pet) => availablePetMount(tables, state, pet) && mountCanFly(tables, pet)),
+            used = new Set(petView(state).map((pet) => pet.roulette_pos)),
             free = Array.from({ length: 8 }, (_, index) => index + 1).find((pos) => !used.has(pos))
         if (!pet || !free) return false
-        pet.roulette_pos = free
+        editPet(state, pet.guid).roulette_pos = free
         state.petRevision = (state.petRevision ?? 0) + 1
         selected = pet
     }
@@ -60,7 +61,7 @@ export function mountUnlockNotices(tables, state, previousPets, previousSaddles)
     const oldPets = new Set(previousPets),
         oldSaddles = new Set(previousSaddles),
         byConfig = new Map()
-    for (const pet of state.pets) {
+    for (const pet of petView(state)) {
         if (!availablePetMount(tables, state, pet)) continue
         if (oldPets.has(pet.guid) && oldSaddles.has(tables.find('mount', pet.config_id).unlock)) continue
         const ids = byConfig.get(pet.config_id) ?? []
@@ -112,7 +113,7 @@ export function randomMountSpeed(tables, rng = randomInt) {
     throw Error('Mount-speed distribution selection failed')
 }
 export function mountCandidates(tables, state) {
-    return state.pets
+    return petView(state)
         .filter((p) => p.roulette_pos > 0 && tables.find('mount', p.config_id))
         .sort((a, b) => a.roulette_pos - b.roulette_pos || a.config_id - b.config_id)
 }

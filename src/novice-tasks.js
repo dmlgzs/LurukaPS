@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { parseFinishCondition } from './finish-condition-parser.js'
 import { ensure } from './handlers/common.js'
@@ -43,7 +44,7 @@ export function noviceTaskValue(tables, state, row, conditionTokens) {
             return state.player.soulessence_infos.soulessences.filter((s) => s.id > 0 && s.lv >= p[1]).length
         case 13035:
             if (p[0] !== 0) return null
-            return state.pets.filter(
+            return petView(state).filter(
                 (pet) =>
                     !pet.trail &&
                     !(state.trialGroup?.pets ?? []).some((trial) => trial.guid === pet.guid) &&

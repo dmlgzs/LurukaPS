@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import policy from '../configs/mount-no-food-policy.json' with { type: 'json' }
@@ -144,8 +145,8 @@ function rider(c, session, runtime) {
     )
         return null
     let index = runtime?.petIndex
-    if (state.pets[index]?.guid !== world.mount) index = state.pets.findIndex((pet) => pet.guid === world.mount)
-    const pet = state.pets[index]
+    if (petView(state)[index]?.guid !== world.mount) index = petView(state).findIndex((pet) => pet.guid === world.mount)
+    const pet = petView(state)[index]
     if (
         !pet ||
         pet.type !== 1 ||

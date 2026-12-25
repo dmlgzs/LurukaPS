@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { appearanceCatalog } from './appearance.js'
@@ -144,7 +145,7 @@ export function validateSceneShowcase(tables, state, data, playerId) {
     const pets = new Set()
     for (const pet of parsed.pets) {
         structure(validGuid(pet.petGuid), 'Invalid showcase pet GUID')
-        const owned = state.pets.find((p) => p.guid === String(pet.petGuid))
+        const owned = petView(state).find((p) => p.guid === String(pet.petGuid))
         ensure(owned, 'Scene showcase pet is not owned', ErrorCode.PetNotExist)
         structure(owned.config_id === pet.petConfigId, 'Showcase pet configuration does not match owned pet')
         ensure(tables.find('pet', pet.petConfigId), 'Showcase pet configuration missing', ErrorCode.PetConfNotExist)

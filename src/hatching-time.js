@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -59,7 +60,7 @@ export function hatchSeconds(tables, state, build, eggConfig) {
     ensure(station, 'Missing hatch station configuration', ErrorCode.BuildProductConfNotFound)
     const data = catalog(tables),
         guid = String(build.station_pet_guid ?? '0')
-    const worker = guid === '0' ? undefined : state.pets?.find((p) => p.guid === guid)
+    const worker = guid === '0' ? undefined : petView(state)?.find((p) => p.guid === guid)
     ensure(guid === '0' || worker, 'Hatch worker is not owned', ErrorCode.PetNotExist)
     ensure(
         !worker || worker.work_build === build.guid,

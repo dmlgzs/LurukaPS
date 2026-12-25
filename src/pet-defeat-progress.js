@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/pet-defeat-policy.json' with { type: 'json' }
 import { activeFormationManager, temporaryPets } from './trial-actors.js'
@@ -84,7 +85,7 @@ export function recordPetDefeat(c, { actorId, previousHp, hp, delta, wasDown = f
         pet = abyss
             ? run.pets.find((p) => p.guid === actorId)
             : normal
-              ? [...c.state.pets, ...temporaryPets(c.state)].find((p) => p.guid === actorId)
+              ? [...petView(c.state), ...temporaryPets(c.state)].find((p) => p.guid === actorId)
               : null,
         manager = activeFormationManager(c.state),
         group = manager?.groups.find((g) => g.id === manager.cur_group)

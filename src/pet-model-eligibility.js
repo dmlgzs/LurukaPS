@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { repairIdleHomePetModelBindings } from './pet-model-home.js'
@@ -67,7 +68,7 @@ export function requirePetModel(tables, pet) {
 
 export function requireNormalFormationPetModels(tables, state, group) {
     const heroes = new Map(state.player.heros_info.heros.map((hero) => [String(hero.guid), hero])),
-        pets = new Map(state.pets.map((pet) => [String(pet.guid), pet]))
+        pets = new Map(petView(state).map((pet) => [String(pet.guid), pet]))
     for (const slot of group.heros ?? []) {
         const hero = heroes.get(String(slot.hero_id ?? '0'))
         for (const id of new Set([String(slot.pet_id ?? '0'), String(hero?.pet_id ?? '0')]))

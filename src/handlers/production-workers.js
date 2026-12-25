@@ -1,3 +1,4 @@
+import { editPet } from '../roster-draft.js'
 import { ErrorCode } from '../error-codes.js'
 import { requirePetModel } from '../pet-model-eligibility.js'
 import { ensureHome } from '../home.js'
@@ -21,7 +22,7 @@ export function clearProductionPetSlots(state, guid, now) {
             cleared = true
         }
     if (cleared) {
-        const chosen = state.pets.find((pet) => pet.guid === guid)
+        const chosen = editPet(state, guid)
         if (chosen) chosen.station_lock = false
     }
 }

@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 // Rekey a consistent saved choice against current owned-pet/customized/drop
 // facts. No historical group map,asset grants or task completion are inferred.
 export function reconcilePetChoiceReceiptGroup(tables, state, taskId = 106010, playId = 60001) {
@@ -22,7 +23,7 @@ export function reconcilePetChoiceReceiptGroup(tables, state, taskId = 106010, p
         (finish && (finish.selected_pet_group !== group || finish.selected_pet_guid !== receipt.pet_guid))
     )
         return false
-    const pet = state.pets.find((pet) => pet.guid === receipt.pet_guid)
+    const pet = petView(state).find((pet) => pet.guid === receipt.pet_guid)
     if (!pet) return false
     const customized = tables.find('pet_customized', pet.customized_id)
     if (customized?.petId !== pet.config_id) return false

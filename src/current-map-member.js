@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
@@ -6,7 +7,7 @@ const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0x
 export function currentMapPet(state, slot) {
     const id = String(slot?.pet_id ?? '0')
     if (id === '0') return null
-    const matches = [...state.pets, ...temporaryPets(state)].filter((pet) => String(pet.guid) === id)
+    const matches = [...petView(state), ...temporaryPets(state)].filter((pet) => String(pet.guid) === id)
     ensure(
         matches.length === 1,
         'Map member bound pet identity is unavailable',

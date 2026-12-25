@@ -1,3 +1,4 @@
+import { petView } from '../roster-draft.js'
 import { ensure } from './common.js'
 import { u64 } from '../combat-state.js'
 import { ErrorCode } from '../error-codes.js'
@@ -10,7 +11,7 @@ export function roulettePayload(state) {
                 row.type === 3
                     ? (row.guid ?? []).slice(0, itemSlots)
                     : row.type === 1
-                      ? row.guid.map((id) => (id === '0' || state.pets.some((p) => p.guid === id) ? id : '0'))
+                      ? row.guid.map((id) => (id === '0' || petView(state).some((p) => p.guid === id) ? id : '0'))
                       : row.guid
             if (row.type === 3) while (guid.length < itemSlots) guid.push('0')
             // Project an old ninth slot without deleting it from the save.
@@ -40,7 +41,7 @@ export function registerRoulette(on) {
         for (const id of selected) {
             if (type === 1)
                 ensure(
-                    c.state.pets.some((p) => p.guid === id),
+                    petView(c.state).some((p) => p.guid === id),
                     'Pet not owned',
                 )
             else {

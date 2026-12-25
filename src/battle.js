@@ -15,8 +15,9 @@ import { heroGradeEffects } from './hero-grade.js'
 import { soulEssenceValue } from './soul-values.js'
 import { petHandbookAttributes, preparePetHandbook } from './pet-handbook.js'
 import { currentHeroAvailable } from './hero-compatibility.js'
-import { actorTotemAttributes, isHomeTotemRecipient } from './home-totem.js'
-import { gmBattleBoostModule, isGmBattleSubmodule } from './gm-session-battle.js'
+import { actorTotemAttributes, homeTotemAttributes, isHomeTotemRecipient } from './home-totem.js'
+import { gmBattleBoostModule, gmBattleBoosted, isGmBattleSubmodule } from './gm-session-battle.js'
+import { sharedRow } from './shared-rows.js'
 import { friendlyPetBattleInfo, rebaseFriendlyPetMax } from './friendly-pet-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -439,10 +440,11 @@ export function syncBattle(
     // template product; actor-specific modules and rune additions remain private.
     const heros = refreshBattleState(c.tables, c.state, true, refreshActorIds)
     const roster = [...petView(c.state), ...temporaryPets(c.state)],
+        shared = publishDungeonScene ? undefined : sharedPetSource(c, heros),
         pets = []
     for (const [slot, pet] of roster.entries())
         if (selected(pet.guid) && c.tables.find('template_value', pet.config_id))
-            pets.push(petModules(c.tables, c.state, pet, heros, slot))
+            pets.push(shared?.(pet, slot) ?? petModules(c.tables, c.state, pet, heros, slot))
     for (const pet of pets)
         if (c.state.combat?.friendlyPets?.[pet.hero_guid]) {
             const previous = c.state.combat.friendlyPets[pet.hero_guid]
@@ -601,6 +603,31 @@ function inheritanceCatalog(tables) {
     const catalog = { info, groups }
     inheritanceCatalogs.set(rows, catalog)
     return catalog
+}
+// The attributes of a pet without an owner depend on its own row, the handbook
+// and the home totems only. Those of the many unchanged ones are sent again as
+// they were encoded. Undefined for a pet that has to be calculated.
+function sharedPetSource(c, heroes) {
+    const { tables, state, protocol } = c
+    if (!protocol || gmBattleBoosted(tables, state.player.basic_info.id)) return
+    const owners = new Set(heroes.map((hero) => hero.hero_guid)),
+        friendly = readDraftField(state.combat, 'friendlyPets') ?? {},
+        sources = JSON.stringify([
+            readDraftField(state, 'petHandbookBonuses') ?? null,
+            [...homeTotemAttributes(tables, state)],
+        ])
+    return (pet, slot) => {
+        if (pet.abyss || owners.has(pet.hero_id) || friendly[pet.guid]) return
+        const totem = isHomeTotemRecipient(state, pet, 'pet', slot)
+        return sharedRow(
+            protocol,
+            'CSProtoHeroAttrInfoSync',
+            pet,
+            Number(totem) + sources,
+            () => petModules(tables, state, pet, [], slot),
+            { hero_guid: pet.guid },
+        )
+    }
 }
 export function petModules(tables, state, pet, heroes, slot) {
     if (pet.abyss) {

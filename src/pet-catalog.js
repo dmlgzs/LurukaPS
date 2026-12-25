@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { petProvenanceEntries } from './pet-guid.js'
 
 // Current socket6517 feeds record_pets into CatalogStore.rsp_syncPetCatalog.
@@ -20,11 +21,11 @@ export function recordPetAcquisition(tables, state, configId) {
 export function repairPetCatalog(tables, state) {
     const entries = state.petProvenance === undefined ? null : petProvenanceEntries(state)
     const earned = new Set(
-        (state.pets ?? []).filter((pet) => !isStarterPet(pet, state, entries)).map((pet) => pet.config_id),
+        (petView(state) ?? []).filter((pet) => !isStarterPet(pet, state, entries)).map((pet) => pet.config_id),
     )
     for (const capture of Object.values(state.petCaptureResults ?? {})) earned.add(capture.pet_id)
     const starters = new Set(
-        (state.pets ?? []).filter((pet) => isStarterPet(pet, state, entries)).map((pet) => pet.config_id),
+        (petView(state) ?? []).filter((pet) => isStarterPet(pet, state, entries)).map((pet) => pet.config_id),
     )
     const records = (state.recordPets ?? []).filter(
         (id) => state.petCatalogVersion === 2 || !starters.has(id) || earned.has(id),

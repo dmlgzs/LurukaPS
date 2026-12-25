@@ -1,3 +1,4 @@
+import { editPet } from '../roster-draft.js'
 import { ErrorCode } from '../error-codes.js'
 import { requirePetModel } from '../pet-model-eligibility.js'
 import { ensure } from './common.js'
@@ -232,7 +233,7 @@ export function registerRanch(on, tables) {
         // Settlement owns a COW ranch branch; do not continue writing the old reference.
         ranch = c.state.home.ranches[request.block_id]
         if (existing !== '0' && existing !== chosen?.guid) {
-            const previous = c.state.pets.find((pet) => pet.guid === existing)
+            const previous = editPet(c.state, existing)
             ensure(previous, 'Missing previous ranch worker', ErrorCode.GameConfig)
             clearRanchPetSlots(c.state, existing)
             previous.work_status = producer || outHub ? 0 : 7

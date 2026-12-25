@@ -1,3 +1,4 @@
+import { petView, editPet, editPets } from '../roster-draft.js'
 import { reconcileMedicineContext } from '../medicine-state.js'
 import { settleCombatEnergy } from '../combat-energy.js'
 import { registerHeroEquipment } from './hero-equipment.js'
@@ -34,7 +35,7 @@ export function registerCollection(on) {
     }
     registerHeroEquipment(on, syncEquipment)
     on('SetPetBoxInfo', (c, r) => {
-        const item = c.state.pets.find((entry) => entry.guid === String(r.guid))
+        const item = editPet(c.state, String(r.guid))
         ensure(item, 'Pet not owned', ErrorCode.PetNotExist)
         const value = (title) => Number(c.tables.get('game').find((row) => row.title === title)?.value)
         const maxBox = value('PET_BOX_NUM'),
@@ -52,7 +53,7 @@ export function registerCollection(on) {
             ErrorCode.PetBoxNumLimimt,
         )
         ensure(
-            !c.state.pets.some((other) => other.guid !== item.guid && other.box_id === r.box_id),
+            !petView(c.state).some((other) => other.guid !== item.guid && other.box_id === r.box_id),
             'Pet box position occupied',
             ErrorCode.PetBoxIdIsExist,
         )
@@ -84,7 +85,11 @@ export function registerCollection(on) {
         // detach a pet that was already moved earlier in the same batch.
         for (const h of c.state.player.heros_info.heros)
             if (heroIds.includes(h.guid) || petIds.includes(h.pet_id)) h.pet_id = '0'
-        for (const p of c.state.pets) if (heroIds.includes(p.hero_id) || petIds.includes(p.guid)) p.hero_id = '0'
+        editPets(
+            c.state,
+            (p) => heroIds.includes(p.hero_id) || petIds.includes(p.guid),
+            (p) => (p.hero_id = '0'),
+        )
         for (const info of infos)
             if (info.hero_guid && info.hero_guid !== '0') {
                 const h = hero(c.state, info.hero_guid)
@@ -169,7 +174,11 @@ export function registerCollection(on) {
         const p = r.pet_guid && r.pet_guid !== '0' ? pet(c.state, r.pet_guid) : null
         if (p) requirePetModel(c.tables, p)
         if (p) prepareFormationPet(c, p)
-        for (const x of c.state.pets) if (x.hero_id === h.guid) x.hero_id = '0'
+        editPets(
+            c.state,
+            (x) => x.hero_id === h.guid,
+            (x) => (x.hero_id = '0'),
+        )
         for (const x of c.state.player.heros_info.heros) if (p && x.pet_id === p.guid) x.pet_id = '0'
         h.pet_id = p?.guid || '0'
         if (p) p.hero_id = h.guid
@@ -226,7 +235,11 @@ export function registerCollection(on) {
         ensure(Number.isInteger(r.pos) && r.pos >= 1 && r.pos <= 8, 'Invalid roulette position')
         const p = pet(c.state, r.guid)
         ensure(c.tables.find('mount', p.config_id), 'Pet has no mount configuration')
-        for (const x of c.state.pets) if (x.roulette_pos === r.pos) x.roulette_pos = 0
+        editPets(
+            c.state,
+            (x) => x.roulette_pos === r.pos,
+            (x) => (x.roulette_pos = 0),
+        )
         p.roulette_pos = r.pos
         // The current edit-page callback queries free slots immediately.
         const update = { ...c, push: c.pushBefore }
@@ -237,7 +250,11 @@ export function registerCollection(on) {
     })
     on('PetRemoveRoulettePos', (c, r) => {
         ensure(r.u32 >= 1 && r.u32 <= 8)
-        for (const p of c.state.pets) if (p.roulette_pos === r.u32) p.roulette_pos = 0
+        editPets(
+            c.state,
+            (x) => x.roulette_pos === r.u32,
+            (x) => (x.roulette_pos = 0),
+        )
         const update = { ...c, push: c.pushBefore }
         syncPets(update)
         if (repairMountSelection(c.tables, c.state))

@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from './medicine-state.js'
 import { heroModules, heroBattleLimits, petModules } from './battle.js'
 import { combatState } from './combat-state.js'
@@ -31,7 +32,7 @@ export function recoverFormationHp(c) {
         observeAcceptedHeroVitals(c.state, hero.guid, saved, 'accepted-9102-recovery', c.now)
         infos.push({ uuid: hero.guid, hp: saved.hp, alive_state: 0, reason: 1 })
     }
-    const pets = [...c.state.pets, ...(c.state.trialGroup?.pets ?? [])].filter(
+    const pets = [...petView(c.state), ...(c.state.trialGroup?.pets ?? [])].filter(
         (pet) => ids.has(pet.hero_id) && c.tables.find('template_value', pet.config_id),
     )
     if (pets.length) {

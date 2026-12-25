@@ -1,3 +1,4 @@
+import { petView } from './roster-draft.js'
 import { readDraftField } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import policy from '../configs/friendly-pet-life-policy.json' with { type: 'json' }
@@ -35,7 +36,7 @@ function admitted(state, id) {
         group = manager?.groups.find((row) => row.id === manager.cur_group),
         slot = group?.heros.find((row) => row.hero_id && row.hero_id !== '0' && row.pet_id === id)
     if (!slot) return null
-    const pet = [...state.pets, ...temporaryPets(state)].find((row) => row.guid === id),
+    const pet = [...petView(state), ...temporaryPets(state)].find((row) => row.guid === id),
         hero = [...state.player.heros_info.heros, ...temporaryHeroes(state)].find((row) => row.guid === slot.hero_id)
     return pet && hero ? { pet, hero } : null
 }
