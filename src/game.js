@@ -383,6 +383,7 @@ import { registerFarmWorkers } from './handlers/farm-workers.js'
 import { registerProductionWorkers } from './handlers/production-workers.js'
 import { registerWorldCollection } from './handlers/world-collection.js'
 import { registerCanteen } from './handlers/canteen.js'
+import { rebaseCanteenFoodValues } from './canteen-food-ledger.js'
 import { registerCooking } from './handlers/cooking.js'
 import { registerHome } from './handlers/home.js'
 import { registerHomeDorm } from './handlers/home-dorm.js'
@@ -1620,6 +1621,7 @@ export class Game {
                 yield
                 settleSimpleProducts(this.tables, state, now)
                 // Everything the home did while nobody was connected.
+                rebaseCanteenFoodValues(this.tables, state)
                 settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy)
                 yield
                 settleRanches(this.tables, state, now, this.rng)

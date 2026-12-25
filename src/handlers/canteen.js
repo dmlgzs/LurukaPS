@@ -108,7 +108,12 @@ export function registerCanteen(on, tables) {
             (sum, [id, count]) => sum + BigInt(count) * BigInt(canteenFoodScore(tables, id, true)),
             0n,
         )
-        ensure(foodValue <= BigInt(capacity), 'Pet table food capacity exceeded', ErrorCode.HomeFoodOver)
+        // A table change can leave more than fits. Taking dishes out must still work.
+        ensure(
+            r.operate_type === 0 || foodValue <= BigInt(capacity),
+            'Pet table food capacity exceeded',
+            ErrorCode.HomeFoodOver,
+        )
         validateBag(c.state, items, r.operate_type === 0)
         if (r.operate_type === 1) spend(c.state, items, 0, c.now)
         else
