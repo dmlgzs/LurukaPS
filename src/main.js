@@ -1,7 +1,9 @@
-import { configuration, tableDirectory } from './config.js'
 import { keepHeapReserved } from './memory-pauses.js'
-import { requireTableDirectory, reportStartupError } from './startup-error.js'
 import packageInfo from '../package.json' with { type: 'json' }
+
+// Keep every other module behind a dynamic import: loading them collects
+// garbage for the first time, and from then on the engine ignores this.
+keepHeapReserved()
 
 if (process.argv.includes('--version')) {
     console.log(`LurukaPS ${packageInfo.version}`)
@@ -9,11 +11,14 @@ if (process.argv.includes('--version')) {
     const { checkRuntime } = await import('./runtime-check.js')
     console.log(JSON.stringify(await checkRuntime()))
 } else {
+    const [{ configuration, tableDirectory }, { requireTableDirectory, reportStartupError }] = await Promise.all([
+        import('./config.js'),
+        import('./startup-error.js'),
+    ])
     let config
     try {
         config = configuration({ adminByDefault: true })
         requireTableDirectory(config.tables)
-        keepHeapReserved()
         const { startServer } = await import('./server.js')
         const server = await startServer(config)
         console.log(
