@@ -117,5 +117,6 @@ export function heroGiftRecipient(tables, state, configId) {
     const record = permanentHeroFavorRecords(tables, state).find((entry) => entry.actor.conf_id === configId)
     ensure(record, 'Gift recipient is not permanently owned', ErrorCode.HeroNotExist)
     ensure(record.config.favor === 1, 'Hero favorability is not unlocked', ErrorCode.HeroFavorExpLocked)
-    return record.actor
+    // The record is borrowed, while a gift changes the recipient.
+    return state.player.heros_info.heros.find((hero) => hero.guid === record.actor.guid)
 }

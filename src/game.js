@@ -337,7 +337,7 @@ import {
 } from './household-memo.js'
 import { prepareFrame } from './wire.js'
 import { requestWatch } from './request-watch.js'
-import { localRequests } from './local-requests.js'
+import { wholeRequests } from './whole-requests.js'
 import { monsterSceneChangeUpdates } from './monster-scene-change.js'
 import { registerTransform } from './handlers/transform.js'
 import { registerWorldCombat } from './handlers/world-combat.js'
@@ -1993,15 +1993,6 @@ export class Game {
             const packets = tryReadQuery(this, session, e, r, { now, reply, pushSeq: frame.pushSeq })
             if (packets !== null) return packets
         }
-        // These commands may advance progression or grant rewards. Borrow
-        // the existing local COW view while retaining every observer/codec.
-        // The reply still waits for the durable commit.
-        const localDurable =
-            this.store.layoutVersion === 5 &&
-            (e.name === 'CSProtoActivityConditionOpen' ||
-                localRequests.has(e.name) ||
-                e.name === 'CSProtoClientBehaviourRecord' ||
-                (deferredTaskProgress.has(e.name) && durableProgress.has(e.name)))
         // The handler declares its isolation policy; unconverted handlers and
         // legacy layouts retain the original transaction. Durability is a
         // separate option, never inferred merely from borrowing a local draft.
@@ -3129,20 +3120,13 @@ export class Game {
                     dnaTreePersistence({
                         commitOwner,
                         managedRows: true,
-                        // Scene completion still executes every observer and
-                        // commits its changes before publication. Borrow the
-                        // same private COW view as AOI instead of decoding the
-                        // whole saved account solely for this notification.
+                        // Every observer still runs and the reply waits for the
+                        // commit. Notices during a fight fork the battle instead.
                         local:
-                            localDurable ||
-                            transactionPolicy?.local ||
-                            presence ||
-                            ecology ||
-                            sceneLoaded ||
-                            (this.store.layoutVersion === 5 &&
-                                deferredMessages.has(e.name) &&
-                                !durableProgress.has(e.name) &&
-                                e.name !== 'CSProtoBattleInfoReduce'),
+                            this.store.layoutVersion === 5 &&
+                            e.name !== 'CSProtoBattleInfoReduce' &&
+                            !combatNotice &&
+                            !wholeRequests.has(e.name),
                         observation,
                         achievementSources:
                             this.store.layoutVersion === 5 &&

@@ -30,10 +30,12 @@ const dormHeroes = (tables, state) =>
     permanentHeroFavorRecords(tables, state)
         .map(({ actor }) => actor)
         .filter((actor) => actor.type === undefined || [0, 1].includes(actor.type))
+// The ownership reader borrows its rows; gifts and visits change them.
+const editableHero = (state, actor) => state.player.heros_info.heros.find((entry) => entry.guid === actor.guid)
 export function ownedDormHero(tables, state, guid) {
     const actor = dormHeroes(tables, state).find((entry) => String(entry.guid) === String(guid))
     ensure(actor, 'Dorm hero is not permanently available in the current client', ErrorCode.HeroNotExist)
-    return actor
+    return editableHero(state, actor)
 }
 export function dormSceneConfig(tables, actor) {
     ensure(
@@ -337,7 +339,7 @@ export function claimDormTopic(tables, state, request, now) {
         .map((entry) => entry.split('#').map(Number))
         .find(([id]) => id === request.story_id)
     ensure(choice, 'Daily topic configuration missing', ErrorCode.GameConfig)
-    const reward = addHeroFavorability(tables, actor, choice[1])
+    const reward = addHeroFavorability(tables, editableHero(state, actor), choice[1])
     selected.complete = true
     return { storys: request, favorability: reward }
 }

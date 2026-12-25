@@ -8,6 +8,8 @@ import { isEnergySnapshot } from './roster-index.js'
 
 export { readDraftField } from './dirty-rows.js'
 const privateDrafts = new WeakSet()
+// Append-only lists that every writer extends through an editor of its own.
+const sharedHistories = new Set(['storyIds', 'storyWatches', 'gacha.history'])
 // Fields a projection took from its base, untouched by the request. The base
 // is only ever read, so such a value is still what an earlier save stored.
 const lent = new WeakMap()
@@ -124,7 +126,9 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
                 return own(key, child.state)
             }
             // Sealed when built and only ever replaced as a whole.
-            return own(key, isEnergySnapshot(source) ? source : copyData(source))
+            const path = scope ? scope + '.' + key : key
+            if (isEnergySnapshot(source) || (sharedHistories.has(path) && trackedRows(source))) return own(key, source)
+            return own(key, copyData(source))
         }
         unread.set(key, get)
         Object.defineProperty(state, key, { get, set: (next) => own(key, next), configurable: true, enumerable: true })
