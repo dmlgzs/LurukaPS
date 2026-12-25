@@ -1006,7 +1006,11 @@ export class Store {
             row,
             prefix?.index,
             (state) => this.#restoreRuntime(id, row.revision, state, true, prefix?.index.session),
-            context.nativeDraft || context.reuseScene ? (pending?.state ?? this.#sceneRead(id, saved)) : undefined,
+            context.nativeDraft || context.reuseScene
+                ? (pending?.state ?? this.#sceneRead(id, saved))
+                : context.acceptedState && !prefix
+                  ? this.#acceptedRead(id, saved)
+                  : undefined,
             !!context.nativeDraft,
         )
         return {
@@ -1126,14 +1130,16 @@ export class Store {
                                     ['combat.energySpecs', 'combat.energyActorKey'].includes(edit.key)
                                 ),
                         )
-                        stored = [
-                            ...stored,
-                            ...['energySpecs', 'energyActorKey'].map((key) => ({
-                                source: '@state',
-                                key: 'combat.' + key,
-                                after: { value: undefined },
-                            })),
-                        ]
+                        // Clearing them must not create a combat record that never existed.
+                        if (source.base().combat)
+                            stored = [
+                                ...stored,
+                                ...['energySpecs', 'energyActorKey'].map((key) => ({
+                                    source: '@state',
+                                    key: 'combat.' + key,
+                                    after: { value: undefined },
+                                })),
+                            ]
                     }
                 }
                 let preparedSource = source,
@@ -1242,6 +1248,7 @@ export class Store {
                                         ...snap,
                                     },
                                 ],
+                                accepted: execution.acceptedState?.(),
                                 ...Promise.withResolvers(),
                             }
                             this.#sendFlush(job)
@@ -1277,6 +1284,8 @@ export class Store {
                         this.#flushed.delete(id)
                         this.pending.delete(id)
                         this.#publish(id, row.revision + 1, snap.journal, snap.index)
+                        const accepted = execution.acceptedState?.()
+                        if (accepted) this.#retainAccepted(id, row.revision + 1, accepted)
                     },
                 }
             },

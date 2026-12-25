@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { ornamentFixture } from './helpers/ornament-fixture.js'
+import { CombatLayout } from '../src/combat-layout.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { nextOrnamentLevel } from '../src/ornament-upgrade.js'
@@ -180,5 +181,65 @@ test('a file-backed live owner keeps consecutive enhancements in the kernel and 
         assert(path.basename(directory).startsWith('lurukaps-equipment-owner-'))
         for (const name of fs.readdirSync(directory)) fs.unlinkSync(path.join(directory, name))
         fs.rmdirSync(directory)
+    }
+})
+
+test('consecutive enhancements continue from the committed state instead of decoding the save again', async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-equipment-state-')),
+        f = funded('equipment-kernel-state', path.join(directory, 'test.sqlite')),
+        entry = f.protocol.byName.get('CSProtoUpgradeOrnament'),
+        decoded = t.mock.method(CombatLayout.prototype, 'restore')
+    let seq = 100
+    const upgrade = () =>
+        f.game.dispatch(
+            f.session,
+            { id: entry.id, seq: seq++, payload: f.protocol.encode(entry.req, { u32: f.item.guid }) },
+            () => true,
+        )
+    // Each kept state is compared with a full decode of the committed rows.
+    Store.verifyAccepted = true
+    t.after(async () => {
+        Store.verifyAccepted = false
+        await f.store.closeAsync()
+        fs.rmSync(directory, { recursive: true, force: true })
+    })
+    f.store.setOnline(f.session.id, true, f.session.token)
+    for (let i = 0; i < 3; i++) await upgrade()
+    assert.equal(f.session.lastRequestWorkStats.path, 'equipment')
+    Store.verifyAccepted = false
+    decoded.mock.resetCalls()
+    for (let i = 0; i < 2; i++) await upgrade()
+    assert.equal(decoded.mock.callCount(), 0)
+    Store.verifyAccepted = true
+
+    // A failed commit keeps the last committed state, not the rejected one.
+    f.store.db.exec(
+        `CREATE TRIGGER reject_enhancement BEFORE INSERT ON request_log WHEN NEW.message_id=${entry.id} BEGIN SELECT RAISE(ABORT,'enhancement-rejected'); END`,
+    )
+    await assert.rejects(async () => upgrade(), /enhancement-rejected/)
+    f.store.db.exec('DROP TRIGGER reject_enhancement')
+    assert.equal(f.state().ornaments[0].lv, 5)
+    await upgrade()
+    // Another request in between, then a new connection.
+    await f.call('GamePause', { operate: true, game_time: '1' })
+    await upgrade()
+    assert.equal(f.state().ornaments[0].lv, 7)
+    const committed = business(f.state())
+    f.store.setOnline(f.session.id, false)
+    assert.deepEqual(business(f.state()), committed)
+})
+
+test('enhancing worn gear before any fight does not store an empty combat record', async () => {
+    const f = funded('equipment-kernel-no-combat')
+    try {
+        const hero = f.state().player.heros_info.heros[0]
+        await f.call('MoveOrnament', { hero_id: hero.guid, ornament_guid: f.item.guid })
+        f.store.transact(f.session.id, 0, (state) => void delete state.combat)
+        for (let i = 0; i < 2; i++) await f.call('UpgradeOrnament', { u32: f.item.guid })
+        assert.equal(f.session.lastRequestWorkStats.path, 'equipment')
+        assert.equal(f.session.lastRequestWorkStats.heroes, 1)
+        assert.equal(Object.hasOwn(f.state(), 'combat'), false)
+    } finally {
+        f.store.close()
     }
 })

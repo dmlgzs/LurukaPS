@@ -25,7 +25,14 @@ import {
 const stateRead = (key, test) => ({ source: '@state', key, ...(test ? { test } : {}) })
 const order = ['equipment', 'attributes', 'journey', 'active', 'battlePass', 'achievements', 'shortcuts', 'home']
 
-export function createEquipmentCommand(game) {
+// The rules only read the tables, so every game on the same tables shares them.
+// Building them takes tens of milliseconds; the start-up rehearsal pays for it.
+const rules = new WeakMap()
+export function prepareEquipmentRules(game) {
+    if (!rules.has(game.tables)) rules.set(game.tables, createEquipmentRules(game))
+    return rules.get(game.tables)
+}
+function createEquipmentRules(game) {
     const definitions = [],
         unresolved = [],
         achievements = achievementCatalogue(game.tables),
@@ -164,7 +171,10 @@ export function createEquipmentCommand(game) {
             },
         },
     )
-    const index = new RequestEffects(definitions)
+    return { index: new RequestEffects(definitions), unresolved }
+}
+export function createEquipmentCommand(game) {
+    const { index, unresolved } = prepareEquipmentRules(game)
     const program = {
         unresolved,
         repository: { open: (owner, context) => context.preparedSnapshot },
@@ -248,7 +258,7 @@ export function tryEquipmentCommand(game, session, entry, frame, request, handle
         !session.requestProjections?.has('journey.facts')
     )
         return
-    const snapshot = game.store.openRequest(String(session.id), { messageId: entry.id }),
+    const snapshot = game.store.openRequest(String(session.id), { messageId: entry.id, acceptedState: true }),
         base = snapshot.base()
     const quiet = ordinaryRequestQuiet(game, session, base, observed.now, now, ms, { handlesShortcuts: true })
     if (
@@ -262,7 +272,8 @@ export function tryEquipmentCommand(game, session, entry, frame, request, handle
         !quiet
     )
         return
-    const state = forkAchievementSources(base, queryDraft(base, true, true).state, true),
+    const draft = queryDraft(base, true, true),
+        state = forkAchievementSources(base, draft.state, true),
         projections = new RequestProjections(game, session, now),
         before = new Map(),
         after = [],
@@ -328,6 +339,7 @@ export function tryEquipmentCommand(game, session, entry, frame, request, handle
             if (quiet.idleClock) {
                 const home = work.get('home', 'head')
                 work.patch('home', 'head', { productionWork: { ...home.productionWork, settledAt: quiet.idleClock } })
+                state.home.productionWork.settledAt = quiet.idleClock
             }
             return invokeResourceHandler(handler, c, request)
         },
@@ -340,6 +352,8 @@ export function tryEquipmentCommand(game, session, entry, frame, request, handle
             preparedSnapshot: snapshot,
             messageId: entry.id,
             asyncCommit: !!isCurrent,
+            // What this command leaves is the next request's starting point.
+            acceptedState: () => draft.projection(true),
             prepareIndex(index, target) {
                 carryAchievementObservation(
                     base,
