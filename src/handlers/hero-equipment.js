@@ -1,3 +1,4 @@
+import { editHero, editHeroes } from '../roster-draft.js'
 import { markAchievementSource } from '../dirty-rows.js'
 import { ownedEntity, patchEntity } from '../request-entities.js'
 import { requestStateWrite } from '../request-writes.js'
@@ -26,9 +27,16 @@ import { ornamentInheritPlan } from '../ornament-inherit.js'
 import { ornamentSmeltPlan } from '../ornament-smelt.js'
 
 function ownedHero(state, id) {
-    const result = state.player.heros_info.heros.find((item) => item.guid === String(id))
+    const result = editHero(state, String(id))
     ensure(result, 'Hero not owned', ErrorCode.HeroNotExist)
     return result
+}
+function takeOff(state, ornament) {
+    editHeroes(
+        state,
+        (hero) => hero.oguid?.includes(ornament),
+        (hero) => (hero.oguid = hero.oguid.map((guid) => (guid === ornament ? 0 : guid))),
+    )
 }
 function counts(rows, fields) {
     const result = new Map()
@@ -368,9 +376,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         )
         const slot = config.type - 1
         // Both directions must be changed: HeroInfo.oguid and Ornament.wear_hero.
-        for (const other of c.state.player.heros_info.heros) {
-            if (other.oguid) other.oguid = other.oguid.map((guid) => (guid === item.guid ? 0 : guid))
-        }
+        takeOff(c.state, item.guid)
         hero.oguid ??= Array(5).fill(0)
         while (hero.oguid.length < 5) hero.oguid.push(0)
         const previous = c.state.ornaments.find((entry) => entry.guid === hero.oguid[slot])
@@ -434,15 +440,18 @@ export function registerHeroEquipment(on, publishEquipment) {
             ensure(hc, 'Hero configuration unavailable', ErrorCode.HeroNotExist)
             // The native quick list sorts by profession; it is not a wear ban.
             // Keep ownership transfer consistent with MoveSoulEssence.
-            for (const other of c.state.player.heros_info.heros) if (other.wguid === soul.guid) other.wguid = 0
+            editHeroes(
+                c.state,
+                (other) => other.wguid === soul.guid,
+                (other) => (other.wguid = 0),
+            )
             for (const old of souls) if (old.wear_hero === h.guid) old.wear_hero = '0'
             h.wguid = soul.guid
             soul.wear_hero = h.guid
         }
         h.oguid ??= Array(5).fill(0)
         for (const { item, slot } of selected) {
-            for (const other of c.state.player.heros_info.heros)
-                if (other.oguid) other.oguid = other.oguid.map((guid) => (guid === item.guid ? 0 : guid))
+            takeOff(c.state, item.guid)
             const old = c.state.ornaments.find((x) => x.guid === h.oguid[slot])
             if (old) old.wear_hero = '0'
             h.oguid[slot] = item.guid

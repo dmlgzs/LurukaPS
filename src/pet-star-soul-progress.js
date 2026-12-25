@@ -1,3 +1,4 @@
+import { uint64Text } from './uint64-text.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
@@ -31,7 +32,7 @@ function u64(value, allowZero, message) {
         message,
         ErrorCode.GameConfig,
     )
-    const n = BigInt(value)
+    const n = typeof value === 'string' ? uint64Text(value) : BigInt(value)
     ensure(n >= (allowZero ? 0n : 1n) && n <= 0xffffffffffffffffn, message, ErrorCode.GameConfig)
     return n
 }

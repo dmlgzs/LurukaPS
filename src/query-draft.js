@@ -3,7 +3,7 @@ import { copyFields } from './shared-draft.js'
 import { forkCombatJournal, carryDamageJournal, carryHistory, sameHistory } from './damage-journal.js'
 import { trackedRows, registerBagView, registerDraftView, readDraftField, readDraftBranch } from './dirty-rows.js'
 import { manageWorld, worldView, aliasWorldDraft } from './world-object-draft.js'
-import { managePets, petView, petProjection, aliasPetDraft } from './roster-draft.js'
+import { managePets, manageHeroes, petView, petProjection, aliasPetDraft } from './roster-draft.js'
 import { isEnergySnapshot } from './roster-index.js'
 
 export { readDraftField } from './dirty-rows.js'
@@ -98,6 +98,7 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
     const state = {},
         unread = new Map(),
         branches = new Map()
+    let heroes
     privateDrafts.add(state)
     for (const key of Object.keys(base)) {
         const { value, get: read } = Object.getOwnPropertyDescriptor(base, key)
@@ -109,6 +110,11 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
         }
         if (!read && (value === null || typeof value !== 'object')) {
             own(key, value)
+            continue
+        }
+        if (local && scope === 'player.heros_info' && key === 'heros' && Object.isFrozen(base[key] ?? {})) {
+            own(key, base[key])
+            heroes = manageHeroes(state, copyData)
             continue
         }
         const get = () => {
@@ -139,12 +145,14 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
         return value
     }
     function borrowed(key) {
+        if (key === 'heros' && heroes?.open()) return heroes.rows === heroes.base
         return unread.has(key) && Object.getOwnPropertyDescriptor(state, key)?.get === unread.get(key)
     }
     // Do not invoke the writable accessors just to compare or publish a read.
     function view(key) {
         if (key === 'worldObjects') return worldView(state)
         if (key === 'pets') return petView(state)
+        if (key === 'heros' && heroes?.open()) return heroes.rows
         return state[key]
     }
     function unchanged(except, excludeRoots = false) {

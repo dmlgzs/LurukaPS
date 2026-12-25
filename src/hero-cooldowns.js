@@ -8,7 +8,7 @@ import { boundedSet } from './combat-state.js'
 import { replaceCooldown } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { petView } from './roster-draft.js'
+import { petView, heroView } from './roster-draft.js'
 
 const object = (v) => v && typeof v === 'object' && !Array.isArray(v)
 const uint = (n) => Number.isSafeInteger(n) && n >= 0
@@ -209,7 +209,7 @@ function publishCooldowns(c, readyActors) {
     ensure(uint(nowMs), 'Hero cooldown sync anchor is malformed', ErrorCode.GameConfig)
     const manager = activeFormationManager(c.state),
         group = manager?.groups.find((g) => g.id === manager.cur_group),
-        known = new Map([...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].map((h) => [h.guid, h])),
+        known = new Map([...heroView(c.state), ...temporaryHeroes(c.state)].map((h) => [h.guid, h])),
         pets = new Map([...petView(c.state), ...temporaryPets(c.state)].map((pet) => [pet.guid, pet])),
         shift = saved.paused_at_ms === undefined ? 0n : BigInt(Math.max(0, nowMs - saved.paused_at_ms))
     const pending = { ...saved.pending_charges }

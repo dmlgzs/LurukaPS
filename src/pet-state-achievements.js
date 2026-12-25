@@ -1,4 +1,4 @@
-import { petView } from './roster-draft.js'
+import { petView, heroView } from './roster-draft.js'
 import { captureTalentTier } from './capture-talent-progress.js'
 import { effectiveFormationManager } from './formation-scope.js'
 import { parsePetGuid } from './pet-guid.js'
@@ -157,7 +157,7 @@ export function petStateAchievementValue(tables, state, tokens, facts = new Map(
     if (!facts.has(key)) {
         const manager = effectiveFormationManager(state),
             group = manager?.groups?.find((row) => row.id === manager.cur_group),
-            heroes = new Map((state.player.heros_info?.heros ?? []).map((hero) => [hero.guid, hero])),
+            heroes = new Map(((state.player.heros_info && heroView(state)) ?? []).map((hero) => [hero.guid, hero])),
             carried = new Map(),
             counts = new Map()
         for (const slot of group?.heros ?? []) {

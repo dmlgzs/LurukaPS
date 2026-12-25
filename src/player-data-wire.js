@@ -1,8 +1,10 @@
+import { isQueryDraft, readDraftField } from './query-draft.js'
 import { projectCurrentBag } from './current-bag-presentation.js'
 import { heroSystemSkillLevels } from './hero-equipment.js'
 
 function heroSkillPresentation(tables, value) {
-    const heroes = value?.heros_info?.heros
+    const info = value?.heros_info,
+        heroes = info && readDraftField(info, 'heros')
     if (!Array.isArray(heroes) || !heroes.length) return value
     let changed = false
     const projected = heroes.map((hero) => {
@@ -26,7 +28,12 @@ function heroSkillPresentation(tables, value) {
         changed = true
         return { ...hero, system_skill_levels: levels }
     })
-    return changed ? { ...value, heros_info: { ...value.heros_info, heros: projected } } : value
+    if (!changed && !isQueryDraft(info)) return value
+    // Encoding must not copy the roster into the request.
+    const view = {}
+    for (const key of Object.keys(info)) view[key] = readDraftField(info, key)
+    if (changed) view.heros = projected
+    return { ...value, heros_info: view }
 }
 
 // The shared technology wallet is mirrored in server attributes for accounting.

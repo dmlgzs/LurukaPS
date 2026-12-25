@@ -1,5 +1,6 @@
 import { invalidateTrackedHeroes, observeAcceptedHeroVitals } from './medicine-state.js'
 import { numericGeneAttributes } from './pet-gene-numeric.js'
+import { equalData } from './plain-data.js'
 import { petView } from './roster-draft.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { isQueryDraft } from './query-draft.js'
@@ -324,15 +325,15 @@ function sharedHeroModules(tables, state, hero) {
         equipment = soul ? [soul, ...worn] : worn,
         totem = [...actorTotemAttributes(tables, state, hero, 'hero')].join(),
         known = heroAttributes.get(hero)
-    // A sealed item cannot have changed; a request's own copy may be edited again.
-    if (!equipment.every(Object.isFrozen)) return calculate()
     if (
         known?.tables === tables &&
         known.totem === totem &&
         known.equipment.length === equipment.length &&
-        known.equipment.every((item, slot) => item === equipment[slot])
+        known.equipment.every((item, slot) => item === equipment[slot] || equalData(item, equipment[slot]))
     )
         return known.info
+    // A request's own copy of an item may be edited again after this.
+    if (!equipment.every(Object.isFrozen)) return calculate()
     const info = sealed(calculate())
     heroAttributes.set(hero, { tables, totem, equipment, info })
     return info

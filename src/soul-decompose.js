@@ -1,3 +1,4 @@
+import { heroView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { parseRewards } from './rewards.js'
@@ -34,8 +35,7 @@ export function soulDecomposePlan(tables, state, guids) {
         )
         ensure(!item.lock, 'Soul essence is locked', ErrorCode.LockSoulEssence)
         ensure(
-            (!item.wear_hero || item.wear_hero === '0') &&
-                !state.player.heros_info.heros.some((hero) => hero.wguid === guid),
+            (!item.wear_hero || item.wear_hero === '0') && !heroView(state).some((hero) => hero.wguid === guid),
             'Soul essence is equipped',
             ErrorCode.SoulEssenceOnWear,
         )

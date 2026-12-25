@@ -1,4 +1,4 @@
-import { petView } from './roster-draft.js'
+import { petView, heroView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { parseFinishCondition } from './finish-condition-parser.js'
 import { ensure } from './handlers/common.js'
@@ -38,7 +38,7 @@ export function noviceTaskValue(tables, state, row, conditionTokens) {
         case 2004:
             return state.player.basic_info.lv
         case 13002:
-            return state.player.heros_info.heros.filter((h) => !h.trail && h.hero_lv >= p[0]).length
+            return heroView(state).filter((h) => !h.trail && h.hero_lv >= p[0]).length
         case 13006:
             if (p[0] !== 0) return null
             return state.player.soulessence_infos.soulessences.filter((s) => s.id > 0 && s.lv >= p[1]).length

@@ -1,3 +1,4 @@
+import { heroView } from './roster-draft.js'
 import { starterProfileMode } from './starter-profile.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -52,7 +53,7 @@ export function ensureAppearance(tables, state) {
         // Current HeroStore.HasHeroClothing/InitHeroClothing treat a row with
         // clothingid == hero as the universally available base appearance.
         // Mirror that only for actually owned heroes; never add other skins.
-        for (const hero of state.player.heros_info.heros) {
+        for (const hero of heroView(state)) {
             const base = catalog.skins.get(hero.conf_id)
             if (base?.hero !== hero.conf_id) continue
             const owned = (state.unlockedHeroSkins[hero.conf_id] ??= [])
@@ -64,7 +65,9 @@ export function ensureAppearance(tables, state) {
     state.unlockedClothes = [...new Set([...(state.unlockedClothes ?? []), ...catalog.clothes.keys()])]
     state.unlockedHeroSkins ??= {}
     const owned = new Set(
-        state.player.heros_info.heros.filter((hero) => !hero.type || hero.type === 1).map((hero) => hero.conf_id),
+        heroView(state)
+            .filter((hero) => !hero.type || hero.type === 1)
+            .map((hero) => hero.conf_id),
     )
     for (const row of catalog.skins.values()) {
         if (!owned.has(row.hero)) continue

@@ -1,4 +1,5 @@
-import { petView, editPet, editPets } from '../roster-draft.js'
+import { readDraftField } from '../dirty-rows.js'
+import { petView, editPet, editPets, heroView, editHeroes } from '../roster-draft.js'
 import { reconcileMedicineContext } from '../medicine-state.js'
 import { settleCombatEnergy } from '../combat-energy.js'
 import { registerHeroEquipment } from './hero-equipment.js'
@@ -29,7 +30,9 @@ export function registerCollection(on) {
         syncBattle(c)
     }
     const syncEquipment = (c) => {
-        syncPlayer(c, { heros_info: c.state.player.heros_info, soulessence_infos: c.state.player.soulessence_infos })
+        // Sending the souls must not copy them into the request.
+        const soulessence_infos = readDraftField(c.state.player, 'soulessence_infos')
+        syncPlayer(c, { heros_info: c.state.player.heros_info, soulessence_infos })
         syncPets(c)
         syncBattle(c)
     }
@@ -83,8 +86,11 @@ export function registerCollection(on) {
         for (const id of petIds) prepareFormationPet(c, pet(c.state, id))
         // Clear all selected assignments first so simultaneous pet swaps cannot
         // detach a pet that was already moved earlier in the same batch.
-        for (const h of c.state.player.heros_info.heros)
-            if (heroIds.includes(h.guid) || petIds.includes(h.pet_id)) h.pet_id = '0'
+        editHeroes(
+            c.state,
+            (h) => heroIds.includes(h.guid) || petIds.includes(h.pet_id),
+            (h) => (h.pet_id = '0'),
+        )
         editPets(
             c.state,
             (p) => heroIds.includes(p.hero_id) || petIds.includes(p.guid),
@@ -130,7 +136,7 @@ export function registerCollection(on) {
             // 5982. Old saved bindings can still retain that work reference.
             const ids = new Set()
             for (const slot of target.heros ?? []) {
-                const owner = c.state.player.heros_info.heros.find((entry) => entry.guid === slot.hero_id)
+                const owner = heroView(c.state).find((entry) => entry.guid === slot.hero_id)
                 for (const id of [slot.pet_id, owner?.pet_id]) if (id && id !== '0') ids.add(id)
             }
             for (const id of ids) prepareFormationPet(c, pet(c.state, id))
@@ -179,7 +185,11 @@ export function registerCollection(on) {
             (x) => x.hero_id === h.guid,
             (x) => (x.hero_id = '0'),
         )
-        for (const x of c.state.player.heros_info.heros) if (p && x.pet_id === p.guid) x.pet_id = '0'
+        editHeroes(
+            c.state,
+            (x) => p && x.pet_id === p.guid,
+            (x) => (x.pet_id = '0'),
+        )
         h.pet_id = p?.guid || '0'
         if (p) p.hero_id = h.guid
         reconcileFormationPets(c.state)
@@ -194,7 +204,11 @@ export function registerCollection(on) {
         const e = r.guid ? es.find((e) => e.guid === r.guid) : null
         ensure(!r.guid || e, 'Soul essence not owned')
         for (const x of es) if (x.wear_hero === h.guid) x.wear_hero = '0'
-        for (const x of c.state.player.heros_info.heros) if (e && x.wguid === e.guid) x.wguid = 0
+        editHeroes(
+            c.state,
+            (x) => e && x.wguid === e.guid,
+            (x) => (x.wguid = 0),
+        )
         h.wguid = e?.guid || 0
         if (e) e.wear_hero = h.guid
         // Current SoulEssenceManager's successful6046 callback refreshes its

@@ -1,5 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
-import { editPet, petView } from '../roster-draft.js'
+import { editPet, petView, editHero } from '../roster-draft.js'
 import { readDraftField } from '../dirty-rows.js'
 export class GameError extends Error {
     constructor(message, code = ErrorCode.InvalidArgument) {
@@ -18,7 +18,7 @@ export function textValue(value, max = 64) {
     return value
 }
 export function hero(s, id) {
-    const h = s.player.heros_info.heros.find((h) => h.guid === String(id))
+    const h = editHero(s, String(id))
     ensure(h, 'Hero not owned')
     return h
 }

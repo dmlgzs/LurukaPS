@@ -1,3 +1,4 @@
+import { uint64Text } from './uint64-text.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import policy from '../configs/hero-favor-ownership-policy.json' with { type: 'json' }
@@ -14,7 +15,7 @@ function identity(value) {
         'Invalid owned hero favorability identity',
         ErrorCode.GameConfig,
     )
-    const result = BigInt(value)
+    const result = typeof value === 'string' ? uint64Text(value) : BigInt(value)
     ensure(
         result > 0n && result <= 0xffffffffffffffffn,
         'Hero favorability identity outside uint64',

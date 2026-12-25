@@ -1,3 +1,4 @@
+import { heroView } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -51,7 +52,7 @@ export function heroRankProgressValue(tables, state, tokens, facts = new Map()) 
     const [, rank] = tokens,
         key = `hero-rank:${rank}`
     if (facts.has(key)) return facts.get(key)
-    const heroes = state.player?.heros_info?.heros
+    const heroes = state.player?.heros_info && heroView(state)
     ensure(Array.isArray(heroes), 'Invalid permanent hero roster', ErrorCode.GameConfig)
     const guids = new Set(),
         configs = new Set(),

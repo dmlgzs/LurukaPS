@@ -13,7 +13,11 @@ export function petGuidOwner(state) {
     ensure(positive(owner), 'Permanent pet owner identity is unavailable', ErrorCode.GameConfig)
     return owner
 }
+// The parts of an identity are shared by everyone who asks for them.
+const parsed = new Map()
 export function parsePetGuid(value) {
+    const kept = typeof value === 'string' && parsed.get(value)
+    if (kept) return kept
     const text = String(value)
     ensure(
         /^\d+$/.test(text) &&
@@ -22,13 +26,18 @@ export function parsePetGuid(value) {
         'Invalid pet identity',
         ErrorCode.GameConfig,
     )
-    const id = BigInt(text)
-    return {
-        guid: id.toString(),
-        type: Number(id >> 56n),
-        index: Number((id >> 32n) & 0xffffffn),
-        ownerId: Number(id & 0xffffffffn),
+    const id = BigInt(text),
+        result = Object.freeze({
+            guid: id.toString(),
+            type: Number(id >> 56n),
+            index: Number((id >> 32n) & 0xffffffn),
+            ownerId: Number(id & 0xffffffffn),
+        })
+    if (typeof value === 'string') {
+        if (parsed.size >= 8192) parsed.clear()
+        parsed.set(value, result)
     }
+    return result
 }
 export function isCanonicalPetGuid(value, ownerId) {
     const id = parsePetGuid(value)

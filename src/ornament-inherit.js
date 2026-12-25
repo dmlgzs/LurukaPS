@@ -1,3 +1,4 @@
+import { heroView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -28,7 +29,7 @@ export function ornamentInheritPlan(tables, state, request) {
     ensure(candidate.quality > current.quality, 'Candidate quality must exceed current quality')
     ensure(
         (!candidate.wear_hero || candidate.wear_hero === '0') &&
-            !state.player.heros_info.heros.some((hero) => hero.oguid?.includes(candidate.guid)),
+            !heroView(state).some((hero) => hero.oguid?.includes(candidate.guid)),
         'Quality candidate is equipped',
         ErrorCode.EquipOrnament,
     )

@@ -10,7 +10,7 @@ import { combatFloatPropertyValue } from './npc-kibo-properties.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/combat-energy-policy.json' with { type: 'json' }
-import { petView } from './roster-draft.js'
+import { petView, heroView } from './roster-draft.js'
 import { battleDerived } from './battle-resident.js'
 import { requestStateWrite } from './request-writes.js'
 
@@ -44,9 +44,7 @@ function energyActors(c, battle) {
     const { heroIds, activePets, key } = battleDerived(c, 'energy-roster', (state) => energyRoster(c.tables, state))
     if (battle.energyModel === 3 && battle.energyActorKey === key && battle.energySpecs)
         return specMap(battle.energySpecs)
-    const heroes = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].filter((hero) =>
-            heroIds.has(hero.guid),
-        ),
+    const heroes = [...heroView(c.state), ...temporaryHeroes(c.state)].filter((hero) => heroIds.has(hero.guid)),
         modules = heroes.map((hero) => heroModules(c.tables, c.state, hero)),
         specs = new Map()
     const add = (id, info, kind, owner = id) => {

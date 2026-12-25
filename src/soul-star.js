@@ -1,3 +1,4 @@
+import { heroView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -40,8 +41,7 @@ export function planSoulStar(tables, state, request) {
         ensure(!item.zombie, 'Preview soul essence cannot be consumed', ErrorCode.SoulEssenceComCostEmpty)
         ensure(!item.lock, 'Soul refinement material is locked', ErrorCode.SoulEssenceCostLock)
         ensure(
-            (!item.wear_hero || item.wear_hero === '0') &&
-                !state.player.heros_info.heros.some((hero) => hero.wguid === guid),
+            (!item.wear_hero || item.wear_hero === '0') && !heroView(state).some((hero) => hero.wguid === guid),
             'Soul refinement material is equipped',
             ErrorCode.WearSoulEssence,
         )

@@ -1,3 +1,4 @@
+import { heroView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { parseRewards } from './rewards.js'
@@ -35,8 +36,7 @@ export function ornamentStarPlan(tables, state, request) {
         ensure(item, 'Ornament material not owned', ErrorCode.OrnamentNotExist)
         ensure(!item.lock, 'Ornament material is locked', ErrorCode.LockOrnament)
         ensure(
-            (!item.wear_hero || item.wear_hero === '0') &&
-                !state.player.heros_info.heros.some((hero) => hero.oguid?.includes(guid)),
+            (!item.wear_hero || item.wear_hero === '0') && !heroView(state).some((hero) => hero.oguid?.includes(guid)),
             'Ornament material is equipped',
             ErrorCode.EquipOrnament,
         )

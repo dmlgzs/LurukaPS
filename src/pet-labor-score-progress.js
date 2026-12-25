@@ -53,6 +53,33 @@ export function petLaborScoreRule(tables, tokens) {
     const data = model(tables)
     return data.jobs.has(tokens[1]) && data.grades.has(tokens[2])
 }
+// The grades of a pet, or undefined for a layout that cannot be trusted. Those
+// of a sealed pet stay as they are.
+const laborGrades = new WeakMap()
+function petLabor(data, pet) {
+    const known = laborGrades.get(pet)
+    if (known?.data === data) return known.jobs
+    const jobs = new Map(),
+        list = pet.labor_infos,
+        valid =
+            Array.isArray(list) &&
+            list.every((row) => {
+                if (
+                    !row ||
+                    !data.jobs.has(row.labor_id) ||
+                    jobs.has(row.labor_id) ||
+                    !uint(row.labor_grade) ||
+                    (row.labor_grade !== 0 && !data.grades.has(row.labor_grade))
+                )
+                    return false
+                jobs.set(row.labor_id, row.labor_grade)
+                return true
+            })
+    if (!valid) return
+    if (Object.isFrozen(pet) && Object.isFrozen(list) && list.every(Object.isFrozen))
+        laborGrades.set(pet, { data, jobs })
+    return jobs
+}
 function laborFacts(tables, state) {
     const data = model(tables),
         owner = petGuidOwner(state),
@@ -115,23 +142,8 @@ function laborFacts(tables, state) {
             warn(state, 'unavailable-pet-definition')
             continue
         }
-        const jobs = new Map(),
-            list = pet.labor_infos
-        if (
-            !Array.isArray(list) ||
-            !list.every((row) => {
-                if (
-                    !row ||
-                    !data.jobs.has(row.labor_id) ||
-                    jobs.has(row.labor_id) ||
-                    !uint(row.labor_grade) ||
-                    (row.labor_grade !== 0 && !data.grades.has(row.labor_grade))
-                )
-                    return false
-                jobs.set(row.labor_id, row.labor_grade)
-                return true
-            })
-        ) {
+        const jobs = petLabor(data, pet)
+        if (!jobs) {
             warn(state, 'unverified-labor-layout')
             continue
         }

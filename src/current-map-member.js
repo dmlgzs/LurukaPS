@@ -1,4 +1,4 @@
-import { petView } from './roster-draft.js'
+import { petView, heroView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
@@ -55,7 +55,7 @@ export function currentMapFormation(state, options) {
         const requested = options.hero,
             trial = state.npcArenaTrialTrainer,
             registered =
-                state.player.heros_info.heros.find((hero) => hero.guid === requested.guid) ??
+                heroView(state).find((hero) => hero.guid === requested.guid) ??
                 (trial && trial.map_id === state.world.map_id && trial.duel_id === state.multiCampaign?.duel_id
                     ? trial.hero
                     : undefined)
@@ -82,7 +82,7 @@ export function currentMapFormation(state, options) {
             'Map member active formation is unavailable',
             ErrorCode.GameConfig,
         )
-        const available = [...state.player.heros_info.heros, ...temporaryHeroes(state)],
+        const available = [...heroView(state), ...temporaryHeroes(state)],
             selected = formation.heros.filter((slot) => slot.hero_id && String(slot.hero_id) !== '0'),
             ids = new Set()
         slots = selected
