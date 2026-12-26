@@ -145,7 +145,20 @@ test('seven-day current sources unlock all seven pages and 10771 grants the 35-t
             protocol.encode = encode
         }
         assert.deepEqual(f.state().activities[70001], before)
+        assert(!f.state().player.heros_info.heros.some((h) => h.conf_id === 101008))
         const packets = f.call('GetNDayReward', total)
+        const owner = f.state().player.heros_info.heros.find((h) => h.conf_id === 101008).guid
+        const vitals = f.state().player.heros_info.battle_infos.find((h) => h.hero_id === owner)
+        assert(vitals.hp > 0)
+        const contains = (id, match) =>
+            packets.findIndex((p) => p.id === id && match(protocol.decode(protocol.byId.get(id).rsp, p.payload)))
+        const profile = contains(5008, (d) =>
+            d.heros_info?.heros?.some((h) => h.guid === owner && h.conf_id === 101008),
+        )
+        const attrs = contains(10006, (d) => d.heros.some((h) => h.hero_guid === owner))
+        const life = contains(10009, (d) => d.infos.some((h) => h.uuid === owner && h.hp === vitals.hp))
+        const ack = packets.findIndex((p) => p.id === 10771)
+        assert(profile >= 0 && profile < attrs && attrs < life && life < ack)
         const sync = decode(packets, 'SCProtoNDayInfoSync')
         assert.equal(sync.total_count, 35)
         assert.equal(sync.total_infos[0].state, 2)

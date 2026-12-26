@@ -6,6 +6,57 @@ import { grantRewards } from '../src/rewards.js'
 import { heroModules, petModules } from '../src/battle.js'
 import { ErrorCode } from '../src/error-codes.js'
 
+test('a GM grant initializes the new permanent hero before ACK and leaves the original wounded hero intact', () => {
+    const f = petModelFixture('granted-hero-vitals')
+    try {
+        const grant = () => f.call('GMCommand', { command: Buffer.from('give 1 107002 1').toString('base64') })
+        f.store.transact(f.session.id, 0, (s) => {
+            s.player.heros_info.battle_infos[0].hp = 1
+        })
+        const saved = structuredClone(f.state().player.heros_info.battle_infos[0])
+        const packet = f.game.packet
+        f.game.packet = function (name, ...args) {
+            if (name === 'CSProtoHeroAttrInfoSync') throw Error('grant-actor-codec')
+            return packet.call(this, name, ...args)
+        }
+        const before = structuredClone(f.state())
+        try {
+            assert.throws(grant, /grant-actor-codec/)
+        } finally {
+            f.game.packet = packet
+        }
+        assert.deepEqual(f.state(), before)
+        const packets = grant()
+        const profiles = f.state().player.heros_info
+        const hero = profiles.heros.find((h) => h.conf_id === 107002)
+        const life = profiles.battle_infos.find((h) => h.hero_id === hero.guid)
+        assert(life.hp > 0)
+        assert.deepEqual(
+            profiles.battle_infos.find((h) => h.hero_id === saved.hero_id),
+            saved,
+        )
+        const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+        const info = packets.findIndex(
+            (p) => p.id === 5008 && decode(p).heros_info?.heros?.some((h) => h.guid === hero.guid),
+        )
+        const attr = packets.findIndex((p) => p.id === 10006)
+        const vitals = packets.findIndex((p) => p.id === 10009)
+        assert(info >= 0 && info < attr && attr < vitals && vitals < packets.findIndex((p) => p.id === 19901))
+        assert.deepEqual(
+            decode(packets[attr]).heros.map((h) => h.hero_guid),
+            [hero.guid],
+        )
+        assert.deepEqual(
+            decode(packets[vitals]).infos.map((h) => [h.uuid, h.hp]),
+            [[hero.guid, life.hp]],
+        )
+        assert(!grant().some((p) => p.id === 10006 || p.id === 10009))
+        assert.equal(f.state().player.heros_info.battle_infos.length, profiles.battle_infos.length)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('combat blocks paid hero and soul growth before mutation and permits the same level request after reset', () => {
     const f = petModelFixture('hero-growth-battle')
     try {

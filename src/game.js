@@ -779,6 +779,24 @@ function priorIds(rows = [], field = 'guid') {
     let ids = Object.isFrozen(rows) ? undefined : read()
     return () => (ids ??= read())
 }
+
+// Permanent rewards append to the roster. A number of producers (notably
+// gacha) already initialized the actors. Only schedule those still missing
+// vitals, once after all grants in this transaction have settled.
+function includeNewHeroActors(c, previousLength) {
+    const heroes = heroView(c.state)
+    if (heroes.length <= previousLength) return
+    const vitals = readDraftField(readDraftBranch(c.state.player, 'heros_info'), 'battle_infos')
+    for (let i = previousLength; i < heroes.length; i++) {
+        const hero = heroes[i]
+        if (hero.trail || hero.abyss || vitals.some((row) => row.hero_id === hero.guid)) continue
+        const update = (c.heroGrowth ??= { owners: new Set() })
+        update.owners.add(hero.guid)
+        update.skipHeroProfile = false
+        update.attributesChanged = true
+        update.skillsOnly = false
+    }
+}
 // Writers replace these ledgers. A private whole-player draft (e.g. mail)
 // can also replace an unchanged ledger, so verify only on identity change.
 function ledgerChanged(previous, current) {
@@ -2662,6 +2680,7 @@ export class Game {
                     bagBefore = inventoryBefore(bag)
                     upgradeInventory(state, bag.items)
                 }
+                const heroCountBefore = heroView(state).length
                 const petIdsBefore = priorIds(petView(state))
                 const eggIdsBefore = priorIds(readDraftField(state, 'petEggs') || [])
                 const ornamentIdsBefore = priorIds(readDraftField(state, 'ornaments') || [])
@@ -3090,6 +3109,7 @@ export class Game {
                       : []
                 if (isolated && boxMove?.addedBox)
                     petSync.push(this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }))
+                includeNewHeroActors(context, heroCountBefore)
                 if (updatedPet && petSync.length) {
                     if (!isolated || growth.attributesChanged)
                         syncBattle(
@@ -3217,7 +3237,8 @@ export class Game {
                         readDraftBranch(state.player, 'heros_info'),
                         'battle_infos',
                     ).filter((row) => owners.has(row.hero_id))
-                    playerDelta.heros_info = { heros, battle_infos }
+                    const other = context.battleHeroUpdates?.filter((row) => !owners.has(row.guid))
+                    playerDelta.heros_info = { heros: other?.length ? [...other, ...heros] : heros, battle_infos }
                 }
                 if (snapshot) assetsBefore.delete(state)
                 if (original) {
