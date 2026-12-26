@@ -1223,7 +1223,7 @@ export class Game {
         registerItems(on, store)
         registerSnackBags(on)
         registerSoulStoryRecords(on)
-        this.shopGoodsTips = registerShops(on, tables)
+        this.shops = registerShops(on, tables)
         registerHome(on, tables)
         registerWorldCollection(on)
         registerHomeDorm(on, tables)
@@ -1874,6 +1874,7 @@ export class Game {
             )
             session.entered = true
             session.abyssRotationWatch = abyssRotationWatch(this.tables, now)
+            session.shopRefreshAt = this.shops.catalog.refreshCalendar(now).next
             recordEntryWork(this, session, now)
             // Only arena or room restoration needs another detached save.
             const activeState = resumeArena ? this.store.load(session.id).state : undefined,
@@ -3580,7 +3581,11 @@ export class Game {
             plan = this.maintenancePlan(current, session, id, now, arenaNowMs, token)
         // The rotation is a client cache transition, independent of a save
         // mutation. Prepare both packets before any due maintenance commits.
-        let refresh, watch
+        let refresh, watch, shopClock, shopPacket
+        if (session?.entered && now >= session.shopRefreshAt && this.abyssTickOwners.get(id) === session) {
+            shopClock = this.shops.catalog.refreshCalendar(now)
+            if (shopClock.payload.data.length) shopPacket = this.packet('SCProtoShopRefreshTimeNtf', shopClock.payload)
+        }
         if (session?.entered && now >= session.abyssRotationWatch?.next && this.abyssTickOwners.get(id) === session) {
             watch = abyssRotationWatch(this.tables, now)
             const data = abyssDataSnapshot(this.tables, current, now)
@@ -3593,6 +3598,8 @@ export class Game {
         }
         if (!plan) {
             if (watch) session.abyssRotationWatch = watch
+            if (shopClock) session.shopRefreshAt = shopClock.next
+            if (shopPacket) (refresh ??= []).push(shopPacket)
             return refresh ?? []
         }
         const {
@@ -4068,6 +4075,8 @@ export class Game {
                     : undefined,
             }),
         )
+        if (shopClock) session.shopRefreshAt = shopClock.next
+        if (shopPacket) result.push(shopPacket)
         if (!watch) return result
         session.abyssRotationWatch = watch
         // Expiring a running room may already have emitted the full list.
@@ -4149,6 +4158,7 @@ export class Game {
         // the first ordinary request; no work is moved into another request.
         const achievementSlot = Symbol('achievement')
         const globalLevel = worldLevelLogin(this.tables, state)
+        const shopClock = this.shops.catalog.refreshCalendar(now)
         const ecologyPackets = []
         publishSceneEcology({
             state,
@@ -4201,6 +4211,7 @@ export class Game {
         yield
         packets.push(
             this.packet('CSProtoRedPointSync', redPointSnapshot(state)),
+            ...(shopClock.payload.data.length ? [this.packet('SCProtoShopRefreshTimeNtf', shopClock.payload)] : []),
             // PageAbbysMain.OnPreOpen reads mode lists immediately after its
             // asynchronous11449 request. Prime the registered11450 consumer
             // after player entry, including reconnects, before the first page.
@@ -4213,7 +4224,7 @@ export class Game {
             ...(cultClock ? [this.packet('SCProtoPausableClockSync', cultClock)] : []),
             ...(worldClock ? [this.packet('SCProtoPausableClockSync', worldClock)] : []),
             this.packet('SCProtoWorldDifficultyInfo', worldDifficultySnapshot(this.tables, state)),
-            this.packet('SCProtoShopGoodsTipSync', this.shopGoodsTips.snapshot(state)),
+            this.packet('SCProtoShopGoodsTipSync', this.shops.tips.snapshot(state)),
             ...(state.trialGroup ||
             state.cultTrial?.heroes?.length ||
             state.cultTrialPreparation ||
@@ -4516,6 +4527,7 @@ export class Game {
         if (!work.commit(entry.id, () => this.legacyMatchTeams.onLogin(session.id))) return
         session.entered = true
         session.abyssRotationWatch = abyssRotationWatch(this.tables, now)
+        session.shopRefreshAt = this.shops.catalog.refreshCalendar(now).next
         recordEntryWork(this, session, now)
         return output
     }

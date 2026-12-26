@@ -102,5 +102,5 @@ export function registerShops(on, tables) {
         c.push('SCProtoShopInfoSync', { shop_id: r.shop_id, shop_info: catalog.info(r.shop_id, c.state, c.now) })
         return { shop_id: r.shop_id, rewards }
     })
-    return tips
+    return { catalog, tips }
 }

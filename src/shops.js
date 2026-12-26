@@ -97,6 +97,69 @@ export class ShopCatalog {
         this.slots = new Map(tables.get('shop_slot').map((s) => [s.slotId, s]))
         this.goods = new Map(tables.get('goods').map((g) => [g.goodsId, g]))
         this.hour = Number(tables.get('game').find((x) => x.title === 'DAILY_REFRESH_TIME')?.value ?? 4)
+        this.refreshWarnings = new Set()
+    }
+    // 6076 registers the next stock boundary, independent of purchases and
+    // personal unlocks. A mixed shop can have daily, weekly and monthly slots.
+    refreshCalendar(now) {
+        const cached = this.calendar
+        if (cached && now >= cached.from && now < cached.next) return cached
+        const data = [],
+            windows = new Map()
+        let next = Infinity
+        for (const shop of this.shops.values()) {
+            try {
+                const items = this.members(shop)
+                    .ids.map((id) => this.slots.get(id))
+                    .filter((slot) => slot?.slotType === 1)
+                    .map((slot) => this.goods.get(slot.slotParam))
+                    .filter((goods) => goods && goods.refreshType !== 1)
+                if (!items.length) continue
+                const period = this.schedule(shop)
+                if (period.end && now >= period.end) continue
+                if (now < period.start) {
+                    next = Math.min(next, period.start)
+                    continue
+                }
+                let deadline = Infinity
+                for (const item of items) {
+                    const { start, end } = this.schedule(item)
+                    if (end && now >= end) continue
+                    if (now < start) {
+                        next = Math.min(next, start)
+                        continue
+                    }
+                    const key = item.refreshType + ':' + item.refreshTypeParam
+                    if (!windows.has(key)) windows.set(key, refreshWindow(item, now, this.hour).end)
+                    deadline = Math.min(deadline, windows.get(key), end || Infinity, period.end || Infinity)
+                }
+                if (!Number.isSafeInteger(deadline) || deadline <= now || deadline > 0xffffffff) continue
+                data.push({ shop_id: shop.shopId, begin_time: 0, end_time: deadline, shop_items: [] })
+                next = Math.min(next, deadline)
+            } catch (error) {
+                // An unsupported period cannot prevent login. The regular
+                // query and purchase handlers still enforce their own checks.
+                if (![ErrorCode.GameConfig, ErrorCode.InvalidLogic, ErrorCode.InvalidProtoID].includes(error.code))
+                    throw error
+                if (!this.refreshWarnings.has(shop.shopId)) {
+                    this.refreshWarnings.add(shop.shopId)
+                    console.warn('[shop-refresh]', { shopId: shop.shopId, reason: error.message })
+                }
+            }
+        }
+        return (this.calendar = { from: now, next, payload: { data } })
+    }
+    members(shop) {
+        this.slotLists ??= new WeakMap()
+        const saved = this.slotLists.get(shop)
+        if (saved && saved.source === shop.goodsList) return saved
+        const ids = String(shop.goodsList || '')
+            .split('|')
+            .filter(Boolean)
+            .map(Number)
+        const list = { source: shop.goodsList, ids, slots: new Set(ids) }
+        this.slotLists.set(shop, list)
+        return list
     }
     schedule(row) {
         const launch = row.launchType ?? 0
@@ -124,7 +187,7 @@ export class ShopCatalog {
         return { config: shop, start, end, open }
     }
     item(shop, id, state, now) {
-        ensure(String(shop.goodsList).split('|').map(Number).includes(id), 'Slot does not belong to this shop')
+        ensure(this.members(shop).slots.has(id), 'Slot does not belong to this shop')
         const slot = this.slots.get(id)
         ensure(slot?.slotType === 1, 'Unsupported shop slot type', ErrorCode.InvalidProtoID)
         const goods = this.goods.get(slot.slotParam)
@@ -161,11 +224,9 @@ export class ShopCatalog {
     }
     info(id, state, now) {
         const shop = this.shop(id, state, now)
-        const items = String(shop.open ? shop.config.goodsList || '' : '')
-            .split('|')
-            .filter(Boolean)
-            .map(Number)
-            .map((slot) => this.item(shop.config, slot, state, now).wire)
+        const items = shop.open
+            ? this.members(shop.config).ids.map((slot) => this.item(shop.config, slot, state, now).wire)
+            : []
         return { shop_id: id, shop_items: items, begin_time: shop.start, end_time: shop.end }
     }
 }
