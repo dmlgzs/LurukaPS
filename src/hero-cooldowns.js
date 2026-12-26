@@ -46,6 +46,11 @@ function row(value) {
             BigInt(value.cd_time_p) >= BigInt(value.begin_time) &&
             uint(value.cd) &&
             value.cd <= 0xffffffff &&
+            (value.window_ms === undefined ||
+                (uint(value.window_ms) &&
+                    value.window_ms > 0 &&
+                    value.window_ms <= 0xffffffff &&
+                    value.charge_count !== undefined)) &&
             (value.charge_count === undefined ||
                 (uint(value.charge_count) &&
                     uint(value.charge_max) &&
@@ -90,9 +95,9 @@ function petBindings(c, pet) {
 function recordCooldown(c, guid, request) {
     const skill = request.skill,
         logic = arenaSkillLogic(c.tables, skill.skill_id)
-    const charged = logic?.coolDownCount > 0 && logic.coolDownHint === 0
-    // Windowed combos/dodges and externally replenished magazines have other
-    // native semantics. Their cast deadline alone does not prove regeneration.
+    // Negative hints are externally replenished. A positive hint is a
+    // first-cast window, not a sequence of individual recharge periods.
+    const charged = logic?.coolDownCount > 0 && uint(logic.coolDownHint) && logic.coolDownHint <= 0xffffffff
     if (logic?.coolDownCount !== 0 && !charged) return false
     const begin = String(skill.begin_time ?? '0'),
         end = String(skill.cd_time_p ?? '0')
@@ -121,16 +126,38 @@ function recordCooldown(c, guid, request) {
             diagnose('accepted-charge-has-no-supported-count')
             return false
         }
-        // Only a known full->one-used transition can establish the first
-        // recharge boundary; do not invent a phase for legacy partial data.
-        const prior = previous?.charge_max === logic.coolDownCount ? projectCharge(previous, BigInt(begin)) : null
-        if (!prior && skill.segment !== logic.coolDownCount - 1) {
-            diagnose('accepted-charge-has-no-recharge-origin')
-            return false
-        }
-        if (prior && prior.segment < logic.coolDownCount) next.cd_time_p = prior.cd_time_p
         next.charge_count = skill.segment
         next.charge_max = logic.coolDownCount
+        const sameCycle = previous?.charge_max === next.charge_max && (previous.window_ms ?? 0) === logic.coolDownHint
+        if (logic.coolDownHint > 0) {
+            next.window_ms = logic.coolDownHint
+            if (skill.segment > 0) {
+                // CoolDown.Cast anchors the window at the first use. Only the
+                // final use actually starts the 11100-reported cooldown.
+                if (skill.segment === next.charge_max - 1) {
+                    const until = BigInt(begin) + BigInt(next.window_ms)
+                    if (until > 0xffffffffffffffffn) return false
+                    next.cd_time_p = String(until)
+                } else {
+                    if (
+                        !sameCycle ||
+                        previous.charge_count <= skill.segment ||
+                        BigInt(begin) > BigInt(previous.cd_time_p)
+                    )
+                        return false
+                    next.cd_time_p = previous.cd_time_p
+                }
+            }
+        } else {
+            // Only a known full->one-used transition can establish the first
+            // recharge boundary; do not invent a phase for legacy partial data.
+            const prior = sameCycle ? projectCharge(previous, BigInt(begin)) : null
+            if (!prior && skill.segment !== logic.coolDownCount - 1) {
+                diagnose('accepted-charge-has-no-recharge-origin')
+                return false
+            }
+            if (prior && prior.segment < logic.coolDownCount) next.cd_time_p = prior.cd_time_p
+        }
     }
     const skills = previous ? replaceCooldown(base, skill.skill_id, next) : { ...base }
     if (!previous) boundedSet(skills, skill.skill_id, next, 128)
@@ -181,6 +208,13 @@ export function reconcileHeroCooldownPause(c) {
 function projectCharge(value, now) {
     const end = BigInt(value.cd_time_p),
         period = BigInt(value.cd)
+    if (value.window_ms !== undefined) {
+        // Native type 2 checks elapsed > hint on the next cast. During
+        // the open window the button is usable, even with one use left.
+        if (value.charge_count > 0 && now <= end) return { segment: value.charge_count, cd_time_p: '0' }
+        if (value.charge_count === 0 && now < end) return { segment: 0, cd_time_p: value.cd_time_p }
+        return { segment: value.charge_max, cd_time_p: '0' }
+    }
     const gained = now < end ? 0n : 1n + (now - end) / period
     const segment = value.charge_count + Number(gained > BigInt(value.charge_max) ? BigInt(value.charge_max) : gained)
     return segment >= value.charge_max
@@ -229,7 +263,7 @@ function publishCooldowns(c, readyActors) {
                 charged = current.charge_count !== undefined
             if (
                 charged
-                    ? logic?.coolDownHint !== 0 || logic?.coolDownCount !== current.charge_max
+                    ? logic?.coolDownHint !== (current.window_ms ?? 0) || logic?.coolDownCount !== current.charge_max
                     : readyActors || logic?.coolDownCount !== 0
             )
                 continue
