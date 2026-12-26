@@ -14,7 +14,7 @@ import { displayRewards } from '../reward-display.js'
 import { readDraftField } from '../dirty-rows.js'
 import { ensure, syncPlayer } from './common.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
-import { WorldObjectCatalog } from '../world-objects.js'
+import { WorldObjectCatalog, dropRowsFor } from '../world-objects.js'
 import { isCurrentDynamicWorldObjectId, worldItemInteractionSource } from '../world-object-aoi.js'
 import { grantRewards, parseRewards } from '../rewards.js'
 import { spend, spendCurrency } from '../inventory.js'
@@ -31,6 +31,8 @@ import { elementalWorldDropSource, elementalWorldDrop } from '../world-elemental
 import { toolCollectionSource, recordToolCollection } from '../tool-collection-progress.js'
 import { recordWorldMaterialCollection } from '../world-material-count.js'
 import { collectingSpawners } from '../world-collecting-catalogue.js'
+import harvest from '../../configs/world-collection-harvest.json' with { type: 'json' }
+const finalHarvest = new Map(harvest.finalOnly.map((rule) => [rule.collectionId, rule]))
 // Retained LOCAL resource-to-drop bindings, not recovered official foreign keys.
 // Current107 resource bindings/103 prefab containers did not yield the final
 // drop selector. Do not infer new bindings from similar IDs or item names;
@@ -114,7 +116,19 @@ function stateData(input, depth = 0) {
     if (input.children?.length) result.children = input.children.map((x) => stateData(x, depth + 1))
     return result
 }
-function collectionReward(spawner, collecting) {
+function collectionReward(catalog, spawner, collecting) {
+    const entry = collecting.length === 1 && spawner.objectType === 12 ? collecting[0] : null
+    const rule = entry && finalHarvest.get(entry.id)
+    if (rule) {
+        const rows = dropRowsFor(catalog.get('drop'), rule.dropId)
+        ensure(
+            entry.itemId === rule.itemId &&
+                rows.some((row) => row.type === entry.itemType && row.itemId === rule.itemId && row.weight > 0),
+            'Invalid final collection drop mapping',
+            ErrorCode.GameConfig,
+        )
+        return { dropId: rule.dropId, finalOnly: true }
+    }
     const dropId = collectionFinalDrops.get(spawner.resourceId)
     const ordinary =
         !dropId && collecting.length
@@ -229,8 +243,14 @@ export function registerWorldObjects(on, tables) {
                 ErrorCode.FunctionClosed,
             )
             ensure([0, 1, 2].includes(input.interact_type ?? 0), 'Unknown world interaction mode')
-            const incoming = stateData(input.obj.state_data ?? {}),
-                step = incoming.step ?? old.state_data?.step ?? 0
+            const incoming = stateData(input.obj.state_data ?? {})
+            const collecting = !row.statusReward ? (collectingSpawners(tables).get(spawner.id) ?? []) : []
+            const collection = !row.statusReward ? collectionReward(catalog, spawner, collecting) : {}
+            // The closing hit can send the default zero step after the
+            // preceding state update. Preserve the last reported step.
+            if (collection.finalOnly && input.obj.complete && incoming.step === 0 && old.state_data?.step > 0)
+                incoming.step = old.state_data.step
+            const step = incoming.step ?? old.state_data?.step ?? 0
             const puzzle = petPuzzleRule(tables, row, spawner)
             ensure(puzzle || step >= (old.state_data?.step ?? 0), 'World state cannot move backwards')
             const full = !!input.obj.complete,
@@ -271,6 +291,7 @@ export function registerWorldObjects(on, tables) {
                 complete: old.complete || full,
             }
             if (puzzle) record.active = record.complete ? !!row.keepOnComplete : (old.active ?? true)
+            if (collection.finalOnly && !record.complete) record.active ??= true
             // Completion is authoritative for ordinary consumable objects.
             // Activated transfer points retain their separate persistent state.
             // Dynamic eggs have no static keepOnComplete column. The 9103
@@ -289,8 +310,6 @@ export function registerWorldObjects(on, tables) {
             // preserve its ordinary path. Nonzero outcomes use the explicit
             // current elemental mapping, not the generic collecting directory.
             const elemental = !drops.length && input.drop_type > 0 ? elementalWorldDropSource(catalog, spawner) : null,
-                collecting = !drops.length ? (collectingSpawners(tables).get(spawner.id) ?? []) : [],
-                collection = !drops.length ? collectionReward(spawner, collecting) : {},
                 collectionMode = !elemental && (!!collection.dropId || collecting.length > 0),
                 stageKey = `step:${step}`,
                 pending = collectionMode
@@ -342,7 +361,7 @@ export function registerWorldObjects(on, tables) {
                     claims.elemental_drop_v1 = selected.receipt
                 } else if (collectionMode) {
                     const { dropId, ordinary } = collection
-                    if (!full && (stage || stageAdvanced) && !claims[stageKey]) {
+                    if (!full && !collection.finalOnly && (stage || stageAdvanced) && !claims[stageKey]) {
                         if (dropId) {
                             rewards.push(...catalog.drops(dropId, c.randomInt))
                             dropIds.push(dropId)
@@ -415,7 +434,10 @@ export function registerWorldObjects(on, tables) {
                         for (const entry of collecting)
                             if (
                                 rewards.some(
-                                    (r) => r.itemtype === entry.itemType && r.itemid === entry.itemId && r.itemnum > 0,
+                                    (r) =>
+                                        r.itemtype === entry.itemType &&
+                                        (r.itemid === entry.itemId || collection.finalOnly) &&
+                                        r.itemnum > 0,
                                 )
                             )
                                 unlocked.add(entry.id)
@@ -459,7 +481,7 @@ export function registerWorldObjects(on, tables) {
                     awarded = true
                 }
                 if (!collectionMode) claims[full ? 'complete' : stageKey] = true
-                record.last_reward_step = Math.max(old.last_reward_step ?? 0, step)
+                if (!collection.finalOnly) record.last_reward_step = Math.max(old.last_reward_step ?? 0, step)
             }
             record.claims = claims
             record = putWorld(c.state, key, record)

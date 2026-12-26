@@ -4,6 +4,68 @@ import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { committedPlayer } from './helpers/committed-player.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 
+test('9133 crop hit advances state once and pays only the final weighted drop from the live capture', () => {
+    const f = petModelFixture('crop-collect-current')
+    try {
+        const pos = { x: -9528, y: 23673, z: -95418 },
+            end = { ...pos, y: 23753 }
+        f.store.transact(f.session.id, 0, (s) => {
+            s.tasks = []
+            s.world.map_id = 100
+            s.world.pos = pos
+        })
+        const entry = f.protocol.byName.get('CSProtoWorldObjInteract')
+        const collect = (obj_id, step) => {
+            const packets = f.call('WorldObjInteract', {
+                objs: [
+                    { obj: { obj_id, complete: false, state_data: { step: 1 } }, pos, interact_type: 2 },
+                    {
+                        obj: { obj_id, complete: true, state_data: { step }, pos: end },
+                        pos: end,
+                        interact_type: 2,
+                        element_id: 108001097,
+                    },
+                ],
+            })
+            return f.protocol.decode(entry.rsp, packets.find((p) => p.id === entry.id).payload).objs
+        }
+        // 20261206054800 lines 4, 5 and 9. The first row is a hit, not a
+        // second harvest. Proto2 can omit the default step on the closing row.
+        const [hit, final] = collect(400613, undefined)
+        assert.equal(hit.obj.active, true)
+        assert.deepEqual(hit.rewards.rewards, [])
+        assert.deepEqual(hit.drop_ids, [])
+        assert.equal(final.obj.complete, true)
+        assert.equal(final.obj.active, false)
+        assert.equal(final.obj.state_data.step, 1)
+        assert.equal(final.obj.last_reward_step, 0)
+        assert.deepEqual(final.drop_ids, [45003])
+        assert.deepEqual(
+            final.rewards.rewards.map((r) => [r.itemid, r.itemnum]),
+            [[400401, 1]],
+        )
+        assert.deepEqual(
+            collect(400613, 0).flatMap((r) => r.rewards.rewards),
+            [],
+        )
+        assert.equal(f.state().worldMaterialCollectionProgress.count, 1)
+        // Use another real source at the first roll in the high-grade interval.
+        const other = new WorldObjectCatalog(f.tables).object(100, 400614)
+        f.store.transact(f.session.id, 0, (s) => {
+            s.world.pos = other.pos
+        })
+        f.game.rng = (n) => (n === 100 ? 80 : 0)
+        const [, high] = collect(400614, 0)
+        assert.deepEqual(
+            high.rewards.rewards.map((r) => [r.itemid, r.itemnum]),
+            [[400402, 1]],
+        )
+        assert.deepEqual(f.state().worldCollectedIds, [4003])
+    } finally {
+        f.store.close()
+    }
+})
+
 test('9133 sends new collection ids in 9126 only on successful collection and restores them on login', () => {
     const f = petModelFixture('collection-discovery')
     try {
