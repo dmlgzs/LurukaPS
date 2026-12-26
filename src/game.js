@@ -1,7 +1,7 @@
 import { restartUnprogressedPlayables } from './playable-enemy-attempts.js'
 import { repairWorldVirtualStates } from './world-virtual-state.js'
 import { isDeepStrictEqual } from 'node:util'
-import { addedRows, hasNewRow, removedIds } from './roster-delta.js'
+import { addedRows, bagDelta, hasNewRow, removedIds } from './roster-delta.js'
 import { soloMemberBefore, publishSoloMemberChange } from './current-map-attributes.js'
 import { pendingChargeActors } from './hero-cooldowns.js'
 import { copyData, freezeData, sameData, equalData } from './plain-data.js'
@@ -3025,10 +3025,17 @@ export class Game {
                                 petSyncPresentation(this.tables, state, {
                                     ...releaseFields(state, 'pet', now, this.releaseResetHour),
                                     record_pets: state.recordPets ?? [],
-                                    pet_infos: {
-                                        pets: notifiedPets,
-                                        guid: removedIds(petIdsBefore(), roster),
-                                    },
+                                    pet_infos: bagDelta(
+                                        'pets',
+                                        petIdsBefore(),
+                                        roster,
+                                        e.name === 'CSProtoDelPet' &&
+                                            state.petRevision === petRevision + 1 &&
+                                            petViewBefore === hiddenTaskPetGuids(this.tables, state).join(',')
+                                            ? r.pet_list
+                                            : undefined,
+                                        notifiedPets,
+                                    ),
                                 }),
                             ),
                             this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }),
@@ -3047,10 +3054,14 @@ export class Game {
                               this.packet('CSProtoPetEggInfoSync', {
                                   ...releaseFields(state, 'egg', now, this.releaseResetHour),
                                   ...hatchCardSyncFields(this.tables, state),
-                                  egg_infos: {
-                                      eggs: state.petEggs || [],
-                                      guid: removedIds(eggIdsBefore(), state.petEggs || []),
-                                  },
+                                  egg_infos: bagDelta(
+                                      'eggs',
+                                      eggIdsBefore(),
+                                      state.petEggs || [],
+                                      e.name === 'CSProtoDelEgg' && state.eggRevision === eggRevision + 1
+                                          ? r.egg_list
+                                          : undefined,
+                                  ),
                               }),
                           ]
                         : []

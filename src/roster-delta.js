@@ -13,6 +13,17 @@ export function removedIds(before, rows, field = 'guid') {
     })
 }
 
+// PetStore reads deletion GUIDs independently of profile updates. Suppress
+// survivors only for an isolated release with exactly the expected removals.
+export function bagDelta(field, before, rows, released, profiles = rows) {
+    const guid = removedIds(before, rows)
+    if (released?.length && guid.length === released.length && before.length === rows.length + guid.length) {
+        const expected = new Set(released)
+        if (guid.every((id) => expected.has(id))) return { guid }
+    }
+    return { [field]: profiles, guid }
+}
+
 function isNewRow(before) {
     let index
     return ({ guid }, i) => {

@@ -66,7 +66,7 @@ test('6512 pays current color and star-color rewards even after daily XP runs ou
     const sand = (player) => BigInt(player.attr_infos.attrs.find((row) => row.attr_id === 150)?.attr_val ?? 0)
     try {
         const ids = store.transact(session.id, 0, (s) => {
-            const rows = grantRewards(t, s, [{ itemtype: 5, itemid: 500002, itemnum: 3 }])
+            const rows = grantRewards(t, s, [{ itemtype: 5, itemid: 500002, itemnum: 4 }]).slice(0, 3)
             const colors = [
                 { color: 1, special: 3 },
                 { colorful: t.get('pet_color')[0].starcolorId, special: 4 },
@@ -93,12 +93,17 @@ test('6512 pays current color and star-color rewards even after daily XP runs ou
         p.encode = encode
         assert.deepEqual(store.load(session.id), before)
         const packets = release()
+        const delta = p.decode('SCPetInfoSync', packets.find((row) => row.id === 6517).payload)
+        assert.deepEqual(delta.pet_infos.guid, ids)
+        assert.deepEqual(delta.pet_infos.pets, [])
+        assert.equal(delta.free_reward_num, 30)
         const reply = p.decode('Rewards', packets.find((row) => row.id === 6512).payload)
         assert.deepEqual(
             reply.rewards.map((row) => [row.itemtype, row.itemid, row.itemnum]),
             [[10, 150, 400]],
         )
         const after = store.load(session.id)
+        assert.equal(after.state.pets.length, before.state.pets.length - ids.length)
         assert.equal(sand(after.state.player) - sand(before.state.player), 400n)
         assert.equal(after.state.releaseLedgers.pet.count, 30)
         const attrs = packets
@@ -243,6 +248,7 @@ test('egg release gives no configured bonus and refuses active or locked eggs', 
         const result = call('DelEgg', { egg_list: [idle] })
         assert.deepEqual(p.decode('Rewards', result.find((x) => x.id === 6513).payload).rewards, [])
         assert.deepEqual(p.decode('SCPetEggInfoSync', result.find((x) => x.id === 6518).payload).egg_infos.guid, [idle])
+        assert.deepEqual(p.decode('SCPetEggInfoSync', result.find((x) => x.id === 6518).payload).egg_infos.eggs, [])
         assert(result.findIndex((x) => x.id === sync.id) < result.findIndex((x) => x.id === 6513))
         assert.equal(store.load(session.id).state.petEggs.length, 1)
         before = store.load(session.id)

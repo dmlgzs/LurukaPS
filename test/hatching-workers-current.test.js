@@ -163,6 +163,22 @@ test('unchanged incubation skips production reviews but wakes for the next egg a
     }
 })
 
+test('6513 keeps a simultaneous hatch completion in the 6518 deletion update', () => {
+    const f = setupHatchWorker('release-and-incubation')
+    try {
+        f.start()
+        f.advance(f.jobs()[0].seconds, false)
+        const [finished, idle] = f.eggIds
+        const packets = f.call('DelEgg', { egg_list: [idle] })
+        const delta = packets.find((packet) => packet.id === 6518).data.egg_infos
+        assert.deepEqual(delta.guid, [idle])
+        assert.equal(delta.eggs.find((row) => row.guid === finished).hatch_state, 3)
+        assert.equal(f.state().petEggs.find((row) => row.guid === finished).hatch_state, 3)
+    } finally {
+        f.close()
+    }
+})
+
 test('current helper replacement preserves elapsed work and queue; cancellation retains selected species', () => {
     const f = setupHatchWorker('hatch-worker-current-retime')
     try {

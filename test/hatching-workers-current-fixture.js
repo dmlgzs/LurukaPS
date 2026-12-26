@@ -90,9 +90,9 @@ export function setupHatchWorker(name, workerConfig = 500023) {
         start,
         jobs,
         amount,
-        advance: (n) => {
+        advance: (n, tick = true) => {
             now += n
-            return game.tick(session.id, session)
+            return tick ? game.tick(session.id, session) : []
         },
         now: () => now,
         raw: () => ({
