@@ -3,29 +3,52 @@ import { petView } from './roster-draft.js'
 import { npcDuelConditionValue } from './npc-duel-condition-progress.js'
 import { readTable } from './table-source.js'
 import { acquiredResourceCount } from './item-acquisition.js'
-import fs from 'node:fs'
-import path from 'node:path'
 import { configuration } from './config.js'
 import { deliveryKey } from './task-delivery.js'
 import { homeGuidedConditionValue } from './home-guided-progress.js'
 import { homeKiboProgressValue } from './home-kibo-progress.js'
 
-const conditions = new Map(
-    JSON.parse(fs.readFileSync(path.join(configuration().tables, 'task_condition.json'), 'utf8')).map((row) => [
-        row.id,
-        row,
-    ]),
-)
-const buildingGroups = new Map(readTable('home_building').map((row) => [row.id, row.groupId]))
+const tableDir = configuration().tables
+const table = (name) => readTable(name, tableDir)
+const conditions = new Map(table('task_condition').map((row) => [row.id, row]))
+const buildingGroups = new Map(table('home_building').map((row) => [row.id, row.groupId]))
 const fieldGroups = new Set([2016, 2033])
-const shopTableDir = configuration().tables
-const shopTable = (name) => JSON.parse(fs.readFileSync(path.join(shopTableDir, `${name}.json`), 'utf8'))
-const shopSlots = new Map(shopTable('shop_slot').map((row) => [row.slotId, row.slotParam]))
-const goods = new Map(shopTable('goods').map((row) => [row.goodsId, row]))
-const commonItemTypes = new Map(shopTable('common_item').map((row) => [row.id, row.type]))
-const productRows = new Map(shopTable('products').map((row) => [row.id, row]))
-const petGroups = new Map(readTable('pet_rank').map((row) => [row.petId, row.petGroup]))
-const homeKiboTables = { get: (name) => readTable(name, shopTableDir) }
+const commonItemTypes = new Map(table('common_item').map((row) => [row.id, row.type]))
+const productRows = new Map(table('products').map((row) => [row.id, row]))
+const petGroups = new Map(table('pet_rank').map((row) => [row.petId, row.petGroup]))
+const homeKiboTables = { get: table }
+
+// Resolve only fixed slots declared by the shop. Index configuration once,
+// never a player's mutable purchase counts or the inventory remaining after use.
+function indexCommonGoods() {
+    const slots = new Map(
+        table('shop_slot')
+            .filter((row) => row.slotType === 1)
+            .map((row) => [row.slotId, row.slotParam]),
+    )
+    const goods = new Map(table('goods').map((row) => [row.goodsId, row.item]))
+    const index = new Map()
+    for (const shop of table('shop')) {
+        for (const slot of new Set(
+            String(shop.goodsList || '')
+                .split('|')
+                .filter(Boolean)
+                .map(Number),
+        )) {
+            const item = goods.get(slots.get(slot))
+            if (!item) continue
+            for (const reward of String(item).split('|')) {
+                const [type, id, quantity] = reward.split('#').map(Number)
+                if (type !== 3 || !Number.isSafeInteger(quantity) || quantity <= 0) continue
+                const key = `${shop.shopId}:${id}`
+                if (!index.has(key)) index.set(key, [])
+                index.get(key).push({ key: `${shop.shopId}:${slot}`, quantity })
+            }
+        }
+    }
+    return index
+}
+const commonGoods = indexCommonGoods()
 
 export function guidedKillRule(id) {
     const parts = String(conditions.get(id)?.condition ?? '')
@@ -216,23 +239,18 @@ export function guidedConditionValue(id, state, context, providedRow) {
     ) {
         const [, shopId, rewardType, itemType, itemId] = parts
         if (rewardType !== 3 || commonItemTypes.get(itemId) !== itemType) return 0
-        return Object.entries(readDraftField(state, 'shopPurchases') ?? {}).reduce((total, [key, record]) => {
-            const [purchasedShop, slot] = key.split(':').map(Number)
-            if (purchasedShop !== shopId) return total
-            const item = goods.get(shopSlots.get(slot))
-            if (!item) return total
-            const quantity = String(item.item || '')
-                .split('|')
-                .map((reward) => reward.split('#').map(Number))
-                .filter(([type, id, count]) => type === rewardType && id === itemId && count > 0)
-                .reduce((sum, [, , count]) => sum + count, 0)
-            return total + quantity * (record.count || 0)
-        }, 0)
+        const purchases = readDraftField(state, 'shopPurchases')
+        if (!purchases) return 0
+        let total = 0
+        for (const { key, quantity } of commonGoods.get(`${shopId}:${itemId}`) ?? []) {
+            total += quantity * (purchases[key]?.count ?? 0)
+        }
+        return total
     }
     // WateringFrequency counts accepted player watering actions. Keep this
     // counter after a crop is harvested, as the task is about completed work.
     if (parts.length === 2 && parts[0] === 13020 && Number.isInteger(parts[1]) && parts[1] > 0)
-        return state.home?.manualWaterCount ?? 0
+        return readDraftField(readDraftBranch(state, 'home'), 'manualWaterCount') ?? 0
     // HomeProducts counts output collected from the configured recipe. Jobs
     // still in a production queue do not count as completed food.
     if (

@@ -2,6 +2,34 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { TaskGraphs, makeNode, nodeConditions, conditionValue } from '../src/tasks.js'
+import { guidedConditionValue } from '../src/guided-conditions.js'
+
+test('guided shop counts read just the configured single and bundle slots after inventory is consumed', () => {
+    const history = {
+        '200001:2010101': { count: 3 },
+        '200001:2010102': { count: 1 },
+        '200023:2050101': { count: 1 },
+        '200023:2050102': { count: 2 },
+    }
+    const reads = []
+    const state = {
+        shopPurchases: new Proxy(history, {
+            ownKeys() {
+                assert.fail('must not scan all purchases')
+            },
+            get(target, key) {
+                reads.push(key)
+                return target[key]
+            },
+        }),
+    }
+    assert.equal(guidedConditionValue(1060111, state), 13)
+    assert.deepEqual(reads.sort(), ['200001:2010101', '200001:2010102'])
+    assert.equal(guidedConditionValue(4020011, state), 3)
+    history['200001:2010102'].count = 2
+    assert.equal(guidedConditionValue(1060111, state), 23)
+    assert.equal(guidedConditionValue(1060111, {}), 0)
+})
 
 test('current main seed-shop node advances only after actual purchases and preserves purchase progress on reply rollback', () => {
     const f = petModelFixture('task-seed-shop-current'),
