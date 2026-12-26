@@ -215,6 +215,53 @@ test('6102 hides an empty-output placeholder without deleting the saved wish or 
     }
 })
 
+test('6187 keeps a single tracked wish across a missed 6188, delayed untrace and 6185 re-add', () => {
+    const f = fixture('wish-switch-trace')
+    try {
+        const c = new Consumer(f.protocol)
+        c.consume(f.login())
+        const send = (name, data) => c.consume(f.call(name, data))
+        const other = { uid: 160002, product_id: 160002, count: 1, selects: [36], trace: false }
+        const tracked = (rows) => [...rows].filter((r) => r.trace).map((r) => r.uid)
+        send('AddHomeMaterialWishList', { ...native(), trace: true })
+        send('AddHomeMaterialWishList', other)
+        // Rapid switches may arrive before the UI has seen its last 6102.
+        send('TraceHomeMaterialWishList', { u32: other.uid })
+        assert.deepEqual(tracked(c.wishes.values()), [other.uid])
+        assert.deepEqual(tracked(f.state().home.wishlist), [other.uid])
+        send('UnTraceHomeMaterialWishList', { u32: productId })
+        assert.deepEqual(tracked(c.wishes.values()), [other.uid])
+        send('DelHomeMaterialWishList', { u32: productId })
+        send('AddHomeMaterialWishList', { ...native(3), trace: true })
+        assert.deepEqual(tracked(c.wishes.values()), [productId])
+        const cold = new Consumer(f.protocol)
+        cold.consume(f.reconnect())
+        assert.deepEqual(tracked(cold.wishes.values()), [productId])
+        assert.equal(cold.wishes.get(productId).count, 3)
+        const legacy = structuredClone(f.state())
+        for (const row of legacy.home.wishlist) row.trace = true
+        assert.deepEqual(tracked(homeWishlistPresentation(tables, legacy).wishlist), [other.uid])
+        assert.deepEqual(tracked(legacy.home.wishlist), [other.uid, productId])
+        const before = f.saved()
+        assert.throws(() => f.call('TraceHomeMaterialWishList', { u32: 9999999 }), {
+            code: ErrorCode.HomeMaterialWishlistNotExsit,
+        })
+        assert.deepEqual(f.saved(), before)
+        send('UnTraceHomeMaterialWishList', { u32: productId })
+        assert.deepEqual(tracked(c.wishes.values()), [])
+        f.edit((s) => {
+            s.home.wishlist = structuredClone(legacy.home.wishlist)
+        })
+        c.consume(f.reconnect())
+        assert.deepEqual(tracked(c.wishes.values()), [other.uid])
+        send('UnTraceHomeMaterialWishList', { u32: other.uid })
+        assert.deepEqual(tracked(c.wishes.values()), [])
+        assert.deepEqual(tracked(f.state().home.wishlist), [])
+    } finally {
+        f.store.close()
+    }
+})
+
 test('current Native6185 first create/update, trace/untrace/delete and reconnect use product UID without material spending', () => {
     const f = fixture('wish-native-crud')
     try {

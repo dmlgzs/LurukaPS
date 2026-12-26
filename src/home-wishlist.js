@@ -322,10 +322,28 @@ export function bootstrapHomeWishlistIdentity(tables, state) {
     activeRows(tables, state)
     return { changed: true, migrated, quarantined }
 }
+// TryGetCurTraceItem reads the first tracked wish. Preserve that view
+// for old saves, and let each new positive trace select a single UID.
+function singleTrace(rows, uid) {
+    let result = rows
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i]
+        const trace = row.uid === uid
+        if (!!row.trace === trace) continue
+        if (result === rows) result = rows.slice()
+        result[i] = { ...row, trace }
+    }
+    return result
+}
+function currentTrace(tables, rows) {
+    if (!rows.length) return
+    const { unavailable } = catalog(tables)
+    return rows.find((row) => row.trace && !unavailable.has(row.uid))?.uid
+}
 export function homeWishlistPresentation(tables, state) {
     inspectLedger(state)
     const rows = activeRows(tables, state),
-        wishlist = visibleRows(tables, rows),
+        wishlist = singleTrace(visibleRows(tables, rows), currentTrace(tables, rows)),
         live = new Set(wishlist.map((r) => r.uid))
     const del_wishlist = (state.homeWishlistIdentity?.archive?.oldUids ?? []).filter((id) => !live.has(id))
     if (rows.length !== wishlist.length)
@@ -371,7 +389,9 @@ export function upsertHomeWishlist(tables, state, request) {
         ErrorCode.HomeMaterialWishlistNumLimit,
     )
     const row = { ...request, uid: request.product_id, selects }
-    state.home.wishlist = index < 0 ? [...rows, row] : rows.map((value, i) => (i === index ? row : value))
+    const next = index < 0 ? [...rows, row] : rows.map((value, i) => (i === index ? row : value))
+    const previous = row.trace ? undefined : currentTrace(tables, rows)
+    state.home.wishlist = singleTrace(next, row.trace ? row.uid : previous === row.uid ? undefined : previous)
     return row
 }
 export function deleteHomeWishlist(tables, state, uid) {
@@ -382,13 +402,31 @@ export function deleteHomeWishlist(tables, state, uid) {
         'Wishlist entry is not owned',
         ErrorCode.HomeMaterialWishlistNotExsit,
     )
-    state.home.wishlist = state.home.wishlist.filter((r) => r.uid !== uid)
+    // Pick from the original list so removing a visible legacy trace
+    // cannot reveal an older, hidden second trace.
+    const rows = state.home.wishlist
+    state.home.wishlist = singleTrace(
+        rows.filter((r) => r.uid !== uid),
+        currentTrace(tables, rows),
+    )
 }
 export function traceHomeWishlist(tables, state, uid, trace) {
     requireHomeWishlistAccess(tables, state)
     bootstrapHomeWishlistIdentity(tables, state)
-    const row = activeRows(tables, state).find((r) => r.uid === uid)
+    const rows = activeRows(tables, state)
+    const row = rows.find((r) => r.uid === uid)
     ensure(positive(uid) && row, 'Wishlist entry is not owned', ErrorCode.HomeMaterialWishlistNotExsit)
     ensure(typeof trace === 'boolean', 'Invalid wishlist trace request', ErrorCode.InvalidArgument)
-    state.home.wishlist = state.home.wishlist.map((r) => (r.uid === uid ? { ...r, trace } : r))
+    if (trace) {
+        ensure(
+            !catalog(tables).unavailable.has(uid),
+            'Wishlist output is unavailable',
+            ErrorCode.HomeMaterialWishlistConfInvalid,
+        )
+        state.home.wishlist = singleTrace(rows, uid)
+    } else if (row.trace) {
+        // A delayed 6188 for the previous selection must not clear a new one.
+        const current = currentTrace(tables, rows)
+        state.home.wishlist = singleTrace(rows, current === uid ? undefined : current)
+    }
 }
