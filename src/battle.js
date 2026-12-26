@@ -502,7 +502,14 @@ export function refreshBattleState(tables, state, readOnlyBase = false, actorIds
 }
 export function syncBattle(
     c,
-    { actorIds = null, heroSyncReason = 1, petSyncReason = 1, publishDungeonScene = null, refreshActorIds = null } = {},
+    {
+        actorIds = null,
+        heroSyncReason = 1,
+        petSyncReason = 1,
+        publishDungeonScene = null,
+        refreshActorIds = null,
+        geneReplacement = null,
+    } = {},
 ) {
     // Current10006 updates actors by GUID (BattleParser06014003), not by
     // replacing the whole roster. Local formation changes can publish only
@@ -517,23 +524,41 @@ export function syncBattle(
     // template product; actor-specific modules and rune additions remain private.
     const heros = refreshBattleState(c.tables, c.state, true, refreshActorIds)
     const roster = [...petView(c.state), ...temporaryPets(c.state)],
-        shared = publishDungeonScene ? undefined : sharedPetSource(c, heros),
+        shared = publishDungeonScene || geneReplacement?.isolated ? undefined : sharedPetSource(c, heros),
         pets = []
-    for (const [slot, pet] of roster.entries())
-        if (selected(pet.guid) && c.tables.find('template_value', pet.config_id))
-            pets.push(shared?.(pet, slot) ?? petModules(c.tables, c.state, pet, heros, slot))
+    for (const [slot, pet] of roster.entries()) {
+        if (!selected(pet.guid) || !c.tables.find('template_value', pet.config_id)) continue
+        if (geneReplacement?.guid === pet.guid) {
+            // Build once. Both 10006 packets must carry exactly the same
+            // new skills and attributes, including any remaining duplicates.
+            const actor = petModules(c.tables, c.state, pet, heros, slot)
+            const gene = actor.modules.find((m) => m.module_type === 5)
+            ensure(gene, 'Missing pet gene attribute module', ErrorCode.GameConfig)
+            geneReplacement.prime({ heros: [{ ...actor, modules: [gene] }] })
+            pets.push(actor)
+        } else pets.push(shared?.(pet, slot) ?? petModules(c.tables, c.state, pet, heros, slot))
+    }
+    let petLifeChanged = false
     for (const pet of pets)
         if (c.state.combat?.friendlyPets?.[pet.hero_guid]) {
             const previous = c.state.combat.friendlyPets[pet.hero_guid]
             rebaseFriendlyPetMax(c.state, pet.hero_guid, heroBattleLimits(pet).hp)
-            if (c.state.combat.friendlyPets[pet.hero_guid] !== previous)
+            if (c.state.combat.friendlyPets[pet.hero_guid] !== previous) {
+                petLifeChanged = true
                 requestStateWrite(c.state, 'combat.friendlyPets')
+            }
         }
     const attributes = [
         ...heros,
         ...pets,
         ...(refreshActorIds ? [] : vehicleBattleAttributes(c.tables, c.state)),
     ].filter((actor) => selected(actor.hero_guid))
+    c.push('CSProtoHeroAttrInfoSync', {
+        heros: attributes.map((actor) => (heros.includes(actor) && sharedAttributes(c.protocol, actor)) || actor),
+    })
+    // A numerical gene replacement alone isn't a vitals refresh. In
+    // particular don't overwrite a summoned pet's SP with the default 0.
+    if (geneReplacement?.isolated && !petLifeChanged) return
     const active = readFormationManager(c.state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
         heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
@@ -560,9 +585,6 @@ export function syncBattle(
                     },
             ),
     ].filter((actor) => selected(actor.uuid))
-    c.push('CSProtoHeroAttrInfoSync', {
-        heros: attributes.map((actor) => (heros.includes(actor) && sharedAttributes(c.protocol, actor)) || actor),
-    })
     if (publishDungeonScene) {
         const cooldowns = dungeonEntryCooldowns(c, attributes),
             byGuid = new Map(cooldowns.map((row) => [row.guid, row])),

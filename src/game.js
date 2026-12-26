@@ -3004,14 +3004,32 @@ export class Game {
                 const notifiedPets = sourceOnlyPets
                     ? roster.filter((pet) => sourcePetSync.guids.includes(pet.guid))
                     : roster
-                const petSync = progressOnly
+                const replacement = context.geneReplacement
+                const replacedPet = replacement && roster.find((pet) => pet.guid === replacement.guid)
+                // A favor level also changes the carrier. Concurrent grants,
+                // hidden task actors and handbook changes need the usual sync.
+                const isolated =
+                    !!replacedPet &&
+                    !replacement.favorChanged &&
+                    state.petRevision === petRevision + 1 &&
+                    (state.homeRevision || 0) === homeRevision &&
+                    !context.battleLevelActors &&
+                    !mountAcquisition &&
+                    !handbookPayload &&
+                    !ledgerChanged(handbookBonusesBefore, readDraftField(state, 'petHandbookBonuses')) &&
+                    !petViewBefore &&
+                    !hiddenTaskPetGuids(this.tables, state).length &&
+                    petIdsBefore().length === roster.length &&
+                    petIdsBefore().every((id, i) => roster[i].guid === id)
+                const profileDelta = isolated ? [replacedPet] : progressOnly ? battlePets.pets : null
+                const petSync = profileDelta
                     ? [
                           this.packet(
                               'CSProtoPetInfoSync',
                               petSyncPresentation(
                                   this.tables,
                                   state,
-                                  { pet_infos: { pets: battlePets.pets } },
+                                  { pet_infos: { pets: profileDelta } },
                                   this.protocol,
                                   { profilesOnly: true },
                               ),
@@ -3041,7 +3059,20 @@ export class Game {
                             this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }),
                         ]
                       : []
-                if (progressOnly || (!petSync.length && context.battleLevelActors)) {
+                if (replacedPet && petSync.length) {
+                    syncBattle(
+                        { ...context, push: context.pushBefore },
+                        {
+                            actorIds: isolated ? new Set([replacedPet.guid]) : null,
+                            refreshActorIds: isolated ? new Set([replacedPet.hero_id]) : null,
+                            geneReplacement: {
+                                guid: replacedPet.guid,
+                                isolated,
+                                prime: (value) => before.unshift(statePacket('CSProtoHeroAttrInfoSync', value)),
+                            },
+                        },
+                    )
+                } else if (progressOnly || (!petSync.length && context.battleLevelActors)) {
                     const actorIds = progressOnly ? battlePets.actorIds : context.battleLevelActors
                     if (actorIds.size)
                         syncBattle({ ...context, push: context.pushBefore }, { actorIds, refreshActorIds: actorIds })
@@ -3181,6 +3212,8 @@ export class Game {
                         : this.systemUnlocks.observe(state)
                 publishSoloMemberChange(context, memberBefore)
                 const battleNotices = progressBefore && publishBattleProgress(this, context, progressBefore)
+                // 6523 replacement: gene module, journey changes (if any),
+                // full attributes, profile, inventory, then the callback.
                 const systemPackets = [
                     ...medicineCleanup,
                     ...((state.appearanceRevision ?? 0) !== appearanceRevision
@@ -3203,14 +3236,14 @@ export class Game {
                     ...((state.worldPointRewardRevision ?? 0) !== worldPointRewardRevision
                         ? [this.packet('CSProtoWorldMapPointSync', { u32s: state.world.points })]
                         : []),
-                    ...playerSync,
+                    ...(replacedPet ? before : playerSync),
                     ...bookSync,
                     ...handbookSync,
                     ...reportSync,
                     ...petSync,
                     ...(petExploration ? [this.packet('CSProtoWorldExplorationSync', petExploration)] : []),
                     ...saddleSync,
-                    ...before,
+                    ...(replacedPet ? playerSync : before),
                     ...eggSync,
                     ...ornamentSync,
                     ...homeSync,

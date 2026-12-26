@@ -21,6 +21,9 @@ export function registerGeneFruit(on) {
         applyPetFavorPlan(c.state, pet, favor)
         recordSuccessfulPetFruitUse(c.tables, c.state, pet, new Map([[r.item_id, 1]]), 'gene')
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
+        // Explicit slots replace a full gene list. Appending to an empty
+        // slot keeps the existing profile-first notification contract.
+        if (r.slot_pos) c.geneReplacement = { guid: pet.guid, favorChanged: favor.levels > 0 }
         return {}
     })
 }
