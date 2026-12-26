@@ -7,12 +7,30 @@ function value(t, key) {
     ensure(v !== undefined, `Missing ${key}`, ErrorCode.GameConfig)
     return v
 }
-export function petReleaseRewards(tables, pet) {
+// A release can cover hundreds of pets. Read the curve and sort the refund
+// denominations once for this batch, never once per selected pet.
+export function petRefundPlan(tables) {
+    const evolution = !!Number(value(tables, 'PET_EVOLUTION_RETURNS'))
+    if (!Number(value(tables, 'PET_EXPERIENCE_RETURN'))) return { evolution }
+    const levels = new Map(tables.get('pet_level').map((row) => [row.lv, row]))
+    const ratio = Number(value(tables, 'PET_RETURN_RATIO'))
+    const materials = String(value(tables, 'PET_EXPITEMID'))
+        .split('|')
+        .map(Number)
+        .map((id) => {
+            const n = Number(tables.find('common_item', id)?.useFunction)
+            ensure(Number.isSafeInteger(n) && n > 0, 'Invalid experience material', ErrorCode.GameConfig)
+            return { id, exp: n }
+        })
+        .sort((a, b) => b.exp - a.exp)
+    return { evolution, levels, ratio, materials }
+}
+export function petReleaseRewards(tables, pet, plan = petRefundPlan(tables)) {
     const rewards = []
     let expItemCount = 0
     rewards.push(...petSoulRefunds(tables, pet))
-    if (Number(value(tables, 'PET_EXPERIENCE_RETURN'))) {
-        const levels = new Map(tables.get('pet_level').map((r) => [r.lv, r]))
+    if (plan.levels) {
+        const { levels, ratio, materials } = plan
         ensure(
             Number.isInteger(pet.lv) &&
                 Number.isInteger(pet.base_lv) &&
@@ -31,17 +49,8 @@ export function petReleaseRewards(tables, pet) {
             )
             exp += row.exp
         }
-        let refund = Math.floor((exp * Number(value(tables, 'PET_RETURN_RATIO'))) / 10000)
+        let refund = Math.floor((exp * ratio) / 10000)
         ensure(Number.isSafeInteger(refund) && refund >= 0, 'Invalid experience refund')
-        const materials = String(value(tables, 'PET_EXPITEMID'))
-            .split('|')
-            .map(Number)
-            .map((id) => {
-                const n = Number(tables.find('common_item', id)?.useFunction)
-                ensure(Number.isSafeInteger(n) && n > 0, 'Invalid experience material', ErrorCode.GameConfig)
-                return { id, exp: n }
-            })
-            .sort((a, b) => b.exp - a.exp)
         for (const mat of materials) {
             const count = Math.floor(refund / mat.exp)
             if (count) {
@@ -51,7 +60,7 @@ export function petReleaseRewards(tables, pet) {
             }
         }
     }
-    if (Number(value(tables, 'PET_EVOLUTION_RETURNS'))) {
+    if (plan.evolution) {
         const ranks = tables.get('pet_rank')
         let id = pet.config_id,
             remaining = pet.rank || 0
@@ -65,7 +74,7 @@ export function petReleaseRewards(tables, pet) {
             id = previous.petId
         }
     }
-    return { rewards, bonusEligible: expItemCount === 0 && !!Number(value(tables, 'PET_EXPERIENCE_RETURN')) }
+    return { rewards, bonusEligible: expItemCount === 0 && !!plan.levels }
 }
 export function releaseBonus(tables, kind, record, count) {
     const prefix = kind === 'pet' ? 'PET_FREE' : 'PET_FREEEGG',

@@ -166,6 +166,23 @@ test('locked, equipped, mounted, stationed and duplicate pet selections are atom
         store.close()
     }
 })
+test('6512 and 6513 enforce separate configured batch sizes before issuing refunds', () => {
+    const { store, session, call } = setup(5)
+    try {
+        const before = store.load(session.id)
+        const cap = (title) => Number(t.get('game').find((row) => row.title === title).value)
+        const pets = Array.from({ length: cap('PET_FREE_MAXNUMBER') + 1 }, (_, i) => String(i + 1))
+        const eggs = Array.from({ length: cap('PETEGG_FREE_MAXNUMBER') + 1 }, (_, i) => i + 1)
+        assert.throws(() => call('DelPet', { pet_list: pets }), { code: ErrorCode.DelPetNumMax })
+        assert.throws(() => call('DelEgg', { egg_list: eggs }), { code: ErrorCode.DelEggNumMax })
+        assert.throws(() => call('DelPet', { pet_list: pets.slice(1) }), { code: ErrorCode.PetNotExist })
+        assert.throws(() => call('DelEgg', { egg_list: eggs.slice(1) }), { code: ErrorCode.EggNotExist })
+        assert.deepEqual(store.load(session.id), before)
+    } finally {
+        store.close()
+    }
+})
+
 test('egg release gives no configured bonus and refuses active or locked eggs', () => {
     const { store, session, call } = setup(5),
         encode = p.encode

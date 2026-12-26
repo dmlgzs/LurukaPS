@@ -72,7 +72,7 @@ test('current6198 maintains both display bindings through transfer, stationing, 
                     status: 1,
                     locate: { ...origin, anchor: origin.anchor + offset },
                 })
-            const pets = createPets(tables, draft, species.id, 2, 1001, (min) => min)
+            const pets = createPets(tables, draft, species.id, 2, 1001, (min, max) => (max === undefined ? 0 : min))
             ;[p, q] = pets.map((pet) => pet.guid)
             for (const pet of pets) pet.is_lock = false
         })

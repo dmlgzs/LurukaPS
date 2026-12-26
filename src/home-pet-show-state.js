@@ -56,7 +56,10 @@ export function clearPetShowBindings(state, guids) {
     return { builds, pets, changed: !!(builds.length || pets.length) }
 }
 export function detachDisplayedPet(c, guid) {
-    const result = clearPetShowBindings(c.state, [guid]),
+    return detachDisplayedPets(c, [guid])
+}
+export function detachDisplayedPets(c, guids) {
+    const result = clearPetShowBindings(c.state, guids),
         placed = result.builds.filter((build) => c.state.home.builds.includes(build))
     if (placed.length) c.pushBefore('CSProtoHomeSync', { home_builds: placed })
     return result.changed
