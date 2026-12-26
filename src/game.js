@@ -2704,12 +2704,14 @@ export class Game {
                         const settleTogether =
                             farmBoundary ||
                             homeAutomationDue(state, now, automation) ||
-                            (automation && (e.name === 'CSProtoEnterHome' || collectionDue(state, now)))
-                        if (
-                            !settleTogether ||
-                            !settleHomeAutomation(this.tables, state, now, this.rng, automation, { clientDriven })
-                                .changed
-                        ) {
+                            (automation &&
+                                (e.name === 'CSProtoEnterHome' ||
+                                    collectionDue(state, now) ||
+                                    (!clientDriven && ranchDue(this.tables, state, now))))
+                        const automated =
+                            settleTogether &&
+                            settleHomeAutomation(this.tables, state, now, this.rng, automation, { clientDriven })
+                        if (!automated?.changed) {
                             settleRanches(this.tables, state, now, this.rng)
                             settleCollections(this.tables, state, now, this.rng)
                         }
@@ -3871,7 +3873,10 @@ export class Game {
                 }
                 // The timed home work runs last: it reads the pets and builds that the
                 // finished production above has just released.
-                const automation = this.homeAutomationPolicy && (automationReady || homeDue || collectionReady),
+                // A ranch drop can mature between two visible satiety changes.
+                // Give the remote harvester the same opportunity as on login.
+                const automation =
+                        this.homeAutomationPolicy && (automationReady || homeDue || collectionReady || ranchReady),
                     automated =
                         automation &&
                         settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy, {

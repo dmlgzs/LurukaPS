@@ -15,6 +15,76 @@ function unchangedFailure(f, run, verify) {
     assert.deepEqual(f.state(), before)
 }
 
+test('remote ranch stores a due drop before the next satiety event and settles 6163 before a timer can run', () => {
+    const f = ranchFixture('ranch-remote-due', { automation: true, layoutVersion: 5 })
+    const ranch = () => f.state().home.ranches[201]
+    const tick = () => f.game.tick(f.session.id, f.session)
+    const claim = () => f.call('RanchGetStoreReward', { u32: 201 })
+    const goods = (frames) =>
+        f.protocol
+            .decode('Rewards', frames.find((p) => p.id === 6163).payload)
+            .rewards.map(({ itemid, itemnum }) => [itemid, itemnum])
+            .sort()
+    try {
+        remote(f)
+        f.store.transact(f.session.id, 0, (s) => {
+            const pet = s.pets.find((p) => p.guid === f.pets[1])
+            pet.labor_infos = [{ labor_id: 9, labor_grade: 1 }]
+            pet.satiety_val = 100
+        })
+        f.assign()
+        f.assign(f.pets[1], 0, 2)
+        const period = f.productionPeriod()
+        assert.equal(period, 720)
+        const advanceToDue = () => {
+            const due = f.now() + period
+            while (f.state().home.automation.nextAt && f.state().home.automation.nextAt < due) {
+                const dt = f.state().home.automation.nextAt - f.now()
+                assert(dt > 0)
+                f.elapse(dt)
+                tick()
+            }
+            assert(f.state().home.automation.nextAt > due)
+            f.elapse(due - f.now())
+        }
+        const expected = [
+            [302012, 1],
+            [302019, 1],
+        ]
+        advanceToDue()
+        const before = structuredClone(f.state()),
+            encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === this.byId.get(6102).rsp) throw Error('ranch-store-sync')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(tick, /ranch-store-sync/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        const frames = tick()
+        const sync = f.protocol.decode('SCHomeSync', frames.find((p) => p.id === 6102).payload)
+        const presented = sync.home_builds.find(
+            (b) => b.build_type === 53 && b.ranch_pet_work_info.block_id === 201,
+        ).ranch_pet_work_info
+        assert.deepEqual(presented.stores.map((r) => [r.itemid, r.itemnum]).sort(), expected)
+        assert.deepEqual(presented.drops, [])
+        assert.deepEqual(f.state().player.sbag_infos, before.player.sbag_infos)
+        assert.deepEqual(goods(claim()), expected)
+        assert.equal(ranch().stores.length, 0)
+        advanceToDue()
+        assert.deepEqual(goods(claim()), expected)
+        tick()
+        assert.equal(ranch().stores.length, 0)
+        assert.equal(ranch().drops.length, 0)
+        assert.throws(claim, { code: ErrorCode.HomeRanchStoreIsNull })
+    } finally {
+        f.close()
+    }
+})
+
 test('6162 remotely assigns, keeps existing products and clocks, switches roles and removes from map101', () => {
     const f = ranchFixture('ranch-remote-lifecycle')
     try {

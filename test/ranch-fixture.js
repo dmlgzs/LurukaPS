@@ -11,11 +11,16 @@ export function ranchFixture(name, options = {}) {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),
         protocol = new Protocol(cfg.base),
-        store = new Store(':memory:')
+        store = new Store(':memory:', { layoutVersion: options.layoutVersion })
     let now = 1800000000,
         seq = 1,
         roll = () => 0
-    const game = new Game(protocol, store, tables, { clock: () => now, rng: (max) => roll(max) })
+    const game = new Game(protocol, store, tables, {
+        clock: () => now,
+        rng: (max) => roll(max),
+        homeAutomationPolicy: options.automation ? cfg.homeAutomationPolicy : undefined,
+        productionWorkPolicy: options.automation ? cfg.productionWorkPolicy : undefined,
+    })
     const session = {}
     const request = (name, data = {}) => {
         const e = protocol.byName.get('CSProto' + name)
