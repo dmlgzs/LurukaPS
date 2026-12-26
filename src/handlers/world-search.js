@@ -82,22 +82,17 @@ export function registerWorldSearch(on, tables) {
     const catalog = new WorldObjectCatalog(tables),
         eggs = new Map(),
         fixedRows = new Map()
-    function configuredSpecialRows(map) {
+    function configuredSpecialRows(map, name) {
         if (!fixedRows.has(map)) {
-            let rows
-            try {
-                rows = catalog.get('worldmap_' + map)
-            } catch (error) {
-                if (error.code !== 'ENOENT') throw error
-                rows = []
-            }
             fixedRows.set(
                 map,
-                rows.filter(
-                    (row) =>
-                        catalog.find('world_spawner', row.spawnerId)?.objectType === 50 &&
-                        configuredEnemyGroupAppearance(tables, row.expandId),
-                ),
+                catalog
+                    .get(name)
+                    .filter(
+                        (row) =>
+                            catalog.find('world_spawner', row.spawnerId)?.objectType === 50 &&
+                            configuredEnemyGroupAppearance(tables, row.expandId),
+                    ),
             )
         }
         return fixedRows.get(map)
@@ -131,19 +126,13 @@ export function registerWorldSearch(on, tables) {
             if (distance <= radiusSquared)
                 results.set(value.obj_id, { value: { ...value, pos: { ...value.pos } }, distance })
         }
-        const records = worldView(state) ?? {}
-        if (type !== 2) {
+        const records = worldView(state) ?? {},
+            name = catalog.staticMapName(map)
+        if (type !== 2 && name) {
             if (!eggs.has(map)) {
-                let rows
-                try {
-                    rows = catalog.get('worldmap_' + map)
-                } catch (error) {
-                    if (error.code !== 'ENOENT') throw error
-                    rows = []
-                }
                 eggs.set(
                     map,
-                    rows.filter((row) => catalog.find('world_spawner', row.spawnerId)?.objectType === 31),
+                    catalog.get(name).filter((row) => catalog.find('world_spawner', row.spawnerId)?.objectType === 31),
                 )
             }
             for (const row of eggs.get(map)) {
@@ -154,10 +143,13 @@ export function registerWorldSearch(on, tables) {
         }
         const prefix = map + ':'
         const candidates =
-            type === 1
+            type === 1 || !name
                 ? null
                 : new Map(
-                      configuredSpecialRows(map).map((row) => [row.id, { row, record: records[map + ':' + row.id] }]),
+                      configuredSpecialRows(map, name).map((row) => [
+                          row.id,
+                          { row, record: records[map + ':' + row.id] },
+                      ]),
                   )
         // A 9103 dynamic egg has no worldmap row. Search the same live object
         // that 9133 can pick up without rolling an egg or opening a world draft.
@@ -170,13 +162,7 @@ export function registerWorldSearch(on, tables) {
             if (dynamicEggs && isActiveDynamicEgg(tables, map, key, record))
                 add({ obj_id: record.obj_id, pos: record.pos, search_type: 1 })
             if (candidates && (expand.battle_group?.special_type || expand.random_battle_group?.special_type)) {
-                let row
-                try {
-                    row = catalog.find('worldmap_' + map, record.obj_id)
-                } catch (error) {
-                    if (error.code !== 'ENOENT') throw error
-                    continue
-                }
+                const row = catalog.find(name, record.obj_id)
                 if (row) candidates.set(row.id, { row, record })
             }
         }

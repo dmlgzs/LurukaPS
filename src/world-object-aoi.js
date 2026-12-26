@@ -9,7 +9,6 @@ import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { WorldObjectCatalog } from './world-objects.js'
-import { tableExportManifest } from './table-source.js'
 import { worldSearchVisible } from './world-search-visible.js'
 import { enemyDefinition } from './enemy-state.js'
 import { serverBreakSnapshot } from './combat-break.js'
@@ -967,9 +966,7 @@ export function queryWorldObjectStates(tables, state, requested = []) {
     const sources = scopedTables(tables, state),
         world = catalog(sources),
         map = state.world.map_id,
-        name = 'worldmap_' + map,
-        manifest = !sources.abyss_scope && tableExportManifest(sources),
-        noStaticTable = manifest && !manifest.names.has(name) && sources.find('world_city', map)?.type === 1
+        name = world.staticMapName(map)
     return {
         data_list: [...new Set(requested)].map((id) => {
             const record = records?.[map + ':' + id]
@@ -988,7 +985,7 @@ export function queryWorldObjectStates(tables, state, requested = []) {
             }
             const dynamic = record?.expand_data?.dynamic_obj
             valid(dynamic === undefined || object(dynamic), 'Queried dynamic world-object definition is malformed')
-            const row = dynamic || noStaticTable ? undefined : world.find(name, id)
+            const row = dynamic || !name ? undefined : world.find(name, id)
             // An orphan/retired saved record does not revive an absent definition.
             // Include a typed0 entry so the client can release this batch waiter.
             if (!row && dynamic === undefined) return { obj_id: id, state: 0 }

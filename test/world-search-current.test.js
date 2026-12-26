@@ -10,6 +10,42 @@ import { combatState } from '../src/combat-state.js'
 import { activateCombatGroup, recordCombatEnemyDeath } from '../src/combat-enemy-lifecycle.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { configuredEnemyGroupAppearance } from '../src/world-enemy-appearance.js'
+import { registerWorldSearch } from '../src/handlers/world-search.js'
+
+test('11077 keeps dynamic targets on maps without static rows and retries declared data after a read error', () => {
+    const tables = new Tables(configuration().tables)
+    const get = tables.get.bind(tables)
+    let failed = true
+    tables.get = (name) => {
+        assert.notEqual(name, 'worldmap_904')
+        if (name === 'worldmap_100' && failed)
+            throw Object.assign(new Error('declared map missing'), { code: 'ENOENT' })
+        return get(name)
+    }
+    const handlers = new Map()
+    registerWorldSearch((name, fn) => handlers.set(name, fn), tables)
+    const pos = { x: 100, y: 100, z: 100 },
+        obj_id = 10000000
+    const state = {
+        world: { map_id: 904, pos },
+        worldObjects: {
+            '904:10000000': {
+                obj_id,
+                active: true,
+                complete: false,
+                pos,
+                expand_data: { dynamic_obj: { spawner_id: 550008 } },
+            },
+        },
+    }
+    const search = () => handlers.get('WorldObjSearch')({ state }, { search_type: 3, search_range: 1 })
+    assert.deepEqual(search().results, [{ obj_id, pos, search_type: 1 }])
+    state.world.map_id = 100
+    assert.throws(search, /declared map missing/)
+    failed = false
+    state.world.pos = new WorldObjectCatalog(tables).object(100, 2100014).pos
+    assert.equal(search().results[0].obj_id, 2100014)
+})
 
 test('current11077 returns the official dynamic egg from 9103 in mixed search and ignores unavailable records', () => {
     const cfg = configuration(),

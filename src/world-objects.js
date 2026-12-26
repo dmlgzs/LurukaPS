@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ensure } from './handlers/common.js'
+import { tableExportManifest } from './table-source.js'
 // Catalogs for different maps and settlement paths often borrow the same
 // drop table. Index that exact source once, including directory overrides.
 const dropIndexes = new WeakMap()
@@ -23,6 +24,14 @@ export class WorldObjectCatalog {
         this.directory = directory
         this.cache = new Map()
         this.indexes = new Map()
+    }
+    // Optional static lookup for readers that also handle dynamic sources.
+    // Only a complete export proves absence. Never cache a read error as an
+    // empty scene, and do not pre-empt a scoped directory override.
+    staticMapName(map) {
+        const name = 'worldmap_' + map
+        const manifest = this.directory === undefined && tableExportManifest(this.tables)
+        return manifest && !manifest.names.has(name) ? null : name
     }
     get(name) {
         if (!this.cache.has(name)) {
