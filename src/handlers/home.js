@@ -13,7 +13,7 @@ import { mountPayload, repairMountSelection } from '../mounts.js'
 import { syncBattle } from '../battle.js'
 import { clearFarmPetSlots } from './farm-workers.js'
 import { clearProductionPetSlots } from './production-workers.js'
-import { rememberMap, worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
+import { detachWorkerMount, rememberMap, worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
 import { dormTopics } from '../home-dorm.js'
 import { registerRanch } from './ranch.js'
 import { clearRanchPetSlots, ranchWorkerLimit } from '../ranch.js'
@@ -102,11 +102,7 @@ export function registerHome(on, tables) {
                     group_mgrs: c.state.player.group_mgrs,
                 })
             }
-            if (c.state.world.mount === p.guid) {
-                c.state.world.mount = '0'
-                c.state.world.status = 0
-            }
-            p.roulette_pos = 0
+            detachWorkerMount(c, p)
             p.work_status = 7
             p.work_build = 0
             p.capacity_id = 0
@@ -128,7 +124,7 @@ export function registerHome(on, tables) {
         p.station_lock = false
         home.stationPets = station
         c.state.petRevision = (c.state.petRevision || 0) + 1
-        if (repairMountSelection(tables, c.state)) c.push('CSProtoRideMountInfo', mountPayload(tables, c.state))
+        if (repairMountSelection(tables, c.state)) c.pushBefore('CSProtoRideMountInfo', mountPayload(tables, c.state))
         change(c)
         return {}
     })

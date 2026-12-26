@@ -5,6 +5,7 @@ import { ensureHome } from '../home.js'
 import { homeHubStationAdmission, removeHomeHubStationPet } from '../home-hub.js'
 import { reconcileFormationPets } from '../formation-pets.js'
 import { repairMountSelection, mountPayload } from '../mounts.js'
+import { detachWorkerMount } from './world.js'
 import { clearFarmPetSlots } from './farm-workers.js'
 import { ensure, pet } from './common.js'
 import { clearRanchPetSlots, ranchWorkerLimit } from '../ranch.js'
@@ -136,13 +137,7 @@ export function registerProductionWorkers(on, tables) {
                     group_mgrs: c.state.player.group_mgrs,
                 })
             }
-            if (c.state.world.mount === chosen.guid) {
-                c.state.world.mount = '0'
-                c.state.world.mount_status = 0
-                c.state.world.status = 0
-                c.state.world.status_arg = '0'
-            }
-            chosen.roulette_pos = 0
+            detachWorkerMount(c, chosen)
             chosen.work_status = build.status === 4 ? 2 : 1
             chosen.work_build = build.guid
             chosen.capacity_id = collection ? station.petCapacity : station.petHomeAttribute

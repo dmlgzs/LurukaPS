@@ -89,7 +89,7 @@ export function mapCreator(c) {
     }
     return c.id
 }
-function playerStatusSync(c, cmd) {
+function playerStatusSync(c, cmd, forceDismount = false) {
     const w = c.state.world,
         mount = w.mount,
         move = { pos: w.pos, angle: w.angle, area_id: w.area_id, move_status: 1, timestamp: String(c.now * 1000) }
@@ -97,7 +97,7 @@ function playerStatusSync(c, cmd) {
     // party and select its first hero during a mount transition.
     // SyncMyPlayerMapStatus treats a leave packet with move_status=1 as forced
     // dismount. Omit movement on the status=0 delta so the normal animation runs.
-    const moving = (w.status ?? 0) !== 0
+    const moving = forceDismount || (w.status ?? 0) !== 0
     const player = {
         player_id: c.id,
         status: w.status ?? 0,
@@ -116,6 +116,18 @@ function playerStatusSync(c, cmd) {
         zone_id: 0,
         map_info: { creator_id: creator, map_id: w.map_id, exist: true, area_id: w.area_id, players: [player] },
     })
+}
+// Worker assignment has no 9117 leave callback. SyncMyPlayerMapStatus
+// consumes the final move with move_status=1 to leave the previous ride.
+export function detachWorkerMount(c, pet) {
+    pet.roulette_pos = 0
+    const w = c.state.world
+    if (w.mount !== pet.guid) return
+    const riding = w.status === 1
+    clearSceneMount(c.state)
+    if (!riding) return
+    playerStatusSync({ ...c, push: c.pushBefore }, 25, true)
+    publishMountCooldowns(c, pet.guid)
 }
 function transientMarkGuid(state, requested) {
     if (requested > 0) return requested

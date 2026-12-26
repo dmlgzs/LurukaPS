@@ -7,6 +7,7 @@ import { clearFarmPetSlots } from './farm-workers.js'
 import { clearProductionPetSlots } from './production-workers.js'
 import { reconcileFormationPets } from '../formation-pets.js'
 import { repairMountSelection, mountPayload } from '../mounts.js'
+import { detachWorkerMount } from './world.js'
 import {
     ranchAt,
     ranchCatalog,
@@ -262,9 +263,7 @@ export function registerRanch(on, tables) {
                     group_mgrs: c.state.player.group_mgrs,
                 })
             }
-            if (c.state.world.mount === chosen.guid)
-                Object.assign(c.state.world, { mount: '0', mount_status: 0, status: 0, status_arg: '0' })
-            chosen.roulette_pos = 0
+            detachWorkerMount(c, chosen)
             chosen.work_status = 6
             chosen.work_build = ranch.block_id
             chosen.capacity_id = capacity
