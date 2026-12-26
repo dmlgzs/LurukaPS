@@ -81,8 +81,18 @@ export function recordPetCooldown(c, pet, request) {
         if (!group?.heros.some((slot) => slot.pet_id === pet.guid && slot.hero_id !== '0')) return false
     }
     const slots = (riding ? mountBindings(c, pet) : petBindings(c, pet))?.get(request.skill?.skill_id)
-    if (!slots?.size || (request.skill.slot && !slots.has(request.skill.slot))) return false
-    return recordCooldown(c, pet.guid, request)
+    const bound = slots?.size && (!request.skill.slot || slots.has(request.skill.slot))
+    const recorded = bound ? recordCooldown(c, pet.guid, request) : false
+    // A mounted entity can cast its passive before its first attribute report.
+    // Use the cast as a readiness signal only, never as a new skill binding.
+    if (riding && c.state.combat?.heroCooldowns?.pending_charges?.[pet.guid]) {
+        const passive =
+            request.verify_info?.source_type === 2 &&
+            !request.skill.slot &&
+            arenaSkillLogic(c.tables, request.skill.skill_id)?.skillLogicType === 6 // DataPropertyUtility.IsMountPassiveSkill
+        if (recorded || passive) publishReadyChargeCooldowns(c, [pet.guid])
+    }
+    return recorded
 }
 
 function ownedPetMount(c, pet) {
@@ -266,10 +276,20 @@ export function publishMountCooldowns(c, guid) {
     const saved = ledger(c)
     const nowMs = c.arena_now_ms ?? c.now * 1000
     const skill_info = []
+    let deferCharges = false
     for (const id of bindings.keys()) {
         const logic = arenaSkillLogic(c.tables, id)
-        if (logic?.coolDownCount !== 0) continue
         const current = saved?.actors[guid]?.[id]
+        if (logic?.coolDownCount !== 0) {
+            if (
+                c.state.world.mount === guid &&
+                current?.charge_count !== undefined &&
+                current.skill_id === id &&
+                matchesCharge(logic, current)
+            )
+                deferCharges = true
+            continue
+        }
         if (current) {
             if (row(current).skill_id === id && current.charge_count === undefined)
                 skill_info.push(projectCooldown(current, saved, nowMs))
@@ -285,7 +305,26 @@ export function publishMountCooldowns(c, guid) {
             skill_info.push({ skill_id: id, begin_time: '0', cd: 0, cd_time_p: '0', segment: 0 })
         }
     }
+    // Cold initialization can decrement a cached count. Wait for the new
+    // entity, and discard any outstanding ride notice on dismount.
+    if (saved && deferCharges !== (saved.pending_charges?.[guid] === true)) {
+        const pending = { ...saved.pending_charges }
+        if (deferCharges) boundedSet(pending, guid, true, 64)
+        else delete pending[guid]
+        savePending(c, saved, pending)
+    }
     if (skill_info.length) c.pushBefore('CSProtoSkillChgNtf', { guid, force_flush: false, skill_info })
+}
+
+function matchesCharge(logic, current) {
+    return logic?.coolDownHint === (current.window_ms ?? 0) && logic.coolDownCount === current.charge_max
+}
+
+function savePending(c, saved, pending) {
+    const next = { ...saved }
+    if (Object.keys(pending).length) next.pending_charges = pending
+    else delete next.pending_charges
+    c.state.combat.heroCooldowns = next
 }
 
 function projectCooldown(current, saved, nowMs) {
@@ -346,13 +385,20 @@ function publishCooldowns(c, readyActors) {
         group = manager?.groups.find((g) => g.id === manager.cur_group)
     let pending
     let count = 0
-    for (const guid of new Set((group?.heros ?? []).flatMap((s) => [s.hero_id, s.pet_id]))) {
+    const actors = new Set((group?.heros ?? []).flatMap((s) => [s.hero_id, s.pet_id]))
+    const mount = c.state.world.status === 1 ? c.state.world.mount : undefined
+    if (mount && saved.actors[mount] && (!readyActors || saved.pending_charges?.[mount])) actors.add(mount)
+    for (const guid of actors) {
         if (readyActors && !readyActors.has(guid)) continue
         if (!saved.actors[guid]) continue
         const hero = findActor(temporaryHeroes(c.state), guid) ?? findActor(heroView(c.state), guid)
         const pet = hero ? undefined : (findActor(temporaryPets(c.state), guid) ?? findActor(petView(c.state), guid))
         if (!hero && !pet) continue
-        const bindings = hero ? heroSkillSlotBindings(c.tables, c.state, hero) : petBindings(c, pet)
+        const bindings = hero
+            ? heroSkillSlotBindings(c.tables, c.state, hero)
+            : guid === mount && ownedPetMount(c, pet)
+              ? mountBindings(c, pet)
+              : petBindings(c, pet)
         if (!bindings) continue
         const skill_info = []
         for (const value of Object.values(saved.actors[guid])) {
@@ -360,12 +406,7 @@ function publishCooldowns(c, readyActors) {
             if (!bindings.has(current.skill_id)) continue
             const logic = arenaSkillLogic(c.tables, current.skill_id),
                 charged = current.charge_count !== undefined
-            if (
-                charged
-                    ? logic?.coolDownHint !== (current.window_ms ?? 0) || logic?.coolDownCount !== current.charge_max
-                    : readyActors || logic?.coolDownCount !== 0
-            )
-                continue
+            if (charged ? !matchesCharge(logic, current) : readyActors || logic?.coolDownCount !== 0) continue
             if (charged && !readyActors) {
                 if (!(pending ?? saved.pending_charges)?.[guid])
                     boundedSet((pending ??= { ...saved.pending_charges }), guid, true, 64)
@@ -384,11 +425,6 @@ function publishCooldowns(c, readyActors) {
             delete pending[guid]
         }
     }
-    if (pending) {
-        const next = { ...saved }
-        if (Object.keys(pending).length) next.pending_charges = pending
-        else delete next.pending_charges
-        c.state.combat.heroCooldowns = next
-    }
+    if (pending) savePending(c, saved, pending)
     return count
 }
