@@ -2,11 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedWorldObjectSnapshot } from '../src/saved-world-objects.js'
 
 test('admitted current dynamic egg can be picked through9133 without a fabricated static map row', async () => {
     const f = petModelFixture('wild-egg-dynamic-current'),
         objectId = 19000001,
         inactiveId = 19000002,
+        nextTime = f.game.clock() + 3600,
         pos = { x: 100, y: 200, z: 300 },
         // Current receiver admits kind26 as WorldItemServerInstance (agent8).
         guid = ((26n << 56n) | BigInt(objectId)).toString(),
@@ -39,6 +41,8 @@ test('admitted current dynamic egg can be picked through9133 without a fabricate
                     obj_id: id,
                     active,
                     complete: false,
+                    next_time: nextTime,
+                    across_day: true,
                     pos,
                     expand_data: { dynamic_obj: { spawner_id: spawner.id, expand_id: 0 } },
                 }
@@ -53,7 +57,16 @@ test('admitted current dynamic egg can be picked through9133 without a fabricate
         assert.equal(decode(appear).agent_type, 8)
         const beforeEggs = f.state().petEggs?.length ?? 0,
             packets = f.call('WorldObjInteract', pickup(objectId)),
-            result = ack(packets, 'WorldObjInteract').objs[0].rewards.rewards
+            received = ack(packets, 'WorldObjInteract').objs[0],
+            result = received.rewards.rewards
+        const snapshot = () => savedWorldObjectSnapshot(f.tables, f.state(), 100).find((obj) => obj.obj_id === objectId)
+        for (const object of [received.obj, snapshot()]) {
+            assert.equal(object.complete, true)
+            assert.equal(object.active, false)
+            assert.equal(object.next_time, nextTime)
+            assert.equal(object.across_day, true)
+            assert.equal(object.claims, undefined)
+        }
         assert.equal(result.length, 1)
         const afterPickup = ack(f.call('WorldObjSearch', { search_type: 1, search_range: 1 }), 'WorldObjSearch')
         assert(!afterPickup.results.some((r) => r.obj_id === objectId || r.obj_id === inactiveId))
@@ -76,6 +89,8 @@ test('admitted current dynamic egg can be picked through9133 without a fabricate
         )
         assert.equal(f.state().wildEggAcquisition.count, 1)
         const before = f.state()
+        assert.equal(snapshot().active, false)
+        assert.equal(snapshot().next_time, nextTime)
         assert.throws(
             () => f.call('WorldObjInteract', pickup(inactiveId)),
             (error) => error.code === ErrorCode.WorldObjExist,

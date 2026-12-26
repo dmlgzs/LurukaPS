@@ -284,7 +284,13 @@ export function registerWorldObjects(on, tables) {
             if (puzzle) record.active = record.complete ? !!row.keepOnComplete : (old.active ?? true)
             // Completion is authoritative for ordinary consumable objects.
             // Activated transfer points retain their separate persistent state.
-            if (record.complete && row.keepOnComplete === 0 && !isWorldPointObject(spawner)) record.active = false
+            // Dynamic eggs have no static keepOnComplete column. The 9103
+            // snapshot retains their completed inactive record until refresh.
+            if (
+                record.complete &&
+                ((dynamic && spawner.objectType === 31) || (row.keepOnComplete === 0 && !isWorldPointObject(spawner)))
+            )
+                record.active = false
             const claims = old.claims ?? {}
             let rewards = [],
                 dropIds = [],
