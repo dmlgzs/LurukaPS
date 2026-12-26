@@ -32,6 +32,7 @@ import {
 } from './combat-energy.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
 import { heroView, petView, editedPetProfiles } from './roster-draft.js'
+import { homeTotemAttributes } from './home-totem.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot, soloTimeoutDue, expireSoloCampaign } from './material-campaign-clock.js'
 import { storyWaveTimeoutDue, expireStoryWaves } from './story-wave-timeout.js'
@@ -243,7 +244,7 @@ import { initializeFreshStoryClearProofState, bootstrapStoryClearProofs } from '
 import { reconcileTaskPackageScope } from './task-package-scope.js'
 import { repairPetCatalog } from './pet-catalog.js'
 import { preparePetHandbook, takePetHandbookSync, petHandbookSnapshot } from './pet-handbook.js'
-import { syncHandbookAttributes } from './pet-handbook-sync.js'
+import { handbookAttributeChanges, syncHandbookAttributes } from './pet-handbook-sync.js'
 import { registerPetHandbook } from './handlers/pet-handbook.js'
 import { registerCharKibo } from './handlers/char-kibo.js'
 import { claimBossFirstChest, bossFirstChestInfo, recoverBossFirstClears } from './boss-first-chests.js'
@@ -804,6 +805,42 @@ function includeNewHeroActors(c, previousLength) {
 // can also replace an unchanged ledger, so verify only on identity change.
 function ledgerChanged(previous, current) {
     return previous !== current && JSON.stringify(previous) !== JSON.stringify(current)
+}
+// Only skip known, unmodified boxed pets on an append. Replacements, new
+// entities and active workers still pass through the normal presentation.
+function acquisitionBaseline(tables, state, session) {
+    const profiles = session.syncCache?.get('CSProtoPetInfoSync.rows')
+    const roster = petView(state)
+    if (!profiles?.size || !Object.isFrozen(roster)) return
+    return {
+        roster,
+        profiles,
+        attributes: session.syncCache.get('battle.attrs'),
+        totems: [...homeTotemAttributes(tables, state)],
+    }
+}
+function acquisitionDelta(tables, state, previous, roster, previousMount, handbookBefore) {
+    if (roster.length <= previous.roster.length || previous.roster.some((row, i) => row.guid !== roster[i].guid)) return
+    const bonusChanged = handbookAttributeChanges(tables, state, handbookBefore)
+    const profiles = [],
+        unchanged = new Set()
+    for (const [i, pet] of roster.entries()) {
+        if (
+            previous.roster[i] !== pet ||
+            !Object.isFrozen(pet) ||
+            pet.work_status ||
+            pet.work_build ||
+            pet.station_lock ||
+            pet.guid === previousMount ||
+            pet.guid === state.world.mount ||
+            (pet.hero_id && pet.hero_id !== '0') ||
+            !previous.profiles.has(pet.guid)
+        ) {
+            profiles.push(pet)
+        } else if (previous.attributes?.has(pet.guid) && !bonusChanged?.(pet)) unchanged.add(pet.guid)
+    }
+    if (ledgerChanged(previous.totems, [...homeTotemAttributes(tables, state)])) return { profiles }
+    return { profiles, unchanged }
 }
 function forkV5Report(base, owned = false) {
     const state = forkBattleReport(base, true)
@@ -2730,6 +2767,13 @@ export class Game {
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = readDraftField(state, 'petHandbookBonuses')
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
+                const acquisitionBefore =
+                    this.syncOptimization &&
+                    session.entered &&
+                    !petViewBefore &&
+                    (e.name === 'CSProtoProductFinish' || e.name === 'CSProtoCatchPet')
+                        ? acquisitionBaseline(this.tables, state, session)
+                        : undefined
                 const playerLevelBefore = readDraftField(state.player, 'basic_info').lv
                 const taskItemRevision = state.taskItemRevision ?? 0
                 const homeBuildIdsBefore = priorIds((state.home && readDraftField(state.home, 'builds')) || [])
@@ -3086,9 +3130,23 @@ export class Game {
                     petIdsBefore().length === roster.length &&
                     petIdsBefore().every((id, index) => id === roster[index].guid) &&
                     petViewBefore === hiddenTaskPetGuids(this.tables, state).join(',')
+                const acquisition =
+                    acquisitionBefore &&
+                    gainedPets?.length &&
+                    !context.evolvedMount &&
+                    !hiddenTaskPetGuids(this.tables, state).length
+                        ? acquisitionDelta(
+                              this.tables,
+                              state,
+                              acquisitionBefore,
+                              roster,
+                              previousMount,
+                              handbookBonusesBefore,
+                          )
+                        : undefined
                 const notifiedPets = sourceOnlyPets
                     ? roster.filter((pet) => sourcePetSync.guids.includes(pet.guid))
-                    : roster
+                    : (acquisition?.profiles ?? roster)
                 const growth = context.petGrowth
                 const updatedPet = growth && findActor(roster, growth.guid)
                 const boxMove = context.petBoxMove
@@ -3177,7 +3235,8 @@ export class Game {
                     const actorIds = progressOnly ? battlePets.actorIds : context.battleLevelActors
                     if (actorIds.size)
                         syncBattle({ ...context, push: context.pushBefore }, { actorIds, refreshActorIds: actorIds })
-                } else if (petSync.length && !isolated) syncBattle({ ...context, push: context.pushBefore })
+                } else if (petSync.length && !isolated)
+                    syncBattle({ ...context, push: context.pushBefore }, { unchangedBoxedPets: acquisition?.unchanged })
                 else if (context.heroGrowth) {
                     const update = { ...context, push: context.pushBefore }
                     const changed = context.heroGrowth.reassignedPets

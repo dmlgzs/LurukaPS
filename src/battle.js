@@ -512,6 +512,7 @@ export function syncBattle(
         refreshActorIds = null,
         geneReplacement = null,
         singlePet = null,
+        unchangedBoxedPets = null,
     } = {},
 ) {
     // Current10006 updates actors by GUID (BattleParser06014003), not by
@@ -531,6 +532,9 @@ export function syncBattle(
         pets = []
     for (const [slot, pet] of roster.entries()) {
         if (!selected(pet.guid) || !c.tables.find('template_value', pet.config_id)) continue
+        // Only the shared (non-GM) path can omit a known boxed actor.
+        // Retain all actors whose vitals may require a max-HP refresh.
+        if (shared && unchangedBoxedPets?.has(pet.guid) && !c.state.combat?.friendlyPets?.[pet.guid]) continue
         if (geneReplacement?.guid === pet.guid) {
             // Build once. Both 10006 packets must carry exactly the same
             // new skills and attributes, including any remaining duplicates.

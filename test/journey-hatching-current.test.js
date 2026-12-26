@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { setupHatchWorker } from './hatching-workers-current-fixture.js'
 import { hatchSuccessProgress } from '../src/hatch-effects.js'
 import { journeyModel } from '../src/journey.js'
+import { petHandbookAttributes } from '../src/pet-handbook.js'
 
 test('current hatching journey restores retained success facts and counts a real6111 claim only once', () => {
     const f = setupHatchWorker('journey-hatching-current'),
@@ -62,6 +63,14 @@ test('current hatching journey restores retained success facts and counts a real
         assert.deepEqual(f.state().hatchSuccessProgress, before.hatchSuccessProgress)
         assert.deepEqual(f.state().hatchReceipts, before.hatchReceipts)
         assert.equal(f.state().pets.length, before.pets.length)
+        const known = new Set(f.session.syncCache?.get('battle.attrs')?.keys())
+        const built = {},
+            packet = f.game.packet
+        f.game.packet = function (name, value, ...args) {
+            if (name === 'CSProtoPetInfoSync') built.profiles = value.pet_infos.pets.map((p) => p.guid)
+            if (name === 'CSProtoHeroAttrInfoSync') built.actors = value.heros.map((p) => p.hero_guid)
+            return packet.call(this, name, value, ...args)
+        }
         const packets = f.dispatch(frame),
             reward = packets.find((packet) => packet.id === 6111).data.reward.rewards[0],
             syncId = f.protocol.byName.get('SCProtoJourneySync').id,
@@ -70,6 +79,33 @@ test('current hatching journey restores retained success facts and counts a real
                 .data.journey_target.find((row) => row.target_id === 2030029)
         assert(packets.findIndex((packet) => packet.id === syncId) < packets.findIndex((packet) => packet.id === 6111))
         assert.equal(reward.itemtype, 5)
+        f.game.packet = packet
+        assert(built.profiles.includes(reward.guid))
+        assert(built.actors.includes(reward.guid))
+        if (f.store.layoutVersion === 5) {
+            const after = f.state()
+            const boosted = before.pets.filter(
+                (p) =>
+                    JSON.stringify([...petHandbookAttributes(f.tables, before, p)]) !==
+                    JSON.stringify([...petHandbookAttributes(f.tables, after, p)]),
+            )
+            assert(boosted.length > 0)
+            for (const p of boosted) assert(built.actors.includes(p.guid))
+            const prior = before.pets.find(
+                (p) =>
+                    !p.work_status &&
+                    (!p.hero_id || p.hero_id === '0') &&
+                    p.guid !== before.world.mount &&
+                    known.has(p.guid) &&
+                    !boosted.includes(p),
+            )
+            assert(prior)
+            assert(!built.profiles.includes(prior.guid))
+            assert(!built.actors.includes(prior.guid))
+        }
+        const profile = packets.find((p) => p.id === 6517).data.pet_infos.pets.find((p) => p.guid === reward.guid)
+        assert.equal(profile.config_id, reward.itemid)
+        assert(packets.find((p) => p.id === 10006).data.heros.some((h) => h.hero_guid === reward.guid))
         assert(f.state().pets.some((pet) => pet.guid === reward.guid))
         assert.equal(progress().count, 10)
         assert.equal(synced.target_progress[0].condition_val, 10)

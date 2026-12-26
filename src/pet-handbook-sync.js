@@ -4,15 +4,29 @@ import { petView } from './roster-draft.js'
 import { temporaryHeroes } from './trial-actors.js'
 import { petHandbookAttributes, takePetHandbookSync, recordHandbookSkill } from './pet-handbook.js'
 
+// A handbook upgrade can affect every member of one element, including
+// older pets. Compare resolved bonuses once per species for this update.
+export function handbookAttributeChanges(tables, state, previous) {
+    const current = readDraftField(state, 'petHandbookBonuses')
+    if (previous === current) return
+    const changed = new Map()
+    return (pet) => {
+        if (pet.type === 2) return false
+        if (!changed.has(pet.config_id)) {
+            const before = petHandbookAttributes(tables, state, pet, previous ?? null)
+            const after = petHandbookAttributes(tables, state, pet, current ?? null)
+            changed.set(
+                pet.config_id,
+                before.size !== after.size || [...before].some(([id, value]) => after.get(id) !== value),
+            )
+        }
+        return changed.get(pet.config_id)
+    }
+}
 export function syncHandbookAttributes(c, previous) {
-    if (previous === readDraftField(c.state, 'petHandbookBonuses')) return
-    const selected = petView(c.state).filter(
-        (pet) =>
-            pet.type !== 2 &&
-            JSON.stringify([
-                ...petHandbookAttributes(c.tables, c.state, pet, previous ?? { own: {}, elements: {} }),
-            ]) !== JSON.stringify([...petHandbookAttributes(c.tables, c.state, pet)]),
-    )
+    const changed = handbookAttributeChanges(c.tables, c.state, previous)
+    if (!changed) return
+    const selected = petView(c.state).filter(changed)
     if (!selected.length) return
     const heroes = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].map((h) =>
         heroModules(c.tables, c.state, h),
