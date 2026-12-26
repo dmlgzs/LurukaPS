@@ -16,6 +16,13 @@ import { isHomeMap } from '../home-formation.js'
 import { requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
 import { prepareFormationPet } from '../formation-pet-transfer.js'
 import { petBoxCount } from '../pet-box-locks.js'
+import { validatePetNameBytes } from '../player-text.js'
+
+function ownedPet(state, guid) {
+    const row = editPet(state, String(guid))
+    ensure(row, 'Pet not owned', ErrorCode.PetNotExist)
+    return row
+}
 export function registerCollection(on) {
     const checkNormalPets = (c, formation, type) => {
         if (manager(c.state, type).type === 1 && formation.id !== 0)
@@ -41,8 +48,7 @@ export function registerCollection(on) {
     }
     registerHeroEquipment(on)
     on('SetPetBoxInfo', (c, r) => {
-        const item = editPet(c.state, String(r.guid))
-        ensure(item, 'Pet not owned', ErrorCode.PetNotExist)
+        const item = ownedPet(c.state, r.guid)
         const value = (title) => Number(c.tables.get('game').find((row) => row.title === title)?.value)
         const maxBox = value('PET_BOX_NUM'),
             slots = value('PET_BOX_LIMIT')
@@ -217,8 +223,13 @@ export function registerCollection(on) {
         return {}
     })
     on('PetChangeName', (c, r) => {
-        pet(c.state, r.guid).pet_name = textValue(r.pet_name, 20)
-        syncPets(c)
+        const target = ownedPet(c.state, r.guid)
+        const config = c.tables.find('pet', target.config_id)
+        ensure(config, 'Pet configuration unavailable', ErrorCode.PetConfNotExist)
+        ensure([0, 1].includes(config.isRename), 'Invalid pet rename configuration', ErrorCode.GameConfig)
+        ensure(config.isRename === 1, 'This pet cannot be renamed', ErrorCode.InvalidLogic)
+        target.pet_name = validatePetNameBytes(c.tables, r.pet_name)
+        c.pushBefore('CSProtoPetInfoSync', { pet_infos: { pets: [target] } })
         return {}
     })
     on('PetEggLock', (c, r) => {
@@ -229,8 +240,9 @@ export function registerCollection(on) {
         return {}
     })
     on('PetLock', (c, r) => {
-        pet(c.state, r.guid).is_lock = !!r.lock_operate
-        syncPets(c)
+        const target = ownedPet(c.state, r.guid)
+        target.is_lock = !!r.lock_operate
+        c.pushBefore('CSProtoPetInfoSync', { pet_infos: { pets: [target] } })
         return {}
     })
     on('PetSetRoulettePos', (c, r) => {
@@ -285,7 +297,7 @@ export function registerCollection(on) {
             'Saved pet box names are malformed',
             ErrorCode.GameConfig,
         )
-        const name = textValue(r.box_name, 20)
+        const name = validatePetNameBytes(c.tables, r.box_name, { box: true })
         // Current getInitPetBox creates every configured index, including
         // empty boxes with no saved custom name. Naming does not grant a pet.
         c.state.petBoxes = boxes.some((box) => box.id === r.box_id)

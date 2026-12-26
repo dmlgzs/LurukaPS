@@ -109,19 +109,37 @@ function validateCharacters(text, ranges) {
             ErrorCode.InvalidNick,
         )
 }
+function nameMetrics(text, rules) {
+    validateCharacters(text, rules.buckets.get(1))
+    let width = 0,
+        digits = 0,
+        asciiDigits = 0
+    for (let i = 0; i < text.length; i++) {
+        const n = text.charCodeAt(i)
+        width += fullWidth.some(([a, b]) => n >= a && n <= b) ? 2 : 1
+        if (n >= 0x30 && n <= 0x39) {
+            digits++
+            asciiDigits++
+        } else if (/\p{Nd}/u.test(text[i])) digits += 2
+    }
+    return { width, digits, asciiDigits }
+}
+
+// pageCommonTextBox doubles the displayed limit of seven. Only pet
+// nicknames use the additional Lua %d check, not the house label.
+export function validatePetNameBytes(tables, value, { box = false } = {}) {
+    const { text, value: encoded } = decode(value)
+    ensure(text.trim() && !text.includes(' '), 'Invalid pet name', ErrorCode.InvalidNick)
+    const { width, asciiDigits } = nameMetrics(text, directory(tables))
+    ensure(width <= 14, 'Pet name exceeds current input limit', ErrorCode.WorldSizeLimit)
+    if (!box) ensure(asciiDigits < 6, 'Pet name contains too many digits', ErrorCode.InvalidNick)
+    return encoded
+}
 export function validatePlayerNameBytes(tables, value, { initial = false } = {}) {
     validatePolicy()
     const { text, value: encoded } = decode(value),
         rules = directory(tables)
-    validateCharacters(text, rules.buckets.get(1))
-    let width = 0,
-        digits = 0
-    for (let i = 0; i < text.length; i++) {
-        const n = text.charCodeAt(i)
-        width += fullWidth.some(([a, b]) => n >= a && n <= b) ? 2 : 1
-        if (n >= 0x30 && n <= 0x39) digits++
-        else if (/\p{Nd}/u.test(text[i])) digits += 2
-    }
+    const { width, digits } = nameMetrics(text, rules)
     ensure(width >= rules.min && width <= rules.max, 'Player name exceeds current input limits', ErrorCode.InvalidNick)
     if (initial) ensure(digits <= 6, 'Initial player name exceeds the current digit budget', ErrorCode.InvalidNick)
     return encoded
