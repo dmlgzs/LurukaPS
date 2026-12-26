@@ -4,6 +4,7 @@ import { requirePetFeedable } from './pet-ability-decay.js'
 import { petGrade } from './pets.js'
 import { requireNoMutationPending } from './pet-mutation-state.js'
 import { petGeneProjection } from './pet-gene-projection.js'
+import { petGeneSlots } from './pet-gene-slots.js'
 function integerConstant(tables, title) {
     const n = Number(tables.get('game').find((r) => r.title === title)?.value)
     ensure(Number.isInteger(n) && n > 0, 'Invalid ' + title, ErrorCode.GameConfig)
@@ -17,18 +18,14 @@ export function planGeneFruit(tables, state, pet, r) {
     requirePetFeedable(tables, state, pet)
     ensure(fruit.isReuse === 0, 'Gene fruit reuse policy is unsupported', ErrorCode.FunctionClosed)
     const common = tables.find('common_item', r.item_id),
-        dna = tables.find('pet_dna', fruit.dnaParam),
-        skill = tables.find('skill', fruit.dnaParam)
-    ensure(
-        common && dna && skill && tables.get('skill_level').some((x) => x.skillId === fruit.dnaParam && x.level === 1),
-        'Gene fruit definition unavailable',
-        ErrorCode.GeneConfIsNull,
-    )
+        dna = tables.find('pet_dna', fruit.dnaParam)
+    ensure(common && dna, 'Gene fruit definition unavailable', ErrorCode.GeneConfIsNull)
     // Current edible genes are type2, but three use native elements rather
     // than flat attrs. Their live skill add/remove contract remains separate.
-    ensure(skill.skillType === 2, 'Effect gene fruit is not supported', ErrorCode.FunctionClosed)
+    const projection = petGeneProjection(tables, fruit.dnaParam)
+    ensure(projection.skillType === 2, 'Effect gene fruit is not supported', ErrorCode.FunctionClosed)
     ensure(
-        petGeneProjection(tables, fruit.dnaParam).mode === 'numeric',
+        projection.mode === 'numeric',
         'Element-backed gene feeding requires live skill reconciliation',
         ErrorCode.FunctionClosed,
     )
@@ -38,7 +35,7 @@ export function planGeneFruit(tables, state, pet, r) {
         'Invalid marked gene position',
         ErrorCode.GameConfig,
     )
-    const max = integerConstant(tables, 'PET_DNA_MAX_NUM'),
+    const max = petGeneSlots(tables).maximum,
         same = integerConstant(tables, 'PET_SAME_DNA_NUM'),
         limit = integerConstant(tables, 'NESTCOOP_DEVIANT_PETDNA_LIMIT'),
         genes = (pet.gene_infos ?? []).map((g) => ({ ...g })).sort((a, b) => a.pos - b.pos)
@@ -60,10 +57,9 @@ export function planGeneFruit(tables, state, pet, r) {
         'Invalid gene replacement slot',
         ErrorCode.InvalidArgument,
     )
-    ensure(!pet.mutation_info?.pos, 'Pending mutation must be settled first', ErrorCode.InvalidLogic)
     let pos
     if (slot === 0) {
-        ensure(genes.length < max, 'Gene slots are full; choose a replacement', ErrorCode.PetGeneAddFail)
+        ensure(genes.length < max, 'Gene slots are full; choose a replacement', ErrorCode.PetFeedItemParamIDError)
         pos = genes.length + 1
     } else {
         ensure(
@@ -75,8 +71,11 @@ export function planGeneFruit(tables, state, pet, r) {
         ensure(
             !(slot === 1 && old.talentDnaType === 1),
             'Innate character gene cannot be replaced',
-            ErrorCode.PetCharacterDNACannotMutate,
+            ErrorCode.PetCongenitalSkillNotChange,
         )
+        // pagePetGeneChange checks the DNA rarity itself. A missing or stale
+        // appearance marker on an older pet must not expose a shining gene.
+        ensure(old.rarity !== 6, 'Shining genes cannot be replaced', ErrorCode.PetFlashGeneNotChange)
         ensure(
             pet.ur_pos !== slot,
             'Marked shining gene replacement requires appearance reconciliation',
@@ -84,18 +83,16 @@ export function planGeneFruit(tables, state, pet, r) {
         )
         pos = slot
     }
-    // 10832 has the historical enum name OldPetNotExist, but the CBT3 prompt is
-    // 对应基因数量已满. It is the exact same-gene cap, not an ownership failure.
     ensure(
         genes.filter((g) => g.gene_id === fruit.dnaParam).length < same,
         'Same gene count has reached its limit',
-        ErrorCode.OldPetNotExist,
+        ErrorCode.PetFeedItemParamIDError,
     )
     if (dna.nestCoopTag === 1)
         ensure(
             genes.filter((g) => g.pos !== pos && tables.find('pet_dna', g.gene_id)?.nestCoopTag === 1).length < limit,
             'Deviant gene count reached its limit',
-            ErrorCode.PetGeneAddFail,
+            ErrorCode.PetFeedItemParamIDError,
         )
     const next = { pos, gene_id: fruit.dnaParam, gene_lv: 1 }
     if (slot) genes[slot - 1] = next

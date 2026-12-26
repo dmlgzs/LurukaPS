@@ -384,13 +384,15 @@ export function mutationSetRow(state, guid, row) {
 }
 export function mutationHasPending(state, guid) {
     const pet = lookupPet(petView(state), guid)
-    return !!(pet && publicPending(pet).active) || !!checkRoot(state)?.pets[guid]?.pending
+    const pending = pet && publicPending(pet)
+    ensure(!pending || pending.valid, 'Malformed pending gene position', ErrorCode.PetGeneAddFail)
+    return !!pending?.active || !!checkRoot(state)?.pets[guid]?.pending
 }
 export function requireNoMutationPending(state, guid) {
     ensure(
         !mutationHasPending(state, guid),
         'Resolve pending mutation before changing its genome',
-        ErrorCode.InvalidLogic,
+        ErrorCode.PetGeneMutationPending,
     )
 }
 export function cancelRemovedMutationPet(state, guid, now) {

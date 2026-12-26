@@ -124,12 +124,12 @@ test('pending blocks existing fruit/evolution without a carry prohibition, while
         const before = f.store.load(f.session.id)
         assert.throws(
             () => f.call('UseGeneFruitReq', { pet_id: mutationTestGuid, item_id: fruit.id, slot_pos: 2 }),
-            (e) => e.code === ErrorCode.InvalidLogic,
+            (e) => e.code === ErrorCode.PetGeneMutationPending,
         )
         assert.deepEqual(f.store.load(f.session.id), before)
         assert.throws(
             () => f.call('RankUpPet', { u64: mutationTestGuid }),
-            (e) => e.code === ErrorCode.InvalidLogic,
+            (e) => e.code === ErrorCode.PetGeneMutationPending,
         )
         assert.deepEqual(f.store.load(f.session.id), before)
         const generation = f.state().petMutation.pets[mutationTestGuid].pending.generation

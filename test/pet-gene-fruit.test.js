@@ -5,7 +5,7 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
-import { petData, petGrade } from '../src/pets.js'
+import { petGrade } from '../src/pets.js'
 import { addItems } from '../src/inventory.js'
 import { planGeneFruit } from '../src/pet-gene-fruit.js'
 import { numericGeneAttributes } from '../src/pet-gene-numeric.js'
@@ -153,23 +153,51 @@ test('6523 all 102 current fruit definitions resolve exact numeric gene and leve
         f.store.close()
     }
 })
+function fullGenome(f) {
+    // A real birth can now have fewer than eight genes. Use an explicit
+    // trained checkpoint to test replacement without depending on a roll.
+    f.edit((s) => {
+        const pet = target(s)
+        const ids = [532050, 533004, 533007, 533010, 533013, 533016, 533019, 533022]
+        pet.gene_infos = ids.map((gene_id, i) => ({ pos: i + 1, gene_id, gene_lv: 1 }))
+        pet.gene_state = 4
+        pet.grade = petGrade(tables, pet)
+    })
+}
+test('6523 leaves a rarity-six gene untouched even if its historic ur_pos is absent', () => {
+    const f = setup()
+    try {
+        fullGenome(f)
+        f.edit((s) => {
+            const pet = target(s)
+            const flash = Number(tables.find('pet', pet.config_id).specialDna.split('|')[0])
+            assert.equal(tables.find('pet_dna', flash).rarity, 6)
+            pet.gene_infos[6].gene_id = flash
+            delete pet.ur_pos
+            pet.grade = petGrade(tables, pet)
+        })
+        const before = f.state()
+        assert.throws(() => f.use(1750001, 7), { code: ErrorCode.PetFlashGeneNotChange })
+        assert.deepEqual(f.state(), before)
+    } finally {
+        f.store.close()
+    }
+})
 test('6523 full list requires explicit selected replacement and protects innate/same DNA/marked shining and mutation state atomically', () => {
     const f = setup()
     try {
-        f.edit((s) => {
-            target(s).gene_infos = petData(tables, 500001, f.guid, 2001).gene_infos
-        })
+        fullGenome(f)
         const fruit = available(f.state())
         let before = f.state()
         assert.throws(
             () => f.use(fruit.id, 0),
-            (e) => e.code === ErrorCode.PetGeneAddFail,
+            (e) => e.code === ErrorCode.PetFeedItemParamIDError,
         )
         assert.deepEqual(f.state(), before)
         assert.equal(tables.find('pet_dna', target(before).gene_infos[0].gene_id).talentDnaType, 1)
         assert.throws(
             () => f.use(fruit.id, 1),
-            (e) => e.code === ErrorCode.PetCharacterDNACannotMutate,
+            (e) => e.code === ErrorCode.PetCongenitalSkillNotChange,
         )
         assert.deepEqual(f.state(), before)
         const old = target(before).gene_infos
@@ -179,7 +207,7 @@ test('6523 full list requires explicit selected replacement and protects innate/
         before = f.state()
         assert.throws(
             () => f.use(fruit.id, 8),
-            (e) => e.code === ErrorCode.OldPetNotExist,
+            (e) => e.code === ErrorCode.PetFeedItemParamIDError,
         )
         assert.deepEqual(f.state(), before)
         const next = available(f.state())
@@ -199,7 +227,7 @@ test('6523 full list requires explicit selected replacement and protects innate/
         before = f.state()
         assert.throws(
             () => f.use(next.id, 8),
-            (e) => e.code === ErrorCode.InvalidLogic,
+            (e) => e.code === ErrorCode.PetGeneMutationPending,
         )
         assert.deepEqual(f.state(), before)
     } finally {
