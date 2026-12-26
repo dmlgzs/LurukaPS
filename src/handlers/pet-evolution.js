@@ -3,6 +3,7 @@ import { ErrorCode } from '../error-codes.js'
 import { petAbilityDecay } from '../pet-ability-decay.js'
 import { ensure } from './common.js'
 import { planPetEvolution } from '../pet-evolution.js'
+import { requirePlayerOutOfBattle } from '../player-battle-state.js'
 import { spend, spendCurrency } from '../inventory.js'
 import { recordPetAcquisition } from '../pet-catalog.js'
 import { availablePetMount } from '../mounts.js'
@@ -10,6 +11,7 @@ import { observePermanentPetAcquisition, PetAcquisitionSource } from '../pet-acq
 
 export function registerPetEvolution(on) {
     on('RankUpPet', (c, r) => {
+        requirePlayerOutOfBattle(c, 1004)
         const pet = editPet(c.state, String(r.u64))
         ensure(pet, 'Pet is not owned', ErrorCode.PetNotExist)
         ensure(petAbilityDecay(c.tables, c.state, pet) === 0, 'Suppressed pet cannot evolve', ErrorCode.PetRankUpFail)

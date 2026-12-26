@@ -6,8 +6,10 @@ import { petInActiveNpcDuel } from '../npc-kibo-duel.js'
 import { petFavorPlan, applyPetFavorPlan } from '../pet-favor.js'
 import { spend } from '../inventory.js'
 import { recordSuccessfulPetFruitUse } from '../pet-fruit-use-progress.js'
+import { requirePlayerOutOfBattle } from '../player-battle-state.js'
 export function registerGeneFruit(on) {
     on('UseGeneFruitReq', (c, r) => {
+        requirePlayerOutOfBattle(c, 1015)
         const pet = editPet(c.state, String(r.pet_id))
         ensure(pet, 'Pet is not owned', ErrorCode.PetNotExist)
         ensure(!pet.trial && !pet.trail, 'Temporary pet cannot be fed', ErrorCode.InvalidArgument)

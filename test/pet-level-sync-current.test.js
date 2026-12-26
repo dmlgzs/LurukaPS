@@ -7,6 +7,7 @@ import { syncLinkPower } from '../src/currency.js'
 import { combatState } from '../src/combat-state.js'
 import { petModules, heroBattleLimits } from '../src/battle.js'
 import { rebaseFriendlyPetMax } from '../src/friendly-pet-state.js'
+import { ErrorCode } from '../src/error-codes.js'
 
 test('6509 publishes one settled upgrade before the handbook and does not rebuild the roster for EXP only', () => {
     const f = petModelFixture('level-single-pet')
@@ -47,6 +48,26 @@ test('6509 publishes one settled upgrade before the handbook and does not rebuil
             }
             combat.petSp = { [guid]: 17 }
         })
+        // onBtnTrain sends these as independent requests. An intervening
+        // combat transition must prevent each operation from spending.
+        const enemy = ((3n << 56n) | 12346n).toString()
+        f.call('ObjHatredIncSync', {
+            inc: true,
+            info: { id: enemy, target_obj_ids: [], player_obj_ids: [f.session.id] },
+        })
+        const inBattle = structuredClone(f.state())
+        const experience = { pet_id: guid, items: [{ item_id: 402001, item_num: 1 }] }
+        const potential = { pet_id: guid, items: [{ item_id: 1700001, item_num: 1 }] }
+        const gene = { pet_id: guid, item_id: 1750038, slot_pos: 0 }
+        for (const [name, request] of [
+            ['LvUpPet', experience],
+            ['LvUpComprehension', potential],
+            ['UseGeneFruitReq', gene],
+        ]) {
+            assert.throws(() => f.call(name, request), { code: ErrorCode.PlayerInFight })
+        }
+        assert.deepEqual(f.state(), inBattle)
+        f.call('HatredResetToHomeSync', { obj_id: enemy })
         const built = []
         game.packet = function (name, data, ...args) {
             if (name === 'CSProtoHeroAttrInfoSync') built.push(['attributes', data.heros.map((h) => h.hero_guid)])
@@ -96,8 +117,8 @@ test('6509 publishes one settled upgrade before the handbook and does not rebuil
                     ids.indexOf(10006) < ids.indexOf(ack),
             )
         }
-        checkFruit('LvUpComprehension', { pet_id: guid, items: [{ item_id: 1700001, item_num: 1 }] }, 6533)
-        checkFruit('UseGeneFruitReq', { pet_id: guid, item_id: 1750038, slot_pos: 0 }, 6523)
+        checkFruit('LvUpComprehension', potential, 6533)
+        checkFruit('UseGeneFruitReq', gene, 6523)
     } finally {
         game.packet = packet
         f.store.close()

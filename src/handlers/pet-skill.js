@@ -9,6 +9,7 @@ import { petFavorPlan, applyPetFavorPlan } from '../pet-favor.js'
 import { recordSuccessfulPetFruitUse } from '../pet-fruit-use-progress.js'
 import { cultPreviewRoster } from '../cult-preview-initialization.js'
 import { petGrade } from '../pets.js'
+import { requirePlayerOutOfBattle } from '../player-battle-state.js'
 export function skillFailureRate(tables, state, p) {
     const suppression = p.suppress_lv ?? 0,
         force = BigInt(state.player.attr_infos.attrs.find((a) => a.attr_id === 22)?.attr_val ?? '0')
@@ -24,6 +25,7 @@ export function skillFailureRate(tables, state, p) {
 }
 export function registerPetSkill(on) {
     on('LvUpComprehension', (c, r) => {
+        requirePlayerOutOfBattle(c, 1015)
         const target = editPet(c.state, String(r.pet_id))
         ensure(target, 'Pet is not owned', ErrorCode.PetNotExist)
         ensure(c.tables.find('pet', target.config_id), 'Pet configuration unavailable', ErrorCode.PetConfNotExist)

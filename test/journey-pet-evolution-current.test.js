@@ -4,6 +4,7 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { petEvolutionProgressValue } from '../src/pet-evolution-progress.js'
 import { observeJourney } from '../src/journey.js'
 import { savedRow } from './helpers/committed-player.js'
+import { ErrorCode } from '../src/error-codes.js'
 
 test('current6510 completes12026 from a successful evolution receipt, not a granted evolved form or rank, atomically before callback', () => {
     const f = petModelFixture('journey-pet-evolution-current'),
@@ -22,6 +23,15 @@ test('current6510 completes12026 from a successful evolution receipt, not a gran
         })
         assert.equal(value(), 0)
         assert.equal(f.state().journey.targets[target]?.complete ?? false, false)
+        const enemy = ((3n << 56n) | 12346n).toString()
+        f.call('ObjHatredIncSync', {
+            inc: true,
+            info: { id: enemy, target_obj_ids: [], player_obj_ids: [f.session.id] },
+        })
+        const combatState = structuredClone(f.state())
+        assert.throws(() => f.call('RankUpPet', { u64: pet.guid }), { code: ErrorCode.PlayerInFight })
+        assert.deepEqual(f.state(), combatState)
+        f.call('HatredResetToHomeSync', { obj_id: enemy })
         const before = structuredClone(f.state())
         try {
             f.protocol.encode = (name, data) => {
