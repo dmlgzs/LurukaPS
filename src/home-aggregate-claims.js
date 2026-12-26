@@ -2,7 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { ensureHome } from './home.js'
 import { productionTables } from './production-tables.js'
-import { claimProductionStock } from './production-claims.js'
+import { claimProductionBatch } from './production-claims.js'
 import { claimFarmStorage } from './farm-storage.js'
 import { collectionClaimTargets, claimCollectionStock, mergeCollectionRewards } from './collection-claims.js'
 import { ensureCollectionData } from './home-collection.js'
@@ -11,35 +11,41 @@ import { recordHomeAggregateClaim } from './home-aggregate-progress.js'
 
 function targets(c, guids) {
     ensure(
-        Array.isArray(guids) &&
-            guids.length > 0 &&
-            guids.length <= 1024 &&
-            guids.every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff) &&
-            new Set(guids).size === guids.length,
+        Array.isArray(guids) && guids.length > 0 && guids.length <= 1024,
+        'Invalid aggregate building selection',
+        ErrorCode.InvalidArgument,
+    )
+    const requested = new Set(guids)
+    ensure(
+        guids.every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff) && requested.size === guids.length,
         'Invalid aggregate building selection',
         ErrorCode.InvalidArgument,
     )
     const tables = productionTables(c.tables),
         home = ensureHome(c.tables, c.state)
     const result = { production: [], farms: [], collection: [] }
+    const byGuid = new Map()
+    const index = (rows, kind) => {
+        for (const row of rows) {
+            if (!requested.has(row.guid)) continue
+            ensure(!byGuid.has(row.guid), 'Home building identity is ambiguous', ErrorCode.GameConfig)
+            byGuid.set(row.guid, { kind, row })
+        }
+    }
+    index(home.builds, 'build')
+    index(Object.values(home.worldCollections ?? {}), 'world')
+    index(Object.values(home.ranches ?? {}), 'ranch')
     for (const guid of guids) {
-        const builds = home.builds.filter((b) => b.guid === guid)
-        const worlds = Object.values(home.worldCollections ?? {}).filter((b) => b.guid === guid)
-        const ranches = Object.values(home.ranches ?? {}).filter((b) => b.guid === guid)
-        ensure(
-            builds.length + worlds.length + ranches.length <= 1,
-            'Home building identity is ambiguous',
-            ErrorCode.GameConfig,
-        )
-        ensure(builds.length + worlds.length + ranches.length === 1, 'Building is not owned', ErrorCode.HomeNoBuild)
+        const target = byGuid.get(guid)
+        ensure(target, 'Building is not owned', ErrorCode.HomeNoBuild)
         // Native ReqReceiveAllBuildingDataInHomeCenter skips ranch tab3 and
         // incubation group3023. A stale/explicit selection cannot claim them.
-        if (ranches.length) continue
-        if (worlds.length) {
+        if (target.kind === 'ranch') continue
+        if (target.kind === 'world') {
             result.collection.push(guid)
             continue
         }
-        const build = builds[0]
+        const build = target.row
         ensure(build.locate, 'Building is not placed', ErrorCode.HomeNoBuild)
         ensure([1, 4].includes(build.status), 'Building is under construction', ErrorCode.HomeBuildInvalidStatus)
         const config = tables.find('home_building', build.build_id)
@@ -76,12 +82,7 @@ export function claimAllBuildRewards(c, request) {
         if (award.src === undefined) group.unspecified = true
         else group.sources.add(award.src)
     }
-    for (const build of selected.production)
-        add(
-            build.build_type,
-            claimProductionStock(c, { guid: build.guid, is_all: true }, { allowEmpty: true, includeHatch: false })
-                .reward,
-        )
+    claimProductionBatch(c, selected.production, add)
     for (const guid of selected.farms) add(16, claimFarmStorage(c, guid).reward)
     if (selected.collection.length) {
         const rewards = claimCollectionStock(c, collectionClaimTargets(c.state, selected.collection), {

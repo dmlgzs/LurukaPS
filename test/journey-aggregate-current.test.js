@@ -9,6 +9,55 @@ import { storeFarmHarvest } from '../src/farm-storage.js'
 import { homeAggregateClaimCount } from '../src/home-aggregate-progress.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { savedRow } from './helpers/committed-player.js'
+import { productionWorkGameFixture } from './production-work-game-fixture.js'
+import productionWorkPolicy from '../configs/production-work-policy.json' with { type: 'json' }
+
+test('6554 reconciles the workbenches as one batch and leaves unselected output for a separate claim', () => {
+    const f = productionWorkGameFixture('aggregate-workbenches', { productionWorkPolicy, layoutVersion: 5 })
+    try {
+        f.call('PetStationInHomeHub', { type: 1, pet_guid: f.workerGuid })
+        const ids = [1, 992952, 992953, 992954]
+        f.edit((s) => {
+            for (const guid of ids.slice(1))
+                s.home.builds.push({
+                    guid,
+                    build_id: 20231,
+                    build_type: 2,
+                    status: 1,
+                    locate: { block_id: 101, anchor: 7536750 + (guid - 992952) * 2000, direction: 0 },
+                })
+        })
+        for (const build_guid of ids) f.call('ProductStart', { build_guid, product_id: 302001, count: 1 })
+        f.advance(100)
+        const before = f.bag(350000)
+        const review = f.game.reviewProduction
+        let reconciliations = 0
+        f.game.reviewProduction = function (s, t, phase, ...args) {
+            if (phase === 'reconcile') reconciliations++
+            return review.call(this, s, t, phase, ...args)
+        }
+        const claim = (build_guid) => f.call('GetAllBuildReward', { build_guid })
+        const selected = ids.slice(0, 3)
+        const packets = claim(selected)
+        const result = f.protocol.decode(f.protocol.byId.get(6554).rsp, packets.find((p) => p.id === 6554).payload)
+        assert.equal(result.base.length, 1)
+        assert.equal(result.base[0].award.rewards.find((r) => r.itemid === 350000).itemnum, 3)
+        assert.equal(f.bag(350000), before + 3)
+        assert.equal(f.state().home.craftCounts[302001], 3)
+        assert.equal(homeAggregateClaimCount(f.state()), 1)
+        // One batch refresh plus the outer transaction's household check.
+        assert(reconciliations <= 2)
+        assert.equal(f.state().home.productionJobs[ids[3]].length, 1)
+        claim(selected)
+        assert.equal(homeAggregateClaimCount(f.state()), 1)
+        assert.equal(f.bag(350000), before + 3)
+        f.call('ProductFinish', { guid: ids[3], is_all: true })
+        assert.equal(f.bag(350000), before + 4)
+        assert.equal(f.state().home.craftCounts[302001], 4)
+    } finally {
+        f.close()
+    }
+})
 
 test('current remote6554 claims farm and production in one transaction and credits one nonempty batch', () => {
     const f = achievementFixture('journey-aggregate-current'),
@@ -56,6 +105,8 @@ test('current remote6554 claims farm and production in one transaction and credi
             const harvest = planCropHarvest(tables, state, 1, 2, () => 0)
             assert(harvest.rewards.length > 0)
             storeFarmHarvest(
+                tables,
+                state,
                 state.home.builds.find((row) => row.guid === farm.guid),
                 harvest.rewards,
             )
@@ -71,10 +122,17 @@ test('current remote6554 claims farm and production in one transaction and credi
         })
         now = Math.max(...f.state().home.productionJobs[station.guid].map((job) => job.start + job.seconds * job.count))
         assert.equal(f.state().world.map_id, 100)
-        assert.throws(
-            () => f.call('GetAutoWorkCropReward', { u32: farm.guid }),
-            (error) => error.code === ErrorCode.InvalidArgument && /requires the home scene/.test(error.message),
-        )
+        // Remote management is now allowed out of combat. Verify the active
+        // battle rejection without consuming the stock needed for 6554.
+        const enemy = ((3n << 56n) | 12346n).toString()
+        f.call('ObjHatredIncSync', {
+            inc: true,
+            info: { id: enemy, target_obj_ids: [], player_obj_ids: [f.session.id] },
+        })
+        const inBattle = structuredClone(f.state())
+        assert.throws(() => f.call('GetAutoWorkCropReward', { u32: farm.guid }), { code: ErrorCode.PlayerInFight })
+        assert.deepEqual(f.state(), inBattle)
+        f.call('HatredResetToHomeSync', { obj_id: enemy })
         const request = { build_guid: [station.guid, farm.guid] },
             before = f.state(),
             responseType = f.protocol.byName.get('CSProtoGetAllBuildReward').rsp

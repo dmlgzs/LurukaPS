@@ -1,7 +1,6 @@
 import { ErrorCode } from '../error-codes.js'
-import { ownedProduction } from '../production-claims.js'
+import { ownedProduction, refreshProductionQueues } from '../production-claims.js'
 import { spend } from '../inventory.js'
-import { refreshProduction } from '../production.js'
 import { productionSeconds } from '../production-time.js'
 import { ensure, syncPlayer } from './common.js'
 import { cookingRecipe, cookingSelection, cookingOutcomes, cookingRequestReceipt } from '../cooking.js'
@@ -99,8 +98,7 @@ export function registerCooking(on, tables) {
         home.productionJobs[build.guid] = jobs
         rememberProduction(tables, home, build, product, recipe.id)
         receipt.commit()
-        c.reconcileProductionWork?.()
-        refreshProduction(c.state, c.now)
+        refreshProductionQueues(c)
         syncPlayer(c, { sbag_infos: c.state.player.sbag_infos })
         return { rewards: [] }
     })

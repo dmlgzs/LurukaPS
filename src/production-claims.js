@@ -34,16 +34,43 @@ export function ownedProduction(c, guid) {
     ensure([1, 4].includes(b.status), 'Building is under construction', ErrorCode.HomeBuildInvalidStatus)
     return { h, b }
 }
-// Shared by individual finish/cancel and 6554. Inventory, partial batches,
-// craft counters, queued work and preselected accessory results stay together.
-export function claimProductionStock(c, request, { cancel = false, allowEmpty = false, includeHatch = true } = {}) {
+// The work reconciler already refreshes the queue projection. Unmanaged
+// production needs that projection even when no work service is configured.
+export function refreshProductionQueues(c) {
+    if (c.reconcileProductionWork) c.reconcileProductionWork()
+    else refreshProduction(c.state, c.now)
+}
+
+export function claimProductionStock(c, request, { cancel = false } = {}) {
+    const { b } = ownedProduction(c, request.guid)
+    const { changed, ...result } = takeStock(c, b, request, { cancel })
+    if (changed) refreshProductionQueues(c)
+    // Reconciliation can replace the home draft, including this building.
+    return { build: c.reconcileProductionWork ? c.state.home.builds.find((row) => row.guid === b.guid) : b, ...result }
+}
+
+// 6554 has already validated the complete set of buildings. Seal every
+// due bonus once, before removing any job or releasing a worker.
+export function claimProductionBatch(c, builds, add) {
+    if (!builds.length) return
+    if (c.randomInt) sealProductionBonuses(c.tables, c.state, c.now, c.randomInt)
+    let changed = false
+    for (const build of builds) {
+        const result = takeStock(c, build, { is_all: true }, { aggregate: true })
+        add(build.build_type, result.reward)
+        changed ||= result.changed
+    }
+    if (changed) refreshProductionQueues(c)
+}
+
+function takeStock(c, b, request, { cancel = false, aggregate = false }) {
     const tables = productionTables(c.tables),
-        { h, b } = ownedProduction(c, request.guid)
+        h = c.state.home
     const jobs = h.productionJobs?.[b.guid] || []
     const ids = request.is_all ? jobs.map((job) => job.guid) : request.product_guids
     ensure(
         Array.isArray(ids) &&
-            (allowEmpty || ids.length > 0) &&
+            (aggregate || ids.length > 0) &&
             new Set(ids).size === ids.length &&
             ids.every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff),
         'Invalid production selection',
@@ -54,18 +81,18 @@ export function claimProductionStock(c, request, { cancel = false, allowEmpty = 
         if (!job && !cancel) {
             const receipt = hatchProductReceipt(c.state, b.guid, id)
             if (receipt) {
-                ensure(includeHatch, 'Aggregate claim excludes incubation', ErrorCode.FunctionClosed)
+                ensure(!aggregate, 'Aggregate claim excludes incubation', ErrorCode.FunctionClosed)
                 return { kind: 'hatch-receipt', receipt }
             }
         }
         ensure(job, 'Product is not in this building', ErrorCode.InvalidArgument)
-        ensure(includeHatch || job.kind !== 'hatch', 'Aggregate claim excludes incubation', ErrorCode.FunctionClosed)
+        ensure(!aggregate || job.kind !== 'hatch', 'Aggregate claim excludes incubation', ErrorCode.FunctionClosed)
         return job
     })
     const rewards = [],
         triggeredAffixes = new Set()
     let claimed = 0
-    if (c.randomInt) sealProductionBonuses(c.tables, c.state, c.now, c.randomInt)
+    if (!aggregate && c.randomInt) sealProductionBonuses(c.tables, c.state, c.now, c.randomInt)
     for (const job of selected) {
         if (job.kind === 'hatch-receipt') {
             if (!cancel) for (const id of job.receipt.triggered) triggeredAffixes.add(id)
@@ -129,15 +156,13 @@ export function claimProductionStock(c, request, { cancel = false, allowEmpty = 
         }
     }
     ensure(
-        cancel || claimed > 0 || allowEmpty || selected.every((job) => job.kind === 'hatch-receipt'),
+        cancel || claimed > 0 || aggregate || selected.every((job) => job.kind === 'hatch-receipt'),
         'No finished production available',
         ErrorCode.InvalidArgument,
     )
     if (claimed || cancel) {
         h.productionJobs[b.guid] = jobs.filter((job) => !(cancel && ids.includes(job.guid)) && job.claimed < job.count)
         if (cancel) rescheduleJobs(h.productionJobs[b.guid], c.now)
-        c.reconcileProductionWork?.()
-        refreshProduction(c.state, c.now)
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
     }
     const accessory = selected.some((job) => job.kind === 'accessory'),
@@ -151,7 +176,7 @@ export function claimProductionStock(c, request, { cancel = false, allowEmpty = 
                   : 'productionFinish'
               : undefined
     return {
-        build: c.reconcileProductionWork ? c.state.home.builds.find((entry) => entry.guid === b.guid) : b,
+        changed: claimed > 0 || cancel,
         reward: {
             rewards,
             ...(operation ? { src: rewardSource(c.tables, operation) } : {}),

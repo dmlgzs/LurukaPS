@@ -7,7 +7,6 @@ import { ensure, syncPlayer } from './common.js'
 import { homeCondition } from '../home-grid.js'
 import { parseRewards } from '../rewards.js'
 import { spend, spendCurrency } from '../inventory.js'
-import { refreshProduction } from '../production.js'
 import { productionSeconds } from '../production-time.js'
 import { requireProductionCapacity } from '../production-limits.js'
 import { ownedMountSaddles } from '../mounts.js'
@@ -18,6 +17,7 @@ import {
     multiplyProductionRows as multiplied,
     ownedProduction as owned,
     claimProductionStock,
+    refreshProductionQueues,
 } from '../production-claims.js'
 export function registerProduction(on, tables) {
     tables = productionTables(tables)
@@ -84,8 +84,7 @@ export function registerProduction(on, tables) {
         h.nextProductGuid = next
         h.productionJobs[b.guid] = jobs
         rememberProduction(tables, h, b, plan.recipe)
-        c.reconcileProductionWork?.()
-        refreshProduction(c.state, c.now)
+        refreshProductionQueues(c)
         return { rewards: [] }
     })
     on('ProductStart', (c, r) => {
@@ -171,8 +170,7 @@ export function registerProduction(on, tables) {
         })
         h.productionJobs[b.guid] = jobs
         rememberProduction(tables, h, b, recipe)
-        c.reconcileProductionWork?.()
-        refreshProduction(c.state, c.now)
+        refreshProductionQueues(c)
         syncPlayer(c, {
             basic_info: c.state.player.basic_info,
             attr_infos: c.state.player.attr_infos,

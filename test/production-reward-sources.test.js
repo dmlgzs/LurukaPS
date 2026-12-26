@@ -78,7 +78,8 @@ test('6111 uses table production source for partial and final workbench harvests
 test('queued cooking uses the same 6111 harvest source rather than a task or instantaneous cooking source', () => {
     const f = fixture()
     try {
-        const recipe = cookingRecipe(tables, 9004201),
+        // The current request selects the recipe, not the final food ID.
+        const recipe = cookingRecipe(tables, 1038),
             materials = recipe.requirements.map(({ count, choices }) => ({ item_id: choices[0], item_num: count }))
         f.edit((state) => {
             state.world.map_id = 701
@@ -105,11 +106,18 @@ test('queued cooking uses the same 6111 harvest source rather than a task or ins
                 guid: String(100 + n),
             }))
         })
-        f.call('CookRequest', { build_guid: 18, cook_id: 9004201, cook_count: 2, cook_material: materials })
+        f.call('CookRequest', { build_guid: 18, cook_id: recipe.id, cook_count: 2, cook_material: materials })
         f.advance(recipe.product.time * 2)
         const out = f.call('ProductFinish', { guid: 18, is_all: true }).find((p) => p.id === 6111).data
         assert.equal(out.reward.src, 37)
-        assert.equal(out.reward.rewards.find((i) => i.itemid === 9004201).itemnum, 2)
+        // Each serving has its own sealed quality in 1.0. Both must be grade 1.
+        assert.deepEqual(
+            out.reward.rewards.map((i) => [i.itemtype, i.itemid, i.itemnum]),
+            [
+                [3, 9004201, 1],
+                [3, 9004201, 1],
+            ],
+        )
         assert.equal(stock(f.state(), 9004201), 2)
     } finally {
         f.close()
