@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { homeCondition } from '../src/home-grid.js'
 import { technologyPayload } from '../src/technology.js'
+import { ErrorCode } from '../src/error-codes.js'
 const c = configuration(),
     t = new Tables(c.tables),
     p = new Protocol(c.base)
@@ -57,7 +58,10 @@ test('technology query exposes roots; manual study spends shared points and upda
         assert.equal(info.list.find((x) => x.subType === 10002).subLevel, 1)
         assert.equal(info.list.find((x) => x.subType === 10020).subLevel, 0)
         let before = store.load(session.id)
-        assert.throws(() => call('HomeTechnologyLevelUp', { type: 1, subType: 10020 }), /requirement/)
+        assert.throws(() => call('HomeTechnologyLevelUp', { type: 1, subType: 10020 }), {
+            message: /requirement/,
+            code: ErrorCode.HomeTechnologyCondLimit,
+        })
         assert.deepEqual(store.load(session.id), before)
         store.transact(session.id, 0, (s) => {
             s.player.basic_info.lv = 6
@@ -73,7 +77,10 @@ test('technology query exposes roots; manual study spends shared points and upda
         assert(homeCondition('11012#10020#1', state))
         assert(!state.player.attr_infos.attrs.some((x) => x.attr_id === 201))
         before = store.load(session.id)
-        assert.throws(() => call('HomeTechnologyLevelUp', { type: 1, subType: 10020 }), /maximum/)
+        assert.throws(() => call('HomeTechnologyLevelUp', { type: 1, subType: 10020 }), {
+            message: /maximum/,
+            code: ErrorCode.HomeTechnologyLevelMax,
+        })
         assert.deepEqual(store.load(session.id), before)
         const relog = call('EnterGame', { open_id: 'tech' }, {})
         const saved = p.decode('SCHomeSync', relog.find((x) => x.id === 6102).payload)
@@ -89,18 +96,21 @@ test('technology category, prerequisite and point checks are atomic', () => {
             s.player.basic_info.lv = 5
         })
         let before = store.load(session.id)
-        assert.throws(() => call('HomeTechnologyLevelUp', { type: 1, subType: 10020 }), /points/)
+        assert.throws(() => call('HomeTechnologyLevelUp', { type: 1, subType: 10020 }), {
+            message: /points/,
+            code: ErrorCode.HomeTechnologyPointLimit,
+        })
         assert.deepEqual(store.load(session.id), before)
         store.transact(session.id, 0, (s) => {
             s.player.basic_info.lv = 50
         })
         before = store.load(session.id)
-        for (const r of [
-            { type: 2, subType: 10020 },
-            { type: 1, subType: 10025 },
-            { type: 1, subType: 999999 },
+        for (const [r, code] of [
+            [{ type: 2, subType: 10020 }, ErrorCode.HomeNotFoundTechnology],
+            [{ type: 1, subType: 10025 }, ErrorCode.HomeTechnologyCondLimit],
+            [{ type: 1, subType: 999999 }, ErrorCode.HomeTechnologyConfIdNone],
         ]) {
-            assert.throws(() => call('HomeTechnologyLevelUp', r))
+            assert.throws(() => call('HomeTechnologyLevelUp', r), { code })
             assert.deepEqual(store.load(session.id), before)
         }
     } finally {

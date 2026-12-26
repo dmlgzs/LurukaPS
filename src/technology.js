@@ -19,7 +19,7 @@ function technologyCatalog(tables) {
         byId = new Map(),
         automatic = []
     for (const tree of tables.get('home_technology_tree')) {
-        const node = { tree, maxSubLevel: 0, first: undefined }
+        const node = { tree, maxSubLevel: 0, upgrades: [] }
         categories.get(tree.category)?.push(node)
         byId.set(tree.id, node)
         if (tree.isAutoUnlock === 1) automatic.push(node)
@@ -27,7 +27,7 @@ function technologyCatalog(tables) {
     for (const row of tables.get('home_technology')) {
         const node = byId.get(row.type)
         if (!node) continue
-        if (row.level === 1) node.first ??= row
+        node.upgrades[row.level] ??= row
         node.maxSubLevel = Math.max(node.maxSubLevel, row.level)
     }
     const catalog = { categories, automatic, byId }
@@ -42,7 +42,8 @@ export function reconcileAutomaticTechnology(tables, state) {
         added
     do {
         added = false
-        for (const { tree, first: row } of automatic) {
+        for (const { tree, upgrades } of automatic) {
+            const row = upgrades[1]
             if (
                 tech.levels[tree.id]?.level > 0 ||
                 !row ||
@@ -86,9 +87,15 @@ function technologyNode({ tree, maxSubLevel }, record) {
 }
 export function technologyType(tables, state, type) {
     const nodes = technologyCatalog(tables).categories.get(type)
-    ensure(nodes, 'Unknown technology category')
+    ensure(nodes, 'Unknown technology category', ErrorCode.HomeNotFoundScienceInfo)
     const { levels } = technologyState(tables, state)
     return { type, list: nodes.map((node) => technologyNode(node, levels[node.tree.id])) }
+}
+export function requestedTechnology(tables, { type, subType }) {
+    const node = technologyCatalog(tables).byId.get(subType)
+    ensure(node, 'Unknown technology node', ErrorCode.HomeTechnologyConfIdNone)
+    ensure(node.tree.category === type, 'Technology does not belong to category', ErrorCode.HomeNotFoundTechnology)
+    return node
 }
 // 6205 updates the client dictionary by subType. First-open changes no
 // currency, so omit the point field and leave the point-change mode off.
@@ -107,7 +114,8 @@ export function technologyPayload(tables, state) {
         const group = { type, list: [] }
         for (const node of nodes) {
             const record = levels[node.tree.id]
-            if (record || homeCondition(node.first?.unlockCondi1, state)) group.list.push(technologyNode(node, record))
+            if (record || homeCondition(node.upgrades[1]?.unlockCondi1, state))
+                group.list.push(technologyNode(node, record))
         }
         list.push(group)
     }
