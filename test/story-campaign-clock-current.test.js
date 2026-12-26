@@ -8,6 +8,72 @@ import { finishStoryClock } from '../src/world-campaign-clock.js'
 import { Tables } from '../src/player.js'
 import { configuration } from '../src/config.js'
 
+function enterWaveTrial(f) {
+    const task = new TaskGraphs(f.tables).get(400202)
+    f.store.transact(f.session.id, 0, (s) => {
+        s.player.basic_info.lv = 50
+        s.tasks = [
+            {
+                task_id: 400202,
+                nodes: [makeNode(task, 6, s)],
+                finish_nodes: [3],
+                reward_nodes: [],
+                client_trace: true,
+                start_time: 1,
+            },
+        ]
+        s.taskRecords = [{ task_id: 400201, count: 1, time: 1 }]
+        Object.assign(s.world, f.tables.position(f.tables.find('world_borthpos', 10001)))
+    })
+    return f.call('CampaignCreate', { group_id: 380, difficulty: 1 })
+}
+
+test('3009 stops a started wave trial without a clear and 9501 restores the formation', () => {
+    const f = petModelFixture('trial-formation-defeat')
+    let now = 1800000000000
+    f.game.clock = () => Math.floor(now / 1000)
+    f.game.arenaClockMs = () => now
+    try {
+        enterWaveTrial(f)
+        f.call('MapLoadFinish')
+        f.store.transact(f.session.id, 0, (s) => {
+            s.world.pos = { ...s.worldObjects['6501:3'].pos }
+        })
+        f.call('WorldObjInteract', {
+            objs: [{ obj: { obj_id: 3, complete: true, state_data: { step: 1, complete: true } } }],
+        })
+        const state = f.state()
+        const enemy = Object.values(state.combat.entities).find((e) => e.object_id === 5 && e.hp > 0)
+        const hero = state.player.heros_info.heros[0].guid
+        now += 3000
+        const hurt = () =>
+            f.call('BattleInfoReduce', {
+                base_time: String(now),
+                uint64_dic: [enemy.uuid, hero],
+                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -99999, dmg_inc_id: 1 } }],
+            })
+        const packets = hurt()
+        const failure = f.protocol.decode(f.protocol.byId.get(9505).rsp, packets.find((p) => p.id === 9505).payload)
+        assert.equal(failure.status, 4)
+        assert.equal(Number(failure.total_elapse_time), 3)
+        const failed = f.state().storyCampaign
+        assert.equal(failed.wave_timeout_at_ms, undefined)
+        assert.equal(failed.wave_end_ms, now)
+        now += 9000
+        assert(!hurt().some((p) => p.id === 9505))
+        f.call('EndDungeonScene', { result: 4 })
+        assert.deepEqual(f.state().storyCampaign, failed)
+        assert.equal(f.state().storyCampaignClears?.[31720], undefined)
+        f.call('CampaignRestart')
+        const restarted = f.state()
+        assert.equal(restarted.storyCampaign.status, 2)
+        assert.equal(restarted.storyCampaign.wave_start_ms, undefined)
+        assert(restarted.player.heros_info.battle_infos.find((r) => r.hero_id === hero).hp > 0)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('380 starts only on investigation, excludes pause, rejects the deadline hit and resets on restart', () => {
     const f = petModelFixture('trial-first-wave-timeout')
     let now = 1800000000000
@@ -28,23 +94,7 @@ test('380 starts only on investigation, excludes pause, rejects the deadline hit
         assert.equal(f.state().worldObjects['6501:5'].active, true)
     }
     try {
-        const task = new TaskGraphs(f.tables).get(400202)
-        f.store.transact(f.session.id, 0, (s) => {
-            s.player.basic_info.lv = 50
-            s.tasks = [
-                {
-                    task_id: 400202,
-                    nodes: [makeNode(task, 6, s)],
-                    finish_nodes: [3],
-                    reward_nodes: [],
-                    client_trace: true,
-                    start_time: 1,
-                },
-            ]
-            s.taskRecords = [{ task_id: 400201, count: 1, time: 1 }]
-            Object.assign(s.world, f.tables.position(f.tables.find('world_borthpos', 10001)))
-        })
-        const entering = f.call('CampaignCreate', { group_id: 380, difficulty: 1 })
+        const entering = enterWaveTrial(f)
         assert.equal(info(entering).real_start_time, 0)
         f.call('MapLoadFinish')
         now += 370000

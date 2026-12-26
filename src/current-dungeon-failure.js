@@ -34,19 +34,17 @@ function evaluateFailure(node, read) {
 
 // 3009#1 is observed only on a fresh lethal transition in the deployed
 // formation. A downed/rescuable hero or an in-batch heal is not a wipe.
-export function settleSoloFormationDefeat(c, fallen) {
-    const state = c.state,
-        run = state.entrust?.run
+export function soloFormationDefeated(c, run, fallen) {
+    const state = c.state
     if (
         !run ||
         run.status !== 2 ||
-        !run.battle_start_time ||
+        !(run.battle_start_time || run.wave_start_ms) ||
         run.end_time ||
         run.battle_complete ||
         run.map_id !== state.world.map_id ||
         c.sharedBattle ||
         state.sharedTeamRun ||
-        state.storyCampaign ||
         state.abyssRun ||
         state.cultTrial ||
         state.combat?.npcDuel
@@ -68,8 +66,6 @@ export function settleSoloFormationDefeat(c, fallen) {
         const saved = state.player.heros_info.battle_infos.find((row) => row.hero_id === hero.guid)
         if (saved?.hp !== 0 || saved.alive_state !== 1) return false
     }
-    run.status = 4
-    run.end_time = c.now
     return true
 }
 

@@ -43,6 +43,7 @@ import { playableSnapshot } from './playable-lifecycle.js'
 import { skipTaskDungeon } from '../task-dungeon-skip.js'
 import { finishStoryClock } from '../world-campaign-clock.js'
 import { startStoryWaves, expireStoryWaves, storyWaveLimit } from '../story-wave-timeout.js'
+import { soloFormationDefeated } from '../current-dungeon-failure.js'
 
 export function syncStoryCampaignEnemies(c) {
     const run = c.state.storyCampaign
@@ -104,6 +105,15 @@ export function enterStoryCampaignScene(c, r) {
 export function expireStoryWaveRequest(c) {
     if (!expireStoryWaves(c.state, c.receivedAtMs ?? c.arena_now_ms ?? c.now * 1000)) return false
     c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
+    return true
+}
+
+export function settleStoryWaveDefeat(c, fallen) {
+    const run = c.state.storyCampaign
+    if (!run?.wave_start_ms || !soloFormationDefeated(c, run, fallen)) return false
+    run.status = 4
+    finishStoryClock(c, run)
+    c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
     return true
 }
 
@@ -407,7 +417,7 @@ function completedCampaignRoute(run) {
 export function endStoryCampaignScene(c, r) {
     const run = c.state.storyCampaign
     if (expireStoryWaveRequest(c)) return {}
-    if (run?.wave_timeout_at_ms && run.map_id === c.state.world.map_id && r.result === 3) return {}
+    if (run?.wave_start_ms && run.status === 4 && run.map_id === c.state.world.map_id && r.result === 3) return {}
     if (run?.status === 4 && r.result === 4 && c.state.world.map_id === run.map_id) return {}
     ensure(
         (run?.status === 2 || (run?.status === 3 && r.result === 3)) && c.state.world.map_id === run.map_id,
