@@ -41,7 +41,7 @@ export function productionMaterialRows(tables, recipe, selected = []) {
     ensure(
         Array.isArray(selected) && selected.length === groups.length,
         'Production material choice count does not match recipe',
-        ErrorCode.ProductSelectMaterialFail,
+        ErrorCode.ProductConfReqSizeNotMatch,
     )
     const costs = parseRewards(recipe.material)
     const index = groups.length ? options(tables).index : null
@@ -49,9 +49,14 @@ export function productionMaterialRows(tables, recipe, selected = []) {
         const id = selected[position],
             row = index.get(id)
         ensure(
-            Number.isInteger(id) && id > 0 && row?.materialGroupId === groups[position],
-            'Production material choice is outside its configured group',
+            Number.isInteger(id) && id > 0 && row,
+            'Unknown production material choice',
             ErrorCode.ProductSelectMaterialFail,
+        )
+        ensure(
+            row.materialGroupId === groups[position],
+            'Production material choice is outside its configured group',
+            ErrorCode.ProductConfReqGroupNotMatch,
         )
         const material = parseRewards(row.material)
         ensure(material.length === 1, 'Invalid production material option', ErrorCode.GameConfig)

@@ -20,10 +20,15 @@ export function registerSimpleProduction(on, tables) {
     }
     const start = (c, r, ornament = false) => {
         const recipe = tables.find('products', r.product_id)
-        ensure(recipe?.isQuickProduct === 1 && !recipe.notReleased, 'Unknown quick-production recipe')
+        ensure(recipe && !recipe.notReleased, 'Unknown quick-production recipe', ErrorCode.ProductConfNotExist)
+        ensure(recipe.isQuickProduct === 1, 'Recipe does not support quick production', ErrorCode.InvalidArgument)
         ensure(!r.build_guid, 'Quick production must not use a building')
-        ensure(homeCondition(recipe.unlockCondition, c.state), 'Production recipe locked')
-        ensure(!recipe.isNeedPet, 'Pet-assisted quick production is not implemented', ErrorCode.InvalidProtoID)
+        ensure(
+            homeCondition(recipe.unlockCondition, c.state),
+            'Production recipe locked',
+            ErrorCode.ProductUnlockCondition,
+        )
+        ensure(!recipe.isNeedPet, 'Pet-assisted quick production is not implemented', ErrorCode.FunctionClosed)
         requireProductionCapacity(tables, c.state, recipe, r.count)
         ensure(
             Number.isInteger(recipe.time) && recipe.time > 0 && c.now + r.count * recipe.time <= 0xffffffff,
@@ -35,15 +40,16 @@ export function registerSimpleProduction(on, tables) {
         // The current accessory page sends ordinary 11010 when build_guid=0.
         // Select the output validation from the recipe, not the request ID.
         ornament ||= rewards.some((reward) => reward.itemtype === 33)
+        ensure(costs.length && rewards.length, 'Missing quick-production costs or rewards', ErrorCode.HomeNoProductConf)
         ensure(
-            costs.length && costs.every((x) => [3, 10].includes(x.itemtype)),
+            costs.every((x) => [3, 10].includes(x.itemtype)),
             'Unsupported quick-production material',
-            ErrorCode.InvalidProtoID,
+            ErrorCode.FunctionClosed,
         )
         ensure(
-            rewards.length && rewards.every((x) => (ornament ? x.itemtype === 33 : [3, 10].includes(x.itemtype))),
+            rewards.every((x) => (ornament ? x.itemtype === 33 : [3, 10].includes(x.itemtype))),
             'Unsupported quick-production output configuration',
-            ErrorCode.InvalidArgument,
+            ErrorCode.FunctionClosed,
         )
         if (ornament) {
             ensure(!r.ornament_guid, 'This quick recipe does not consume an existing ornament')
@@ -63,7 +69,7 @@ export function registerSimpleProduction(on, tables) {
         const settled = settleSimpleProducts(tables, c.state, c.now)
         // Current HomeStoreModule_Product.OnIsHadIdleQueueWithFastProduct.
         const jobs = (c.state.simpleProducts ??= [])
-        ensure(jobs.length < 4, 'Quick-production queue is full')
+        ensure(jobs.length < 4, 'Quick-production queue is full', ErrorCode.ProductQueueFull)
         const allCosts = multiplySimpleRows(costs, r.count),
             bag = new Map()
         for (const cost of allCosts) {
@@ -94,7 +100,7 @@ export function registerSimpleProduction(on, tables) {
         const known =
             (c.state.simpleProducts ?? []).some((job) => job.guid === r.u32) ||
             (c.state.simpleProductCompleted ?? []).includes(r.u32)
-        ensure(known, 'Quick-production job not found')
+        ensure(known, 'Quick-production job not found', ErrorCode.ProductCancelNotEnough)
         const settled = settleSimpleProducts(tables, c.state, c.now),
             jobs = c.state.simpleProducts ?? [],
             job = jobs.find((x) => x.guid === r.u32)

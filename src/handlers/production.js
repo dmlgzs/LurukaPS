@@ -92,17 +92,23 @@ export function registerProduction(on, tables) {
         const { h, b } = owned(c, r.build_guid),
             recipe = tables.find('products', r.product_id),
             station = tables.find('home_building_production', b.build_id)
-        ensure(recipe && station, 'Unknown recipe or production station')
+        ensure(recipe, 'Unknown production recipe', ErrorCode.ProductConfNotExist)
+        ensure(station, 'Unknown production station', ErrorCode.BuildProductConfNotFound)
         ensure(
             String(recipe.group).split('|').map(Number).includes(station.groupId),
             'Recipe cannot be produced at this building',
+            ErrorCode.BuildGroupInfoNotMatch,
         )
-        ensure(homeCondition(recipe.unlockCondition, c.state), 'Production recipe locked')
+        ensure(
+            homeCondition(recipe.unlockCondition, c.state),
+            'Production recipe locked',
+            ErrorCode.ProductUnlockCondition,
+        )
         // Quality recipes supply their ingredients through CookRequest. Their
         // products.material is empty; accepting ProductStart would create free flour.
         ensure(!qualityProductionRecipe(tables, recipe.id), 'Quality production requires CookRequest materials')
-        ensure(!recipe.isNeedPet, 'Pet-assisted production is not implemented', ErrorCode.InvalidProtoID)
-        ensure(!recipe.notReleased, 'Recipe not released')
+        ensure(!recipe.isNeedPet, 'Pet-assisted production is not implemented', ErrorCode.FunctionClosed)
+        ensure(!recipe.notReleased, 'Recipe not released', ErrorCode.ProductConfNotExist)
         requireProductionCapacity(tables, c.state, recipe, r.count)
         ensure(
             Number.isInteger(recipe.time) && recipe.time > 0,
@@ -110,7 +116,7 @@ export function registerProduction(on, tables) {
             ErrorCode.HomeNoProductConf,
         )
         const rewards = parseRewards(recipe.rewardId)
-        ensure(rewards.length > 0, 'Recipe uses unresolved reward logic', ErrorCode.InvalidProtoID)
+        ensure(rewards.length > 0, 'Recipe uses unresolved reward logic', ErrorCode.HomeNoProductConf)
         // HomeUtil.CheckBuildCanProduct checks the saddle reward itself.
         // A chest or GM grant has no corresponding production count.
         for (const reward of rewards) {
@@ -130,21 +136,21 @@ export function registerProduction(on, tables) {
         ensure(
             costs.every((x) => [3, 10].includes(x.itemtype)),
             'Unsupported production material',
-            ErrorCode.InvalidProtoID,
+            ErrorCode.FunctionClosed,
         )
         ensure(
             rewards.every((x) => [3, 10, 13, 14, 25].includes(x.itemtype)),
             'Unsupported production reward',
-            ErrorCode.InvalidProtoID,
+            ErrorCode.FunctionClosed,
         )
         h.productionJobs ??= {}
         const jobs = h.productionJobs[b.guid] || []
         ensure(
-            Number.isInteger(station.productionQueueNum) &&
-                station.productionQueueNum > 0 &&
-                jobs.length < station.productionQueueNum,
-            'Production queue is full',
+            Number.isInteger(station.productionQueueNum) && station.productionQueueNum > 0,
+            'Invalid production queue capacity',
+            ErrorCode.HomeBuildNoProductConf,
         )
+        ensure(jobs.length < station.productionQueueNum, 'Production queue is full', ErrorCode.ProductQueueFull)
         const seconds = productionSeconds(tables, c.state, b, recipe)
         const start = Math.max(c.now, ...jobs.map((j) => j.start + j.count * j.seconds))
         ensure(start + r.count * seconds <= 0xffffffff, 'Production timestamp overflow')

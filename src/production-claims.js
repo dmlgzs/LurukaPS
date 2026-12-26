@@ -70,11 +70,11 @@ function takeStock(c, b, request, { cancel = false, aggregate = false }) {
     const ids = request.is_all ? jobs.map((job) => job.guid) : request.product_guids
     ensure(
         Array.isArray(ids) &&
-            (aggregate || ids.length > 0) &&
+            (aggregate || ids.length > 0 || (request.is_all && !cancel)) &&
             new Set(ids).size === ids.length &&
             ids.every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff),
         'Invalid production selection',
-        ErrorCode.InvalidArgument,
+        ErrorCode.HomeBuildInvalidReward,
     )
     const selected = ids.map((id) => {
         const job = jobs.find((job) => job.guid === id)
@@ -85,7 +85,11 @@ function takeStock(c, b, request, { cancel = false, aggregate = false }) {
                 return { kind: 'hatch-receipt', receipt }
             }
         }
-        ensure(job, 'Product is not in this building', ErrorCode.InvalidArgument)
+        ensure(
+            job,
+            'Product is not in this building',
+            cancel ? ErrorCode.ProductCancelNotEnough : ErrorCode.ProductTakeNotEnough,
+        )
         ensure(!aggregate || job.kind !== 'hatch', 'Aggregate claim excludes incubation', ErrorCode.FunctionClosed)
         return job
     })
@@ -156,9 +160,12 @@ function takeStock(c, b, request, { cancel = false, aggregate = false }) {
         }
     }
     ensure(
-        cancel || claimed > 0 || aggregate || selected.every((job) => job.kind === 'hatch-receipt'),
+        cancel ||
+            claimed > 0 ||
+            aggregate ||
+            (selected.length > 0 && selected.every((job) => job.kind === 'hatch-receipt')),
         'No finished production available',
-        ErrorCode.InvalidArgument,
+        ErrorCode.HomeBuildFinishNone,
     )
     if (claimed || cancel) {
         h.productionJobs[b.guid] = jobs.filter((job) => !(cancel && ids.includes(job.guid)) && job.claimed < job.count)

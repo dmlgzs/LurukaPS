@@ -64,7 +64,15 @@ test('6111 uses table production source for partial and final workbench harvests
         assert.equal(partial.reward.rewards.find((i) => i.itemid === 350000).itemnum, 1)
         assert.equal(partial.reward.rewards.find((i) => i.itemid === 350000).display_items[0].itemnum, 1)
         assert.equal(stock(f.state(), 350000), 1)
-        assert.throws(() => f.finish(), /No finished/)
+        const before = f.state()
+        assert.throws(() => f.finish(), { message: /No finished/, code: ErrorCode.HomeBuildFinishNone })
+        assert.throws(() => f.call('ProductFinish', { guid: 1, product_guids: [999] }), {
+            code: ErrorCode.ProductTakeNotEnough,
+        })
+        assert.throws(() => f.call('ProductFinish', { guid: 1, product_guids: [1, 1] }), {
+            code: ErrorCode.HomeBuildInvalidReward,
+        })
+        assert.deepEqual(f.state(), before)
         f.advance(6)
         const final = f.finish()
         assert.equal(final.reward.src, 37)
@@ -171,10 +179,7 @@ test('6111 encoding failure rolls back output, craft progress and queue before a
         f.protocol.encode = encode
         assert.equal(f.finish().reward.src, 37)
         assert.equal(stock(f.state(), 350000), 3)
-        assert.throws(
-            () => f.finish(),
-            (error) => error.code === ErrorCode.InvalidArgument,
-        )
+        assert.throws(() => f.finish(), { code: ErrorCode.HomeBuildFinishNone })
         assert.equal(stock(f.state(), 350000), 3)
     } finally {
         f.close()
@@ -200,10 +205,7 @@ test('6112 marks mixed completed output and unfinished refunds with cancellation
         assert.equal(f.state().home.craftCounts[302001], 1)
         assert.equal(f.state().dailyActive.day.counts[15011], 1)
         const before = f.store.load(f.session.id)
-        assert.throws(
-            () => cancel(f),
-            (error) => error.code === ErrorCode.InvalidArgument,
-        )
+        assert.throws(() => cancel(f), { code: ErrorCode.ProductCancelNotEnough })
         assert.deepEqual(f.store.load(f.session.id), before)
     } finally {
         f.close()

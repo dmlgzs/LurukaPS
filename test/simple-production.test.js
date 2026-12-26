@@ -6,6 +6,7 @@ import { Tables } from '../src/player.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { ErrorCode } from '../src/error-codes.js'
 
 const cfg = configuration(),
     protocol = new Protocol(cfg.base),
@@ -160,10 +161,11 @@ test('quick-production queue follows the four-slot client limit', () => {
         for (let i = 0; i < 4; i++) f.call('SimpleProductStart', { product_id: 501001, count: 1, select_material: [] })
         const before = f.store.load(f.session.id)
         assert.equal(before.state.simpleProducts.length, 4)
-        assert.throws(
-            () => f.call('SimpleProductStart', { product_id: 501001, count: 1, select_material: [] }),
-            /queue is full/,
-        )
+        assert.throws(() => f.call('SimpleProductStart', { product_id: 501001, count: 1, select_material: [] }), {
+            message: /queue is full/,
+            code: ErrorCode.ProductQueueFull,
+        })
+        assert.throws(() => f.call('SimpleProductCancel', { u32: 999 }), { code: ErrorCode.ProductCancelNotEnough })
         assert.deepEqual(f.store.load(f.session.id), before)
     } finally {
         f.close()

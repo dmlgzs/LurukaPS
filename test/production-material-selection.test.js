@@ -30,18 +30,14 @@ test('every current selectable recipe resolves table row IDs and aggregates iden
                 (expected.get(`${cost.itemtype}:${cost.itemid}`) ?? 0) + cost.itemnum,
             )
         assert.deepEqual(new Map(costs.map((cost) => [`${cost.itemtype}:${cost.itemid}`, cost.itemnum])), expected)
-        assert.throws(
-            () => productionMaterials(tables, recipe, []),
-            (error) => error.code === ErrorCode.ProductSelectMaterialFail,
-        )
+        assert.throws(() => productionMaterials(tables, recipe, []), { code: ErrorCode.ProductConfReqSizeNotMatch })
     }
     const combined = productionMaterials(tables, tables.find('products', 1600023), [14, 23])
     assert.equal(combined.find((row) => row.itemid === 307000).itemnum, 10)
     assert.equal(combined.find((row) => row.itemid === 306004).itemnum, 4)
-    assert.throws(
-        () => productionMaterials(tables, tables.find('products', 302001), [1]),
-        (error) => error.code === ErrorCode.ProductSelectMaterialFail,
-    )
+    assert.throws(() => productionMaterials(tables, tables.find('products', 302001), [1]), {
+        code: ErrorCode.ProductConfReqSizeNotMatch,
+    })
 })
 
 test('6110 charges fixed and selected materials per serving and cancellation refunds actual uncompleted costs', () => {
@@ -94,11 +90,13 @@ test('6110 charges fixed and selected materials per serving and cancellation ref
             .find((row) => row.materialGroupId === 20 && row.material === '10#700#1')
         const request = { build_guid: buildGuid, product_id: 303004, count: 3, select_material: [option.Id] }
         const before = structuredClone(state())
-        for (const select_material of [[], [700], [14], [option.Id, option.Id]]) {
-            assert.throws(
-                () => call('ProductStart', { ...request, select_material }),
-                (error) => error.code === ErrorCode.ProductSelectMaterialFail,
-            )
+        for (const [select_material, code] of [
+            [[], ErrorCode.ProductConfReqSizeNotMatch],
+            [[700], ErrorCode.ProductSelectMaterialFail],
+            [[14], ErrorCode.ProductConfReqGroupNotMatch],
+            [[option.Id, option.Id], ErrorCode.ProductConfReqSizeNotMatch],
+        ]) {
+            assert.throws(() => call('ProductStart', { ...request, select_material }), { code })
             assert.deepEqual(state(), before)
         }
         call('ProductStart', request)

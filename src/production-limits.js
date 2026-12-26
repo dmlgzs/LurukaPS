@@ -28,7 +28,12 @@ function quickCounters(tables) {
 const ordinary = (job) => !job.kind || job.kind === 'ordinary'
 
 export function requireProductionCapacity(tables, state, recipe, count) {
-    ensure(Number.isInteger(count) && count > 0, 'Invalid production count', ErrorCode.InvalidArgument)
+    ensure(Number.isInteger(count) && count > 0, 'Invalid production count', ErrorCode.HomeProductNotSendCount)
+    ensure(
+        Number.isSafeInteger(recipe.numberLimit) && recipe.numberLimit > 0,
+        'Invalid production batch limit',
+        ErrorCode.GameConfig,
+    )
     ensure(count <= recipe.numberLimit, 'Production batch exceeds quantity limit', ErrorCode.HomeProductLimit)
     if (!recipe.maxLimit) return
     ensure(

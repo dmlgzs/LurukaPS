@@ -53,7 +53,8 @@ test('current11010 queues actual quick ornaments and synchronizes GUID instances
                 { ...request, count: current.find('products', request.product_id).numberLimit + 1 },
                 ErrorCode.HomeProductLimit,
             ],
-            [{ ...request, product_id: 0xffffffff }, ErrorCode.InvalidArgument],
+            [{ ...request, product_id: 0xffffffff }, ErrorCode.ProductConfNotExist],
+            [{ ...request, count: 0 }, ErrorCode.HomeProductNotSendCount],
             [{ ...request, build_guid: 20 }, ErrorCode.InvalidArgument],
         ]) {
             assert.throws(() => call('SimpleProductStart', bad), { code })

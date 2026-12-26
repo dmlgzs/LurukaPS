@@ -49,11 +49,13 @@ test('11010 shares row-ID material validation and refunds selected costs after p
         })
         const request = { build_guid: 0, product_id: recipe.id, count: 3, select_material: [14] }
         const before = structuredClone(state())
-        for (const select_material of [[], [1], [307000], [14, 14]]) {
-            assert.throws(
-                () => call('SimpleProductStart', { ...request, select_material }),
-                (error) => error.code === ErrorCode.ProductSelectMaterialFail,
-            )
+        for (const [select_material, code] of [
+            [[], ErrorCode.ProductConfReqSizeNotMatch],
+            [[1], ErrorCode.ProductConfReqGroupNotMatch],
+            [[307000], ErrorCode.ProductSelectMaterialFail],
+            [[14, 14], ErrorCode.ProductConfReqSizeNotMatch],
+        ]) {
+            assert.throws(() => call('SimpleProductStart', { ...request, select_material }), { code })
             assert.deepEqual(state(), before)
         }
         call('SimpleProductStart', request)
