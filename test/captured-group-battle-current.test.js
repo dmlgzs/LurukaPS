@@ -108,11 +108,14 @@ test('catching the first member of a group does not end the fight with the other
         f.engage()
         assert.equal(f.fighting(), true)
         assert.equal(exits(f.catch(f.root), f.root), 0)
+        assert.equal(exits(f.playOver(f.root), f.root), 0)
         assert.equal(f.fighting(), true)
         assert.deepEqual(f.engage().info.player_obj_ids.length, 1, 'the group can still be engaged')
         // The fight ends exactly once, with the last member.
         assert.equal(exits(f.catch(f.members[1]), f.root), 0)
-        assert(exits(f.catch(f.members[2]), f.root) > 0)
+        assert.equal(exits(f.catch(f.members[2]), f.root), 0)
+        assert.equal(exits(f.playOver(f.members[2]), f.root), 0, 'another animation is pending')
+        assert.equal(exits(f.playOver(f.members[1]), f.root), 1)
         assert.equal(f.fighting(), false)
         assert.deepEqual(f.engage().info.player_obj_ids, [], 'an empty group stays retired')
     } finally {
@@ -149,6 +152,10 @@ test('the caught actor is removed when its catch animation ends, and only that a
         assert.deepEqual([info.hp, info.alive_state], [0, 1])
         assert(packets.findIndex((p) => p.id === 10009) < packets.findIndex((p) => p.id === 11224))
         assert.equal(lives(packets, other).length, 0)
+        const update = packets.find((p) => p.id === 9103 && p.data.cmd === 4).data.map_info.objs[0]
+        assert.equal(update.active, true)
+        assert.equal(update.complete, false)
+        assert.deepEqual(update.expand_data.random_battle_group.world_indexes, [1, 2])
         assert.equal(f.state().combat.entities[caught].catch_finished, true)
         assert.equal(f.fighting(), true)
         // A repeat after a reconnect is still answered.
@@ -166,6 +173,15 @@ test('a login after a catch whose animation never ended replays the removal', ()
         const packets = f.relogin()
         assert(lives(packets, caught).some((info) => info.hp === 0 && info.alive_state === 1))
         assert(!lives(packets, other).some((info) => info.alive_state === 1))
+        assert(!packets.some((p) => p.id === 10729))
+        const credited = structuredClone(f.state().player.sbag_infos)
+        assert.equal(
+            f.playOver(caught).filter((p) => p.id === 10729).length,
+            1,
+            'first outstanding play-over may be resent after reconnect',
+        )
+        assert(!f.playOver(caught).some((p) => p.id === 10729))
+        assert.deepEqual(f.state().player.sbag_infos, credited)
     } finally {
         f.close()
     }

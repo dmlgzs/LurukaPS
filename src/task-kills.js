@@ -76,7 +76,7 @@ function eachKillGoal(tables, state, fn) {
 }
 // Called once on the authoritative alive->dead transition, never on repeated
 // reports against an already dead enemy. Counts are scoped to the active node.
-export function recordGuidedKill(tables, state, entity, now) {
+export function recordGuidedKill(tables, state, entity, now, worldFinishes) {
     let activityChanged = false
     if (now !== undefined) {
         recordExplorationKill(tables, state, entity, now)
@@ -94,7 +94,7 @@ export function recordGuidedKill(tables, state, entity, now) {
             next = Math.min(rule.count, previous + 1)
         if (next !== previous) mutableTaskEvents(state)[key] = next
     })
-    if (now !== undefined) recordWorldEnemyRetirement(tables, state, entity, now)
+    if (now !== undefined) recordWorldEnemyRetirement(tables, state, entity, now, worldFinishes)
     return activityChanged
 }
 // Old servers saved death but lacked this condition. Recover only the first

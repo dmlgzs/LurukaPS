@@ -212,11 +212,31 @@ test('ordinary static world kills and capture use current reward packets once pe
         )
         assert.deepEqual(snapshot(), beforeDeadCatch, 'a corpse cannot also award a capture outcome')
         const materialBeforeCapture = wallet().items,
-            caughtFrames = f.call('CatchPet', { tar_id: ids[2], item_id: 1000001, catch_key: key }),
-            caught = decode(caughtFrames, 'CSProtoCatchPet'),
-            catchReward = rewards(caughtFrames)
+            started = f.call('CatchPet', { tar_id: ids[2], item_id: 1000001, catch_key: key }),
+            caught = decode(started, 'CSProtoCatchPet')
         assert.equal(caught.success, true)
         assert.equal(caught.rewards.src, 80)
+        assert.equal(rewards(started).length, 0)
+        assert(
+            !started.some(
+                (r) =>
+                    r.id === 9103 &&
+                    p
+                        .decode(p.byId.get(r.id).rsp, r.payload)
+                        .map_info?.objs?.some((row) => row.obj_id === objectId && row.active === false),
+            ),
+        )
+        const playOver = () => f.call('CatchPetPlayOver', { tar_id: ids[2], day_weather: 1 })
+        const paidCapture = snapshot()
+        p.encode = (name, value) => {
+            if (name === rewardSchema) throw Error('catch-presentation-codec')
+            return encode(name, value)
+        }
+        assert.throws(playOver, /catch-presentation-codec/)
+        assert.deepEqual(snapshot(), paidCapture)
+        p.encode = encode
+        const caughtFrames = playOver(),
+            catchReward = rewards(caughtFrames)
         assert.equal(catchReward.length, 1)
         assert.equal(catchReward[0].reason, 1)
         assert.equal(catchReward[0].rewards.src, 79)
@@ -247,13 +267,27 @@ test('ordinary static world kills and capture use current reward packets once pe
             rewardIndex >= 0 && inactiveIndex > rewardIndex,
             'capture particles cache the actor before the map unit retires',
         )
+        assert.deepEqual(
+            caughtFrames.filter((r) => [10009, 10729, 9103, 10807, 11224].includes(r.id)).map((r) => r.id),
+            [10009, 10729, 9103, 10807, 11224],
+        )
+        const finish = p.decode(p.byId.get(9103).rsp, caughtFrames[inactiveIndex].payload)
+        assert.equal(finish.cmd, 4)
+        assert.equal(finish.map_info.objs[0].complete, true)
+        assert.equal(finish.map_info.objs[0].next_time, cooling.due)
+        assert.equal(finish.map_info.objs[0].expand_data.random_battle_group.record_group_id, 5151)
         const afterCapture = wallet()
+        assert(!playOver().some((r) => [10729, 9103, 10807].includes(r.id)))
         assert.equal(rewards(f.call('CatchPet', { tar_id: ids[2], item_id: 1000001, catch_key: key })).length, 0)
         assert.deepEqual(wallet(), afterCapture)
         now = cooling.due
         f.game.tick(f.session.id, f.session)
         f.call('TryCreateWorldObj', { objs: ids })
         assert(f.state().combat.enemyActivations[ids[0]].generation > currentGeneration)
+        assert(
+            !playOver().some((r) => [10009, 10729, 9103, 10807].includes(r.id)),
+            'late callback must not retire a new life',
+        )
         assert.equal(f.state().combat.enemyActivations[ids[0]].world_rewards, undefined)
         assert.equal(
             rewards(f.call('BattleInfoReduce', first)).length,
@@ -291,6 +325,10 @@ test('ordinary static world kills and capture use current reward packets once pe
             remaining,
         )
         assert.equal(frames2.filter((r) => r.id === 6517).length, 1)
+        assert.equal(
+            frames2.filter((r) => r.id === 9103 && p.decode(p.byId.get(9103).rsp, r.payload).cmd === 4).length,
+            1,
+        )
         assert.equal(actor(f.state()).fight_favorability_exp, 2)
         assert.equal(actor(f.state()).favorability_exp, 3)
         assert.equal(carrier(f.state()).daily_favor_count, 20)

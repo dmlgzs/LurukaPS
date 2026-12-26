@@ -42,21 +42,24 @@ function runtime(c) {
     state.hatred ??= { objects: {}, players: {} }
     return state
 }
-function clearHatredWithDeltas(c, battle, id, isPlayer = false) {
+function clearHatredWithDeltas(c, battle, id, isPlayer = false, deferReset = false) {
     settleCombatEnergy(c)
     const noDamageBefore = noDamageBossRelationSnapshot(c)
     // Clear only affected edges. A target reset may also reset its entire
     // monster group; full10808 would reset unrelated battles as well.
-    const before = Object.fromEntries(
-        Object.entries(battle.hatred).map(([field, entries]) => [
-            field,
-            Object.fromEntries(Object.entries(entries).map(([key, info]) => [key, { ...info }])),
-        ]),
-    )
+    const before =
+        !deferReset &&
+        Object.fromEntries(
+            Object.entries(battle.hatred).map(([field, entries]) => [
+                field,
+                Object.fromEntries(Object.entries(entries).map(([key, info]) => [key, { ...info }])),
+            ]),
+        )
     const changed = clearHatred(battle, id, isPlayer)
     settleCombatEnergy(c)
     if (!changed) return false
     observeNoDamageBossRelations(c, noDamageBefore)
+    if (deferReset) return true
     for (const [field, entries] of Object.entries(before))
         for (const [key, old] of Object.entries(entries)) {
             const next = battle.hatred[field][key]
@@ -165,15 +168,28 @@ function finishCaughtGroupRelations(c, id) {
     if (changed) c.push('CSProtoHatredResetSync', { is_player: false, obj_id: combatEnemyRoot(id) })
     return changed
 }
-export function retireCapturedEnemy(c, id) {
+export function retireCapturedEnemy(c, id, enemy, deferReset = false) {
     const battle = runtime(c),
         previous = battle.entities[id] ?? { uuid: id }
     const alive = groupAlive(c, id, String(id)),
         root = combatEnemyRoot(id)
     removeAssociated(battle, id)
-    if (!alive || root !== String(id)) clearHatredWithDeltas(c, battle, id)
-    if (!alive && root !== String(id)) clearHatredWithDeltas(c, battle, root)
-    battle.entities[id] = { ...previous, uuid: id, hp: 0, alive_state: 1, captured: true, updated_at: c.now }
+    if (!alive || root !== String(id)) clearHatredWithDeltas(c, battle, id, false, deferReset)
+    if (!alive && root !== String(id)) clearHatredWithDeltas(c, battle, root, false, deferReset)
+    battle.entities[id] = {
+        ...previous,
+        ...(enemy && {
+            config_id: enemy.config_id,
+            level: enemy.level,
+            pack_id: enemy.pack_id,
+            catch_finish_pending: true,
+        }),
+        uuid: id,
+        hp: 0,
+        alive_state: 1,
+        captured: true,
+        updated_at: c.now,
+    }
 }
 // A successful catch only shrinks and hides the actor. The client removes it
 // when 10009 reports alive_state 1, which the official server sends once the
@@ -182,9 +198,15 @@ export function finishCapturedEnemy(c, id) {
     const battle = c.state.combat,
         life = battle?.entities?.[id]
     if (!life?.captured || !currentCaptureResult(c.state, id)) return false
-    if (!life.catch_finished) battle.entities[id] = { ...life, catch_finished: true }
+    // Login replays a removed actor, but PetCatchManager can still resend
+    // an outstanding play-over request after reconnect (0600f017).
+    const first = !life.catch_finished || life.catch_finish_pending === true
+    if (first) {
+        const { catch_finish_pending, ...finished } = life
+        battle.entities[id] = { ...finished, catch_finished: true }
+    }
     pushEnemyBattleInfo(c, { infos: [capturedLife(id, life)] }, { before: true })
-    return true
+    return first
 }
 const capturedLife = (id, life) => ({ uuid: id, hp: 0, sp: life.sp ?? 0, alive_state: 1, reason: 0 })
 export function pruneInactiveCampaignRelations(c, ids = []) {

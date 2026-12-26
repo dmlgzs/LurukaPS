@@ -16,7 +16,7 @@
         "10729 src79 for world kill/capture, 10714 src80 for the new pet. World and door reward ownership remain separate.",
         "Confirmed enemyType 3 level bands and individual experience. Verify other enemy classes and the exact excess at a level cap. No historical credits.",
         "LOCAL: use HERO_FAVORABILITY_MAX per eligible hero and DAILY_REFRESH_TIME. Verify official reset and cap independently of gifts and instance favor.",
-        "Official presentation follows 11224. Keep capture settlement atomic with 10714 until delivery across despawn and disconnect is verified.",
+        "The personal balances commit with 10714 for disconnect safety. Only present the committed 10729 and group finish at 11224. Verify particle timing in the live client.",
         "No historical rewards are reconstructed from corpses or diagnostic data. Actual UI and particle timing still need client verification."
     ]
 }

@@ -1,7 +1,12 @@
 import { markAchievementSource } from '../dirty-rows.js'
 import { inactiveRandomHabitatGroup } from '../world-random-habitats.js'
-import { recordWorldEnemyRetirement, inactiveWorldEnemyRespawnGroup } from '../world-enemy-respawn-state.js'
-import { settleWorldEnemyCapture } from '../world-enemy-rewards.js'
+import {
+    recordWorldEnemyRetirement,
+    inactiveWorldEnemyRespawnGroup,
+    worldEnemyRespawnSource,
+} from '../world-enemy-respawn-state.js'
+import { settleWorldEnemyCapture, presentWorldEnemyCapture } from '../world-enemy-rewards.js'
+import { publishWorldEnemyFinish } from '../world-enemy-finish.js'
 import { rewardSource } from '../reward-source.js'
 import { recordNoviceCounter } from '../novice-counters.js'
 import { recordCaptureProbability } from '../capture-probability-progress.js'
@@ -354,7 +359,6 @@ export function registerPetCatch(on, policy = catchPolicy) {
                 )
                     oldCard.result_guid = previous.guid
         }
-        retireCapturedEnemy(c, id)
         markAchievementSource(c.state, 'capture-family')
         markAchievementSource(c.state, 'capture-specific')
         markAchievementSource(c.state, 'capture-card-event')
@@ -369,12 +373,13 @@ export function registerPetCatch(on, policy = catchPolicy) {
             capture_scope: captureSpawnScope(c.state, id),
         }
         recordCaptureTalent(c, pet, id)
-        recordWorldEnemyRetirement(
+        const groupRetired = recordWorldEnemyRetirement(
             c.tables,
             c.state,
             { ...enemy, uuid: id, hp: 0, alive_state: 1, captured: true },
             c.now,
         )
+        retireCapturedEnemy(c, id, enemy, groupRetired)
         c.rebornDoors?.settle(c)
         settleWorldEnemyCapture(c, id)
         observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.StarSoul)
@@ -427,7 +432,18 @@ export function registerPetCatch(on, policy = catchPolicy) {
     on('CatchPetPlayOver', (c, r) => {
         const id = String(r.tar_id ?? '0')
         ensure(c.state.petCaptureResults?.[id] || hasCurrentCatchAttempt(c, id), 'Catch target has no result')
-        finishCapturedEnemy(c, id)
+        if (finishCapturedEnemy(c, id)) {
+            presentWorldEnemyCapture(c, id)
+            if (BigInt(id) >> 56n === 3n) {
+                const source = worldEnemyRespawnSource(
+                    c.tables,
+                    c.state,
+                    c.state.world.map_id,
+                    Number(BigInt(id) & 0xffffffffn),
+                )
+                if (source) publishWorldEnemyFinish(c, source, id, true)
+            }
+        }
         return { tar_id: id }
     })
 }

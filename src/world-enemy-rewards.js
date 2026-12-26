@@ -2,9 +2,10 @@ import policy from '../configs/world-enemy-rewards-policy.json' with { type: 'js
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { WorldObjectCatalog } from './world-objects.js'
+import { worldView } from './world-object-draft.js'
 import { enemyDefinition } from './enemy-state.js'
 import { combatEnemyRoot, combatEntityView } from './combat-enemy-lifecycle.js'
-import { currentCaptureResult } from './pet-capture-scope.js'
+import { captureSpawnScope, currentCaptureResult, sameCaptureSpawnScope } from './pet-capture-scope.js'
 import { grantWorldEnemyLoot } from './reborn-door-rewards.js'
 import { grantBattleProgress } from './battle-actor-progress.js'
 import { petFavorConstant } from './pet-favor.js'
@@ -48,7 +49,7 @@ function source(c, id) {
         activation.scopeKey.startsWith('reborn:')
     )
         return null
-    const record = state.worldObjects?.[`${state.world.map_id}:${objectId}`]
+    const record = worldView(state)?.[`${state.world.map_id}:${objectId}`]
     if (record?.expand_data?.dynamic_obj) return null
     let catalog = catalogs.get(c.tables)
     if (!catalog) catalogs.set(c.tables, (catalog = new WorldObjectCatalog(c.tables)))
@@ -78,9 +79,9 @@ const personal = new Map([
     [11, 'heroExp'],
     [14, 'petExp'],
 ])
-function worldRewards(c, value, kind, progress) {
+function worldRewards(c, value, progress) {
     const { actor, catalog, activation } = value
-    const result = grantWorldEnemyLoot(c, actor.uuid, actor, activation.generation)
+    const receipt = grantWorldEnemyLoot(c, actor.uuid, actor, activation.generation)
     const type = c.tables.find('enemy', actor.config_id)?.enemyType
     const rows = c.tables
         .get('world_difficulty_drop')
@@ -102,24 +103,47 @@ function worldRewards(c, value, kind, progress) {
             bonus.push(item)
         }
         if (wallet.length) grantRewards(c.tables, c.state, wallet)
-        result.receipt.difficultyDrop = rows[0].drop
+        receipt.difficultyDrop = rows[0].drop
     }
     for (const item of bonus) {
         const key = item.itemtype === 10 && personal.get(item.itemid)
         if (key) progress[key] = (progress[key] ?? 0) + item.itemnum
     }
-    const items = [...bonus, ...result.receipt.rewards]
-    result.receipt.rewards = items
-    const display = (item) => {
-        const row = item.itemtype === 10 ? { ...item, sort_arg1: 2 } : item
-        return { ...row, display_items: [row] }
+    receipt.rewards = [...bonus, ...receipt.rewards]
+    return receipt
+}
+function displayItem(item) {
+    const row = item.itemtype === 10 ? { ...item, sort_arg1: 2 } : item
+    return { ...row, display_items: [row] }
+}
+function rewardPacket(tables, receipt) {
+    const src = rewardSource(tables, 'worldEnemyKill')
+    const particles = receipt.levelRewards?.granted
+    return {
+        obj_id: receipt.uid,
+        reason: receipt.kind === 'capture' ? 1 : 0,
+        rewards: { src, rewards: receipt.rewards.map(displayItem) },
+        ...(particles?.length ? { element_rewards: { src, rewards: particles.map(displayItem) } } : {}),
     }
-    const src = result.packet.rewards.src ?? rewardSource(c.tables, 'worldEnemyKill')
-    result.packet.reason = kind === 'capture' ? 1 : 0
-    result.packet.rewards = { src, rewards: items.map(display) }
-    if (result.packet.element_rewards)
-        result.packet.element_rewards.rewards = result.packet.element_rewards.rewards.map(display)
-    return result
+}
+// Only the first successful 11224 may display the committed roll. This path
+// cannot roll, grant, or change a balance, even after an encode retry.
+export function presentWorldEnemyCapture(c, id) {
+    const caught = currentCaptureResult(c.state, id)
+    if (!caught || !sameCaptureSpawnScope(caught.capture_scope, captureSpawnScope(c.state, id))) return
+    const activation = c.state.combat.enemyActivations?.[combatEnemyRoot(id)]
+    const slot = Number((BigInt(id) >> 32n) & 0xffffffn)
+    const receipt = activation?.world_rewards?.[slot]
+    if (
+        activation?.active &&
+        receipt?.kind === 'capture' &&
+        receipt.uid === id &&
+        receipt.capture_guid === caught.guid &&
+        receipt.generation === activation.generation &&
+        receipt.scope_key === activation.scopeKey &&
+        receipt.packId === activation.packIds[slot]
+    )
+        c.pushBefore('CSProtoFightReward', rewardPacket(c.tables, receipt))
 }
 function settled(value, outcome) {
     const previous = value.activation.world_rewards?.[value.slot]
@@ -155,7 +179,10 @@ function accept(c, id, value, kind, progress) {
         ErrorCode.GameConfig,
     )
     if (settled(value, kind)) return false
-    const result = worldRewards(c, value, kind, progress)
+    const receipt = worldRewards(c, value, progress)
+    receipt.kind = kind
+    receipt.scope_key = value.activation.scopeKey
+    if (kind === 'capture') receipt.capture_guid = currentCaptureResult(c.state, id).guid
     const revision = value.battle.worldRewardRevision ?? 0
     ensure(
         Number.isSafeInteger(revision) && revision >= 0 && revision < 0xffffffff,
@@ -168,16 +195,12 @@ function accept(c, id, value, kind, progress) {
             ...value.activation,
             world_rewards: {
                 ...value.activation.world_rewards,
-                [value.slot]: {
-                    ...result.receipt,
-                    kind,
-                    scope_key: value.activation.scopeKey,
-                },
+                [value.slot]: receipt,
             },
         },
     }
     value.battle.worldRewardRevision = revision + 1
-    if (result.packet) c.push('CSProtoFightReward', result.packet)
+    if (kind === 'kill') c.push('CSProtoFightReward', rewardPacket(c.tables, receipt))
     return true
 }
 export function settleWorldEnemyKills(c, ownedDeaths) {

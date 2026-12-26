@@ -71,6 +71,7 @@ import { friendlyPetBattleInfo, friendlyPetSp } from '../friendly-pet-state.js'
 import { changeEnemyHp, enemyHpView } from '../enemy-hp-phases.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
 import { settleWorldEnemyKills } from '../world-enemy-rewards.js'
+import { publishWorldEnemyFinish } from '../world-enemy-finish.js'
 import { currentServerTransform, inactivePlayerTransform, changePlayerTransformHp } from '../player-transform-vitals.js'
 import { recordArenaSkillOrigin, recordArenaBulletOrigin, recordArenaElementOrigin } from '../npc-kibo-origins.js'
 import { observeNpcWeatherExecution } from '../npc-weather-progress.js'
@@ -448,6 +449,7 @@ export function registerCombat(on) {
             nearDeathTrace,
             cultScoreDirty = false,
             ownedDeaths,
+            worldFinishes,
             arenaKillNotices,
             playerDamage = 0n,
             characterHealingCounts,
@@ -737,7 +739,11 @@ export function registerCombat(on) {
                         })
                         if (notice) (arenaKillNotices ??= []).push(notice)
                     }
-                    if (died && !definition.npc_duel && recordGuidedKill(c.tables, c.state, value, c.now))
+                    if (
+                        died &&
+                        !definition.npc_duel &&
+                        recordGuidedKill(c.tables, c.state, value, c.now, (worldFinishes ??= new Map()))
+                    )
                         notifyActive(c)
                     changed.set(id, {
                         uuid: id,
@@ -1167,6 +1173,7 @@ export function registerCombat(on) {
         publishArenaStatistics(c)
         c.rebornDoors?.settle(c, ownedDeaths)
         settleWorldEnemyKills(c, ownedDeaths)
+        if (worldFinishes) for (const { source, id } of worldFinishes.values()) publishWorldEnemyFinish(c, source, id)
         publishArenaSp(c)
         for (const id of deadGroups) finishEnemyGroupRelations(c, id)
         if (deadGroups.size) pruneInactiveCampaignRelations(c)

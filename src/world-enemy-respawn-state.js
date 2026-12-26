@@ -5,7 +5,8 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { timedSpawnerRebirth } from './world-rebirth-rule.js'
 import { WorldObjectCatalog } from './world-objects.js'
-import { combatEnemyRoot, combatEntityStates } from './combat-enemy-lifecycle.js'
+import { worldView, putWorld } from './world-object-draft.js'
+import { combatEnemyRoot, combatEntityView } from './combat-enemy-lifecycle.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
 import { managedRandomHabitat } from './world-random-habitats.js'
 import { bossRespawnRecordHash as recordHash } from './world-boss-respawn-state.js'
@@ -94,7 +95,7 @@ export function worldEnemyRespawnSource(tables, state, map, objectId) {
     const row = catalog.find('worldmap_' + map, objectId)
     if (!row) return null
     const spawner = tables.find('world_spawner', row.spawnerId),
-        record = state.worldObjects?.[`${map}:${objectId}`]
+        record = worldView(state)?.[`${map}:${objectId}`]
     if (
         !spawner ||
         ![50, 51].includes(spawner.objectType) ||
@@ -156,7 +157,7 @@ export function worldEnemyRespawnSource(tables, state, map, objectId) {
 }
 export function ownedWorldEnemyRespawn(tables, state, key, entry) {
     checkedWorldEnemyRespawn(key, entry)
-    const record = state.worldObjects?.[key]
+    const record = worldView(state)?.[key]
     if (
         !record ||
         record.active !== false ||
@@ -179,7 +180,7 @@ export function inactiveWorldEnemyRespawnGroup(tables, state, id) {
     const source = ownedWorldEnemyRespawn(tables, state, key, entry)
     return source && source.members.includes(String(id)) ? { root, members: source.members } : null
 }
-export function recordWorldEnemyRetirement(tables, state, entity, now) {
+export function recordWorldEnemyRetirement(tables, state, entity, now, finishes) {
     if (
         !entity ||
         entity.hp !== 0 ||
@@ -208,15 +209,17 @@ export function recordWorldEnemyRetirement(tables, state, entity, now) {
     if (
         activation.sourceKind !== 'runtime' &&
         activation.scopeKey !==
-            `random:${state.world.map_id}:${objectId}:${state.worldObjects?.[key]?.claims?.random_habitat?.generation}` &&
+            `random:${state.world.map_id}:${objectId}:${worldView(state)?.[key]?.claims?.random_habitat?.generation}` &&
         !activation.scopeKey.startsWith('world-life:')
     )
         return false
-    const states = combatEntityStates(state.combat)
+    // One wire update per affected group. Keep slot identities even when
+    // several members die in one report. The timer still needs every member.
+    finishes?.set(source.root, { source, id })
     if (
         !source.members.every((member, slot) => {
             if (currentCaptureResult(state, member)) return true
-            const life = member === id ? entity : states[member]
+            const life = member === id ? entity : combatEntityView(state.combat, member)
             return life?.hp === 0 && life.alive_state === 1 && !life.captured && life.pack_id === source.packIds[slot]
         })
     )
@@ -230,7 +233,7 @@ export function recordWorldEnemyRetirement(tables, state, entity, now) {
         old.revision < 0xffffffff && positive(now) && positive(now + source.rule.seconds),
         'Ordinary world respawn clock is exhausted',
     )
-    const previous = state.worldObjects?.[key]
+    const previous = worldView(state)?.[key]
     if (previous?.active === false) return false // another source owns the unavailable object
     const record = {
         ...previous,
@@ -255,7 +258,7 @@ export function recordWorldEnemyRetirement(tables, state, entity, now) {
         death_key: deathKey,
         record_hash: recordHash(record),
     }
-    state.worldObjects = { ...state.worldObjects, [key]: record }
+    putWorld(state, key, record)
     state.worldEnemyRespawns = {
         ...old,
         revision: old.revision + 1,
@@ -266,7 +269,10 @@ export function recordWorldEnemyRetirement(tables, state, entity, now) {
         },
         observed_map: state.world.map_id,
         next_check: old.next_check ? Math.min(old.next_check, entry.due) : entry.due,
-        pending_maps: [...new Set([...old.pending_maps, state.world.map_id])],
+        // A targeted battle-finish update owns the inactive edge. Refresh38
+        // is for a new generation, not every cooling group on this map.
+        pending_maps:
+            finishes || entity.captured ? old.pending_maps : [...new Set([...old.pending_maps, state.world.map_id])],
     }
     return true
 }

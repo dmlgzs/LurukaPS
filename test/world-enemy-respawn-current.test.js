@@ -126,13 +126,12 @@ test('current ordinary fixed and random groups schedule only the last real retir
             encode = protocol.encode.bind(protocol),
             mapRsp = protocol.byName.get('CSProtoWorldMapSync').rsp
         protocol.encode = (name, value) => {
-            if (name === mapRsp && value.map_info?.objs?.some((r) => r.obj_id === randomId && r.active === false))
-                throw Error('retirement-publish-codec')
+            if (name === protocol.byId.get(10714).rsp) throw Error('catch-result-codec')
             return encode(name, value)
         }
         assert.throws(
             () => call('CatchPet', { tar_id: random.members[2], item_id: 1000001, catch_key: key }),
-            /retirement-publish-codec/,
+            /catch-result-codec/,
         )
         assert.deepEqual(snapshot(), beforeCapture)
         protocol.encode = encode
@@ -141,6 +140,17 @@ test('current ordinary fixed and random groups schedule only the last real retir
             'CSProtoCatchPet',
         )
         assert.equal(result.success, true)
+        const beforeFinish = snapshot()
+        protocol.encode = (name, value) => {
+            if (name === mapRsp && value.map_info?.objs?.some((r) => r.obj_id === randomId && r.active === false))
+                throw Error('retirement-publish-codec')
+            return encode(name, value)
+        }
+        const finish = () => call('CatchPetPlayOver', { tar_id: random.members[2] })
+        assert.throws(finish, /retirement-publish-codec/)
+        assert.deepEqual(snapshot(), beforeFinish)
+        protocol.encode = encode
+        assert.equal(decode(finish(), 'CSProtoWorldMapSync').cmd, 4)
         const acquiredGenes = structuredClone(state().pets.find((p) => p.guid === result.guid).gene_infos)
         assert(
             state().petCatchPreviews?.[random.members[0]],
@@ -181,7 +191,15 @@ test('current ordinary fixed and random groups schedule only the last real retir
         assert.equal(generation(fixed.row.id), fixedGeneration, 'scene reentry alone is not a timed group new life')
         assert.equal(lifeHp(returned, fixed.members[0]), firstLifeHp)
         assert.deepEqual(assets(), frozenAssets, 'movement, partial damage and reentry are not reward events')
-        call('BattleInfoReduce', hit(fixed.members))
+        const completed = call('BattleInfoReduce', hit(fixed.members))
+        const updates = completed.filter((p) => p.id === 9103).map((p) => protocol.decode(mapRsp, p.payload))
+        assert.deepEqual(
+            updates.flatMap((data) => data.map_info.objs).map((o) => o.obj_id),
+            [fixed.row.id],
+            'unrelated cooling group is not republished',
+        )
+        assert.equal(updates[0].cmd, 4)
+        assert.equal(updates[0].map_info.objs[0].expand_data.battle_group.monsters.length, fixed.members.length)
         frozenAssets = assets() // new accepted kills may now grant configured rewards
         assert.equal(timer(fixed.row.id).due, now + fixed.rule.seconds)
         const fixedDue = timer(fixed.row.id).due

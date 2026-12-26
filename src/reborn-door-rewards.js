@@ -12,7 +12,7 @@ const catalogues = new WeakMap(),
 // The current room packs use ordinary material drops. Keep the existing drop
 // parser's grouping, random source and recursion limits; never infer a new
 // difficulty multiplier or spend/claim request from the big-map preview.
-export function grantRebornDoorKillRewards(c, uid, actor, generation, operation = 'rebornEnemyKill') {
+export function grantWorldEnemyLoot(c, uid, actor, generation) {
     const pack = c.tables.find('enemy_pack', actor.pack_id)
     ensure(pack, 'Reborn kill pack is missing', ErrorCode.NoEnemyConf)
     ensure(pack.worldDifDrop === 0, 'Reborn difficulty drop selection is not implemented', ErrorCode.FunctionClosed)
@@ -40,18 +40,24 @@ export function grantRebornDoorKillRewards(c, uid, actor, generation, operation 
         ErrorCode.FunctionClosed,
     )
     const rewards = grantRewards(c.tables, c.state, rolled),
-        levelRewards = grantRebornDoorLevelRewards(c, pack, actor.level, catalogue),
-        source = rewards.length || levelRewards?.granted.length ? rewardSource(c.tables, operation) : undefined
+        levelRewards = grantRebornDoorLevelRewards(c, pack, actor.level, catalogue)
     return {
-        receipt: {
-            uid,
-            packId: actor.pack_id,
-            generation,
-            dropIds,
-            rewards,
-            time: c.now,
-            ...(levelRewards ? { levelRewards } : {}),
-        },
+        uid,
+        packId: actor.pack_id,
+        generation,
+        dropIds,
+        rewards,
+        time: c.now,
+        ...(levelRewards ? { levelRewards } : {}),
+    }
+}
+export function grantRebornDoorKillRewards(c, uid, actor, generation) {
+    const receipt = grantWorldEnemyLoot(c, uid, actor, generation)
+    const { rewards, levelRewards } = receipt
+    const source =
+        rewards.length || levelRewards?.granted.length ? rewardSource(c.tables, 'rebornEnemyKill') : undefined
+    return {
+        receipt,
         packet: {
             obj_id: uid,
             reason: KILL_REWARD_REASON,
@@ -88,12 +94,4 @@ export function grantRebornDoorCaptureRewards(c, uid, actor, generation) {
               }
             : undefined,
     }
-}
-
-// These functions depend only on current enemy_pack/drop data and recipient
-// state. Ownership and exactly-once outcome acceptance belong to the caller.
-// Keep historical exports for the door engine; ordinary groups share the
-// same parser, LOCAL level bands and currency capacity semantics.
-export function grantWorldEnemyLoot(c, uid, actor, generation) {
-    return grantRebornDoorKillRewards(c, uid, actor, generation, 'worldEnemyKill')
 }
