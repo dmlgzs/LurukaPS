@@ -4,6 +4,11 @@ import { ensure } from './common.js'
 import { worldSearchVisible as visible } from '../world-search-visible.js'
 import { findUncompletedWorldObject } from '../world-detectors.js'
 import { WorldObjectCatalog } from '../world-objects.js'
+import {
+    isCurrentDynamicWorldObjectId,
+    validDynamicWorldPresence,
+    worldItemServerSpawner,
+} from '../world-object-aoi.js'
 import { configuredEnemyGroupAppearance, enemyBasePetId } from '../world-enemy-appearance.js'
 import { combatEntityView } from '../combat-enemy-lifecycle.js'
 import { worldView } from '../world-object-draft.js'
@@ -113,7 +118,7 @@ export function registerWorldSearch(on, tables) {
             [filter, count, range].every((value) => Number.isInteger(value) && value >= 0 && value <= 0xffffffff),
             'Invalid world object search parameters',
         )
-        // Current MapStore.BuildBattleExploreSearchReq0601c01e sets only type,
+        // Current MapStore.BuildBattleExploreSearchReq sets only type,
         // optional count and ceil(metres). Nonzero attribute_filter still has
         // no proven caller/semantics; do not guess an elemental bitmask.
         ensure(filter === 0, 'World search attribute filter is not implemented', ErrorCode.FunctionClosed)
@@ -130,6 +135,7 @@ export function registerWorldSearch(on, tables) {
             if (distance <= radiusSquared)
                 results.set(value.obj_id, { value: { ...value, pos: { ...value.pos } }, distance })
         }
+        const records = worldView(state) ?? {}
         if (type !== 2) {
             if (!eggs.has(map)) {
                 let rows
@@ -145,25 +151,43 @@ export function registerWorldSearch(on, tables) {
                 )
             }
             for (const row of eggs.get(map)) {
-                const record = state.worldObjects?.[map + ':' + row.id]
+                const record = records[map + ':' + row.id]
                 if (visible(row, record, state, { tables }))
                     add({ obj_id: row.id, pos: record?.pos ?? catalog.object(map, row.id).pos, search_type: 1 })
             }
         }
-        if (type !== 1) {
-            const records = worldView(state) ?? {},
-                candidates = new Map(
-                    configuredSpecialRows(map).map((row) => [row.id, { row, record: records[map + ':' + row.id] }]),
-                )
-            for (const [key, record] of Object.entries(records)) {
-                if (
-                    !key.startsWith(map + ':') ||
-                    !(
-                        record.expand_data?.battle_group?.special_type ||
-                        record.expand_data?.random_battle_group?.special_type
-                    )
-                )
-                    continue
+        const prefix = map + ':'
+        const candidates =
+            type === 1
+                ? null
+                : new Map(
+                      configuredSpecialRows(map).map((row) => [row.id, { row, record: records[map + ':' + row.id] }]),
+                  )
+        // A 9103 dynamic egg has no worldmap row. Search the same live object
+        // that 9133 can pick up without rolling an egg or opening a world draft.
+        const dynamicEggs = type !== 2 && !state.sharedTeamRun
+        for (const key in records) {
+            if (!key.startsWith(prefix)) continue
+            const record = records[key],
+                expand = record?.expand_data
+            if (!expand) continue
+            const dynamic = expand.dynamic_obj
+            if (
+                dynamicEggs &&
+                dynamic &&
+                isCurrentDynamicWorldObjectId(record.obj_id) &&
+                key === prefix + record.obj_id &&
+                record.active === true &&
+                !record.complete &&
+                !record.claims?.complete &&
+                !record.claims?.wild_egg_v1 &&
+                validDynamicWorldPresence(dynamic, record.pos)
+            ) {
+                const spawner = catalog.find('world_spawner', dynamic.spawner_id)
+                if (spawner?.objectType === 31 && worldItemServerSpawner(tables, spawner.id))
+                    add({ obj_id: record.obj_id, pos: record.pos, search_type: 1 })
+            }
+            if (candidates && (expand.battle_group?.special_type || expand.random_battle_group?.special_type)) {
                 let row
                 try {
                     row = catalog.find('worldmap_' + map, record.obj_id)
@@ -173,6 +197,8 @@ export function registerWorldSearch(on, tables) {
                 }
                 if (row) candidates.set(row.id, { row, record })
             }
+        }
+        if (candidates) {
             for (const { row, record } of candidates.values()) {
                 if (!visible(row, record, state, { tables })) continue
                 const dynamicSpawner = record?.expand_data?.dynamic_obj?.spawner_id

@@ -249,6 +249,15 @@ export function worldItemServerSpawner(tables, spawnerId) {
 }
 export const isCurrentDynamicWorldObjectId = (objectId) =>
     positive(objectId) && objectId >= 10000000 && objectId <= 99999999
+export function validDynamicWorldPresence(dynamic, pos) {
+    return (
+        object(dynamic) &&
+        positive(dynamic.spawner_id) &&
+        uint(dynamic.expand_id ?? 0) &&
+        object(pos) &&
+        ['x', 'y', 'z'].every((axis) => Number.isFinite(pos[axis]))
+    )
+}
 function worldSource(tables, state, objectId, deleting) {
     const map = state.world.map_id,
         world = catalog(tables),
@@ -263,14 +272,7 @@ function worldSource(tables, state, objectId, deleting) {
             'World-object identity is outside the current dynamic range',
             ErrorCode.InvalidTarget,
         )
-        valid(
-            object(dynamic) &&
-                positive(dynamic.spawner_id) &&
-                uint(dynamic.expand_id ?? 0) &&
-                object(record.pos) &&
-                ['x', 'y', 'z'].every((axis) => Number.isFinite(record.pos[axis])),
-            'Saved dynamic world-object presence is malformed',
-        )
+        valid(validDynamicWorldPresence(dynamic, record.pos), 'Saved dynamic world-object presence is malformed')
         ensure(
             deleting || (record.active === true && record.complete !== true),
             'Dynamic world object is not available',

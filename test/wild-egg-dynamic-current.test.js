@@ -55,6 +55,8 @@ test('admitted current dynamic egg can be picked through9133 without a fabricate
             packets = f.call('WorldObjInteract', pickup(objectId)),
             result = ack(packets, 'WorldObjInteract').objs[0].rewards.rewards
         assert.equal(result.length, 1)
+        const afterPickup = ack(f.call('WorldObjSearch', { search_type: 1, search_range: 1 }), 'WorldObjSearch')
+        assert(!afterPickup.results.some((r) => r.obj_id === objectId || r.obj_id === inactiveId))
         assert.equal(result[0].itemtype, 14)
         assert.equal(f.state().petEggs.length, beforeEggs + 1)
         assert.equal(f.state().wildEggAcquisition.count, 1)

@@ -11,6 +11,64 @@ import { activateCombatGroup, recordCombatEnemyDeath } from '../src/combat-enemy
 import { enemyDefinition } from '../src/enemy-state.js'
 import { configuredEnemyGroupAppearance } from '../src/world-enemy-appearance.js'
 
+test('current11077 returns the official dynamic egg from 9103 in mixed search and ignores unavailable records', () => {
+    const cfg = configuration(),
+        tables = new Tables(cfg.tables),
+        protocol = new Protocol(cfg.base),
+        store = new Store(':memory:', { layoutVersion: 5 }),
+        game = new Game(protocol, store, tables),
+        account = store.login('world-search-dynamic', (id, openId) => seedPlayer(tables, id, openId)),
+        entry = protocol.byName.get('CSProtoWorldObjSearch')
+    try {
+        // 20261210234144 lines 41/46 and 20261211000513 line 8229.
+        const obj_id = 10000477,
+            pos = { x: -24952, y: 16983, z: -72151 }
+        const dynamic_obj = {
+            refresh_pos_id: 150102,
+            spawner_id: 550008,
+            expand_id: 0,
+            source_type: 3,
+            refresh_id: 1501,
+        }
+        const row = { obj_id, pos, active: true, complete: false, expand_data: { dynamic_obj } }
+        assert.equal(tables.find('world_spawner', dynamic_obj.spawner_id).objectType, 31)
+        assert.equal(tables.find('worldmap_100', obj_id), undefined)
+        store.transact(account.id, 0, (s) => {
+            s.world.map_id = 100
+            s.world.pos = { ...pos }
+            s.worldObjects = {
+                '100:10000477': row,
+                '100:10000478': { ...row, obj_id: 10000478, active: false },
+                '100:10000479': { ...row, obj_id: 10000479, complete: true },
+                '101:10000480': { ...row, obj_id: 10000480 },
+                '100:10000481': { ...row, obj_id: 10000482 },
+                '100:10000483': {
+                    ...row,
+                    obj_id: 10000483,
+                    expand_data: { dynamic_obj: { ...dynamic_obj, expand_id: -1 } },
+                },
+            }
+        })
+        const changes = () => store.db.prepare('SELECT total_changes() AS n').get().n
+        const before = changes()
+        const packets = game.dispatch(
+            { id: account.id },
+            {
+                id: entry.id,
+                seq: 1,
+                payload: protocol.encode(entry.req, { search_type: 3, search_count: 3, search_range: 100 }),
+            },
+        )
+        assert.equal(packets.length, 1)
+        const response = protocol.decode(entry.rsp, packets[0].payload)
+        assert.equal(response.search_type, 3)
+        assert.deepEqual(response.results, [{ obj_id, pos, search_type: 1 }])
+        assert.equal(changes(), before)
+    } finally {
+        store.close()
+    }
+})
+
 test('current11077 resolves the official special slot with zeroed member data and still excludes real deaths', () => {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),
