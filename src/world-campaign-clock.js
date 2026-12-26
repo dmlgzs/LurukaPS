@@ -6,12 +6,12 @@ import { sceneModePayload } from './scene-mode.js'
 const uint = (value) => Number.isSafeInteger(value) && value >= 0
 function mode(tables, state) {
     const map = state.world.map_id
-    if (state.sharedTeamRun || tables.find('world_city', map)?.type !== 1) return null
+    const type = tables.find('world_city', map)?.type
+    const story = readDraftField(state, 'storyCampaign')?.map_id === map
+    if (state.sharedTeamRun || type !== (story ? 2 : 1)) return null
     if (
         readDraftField(state, 'entrust')?.run?.map_id === map ||
-        ['storyCampaign', 'cultTrial', 'abyssRun', 'multiCampaign'].some(
-            (field) => readDraftField(state, field)?.map_id === map,
-        )
+        ['cultTrial', 'abyssRun', 'multiCampaign'].some((field) => readDraftField(state, field)?.map_id === map)
     )
         return null
     const selected = sceneModePayload(tables, state)
@@ -19,7 +19,17 @@ function mode(tables, state) {
 }
 function savedClock(state, nowMs) {
     const value = readDraftField(state, 'worldCampaignClock')
-    if (!value || value.map_id !== state.world.map_id) return { version: 1, map_id: state.world.map_id, paused_ms: 0 }
+    const run = readDraftField(state, 'storyCampaign')
+    const instance = run?.map_id === state.world.map_id ? (run.instance_id ?? run.start_time) : undefined
+    // 9505 reuses the dungeon table ID across attempts. Only the local run
+    // identity distinguishes a restart from loading the same attempt again.
+    if (!value || value.story_instance !== instance || (instance === undefined && value.map_id !== state.world.map_id))
+        return {
+            version: 1,
+            map_id: state.world.map_id,
+            paused_ms: 0,
+            ...(instance !== undefined ? { story_instance: instance } : {}),
+        }
     ensure(
         value.version === 1 &&
             uint(value.paused_ms) &&
@@ -32,7 +42,7 @@ function savedClock(state, nowMs) {
         'World campaign clock is malformed',
         ErrorCode.GameConfig,
     )
-    return value
+    return value.map_id === state.world.map_id ? value : { ...value, map_id: state.world.map_id }
 }
 
 // BasePlayTimer0602a447 always reads "campaign", even in the ordinary world.
@@ -67,7 +77,9 @@ export function publishWorldCampaignClock(c) {
         delete c.state.worldCampaignClock
         return false
     }
-    c.state.worldCampaignClock = { ...savedClock(c.state, nowMs) }
+    const next = savedClock(c.state, nowMs)
+    if (c.state.worldCampaignClock?.story_instance !== next.story_instance) delete c.state.world.pause
+    c.state.worldCampaignClock = { ...next }
     c.push('SCProtoPausableClockSync', snapshot)
     return true
 }
