@@ -645,7 +645,11 @@ function inheritanceCatalog(tables) {
             if (!groups.has(id)) groups.set(id, [])
             groups.get(id)[index - 1] = row.attrVal
         }
-    const catalog = { info, groups }
+    // Resolve by member ID so an EXTRA row is never inherited a second time
+    // as a standalone attribute after its primary group was processed.
+    const byMember = new Map()
+    for (const members of groups.values()) for (const id of members) if (id !== undefined) byMember.set(id, members)
+    const catalog = { info, groups: byMember }
     inheritanceCatalogs.set(rows, catalog)
     return catalog
 }
@@ -715,21 +719,25 @@ export function petModules(tables, state, pet, heroes, slot) {
                     if (!isGmBattleSubmodule(m, s))
                         for (const a of s.attrs.attrs)
                             heroAttrs.set(a.attr_id, (heroAttrs.get(a.attr_id) || 0) + Number(a.attr_val))
-        for (const row of tables.get('pet_attributeinheritance')) {
+        const inheritance = tables.get('pet_attributeinheritance'),
+            coefficient = favor.levelEffect / 10000
+        for (const row of inheritance) {
             const ids = groups.get(row.attrVal)
-            if (ids && ids[0] !== row.attrVal) continue // Extras are combined with their base once.
+            if (ids && ids[0] !== row.attrVal) continue
             const [id, percentId, extraId] = ids || [row.attrVal]
             const scale = specialAttributes.has(id) ? 10000 : 1
-            const raw =
-                (heroAttrs.get(id) || 0) * (1 + (heroAttrs.get(percentId) || 0) / 10000) + (heroAttrs.get(extraId) || 0)
-            const display = id === 5 ? Math.floor(raw / scale) : Math.round(raw / scale)
-            const extraAdjustment =
-                tables.get('pet_attributeinheritance').find((x) => x.attrVal === extraId)?.adjustment || 0
-            const inherited =
-                Math.floor(((display + row.adjustment + extraAdjustment) * favor.levelEffect) / 10000) *
-                // Current PackAttrInfoValue scales by the destination ID.
-                // Primary HP5 commonly inherits into unscaled extraHP2005.
-                (specialAttributes.has(row.petAttrVal) ? 10000 : 1)
+            // AttributeManager.GetHeroAttSplitValue uses float for the
+            // unscaled base and floors the combined percentage + flat bonus.
+            // PetHeroInheritProvider then floors each contribution separately.
+            const base = Math.fround((heroAttrs.get(id) ?? 0) / scale)
+            let value = Math.floor(Math.fround(base + row.adjustment) * coefficient)
+            if (extraId) {
+                const percent = Math.fround(Math.fround(base * (heroAttrs.get(percentId) ?? 0)) / 10000)
+                const added = Math.floor(Math.fround(percent + (heroAttrs.get(extraId) ?? 0)))
+                const adjustment = inheritance.find((x) => x.attrVal === extraId)?.adjustment ?? 0
+                value += Math.floor((added + adjustment) * coefficient)
+            }
+            const inherited = value * (specialAttributes.has(row.petAttrVal) ? 10000 : 1)
             attrs.set(row.petAttrVal, (attrs.get(row.petAttrVal) || 0) + inherited)
         }
     }
