@@ -15,10 +15,15 @@ import { ObtInventoryConsumer } from './helpers/obt-inventory-consumer.js'
 const cfg = configuration(),
     protocol = new Protocol(cfg.base),
     now = 1800000000
-function fixture(t, name) {
+function fixture(t, name, { emptyPreview = true } = {}) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-zero-soul-current-')),
         filename = path.join(directory, 'synthetic.sqlite'),
         tables = new Tables(cfg.tables)
+    // The current catalogue added refunds for both historical empty rows.
+    // Keep exercising the explicit-empty contract in a private provider only.
+    if (emptyPreview) {
+        for (const id of [10098, 10123]) tables.find('soulessence', id).decomposed = ''
+    }
     let store,
         game,
         session,
@@ -99,7 +104,27 @@ function checkDeletionBeforeAck(packets, guids) {
     assert(guids.every((guid) => removed.includes(guid)))
 }
 
-test('both current empty-refund definitions delete only confirmed unlocked GUIDs before6051ACK and retain unrelated assets across cold login', (t) => {
+test('6051 returns the two restored current previews before ACK and retains the unselected soul', (t) => {
+    const f = fixture(t, 'restored', { emptyPreview: false })
+    const [first, second, kept] = f.grant([10098, 10123, 10044])
+    const guids = [first.guid, second.guid]
+    for (const item of [first, second]) assert.equal(f.tables.find('soulessence', item.id).decomposed, '3#400002#1')
+    f.call('SetLockSoulEssence', { guids, lock: false })
+    const before = f.client.count(400002)
+    let seen = false
+    f.onAck((response) => {
+        seen = true
+        assert.deepEqual(
+            response.rewards.map((r) => [r.itemtype, r.itemid, r.itemnum]),
+            [[3, 400002, 2]],
+        )
+        assert.equal(f.client.count(400002), before + 2)
+        assert.deepEqual([...f.client.souls.keys()], [String(kept.guid)])
+    })
+    checkDeletionBeforeAck(f.call('DecomposeSoulEssence', { guids }), guids)
+    assert(seen)
+})
+test('both historical empty-refund definitions delete only confirmed unlocked GUIDs before6051ACK and retain unrelated assets across cold login', (t) => {
     const f = fixture(t, 'both'),
         zero = f.tables.get('soulessence').filter((row) => row.rarity !== 4 && row.decomposed === '')
     assert.deepEqual(

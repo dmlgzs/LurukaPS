@@ -1,4 +1,4 @@
-import { heroView } from './roster-draft.js'
+import { soulMaterials } from './soul-materials.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -30,21 +30,18 @@ export function planSoulStar(tables, state, request) {
     const guids = request.guids ?? [],
         items = request.cost_items ?? []
     ensure(guids.length <= 100 && items.length <= 100, 'Too many soul refinement materials')
+    const materials = soulMaterials(state, guids)
     const consumed = new Set(),
         costs = new Map()
     let contribution = 0
     for (const guid of guids) {
         ensure(guid !== target.guid && !consumed.has(guid), 'Duplicate or self soul refinement material')
-        const item = all.find((item) => item.guid === guid)
+        const item = materials.items.get(guid)
         ensure(item, 'Soul refinement material not owned', ErrorCode.SoulEssenceCostNotEnough)
         ensure(item.id === target.id, 'Refinement requires a same-name soul essence', ErrorCode.SoulEssenceIdErr)
         ensure(!item.zombie, 'Preview soul essence cannot be consumed', ErrorCode.SoulEssenceComCostEmpty)
         ensure(!item.lock, 'Soul refinement material is locked', ErrorCode.SoulEssenceCostLock)
-        ensure(
-            (!item.wear_hero || item.wear_hero === '0') && !heroView(state).some((hero) => hero.wguid === guid),
-            'Soul refinement material is equipped',
-            ErrorCode.WearSoulEssence,
-        )
+        ensure(!materials.worn(item), 'Soul refinement material is equipped', ErrorCode.WearSoulEssence)
         ensure(
             Number.isInteger(item.advance) && item.advance >= 1 && item.advance <= maximum,
             'Invalid soul refinement material stars',

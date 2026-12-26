@@ -21,6 +21,7 @@ import { nextSoulRank } from '../soul-rank.js'
 import { soulLevelLimit } from '../soul-level.js'
 import { planSoulStar } from '../soul-star.js'
 import { soulDecomposePlan } from '../soul-decompose.js'
+import { soulMaterials } from '../soul-materials.js'
 import { retainSoulessenceAcquisitions } from '../soulessence-acquisition.js'
 import { nextOrnamentLevel } from '../ornament-upgrade.js'
 import { ornamentStarPlan } from '../ornament-star.js'
@@ -537,6 +538,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         const all = c.state.player.soulessence_infos.soulessences,
             target = all.find((x) => x.guid === r.guid)
         ensure(target, 'Soul essence not owned', ErrorCode.SoulEssenceNotExist)
+        ensure(!target.zombie, 'Preview soul essence cannot be upgraded', ErrorCode.SoulEssenceNotExist)
         const cfg = c.tables.find('soulessence', target.id)
         ensure(cfg, 'Soul essence configuration unavailable', ErrorCode.SoulEssenceConfNotExist)
         const levels = c.tables
@@ -589,12 +591,13 @@ export function registerHeroEquipment(on, publishEquipment) {
             added += exp * line.num
             gold += Math.trunc(exp * goldRatio) * line.num
         }
+        const materials = soulMaterials(c.state, r.costs ?? [])
         for (const guid of r.costs ?? []) {
             ensure(guid !== target.guid && !used.has(guid), 'Duplicate or self soul material')
-            const item = all.find((row) => row.guid === guid)
+            const item = materials.items.get(guid)
             ensure(item, 'Soul material not owned', ErrorCode.SoulEssenceCostNotEnough)
             ensure(!item.lock, 'Soul material locked', ErrorCode.SoulEssenceCostLock)
-            ensure(!item.wear_hero || item.wear_hero === '0', 'Soul material equipped', ErrorCode.WearSoulEssence)
+            ensure(!materials.worn(item), 'Soul material equipped', ErrorCode.WearSoulEssence)
             ensure(!item.zombie, 'Soul material is a preview', ErrorCode.SoulEssenceComCostEmpty)
             const source = c.tables.find('soulessence', item.id)
             ensure(source, 'Soul material configuration unavailable', ErrorCode.SoulEssenceCostConfNot)

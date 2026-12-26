@@ -274,6 +274,33 @@ test('a batch may equip one owned rune and craft the other from table materials 
         f.store.close()
     }
 })
+test('a hero-side binding prevents a worn soul being spent by 6047, 6050 or 6051', () => {
+    const f = fixture('soul-reverse-binding', { heroes: [107002], souls: [10044, 10044] })
+    try {
+        const [target, material] = f.state().player.soulessence_infos.soulessences
+        f.store.transact(f.session.id, 0, (s) => {
+            grantRewards(t, s, [{ itemtype: 10, itemid: 2, itemnum: 100000 }])
+            s.player.heros_info.heros.find((h) => h.conf_id === 107002).wguid = material.guid
+            Object.assign(
+                s.player.soulessence_infos.soulessences.find((item) => item.guid === material.guid),
+                { lock: false, wear_hero: '0' },
+            )
+        })
+        const before = f.state()
+        const reject = (name, request, code) => {
+            assert.throws(
+                () => f.call(name, request),
+                (err) => err.code === code,
+            )
+            assert.deepEqual(f.state(), before)
+        }
+        reject('ComposeSoulEssence', { guid: target.guid, costs: [material.guid] }, ErrorCode.WearSoulEssence)
+        reject('RisingStarSoulEssence', { guid: target.guid, guids: [material.guid] }, ErrorCode.WearSoulEssence)
+        reject('DecomposeSoulEssence', { guids: [material.guid] }, ErrorCode.SoulEssenceOnWear)
+    } finally {
+        f.store.close()
+    }
+})
 test('logged soul XP item consumes the table XP and gold, rejects self/locked fodder, and updates before reward ACK', () => {
     const f = fixture('soul-compose', { souls: [10044, 10001] })
     try {

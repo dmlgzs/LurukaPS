@@ -1,4 +1,4 @@
-import { heroView } from './roster-draft.js'
+import { soulMaterials } from './soul-materials.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { parseRewards } from './rewards.js'
@@ -16,10 +16,11 @@ export function soulDecomposePlan(tables, state, guids) {
         Array.isArray(guids) && guids.length > 0 && guids.length <= limit && new Set(guids).size === guids.length,
         'Invalid or duplicate soul decompose selection',
     )
+    const materials = soulMaterials(state, guids)
     const selected = new Set(),
         rewards = new Map()
     for (const guid of guids) {
-        const item = state.player.soulessence_infos.soulessences.find((item) => item.guid === guid)
+        const item = materials.items.get(guid)
         ensure(item, 'Soul essence is not owned', ErrorCode.SoulEssenceNotExist)
         const config = tables.find('soulessence', item.id)
         ensure(config, 'Soul essence configuration unavailable', ErrorCode.SoulEssenceConfNotExist)
@@ -34,11 +35,7 @@ export function soulDecomposePlan(tables, state, guids) {
             ErrorCode.GameConfig,
         )
         ensure(!item.lock, 'Soul essence is locked', ErrorCode.LockSoulEssence)
-        ensure(
-            (!item.wear_hero || item.wear_hero === '0') && !heroView(state).some((hero) => hero.wguid === guid),
-            'Soul essence is equipped',
-            ErrorCode.SoulEssenceOnWear,
-        )
+        ensure(!materials.worn(item), 'Soul essence is equipped', ErrorCode.SoulEssenceOnWear)
         // Current PageSoulEssenceDecompose._InitSoulEssenceData explicitly
         // excludes strengthened/refined and rarity-4 items from this operation.
         ensure(
