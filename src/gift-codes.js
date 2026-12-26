@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import defaults from '../configs/gift-codes.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { mailGuid } from './mail-lifetime.js'
+import { mailGuid, mailEffectValid } from './mail-lifetime.js'
+import { splitEquipmentMail } from './mail-equipment.js'
 import { validateRewardDefinitions } from './rewards.js'
 
 // Fresh CBT3 settingstore Lua + words/CHS. These are CDK business statuses,
@@ -56,14 +57,19 @@ function ledger(state) {
                 uint(receipt.created_at),
             'Saved gift-code receipt is malformed',
         )
-        const guid = mailGuid(receipt.mail_guid, false, ErrorCode.GameConfig)
         configError(
-            typeof receipt.mail_guid === 'string' && !identities.has(guid),
-            'Saved gift-code receipt identity is malformed or duplicated',
+            receipt.extra_mail_guids === undefined || Array.isArray(receipt.extra_mail_guids),
+            'Malformed split gift-code receipt',
         )
-        identities.add(guid)
+        for (const guid of [receipt.mail_guid, ...(receipt.extra_mail_guids ?? [])]) {
+            configError(
+                typeof guid === 'string' && !identities.has(mailGuid(guid, false, ErrorCode.GameConfig)),
+                'Saved gift-code receipt identity is malformed or duplicated',
+            )
+            identities.add(guid)
+        }
     }
-    return saved.by_id
+    return { claims: saved.by_id, identities }
 }
 export class GiftCodeCatalog {
     constructor(source = defaults) {
@@ -128,7 +134,7 @@ export class GiftCodeCatalog {
             notify(GiftCodeStatus.Unknown)
             return {}
         }
-        const claims = ledger(c.state)
+        const { claims, identities } = ledger(c.state)
         if (Object.hasOwn(claims, row.id)) {
             notify(GiftCodeStatus.AlreadyUsed)
             return {}
@@ -145,39 +151,54 @@ export class GiftCodeCatalog {
         }
         validateRewardDefinitions(c.tables, row.rewards)
         configError(Array.isArray(c.state.mail), 'Saved mail collection is malformed')
-        const identities = new Set()
+        const parts = splitEquipmentMail(c.tables, row.rewards)
+        const capacity = Number(c.tables.get('game').find((r) => r.title === 'MAIL_LIMITS')?.value)
+        configError(Number.isSafeInteger(capacity) && capacity > 0, 'Missing mail capacity')
+        let used = 0
+        const saved = new Set()
         for (const mail of c.state.mail) {
             const guid = mailGuid(mail?.guid, false, ErrorCode.MailConfigError)
-            configError(!identities.has(guid), 'Duplicate saved mail identity')
+            configError(!saved.has(guid), 'Duplicate saved mail identity')
+            saved.add(guid)
             identities.add(guid)
+            if (!mail.is_delete && mailEffectValid(mail, c.now)) used++
+        }
+        if (used + parts.length > capacity) {
+            notify(GiftCodeStatus.ConditionsNotMet)
+            return {}
         }
         configError(c.now + row.mail.duration <= 0xffffffff, 'Gift-code mail duration overflows')
         // LOCAL opaque mail-ID namespace. Allocation and both state mutations
         // share the existing durable Store transaction and codec rollback.
-        const guid = String(0x8000000000000000n + BigInt(store.nextSequence('gift-code-mail')))
-        configError(
-            !identities.has(guid) && !Object.values(claims).some((receipt) => receipt.mail_guid === guid),
-            'Gift-code mail identity collision',
-        )
         const b64 = (value) => Buffer.from(value, 'utf8').toString('base64')
         const mail = {
-            guid,
             createtm: c.now,
             effecttm: row.mail.duration,
             template_id: 0,
             sender_id: b64(row.mail.sender),
             title: b64(row.mail.title),
             content: b64(row.mail.content),
-            reward: { rewards: structuredClone(row.rewards) },
             fetch: false,
             read: false,
             collect: false,
             is_delete: false,
         }
-        c.state.mail.push(mail)
+        const mails = parts.map((rewards) => {
+            const guid = String(0x8000000000000000n + BigInt(store.nextSequence('gift-code-mail')))
+            configError(!identities.has(guid), 'Gift-code mail identity collision')
+            identities.add(guid)
+            return { ...mail, guid, reward: { rewards } }
+        })
+        c.state.mail.push(...mails)
         if (c.state.giftCodeClaims === undefined) c.state.giftCodeClaims = { schema_version: 1, by_id: claims }
-        claims[row.id] = { id: row.id, code_hash: row.code_hash, mail_guid: guid, created_at: c.now }
-        c.pushBefore('CSProtoMailSync', { mails: [mail] })
+        claims[row.id] = {
+            id: row.id,
+            code_hash: row.code_hash,
+            mail_guid: mails[0].guid,
+            created_at: c.now,
+            ...(mails.length > 1 ? { extra_mail_guids: mails.slice(1).map((m) => m.guid) } : {}),
+        }
+        c.pushBefore('CSProtoMailSync', { mails })
         notify(GiftCodeStatus.Success)
         return {}
     }

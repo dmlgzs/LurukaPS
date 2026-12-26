@@ -333,7 +333,7 @@ export class AdminGM {
             online: (live) =>
                 this.game.dispatchAdminEdit(live.session, (context) => {
                     const saved = appendAdminMail(tables, context.state, this.store, mail, context.now)
-                    context.push('CSProtoMailSync', { mails: [saved] })
+                    context.push('CSProtoMailSync', { mails: saved })
                 }),
             offline: () =>
                 this.store.transact(playerId, 0, (state) => {

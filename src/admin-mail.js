@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mailEffectValid, mailGuid } from './mail-lifetime.js'
+import { splitEquipmentMail } from './mail-equipment.js'
 import { validateRewardDefinitions } from './reward-definitions.js'
 
 const DAY = 86400
@@ -87,22 +88,14 @@ export function appendAdminMail(tables, state, store, mail, now) {
     ensure(Array.isArray(state.mail), 'Saved mail collection is malformed', ErrorCode.MailConfigError)
     const duration = mail.days * DAY
     ensure(now + duration <= 0xffffffff, 'Administrative mail lifetime overflows', ErrorCode.MailConfigError)
-    const { capacity } = adminMailLimits(tables)
-    check(
-        state.mail.filter((row) => !row.is_delete && mailEffectValid(row, now)).length < capacity,
-        `玩家邮箱已有 ${capacity} 封邮件，请先清理`,
-        409,
-    )
+    const { capacity } = adminMailLimits(tables),
+        parts = splitEquipmentMail(tables, mail.rewards)
+    const used = state.mail.filter((row) => !row.is_delete && mailEffectValid(row, now)).length
+    check(used + parts.length <= capacity, `玩家邮箱已有 ${used} 封邮件，需要 ${parts.length} 个空位，请先清理`, 409)
     // 0xa000... is a separate local namespace: starter mail uses 0x4000... and
     // gift-code mail 0x8000... plus a uint32 sequence.
-    const guid = String(0xa000000000000000n + BigInt(store.nextSequence('admin-mail')))
-    ensure(
-        !state.mail.some((row) => mailGuid(row.guid, false, ErrorCode.MailConfigError) === guid),
-        'Administrative mail identity collision',
-        ErrorCode.MailConfigError,
-    )
-    const saved = {
-        guid,
+    const ids = new Set(state.mail.map((row) => mailGuid(row.guid, false, ErrorCode.MailConfigError)))
+    const common = {
         createtm: now,
         effecttm: duration,
         // Template 0 makes the client show the sender, title and body as sent.
@@ -110,12 +103,17 @@ export function appendAdminMail(tables, state, store, mail, now) {
         sender_id: encode(mail.sender),
         title: encode(mail.title),
         content: encode(mail.content),
-        reward: { rewards: structuredClone(mail.rewards) },
         fetch: false,
         read: false,
         collect: false,
         is_delete: false,
     }
-    state.mail.push(saved)
+    const saved = parts.map((rewards) => {
+        const guid = String(0xa000000000000000n + BigInt(store.nextSequence('admin-mail')))
+        ensure(!ids.has(guid), 'Administrative mail identity collision', ErrorCode.MailConfigError)
+        ids.add(guid)
+        return { ...common, guid, reward: { rewards } }
+    })
+    state.mail.push(...saved)
     return saved
 }

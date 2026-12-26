@@ -3,6 +3,7 @@ import { deltaPage } from './mail-history.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mailGuid, mailEffectValid } from './mail-lifetime.js'
+import { planMailClaim } from './mail-equipment.js'
 import { grantRewards } from './rewards.js'
 import { observeBirthdayMail } from './mail-received-progress.js'
 
@@ -304,11 +305,18 @@ function grantAttachments(c, mail, items) {
     }
     // Other rewards can fail after changing multiple ledgers. Only publish a
     // successful per-mail draft, so the rest of a claim-all can still settle.
+    const plan = planMailClaim(c.tables, c.state, mail, items)
+    if (!plan) return null
     const draft = copy(c.state)
     try {
-        const granted = grantRewards(c.tables, draft, items, 0, { randomInt: c.randomInt })
+        const granted = grantRewards(c.tables, draft, plan.take, 0, { randomInt: c.randomInt })
         const selected = draft.mail.find((row) => row.guid === mail.guid)
-        selected.fetch = selected.read = true
+        selected.read = true
+        selected.fetch = !plan.remaining
+        if (plan.remaining) {
+            selected.reward.rewards = plan.remaining
+            selected.partialEquipmentClaim = true
+        } else delete selected.partialEquipmentClaim
         Object.assign(c.state, draft)
         return granted
     } catch (error) {
