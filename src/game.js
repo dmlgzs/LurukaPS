@@ -147,6 +147,7 @@ import {
 } from './stamina.js'
 import { registerWorldDifficulty } from './handlers/world-difficulty.js'
 import { worldDifficultySnapshot } from './world-difficulty.js'
+import { worldLevelLogin } from './world-level.js'
 import { registerAchievements } from './handlers/achievements.js'
 import { registerJourney } from './handlers/journey.js'
 import {
@@ -4145,6 +4146,7 @@ export class Game {
         // This removes both the entry-wide write watcher and a second pass on
         // the first ordinary request; no work is moved into another request.
         const achievementSlot = Symbol('achievement')
+        const globalLevel = worldLevelLogin(this.tables, state)
         const ecologyPackets = []
         publishSceneEcology({
             state,
@@ -4173,6 +4175,7 @@ export class Game {
                 this.packet('CSProtoWorldBuffSync', value),
             ),
             ...ecologyPackets,
+            ...(globalLevel ? [this.packet('CSProtoWorldMapLevelSync', globalLevel)] : []),
             this.packet(
                 id,
                 {

@@ -1911,7 +1911,7 @@
     "req": "cs.CSUint32",
     "rsp": "cs.ProtoNullRsp",
     "desc": "设置星脉活跃度等级",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 9115,

@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { selectedWorldLevel } from './world-level.js'
 import { ensure } from './handlers/common.js'
 import { arenaExecutionState, arenaExecutionProperty, arenaExecutionResource } from './npc-kibo-execution-properties.js'
 import { evaluateArenaFormula } from './npc-kibo-formulas.js'
@@ -83,7 +84,7 @@ export function arenaExecutionFormulaContext(c, input, options = {}) {
         parameter: guarded(input.parameter),
         entity: (item) => arenaFormulaEntity(c, input, item, options),
         ...(options.random ? { random: guarded(options.random) } : {}),
-        ...(options.worldLevel ? { worldLevel: guarded(options.worldLevel) } : {}),
+        worldLevel: guarded(options.worldLevel ?? (() => selectedWorldLevel(c.tables, c.state))),
         ...(options.activityAttribute ? { activityAttribute: guarded(options.activityAttribute) } : {}),
         ...(options.onZeroDivision ? { onZeroDivision: guarded(options.onZeroDivision) } : {}),
     }

@@ -1,25 +1,9 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { parseRewards } from './rewards.js'
+import { taskWorldLevel } from './world-level.js'
+export { taskWorldLevel }
 
-// Lua worldLevelAction.getTaskMaxLevel and conditionNode_2009 use unlocked
-// difficulty, independently of the player's selected world difficulty.
-export function taskWorldLevel(tables, state) {
-    let maximum = 1
-    for (const row of tables
-        .get('world_difficulty')
-        .slice()
-        .sort((a, b) => a.id - b.id)) {
-        ensure(
-            Number.isInteger(row.id) && row.id > 0 && Number.isInteger(row.taskId) && row.taskId >= 0,
-            'Invalid world difficulty unlock configuration',
-            ErrorCode.GameConfig,
-        )
-        if (!row.taskId || (state.taskRecords ?? []).some((r) => r.task_id === row.taskId && r.count > 0))
-            maximum = row.id
-    }
-    return maximum
-}
 function condition(tables, state, text) {
     if (!text) return true
     const [kind, value, ...extra] = String(text).split('|').map(Number)

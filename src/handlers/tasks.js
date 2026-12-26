@@ -14,6 +14,7 @@ import { ensure } from './common.js'
 import { clearWorkFoodTaskWitnesses } from '../task-work-food-witness.js'
 import { clearTaskCultivationWitnesses } from '../task-cultivated-land.js'
 import { reconcileDuelAreaProgress } from '../kibo-duel-progress.js'
+import { publishWorldLevelUnlock } from '../world-level.js'
 import { WorldObjectCatalog } from '../world-objects.js'
 import { advanceStoryCampaignTask } from './story-campaign.js'
 import { commitTaskCompletion } from '../task-completion.js'
@@ -180,6 +181,7 @@ export function registerTasks(register, tables) {
         // CBT3 TaskEndNode0601ff10 directly requests TaskFinish once its local
         // actions finish; it never sends TaskClientAfter for the end node.
         const rewards = commitTaskCompletion(c, graph, task)
+        publishWorldLevelUnlock(c, [r.u32])
         reconcileDuelAreaProgress(c)
         advanceStoryCampaignTask(c, r.u32)
         clearWorkFoodTaskWitnesses(c.state, r.u32)

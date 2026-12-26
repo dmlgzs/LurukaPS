@@ -1,6 +1,7 @@
 import policy from '../configs/task-dungeon-skip-policy.json' with { type: 'json' }
 import chestPolicy from '../configs/world-chest-progress-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
+import { publishWorldLevelUnlock } from './world-level.js'
 import { ensure } from './handlers/common.js'
 import { TaskGraphs, acceptTask, asList, taskSnapshot } from './tasks.js'
 import { commitTaskCompletion } from './task-completion.js'
@@ -229,6 +230,7 @@ export function skipTaskDungeon(c, request, { credit, exit }) {
         completed.push(id)
     }
     const boxes = chestRewards(c, cat, run, pending, groups)
+    publishWorldLevelUnlock(c, completed)
     rewards.push(...boxes.rewards)
     run.completed_scenes = [...run.scenes]
     run.status = 3
