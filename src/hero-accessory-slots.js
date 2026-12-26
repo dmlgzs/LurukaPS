@@ -24,21 +24,29 @@ export function repairHeroAccessorySlots(tables, state) {
             ErrorCode.GameConfig,
         )
         const prior = hero.oguid ?? []
-        ensure(
-            prior.every((guid) =>
-                typeof guid === 'number'
-                    ? Number.isInteger(guid) && guid >= 0 && guid <= 0xffffffff
-                    : typeof guid === 'string' && /^\d+$/.test(guid) && BigInt(guid) <= 0xffffffffn,
-            ),
-            'Saved accessory slot binding is not a uint32 identifier',
-            ErrorCode.GameConfig,
-        )
-        const slots = prior.map((guid) => (typeof guid === 'string' && BigInt(guid) === 0n ? 0 : guid))
-        if (prior.length >= HERO_ACCESSORY_SLOT_COUNT && slots.every((guid, index) => guid === prior[index])) continue
-        planned.push([hero, [...slots, ...Array(Math.max(0, HERO_ACCESSORY_SLOT_COUNT - prior.length)).fill(0)]])
+        let slots
+        for (let i = 0; i < prior.length; i++) {
+            const guid = prior[i]
+            // HeroItemInfo.oguid and inventory keys are uint32. A string can
+            // encode correctly on the wire but miss the server's numeric Map.
+            const id = typeof guid === 'string' && /^\d+$/.test(guid) ? Number(guid) : guid
+            ensure(
+                Number.isInteger(id) && id >= 0 && id <= 0xffffffff,
+                'Saved accessory slot binding is not a uint32 identifier',
+                ErrorCode.GameConfig,
+            )
+            if (id !== guid) {
+                slots ??= prior.slice()
+                slots[i] = id
+            }
+        }
+        if (prior.length < HERO_ACCESSORY_SLOT_COUNT) {
+            slots ??= prior.slice()
+            while (slots.length < HERO_ACCESSORY_SLOT_COUNT) slots.push(0)
+        }
+        if (slots) planned.push([hero, slots])
     }
-    // Validate the whole plan first. Preserve opaque equipment GUIDs and any
-    // existing extended tail; absent/explicit-zero positions become slot0.
+    // Validate the whole plan before changing any hero. Keep extended slots.
     for (const [hero, slots] of planned) hero.oguid = slots
     return planned.length > 0
 }

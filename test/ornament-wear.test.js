@@ -3,6 +3,30 @@ import assert from 'node:assert/strict'
 import { ornamentFixture } from './helpers/ornament-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { heroModules } from '../src/battle.js'
+import { repairHeroAccessorySlots } from '../src/hero-accessory-slots.js'
+
+test('login resolves decimal accessory bindings to owned uint32 instances without changing the owner', () => {
+    const f = ornamentFixture('legacy-decimal-slots')
+    try {
+        const hero = f.state().player.heros_info.heros[0]
+        const item = f.state().ornaments[0]
+        const slot = f.tables.find('accessory', item.id).type - 1
+        f.call('MoveOrnament', { hero_id: hero.guid, ornament_guid: item.guid })
+        f.store.transact(f.session.id, 0, (state) => {
+            state.player.heros_info.heros[0].oguid = state.player.heros_info.heros[0].oguid.map(String)
+        })
+        assert.equal(f.state().player.heros_info.heros[0].oguid[slot], String(item.guid))
+        f.reload()
+        const state = f.state()
+        const current = state.player.heros_info.heros[0]
+        assert.equal(current.oguid[slot], item.guid)
+        assert.equal(state.ornaments[0].wear_hero, hero.guid)
+        assert.equal(repairHeroAccessorySlots(f.tables, state), false)
+        assert.doesNotThrow(() => heroModules(f.tables, state, current))
+    } finally {
+        f.store.close()
+    }
+})
 
 test('6020 transfers a single ornament by table slot, clears both old owners and publishes attributes before ACK', () => {
     const f = ornamentFixture('single-ornament')
