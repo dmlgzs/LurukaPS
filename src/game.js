@@ -4288,7 +4288,7 @@ export class Game {
             achievementSlot,
             this.packet('CSProtoOpenPageSync', { u32s: opened.pages }),
             ...(opened.conditions.length ? [this.packet('SCProtoConditionRecord', { u32s: opened.conditions })] : []),
-            this.packet('SCProtoJourneySync', journeySnapshot(this.tables, state, now)),
+            this.packet('SCProtoJourneySync', journeySnapshot(this.tables, state, now, undefined, { entry: true })),
             this.packet('SCProtoBattlePassSync', battlePassSnapshot(this.tables, state, now)),
             this.packet('CSProtoDailyActiveInfoSync', initialActiveSnapshot(this.tables, state, now)),
         )

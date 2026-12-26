@@ -251,6 +251,7 @@ export function journeyModel(tables) {
         unlockRules: compileJourneyUnlocks(tables, row.unlockCondition),
     }))
     const regularStage = journeyRegularStage(tables)
+    const completionDependencies = new Set()
     const sourceTasks = new Set(),
         sourceNodes = new Map(),
         sourceEntrusts = new Set(),
@@ -259,6 +260,7 @@ export function journeyModel(tables) {
         sourceTimes = new Set(),
         sourceActiveTasks = new Set()
     const index = ([kind, id, node]) => {
+        if (kind === 12096) completionDependencies.add(id)
         if (kind === 13044) sourceEntrusts.add(id)
         if (kind === 61001) sourceReputations.add(id)
         if (kind === 12042) sourceSystems.add(id)
@@ -276,6 +278,7 @@ export function journeyModel(tables) {
     for (const row of targets) if (row.supported) index(row.tokens)
     const model = {
         regularStage,
+        completionDependencies,
         targets,
         tasks: [...byTask.values()],
         tabs: compiledTabs,
@@ -496,10 +499,10 @@ function sourceFacts(model, state, now) {
     ].join(',')
     return { completed, nodes, entrusts, level, homeLevel, reputations, systems, activeTasks, times, key }
 }
-function syncKey(ledger, facts, trace = ledger.traceId) {
+function syncKey(ledger, facts, trace = ledger.traceId, targetRevision = ledger.targetRevision) {
     return [
         facts.key,
-        ledger.targetRevision,
+        targetRevision,
         ledger.claimRevision,
         trace,
         ledger.pointMask,
@@ -675,9 +678,17 @@ export function journeyPoints(model, state) {
 export function claimedJourneyPoints(rows, targets) {
     return rows.reduce((n, r) => n + (targets?.[r.id]?.claimed ? r.completePoint : 0), 0)
 }
-export function journeySnapshot(tables, state, now, facts) {
+function wireTarget(row, saved) {
+    return {
+        target_id: row.id,
+        target_progress: [{ condition_id: row.tokens[0], condition_val: saved?.value ?? 0 }],
+        target_reward_status: saved?.claimed ? 2 : saved?.complete ? 1 : 0,
+    }
+}
+export function journeySnapshot(tables, state, now, facts, { entry = false } = {}) {
     const model = journeyModel(tables),
         ledger = journeyLedger(state),
+        targets = readDraftField(ledger, 'targets'),
         resolver = evaluation(model, state, now, facts)
     const visible = []
     const snapshot = {
@@ -700,17 +711,12 @@ export function journeySnapshot(tables, state, now, facts) {
                       : 0,
             }
         }),
-        journey_target: model.referencedTargets.map((row) => ({
-            target_id: row.id,
-            target_progress: [
-                { condition_id: row.tokens[0], condition_val: readDraftField(ledger, 'targets')[row.id]?.value ?? 0 },
-            ],
-            target_reward_status: readDraftField(ledger, 'targets')[row.id]?.claimed
-                ? 2
-                : readDraftField(ledger, 'targets')[row.id]?.complete
-                  ? 1
-                  : 0,
-        })),
+        // Login initializes all task locks but only their currently visible
+        // targets. A later unlock sends the accumulated values in the same sync.
+        journey_target: (entry
+            ? model.referencedTargets.filter((row) => resolver.isUnlocked(model.owner.get(row.id)))
+            : model.referencedTargets
+        ).map((row) => wireTarget(row, targets[row.id])),
         trace_id: ledger.traceId,
         ...(model.regularStage.length
             ? {
@@ -718,7 +724,7 @@ export function journeySnapshot(tables, state, now, facts) {
                   proposal_progress: resolver.progress(model.regularStage),
               }
             : {}),
-        point_val: journeyPoints(model, state),
+        point_val: claimedJourneyPoints(model.targets, targets),
         reward_index: ledger.pointMask,
         window_show: ledger.windowShow,
         ...(ledger.specialItem ? { special_item: ledger.specialItem } : {}),
@@ -904,6 +910,7 @@ function publishTraceOnly(c, model, ledger) {
 }
 export function notifyJourney(c, protocolName) {
     const model = journeyModel(c.tables)
+    let changed
     const saved = readDraftField(c.state, 'journey'),
         fresh = !saved
     const ledger =
@@ -971,7 +978,12 @@ export function notifyJourney(c, protocolName) {
             )
                 return
         }
-        observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds, c.now)
+        changed = observeJourney(
+            c.tables,
+            c.state,
+            /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds,
+            c.now,
+        )
     }
     // Lifetime migration may initialize the chest aggregate during evaluation.
     const current = journeyLedger(c.state)
@@ -979,27 +991,53 @@ export function notifyJourney(c, protocolName) {
     const facts = sourceFacts(model, c.state, c.now)
     c.stageProjection?.('journey.facts', facts)
     if (current.sourceSignature === syncKey(current, facts)) return
-    publishJourney(c, facts)
+    publishJourney(c, facts, changed)
 }
 
 export function notifyWorldBossJourney(c) {
     // Combat drafts borrow unrelated state. Clone only for a real boss death,
     // rather than cloning all journey data for every ordinary damage report.
-    if (observeRows(c.state, 'journey', 'targets', () => observeJourney(c.tables, c.state, [15049], c.now)).length)
-        publishJourney(c)
+    const changed = observeRows(c.state, 'journey', 'targets', () => observeJourney(c.tables, c.state, [15049], c.now))
+    if (changed.length) publishJourney(c, undefined, changed)
 }
 export function notifyCrisisJourney(c) {
     // Only a new committed victory reaches this branch. Combat drafts borrow
     // the old journey tree; copy it before changing target/reward receipts.
-    if (observeRows(c.state, 'journey', 'targets', () => observeJourney(c.tables, c.state, [12253], c.now)).length)
-        publishJourney(c)
+    const changed = observeRows(c.state, 'journey', 'targets', () => observeJourney(c.tables, c.state, [12253], c.now))
+    if (changed.length) publishJourney(c, undefined, changed)
     const ledger = journeyLedger(c.state)
     ledger.observedSources = { ...ledger.observedSources, crisisClears: crisisRevision(c.state) }
 }
-export function publishJourney(c, facts = sourceFacts(journeyModel(c.tables), c.state, c.now)) {
+// Only a single observed target revision may use a partial update. A new
+// completion can change a chapter reward or unlock a dependent task (12096).
+function targetDelta(model, ledger, changed) {
+    const targets = readDraftField(ledger, 'targets')
+    const rows = []
+    for (const id of changed) {
+        const owner = model.owner.get(id)
+        if (owner === undefined) continue
+        const saved = targets[id]
+        if (saved?.complete && (model.completionDependencies.has(owner) || model.byTask.get(owner).taskReward)) return
+        rows.push(wireTarget(model.byTarget.get(id), saved))
+    }
+    if (rows.length) return { journey_target: rows, trace_id: ledger.traceId }
+}
+export function publishJourney(c, facts = sourceFacts(journeyModel(c.tables), c.state, c.now), changed) {
     const ledger = journeyLedger(c.state)
     c.stageProjection?.('journey.facts', facts)
-    if (ledger.sourceSignature === syncKey(ledger, facts)) return
+    const key = syncKey(ledger, facts)
+    if (ledger.sourceSignature === key) return
+    if (
+        changed?.length &&
+        ledger.sourceSignature === syncKey(ledger, facts, ledger.traceId, ledger.targetRevision - 1)
+    ) {
+        const delta = targetDelta(journeyModel(c.tables), ledger, changed)
+        if (delta) {
+            c.pushBefore('SCProtoJourneySync', delta)
+            ledger.sourceSignature = key
+            return
+        }
+    }
     c.pushBefore('SCProtoJourneySync', journeySnapshot(c.tables, c.state, c.now, facts))
 }
 export function selectedJourneySnapshot(c, facts = c.readProjection?.('journey.facts')) {
