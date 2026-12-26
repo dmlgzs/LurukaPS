@@ -3,7 +3,8 @@ import { recordLevelUpSuccess } from '../level-up-success.js'
 import { ErrorCode } from '../error-codes.js'
 import { requirePetFeedable } from '../pet-ability-decay.js'
 import { recordActiveProgress } from '../daily-active.js'
-import { ensure, hero, pet, syncPlayer } from './common.js'
+import { ensure, syncPlayer } from './common.js'
+import { editHero, editPet } from '../roster-draft.js'
 import { aggregateCosts, spend } from '../inventory.js'
 import { syncBattle } from '../battle.js'
 import { petGrade } from '../pets.js'
@@ -54,15 +55,25 @@ export function registerProgression(on) {
     for (const kind of ['Hero', 'Pet'])
         on(`LvUp${kind}`, (c, r) => {
             const isHero = kind === 'Hero',
-                entity = isHero ? hero(c.state, r.hero_id) : pet(c.state, r.pet_id)
+                entity = isHero ? editHero(c.state, String(r.hero_id)) : editPet(c.state, String(r.pet_id))
+            ensure(entity, 'Upgrade target is not owned', isHero ? ErrorCode.HeroNotExist : ErrorCode.PetNotExist)
             if (!isHero) requirePetFeedable(c.tables, c.state, entity)
+            ensure(
+                r.items?.length,
+                'Missing experience materials',
+                isHero ? ErrorCode.UnitLvUpItem : ErrorCode.PetLvItemSizeInvilid,
+            )
             const costs = aggregateCosts(r.items),
                 allowed = isHero
                     ? [400000, 400001, 400002, 400003]
                     : String(gameValue(c.tables, 'PET_EXPITEMID')).split('|').map(Number)
             let gain = 0
             for (const [id, count] of costs) {
-                ensure(allowed.includes(id), 'Not an experience material')
+                ensure(
+                    allowed.includes(id),
+                    'Not an experience material',
+                    isHero ? ErrorCode.UnitLvUpItem : ErrorCode.PetLvItemInvilid,
+                )
                 const config = c.tables.find('common_item', id)
                 const exp = Number(config?.useFunction)
                 ensure(Number.isSafeInteger(exp) && exp > 0, 'Invalid material config', ErrorCode.GameConfig)
@@ -83,7 +94,13 @@ export function registerProgression(on) {
             const product = BigInt(gain) * BigInt(ratio)
             const gold = Number(product / 10000n)
             ensure(Number.isSafeInteger(gold), 'Gold cost overflow')
-            const changed = spend(c.state, costs, gold, c.now)
+            const changed = spend(
+                c.state,
+                costs,
+                gold,
+                c.now,
+                isHero ? ErrorCode.HeroLvItemLack : ErrorCode.PetLvItemLack,
+            )
             const previousLevel = isHero ? entity.hero_lv : entity.lv
             if (isHero) {
                 markAchievementSource(c.state, 'shared-counter')

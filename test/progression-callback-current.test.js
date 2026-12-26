@@ -8,6 +8,7 @@ import { Game } from '../src/game.js'
 import { createPets } from '../src/pets.js'
 import { grantRewards } from '../src/rewards.js'
 import { petModelEligibility } from '../src/pet-model-eligibility.js'
+import { ErrorCode } from '../src/error-codes.js'
 
 test('current hero and pet upgrade callbacks see new levels, materials, gold and attributes when the RPC arrives', () => {
     const config = configuration(),
@@ -82,6 +83,22 @@ test('current hero and pet upgrade callbacks see new levels, materials, gold and
         }
         const before = state(),
             publisher = game.packet
+        const reject = (name, request, code) => {
+            assert.throws(
+                () => call(name, request),
+                (err) => err.code === code,
+            )
+            assert.deepEqual(state(), before)
+        }
+        const heroRequest = { hero_id: hero.guid, items: [{ item_id: 400000, item_num: 3 }] }
+        const petRequest = { pet_id: petGuid, items: [{ item_id: 402000, item_num: 3 }] }
+        reject('LvUpHero', heroRequest, ErrorCode.HeroLvItemLack)
+        reject('LvUpPet', petRequest, ErrorCode.PetLvItemLack)
+        reject('LvUpPet', { pet_id: petGuid, items: [] }, ErrorCode.PetLvItemSizeInvilid)
+        reject('LvUpPet', { pet_id: petGuid, items: heroRequest.items }, ErrorCode.PetLvItemInvilid)
+        reject('LvUpHero', { hero_id: hero.guid, items: petRequest.items }, ErrorCode.UnitLvUpItem)
+        reject('LvUpPet', { ...petRequest, pet_id: '0' }, ErrorCode.PetNotExist)
+        reject('LvUpHero', { ...heroRequest, hero_id: '0' }, ErrorCode.HeroNotExist)
         try {
             game.packet = function (name, data, ...args) {
                 if (name === 'CSProtoHeroAttrInfoSync') throw Error('injected-level-callback-attributes')

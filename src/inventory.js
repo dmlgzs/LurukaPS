@@ -115,7 +115,13 @@ export function aggregateCosts(items) {
     }
     return result
 }
-export function spend(state, costs, gold = 0, now = Math.floor(Date.now() / 1000)) {
+export function spend(
+    state,
+    costs,
+    gold = 0,
+    now = Math.floor(Date.now() / 1000),
+    itemShortage = ErrorCode.ItemNotEnough,
+) {
     ensure(Number.isSafeInteger(gold) && gold >= 0, 'Invalid gold cost')
     const view = readBag(state.player).items,
         bag = Object.isFrozen(view) && trackedRows(view) ? view : state.player.sbag_infos.items
@@ -125,7 +131,7 @@ export function spend(state, costs, gold = 0, now = Math.floor(Date.now() / 1000
         const stacks = bag
             .filter((i) => i.itemid === id && (!i.deadtime || i.deadtime > now))
             .sort((a, b) => (a.deadtime || Infinity) - (b.deadtime || Infinity))
-        ensure(stacks.reduce((n, i) => n + i.itemnum, 0) >= count, 'Insufficient items', ErrorCode.ItemNotEnough)
+        ensure(stacks.reduce((n, i) => n + i.itemnum, 0) >= count, 'Insufficient items', itemShortage)
         let left = count
         for (const stack of stacks) {
             const take = Math.min(left, stack.itemnum)
