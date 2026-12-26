@@ -11,6 +11,33 @@ const command = (f, text) => f.call('GMCommand', { command: Buffer.from(text).to
 const pet = (f, config) => f.state().pets.find((p) => p.config_id === config)
 const special = (f) => f.tables.get('pet_skin').filter((r) => r.isNormal === 0)
 
+test('6548 blocks only the pet with a direct battle relation until hatred clears', () => {
+    const f = petCosmeticsFixture('skin-combat')
+    try {
+        const row = special(f)[0]
+        command(f, `give 5 ${row.kiboId} 2`)
+        command(f, `give 37 ${row.id} 1`)
+        const [active, other] = f.state().pets.filter((p) => p.config_id === row.kiboId)
+        const wear = (p) => f.call('WearPetSkin', { pet_guid: p.guid, skin_id: row.id })
+        const enemy = ((3n << 56n) | 12345n).toString()
+        f.call('ObjHatredIncSync', {
+            inc: true,
+            info: { id: enemy, target_obj_ids: [active.guid], player_obj_ids: [f.session.id] },
+        })
+        const before = structuredClone(f.state())
+        assert.throws(() => wear(active), {
+            code: ErrorCode.PlayerInFight,
+            message: f.tables.find('fight_prohibit', 1029).words,
+        })
+        assert.deepEqual(f.state(), before)
+        assert.equal(f.decode(wear(other), 6517).pet_infos.pets[0].guid, other.guid)
+        f.call('HatredResetToHomeSync', { obj_id: enemy })
+        assert.equal(f.decode(wear(active), 6517).pet_infos.pets[0].wear_skin_id, row.id)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('6548 protects only the ridden instance while allowing a same-species pet and a dismounted selection', () => {
     const f = petCosmeticsFixture('skin-active-mount')
     try {

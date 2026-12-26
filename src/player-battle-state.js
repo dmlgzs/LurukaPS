@@ -134,7 +134,28 @@ export function playerIsInBattle(state) {
 }
 
 export function requirePlayerOutOfBattle(c, prohibitId) {
-    if (!playerIsInBattle(c.state)) return
+    if (playerIsInBattle(c.state)) prohibitInFight(c, prohibitId)
+}
+
+// LOCAL 6548: GetPetEntity's creation flags are client-only. Use a direct
+// hostile edge for this owned instance, never the whole party or species.
+export function requirePetOutOfBattle(c, petGuid, prohibitId) {
+    const state = c.state
+    if (!state.combat || state.combat.map_id !== state.world.map_id) return
+    const graph = playerRelations(state, false)
+    if (!graph) return
+    const pet = identity(petGuid)
+    const foreign = (id) => id !== pet && !graph.belongs(id)
+    const engaged =
+        graph.objects.some((node) =>
+            node.id === pet
+                ? node.objects.some(foreign) || node.players.some((id) => id !== graph.player)
+                : node.objects.includes(pet) && foreign(node.id),
+        ) || graph.players.some((node) => node.id !== graph.player && node.objects.includes(pet))
+    if (engaged) prohibitInFight(c, prohibitId)
+}
+
+function prohibitInFight(c, prohibitId) {
     const rule = c.tables.find('fight_prohibit', prohibitId)
     ensure(
         rule && typeof rule.words === 'string' && rule.words.length > 0,
