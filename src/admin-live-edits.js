@@ -13,7 +13,8 @@ export function liveAttributeEditReason(gm, state, label = '属性') {
 }
 
 export function liveAssetFieldReason(gm, state, kind, row, field) {
-    if (kind === 'items' || (kind === 'pets' && ['name', 'locked'].includes(field))) return ''
+    if (kind === 'items' || (kind === 'pets' && field === 'name') || (kind !== 'heroes' && field === 'locked'))
+        return ''
     const reason = liveAttributeEditReason(gm, state)
     if (reason) return reason
     if (kind !== 'pets') return ''

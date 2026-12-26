@@ -298,7 +298,7 @@ function unsavedChanges(kinds = ['account', 'asset', 'task']) {
         account: account && `基础资料：${account} 项`,
         asset:
             asset &&
-            `${{ items: '背包物品', pets: '奇波', heroes: '角色' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
+            `${{ items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
         task: task && taskSnapshot() !== task.snapshot && `任务「${task.item.name}」的流程设置`,
         mail: state.mailUnsent && mailLabel(mailInput()),
     }

@@ -11,6 +11,7 @@ import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
 import { petEditFields, applyPetEdits } from './admin-pets.js'
 import { mainHeroConfigId } from './main-hero.js'
 import { migratePetPresetWire } from './pet-guid-preset-wire.js'
+import { soulLevelLimit } from './soul-level.js'
 
 const check = (ok, message, status = 400) => {
     if (!ok) throw new AdminError(status, message)
@@ -18,7 +19,7 @@ const check = (ok, message, status = 400) => {
 const object = (v) => v && typeof v === 'object' && !Array.isArray(v)
 const integer = (v, min = 0, max = 0xffffffff) => Number.isSafeInteger(v) && v >= min && v <= max
 const text = (value) => Buffer.from(value ?? '', 'base64').toString('utf8')
-const titles = { items: '背包物品', pets: '奇波', heroes: '角色' }
+const titles = { items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子' }
 const numberField = (key, label, min, max) => ({ key, label, type: 'number', min, max })
 
 // Identity reservations and completed acquisition facts survive deletion, just
@@ -86,7 +87,9 @@ export class AdminAssets {
             ? state.player.sbag_infos.items
             : kind === 'pets'
               ? state.pets
-              : state.player.heros_info.heros
+              : kind === 'souls'
+                ? state.player.soulessence_infos.soulessences
+                : state.player.heros_info.heros
     }
     key(row, index, state, kind) {
         return row.guid === undefined || (kind === 'items' && state.inventoryVersion !== 1)
@@ -105,7 +108,28 @@ export class AdminAssets {
         )
         return { row: rows[index], index, rows }
     }
+    // Growth and combat resolve a worn soul through the hero's own binding.
+    soulWearers(state, row) {
+        return state.player.heros_info.heros.filter((hero) => String(hero.wguid ?? 0) === String(row.guid))
+    }
     brief(state, kind, row, index) {
+        if (kind === 'souls') {
+            const wearers = this.soulWearers(state, row).map(
+                (hero) => this.tables.find('hero', hero.conf_id)?.name ?? `角色 ${hero.conf_id}`,
+            )
+            return {
+                key: this.key(row, index, state, kind),
+                configId: row.id,
+                name: this.tables.find('soulessence', row.id)?.name || `未命名 · ${row.id}`,
+                detail: [
+                    `Lv.${row.lv}`,
+                    `${row.advance || 1} 星`,
+                    row.lock ? '已锁定' : '未锁定',
+                    ...(row.zombie ? ['临时灵子'] : []),
+                    ...(wearers.length ? [`${wearers.join('、')} 装备中`] : []),
+                ].join(' · '),
+            }
+        }
         const configId = kind === 'items' ? row.itemid : kind === 'pets' ? row.config_id : row.conf_id
         const config = this.tables.find(kind === 'items' ? 'common_item' : kind === 'pets' ? 'pet' : 'hero', configId)
         const name = kind === 'pets' ? text(row.pet_name) || config?.name : config?.name
@@ -129,6 +153,7 @@ export class AdminAssets {
     }
     deleteReason(state, kind, row) {
         if (kind === 'items') return ''
+        if (kind === 'souls') return '面板暂不支持删除灵子，可在游戏内分解'
         if (kind === 'pets' && row.type === 2) return '临时奇波不能修改或删除'
         if (kind === 'pets' && row.is_lock) return '奇波已锁定，请先解锁'
         if (kind === 'heroes') {
@@ -170,9 +195,27 @@ export class AdminAssets {
         const labels = [...new Set(refs.map((p) => names[p.split('.')[0]] ?? '其他存档引用'))]
         return `仍有${labels.join('、')}，请先解除关联；未开放强制删除`
     }
+    soulDetail(state, row, brief) {
+        const { cap } = soulLevelLimit(this.tables, state, row)
+        const stars = Number(this.tables.get('game').find((r) => r.title === 'SOULESSENCE_MAX_GRADE')?.value)
+        check(integer(stars, 1), '灵子星级配置不可用')
+        return {
+            ...brief,
+            values: { level: row.lv, star: row.advance || 1, locked: !!row.lock },
+            fields: [
+                numberField('level', '等级', 1, Math.max(cap, row.lv)),
+                numberField('star', '星级', 1, stars),
+                { key: 'locked', label: '锁定', type: 'boolean' },
+            ],
+            canEdit: !row.zombie,
+            deleteReason: this.deleteReason(state, 'souls', row),
+            note: `当前玩家等级下，灵子最高 ${cap} 级。修改等级后，当前等级的经验从 0 开始；不消耗也不返还材料。`,
+        }
+    }
     detail(state, kind, key) {
         const { row, index } = this.find(state, kind, key),
             brief = this.brief(state, kind, row, index)
+        if (kind === 'souls') return this.soulDetail(state, row, brief)
         const values = {},
             fields = []
         const add = (field, value) => {
@@ -331,6 +374,34 @@ export class AdminAssets {
             '好感经验超出当前等级范围',
         )
     }
+    soul(state, row, changes) {
+        if (Object.hasOwn(changes, 'level')) {
+            const { cap } = soulLevelLimit(this.tables, state, row)
+            check(integer(changes.level, 1, cap), `灵子等级应为 1 至 ${cap}，上限随玩家等级提高`)
+            const { rarity } = this.tables.find('soulessence', row.id)
+            check(
+                this.tables.get('soulessence_level').some((r) => r.rarity === rarity && r.lv === changes.level),
+                '灵子等级配置不存在',
+            )
+            row.lv = changes.level
+            row.exp = 0
+        }
+        if (Object.hasOwn(changes, 'star')) {
+            // The saved star is one-based; its skill tier is zero-based.
+            check(
+                integer(changes.star, 1) &&
+                    this.tables
+                        .get('soulessence_grade')
+                        .some((r) => r.soulessenceId === row.id && r.grade === changes.star - 1),
+                '灵子星级不存在',
+            )
+            row.advance = changes.star
+        }
+        if (Object.hasOwn(changes, 'locked')) {
+            check(typeof changes.locked === 'boolean', '锁定状态无效')
+            row.lock = changes.locked
+        }
+    }
     apply(state, operation, context = null, rng) {
         check(object(operation) && ['update', 'delete'].includes(operation.action), '资产操作无效')
         check(
@@ -372,7 +443,8 @@ export class AdminAssets {
                 check((row.itemtype ?? 3) === 3 && this.tables.find('common_item', row.itemid), '仅支持普通背包物品')
                 check(integer(changes.quantity, 1), '物品数量必须为1至4294967295的整数')
                 row.itemnum = changes.quantity
-            } else {
+            } else if (kind === 'souls') this.soul(state, row, changes)
+            else {
                 this.level(state, kind, row, changes)
                 this.favor(kind, row, changes)
                 if (kind === 'pets') {
@@ -458,6 +530,12 @@ export class AdminAssets {
                 )
             if (context && kind === 'heroes')
                 context.pushBefore('CSProtoSyncPlayerData', { heros_info: state.player.heros_info })
+            // Same route as levelling in game: the changed instance is sent on
+            // its own, and only its wearers' attributes are recalculated.
+            if (context && kind === 'souls' && ['level', 'star'].some((key) => Object.hasOwn(changes, key))) {
+                const owners = new Set(this.soulWearers(state, row).map((hero) => hero.guid))
+                if (owners.size) context.heroGrowth = { owners, attributesChanged: true, skipHeroProfile: true }
+            }
         }
         return { summary, label: `${action === 'delete' ? '删除' : '修改'}${titles[kind]}` }
     }

@@ -323,3 +323,95 @@ test('online actor edits publish profiles and derived attributes, retain preview
         await f.close()
     }
 })
+
+test('soul edits stay within table limits offline and online, sync one instance and refresh only its wearer', async () => {
+    const f = await fixture()
+    try {
+        f.grant(9, 10001, 2)
+        f.grant(1, 101003)
+        const souls = () => f.state().player.soulessence_infos.soulessences.filter((row) => row.id === 10001)
+        const [worn, spare] = souls().map((row) => String(row.guid))
+        const soul = (key) => souls().find((row) => String(row.guid) === key)
+        const update = (key, changes) => f.assetPreview({ kind: 'souls', key, action: 'update', changes })
+        const save = async (key, changes) => {
+            const preview = await update(key, changes)
+            assert.equal(preview.status, 200, JSON.stringify(preview.data))
+            const saved = await f.commit(preview.data.token)
+            assert.equal(saved.status, 200, JSON.stringify(saved.data))
+            return { preview: preview.data, saved: saved.data }
+        }
+        const heroId = f.state().player.heros_info.heros.find((row) => row.conf_id === 101003).guid
+        f.server.store.transact(f.id, 0, (state) => {
+            state.player.basic_info.lv = 20
+            // Granted souls of this rarity start locked.
+            for (const row of state.player.soulessence_infos.soulessences) row.lock = false
+            const hero = state.player.heros_info.heros.find((row) => row.guid === heroId)
+            const item = state.player.soulessence_infos.soulessences.find((row) => String(row.guid) === worn)
+            hero.wguid = item.guid
+            item.wear_hero = hero.guid
+            item.exp = 5
+        })
+
+        // Player level 20 has passed the level 30 band, so level 50 is reachable.
+        const listed = (await f.player('assets?kind=souls')).data
+        assert.match(listed.items.find((row) => row.key === worn).detail, /Lv\.1 · 1 星 · 未锁定 · .+ 装备中/)
+        const item = (await f.player(`assets?kind=souls&key=${worn}`)).data.item
+        assert.deepEqual(
+            item.fields.map(({ key, min, max }) => [key, min, max]),
+            [
+                ['level', 1, 50],
+                ['star', 1, 5],
+                ['locked', undefined, undefined],
+            ],
+        )
+        for (const changes of [{ level: 51 }, { level: 0 }, { star: 6 }, { star: 0 }, { locked: 1 }, { rank: 2 }])
+            assert.equal((await update(worn, changes)).status, 400, JSON.stringify(changes))
+        assert.equal((await f.assetPreview({ kind: 'souls', key: spare, action: 'delete' })).status, 409)
+
+        const gold = f.state().player.basic_info.gold
+        await save(worn, { star: 2 })
+        assert.deepEqual([soul(worn).lv, soul(worn).exp, soul(worn).advance], [1, 5, 2])
+        const { preview } = await save(worn, { level: 30, locked: true })
+        assert.deepEqual(preview.summary.slice(2), [
+            ['等级', '1 → 30'],
+            ['锁定', '否 → 是'],
+        ])
+        assert.deepEqual([soul(worn).lv, soul(worn).exp, soul(worn).advance, soul(worn).lock], [30, 0, 2, true])
+        assert.deepEqual([soul(spare).lv, soul(spare).advance, !!soul(spare).lock], [1, 1, false])
+
+        await f.client.login('online-edit-player')
+        const synced = (start) =>
+            f.frames(start, 'CSProtoSyncPlayerData').flatMap((packet) => packet.soulessence_infos?.soulessences ?? [])
+        const refreshed = (start) =>
+            f.frames(start, 'CSProtoHeroAttrInfoSync').flatMap((packet) => packet.heros.map((row) => row.hero_guid))
+        let start = f.client.trace.length
+        assert.equal((await save(worn, { level: 50, star: 5 })).saved.sync, 'enqueued')
+        await f.client.barrier()
+        assert.deepEqual(
+            synced(start).map((row) => [String(row.guid), row.lv, row.advance, row.lock]),
+            [[worn, 50, 5, true]],
+        )
+        assert.deepEqual([...new Set(refreshed(start))], [heroId])
+
+        start = f.client.trace.length
+        await save(spare, { level: 2, locked: true })
+        await f.client.barrier()
+        assert.deepEqual(
+            synced(start).map((row) => [String(row.guid), row.lv, row.lock]),
+            [[spare, 2, true]],
+        )
+        assert.deepEqual(refreshed(start), [])
+        assert.equal(f.state().player.basic_info.gold, gold)
+
+        // A row changed after the preview must not be overwritten.
+        const stale = await update(spare, { level: 3 })
+        assert.equal(stale.status, 200)
+        f.edit((state) => {
+            state.player.soulessence_infos.soulessences.find((row) => String(row.guid) === spare).lv = 4
+        })
+        assert.equal((await f.commit(stale.data.token)).status, 409)
+        assert.equal(soul(spare).lv, 4)
+    } finally {
+        await f.close()
+    }
+})

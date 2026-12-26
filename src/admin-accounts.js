@@ -79,6 +79,11 @@ export class AdminAccounts {
                 overrides: state.taskGoalOverrides,
                 guards: state.taskLiveEditGuards,
             })
+        // A full bag holds thousands of souls, so read their editable fields directly.
+        if (operation.kind === 'souls')
+            return hash(
+                this.assets.rows(state, 'souls').map((row) => [row.guid, row.id, row.lv, row.advance || 1, !!row.lock]),
+            )
         return hash(
             this.assets.rows(state, operation.kind).map((row, index) => {
                 const key = this.assets.key(row, index, state, operation.kind)
