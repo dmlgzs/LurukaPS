@@ -83,7 +83,7 @@ export function registerProgression(on) {
     for (const kind of ['Hero', 'Pet'])
         on(`LvUp${kind}`, (c, r) => {
             const isHero = kind === 'Hero'
-            if (!isHero) requirePlayerOutOfBattle(c, 1015)
+            requirePlayerOutOfBattle(c, isHero ? 1010 : 1015)
             const entity = isHero ? editHero(c.state, String(r.hero_id)) : editPet(c.state, String(r.pet_id))
             ensure(entity, 'Upgrade target is not owned', isHero ? ErrorCode.HeroNotExist : ErrorCode.PetNotExist)
             if (isHero)

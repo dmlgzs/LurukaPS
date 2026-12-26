@@ -133,6 +133,7 @@ export function registerHeroEquipment(on) {
         return { rewards, src: rewardSource(c.tables, 'soulDecompose') }
     })
     on('RisingStarSoulEssence', (c, r) => {
+        requirePlayerOutOfBattle(c, 1014)
         const plan = planSoulStar(c.tables, c.state, r)
         spend(c.state, plan.costs, 0, c.now)
         retainSoulessenceAcquisitions(c.state)
@@ -155,6 +156,7 @@ export function registerHeroEquipment(on) {
         return {}
     })
     on('HeroRuneLevelUp', (c, r) => {
+        requirePlayerOutOfBattle(c, 1020)
         const hero = ownedHero(c.state, r.hero_id)
         ensure(!hero.trail, 'Temporary hero cannot permanently advance rank', ErrorCode.HeroNotExist)
         const next = nextHeroRank(c.tables, c.state, hero),
@@ -171,6 +173,7 @@ export function registerHeroEquipment(on) {
         return { atrrs: next.attrs, skills: [] }
     })
     on('GradeUpHero', (c, r) => {
+        requirePlayerOutOfBattle(c, 1011)
         const hero = ownedHero(c.state, r.u64)
         ensure(!hero.trail, 'Temporary hero cannot be permanently upgraded', ErrorCode.HeroNotExist)
         const next = nextHeroGrade(c.tables, hero)
@@ -181,6 +184,7 @@ export function registerHeroEquipment(on) {
         return { rewards, src: rewardSource(c.tables, 'heroGradeUpgrade') }
     })
     on('LvUpSkill', (c, r) => {
+        requirePlayerOutOfBattle(c, 1012)
         const hero = ownedHero(c.state, r.hero_id)
         ensure(!hero.trail, 'Temporary hero skills cannot be permanently upgraded', ErrorCode.HeroNotExist)
         // heroTpl.getSkillIndex returns i-1, and ReqUpgradeHeroSkill places
@@ -398,6 +402,7 @@ export function registerHeroEquipment(on) {
         return {}
     })
     on('HeroRuneEquip', (c, r) => {
+        requirePlayerOutOfBattle(c, 1019)
         const h = ownedHero(c.state, r.hero_id),
             runes = currentRunes(c.tables, h),
             slots = r.slot_ids ?? []
@@ -471,6 +476,7 @@ export function registerHeroEquipment(on) {
         }
     })
     on('ComposeSoulEssence', (c, r) => {
+        requirePlayerOutOfBattle(c, 1014)
         // ModuleSoulEssenceLevelUp counts four display slots. A blue stack
         // occupies one but getAdvancedSelectItem sends every instance GUID.
         const maxSlots = 4

@@ -4,6 +4,49 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { createPets } from '../src/pets.js'
 import { grantRewards } from '../src/rewards.js'
 import { heroModules, petModules } from '../src/battle.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('combat blocks paid hero and soul growth before mutation and permits the same level request after reset', () => {
+    const f = petModelFixture('hero-growth-battle')
+    try {
+        f.store.transact(f.session.id, 0, (state) => {
+            state.player.basic_info.lv = 40
+            grantRewards(f.tables, state, [
+                { itemtype: 1, itemid: 101010, itemnum: 1 },
+                { itemtype: 10, itemid: 2, itemnum: 1000 },
+                { itemtype: 3, itemid: 400000, itemnum: 1 },
+                { itemtype: 9, itemid: 10196, itemnum: 2 },
+            ])
+        })
+        const enemy = ((3n << 56n) | 12345n).toString()
+        f.call('ObjHatredIncSync', {
+            inc: true,
+            info: { id: enemy, target_obj_ids: [], player_obj_ids: [f.session.id] },
+        })
+        const before = structuredClone(f.state())
+        const hero_id = before.player.heros_info.heros.find((row) => row.conf_id === 101010).guid
+        const [target, donor] = before.player.soulessence_infos.soulessences.slice(-2)
+        const level = { hero_id, items: [{ item_id: 400000, item_num: 1 }] }
+        const blocked = (name, data, rule) =>
+            assert.throws(() => f.call(name, data), {
+                code: ErrorCode.PlayerInFight,
+                message: f.tables.find('fight_prohibit', rule).words,
+            })
+        blocked('LvUpHero', level, 1010)
+        blocked('GradeUpHero', { u64: hero_id }, 1011)
+        blocked('LvUpSkill', { hero_id, skill_id: 1 }, 1012)
+        blocked('HeroRuneEquip', { hero_id, slot_ids: [0] }, 1019)
+        blocked('HeroRuneLevelUp', { hero_id }, 1020)
+        blocked('ComposeSoulEssence', { guid: target.guid, costs: [donor.guid] }, 1014)
+        blocked('RisingStarSoulEssence', { guid: target.guid, guids: [donor.guid] }, 1014)
+        assert.deepEqual(f.state(), before)
+        f.call('HatredResetToHomeSync', { obj_id: enemy })
+        f.call('LvUpHero', level)
+        assert.equal(f.state().player.basic_info.gold, before.player.basic_info.gold - 20)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('6001 merges the paid upgrade into one 5008 and refreshes only the hero and its inheriting pet', () => {
     const f = petModelFixture('growth-single-hero')
