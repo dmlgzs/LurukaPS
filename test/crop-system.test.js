@@ -89,6 +89,13 @@ test('current technology rows modify growth and extra yield without adding every
     assert.equal(plan.modifiers.extraChance, 1000)
     assert.equal(plan.modifiers.extraCount, 2)
     assert.equal(reward(plan, 400101).itemnum, 6)
+    // The index caches definitions only. Switching active research levels
+    // must immediately change the amount, even within one planning pass.
+    s.home.technology.levels[20075].level = 0
+    assert.equal(reward(planCropHarvest(tables, s, 1, 1, sequence(9999, 9999, 999)), 400101).itemnum, 5)
+    s.home.technology.levels[22050].level = 0
+    s.home.technology.levels[20075].level = 1
+    assert.equal(reward(planCropHarvest(tables, s, 1, 1, sequence(9999, 9999, 0)), 400101).itemnum, 4)
 })
 
 test('retired crop talent IDs preserve assigned workers without inventing old-table upgrade buffs', () => {

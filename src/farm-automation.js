@@ -225,10 +225,11 @@ function traits(tables, state, farm, field, worker) {
     let row = farm.traits.get(key)
     if (!row) {
         const config = tables.find('home_seeds', field.seed),
-            build = { ...field.build, crop_info: { ...field.build.crop_info, water_pet: worker.pet.guid } }
+            build = { ...field.build, crop_info: { ...field.build.crop_info, water_pet: worker.pet.guid } },
+            buffs = cropBuffs(tables, state, build, config)
         row = {
-            ...cropGrowth(config, tables, state, build, field.sown),
-            buffs: cropBuffs(tables, state, build, config),
+            ...cropGrowth(config, tables, state, build, field.sown, buffs),
+            buffs,
             upgrade: waterUpgradeChance(tables, state, build, config),
         }
         farm.traits.set(key, row)

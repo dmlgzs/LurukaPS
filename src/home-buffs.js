@@ -57,6 +57,9 @@ export function homeBuffMatches(buff, context) {
     const match = ([kind, value]) => context[kind] === value
     return buff.any ? buff.terms.some(match) : buff.terms.every(match)
 }
+export function hasHomeTalentBuff(tables, id) {
+    return catalog(tables).talents.has(id)
+}
 // Every active [value, count...] tuple for one bonus. Percentages stay in
 // basis points so callers choose their own exact arithmetic.
 export function homeBuffValues(tables, state, id, context = {}, pet) {

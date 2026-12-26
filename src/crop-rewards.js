@@ -1,7 +1,7 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { homeCondition } from './home-grid.js'
-import { cropBuffs, waterUpgradeChance, workerGrowthReduction } from './crop-buffs.js'
+import { cropBuffs, cropGrowthReduction, waterUpgradeChance, workerGrowthReduction } from './crop-buffs.js'
 
 const catalogs = new WeakMap()
 const ids = (value) =>
@@ -51,7 +51,7 @@ function canUpgrade(tables, state, config) {
         })
 }
 
-export function cropGrowth(config, tables, state, build, sown) {
+export function cropGrowth(config, tables, state, build, sown, buffs) {
     const phases = String(config.growParam)
         .split('|')
         .map((phase) => phase.split('#').map(Number))
@@ -67,7 +67,7 @@ export function cropGrowth(config, tables, state, build, sown) {
     const base = phases.reduce((n, phase) => n + phase[1], 0)
     const reduction =
         tables && state
-            ? cropBuffs(tables, state, build, config).growthReduction +
+            ? (buffs?.growthReduction ?? cropGrowthReduction(tables, state, config)) +
               workerGrowthReduction(tables, state, build, sown)
             : 0
     const factor = Math.max(0, 10000 - reduction) / 10000

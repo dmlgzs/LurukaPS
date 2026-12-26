@@ -155,7 +155,6 @@ export function planPerennialHarvest(tables, config, rng) {
 }
 function beginCycle(tables, state, build, now, rng, initial) {
     const config = tables.find('home_seeds', build.crop_info.seed_id)
-    perennialDefinition(tables, config)
     const previous = marker(state, build),
         times = cropGrowth(config, tables, state, build)
     ensure(
@@ -253,14 +252,13 @@ function inFruitStage(crop, now) {
 }
 export function waterPerennialCrop(tables, state, build, now, rng) {
     const record = marker(state, build),
-        config = tables.find('home_seeds', record.cycle_seed_id ?? record.seed_id),
-        definition = perennialDefinition(tables, config),
         crop = build.crop_info
     if (record.cycle === 0) {
         perennialReady(state, build, now)
         beginCycle(tables, state, build, now, rng, true)
     } else {
-        const plan = currentPlan(state, build)
+        const plan = currentPlan(state, build),
+            definition = perennialDefinition(tables, tables.find('home_seeds', plan.seed_id))
         ensure(
             inFruitStage(crop, now) &&
                 now < plan.ready &&
