@@ -2,10 +2,10 @@ import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/world-material-count-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { collectingSpawners } from './world-collecting-catalogue.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     object = (value) => value && typeof value === 'object' && !Array.isArray(value),
-    collectors = new WeakMap(),
     warned = new Set()
 ensure(
     policy.version === 1 &&
@@ -37,20 +37,6 @@ function read(state) {
     }
     return saved
 }
-function materialSpawners(tables) {
-    if (!collectors.has(tables)) {
-        const ids = new Set()
-        for (const row of tables.get('world_collecting')) {
-            if (row.itemType !== 3) continue
-            for (const token of String(row.spawnerId).split('|')) {
-                const id = Number(token)
-                if (uint(id) && id > 0 && tables.find('world_spawner', id)?.objectType === 12) ids.add(id)
-            }
-        }
-        collectors.set(tables, ids)
-    }
-    return collectors.get(tables)
-}
 export function worldMaterialCountRule(tables, tokens) {
     return (
         Array.isArray(tokens) &&
@@ -64,7 +50,18 @@ export function worldMaterialCountRule(tables, tokens) {
 export function worldMaterialCountValue(state) {
     return read(state)?.count ?? null
 }
-export function recordWorldMaterialCollection(tables, state, row, spawner, full, claims, rewards, elemental = false) {
+// A resolved material drop is a source even when its particular tree or
+// mineral spawner is not traceable on the map. Never infer hits from stock.
+export function recordWorldMaterialCollection(
+    tables,
+    state,
+    row,
+    spawner,
+    full,
+    claims,
+    rewards,
+    hasMaterialDrop = false,
+) {
     if (
         !full ||
         !object(claims) ||
@@ -73,7 +70,10 @@ export function recordWorldMaterialCollection(tables, state, row, spawner, full,
         row.isstory !== 0 ||
         row.statusReward ||
         tables.find('world_city', state.world.map_id)?.type !== 1 ||
-        (!elemental && !materialSpawners(tables).has(spawner.id)) ||
+        (!hasMaterialDrop &&
+            !collectingSpawners(tables)
+                .get(spawner.id)
+                ?.some((entry) => entry.itemType === 3)) ||
         !rewards.some((r) => r.itemtype === 3 && uint(r.itemnum) && r.itemnum > 0)
     )
         return false

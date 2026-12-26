@@ -450,7 +450,7 @@ export function registerWorldObjects(on, tables) {
                             full,
                             claims,
                             rewards,
-                            !!elemental,
+                            dropIds.length > 0,
                         )
                     if (collectionMode)
                         recordToolCollection(

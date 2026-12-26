@@ -66,24 +66,31 @@ test('daily spawner calendar recovers unlisted trees and visibility-tagged bushe
         assert.deepEqual(saved.worldObjects['101:2200192'], story)
         assert.deepEqual(saved.player.sbag_infos, before)
         assert.equal(worldDailyCollectionsDue(saved, now), false)
-        const result = f.call('WorldObjInteract', {
-            objs: [
-                {
-                    obj: { obj_id: tree.row.id, complete: true, state_data: { step: 1 } },
-                    pos: tree.pos,
-                    interact_type: 2,
-                },
-            ],
-        })
-        const packet = result.find((p) => p.id === 9133)
+        const beforeCount = saved.worldMaterialCollectionProgress?.count ?? 0
+        const collect = () =>
+            f.call('WorldObjInteract', {
+                objs: [
+                    {
+                        obj: { obj_id: tree.row.id, complete: true, state_data: { step: 1 } },
+                        pos: tree.pos,
+                        interact_type: 2,
+                    },
+                ],
+            })
+        const packet = collect().find((p) => p.id === 9133)
         const [collected] = f.protocol.decode(f.protocol.byId.get(packet.id).rsp, packet.payload).objs
         assert.deepEqual(collected.drop_ids, [41092])
         assert.equal(collected.obj.next_time, boundary)
         assert.equal(collected.obj.across_day, true)
+        assert(collected.rewards.rewards.length > 1)
+        assert.equal(f.state().worldMaterialCollectionProgress.count, beforeCount + 1)
+        collect()
+        assert.equal(f.state().worldMaterialCollectionProgress.count, beforeCount + 1)
         const after = f.state().player.sbag_infos
         now = boundary
         assert.deepEqual(refresh(), [tree.row.id])
         assert.deepEqual(f.state().player.sbag_infos, after)
+        assert.equal(f.state().worldMaterialCollectionProgress.count, beforeCount + 1)
         assert.equal(worldDailyCollectionsDue(f.state(), now), false)
     } finally {
         f.store.close()
