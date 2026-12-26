@@ -155,7 +155,7 @@ export function requirePetOutOfBattle(c, petGuid, prohibitId) {
     if (engaged) prohibitInFight(c, prohibitId)
 }
 
-function prohibitInFight(c, prohibitId) {
+export function prohibitInFight(c, prohibitId) {
     const rule = c.tables.find('fight_prohibit', prohibitId)
     ensure(
         rule && typeof rule.words === 'string' && rule.words.length > 0,

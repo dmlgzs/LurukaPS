@@ -4,6 +4,8 @@ import { ensure } from './handlers/common.js'
 import { taskNodeCompleted } from './tasks.js'
 import { worldDifficultyCatalogue, selectedWorldDifficulty } from './world-difficulty-catalogue.js'
 import { enemyDefinition } from './enemy-state.js'
+import { playerIsInBattle, prohibitInFight } from './player-battle-state.js'
+import policy from '../configs/world-difficulty-policy.json' with { type: 'json' }
 
 export function ensureWorldDifficulties(tables, state) {
     const model = worldDifficultyCatalogue(tables)
@@ -77,6 +79,24 @@ export function switchWorldDifficulty(c, request) {
         'Map difficulty prerequisites are not complete',
         ErrorCode.WorldDifficultyNotEnough,
     )
+    // PageWorldMapLv.OnClickEnable rejects manual changes during combat.
+    // worldMapLvState also sends 11401 on unlock, with the same payload.
+    const saved = ledger[request.map_id]
+    const selected = saved.selectedLevels ?? []
+    ensure(
+        Array.isArray(selected) && selected.every((n) => Number.isSafeInteger(n) && n > 0),
+        'Invalid map difficulty selection history',
+        ErrorCode.GameConfig,
+    )
+    if (playerIsInBattle(c.state)) {
+        const firstUpgrade =
+            policy.inBattle === 'first-selection-of-highest-unlocked-upgrade' &&
+            request.difficulty > saved.difficulty &&
+            !selected.includes(request.difficulty)
+        if (!firstUpgrade) prohibitInFight(c, 1024)
+        for (const [level, candidate] of levels)
+            if (level > request.difficulty && worldDifficultyUnlocked(c.state, candidate)) prohibitInFight(c, 1024)
+    }
     const battle =
         c.state.combat?.map_id === request.map_id && c.state.world.map_id === request.map_id ? c.state.combat : null
     const changing = []
@@ -107,7 +127,8 @@ export function switchWorldDifficulty(c, request) {
             )
             changing.push({ id, value, oldMax: definition.max_hp })
         }
-    ledger[request.map_id].difficulty = request.difficulty
+    saved.selectedLevels = [...new Set([...selected, saved.difficulty, request.difficulty])]
+    saved.difficulty = request.difficulty
     const infos = []
     for (const entry of changing) {
         const { id, value } = entry
