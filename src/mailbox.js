@@ -293,6 +293,29 @@ function page(c, request) {
         code: MailOperationCode.Ok,
     }
 }
+function grantAttachments(c, mail, items) {
+    // Stack additions and the two basic wallet fields cannot produce a
+    // recoverable capacity failure. Any error here must abort the outer
+    // transaction, including any earlier grants in this request.
+    if (items.every(({ itemtype, itemid }) => itemtype === 3 || (itemtype === 10 && (itemid === 1 || itemid === 2)))) {
+        const granted = grantRewards(c.tables, c.state, items, 0, { randomInt: c.randomInt })
+        mail.fetch = mail.read = true
+        return granted
+    }
+    // Other rewards can fail after changing multiple ledgers. Only publish a
+    // successful per-mail draft, so the rest of a claim-all can still settle.
+    const draft = copy(c.state)
+    try {
+        const granted = grantRewards(c.tables, draft, items, 0, { randomInt: c.randomInt })
+        const selected = draft.mail.find((row) => row.guid === mail.guid)
+        selected.fetch = selected.read = true
+        Object.assign(c.state, draft)
+        return granted
+    } catch (error) {
+        if (!capacityErrors.has(error.code)) throw error
+        return null
+    }
+}
 function claimOne(c, target) {
     const mail_id = id(target.mail_id),
         claim_id = target.claim_id
@@ -307,17 +330,12 @@ function claimOne(c, target) {
     const mail = find(c, mail_id)
     let result = { mail_id, claim_id, code: MailOperationCode.NotFound, status: ClaimStatus.Failed }
     if (mail) {
-        if (mail.fetch || !rewards(mail).length) result.code = MailOperationCode.NoClaimableReward
+        const items = mail.fetch ? [] : rewards(mail)
+        if (!items.length) result.code = MailOperationCode.NoClaimableReward
         else {
-            // Reward services may mutate several ledgers before discovering a
-            // capacity error. Publish a complete successful private draft only.
-            const draft = copy(c.state),
-                selected = draft.mail.find((row) => String(row.guid) === mail_id)
-            try {
-                const granted = grantRewards(c.tables, draft, rewards(selected), 0, { randomInt: c.randomInt })
-                selected.fetch = true
-                selected.read = true
-                Object.assign(c.state, draft)
+            const granted = grantAttachments(c, mail, items)
+            if (granted === null) result.code = MailOperationCode.ClaimCapacityFull
+            else {
                 result = {
                     mail_id,
                     claim_id,
@@ -325,9 +343,6 @@ function claimOne(c, target) {
                     status: ClaimStatus.Succeeded,
                     rewards: { rewards: granted },
                 }
-            } catch (error) {
-                if (!capacityErrors.has(error.code)) throw error
-                result.code = MailOperationCode.ClaimCapacityFull
             }
         }
     }
