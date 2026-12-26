@@ -3,6 +3,7 @@ import { clearTaskRangeSignals } from './task-range-signal-state.js'
 import { clearMapObjects, editWorld, putWorld, worldView } from './world-object-draft.js'
 import { currentTaskChainFinished } from './task-chain-completion.js'
 import { storyCampaignStorySatisfied } from './story-campaign-story-receipts.js'
+import { storyWaveElapsed } from './story-wave-timeout.js'
 import { localPlayableCampaignRoute, localCampaignSatisfied } from './campaign-playable-route.js'
 import { combatEntityStates } from './combat-enemy-lifecycle.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
@@ -291,7 +292,7 @@ export function storyCampaignConfig(tables, groupId, difficulty) {
     }
 }
 
-export function storyCampaignSnapshot(state) {
+export function storyCampaignSnapshot(state, nowMs) {
     const run = state.storyCampaign
     return {
         // Client levelPolicy=3 uses this field as a dungeon table key, not a
@@ -302,7 +303,12 @@ export function storyCampaignSnapshot(state) {
         status: run.status,
         start_time: run.start_time,
         // The 10082 dungeon_task capture has no separate battle-start epoch.
-        real_start_time: run.task_ids?.length ? 0 : run.start_time,
+        real_start_time: run.wave_start_ms
+            ? Math.floor(run.wave_start_ms / 1000)
+            : run.task_ids?.length || run.wave_limit_seconds
+              ? 0
+              : run.start_time,
+        ...(run.wave_start_ms ? { total_elapse_time: storyWaveElapsed(state, run, nowMs) } : {}),
         end_time: run.clock_end_time ?? run.end_time ?? 0,
         star: run.status === 3 ? 1 : 0,
         // Current DungeonPlayingManager0602c049/4a and the continuous-story

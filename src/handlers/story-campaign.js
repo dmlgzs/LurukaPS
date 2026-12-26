@@ -42,7 +42,7 @@ import {
 import { playableSnapshot } from './playable-lifecycle.js'
 import { skipTaskDungeon } from '../task-dungeon-skip.js'
 import { finishStoryClock } from '../world-campaign-clock.js'
-import { startStoryWaves, expireStoryWaves } from '../story-wave-timeout.js'
+import { startStoryWaves, expireStoryWaves, storyWaveLimit } from '../story-wave-timeout.js'
 
 export function syncStoryCampaignEnemies(c) {
     const run = c.state.storyCampaign
@@ -94,7 +94,7 @@ export function enterStoryCampaignScene(c, r) {
         delete c.state.combat
     }
     ensureStoryCampaignScene(c.tables, c.state, c.now)
-    c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
+    c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state, c.arena_now_ms))
     worldSync({ ...c, push: c.pushBefore }, {}, 256, false, { preparedDungeonInfo: true })
     syncBattle({ ...c, push: c.pushBefore })
     syncStoryCampaignEnemies(c)
@@ -142,7 +142,8 @@ export function settleStoryCampaignScene(c, { interaction = false } = {}) {
             finishStoryClock(c, run)
             creditStoryCampaign(c, run.dungeon_id)
         }
-        c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
+        const snapshot = storyCampaignSnapshot(c.state, c.arena_now_ms)
+        c.push('CSProtoCampaignInfoSync', snapshot)
         c.push('CSProtoWorldMapSync', {
             cmd: 47,
             creator_id: c.id,
@@ -151,7 +152,7 @@ export function settleStoryCampaignScene(c, { interaction = false } = {}) {
                 creator_id: c.id,
                 map_id: run.map_id,
                 objs:
-                    storyCampaignSnapshot(c.state).scene_datas.find((scene) => scene.scene_id === run.map_id)?.objs ??
+                    snapshot.scene_datas.find((scene) => scene.scene_id === run.map_id)?.objs ??
                     run.scene_objects.map(({ claims, ...obj }) => obj),
             },
         })
@@ -453,7 +454,7 @@ export function exitStoryCampaign(c) {
         c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
     }
     const final = run.status === 3 ? 5 : 1
-    c.pushBefore('CSProtoCampaignInfoSync', { ...storyCampaignSnapshot(c.state), status: final })
+    c.pushBefore('CSProtoCampaignInfoSync', { ...storyCampaignSnapshot(c.state, c.arena_now_ms), status: final })
     Object.assign(c.state.world, storyCampaignReturnWorld(c.tables, c.state, run))
     // An activity guide can explicitly wait for a configured exterior scene
     // after its dungeon condition. Respect that return point only after a
@@ -698,6 +699,10 @@ export function registerStoryCampaign(register, tables) {
                 angle: w.angle,
             },
         })
+        if (run.victory_stage_count) {
+            const seconds = storyWaveLimit(tables, run, storyCampaignStagePlan(tables, run))
+            if (seconds) run.wave_limit_seconds = seconds
+        }
         run.return_world = storyCampaignReturnWorld(tables, c.state, run)
         resetCampaignPlayableEntry(c.state, run)
         if (config.taskIds.length) {

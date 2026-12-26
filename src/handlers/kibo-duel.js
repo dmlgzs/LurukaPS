@@ -546,7 +546,7 @@ export function registerKiboDuel(on, tables, protocol) {
             ensure(c.state.storyCampaign.map_id === c.state.world.map_id, 'Story dungeon scene is not active')
             c.state.storyCampaign.loading_complete_at ??= c.now
             delete c.state.storyCampaign.restart_pending_load
-            c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
+            c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state, c.arena_now_ms))
             syncStoryCampaignEnemies(c)
             return {}
         }

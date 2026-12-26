@@ -4609,7 +4609,7 @@ export class Game {
                   ]
                 : []),
             ...(state.storyCampaign?.map_id === state.world.map_id
-                ? [this.packet('CSProtoCampaignInfoSync', storyCampaignSnapshot(state))]
+                ? [this.packet('CSProtoCampaignInfoSync', storyCampaignSnapshot(state, this.arenaTime(now)))]
                 : []),
         )
         yield

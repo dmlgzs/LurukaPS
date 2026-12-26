@@ -257,7 +257,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         delete s.entrust.run
     }
     if (s.storyCampaign && s.storyCampaign.map_id !== w.map_id) {
-        c.push('CSProtoCampaignInfoSync', { ...storyCampaignSnapshot(s), status: 1 })
+        c.push('CSProtoCampaignInfoSync', { ...storyCampaignSnapshot(s, c.arena_now_ms), status: 1 })
         const reset = resetCampaignTasks(c.tables, s, s.storyCampaign)
         if (reset) {
             c.push('CSProtoTaskSync', reset)
@@ -388,7 +388,8 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         }
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.storyCampaign?.map_id === w.map_id) {
             pushSceneMode(c)
-            if (!options.preparedDungeonInfo) c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(s))
+            if (!options.preparedDungeonInfo)
+                c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(s, c.arena_now_ms))
         }
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.cultTrial?.map_id === w.map_id) {
             pushSceneMode(c)

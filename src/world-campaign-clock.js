@@ -90,6 +90,7 @@ export function finishStoryClock(c, run) {
     if (run.end_time) return
     const clock = worldCampaignClockSnapshot(c.tables, c.state, c.now, c.arena_now_ms)
     run.end_time = c.now
+    if (clock && run.wave_start_ms) run.wave_end_ms = Number(clock.now_ms)
     if (clock && run.start_time) run.clock_end_time = Math.max(run.start_time, Math.floor(Number(clock.now_ms) / 1000))
 }
 export function updateWorldCampaignPause(c, request) {

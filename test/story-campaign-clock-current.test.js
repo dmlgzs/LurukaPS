@@ -44,7 +44,8 @@ test('380 starts only on investigation, excludes pause, rejects the deadline hit
             s.taskRecords = [{ task_id: 400201, count: 1, time: 1 }]
             Object.assign(s.world, f.tables.position(f.tables.find('world_borthpos', 10001)))
         })
-        f.call('CampaignCreate', { group_id: 380, difficulty: 1 })
+        const entering = f.call('CampaignCreate', { group_id: 380, difficulty: 1 })
+        assert.equal(info(entering).real_start_time, 0)
         f.call('MapLoadFinish')
         now += 370000
         tick()
@@ -58,6 +59,9 @@ test('380 starts only on investigation, excludes pause, rejects the deadline hit
         now += 34000
         tick()
         assert.equal(f.state().storyCampaign.status, 2)
+        const resumed = info(f.call('StartDungeonClientOk'))
+        assert.equal(resumed.real_start_time, run.wave_start_ms / 1000)
+        assert.equal(Number(resumed.total_elapse_time), 350)
         pause(false)
         now += 9999
         tick()
@@ -83,6 +87,7 @@ test('380 starts only on investigation, excludes pause, rejects the deadline hit
         now++
         const failed = info(hit())
         assert.equal(failed.status, 4)
+        assert.equal(Number(failed.total_elapse_time), 360)
         assert.equal(failed.end_time, run.wave_deadline_ms / 1000)
         assert.equal(f.state().storyCampaign.wave_timeout_at_ms, now)
         assert.deepEqual(f.state().combat.entities, s.combat.entities)
@@ -94,7 +99,9 @@ test('380 starts only on investigation, excludes pause, rejects the deadline hit
         f.call('MapLoadFinish')
         start()
         now += 361000
-        assert.equal(info(tick()).status, 4)
+        const idleFailure = info(tick())
+        assert.equal(idleFailure.status, 4)
+        assert.equal(Number(idleFailure.total_elapse_time), 360)
         assert.equal(f.state().storyCampaign.wave_timeout_at_ms, now - 1000)
         assert(!tick().some((p) => p.id === 9505))
         assert.equal(f.state().storyCampaignClears?.[31720], undefined)
