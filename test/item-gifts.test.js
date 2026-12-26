@@ -32,6 +32,87 @@ function reply(packets, id = 6038) {
     assert.ok(index >= 0)
     return protocol.decode('Rewards', packets[index].payload)
 }
+// Exercise real grants and rollback near capacity without creating thousands
+// of unrelated instances. Only this fixture sees the smaller game-table caps.
+function withFreeSlots(c, accessories, souls, run) {
+    const state = c.state()
+    const limits = new Map([
+        ['BAG_LIMIT_ACCESSORY', (state.ornaments?.length ?? 0) + accessories],
+        ['BAG_LIMIT_SOULESSENCE', state.player.soulessence_infos.soulessences.length + souls],
+    ])
+    const game = tables
+        .get('game')
+        .map((row) => (limits.has(row.title) ? { ...row, value: String(limits.get(row.title)) } : row))
+    const original = tables.get
+    tables.get = function (name, ...args) {
+        return name === 'game' ? game : original.call(this, name, ...args)
+    }
+    try {
+        run()
+    } finally {
+        tables.get = original
+    }
+}
+
+test('6030 and 6038 count all five equipment groups and protect the last slot across selections', () => {
+    const c = setup([
+        { itemid: 1520011, itemnum: 1 },
+        { itemid: 1600040, itemnum: 2 },
+    ])
+    try {
+        withFreeSlots(c, 6, 1, () => {
+            const opened = reply(c.call('UseItem', { itemid: 1520011, num: 1 }), 6030)
+            assert.equal(opened.rewards.length, 5)
+            assert(opened.rewards.every((row) => row.itemtype === 15))
+            const choices = tables
+                .find('common_item', 1600040)
+                .giftBagReward.split('|')
+                .slice(0, 2)
+                .map((token) => ({ itemid: 1600040, num: 1, args: token.split('#').slice(0, 2) }))
+            const before = structuredClone(c.state())
+            assert.throws(() => c.call('BatchUseItem', { items: choices }), { code: ErrorCode.OrnamentBagFull })
+            assert.deepEqual(c.state(), before)
+            const one = reply(c.call('BatchUseItem', { items: choices.slice(0, 1) }))
+            assert.equal(one.rewards.length, 1)
+            assert.equal(c.state().ornaments.length, before.ornaments.length + 1)
+        })
+    } finally {
+        c.store.close()
+    }
+})
+
+test('random memory boxes occupy one soul slot each and an overfull batch changes neither bag', () => {
+    const c = setup([
+        { itemid: 1810001, itemnum: 2 },
+        { itemid: 1810002, itemnum: 1 },
+    ])
+    try {
+        withFreeSlots(c, 1, 1, () => {
+            const before = structuredClone(c.state())
+            assert.throws(() => c.call('UseItem', { itemid: 1810001, num: 2 }), { code: ErrorCode.SoulEssenceBagFull })
+            assert.throws(
+                () =>
+                    c.call('BatchUseItem', {
+                        items: [
+                            { itemid: 1810001, num: 1 },
+                            { itemid: 1810002, num: 1 },
+                        ],
+                    }),
+                { code: ErrorCode.SoulEssenceBagFull },
+            )
+            assert.deepEqual(c.state(), before)
+            const result = reply(c.call('UseItem', { itemid: 1810001, num: 1 }), 6030)
+            assert.equal(result.rewards.length, 1)
+            assert.equal(result.rewards[0].itemtype, 9)
+            assert.equal(
+                c.state().player.soulessence_infos.soulessences.length,
+                before.player.soulessence_infos.soulessences.length + 1,
+            )
+        })
+    } finally {
+        c.store.close()
+    }
+})
 test('talent material batch opens multiple choices from the same box and persists real inventory', () => {
     const c = setup([
         { itemid: 1520001, itemnum: 3 },

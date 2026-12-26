@@ -1,7 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { parseRewards } from './rewards.js'
-import { requireCustomSoulGiftCapacity } from './custom-soul-gift.js'
+import { requireSoulCapacity } from './gift-capacity.js'
 
 export function journeySelectionSource(tables, row) {
     ensure(
@@ -61,5 +61,6 @@ export function selectJourneySoulReward(tables, source, itemid, itemtype) {
 export function requireJourneySoulCapacity(tables, state, chosen) {
     // Manual selection uses the current published destination capacity, without
     // consuming a bag box or inventing an overflow-mail backend policy.
-    requireCustomSoulGiftCapacity(tables, state, [chosen])
+    ensure(chosen.itemtype === 9, 'Invalid journey soul reward', ErrorCode.JourneyConfError)
+    requireSoulCapacity(tables, state, chosen.itemnum)
 }

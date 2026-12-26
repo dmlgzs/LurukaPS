@@ -1,5 +1,5 @@
 import { useHeroFood } from '../hero-food.js'
-import { requireCustomSoulGiftCapacity } from '../custom-soul-gift.js'
+import { requireGiftCapacity } from '../gift-capacity.js'
 import { ErrorCode } from '../error-codes.js'
 import { useMedicine } from '../medicine.js'
 import { isEntitlementTicket, useEntitlementTicket } from '../entitlement-tickets.js'
@@ -109,7 +109,7 @@ export function registerItems(on, store) {
         if (staminaItems.length) rewards.push(...stamina(c, staminaItems).rewards)
         const giftPlans = gifts.map(({ item, request }) => itemGiftRewards(c.tables, item, request, c.randomInt))
         const customSoulGift = gifts.some(({ item }) => item.useType === 28)
-        if (customSoulGift) requireCustomSoulGiftCapacity(c.tables, c.state, giftPlans.flat())
+        if (giftPlans.length) requireGiftCapacity(c.tables, c.state, giftPlans)
         const customHeroGift = gifts.some(({ item }) => item.useType === 29)
         let newHero = false
         for (let index = 0; index < giftPlans.length; index++) {
