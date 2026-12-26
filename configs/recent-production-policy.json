@@ -1,0 +1,11 @@
+{
+    "origin": "LOCAL",
+    "userApproved": true,
+    "perBuildingGroup": 10,
+    "recordOn": "accepted-start",
+    "cancel": "keep",
+    "history": "no-backfill",
+    "todo": [
+        "Verify official capacity, start vs collection timing, and the optional outer type. The client merges product IDs by placed building GUID and owns tab sorting and in-session eviction."
+    ]
+}

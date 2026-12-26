@@ -154,6 +154,39 @@ test('only calculating groups contribute quality; per-slot amount/order and comp
     )
 })
 
+test('10201 recent cooking sends the actual variant under the station GUID and deduplicates different grades', () => {
+    const f = fixture(1002, [1, 1], 1)
+    const protocol = new Protocol(configuration().base)
+    const session = {}
+    const game = new Game(protocol, f.store, tables, { clock: () => 1800000000 })
+    let seq = 1
+    const call = (name, data) => {
+        const e = protocol.byName.get('CSProto' + name)
+        return game
+            .dispatch(session, { id: e.id, seq: seq++, payload: protocol.encode(e.req, data) })
+            .filter((p) => p.id === 6102)
+            .flatMap((p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload).recent_products ?? [])
+    }
+    const recent = (product_id) => [{ type: 10, products: [{ build_id: 18, product_id }] }]
+    try {
+        assert.deepEqual(call('EnterGame', { open_id: 'current-cooking' }), [])
+        assert.deepEqual(call('CookRequest', f.request), recent(9100201))
+        assert.deepEqual(call('ProductCancel', { guid: 18, is_all: true }), recent(9100201))
+        const high = materials(f.recipe, [2, 2])
+        f.edit((s) => {
+            s.player.sbag_infos.items = high.map((item, i) => ({
+                guid: String(i + 1),
+                itemid: item.item_id,
+                itemtype: 3,
+                itemnum: item.item_num,
+            }))
+        })
+        assert.deepEqual(call('CookRequest', { ...f.request, cook_material: high }), recent(9100202))
+    } finally {
+        f.store.close()
+    }
+})
+
 test('fraction independently samples adjacent grades and sealed outcomes survive partial claims, cancel and serialization', () => {
     const f = fixture()
     try {

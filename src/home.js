@@ -1,5 +1,6 @@
 import { homeWishlistPresentation } from './home-wishlist.js'
 import { productionFormulas } from './production-limits.js'
+import { recentProduction } from './recent-production.js'
 import { ErrorCode } from './error-codes.js'
 import { homeHubPayload } from './home-hub.js'
 import { reconcileHomeExperience } from './home-experience.js'
@@ -125,6 +126,7 @@ export function homePayload(tables, state) {
         })),
         ...homeWishlistPresentation(tables, state),
         formula: productionFormulas(tables, state),
+        recent_products: recentProduction(tables, h),
         home_hub: homeHubPayload(tables, state, homeBuilds),
         home_level_new_base: { level: h.level, exp: h.exp, option_setting: h.cropOptions || 0 },
     })

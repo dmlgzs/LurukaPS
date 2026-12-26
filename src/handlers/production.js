@@ -10,6 +10,7 @@ import { spend, spendCurrency } from '../inventory.js'
 import { refreshProduction } from '../production.js'
 import { productionSeconds } from '../production-time.js'
 import { requireProductionCapacity } from '../production-limits.js'
+import { rememberProduction } from '../recent-production.js'
 import { accessoryProductionPlan } from '../accessory-production.js'
 import {
     multiplyProductionRows as multiplied,
@@ -79,6 +80,7 @@ export function registerProduction(on, tables) {
         }
         h.nextProductGuid = next
         h.productionJobs[b.guid] = jobs
+        rememberProduction(tables, h, b, plan.recipe)
         c.reconcileProductionWork?.()
         refreshProduction(c.state, c.now)
         return { rewards: [] }
@@ -150,6 +152,7 @@ export function registerProduction(on, tables) {
             reportedDone: 0,
         })
         h.productionJobs[b.guid] = jobs
+        rememberProduction(tables, h, b, recipe)
         c.reconcileProductionWork?.()
         refreshProduction(c.state, c.now)
         syncPlayer(c, {

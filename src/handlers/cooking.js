@@ -6,6 +6,7 @@ import { productionSeconds } from '../production-time.js'
 import { ensure, syncPlayer } from './common.js'
 import { cookingRecipe, cookingSelection, cookingOutcomes, cookingRequestReceipt } from '../cooking.js'
 import { homeCondition } from '../home-grid.js'
+import { rememberProduction } from '../recent-production.js'
 
 export function registerCooking(on, tables) {
     on('CookRequest', (c, r) => {
@@ -96,6 +97,7 @@ export function registerCooking(on, tables) {
             reportedDone: 0,
         })
         home.productionJobs[build.guid] = jobs
+        rememberProduction(tables, home, build, product, recipe.id)
         receipt.commit()
         c.reconcileProductionWork?.()
         refreshProduction(c.state, c.now)

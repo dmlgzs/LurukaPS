@@ -176,7 +176,10 @@ test('10202 consumes a batch once, uses independent queue slots and refunds actu
     const f = fixture('accessory-production-batch')
     try {
         const before = structuredClone(f.state())
-        f.call('ProductOrnamentStart', { ...request, count: 3 })
+        const started = f.call('ProductOrnamentStart', { ...request, count: 3 })
+        assert.deepEqual(response(f, started, 6102).recent_products, [
+            { type: 8, products: [{ product_id: request.product_id, build_id: 20 }] },
+        ])
         let s = f.state(),
             jobs = s.home.productionJobs[20]
         assert.equal(jobs.length, 3)
