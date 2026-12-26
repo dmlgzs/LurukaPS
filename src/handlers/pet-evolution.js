@@ -5,7 +5,7 @@ import { ensure } from './common.js'
 import { planPetEvolution } from '../pet-evolution.js'
 import { spend, spendCurrency } from '../inventory.js'
 import { recordPetAcquisition } from '../pet-catalog.js'
-import { mountPayload } from '../mounts.js'
+import { availablePetMount } from '../mounts.js'
 import { observePermanentPetAcquisition, PetAcquisitionSource } from '../pet-acquisition-context.js'
 
 export function registerPetEvolution(on) {
@@ -36,6 +36,7 @@ export function registerPetEvolution(on) {
             labor_infos: structuredClone(pet.labor_infos ?? []),
             talent_id: [...(pet.talent_id ?? [])],
         }
+        const wasRideable = availablePetMount(c.tables, c.state, pet)
         Object.assign(pet, plan.update)
         c.state.petEvolutionHistory ??= {}
         const history = (c.state.petEvolutionHistory[pet.guid] ??= [])
@@ -43,9 +44,9 @@ export function registerPetEvolution(on) {
         recordPetAcquisition(c.tables, c.state, plan.to)
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
         observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.Evolve)
-        // Game publishes the changed pet and battle cache before the ACK. The
-        // CBT3 pet sync recreates its formation entity on config_id changes.
-        c.pushBefore('CSProtoRideMountInfo', mountPayload(c.tables, c.state))
+        // Evolution keeps the instance GUID. Let the normal post-grant path
+        // publish 6565 after the evolved profile, including any new wheel slot.
+        if (!wasRideable && availablePetMount(c.tables, c.state, pet)) c.evolvedMountGuid = pet.guid
         return {}
     })
 }

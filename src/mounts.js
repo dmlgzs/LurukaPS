@@ -29,7 +29,7 @@ export function ownedMountSaddles(tables, state) {
     // ownership, and the old all-open contract for unversioned/sandbox saves.
     return state.mountSaddles ?? (isNormalStarterProfile(state) ? [] : tables.get('mount_saddle').map((row) => row.id))
 }
-function availablePetMount(tables, state, pet) {
+export function availablePetMount(tables, state, pet) {
     const row = tables.find('mount', pet.config_id)
     return !!(
         row &&
@@ -67,13 +67,14 @@ export function initializeFlightMount(tables, state) {
     return true
 }
 
-export function mountUnlockNotices(tables, state, previousPets, previousSaddles) {
+export function mountUnlockNotices(tables, state, previousPets, previousSaddles, evolvedMountGuid) {
     const oldPets = new Set(previousPets),
         oldSaddles = new Set(previousSaddles),
         byConfig = new Map()
     for (const pet of petView(state)) {
+        const mount = tables.find('mount', pet.config_id)
+        if (!mount || (pet.guid !== evolvedMountGuid && oldPets.has(pet.guid) && oldSaddles.has(mount.unlock))) continue
         if (!availablePetMount(tables, state, pet)) continue
-        if (oldPets.has(pet.guid) && oldSaddles.has(tables.find('mount', pet.config_id).unlock)) continue
         const ids = byConfig.get(pet.config_id) ?? []
         ids.push(pet.guid)
         byConfig.set(pet.config_id, ids)

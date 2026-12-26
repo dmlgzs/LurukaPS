@@ -2945,7 +2945,8 @@ export class Game {
                 refreshWorldEnemyRespawns(context, { checkBlocked: !battleReport })
                 const mountAcquisition =
                     !battleReport &&
-                    (ledgerChanged(saddlesBefore, readDraftField(state, 'mountSaddles')) ||
+                    (context.evolvedMountGuid !== undefined ||
+                        ledgerChanged(saddlesBefore, readDraftField(state, 'mountSaddles')) ||
                         ((state.petRevision ?? 0) !== petRevision && hasNewRow(petIdsBefore(), petView(state))))
                 if (mountAcquisition) initializeFlightMount(this.tables, state)
                 // Only a pure battle progress change can skip acquisition, box
@@ -3188,10 +3189,18 @@ export class Game {
                     ? [
                           this.packet('CSProtoRideMountInfo', {
                               ...mountPayload(this.tables, state),
-                              pet_2_ids: mountUnlockNotices(this.tables, state, petIdsBefore(), ownedSaddlesBefore),
+                              pet_2_ids: mountUnlockNotices(
+                                  this.tables,
+                                  state,
+                                  petIdsBefore(),
+                                  ownedSaddlesBefore,
+                                  context.evolvedMountGuid,
+                              ),
                           }),
                       ]
-                    : []
+                    : e.name === 'CSProtoRankUpPet'
+                      ? [this.packet('CSProtoRideMountInfo', mountPayload(this.tables, state))]
+                      : []
                 const bookSync = ledgerChanged(booksBefore, readDraftField(state, 'readingBooks'))
                     ? [
                           this.packet('CSProtoReadHandbookInfoSync', {
