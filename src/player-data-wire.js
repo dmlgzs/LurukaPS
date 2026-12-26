@@ -1,6 +1,7 @@
 import { isQueryDraft, readDraftField } from './query-draft.js'
 import { projectCurrentBag } from './current-bag-presentation.js'
 import { heroSystemSkillLevels } from './hero-equipment.js'
+import { ornamentPresentation } from './ornament-presentation.js'
 
 function heroSkillPresentation(tables, value) {
     const info = value?.heros_info,
@@ -60,6 +61,9 @@ function messageName(schema) {
 }
 export function playerDataWire(schema, value, context) {
     switch (messageName(schema)) {
+        case 'SCUpdateOrnament':
+        case 'SCGetAllEquipOrnament':
+            return context?.tables ? ornamentPresentation(context.tables, value) : value
         case 'PlayerData':
             return playerData(value, context)
         case 'SCEnterGame':

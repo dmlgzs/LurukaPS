@@ -64,6 +64,18 @@ test('captured field chest and playable score claim use source120 without changi
         assert.equal(scene.map_info.objs[0].complete, true)
         assert.equal(scene.map_info.objs[0].active, false)
         assertOwned(chest.rewards.rewards, beforeChest)
+        const equipment = decode(chestFrames, 6029).ornaments
+        assert.equal(equipment.length, chest.rewards.rewards.filter((item) => item.itemtype === 15).length)
+        for (const item of equipment) {
+            const cfg = f.tables.find('accessory', item.id)
+            const source = f.tables.get('smelt_return').find((row) => row.type === 15 && row.itemId === item.id)
+            assert.equal(item.group, cfg.mainAttr)
+            assert.deepEqual(item.affixes, [{ type: 1, id: 0, val: 0 }])
+            assert.deepEqual(
+                item.decomposes.map((r) => [r.item_type, r.item_id, r.item_num].join('#')),
+                [source.smeltCoinNumber],
+            )
+        }
         const claimedChest = structuredClone(f.state().player),
             chestEquipment = structuredClone(f.state().ornaments)
         assert.deepEqual(decode(f.call('WorldObjInteract', chestRequest), 9133).objs[0].rewards.rewards, [])
@@ -98,6 +110,14 @@ test('captured field chest and playable score claim use source120 without changi
         assert.deepEqual(decode(f.call('PlayableScoreReward', request), 9409).rewards.rewards, [])
         assert.deepEqual(f.state().player, claimedScore)
         assert.deepEqual(f.state().ornaments, scoreEquipment)
+        const login = f.call('EnterGame', { open_id: f.name, reconnect: true }, {})
+        const bag = decode(login, 6031).ornaments
+        for (const item of equipment)
+            assert.deepEqual(
+                bag.find((r) => r.guid === item.guid),
+                item,
+            )
+        assert.deepEqual(f.state().ornaments, scoreEquipment, 'wire metadata never becomes saved loot')
     } finally {
         f.store.close()
     }
