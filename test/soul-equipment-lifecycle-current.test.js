@@ -205,9 +205,16 @@ test('normal owned producer ->6046 ->paid6047 ->protected6048/6050 ->full attrib
         { itemtype: 10, itemid: 2, itemnum: goldPerItem * qty + 17 },
     ])
     const before = structuredClone(f.state())
-    f.view('ComposeSoulEssence', { guid: target.guid, cost_items: [{ id: material, num: qty }] }, () =>
+    const upgrade = f.view('ComposeSoulEssence', { guid: target.guid, cost_items: [{ id: material, num: qty }] }, () =>
         cachedEquipment(f, hero.guid, f.soul(target.guid)),
     )
+    const soulUpdates = ({ packets }) =>
+        packets
+            .filter((p) => p.id === 5008)
+            .flatMap((p) => protocol.decode('PlayerData', p.payload).soulessence_infos?.soulessences ?? [])
+            .map((row) => row.guid)
+    assert.deepEqual(soulUpdates(upgrade), [target.guid])
+    assert(f.client.souls.has(String(donor.guid)))
     assert.equal(amount(f.state(), material), amount(before, material) - qty)
     assert.equal(f.state().player.basic_info.gold, before.player.basic_info.gold - goldPerItem * qty)
     const upgraded = f.soul(target.guid),
@@ -227,7 +234,8 @@ test('normal owned producer ->6046 ->paid6047 ->protected6048/6050 ->full attrib
         () => f.send('RisingStarSoulEssence', { guid: target.guid, guids: [donor.guid] }),
         ErrorCode.SoulEssenceCostLock,
     )
-    f.send('SetLockSoulEssence', { guids: [donor.guid], lock: false })
+    const unlocked = f.send('SetLockSoulEssence', { guids: [donor.guid], lock: false })
+    assert.deepEqual(soulUpdates(unlocked), [donor.guid])
     assert.equal(f.client.souls.get(String(donor.guid)).lock, false)
     const oldTarget = structuredClone(f.soul(target.guid)),
         gold = f.state().player.basic_info.gold

@@ -293,7 +293,7 @@ import {
 } from './tasks.js'
 import { recoverMissingTaskItems, taskItemSnapshot } from './task-items.js'
 import { recoverCachedTaskTimeEvent } from './task-events.js'
-import { repairSoulEssenceStars } from './equipment.js'
+import { repairSoulEssenceStars, soulBagDelta } from './equipment.js'
 import {
     registerPlayableLifecycle,
     playableSnapshot,
@@ -3205,17 +3205,13 @@ export class Game {
                 if (
                     original
                         ? assetChanged(state.player, 'soulessence_infos', original)
-                        : (!borrowedSouls || borrowedSouls !== readDraftField(state.player, 'soulessence_infos')) &&
-                          JSON.stringify(state.player.soulessence_infos) !==
-                              (essenceBefore ?? JSON.stringify(borrowedSouls))
+                        : borrowedSouls
+                          ? borrowedSouls !== readDraftField(state.player, 'soulessence_infos')
+                          : essenceBefore !== JSON.stringify(state.player.soulessence_infos)
                 ) {
-                    const previous =
-                        (original?.soulessence_infos ?? borrowedSouls ?? JSON.parse(essenceBefore)).soulessences ?? []
-                    const current = new Set(state.player.soulessence_infos.soulessences.map((item) => item.guid))
-                    playerDelta.soulessence_infos = {
-                        ...state.player.soulessence_infos,
-                        del_pos: previous.filter((item) => !current.has(item.guid)).map((item) => item.guid),
-                    }
+                    const previous = original?.soulessence_infos ?? borrowedSouls ?? JSON.parse(essenceBefore)
+                    const delta = soulBagDelta(previous, state.player.soulessence_infos)
+                    if (delta) playerDelta.soulessence_infos = delta
                 }
                 if (
                     resident
