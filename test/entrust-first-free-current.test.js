@@ -19,6 +19,7 @@ test('table firstclear grants one zero-stamina first commission reward and9001 s
                 .decode(f.protocol.byId.get(9001).rsp, packets.find((p) => p.id === 9001).payload)
                 .infos.find((r) => r.ins_id === f.catalog.get(4).dungeon.id),
         win = () => {
+            const stars = []
             f.call('MultiCampaignPlayerLoadFinish')
             for (let n = 0; !f.run().battle_complete && n < 12; n++) {
                 const stage = f.catalog.stages(4).find((r) => r.index === f.run().stage_index)
@@ -26,10 +27,13 @@ test('table firstclear grants one zero-stamina first commission reward and9001 s
                 if (stage.type === 13) f.interact(stage.row.id)
                 else {
                     assert.equal(stage.type, 50)
-                    f.hurt(stage.row.id)
+                    for (const p of f.hurt(stage.row.id))
+                        if (p.id === 9518)
+                            stars.push(...f.protocol.decode(f.protocol.byId.get(9518).rsp, p.payload).data)
                 }
             }
             assert.equal(f.run().battle_complete, true)
+            return stars
         }
     try {
         edit((s) => {
@@ -47,7 +51,21 @@ test('table firstclear grants one zero-stamina first commission reward and9001 s
         })
         assert.equal(instance(f.login()).first_reward, false)
         f.call('EnterEntrust', { entrust_id: 4 })
-        win()
+        const diamond = f.state().player.basic_info.diamond
+        assert.deepEqual(
+            win().map(({ star, rewards }) => [
+                star,
+                rewards.src,
+                rewards.rewards[0].itemid,
+                rewards.rewards[0].itemnum,
+            ]),
+            [
+                [1, 107, 1531007, 1],
+                [2, 107, 1531008, 1],
+                [3, 107, 1, 50],
+            ],
+        )
+        assert.equal(f.state().player.basic_info.diamond, diamond + 50)
         const box = f.catalog.chest(4)
         assert.equal(box.firstclear, 2)
         edit((s) => {
@@ -88,7 +106,8 @@ test('table firstclear grants one zero-stamina first commission reward and9001 s
         assert.deepEqual(f.state().player, paidOnce)
         assert.equal(instance(f.login()).first_reward, true)
         f.call('ReEnterEntrust', { entrust_id: 4 })
-        win()
+        assert.deepEqual(win(), [], 'a paid repeat cannot recreate first-star grants')
+        assert.equal(f.state().player.basic_info.diamond, diamond + 50)
         edit((s) => {
             s.player.attr_infos.attrs.find((r) => r.attr_id === 3).attr_val = '60'
         })

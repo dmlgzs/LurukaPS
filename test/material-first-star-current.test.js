@@ -54,6 +54,10 @@ test('new material stars grant once before settlement, notify auto battle once, 
         assert.equal(f.run().battle_complete, true)
         assert.equal(rewards.length, 1)
         assert.deepEqual(
+            rewards[0].data.map((r) => r.rewards.src),
+            [107, 107, 107],
+        )
+        assert.deepEqual(
             rewards[0].data.map((r) => [r.star, r.rewards.rewards[0].itemid, r.rewards.rewards[0].itemnum]),
             [
                 [1, 400001, 2],

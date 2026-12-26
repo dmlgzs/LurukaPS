@@ -2,6 +2,21 @@ import { ErrorCode } from './error-codes.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ensure } from './handlers/common.js'
+// Catalogs for different maps and settlement paths often borrow the same
+// drop table. Index that exact source once, including directory overrides.
+const dropIndexes = new WeakMap()
+export function dropRowsFor(rows, id) {
+    let index = dropIndexes.get(rows)
+    if (!index || index.length !== rows.length) {
+        index = { length: rows.length, groups: new Map() }
+        for (const row of rows) {
+            if (!index.groups.has(row.dropId)) index.groups.set(row.dropId, [])
+            index.groups.get(row.dropId).push(row)
+        }
+        dropIndexes.set(rows, index)
+    }
+    return index.groups.get(id) ?? []
+}
 export class WorldObjectCatalog {
     constructor(tables, directory = undefined) {
         this.tables = tables
@@ -54,17 +69,7 @@ export class WorldObjectCatalog {
     }
     drops(id, randomInt, budget = { count: 0 }, stack = []) {
         ensure(stack.length < 16 && !stack.includes(id), 'Recursive world drop configuration', ErrorCode.GameConfig)
-        const sourceRows = this.get('drop')
-        if (this.dropRowsSource !== sourceRows || this.dropRowsLength !== sourceRows.length) {
-            this.dropRowsById = new Map()
-            this.dropRowsSource = sourceRows
-            this.dropRowsLength = sourceRows.length
-            for (const row of sourceRows) {
-                if (!this.dropRowsById.has(row.dropId)) this.dropRowsById.set(row.dropId, [])
-                this.dropRowsById.get(row.dropId).push(row)
-            }
-        }
-        const rows = this.dropRowsById.get(id) ?? []
+        const rows = dropRowsFor(this.get('drop'), id)
         ensure(rows.length, 'Unknown world drop', ErrorCode.GameConfig)
         const groups = new Map()
         for (const row of rows) {

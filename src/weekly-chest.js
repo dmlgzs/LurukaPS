@@ -85,8 +85,10 @@ export function claimWeeklyChest(c, request) {
         'Invalid weekly current star mask',
         ErrorCode.GameConfig,
     )
-    for (const [index, id] of challenges.entries())
-        if ((run.star_mask >>> index) & 1) rolled.push(...drop.drops(id, c.randomInt, budget))
+    // Solo stars were settled at victory. Leave shared settlement unchanged.
+    if (c.state.sharedTeamRun)
+        for (const [index, id] of challenges.entries())
+            if ((run.star_mask >>> index) & 1) rolled.push(...drop.drops(id, c.randomInt, budget))
     const combined = new Map()
     for (const reward of rolled) {
         const key = `${reward.itemtype}:${reward.itemid}`,

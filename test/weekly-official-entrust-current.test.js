@@ -85,10 +85,28 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         f.hurt(true)
         for (const previous of alive) assert.equal(f.hp().find((r) => r.uuid === previous.uuid).hp, previous.hp - 1)
         f.advanceMs(2)
+        const victory = []
+        const initialGold = f.state().player.basic_info.gold
         for (let phase = 0; !f.run().battle_complete && phase < 8; phase++) {
             f.advanceMs(2)
-            f.hurt()
+            victory.push(...f.hurt())
         }
+        const stars = f.packet(victory, 'CSProtoEntrustOverStarRewardSync')
+        assert.deepEqual(
+            stars.data.map(({ star, rewards }) => [
+                star,
+                rewards.src,
+                rewards.rewards[0].itemid,
+                rewards.rewards[0].itemnum,
+            ]),
+            [
+                [1, 107, 2, 2000],
+                [2, 107, 400001, 3],
+                [3, 107, 1505002, 4],
+            ],
+        )
+        assert.equal(f.state().player.basic_info.gold, initialGold + 2000)
+        assert(victory.findIndex((p) => p.id === 9518) < victory.findIndex((p) => p.id === 9512))
         assert(f.run().battle_complete)
         assert(f.hp().every((r) => r.hp === 0 && r.alive_state === 1))
         assert.equal(f.state().weeklyDungeonRecords[102].success_count, 1)
@@ -136,6 +154,9 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.equal(history.status, 4)
         assert.equal(history.star, 7, 'claiming does not erase historical star facts')
         assert(reward.reward.rewards.length > 0)
+        assert.equal(reward.reward.rewards.find((r) => r.itemtype === 10 && r.itemid === 2).itemnum, 3200)
+        assert.equal(f.state().player.basic_info.gold, initialGold + 2000 + 3200)
+        assert(!claimed.some((p) => p.id === 9518))
         assert.equal(f.balance(3), stamina - 40n)
         assert.equal(f.balance(104), quota - 1n)
         const paid = f.assets()

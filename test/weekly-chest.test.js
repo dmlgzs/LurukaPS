@@ -100,7 +100,7 @@ function fixture(name, store = new Store(':memory:'), initialize = true) {
         now += 3
         const s = state(),
             targets = Object.values(s.combat.entities).filter((e) => e.hp > 0)
-        call('BattleInfoReduce', {
+        const victory = call('BattleInfoReduce', {
             uint64_dic: [
                 activeFormationManager(s).groups.find((g) => g.id === activeFormationManager(s).cur_group).control,
                 ...targets.map((e) => e.uuid),
@@ -111,6 +111,23 @@ function fixture(name, store = new Store(':memory:'), initialize = true) {
             base_time: String(now * 1000 + ++reportMs),
         })
         assert.equal(state().entrust.run.battle_complete, true)
+        const previousMask = s.weeklyDungeonRecords?.[id]?.star ?? 0
+        const fresh = state().entrust.run.star_mask & ~previousMask
+        const stars = victory
+            .filter((p) => p.id === 9518)
+            .flatMap((p) => protocol.decode(protocol.byId.get(9518).rsp, p.payload).data)
+        const drops = new WorldObjectCatalog(tables)
+        assert.deepEqual(
+            stars.map((r) => [
+                r.star,
+                r.rewards.rewards.map(({ itemtype, itemid, itemnum }) => ({ itemtype, itemid, itemnum })),
+            ]),
+            row.challengeReward
+                .split('|')
+                .flatMap((group, index) =>
+                    fresh & (1 << index) ? [[index + 1, drops.drops(Number(group), () => 0)]] : [],
+                ),
+        )
         return getEntrustCatalog(tables).chest(id, 'weekly')
     }
     const claim = (box, times = 1, nonce, who) => call('StaminaBoxGet', { box_id: box.id, times }, nonce, who)
@@ -142,16 +159,9 @@ function fixture(name, store = new Store(':memory:'), initialize = true) {
 }
 const itemCount = (state, id) =>
     state.player.sbag_infos.items.filter((r) => r.itemid === id).reduce((n, r) => n + r.itemnum, 0)
-function expected(box, weekly, mask) {
+function expected(box) {
     const drop = new WorldObjectCatalog(tables),
-        all = drop.drops(box.drop, () => 0),
-        budget = { count: 0 }
-    String(weekly.challengeReward)
-        .split('|')
-        .map(Number)
-        .forEach((id, index) => {
-            if ((mask >>> index) & 1) all.push(...drop.drops(id, () => 0, budget))
-        })
+        all = drop.drops(box.drop, () => 0)
     const merged = new Map()
     for (const r of all) {
         const key = `${r.itemtype}:${r.itemid}`
@@ -168,7 +178,7 @@ test('9974 all18 actual weekly chest routes pay the configured base/challenge dr
                 before = f.state(),
                 stamina = f.balance(3),
                 quota = f.balance(104)
-            const want = expected(box, row, f.state().entrust.run.star_mask)
+            const want = expected(box)
             const result = f.decode(f.claim(box))
             const got = result.reward.rewards
                 .map(({ itemtype, itemid, itemnum }) => ({ itemtype, itemid, itemnum }))

@@ -17,6 +17,7 @@ import { ensure } from './handlers/common.js'
 import { combatState } from './combat-state.js'
 import { enemyDefinition } from './enemy-state.js'
 import { recordMaterialVictory } from './material-dungeons.js'
+import { grantDungeonStars } from './dungeon-star-rewards.js'
 import { materialBlueprintStages } from './material-blueprint-stages.js'
 import { recordWeeklyVictory } from './weekly-dungeons.js'
 import { entrustChallengeGoals, disabledFormationHeroCount } from './entrust-challenge-goals.js'
@@ -351,7 +352,10 @@ export function settleEntrustVictory(
         return true
     }
     if (run.kind === 'weekly') {
+        const previous = state.weeklyDungeonRecords?.[run.entrust_id]?.star ?? 0
         recordWeeklyVictory(tables, state, run, mask)
+        if (freshActiveDungeonVictory && !sharedVictory && !state.sharedTeamRun)
+            grantDungeonStars(tables, state, run, entrust, mask & ~previous)
         return true
     }
     if (run.kind === 'crisis') {
@@ -361,6 +365,9 @@ export function settleEntrustVictory(
         return true
     }
     const old = state.entrust.records[run.entrust_id]
+    // Historical star counts alone cannot identify individual unpaid slots.
+    if (freshMainVictory && !sharedVictory && !state.sharedTeamRun && (!old || old.entrust_start_bit !== undefined))
+        grantDungeonStars(tables, state, run, entrust, mask & ~(old?.entrust_start_bit ?? 0))
     const record = {
         ...old,
         entrust_id: run.entrust_id,

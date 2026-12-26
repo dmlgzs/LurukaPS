@@ -504,8 +504,8 @@ export function syncEntrust(c, run) {
         'Shared dungeon snapshot authority is unavailable',
         ErrorCode.GameConfig,
     )
-    const materialStars = run.kind === 'material' ? run.material_star_rewards : null
-    if (materialStars?.length) c.pushBefore('CSProtoEntrustOverStarRewardSync', { data: materialStars })
+    const stars = run.over_star_rewards
+    if (stars?.length) c.pushBefore('CSProtoEntrustOverStarRewardSync', { data: stars })
     if (run.kind === 'crisis') {
         const rewards = crisisOverStarRewardSnapshot(c.state, run)
         if (rewards) {
@@ -547,14 +547,14 @@ export function syncEntrust(c, run) {
         c.pushBefore('CSProtoMultiCampaignInfoSync', {
             camp: [{ ...multi, star: record?.material_star ?? record?.achieved_mask ?? record?.star ?? multi.star }],
         })
-        if (materialStars?.length && record?.material_star === 7)
+        if (run.kind === 'material' && stars?.length && record?.material_star === 7)
             c.pushBefore('CSProtoAutoFKSync', { u32s: [run.dungeon_id] })
         c.pushBefore(
             'CSProtoCurMultiCampaignInfoSync',
             currentEntrustMultiSnapshot(run, active ? multi : { ...multi, status: 1 }),
         )
     }
-    if (materialStars) delete run.material_star_rewards
+    if (stars) delete run.over_star_rewards
     c.pushBefore(
         'SCProtoMultiCampaignPlayerDmgInfoSync',
         c.state.sharedTeamRun && run.map_id === c.state.world.map_id
