@@ -1,5 +1,5 @@
 import { ErrorCode } from './error-codes.js'
-import { requireChestMultiplier, requireChestTime } from './stamina-chest-rules.js'
+import { requireChestMultiplier, requireChestTime, recordChestClaim } from './stamina-chest-rules.js'
 import { ensure } from './handlers/common.js'
 import { repeatDungeon, repeatModeRecord, repeatExtraRewardData, repeatLevelSnapshot } from './repeat-event.js'
 import { getEntrustCatalog } from './entrust.js'
@@ -185,8 +185,7 @@ export function claimRepeatChest(c, times = 1) {
     mode.bonus_reward_daily_count = oldExtra + extras
     mode.bonus_reward_fetch_time = c.now
     update(c, key, record, mode)
-    run.chest_claimed = true
-    run.claim_times = times
+    recordChestClaim(run, times, c.now)
     run.rewards = [...rewards, ...awardedExtra]
     run.stage_index = catalog.stages(run.entrust_id).at(-1).index + 1
     c.mutationSourceRuntime?.complete(c, mutationSource)

@@ -45,3 +45,11 @@ export function requireChestTime(run, chest, now) {
     ensure(Number.isSafeInteger(now) && now >= 0, 'Invalid stamina chest clock', ErrorCode.GameConfig)
     ensure(now < chestDeadline(run, chest), 'Stamina chest expired', ErrorCode.StaminaBoxExpired)
 }
+
+// 9974 times is the paid reward quantity. The type-4 chest counter and
+// 9609 instead report a single opening, even for a three-share payment.
+export function recordChestClaim(run, shares, now) {
+    run.chest_claimed = true
+    run.claim_times = shares
+    run.chest_claimed_at = now
+}

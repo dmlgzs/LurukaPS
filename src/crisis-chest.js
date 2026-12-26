@@ -1,5 +1,5 @@
 import { ErrorCode } from './error-codes.js'
-import { requireChestMultiplier, requireChestTime } from './stamina-chest-rules.js'
+import { requireChestMultiplier, requireChestTime, recordChestClaim } from './stamina-chest-rules.js'
 import { ensure } from './handlers/common.js'
 import { spendCurrency } from './inventory.js'
 import { prepareCrisisKeys } from './crisis-keys.js'
@@ -80,8 +80,7 @@ export function claimCrisisChest(c, request) {
         last_time: c.now,
         rewards: structuredClone(rewards),
     })
-    run.chest_claimed = true
-    run.claim_times = shares
+    recordChestClaim(run, shares, c.now)
     run.rewards = rewards
     return rewards
 }

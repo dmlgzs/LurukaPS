@@ -1,5 +1,5 @@
 import { ErrorCode } from './error-codes.js'
-import { requireChestTime } from './stamina-chest-rules.js'
+import { requireChestTime, recordChestClaim } from './stamina-chest-rules.js'
 import { ensure } from './handlers/common.js'
 import { getEntrustCatalog, entrustChestGivenUp } from './entrust.js'
 import { prepareWeeklyQuota, weeklyQuotaView } from './weekly-dungeons.js'
@@ -116,8 +116,7 @@ export function claimWeeklyChest(c, request) {
         if (cost.itemnum > 0) c.mutationSourceRuntime?.paid(c, mutationSource, index, cost)
     }
     run.rewards = grantStaminaChest(c, rewards, costs, personalFavor)
-    run.chest_claimed = true
-    run.claim_times = 1
+    recordChestClaim(run, 1, c.now)
     run.stage_index = catalog.stages(run.entrust_id, 'weekly').at(-1).index + 1
     c.mutationSourceRuntime?.complete(c, mutationSource)
     return run.rewards

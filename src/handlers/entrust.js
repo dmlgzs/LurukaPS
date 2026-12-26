@@ -42,7 +42,7 @@ import { enterAbyssScene } from './abyss-challenge.js'
 import { reportNpcArenaLoadFinish } from '../npc-kibo-battle.js'
 import { restoreDungeonRestartHeroes } from '../actor-revival.js'
 import { leaveSoloDungeonParty } from '../dungeon-party-return.js'
-import { requireChestMultiplier, requireChestTime } from '../stamina-chest-rules.js'
+import { requireChestMultiplier, requireChestTime, recordChestClaim } from '../stamina-chest-rules.js'
 import {
     getEntrustCatalog,
     entrustInfoSnapshot,
@@ -169,8 +169,7 @@ function claimEntrustChest(c, times = 1) {
     }
     const rewards = [...merged.values()]
     run.rewards = grantStaminaChest(c, rewards, quotedCosts, personalFavor, experience)
-    run.chest_claimed = true
-    run.claim_times = times
+    recordChestClaim(run, times, c.now)
     run.stage_index = catalog.stages(run.entrust_id, run.kind).at(-1).index + 1
     if (run.kind === 'material') notifySoloChestOpening(c, false)
     else {

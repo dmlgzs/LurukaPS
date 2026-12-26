@@ -423,15 +423,18 @@ export function entrustChestSnapshot(tables, state) {
     const run = state.entrust?.run
     if (!run?.battle_complete) return { boxes: [] }
     const chest = getEntrustCatalog(tables).chest(run.entrust_id, run.kind)
+    const multiple = ['material', 'weekly', 'crisis'].includes(run.kind)
+    const claimedAt = run.chest_claimed ? run.chest_claimed_at : undefined
     return {
         boxes: [
             {
                 box_id: chest.id,
                 finish_time:
                     run.chest_claimed || entrustChestGivenUp(tables, run) ? 0 : (run.chest_ready_time ?? run.end_time),
-                map_id: run.map_id,
-                box_count: run.chest_claimed ? (run.claim_times ?? 1) : 0,
-                stage_type: ['material', 'weekly', 'crisis'].includes(run.kind) ? 4 : 1,
+                map_id: state.sharedTeamRun ? run.map_id : 0,
+                box_count: run.chest_claimed ? (multiple && !state.sharedTeamRun ? 1 : (run.claim_times ?? 1)) : 0,
+                ...(claimedAt === undefined ? {} : { box_count_time: claimedAt, up_time: claimedAt }),
+                stage_type: multiple ? 4 : 1,
                 stage_id: run.dungeon_id,
             },
         ],
