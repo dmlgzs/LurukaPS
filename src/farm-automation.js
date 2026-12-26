@@ -3,6 +3,8 @@ import { chooseFarmSeed, storeFarmHarvest } from './farm-storage.js'
 import { farmWorkSlots } from './farm-work-context.js'
 import { homeConstant } from './home-buffs.js'
 import { petView } from './roster-draft.js'
+import { refreshPerennialWater } from './perennial-crops.js'
+import { refreshDnaTrees } from './dna-fruit-trees.js'
 import { cropGrowth, planCropHarvest, planExtraSeed, wateringUpgrade } from './crop-rewards.js'
 import {
     cropBuffs,
@@ -47,12 +49,60 @@ function workers(tables, state) {
 }
 export const farmHasWorkers = (tables, state) => workers(tables, state).length > 0
 
+// Growing and watering overlap for a tree. An unavailable waterer must
+// never hide a harvest from a different worker. Only the root owns a clock.
+function planTree(tables, state, field, since) {
+    const { build, kind } = field,
+        crop = build.crop_info
+    const dna = kind === 3,
+        home = state.home
+    const root = dna ? home.dnaTrees?.roots?.[build.guid] : home.perennialCrops?.[build.guid]
+    field.stage = -1
+    if (
+        root?.version !== 1 ||
+        root.seed_id !== crop.seed_id ||
+        root.suspended ||
+        root.water_suspended ||
+        (dna && home.dnaTrees.owner_id !== state.player.basic_info.id)
+    )
+        return
+    if (crop.state === 1 && root.cycle === 0) {
+        field.stage = 1
+        field.ready = Math.max(since, crop.state_start_time ?? 0)
+        return
+    }
+    if (![2, 3].includes(crop.state) || !(root.cycle > 0)) return
+    if (dna && !root.generated && !home.dnaTreeSchedule?.next_at) return
+    const ready = dna ? root.ready : home.cropOutcomes?.[build.guid]?.ready
+    if (!Number.isSafeInteger(ready) || ready <= 0) return
+    field.stage = 2
+    field.ready = Math.max(since, ready)
+    if (root.generated) return
+    const seed = tables.find('home_seeds', root.cycle_seed_id ?? root.seed_id)
+    const [interval, maximum] = dna
+        ? [root.water_cycle, root.water_max]
+        : String(seed?.needWaterCycle).split('|').map(Number)
+    if (!(interval > 0 && maximum > 0)) return
+    const reset = dna ? root.water_at : root.water_reset_at
+    if (!reset && !(crop.fruit_grow_water_num < maximum)) return
+    const fruitStart = crop.state === 2 ? crop.state_finish_time : crop.state_start_time
+    const waterAt = Math.max(since, fruitStart, reset || 0, (crop.fruit_grow_finish_water_time ?? 0) + interval + 1)
+    if (waterAt < ready) field.waterAt = waterAt
+}
+function advanceTreeClocks(tables, state, at) {
+    // Share the scheduled transitions (including DNA deadline/GUID order).
+    // They can replace build rows; callers must reacquire the working root.
+    refreshPerennialWater(tables, state, at, true)
+    refreshDnaTrees(tables, state, at, true)
+}
+
 // One season of an ordinary crop is about nine reads and writes of the player
 // draft, and a week away can hold tens of thousands of them. They run on plain
 // copies and are written back once. Trees are rare and use the request code.
-function openFarm(tables, state) {
+function openFarm(tables, state, treeFrom) {
     const list = workers(tables, state),
         houses = new Map()
+    if (!list.length) return { workers: list, houses, fields: [], treeFrom }
     for (const worker of list) {
         if (!houses.has(worker.house.guid)) {
             const { seeds, crops } = worker.house.auto_info
@@ -71,9 +121,11 @@ function openFarm(tables, state) {
     for (const build of state.home.builds) {
         const crop = build.crop_info
         if (!crop || !build.locate || build.status !== 1) continue
+        if (crop.main_build_guid && crop.main_build_guid !== build.guid) continue
         const kind = crop.seed_id ? tables.find('home_seeds', crop.seed_id)?.harvestType : 0,
             field = { build, type: crop.field_type, kind, stage: 0, ready: 0, changed: false }
         if (kind === 0) field.stage = crop.main_build_guid ? -1 : 0
+        else if (kind === 2 || kind === 3) planTree(tables, state, field, treeFrom)
         else if (crop.state === 1) Object.assign(field, { stage: 1, ready: crop.state_start_time })
         else if (kind === 1)
             Object.assign(field, {
@@ -81,9 +133,6 @@ function openFarm(tables, state) {
                 ready: crop.state_finish_time + crop.pre_cost_time,
                 plan: state.home.cropOutcomes?.[build.guid],
             })
-        // Ordinary trees keep a sealed ripening time. DNA trees generate their
-        // fruit in the home scene and are left to the client.
-        else if (kind === 2) Object.assign(field, { stage: 2, ready: state.home.cropOutcomes?.[build.guid]?.ready })
         else field.stage = -1
         if (field.stage === 2 && !Number.isSafeInteger(field.ready)) field.stage = -1
         if (kind) {
@@ -92,7 +141,7 @@ function openFarm(tables, state) {
         }
         fields.push(field)
     }
-    return { workers: list, houses, fields }
+    return { workers: list, houses, fields, treeFrom }
 }
 function closeFarm(state, farm) {
     for (const { build, auto_info, changed } of farm.houses.values())
@@ -151,9 +200,18 @@ function nextAction(tables, state, farm, from, next) {
         const free = Math.max(from, next[worker.key] ?? 0),
             stage = stageOf[worker.capacity]
         for (const field of farm.fields) {
-            if (field.stage !== stage) continue
-            if (stage === 0 && !seedFor(tables, state, worker, field.type)) continue
-            const at = Math.max(free, field.ready)
+            const wateringTree = stage === 1 && field.waterAt !== undefined
+            if (!wateringTree && field.stage !== stage) continue
+            const block = worker.house.auto_info.block_id
+            if (block && block !== field.build.locate.block_id) continue
+            let ready = wateringTree ? field.waterAt : field.ready
+            if (stage === 0) {
+                const seed = seedFor(tables, state, worker, field.type)
+                if (!seed) continue
+                if (seed.config.harvestType !== 1) ready = Math.max(ready, farm.treeFrom)
+            }
+            const at = Math.max(free, ready)
+            if (wateringTree && at >= field.ready) continue
             if (!best || at < best.at) best = { at, worker, field }
             if (at === free) break
         }
@@ -214,17 +272,18 @@ function act(tables, state, farm, { at, worker, field }, rng) {
 }
 // Runs all actions due in [ledger.from, to]. Returns the updated ledger, the
 // time of the next action, and whether this pass stopped at its action limit.
-export function advanceFarm(tables, state, ledger, to, rng, limit) {
+export function advanceFarm(tables, state, ledger, to, rng, limit, treeFrom = ledger.from) {
     const next = { ...ledger.next }
     let from = ledger.from,
         actions = 0,
-        farm = openFarm(tables, state)
+        farm = openFarm(tables, state, treeFrom)
     farm.traits = new Map()
     for (;;) {
         const action = nextAction(tables, state, farm, from, next)
         const done = !action || action.at > to
         if (done || actions >= limit) {
             closeFarm(state, farm)
+            if (done && to >= treeFrom) advanceTreeClocks(tables, state, to)
             const live = new Set(farm.workers.map((worker) => worker.key))
             for (const key of Object.keys(next)) if (!live.has(key) || next[key] <= from) delete next[key]
             return {
@@ -237,16 +296,24 @@ export function advanceFarm(tables, state, ledger, to, rng, limit) {
         const { at, worker, field } = action
         if (!act(tables, state, farm, action, rng)) {
             closeFarm(state, farm)
+            if (field.kind === 2 || field.kind === 3) advanceTreeClocks(tables, state, at)
             const c = { state, tables, now: at, randomInt: rng },
-                { home } = state
-            if (worker.capacity === 1001) sowFieldByPet(tables, c, home, field.build, 0, worker)
+                { home } = state,
+                build = home.builds.find((row) => row.guid === field.build.guid)
+            if (worker.capacity === 1001) sowFieldByPet(tables, c, home, build, 0, worker)
             else if (worker.capacity === 1002) {
-                waterField(tables, c, home, field.build, true, worker)
+                waterField(tables, c, home, build, true, worker)
                 // Nobody reports WaterFinish for background work.
-                field.build.crop_info.water_pet = '0'
-            } else if (cropRipe(tables, state, field.build, at))
-                harvestField(tables, c, home, field.build, true, worker)
-            farm = openFarm(tables, state)
+                build.crop_info.water_pet = '0'
+            } else if (field.kind === 3 && !home.dnaTrees.roots[build.guid]?.generated) {
+                // A suspended or unindexed legacy root cannot pay a harvest.
+                // Do not spin on it every worker cooldown before login repair.
+                farm = openFarm(tables, state, treeFrom)
+                farm.fields = farm.fields.filter((candidate) => candidate.build.guid !== build.guid)
+                farm.traits = new Map()
+                continue
+            } else if (cropRipe(tables, state, build, at)) harvestField(tables, c, home, build, true, worker)
+            farm = openFarm(tables, state, treeFrom)
             farm.traits = new Map()
         }
         next[worker.key] = at + worker.cooldown
@@ -254,6 +321,6 @@ export function advanceFarm(tables, state, ledger, to, rng, limit) {
         actions++
     }
 }
-export function nextFarmAction(tables, state, ledger) {
-    return nextAction(tables, state, openFarm(tables, state), ledger.from, ledger.next)?.at ?? null
+export function nextFarmAction(tables, state, ledger, treeFrom = ledger.from) {
+    return nextAction(tables, state, openFarm(tables, state, treeFrom), ledger.from, ledger.next)?.at ?? null
 }

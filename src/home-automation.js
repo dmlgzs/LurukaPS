@@ -29,6 +29,10 @@ export function validateHomeAutomationPolicy(policy) {
             policy.freeStation.types.every((type) => [2, 8, 10, 12, 24].includes(type)) &&
             Number.isSafeInteger(policy.farm?.maxActionsPerPass) &&
             policy.farm.maxActionsPerPass > 0 &&
+            policy.farm.fruitTrees?.userApproved === true &&
+            policy.farm.fruitTrees.workerActions === 'water-harvest-store-repeat' &&
+            policy.farm.fruitTrees.activation === 'first-observed-no-prior-cycles' &&
+            policy.farm.fruitTrees.droughtPenalty === false &&
             Number.isSafeInteger(policy.farm.settleSeconds) &&
             policy.farm.settleSeconds > 0,
         'Invalid home automation policy',
@@ -72,14 +76,27 @@ export function checkpointFarmDeparture(state, now) {
 function ledger(state, now) {
     const saved = state.home.automation
     if (!saved?.version)
-        return { version: 1, nextAt: null, farm: { from: now, next: {} }, labor: {}, free: saved?.free ?? {} }
+        return {
+            version: 1,
+            nextAt: null,
+            treeFrom: now,
+            farm: { from: now, next: {} },
+            labor: {},
+            free: saved?.free ?? {},
+        }
     ensure(
-        saved.version === 1 && uint(saved.farm?.from) && saved.labor && typeof saved.labor === 'object',
+        saved.version === 1 &&
+            uint(saved.farm?.from) &&
+            (saved.treeFrom === undefined || uint(saved.treeFrom)) &&
+            saved.labor &&
+            typeof saved.labor === 'object',
         'Malformed home automation ledger',
         ErrorCode.GameConfig,
     )
     return {
         ...saved,
+        // A pre-upgrade annual farm cursor is not proof of past tree work.
+        treeFrom: saved.treeFrom ?? now,
         farm: { ...saved.farm, next: { ...saved.farm.next } },
         labor: Object.fromEntries(Object.entries(saved.labor).map(([guid, row]) => [guid, { ...row }])),
     }
@@ -109,18 +126,28 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
     let actions = 0
     const farmTo = (at) => {
         // Work left over from a long absence is finished even at home.
-        if ((clientDriven && !next.farm.behind) || at <= next.farm.from) return
-        const result = advanceFarm(tables, state, next.farm, at, rng, policy.farm.maxActionsPerPass - actions)
+        if (at < next.farm.from || (!next.farm.behind && (clientDriven || at === next.farm.from))) return
+        const result = advanceFarm(
+            tables,
+            state,
+            next.farm,
+            at,
+            rng,
+            policy.farm.maxActionsPerPass - actions,
+            next.treeFrom,
+        )
         next.farm = { ...result.ledger, ...(result.limited ? { behind: true } : {}) }
         next.farmAt = result.nextAt
         actions += result.actions
         if (result.actions) state.homeRevision = (state.homeRevision ?? 0) + 1
     }
+    let stoppedAt
     const settleTo = (at) => {
+        farmTo(at)
+        if (next.farm.behind && at >= next.farm.from) at = stoppedAt = next.farm.from
         settleRanches(tables, state, at, rng)
         settleCollections(tables, state, at, rng)
         if (!clientDriven) storeRanchDropsInBackground(tables, state, at)
-        farmTo(at)
     }
     delete next.farmAt
     for (let guard = 0; guard < 100000; guard++) {
@@ -134,6 +161,7 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
         }
         if (!first) break
         settleTo(first.at)
+        if (stoppedAt !== undefined) break
         // The warehouse may have filled up on the way; read the worker again.
         const worker = laborWorkers(tables, state).get(first.guid)
         if (!worker) continue
@@ -142,10 +170,10 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
         retimeRanches(tables, state, first.at)
         retimeCollections(tables, state, first.at)
     }
-    settleTo(now)
+    if (stoppedAt === undefined) settleTo(now)
     for (const [guid, worker] of laborWorkers(tables, state)) {
         const record = next.labor[guid]
-        if (record?.key === worker.key) chargeLabor(state, record, worker, now)
+        if (record?.key === worker.key) chargeLabor(state, record, worker, Math.max(record.from, stoppedAt ?? now))
     }
     const petChanged = satietySignature(state, Object.keys(next.labor)) !== before
     if (petChanged) state.petRevision = (state.petRevision ?? 0) + 1
@@ -209,11 +237,15 @@ function publish(tables, state, next, now, policy, clientDriven) {
         earlier(laborEvent(tables, state, record, worker))
         earlier(laborWireEvent(state, record, worker))
     }
+    if (!clientDriven) {
+        earlier(state.home.perennialWaterSchedule?.next_at || null)
+        earlier(state.home.dnaTreeSchedule?.next_at || null)
+    }
     if (next.farm.behind) at = now + 1
     else if (!clientDriven && farmHasWorkers(tables, state)) {
         // Actions keep their exact times, but a player who is out adventuring
         // does not need a full home update for every single field.
-        const farmAt = next.farmAt === undefined ? nextFarmAction(tables, state, next.farm) : next.farmAt
+        const farmAt = next.farmAt === undefined ? nextFarmAction(tables, state, next.farm, next.treeFrom) : next.farmAt
         if (farmAt !== null) earlier(Math.max(farmAt, now + policy.farm.settleSeconds))
     }
     delete next.farmAt

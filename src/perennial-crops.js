@@ -322,8 +322,8 @@ function inOwnHome(tables, state) {
     }
     return state.world.map_id === homeMaps.get(tables)
 }
-export function perennialWaterDue(tables, state, now) {
-    if (!inOwnHome(tables, state)) return false
+export function perennialWaterDue(tables, state, now, background = false) {
+    if (background ? !state.home?.perennialWaterSchedule?.next_at : !inOwnHome(tables, state)) return false
     const schedule = state.home.perennialWaterSchedule
     ensure(
         schedule.version === 1 &&
@@ -335,8 +335,8 @@ export function perennialWaterDue(tables, state, now) {
     )
     return now >= schedule.next_at
 }
-export function refreshPerennialWater(tables, state, now) {
-    if (!perennialWaterDue(tables, state, now)) return []
+export function refreshPerennialWater(tables, state, now, background = false) {
+    if (!perennialWaterDue(tables, state, now, background)) return []
     ensure(
         uint(now) && object(state.home.perennialCrops),
         'Invalid perennial watering observation',

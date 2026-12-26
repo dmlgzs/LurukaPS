@@ -383,7 +383,7 @@ export function clearDnaTree(state, guid) {
     delete root.roots[guid]
     schedule(state)
 }
-function ownHome(tables, state) {
+function ownHome(tables, state, background) {
     if (!state.home?.dnaTreeSchedule?.next_at) return false
     if (
         state.home.dnaTrees?.version !== 1 ||
@@ -392,6 +392,7 @@ function ownHome(tables, state) {
         !object(state.home.dnaTrees.counters)
     )
         return false
+    if (background) return true
     if (!homeMaps.has(tables))
         homeMaps.set(tables, Number(tables.get('game').find((r) => r.title === 'HOME_ID')?.value))
     return state.world.map_id === homeMaps.get(tables)
@@ -406,8 +407,8 @@ export function dnaTreePersistence(options) {
             (typeof original === 'function' ? original(draft, base) : !!original),
     }
 }
-export function dnaTreesDue(tables, state, now) {
-    if (!ownHome(tables, state)) return false
+export function dnaTreesDue(tables, state, now, background = false) {
+    if (!ownHome(tables, state, background)) return false
     const s = state.home.dnaTreeSchedule
     ensure(
         s.version === 1 && positive(s.next_at) && Array.isArray(s.entries) && s.entries[0]?.at === s.next_at,
@@ -416,8 +417,8 @@ export function dnaTreesDue(tables, state, now) {
     )
     return now >= s.next_at
 }
-export function refreshDnaTrees(tables, state, now) {
-    if (!dnaTreesDue(tables, state, now)) return []
+export function refreshDnaTrees(tables, state, now, background = false) {
+    if (!dnaTreesDue(tables, state, now, background)) return []
     const home = state.home,
         original = ledger(state),
         next = {

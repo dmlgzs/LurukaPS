@@ -13,6 +13,12 @@
     },
     "farm": {
         "driver": "client-while-in-home-server-otherwise",
+        "fruitTrees": {
+            "userApproved": true,
+            "workerActions": "water-harvest-store-repeat",
+            "activation": "first-observed-no-prior-cycles",
+            "droughtPenalty": false
+        },
         "cooldowns": ["HOME_PET_AUTOSOW_COOLDOWN", "HOME_PET_AUTOWATER_COOLDOWN", "HOME_PET_AUTOHARVEST_COOLDOWN"],
         "maxActionsPerPass": 8000,
         "settleSeconds": 60
@@ -26,6 +32,6 @@
     "todo": [
         "The user asked for automatic dispatch, offline farm work and satiety. The official server cadence, building priority and feeding order are not recovered; the rules above follow current client code and tables where they exist and are local otherwise.",
         "HOME_PET_OFFLINE_WORK_INTERVAL and HOME_PET_AUTO*_COST have no recovered consumer or unit and are not used.",
-        "Repeated watering and DNA fruit generation of trees still happen only while the player is in the home scene."
+        "LOCAL: off-scene tree work follows the same deadlines, food, storage and per-pass action cap as fields. Validate official offline timing, excess yields and drought effects separately."
     ]
 }

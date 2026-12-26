@@ -127,6 +127,7 @@ function fixture({ pets = {}, food = 0, seeds = 0, builds = [], fields = 3, tech
         state,
         build,
         pet,
+        game,
         guids,
         now: () => now,
         wait: (n) => (now += n),
@@ -253,6 +254,164 @@ test('first fruit growth publishes state 3 and keeps it on subsequent watering d
         assert.equal(reset.state_finish_time, original.ready)
         assert.deepEqual(f.state().home.cropOutcomes[100], original)
     } finally {
+        f.close()
+    }
+})
+
+function orchard(food) {
+    const f = fixture({
+        fields: 0,
+        pets: { water: farmers.water, harvest: farmers.harvest },
+        food,
+        builds: [
+            orchardField(100),
+            orchardField(101, 1),
+            orchardField(102, 0, 1),
+            orchardField(103, 1, 1),
+            orchardField(104, 3),
+        ],
+    })
+    f.edit((s) =>
+        grantRewards(
+            tables,
+            s,
+            [310970, 311914].map((itemid) => ({ itemtype: 3, itemid, itemnum: 1 })),
+        ),
+    )
+    f.call('FieldPlant', {
+        plant_info: [
+            { build_guid: 100, seed_id: 310970, follower_build_guids: [101, 102, 103] },
+            { build_guid: 104, seed_id: 311914 },
+        ],
+    })
+    for (const build_guid of [100, 104]) {
+        f.call('FieldWater', { build_guid })
+        f.call('WaterFinish', { build_guid })
+    }
+    for (const [name, work_type] of [
+        ['water', 1002],
+        ['harvest', 1003],
+    ])
+        f.call('ChoseAutoWorkPet', { build_guid: 20, work_type, pet_guid: f.guids[name] })
+    f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+    return f
+}
+test('orchard workers water away from home and harvest two sealed rounds offline without duplicating storage', () => {
+    const f = orchard(1000)
+    try {
+        const base = f.now(),
+            ready = base + 48 * 3600
+        const dna = () => f.state().home.dnaTrees.roots[100]
+        const ordinary = () => f.state().home.cropOutcomes[104]
+        const stored = () => f.build(20).auto_info.crops ?? []
+        const dnaCount = () =>
+            stored()
+                .filter((r) => tables.find('pet_feed_item', r.itemid)?.type === 3)
+                .reduce((sum, r) => sum + r.itemnum, 0)
+        const sealed = structuredClone(ordinary())
+        assert.equal(dna().ready, ready)
+        assert.equal(sealed.ready, ready)
+        f.wait(24 * 3600 + 21)
+        f.tick()
+        assert.equal(f.build(100).crop_info.fruit_grow_finish_water_time, base + 86400)
+        assert.equal(f.build(104).crop_info.fruit_grow_finish_water_time, base + 86420)
+        assert.equal(f.build(100).crop_info.water_pet, '0')
+        assert.deepEqual(ordinary(), sealed)
+        assert.equal(dna().generated, undefined)
+        assert.equal(stored().length, 0)
+        f.wait(ready + 86400 + 6 - f.now())
+        f.relogin()
+        assert.equal(dna().cycle, 3)
+        assert.equal(ordinary().cycle, 3)
+        assert.equal(dna().ready, ready + 2 * 86400)
+        assert.equal(ordinary().ready, ready + 2 * 86400 + 5)
+        assert.equal(dnaCount(), 2)
+        assert.equal(f.state().home.dnaTrees.revision, 2)
+        for (const item of sealed.rewards) assert(total(stored(), item.itemid) >= item.itemnum)
+        for (const id of [100, 104]) assert.equal(f.state().home.fruitTreeStars.roots[id].last_cycle, 2)
+        for (const id of [101, 102, 103]) assert.equal(f.build(id).crop_info.main_build_guid, 100)
+        assert(f.build(30).pet_canteen.food_value < 1000)
+        const saved = structuredClone(stored())
+        f.relogin()
+        assert.deepEqual(stored(), saved)
+        f.call('GetAutoWorkCropReward', { u32: 20 })
+        assert.equal(stored().length, 0)
+    } finally {
+        f.close()
+    }
+})
+test('orchard maturation does not employ hungry workers or backfill a legacy cursor', () => {
+    const f = orchard(0)
+    try {
+        f.wait(72 * 3600)
+        f.relogin()
+        assert(f.pet('water').work_pause && f.pet('harvest').work_pause)
+        const root = f.state().home.dnaTrees.roots[100]
+        assert(root.generated)
+        assert.equal(root.cycle, 1)
+        assert.equal(f.state().home.cropOutcomes[104].cycle, 1)
+        assert.equal(f.build(20).auto_info.crops?.length ?? 0, 0)
+        f.edit((s) => {
+            delete s.home.automation.treeFrom
+            grantRewards(tables, s, [{ itemtype: 3, itemid: 306000, itemnum: 200 }])
+        })
+        f.call('AddPetFood', { build_guid: 30, operate_type: 1, items: [{ itemid: 306000, itemnum: 200 }] })
+        f.edit((s) => {
+            delete s.home.automation.treeFrom
+        })
+        f.wait(3600)
+        f.relogin()
+        assert.equal(f.state().home.automation.treeFrom, f.now())
+        assert.equal(f.state().home.dnaTrees.roots[100].cycle, 2)
+        assert.equal(
+            f.state().home.dnaTrees.roots[100].ready,
+            f.now() + 86400,
+            'a pre-update fruit is picked now, not at its old maturity',
+        )
+        assert.equal(
+            f.state().home.cropOutcomes[104].cycle,
+            1,
+            'second root still waits for the shared harvest cooldown',
+        )
+        assert.equal(f.state().home.dnaTrees.revision, 1)
+    } finally {
+        f.close()
+    }
+})
+
+test('orchard catch-up resumes from a capped pass and rolls back a failed home sync', () => {
+    const f = orchard(1000),
+        encode = protocol.encode
+    try {
+        const policy = f.game.homeAutomationPolicy
+        f.game.homeAutomationPolicy = { ...policy, farm: { ...policy.farm, maxActionsPerPass: 1 } }
+        f.wait(48 * 3600 + 15)
+        const before = structuredClone(f.state().home)
+        protocol.encode = function (name, ...args) {
+            if (name === protocol.byId.get(6102).rsp) throw Error('orchard-home-sync')
+            return encode.call(this, name, ...args)
+        }
+        assert.throws(() => f.tick(), /orchard-home-sync/)
+        assert.deepEqual(f.state().home, before)
+        protocol.encode = encode
+        f.tick()
+        assert(f.state().home.automation.farm.behind)
+        assert.equal(f.state().home.dnaTrees.roots[100].cycle, 1)
+        assert.equal(f.state().home.automation.farm.from, before.dnaTrees.roots[100].ready - 86400)
+        assert(
+            Object.values(f.state().home.automation.labor).every(
+                (row) => row.from <= f.state().home.automation.farm.from,
+            ),
+        )
+        f.game.homeAutomationPolicy = policy
+        f.wait(1)
+        f.tick()
+        assert(!f.state().home.automation.farm.behind)
+        assert.equal(f.state().home.dnaTrees.roots[100].cycle, 2)
+        assert.equal(f.state().home.cropOutcomes[104].cycle, 2)
+        assert.equal(f.state().home.dnaTrees.revision, 1)
+    } finally {
+        protocol.encode = encode
         f.close()
     }
 })
