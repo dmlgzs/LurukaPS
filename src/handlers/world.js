@@ -14,7 +14,12 @@ import { publishWorldCampaignClock } from '../world-campaign-clock.js'
 import { pendingChargeActors, publishMountCooldowns, publishReadyChargeCooldowns } from '../hero-cooldowns.js'
 import { savedWorldObjectSnapshot } from '../saved-world-objects.js'
 import { worldPositionPayload } from '../world-position-payload.js'
-import { beginMountActionLifecycle, endMountActionLifecycle, isExitedMountAction } from '../mount-action-lifecycle.js'
+import {
+    beginMountActionLifecycle,
+    endMountActionLifecycle,
+    isCurrentMountAction,
+    isExitedMountAction,
+} from '../mount-action-lifecycle.js'
 import { recoverFallPosition, acceptFallRecoveryMovement, resetFallRecoveryScope } from '../fall-recovery.js'
 import {
     resetPlayerBattleRelations,
@@ -777,7 +782,7 @@ export function registerWorld(on) {
             wasMounted = w.status === 1 || (previousMount && previousMount !== '0') || !!w.mount_status,
             leavingMount = r.status !== 1 && wasMounted
         delete w.lastMountMetadata // Retire the withdrawn client-identity compatibility state.
-        let notifySelection = false
+        let entering = false
         if (r.status === 1) {
             delete w.pendingMountExit
             const { mount, vehicle } = ownedMount(c.tables, c.state, arg)
@@ -789,18 +794,25 @@ export function registerWorld(on) {
                 ErrorCode.GameConfig,
             )
             ensure(scene.mountAvailable > 0, 'Scene cannot mount', ErrorCode.SceneCantMount)
+            // A repeated 9117 for this live ride must not erase the movement
+            // mode already accepted by 9116 or restart the actor's cooldowns.
+            const recorded = r.doRecord && recordMountChoice(c.tables, c.state, mount)
+            const selectionChanged = c.state.mountRideId !== mount.guid || recorded
+            c.state.mountRideId = mount.guid
+            entering = w.status !== 1 || previousMount !== mount.guid
+            if (!entering && isCurrentMountAction(c, mount.guid)) {
+                if (selectionChanged) c.pushBefore('CSProtoRideMountInfo', mountSelection(c.state))
+                return {}
+            }
             beginMountActionLifecycle(c, mount)
             syncGroupControl(c)
             w.mount = mount.guid
-            if (!vehicle && mount.guid !== previousMount) {
+            if (!vehicle && entering) {
                 publishMountSpeed(c, mount)
                 publishMountCooldowns(c, mount.guid)
             }
             // DEFAULT until this ride's client reports its movement mode.
-            w.mount_status = 0
-            const recorded = r.doRecord && recordMountChoice(c.tables, c.state, mount)
-            notifySelection = previousMount !== mount.guid || c.state.mountRideId !== mount.guid || recorded
-            c.state.mountRideId = mount.guid
+            if (entering) w.mount_status = 0
         } else {
             endMountActionLifecycle(c.state, w.map_id, c)
             w.mount = '0'
@@ -814,12 +826,12 @@ export function registerWorld(on) {
         // client's MountId even if scene cleanup already cleared our field.
         const syncBefore = r.status === 1 || r.status === 0 || leavingMount
         const statusContext = syncBefore ? { ...c, push: c.pushBefore } : c
-        if (w.mount !== previousMount || (syncBefore && r.status !== 1)) playerStatusSync(statusContext, 17)
+        if (entering || (syncBefore && r.status !== 1)) playerStatusSync(statusContext, 17)
         playerStatusSync(statusContext, 25)
         if (previousMount !== w.mount) publishMountCooldowns(c, previousMount)
         // The mount store must see even a fresh re-entry onto the same
         // selected pet before completing the client's ride callback.
-        if (notifySelection) c.pushBefore('CSProtoRideMountInfo', mountSelection(c.state))
+        if (r.status === 1) c.pushBefore('CSProtoRideMountInfo', mountSelection(c.state))
         return {}
     })
     on('WorldMapPlayerPlayerAction', (c, r) => {
