@@ -2,6 +2,7 @@ import { combatEntityView } from './combat-enemy-lifecycle.js'
 import { petFavorConstant } from './pet-favor.js'
 import { grantBattleProgress } from './battle-actor-progress.js'
 import { rewardSource } from './reward-source.js'
+import { displayRewardItem } from './reward-display.js'
 
 // 10729 reports each kill even at the daily cap. Currency 5 is presentation
 // metadata here. The actual gain is carried by individual 6517 records.
@@ -19,8 +20,8 @@ export function settleDungeonPetFavor(c, deaths, objectIds, { trial = false } = 
         if (!reward) {
             const itemnum = petFavorConstant(tables, 'BATTLE_DROP_PET_FAVORABILITY')
             if (!itemnum) return
-            const item = { itemtype: 10, itemid: 5, itemnum, sort_arg1: 2 }
-            reward = { src: rewardSource(tables, 'dungeonPetFavor'), rewards: [{ ...item, display_items: [item] }] }
+            const item = displayRewardItem(tables, { itemtype: 10, itemid: 5, itemnum })
+            reward = { src: rewardSource(tables, 'dungeonPetFavor'), rewards: [item] }
         }
         c.push('CSProtoFightReward', { obj_id: id, reason: 0, rewards: reward })
         amount += reward.rewards[0].itemnum

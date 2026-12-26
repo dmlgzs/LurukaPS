@@ -1,5 +1,6 @@
 import policy from '../configs/world-enemy-rewards-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
+import { displayRewards } from './reward-display.js'
 import { ensure } from './handlers/common.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { worldView } from './world-object-draft.js'
@@ -112,18 +113,14 @@ function worldRewards(c, value, progress) {
     receipt.rewards = [...bonus, ...receipt.rewards]
     return receipt
 }
-function displayItem(item) {
-    const row = item.itemtype === 10 ? { ...item, sort_arg1: 2 } : item
-    return { ...row, display_items: [row] }
-}
 function rewardPacket(tables, receipt) {
     const src = rewardSource(tables, 'worldEnemyKill')
     const particles = receipt.levelRewards?.granted
     return {
         obj_id: receipt.uid,
         reason: receipt.kind === 'capture' ? 1 : 0,
-        rewards: { src, rewards: receipt.rewards.map(displayItem) },
-        ...(particles?.length ? { element_rewards: { src, rewards: particles.map(displayItem) } } : {}),
+        rewards: { src, rewards: displayRewards(tables, receipt.rewards) },
+        ...(particles?.length ? { element_rewards: { src, rewards: displayRewards(tables, particles) } } : {}),
     }
 }
 // Only the first successful 11224 may display the committed roll. This path

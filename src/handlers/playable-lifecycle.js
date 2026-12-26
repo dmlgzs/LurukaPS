@@ -20,6 +20,7 @@ import fs from 'node:fs'
 import { ensure, syncPlayer } from './common.js'
 import { spend, spendCurrency } from '../inventory.js'
 import { rewardSource } from '../reward-source.js'
+import { displayRewards } from '../reward-display.js'
 import { WorldObjectCatalog } from '../world-objects.js'
 import { TaskGraphs, nodeConditions } from '../tasks.js'
 import { grantRewards, parseRewards } from '../rewards.js'
@@ -357,7 +358,10 @@ export function registerPlayableLifecycle(on, tables) {
         return {
             play,
             pos: c.state.world.pos,
-            rewards: { rewards, ...(rewards.length ? { src: rewardSource(tables, 'playableStep') } : {}) },
+            rewards: {
+                rewards: displayRewards(tables, rewards),
+                ...(rewards.length ? { src: rewardSource(tables, 'playableStep') } : {}),
+            },
             drop_id: dropIds,
         }
     })
@@ -449,7 +453,10 @@ export function registerPlayableLifecycle(on, tables) {
         }
         return {
             play_id: row.id,
-            rewards: { rewards, ...(rewards.length ? { src: rewardSource(tables, 'playableScoreReward') } : {}) },
+            rewards: {
+                rewards: displayRewards(tables, rewards),
+                ...(rewards.length ? { src: rewardSource(tables, 'playableScoreReward') } : {}),
+            },
             drop_id: awarded,
         }
     })

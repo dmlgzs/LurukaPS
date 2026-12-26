@@ -9,6 +9,20 @@ test('captured field chest and playable score claim use source120 without changi
         decode = (frames, id) =>
             f.protocol.decode(f.protocol.byId.get(id).rsp, frames.find((p) => p.id === id).payload),
         assertOwned = (rewards, before) => {
+            for (const item of rewards) {
+                const { itemtype, itemid, itemnum, sort_arg1, sort_arg2 } = item
+                const row = f.tables.find({ 3: 'common_item', 10: 'currency', 15: 'accessory' }[itemtype], itemid)
+                assert.equal(sort_arg1, itemtype === 10 ? row.quality : row.rarity)
+                assert.equal(sort_arg2, itemtype === 10 ? 0 : row.type)
+                assert.equal(item.display_items.length, 1)
+                const [card] = item.display_items
+                assert.deepEqual(
+                    [card.itemtype, card.itemid, card.itemnum, card.sort_arg1, card.sort_arg2],
+                    [itemtype, itemid, itemnum, sort_arg1, sort_arg2],
+                )
+                assert.equal(card.guid ?? '0', '0')
+                assert.deepEqual(card.display_items, [])
+            }
             const equipment = rewards.filter((item) => item.itemtype === 15)
             assert(equipment.length > 0)
             const ownedItems = f.state().ornaments ?? []

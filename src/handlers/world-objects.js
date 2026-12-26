@@ -10,6 +10,7 @@ import { wildEggReward, recordWildEggAward } from '../wild-eggs.js'
 import { petPuzzleRule } from '../pet-puzzles.js'
 import { registerWorldElevator } from './world-elevator.js'
 import { rewardSource } from '../reward-source.js'
+import { displayRewards } from '../reward-display.js'
 import { readDraftField } from '../dirty-rows.js'
 import { ensure, syncPlayer } from './common.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
@@ -504,7 +505,12 @@ export function registerWorldObjects(on, tables) {
                 rewards: {
                     // Current official book pickup publishes11025 ownership but
                     // leaves type28 out of9133's drop/reward presentation list.
-                    rewards: astraxiomPresentation ? [] : rewards.filter((reward) => reward.itemtype !== 28),
+                    rewards: astraxiomPresentation
+                        ? []
+                        : displayRewards(
+                              tables,
+                              rewards.filter((reward) => reward.itemtype !== 28),
+                          ),
                     src: rewardSource(
                         c.tables,
                         isFieldChest(c.tables, c.state.world.map_id, spawner) ? 'worldChest' : 'worldObjectInteract',
@@ -536,7 +542,7 @@ export function registerWorldObjects(on, tables) {
                 completedBreakables.push(currentWire)
             output[output.length - 1].obj = currentWire
             if (entrustRewards.length) {
-                output[output.length - 1].rewards.rewards.push(...entrustRewards)
+                output[output.length - 1].rewards.rewards.push(...displayRewards(tables, entrustRewards))
                 awarded = true
             }
         }

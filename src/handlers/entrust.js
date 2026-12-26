@@ -20,6 +20,7 @@ import {
 } from '../multiple-material-story.js'
 import { ErrorCode } from '../error-codes.js'
 import { rewardSource } from '../reward-source.js'
+import { displayRewards } from '../reward-display.js'
 import { teachingGroupCompleted } from '../teaching-completion.js'
 import { grantStaminaChest, staminaChestExperience } from '../stamina-chest-experience.js'
 import { materialDungeonSnapshot, materialDungeonUnlocked } from '../material-dungeons.js'
@@ -501,6 +502,14 @@ export function advanceEntrustCombat(c, deadGroups = new Set(), ownedDeaths) {
     return true
 }
 
+function pushStarRewards(c, stars) {
+    const data = stars.map((row) => ({
+        ...row,
+        rewards: { ...row.rewards, rewards: displayRewards(c.tables, row.rewards.rewards) },
+    }))
+    c.pushBefore('CSProtoEntrustOverStarRewardSync', { data })
+}
+
 export function syncEntrust(c, run) {
     ensure(
         !(c.state.sharedTeamRun && run.map_id === c.state.world.map_id) || c.sharedTeamRuns,
@@ -508,13 +517,13 @@ export function syncEntrust(c, run) {
         ErrorCode.GameConfig,
     )
     const stars = run.over_star_rewards
-    if (stars?.length) c.pushBefore('CSProtoEntrustOverStarRewardSync', { data: stars })
+    if (stars?.length) pushStarRewards(c, stars)
     if (run.kind === 'crisis') {
         const rewards = crisisOverStarRewardSnapshot(c.state, run)
         if (rewards) {
             // Populate the distinct settlement reward cache before status4
             // makes MultipleSettlementComponent open its result page.
-            c.pushBefore('CSProtoEntrustOverStarRewardSync', rewards)
+            pushStarRewards(c, rewards.data)
             markCrisisOverStarRewardSent(c.state, run)
         }
     }
@@ -1043,20 +1052,24 @@ export function registerEntrust(on, tables) {
             c.sharedTeamRuns.recoverPersonalVictory(c)
             c.sharedTeamRuns.requirePersonalVictory(c)
         }
+        let rewards
         if (run?.kind === 'weekly') {
             const wasClaimed = run.chest_claimed
-            const rewards = claimWeeklyChest(c, r)
+            rewards = claimWeeklyChest(c, r)
             if (c.state.sharedTeamRun) c.pushBefore('SCProtoMultiCampaignFinishInfoSync', { reward_claimed_num: 1 })
             else notifySoloChestOpening(c, wasClaimed)
             syncPlayer({ ...c, push: c.pushBefore })
             syncEntrustStage(c)
-            return { reward: { rewards, src: rewardSource(c.tables, 'staminaChest') }, extra_reward: { rewards: [] } }
+        } else {
+            ensure(run && r.box_id === catalog.chest(run.entrust_id, run.kind).id, 'Invalid entrust chest claim')
+            ensureEntrustSceneObjects(tables, c.state, c.now)
+            rewards = claimEntrustChest(c, r.times)
         }
-        ensure(run && r.box_id === catalog.chest(run.entrust_id, run.kind).id, 'Invalid entrust chest claim')
-        ensureEntrustSceneObjects(tables, c.state, c.now)
+        const src = rewardSource(c.tables, 'staminaChest')
+        const extra = c.repeatExtraRewards ?? []
         return {
-            reward: { rewards: claimEntrustChest(c, r.times), src: rewardSource(c.tables, 'staminaChest') },
-            extra_reward: { rewards: c.repeatExtraRewards ?? [], src: rewardSource(c.tables, 'staminaChest') },
+            reward: { rewards: displayRewards(tables, rewards), src },
+            extra_reward: { rewards: displayRewards(tables, extra), ...(extra.length ? { src } : {}) },
         }
     })
     on('StaminaBoxGiveUp', (c, r) => {

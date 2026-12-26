@@ -135,6 +135,13 @@ test('ordinary static world kills and capture use current reward packets once pe
         assert.deepEqual(paid[0].element_rewards.rewards.map(fields), [{ itemtype: 10, itemid: 706, itemnum: 4 }])
         assert.equal(paid[0].rewards.src, 79)
         assert.equal(paid[0].element_rewards.src, 79)
+        for (const item of [...paid[0].rewards.rewards, ...paid[0].element_rewards.rewards]) {
+            const row = f.tables.find(item.itemtype === 3 ? 'common_item' : 'currency', item.itemid)
+            assert.equal(item.sort_arg1, row.rarity ?? row.quality)
+            assert.equal(item.sort_arg2, row.type ?? 0)
+            assert.equal(item.display_items.length, 1)
+            assert.equal(item.display_items[0].itemnum, item.itemnum)
+        }
         assert.equal(f.state().player.basic_info.gold, before.state.player.basic_info.gold + 8)
         assert.equal(actor(f.state()).fight_favorability_exp, 100)
         assert.equal(actor(f.state()).favorability_exp, 1)

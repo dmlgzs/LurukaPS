@@ -161,6 +161,19 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.equal(history.status, 4)
         assert.equal(history.star, 7, 'claiming does not erase historical star facts')
         assert(reward.reward.rewards.length > 0)
+        assert.equal(reward.extra_reward.src ?? 0, 0)
+        for (const item of reward.reward.rewards) {
+            const [card] = item.display_items
+            assert.equal(item.display_items.length, 1)
+            assert.deepEqual([card.itemtype, card.itemid, card.itemnum], [item.itemtype, item.itemid, item.itemnum])
+            const sort =
+                item.itemtype === 10
+                    ? [2, 0]
+                    : [f.tables.find('common_item', item.itemid).rarity, f.tables.find('common_item', item.itemid).type]
+            assert.deepEqual([item.sort_arg1, item.sort_arg2], sort)
+            assert.deepEqual([card.sort_arg1, card.sort_arg2], sort)
+        }
+        assert(f.run().rewards.every((item) => item.display_items === undefined))
         assert.equal(reward.reward.rewards.find((r) => r.itemtype === 10 && r.itemid === 2).itemnum, 3200)
         assert.equal(reward.reward.rewards.find((r) => r.itemtype === 10 && r.itemid === 10).itemnum, 400)
         assert.equal(reward.reward.rewards.find((r) => r.itemtype === 10 && r.itemid === 11).itemnum, 200)

@@ -53,6 +53,14 @@ test('new material stars grant once before settlement, notify auto battle once, 
             rewards = read(won, 'CSProtoEntrustOverStarRewardSync')
         assert.equal(f.run().battle_complete, true)
         assert.equal(rewards.length, 1)
+        for (const row of rewards[0].data) {
+            const item = row.rewards.rewards[0]
+            const [card] = item.display_items
+            assert.deepEqual(
+                [card.itemid, card.itemnum, card.sort_arg1, card.sort_arg2],
+                [400001, item.itemnum, 1, 400],
+            )
+        }
         assert.deepEqual(
             rewards[0].data.map((r) => r.rewards.src),
             [107, 107, 107],

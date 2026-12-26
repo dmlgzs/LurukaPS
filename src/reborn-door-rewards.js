@@ -1,6 +1,7 @@
 import { WorldObjectCatalog } from './world-objects.js'
 import { grantRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
+import { displayRewards } from './reward-display.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { grantRebornDoorLevelRewards } from './reborn-door-level-rewards.js'
@@ -61,9 +62,14 @@ export function grantRebornDoorKillRewards(c, uid, actor, generation) {
         packet: {
             obj_id: uid,
             reason: KILL_REWARD_REASON,
-            rewards: { rewards, ...(source ? { src: source } : {}) },
+            rewards: { rewards: displayRewards(c.tables, rewards), ...(source ? { src: source } : {}) },
             ...(levelRewards?.granted.length
-                ? { element_rewards: { rewards: levelRewards.granted, ...(source ? { src: source } : {}) } }
+                ? {
+                      element_rewards: {
+                          rewards: displayRewards(c.tables, levelRewards.granted),
+                          ...(source ? { src: source } : {}),
+                      },
+                  }
                 : {}),
         },
     }
@@ -90,7 +96,10 @@ export function grantRebornDoorCaptureRewards(c, uid, actor, generation) {
                   obj_id: uid,
                   reason: CAPTURE_REWARD_REASON,
                   rewards: { rewards: [] },
-                  element_rewards: { rewards: levelRewards.granted, ...(source ? { src: source } : {}) },
+                  element_rewards: {
+                      rewards: displayRewards(c.tables, levelRewards.granted),
+                      ...(source ? { src: source } : {}),
+                  },
               }
             : undefined,
     }
