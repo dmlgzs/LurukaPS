@@ -218,9 +218,9 @@ export function registerWorldObjects(on, tables) {
         if (worldView(c.state) == null) c.state.worldObjects = {}
         const output = [],
             points = [],
-            completedBreakables = []
+            completedBreakables = new Map()
         const unlocked = new Set()
-        let awarded = false,
+        let needsPlayerSnapshot = false,
             regionalPuzzleChanged = false
         for (const input of requested) {
             const id = input.obj?.obj_id,
@@ -478,7 +478,10 @@ export function registerWorldObjects(on, tables) {
                         recordWildEggAward(c.state, receipt)
                         claims.wild_egg_v1 = receipt
                     }
-                    awarded = true
+                    // Plain material grants are covered by the dispatcher's
+                    // pre-reply bag delta. Keep other grants in a mixed batch.
+                    if (!collectionMode || !rewards.length || rewards.some((r) => r.itemtype !== 3))
+                        needsPlayerSnapshot = true
                 }
                 if (!collectionMode) claims[full ? 'complete' : stageKey] = true
                 if (!collection.finalOnly) record.last_reward_step = Math.max(old.last_reward_step ?? 0, step)
@@ -562,38 +565,40 @@ export function registerWorldObjects(on, tables) {
             }
             if (
                 spawner.objectType === 12 &&
+                !currentWire.across_day &&
                 row.keepOnComplete === 0 &&
                 currentWire.complete &&
-                currentWire.active === false &&
-                old.active !== false
+                currentWire.active === false
             )
-                completedBreakables.push(currentWire)
+                completedBreakables.set(id, currentWire)
             output[output.length - 1].obj = currentWire
             if (entrustRewards.length) {
                 output[output.length - 1].rewards.rewards.push(...displayRewards(tables, entrustRewards))
-                awarded = true
+                needsPlayerSnapshot = true
             }
         }
-        const worldStateObjects = [...points, ...completedBreakables]
+        const worldStateObjects = [...points, ...completedBreakables.values()]
         if (worldStateObjects.length) {
             //9133 is consumed by DropItemManager for rewards only.9103 updates
             //ServerMap and MapObjSyncComponent.SetStateComplete in the scene.
-            c.pushBefore('CSProtoWorldMapSync', {
-                cmd: 2,
-                map_id: c.state.world.map_id,
-                map_info: {
-                    creator_id: c.id,
+            c.pushWorldObjects(
+                {
+                    cmd: 2,
                     map_id: c.state.world.map_id,
-                    exist: true,
-                    area_id: c.state.world.area_id,
-                    objs: worldStateObjects,
+                    map_info: {
+                        creator_id: c.id,
+                        map_id: c.state.world.map_id,
+                        exist: true,
+                        area_id: c.state.world.area_id,
+                        objs: worldStateObjects,
+                    },
                 },
-            })
+                { before: true },
+            )
         }
-        // Official book/chest interactions publish a separate9103 after9133.
-        // Its obj field is what updates ServerMap;9133 only presents rewards.
-        // Deduplicate batched final reports and preserve the earlier point /
-        // breakable notifications without publishing them twice.
+        // Daily resources, books and chests publish 9103 after 9133. The
+        // inactive transition can immediately select the next tracked node.
+        // Keep point and non-daily breakable notifications in their old order.
         const alreadySynced = new Set(worldStateObjects.map((obj) => obj.obj_id)),
             completedObjects = [
                 ...new Map(
@@ -603,19 +608,15 @@ export function registerWorldObjects(on, tables) {
                 ).values(),
             ]
         if (completedObjects.length)
-            c.push(
-                'CSProtoWorldMapSync',
-                {
-                    cmd: 2,
+            c.pushWorldObjects({
+                cmd: 2,
+                map_id: c.state.world.map_id,
+                map_info: {
+                    creator_id: c.id,
                     map_id: c.state.world.map_id,
-                    map_info: {
-                        creator_id: c.id,
-                        map_id: c.state.world.map_id,
-                        objs: completedObjects,
-                    },
+                    objs: completedObjects,
                 },
-                { worldObjectsOnly: true },
-            )
+            })
         if (unlocked.size) {
             const prior = readDraftField(c.state, 'worldCollectedIds') ?? []
             for (const id of prior) unlocked.delete(id)
@@ -629,7 +630,7 @@ export function registerWorldObjects(on, tables) {
             const exploration = observeWorldPointExploration(c.tables, c.state, c.now)
             if (exploration) c.pushBefore('CSProtoWorldExplorationSync', exploration)
         }
-        if (awarded) syncPlayer({ ...c, push: c.pushBefore })
+        if (needsPlayerSnapshot) syncPlayer({ ...c, push: c.pushBefore })
         if (regionalPuzzleChanged) {
             const exploration = observeRegionalPuzzleExploration(c.tables, c.state, c.now)
             if (exploration) c.pushBefore('CSProtoWorldExplorationSync', exploration)

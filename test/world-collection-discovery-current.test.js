@@ -104,9 +104,35 @@ test('9133 sends new collection ids in 9126 only on successful collection and re
         }
         assert(!f.state().worldCollectedIds?.length)
         assert(!f.state().worldObjects['100:400613']?.complete)
-        const frames = collect(400613)
+        const projected = []
+        f.protocol.encode = function (type, data, ...args) {
+            if (type === f.protocol.byId.get(5008).rsp && (data.heros_info || data.group_mgrs)) projected.push(type)
+            return encode.call(this, type, data, ...args)
+        }
+        let frames
+        try {
+            frames = collect(400613)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(projected, [])
         assert.deepEqual(ids(frames), [4003])
-        assert(frames.findIndex((p) => p.id === mark.id) < frames.findIndex((p) => p.id === 9133))
+        const ack = frames.findIndex((p) => p.id === 9133)
+        assert(frames.findIndex((p) => p.id === mark.id) < ack)
+        const bag = frames.find((p) => p.id === 5008)
+        assert(bag && frames.indexOf(bag) < ack)
+        const delta = f.protocol.decode(f.protocol.byId.get(bag.id).rsp, bag.payload)
+        assert(delta.sbag_infos.items.some((item) => item.itemid === 400401 && item.itemnum > 0))
+        assert(!frames.some((p) => p.id === 11055))
+        const scene = frames.filter((p) => p.id === 9103)
+        assert.equal(scene.length, 1)
+        assert(frames.indexOf(scene[0]) > ack)
+        const sync = f.protocol.decode(f.protocol.byId.get(9103).rsp, scene[0].payload)
+        assert.equal(sync.cmd, 2)
+        assert.deepEqual(
+            sync.map_info.objs.map((o) => [o.obj_id, o.active, o.complete, o.across_day]),
+            [[400613, false, true, true]],
+        )
         assert.deepEqual(ids(collect(400614)), [])
         assert.deepEqual(committedPlayer(f.store, f.session.id).persisted.worldCollectedIds, [4003])
         assert.deepEqual(ids(f.call('EnterGame', { open_id: f.name }, {})), [4003])
