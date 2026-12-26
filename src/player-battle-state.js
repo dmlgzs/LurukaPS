@@ -19,7 +19,7 @@ function identity(value) {
     )
     return text
 }
-function nodes(value) {
+function nodes(value, wire = false) {
     if (value === undefined) return []
     ensure(object(value), 'Malformed battle relation graph', ErrorCode.GameConfig)
     return Object.entries(value).map(([key, node]) => {
@@ -39,8 +39,20 @@ function nodes(value) {
             'Malformed battle relation edges',
             ErrorCode.GameConfig,
         )
-        return { id: key, objects: objects.map(identity), players: players.map(String) }
+        const targets = objects.map(identity)
+        return wire
+            ? { id: key, target_obj_ids: targets, player_obj_ids: players.slice() }
+            : { id: key, objects: targets, players: players.map(String) }
     })
+}
+
+// BattleParser.OnSocket_10808 replaces both relation maps. Only a full
+// destination entry should clear the old scene, even when no edges remain.
+export function worldHatredSnapshot(state) {
+    const battle = state.combat
+    const graph = battle?.map_id === state.world.map_id ? readDraftField(battle, 'hatred') : undefined
+    ensure(graph === undefined || object(graph), 'Malformed battle relation graph', ErrorCode.GameConfig)
+    return { obj_info: nodes(graph?.objects, true), player_info: nodes(graph?.players, true) }
 }
 
 function playerRelations(state, includeBoundPets = true) {

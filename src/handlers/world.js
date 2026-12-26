@@ -51,6 +51,7 @@ import { repairMainHeroType } from '../main-hero.js'
 import { campaignSnapshot, entrustChestSnapshot, entrustCorpseSnapshot } from '../entrust.js'
 import { u64 } from '../combat-state.js'
 import { recoverFormationHp } from '../transpoint-recovery.js'
+import { worldHatredSnapshot } from '../player-battle-state.js'
 import {
     storyCampaignSnapshot,
     resetCampaignTasks,
@@ -308,6 +309,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         // Match login ordering: publish the destination before CutWorld builds
         // its playable units, including deferred shared-scene publication.
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) c.push('CSProtoPlayableSync', playableSnapshot(s))
+        if (cmd === WORLD_MAP_CMD_ENTER && !s.sharedTeamRun) c.push('SCProtoWorldHatredSync', worldHatredSnapshot(s))
         c.push('CSProtoWorldMapSync', {
             cmd,
             creator_id: creator,
