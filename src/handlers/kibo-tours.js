@@ -1,6 +1,6 @@
 import { ErrorCode } from '../error-codes.js'
 import { ensure, syncPets, syncPlayer } from './common.js'
-import { maximumLevel, advanceLevel } from './progression.js'
+import { maximumLevel, advanceLevel, applyPetExperience } from './progression.js'
 import { grantRewards } from '../rewards.js'
 import { rewardSource } from '../reward-source.js'
 import { syncBattle } from '../battle.js'
@@ -74,8 +74,7 @@ export function registerKiboTours(on, catalog) {
         })
         const rewards = grantRewards(c.tables, c.state, prepared.run.rewards)
         for (const plan of plans) {
-            plan.pet.lv = plan.after_level
-            plan.pet.exp = plan.after_exp
+            applyPetExperience(c.tables, plan.pet, { level: plan.after_level, exp: plan.after_exp })
             if (plan.after_level > plan.before_level) recordActiveProgress(c.tables, c.state, 15002, 1, c.now)
         }
         if (plans.some((plan) => plan.after_level !== plan.before_level || plan.after_exp !== plan.before_exp))

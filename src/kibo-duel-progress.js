@@ -2,7 +2,7 @@ import { editPet } from './roster-draft.js'
 import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { maximumLevel, advanceLevel } from './handlers/progression.js'
+import { maximumLevel, advanceLevel, applyPetExperience } from './handlers/progression.js'
 import { creditDuelAreaExperience, reconcileDuelAreaLevels } from './kibo-duel-area-levels.js'
 
 // The authority is the stored level produced by grantDuelAreaExperience and
@@ -47,8 +47,7 @@ export function grantDuelPetExperience(tables, state, guids, amount) {
         const before = { pet_guid: pet.guid, old_lv: pet.lv, old_exp: pet.exp ?? 0 }
         if (pet.lv < cap) {
             const result = advanceLevel(rows, pet.lv, pet.exp ?? 0, amount, cap)
-            pet.lv = result.level
-            pet.exp = result.exp
+            applyPetExperience(tables, pet, result)
         } else {
             pet.exp = (pet.exp ?? 0) + amount
             ensure(Number.isSafeInteger(pet.exp) && pet.exp <= 0xffffffff, 'Pet experience overflow')

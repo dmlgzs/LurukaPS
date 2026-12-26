@@ -6,6 +6,7 @@ import { recordActiveProgress } from '../daily-active.js'
 import { ensure, hero, pet, syncPlayer, syncPets } from './common.js'
 import { aggregateCosts, spend } from '../inventory.js'
 import { syncBattle } from '../battle.js'
+import { petGrade } from '../pets.js'
 function gameValue(tables, key) {
     const row = tables.get('game').find((r) => r.title === key)
     ensure(row, `Missing game setting ${key}`, ErrorCode.GameConfig)
@@ -42,6 +43,12 @@ export function advanceLevel(rows, level, experience, gain, cap) {
         level++
     }
     return { level, exp }
+}
+export function applyPetExperience(tables, pet, result) {
+    const leveled = result.level !== pet.lv
+    pet.lv = result.level
+    pet.exp = result.exp
+    if (leveled) pet.grade = petGrade(tables, pet)
 }
 export function registerProgression(on) {
     for (const kind of ['Hero', 'Pet'])
@@ -83,8 +90,7 @@ export function registerProgression(on) {
                 entity.hero_lv = result.level
                 entity.hero_exp = result.exp
             } else {
-                entity.lv = result.level
-                entity.exp = result.exp
+                applyPetExperience(c.tables, entity, result)
                 c.state.petRevision = (c.state.petRevision ?? 0) + 1
             }
             if (result.level > previousLevel && !entity.trail && entity.type !== 2)

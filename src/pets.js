@@ -1,4 +1,4 @@
-import { readTable } from './table-source.js'
+import { inferredPetGrade } from './pet-grade.js'
 import { ErrorCode } from './error-codes.js'
 import { recordPetAcquisition } from './pet-catalog.js'
 import { observePermanentPetAcquisition } from './pet-acquisition-context.js'
@@ -22,8 +22,7 @@ import { finalizeFlashBirthGenes } from './pet-flash-birth-genes.js'
 import { provenHatchAptitudePets } from './hatch-aptitude.js'
 export { initialPetGenes } from './pet-birth-genes.js'
 
-// Scores and localized fields come from the same validated versioned export.
-const petScores = new Map(readTable('pet').map((row) => [row.id, row.gradeScore]))
+const oldGradeTables = new WeakMap()
 const fixedPetFactors = new Set([1, 3, 4, 5, 201, 229, 230])
 export function initialPetLabor(tables, configId) {
     return initialPetLaborFromPolicy(tables, configId, laborPolicy)
@@ -44,43 +43,71 @@ export function initialPetTalents(tables, configId) {
         .filter(Boolean)
 }
 export function petGrade(tables, pet) {
+    return inferredPetGrade(tables, pet) ?? previousPetGrade(tables, pet)
+}
+
+// The previous estimate also identifies unmodified scores on first login.
+// Cache its shared constants and preserve the original operation order.
+export function previousPetGrade(tables, pet) {
     const config = tables.find('pet', pet.config_id)
     if (!config) return 1
+    let model = oldGradeTables.get(tables)
+    if (!model) {
+        const value = (title) => tables.get('game').find((row) => row.title === title)?.value
+        model = {
+            coefficients: pairs(value('PET_GRADE_ATTR_SCORE')),
+            ratios: new Set(
+                tables
+                    .get('battle_info')
+                    .filter((row) => row.isRatio > 0)
+                    .map((row) => row.attrVal),
+            ),
+            elementWeight: Number(value('PET_GRADE_ATTR_ELE_SCORE')) || 0,
+            elementIds: String(value('PET_GRADE_ATTR_ELE_BATTLEINFO_ID') || '')
+                .split('|')
+                .map(Number),
+            minimum: Number(value('PET_GRADE_SCORE_MIN')) || 1,
+        }
+        oldGradeTables.set(tables, model)
+    }
+    const { coefficients, ratios, elementWeight, elementIds, minimum } = model
     const base = pairs(tables.find('template_value', config.id)?.baseAttribute)
     const growth = pairs(tables.find('template_value', 5001000 + (pet.lv || 1))?.baseAttribute)
     const values = new Map()
     for (const [id, value] of base)
         if (growth.has(id)) values.set(id, (value * growth.get(id)) / (fixedPetFactors.has(id) ? 10000 : 1))
-    let score = Number(petScores.get(config.id)) || 0
-    const game = tables.get('game'),
-        coefficients = pairs(game.find((row) => row.title === 'PET_GRADE_ATTR_SCORE')?.value)
-    const ratios = new Set(
-        tables
-            .get('battle_info')
-            .filter((row) => row.isRatio > 0)
-            .map((row) => row.attrVal),
-    )
+    let score = Number(config.gradeScore) || 0
     for (const [id, weight] of coefficients) {
         let value = values.get(id) || 0
         if (ratios.has(id)) value /= 10000
         if (id === 8) value = Math.max(0, value - 1)
         score += (value * weight) / 10000
     }
-    const elementWeight = Number(game.find((row) => row.title === 'PET_GRADE_ATTR_ELE_SCORE')?.value) || 0
-    const elementIds = String(game.find((row) => row.title === 'PET_GRADE_ATTR_ELE_BATTLEINFO_ID')?.value || '')
-        .split('|')
-        .map(Number)
     for (const id of elementIds) {
         let value = values.get(id) || 0
         if (ratios.has(id)) value /= 10000
         score += (value * elementWeight) / 10000
     }
     for (const gene of pet.gene_infos || []) score += Number(tables.find('pet_dna', gene.gene_id)?.gradeScore) || 0
-    const minimum = Number(game.find((row) => row.title === 'PET_GRADE_SCORE_MIN')?.value) || 1
     return Math.min(99999, Math.max(minimum, Math.floor(score)))
+}
+function correctedScore(tables, pet) {
+    if (
+        pet?.type !== 1 ||
+        pet.trial ||
+        pet.trail ||
+        pet.is_trial ||
+        pet.abyss ||
+        !Array.isArray(pet.comprehension) ||
+        !Array.isArray(pet.gene_infos)
+    )
+        return
+    const score = inferredPetGrade(tables, pet)
+    if (score !== undefined && score !== pet.grade && previousPetGrade(tables, pet) === pet.grade) return score
 }
 export function repairPetProfiles(tables, state, now) {
     let changed = false
+    const migrate = state.petGradeMigration === undefined
     const trustedAptitude = provenHatchAptitudePets(state)
     for (const pet of state.pets) {
         const config = tables.find('pet', pet.config_id)
@@ -93,7 +120,8 @@ export function repairPetProfiles(tables, state, now) {
             pet.color = 0
             changed = true
         }
-        if (repairPetComprehension(tables, pet, { trustedBirth: trustedAptitude.has(pet.guid) })) changed = true
+        const repairedAptitude = repairPetComprehension(tables, pet, { trustedBirth: trustedAptitude.has(pet.guid) })
+        if (repairedAptitude) changed = true
         // Empty is a valid retained genome, not permission to roll new genes
         // on login. Existing trained/full genomes are never regenerated here.
         if (pet.gene_infos === undefined) {
@@ -109,6 +137,12 @@ export function repairPetProfiles(tables, state, now) {
         if (!Number.isInteger(pet.grade) || pet.grade <= 0) {
             pet.grade = petGrade(tables, pet)
             changed = true
+        } else if (migrate && !repairedAptitude) {
+            const score = correctedScore(tables, pet)
+            if (score !== undefined) {
+                pet.grade = score
+                changed = true
+            }
         }
         if (!Array.isArray(pet.labor_infos)) {
             pet.labor_infos = initialPetLabor(tables, pet.config_id)
@@ -122,6 +156,20 @@ export function repairPetProfiles(tables, state, now) {
             pet.speed = randomMountSpeed(tables)
             changed = true
         }
+    }
+    if (migrate) {
+        // A sealed preview is checked again on capture. Keep both copies in
+        // sync, without rerolling the specimen or accepting an arbitrary score.
+        let previews
+        for (const [id, preview] of Object.entries(state.petCatchPreviews ?? {})) {
+            if (!preview?.profile || preview.grade !== preview.profile.grade) continue
+            const grade = correctedScore(tables, preview.profile)
+            if (grade === undefined) continue
+            previews ??= { ...state.petCatchPreviews }
+            previews[id] = { ...preview, grade, profile: { ...preview.profile, grade } }
+        }
+        if (previews) state.petCatchPreviews = previews
+        state.petGradeMigration = 1
     }
     if (changed) state.petRevision = (state.petRevision || 0) + 1
     return changed

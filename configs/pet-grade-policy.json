@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "userApproved": true,
+    "model": "level-dna-recommended-aptitudes",
+    "levelScale": 100,
+    "lowPotential": "use-actual-sum",
+    "missingDefinition": "existing-attribute-estimate",
+    "migration": "login-once-exact-previous-estimate",
+    "todo": [
+        "The formula matches 34 distinct states of 28 pets on one account. Verify against independent accounts, trained aptitudes and sums below PET_SCORE_MIN_SUMLEVEL.",
+        "No scoring evidence for missing recommendations or tier coefficients. Keep the previous estimate for those profiles. The two offsets and the level scale are inferred, not an official server specification."
+    ]
+}

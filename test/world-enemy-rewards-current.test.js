@@ -10,6 +10,7 @@ import { WorldObjectCatalog } from '../src/world-objects.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { grantRewards } from '../src/rewards.js'
+import { petGrade } from '../src/pets.js'
 import { favorDay } from '../src/pet-favor.js'
 
 test('ordinary static world kills and capture use current reward packets once per life with owned pet credit, atomic persistence and new-generation claims', () => {
@@ -167,6 +168,7 @@ test('ordinary static world kills and capture use current reward packets once pe
         assert.equal(persisted.combat.entities[ids[0]].hp, 0)
         assert.equal(actor(persisted).fight_favorability_exp, 100)
         assert.equal(carrier(persisted).favor_val, 10)
+        assert.equal(carrier(persisted).grade, petGrade(f.tables, carrier(persisted)))
         const credited = frames
             .filter((frame) => frame.id === 5008)
             .map((frame) => p.decode(p.byId.get(5008).rsp, frame.payload))

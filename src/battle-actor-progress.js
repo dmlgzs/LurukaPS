@@ -2,7 +2,7 @@ import { editStatePath } from './borrowed-state.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { maximumLevel, advanceLevel } from './handlers/progression.js'
+import { maximumLevel, advanceLevel, applyPetExperience } from './handlers/progression.js'
 import { heroFavorabilityPlan } from './hero-favorability.js'
 import { petFavorConstant, petFavorPlan, applyPetFavorPlan, favorDay } from './pet-favor.js'
 import { actorSlot, findActor } from './roster-index.js'
@@ -141,7 +141,7 @@ export function grantBattleProgress(c, { petFavor, heroExp = 0, petExp = 0, hero
                 applyPetFavorPlan(state, pet, favor)
             } else Object.assign(pet, favor.updates)
         }
-        if (experience) Object.assign(pet, { lv: experience.level, exp: experience.exp })
+        if (experience) applyPetExperience(tables, pet, experience)
         pets.push(pet)
     }
     if (close) close()
