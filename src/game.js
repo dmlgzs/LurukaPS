@@ -1,6 +1,7 @@
 import { restartUnprogressedPlayables } from './playable-enemy-attempts.js'
 import { repairWorldVirtualStates } from './world-virtual-state.js'
 import { isDeepStrictEqual } from 'node:util'
+import { addedRows, hasNewRow, removedIds } from './roster-delta.js'
 import { copyData, freezeData, sameData, equalData } from './plain-data.js'
 import { markBorrowedState } from './borrowed-state.js'
 import { BattleResident } from './battle-resident.js'
@@ -2919,8 +2920,7 @@ export class Game {
                 const mountAcquisition =
                     !battleReport &&
                     (ledgerChanged(saddlesBefore, readDraftField(state, 'mountSaddles')) ||
-                        ((state.petRevision ?? 0) !== petRevision &&
-                            petView(state).some((pet) => !petIdsBefore().includes(pet.guid))))
+                        ((state.petRevision ?? 0) !== petRevision && hasNewRow(petIdsBefore(), petView(state))))
                 if (mountAcquisition) initializeFlightMount(this.tables, state)
                 // Only a pure battle progress change can skip acquisition, box
                 // and deletion projections. Keep the normal path for mixed grants.
@@ -3003,7 +3003,7 @@ export class Game {
                                     record_pets: state.recordPets ?? [],
                                     pet_infos: {
                                         pets: notifiedPets,
-                                        guid: petIdsBefore().filter((id) => !roster.some((p) => p.guid === id)),
+                                        guid: removedIds(petIdsBefore(), roster),
                                     },
                                 }),
                             ),
@@ -3025,9 +3025,7 @@ export class Game {
                                   ...hatchCardSyncFields(this.tables, state),
                                   egg_infos: {
                                       eggs: state.petEggs || [],
-                                      guid: eggIdsBefore().filter(
-                                          (id) => !(state.petEggs || []).some((e) => e.guid === id),
-                                      ),
+                                      guid: removedIds(eggIdsBefore(), state.petEggs || []),
                                   },
                               }),
                           ]
@@ -3039,12 +3037,8 @@ export class Game {
                         context.ornamentSync?.smeltNum !== (state.ornamentSmeltNum || 0))
                         ? [
                               this.packet('CSProtoUpdateOrnament', {
-                                  ornaments: (state.ornaments || []).filter(
-                                      (entry) => !ornamentIdsBefore().includes(entry.guid),
-                                  ),
-                                  guid: ornamentIdsBefore().filter(
-                                      (id) => !(state.ornaments || []).some((entry) => entry.guid === id),
-                                  ),
+                                  ornaments: addedRows(ornamentIdsBefore(), state.ornaments || []),
+                                  guid: removedIds(ornamentIdsBefore(), state.ornaments || []),
                                   smelt_num: state.ornamentSmeltNum || 0,
                               }),
                           ]
@@ -3073,12 +3067,8 @@ export class Game {
                         ? [
                               this.packet('CSProtoHomeSync', {
                                   ...homePayload(this.tables, state),
-                                  del_builds: homeBuildIdsBefore().filter(
-                                      (id) => !state.home.builds.some((b) => b.guid === id),
-                                  ),
-                                  del_wishlist: homeWishIdsBefore().filter(
-                                      (id) => !state.home.wishlist.some((x) => x.uid === id),
-                                  ),
+                                  del_builds: removedIds(homeBuildIdsBefore(), state.home.builds),
+                                  del_wishlist: removedIds(homeWishIdsBefore(), state.home.wishlist, 'uid'),
                               }),
                           ]
                         : []
