@@ -98,7 +98,10 @@ export function registerShops(on, tables) {
         )
         recordFirstShopPurchase(tables, c.state, shop.config.shopId)
         recordHomeShopUnitPrice(c.state, shop.config, plans, c.now)
-        syncPlayer(c)
+        // For ordinary bag goods the dispatcher already sends the final bag,
+        // payment and currency deltas before the purchase reply. Avoid a second
+        // full player projection (including heroes and formations) after it.
+        if (plans.some((plan) => plan.rewards.some((reward) => reward.itemtype !== 3))) syncPlayer(c)
         c.push('SCProtoShopInfoSync', { shop_id: r.shop_id, shop_info: catalog.info(r.shop_id, c.state, c.now) })
         return { shop_id: r.shop_id, rewards }
     })

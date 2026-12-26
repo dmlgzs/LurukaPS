@@ -59,6 +59,18 @@ test('current main seed-shop node advances only after actual purchases and prese
         assert.deepEqual(f.state(), partial, 'the last seed and purchase counter must roll back together')
         f.game.packet = packet
         const bought = f.call('ShopBuyItems', basket(1))
+        const playerSync = f.protocol.byName.get('CSProtoSyncPlayerData').id
+        const updates = bought.filter((p) => p.id === playerSync)
+        assert.equal(updates.length, 1)
+        assert(bought.indexOf(updates[0]) < bought.findIndex((p) => p.id === buyEntry.id))
+        const delta = decode(updates[0])
+        assert.equal(delta.sbag_infos.items.find((item) => item.itemid === 310001).itemnum, initialStock + 4)
+        assert(!delta.heros_info && !delta.group_mgrs?.length)
+        assert.equal(
+            decode(bought.find((p) => p.id === 6072)).shop_info.shop_items.find((item) => item.slot_id === 2010101)
+                .buy_times,
+            4,
+        )
         assert.equal(decode(bought.find((p) => p.id === buyEntry.id)).rewards[0].rewards[0].itemid, 310001)
         assert.equal(stock(), initialStock + 4)
         assert.equal(value(), 4)
