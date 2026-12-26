@@ -4872,6 +4872,7 @@ export class Game {
             this.packet('CSProtoPhotoGraphTempletSync', photoTemplateSnapshot(state)),
             this.packet('CSProtoWorldMapMarkListSync', {
                 ...worldMarkPayload(state),
+                collect_ids: readDraftField(state, 'worldCollectedIds') ?? [],
                 ...this.rebornDoors.snapshot(state),
             }),
             this.packet('CSProtoAnnouncementNotify', announcementSnapshot(this.announcementBaseUrl, now)),

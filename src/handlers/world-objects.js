@@ -30,6 +30,7 @@ import { scheduleWorldDailyCollection } from '../world-daily-collections.js'
 import { elementalWorldDropSource, elementalWorldDrop } from '../world-elemental-drops.js'
 import { toolCollectionSource, recordToolCollection } from '../tool-collection-progress.js'
 import { recordWorldMaterialCollection } from '../world-material-count.js'
+import { collectingSpawners } from '../world-collecting-catalogue.js'
 // Retained LOCAL resource-to-drop bindings, not recovered official foreign keys.
 // Current107 resource bindings/103 prefab containers did not yield the final
 // drop selector. Do not infer new bindings from similar IDs or item names;
@@ -113,25 +114,12 @@ function stateData(input, depth = 0) {
     if (input.children?.length) result.children = input.children.map((x) => stateData(x, depth + 1))
     return result
 }
-function collectingRows(catalog, spawnerId) {
-    return catalog.get('world_collecting').filter((row) =>
-        String(row.spawnerId)
-            .split('|')
-            .some((id) => Number(id) === spawnerId),
-    )
-}
-function collectionReward(catalog, spawner, collecting) {
+function collectionReward(spawner, collecting) {
     const dropId = collectionFinalDrops.get(spawner.resourceId)
-    const primary =
-        dropId &&
-        catalog
-            .get('drop')
-            .find((row) => row.dropId === dropId && row.dropGroupId === 1 && row.type === 3 && row.itemId > 0)
-    const ordinary = primary
-        ? { itemtype: primary.type, itemid: primary.itemId, itemnum: 1 }
-        : collecting.length
-          ? { itemtype: collecting[0].itemType, itemid: collecting[0].itemId, itemnum: 1 }
-          : null
+    const ordinary =
+        !dropId && collecting.length
+            ? { itemtype: collecting[0].itemType, itemid: collecting[0].itemId, itemnum: 1 }
+            : null
     return { dropId, ordinary }
 }
 export function registerWorldObjects(on, tables) {
@@ -217,6 +205,7 @@ export function registerWorldObjects(on, tables) {
         const output = [],
             points = [],
             completedBreakables = []
+        const unlocked = new Set()
         let awarded = false,
             regionalPuzzleChanged = false
         for (const input of requested) {
@@ -300,8 +289,8 @@ export function registerWorldObjects(on, tables) {
             // preserve its ordinary path. Nonzero outcomes use the explicit
             // current elemental mapping, not the generic collecting directory.
             const elemental = !drops.length && input.drop_type > 0 ? elementalWorldDropSource(catalog, spawner) : null,
-                collecting = !drops.length ? collectingRows(catalog, spawner.id) : [],
-                collection = !drops.length ? collectionReward(catalog, spawner, collecting) : {},
+                collecting = !drops.length ? (collectingSpawners(tables).get(spawner.id) ?? []) : [],
+                collection = !drops.length ? collectionReward(spawner, collecting) : {},
                 collectionMode = !elemental && (!!collection.dropId || collecting.length > 0),
                 stageKey = `step:${step}`,
                 pending = collectionMode
@@ -419,6 +408,17 @@ export function registerWorldObjects(on, tables) {
                 }
                 if (rewards.length) {
                     rewards = grantRewards(c.tables, c.state, rewards)
+                    // MapStore keys its collection dictionary by world_collecting.id.
+                    // A shared spawner can yield different materials; only mark
+                    // entries actually obtained from this completed source.
+                    if (full && spawner.objectType === 12 && collecting.length)
+                        for (const entry of collecting)
+                            if (
+                                rewards.some(
+                                    (r) => r.itemtype === entry.itemType && r.itemid === entry.itemId && r.itemnum > 0,
+                                )
+                            )
+                                unlocked.add(entry.id)
                     if (collectionMode || elemental)
                         recordWorldMaterialCollection(
                             c.tables,
@@ -594,6 +594,15 @@ export function registerWorldObjects(on, tables) {
                 },
                 { worldObjectsOnly: true },
             )
+        if (unlocked.size) {
+            const prior = readDraftField(c.state, 'worldCollectedIds') ?? []
+            for (const id of prior) unlocked.delete(id)
+            if (unlocked.size) {
+                const collect_ids = [...unlocked]
+                c.state.worldCollectedIds = [...prior, ...collect_ids]
+                c.pushBefore('CSProtoWorldMapMarkListSync', { collect_ids })
+            }
+        }
         if (points.length) {
             const exploration = observeWorldPointExploration(c.tables, c.state, c.now)
             if (exploration) c.pushBefore('CSProtoWorldExplorationSync', exploration)

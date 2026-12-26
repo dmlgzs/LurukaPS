@@ -143,6 +143,7 @@ add('worldDiscoveredObjects', 'world_objects', {
 add('world.points', 'world_progress', { array: true, wrap: 'point_id', integer: 'point_id' })
 add('worldHistory', 'world_progress', { array: true, integer: 'map_id point_id area_id', json: 'pos' })
 add('worldMarks', 'world_progress', { array: true, identity: ['guid'], integer: 'map_id area_id mark_id' })
+add('worldCollectedIds', 'world_progress', { array: true, wrap: 'mark_id', integer: 'mark_id' })
 add('exploration.map_info', 'world_progress', {
     array: true,
     identity: ['map_id'],
