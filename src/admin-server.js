@@ -268,6 +268,9 @@ export async function startAdminServer(config, dependencies, logger = console) {
                     case '/api/admin/mail-limits':
                         json(200, gm.mailLimits())
                         return
+                    case '/api/admin/gift-codes':
+                        json(200, gm.giftCodes(query, pageNumber(url)))
+                        return
                     case '/api/admin/commands':
                         json(200, { items: adminCommands })
                         return
@@ -304,6 +307,11 @@ export async function startAdminServer(config, dependencies, logger = console) {
             if (req.method === 'POST' && url.pathname === '/api/admin/ban') {
                 const body = await jsonBody(req)
                 json(200, await write(() => gm.setBan(body)))
+                return
+            }
+            if (req.method === 'POST' && url.pathname === '/api/admin/gift-code') {
+                const body = await jsonBody(req, 64 * 1024)
+                json(200, await write(() => gm.saveGiftCode(body)))
                 return
             }
             if (req.method === 'POST' && url.pathname === '/api/admin/mail-all') {

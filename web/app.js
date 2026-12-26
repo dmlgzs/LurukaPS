@@ -12,9 +12,7 @@ const state = {
     playerPage: 1,
     resourcePage: 1,
     recordPage: 1,
-    mailPage: 1,
     mailLimits: null,
-    attachments: [],
     mailUnsent: false,
     assetPage: 1,
     taskPage: 1,
@@ -37,6 +35,7 @@ const titles = {
     saves: '存档管理',
     resources: '资源发放',
     mail: '邮件发送',
+    gifts: '兑换管理',
     tasks: '任务流程',
     commands: '快捷 GM',
     records: '操作记录',
@@ -44,6 +43,7 @@ const titles = {
 const PLAYER_KEY = 'lurukaps-gm-player'
 const DRAFT_KEY = 'lurukaps-gm-draft'
 const MAIL_KEY = 'lurukaps-gm-mail'
+const GIFT_KEY = 'lurukaps-gm-gift'
 const AVATAR = '/gm/assets/starborn-female-avatar-v1.webp'
 const kinds = {
     3: '物品',
@@ -196,6 +196,8 @@ function loggedOut() {
     state.command = ''
     clearMail()
     sessionStorage.removeItem(MAIL_KEY)
+    closeGift()
+    sessionStorage.removeItem(GIFT_KEY)
     state.history = []
     state.pickSignature = ''
     state.resourceMeta = null
@@ -288,8 +290,8 @@ function playerRow(player, onSelect) {
     return row
 }
 // Editors keep their edits while other pages are open, so all of them are checked by default.
-// A mail draft does not belong to a player, so only leaving the page counts for it.
-const allEditors = ['account', 'asset', 'task', 'mail']
+// Mail and gift-code drafts do not belong to a player, so only leaving the page counts for them.
+const allEditors = ['account', 'asset', 'task', 'mail', 'gift']
 function unsavedChanges(kinds = ['account', 'asset', 'task']) {
     const account = Object.keys(accountChanges()).length,
         asset = Object.keys(assetChanges()).length,
@@ -300,7 +302,8 @@ function unsavedChanges(kinds = ['account', 'asset', 'task']) {
             asset &&
             `${{ items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
         task: task && taskSnapshot() !== task.snapshot && `任务「${task.item.name}」的流程设置`,
-        mail: state.mailUnsent && mailLabel(mailInput()),
+        mail: state.mailUnsent && mailLabel(mailEditor.input()),
+        gift: giftChanged() && giftLabel(giftInput().code),
     }
     return kinds.map((kind) => labels[kind]).filter(Boolean)
 }
@@ -311,7 +314,7 @@ async function confirmDiscard(action, kinds) {
     if (!changes.length) return true
     const dialog = $('#discard-dialog')
     $('#discard-text').textContent =
-        `${state.player ? `${state.player.name || '未命名玩家'}（UID ${state.player.id}）的` : ''}以下修改尚未保存，${action}后会丢失：`
+        `${state.player && !kinds?.every((kind) => kind === 'gift') ? `${state.player.name || '未命名玩家'}（UID ${state.player.id}）的` : ''}以下修改尚未保存，${action}后会丢失：`
     $('#discard-list').replaceChildren(...changes.map((text) => el('li', '', text)))
     dialog.showModal()
     return new Promise((resolve) => {
@@ -334,6 +337,7 @@ function storedDraft() {
 }
 function saveDraft() {
     saveMail()
+    saveGift()
     if (!draftReady) return
     const labels = unsavedChanges()
     if (!labels.length) {
@@ -563,7 +567,8 @@ async function navigate(page) {
     window.scrollTo(0, 0)
     if (page === 'players') await loadPlayers(state.playerPage)
     if (page === 'resources') await loadResources(state.resourcePage)
-    if (page === 'mail') await loadMailResources(state.mailPage)
+    if (page === 'mail') await mailEditor.load(mailEditor.page)
+    if (page === 'gifts') await loadGiftPage()
     if (page === 'records') await loadRecords(state.recordPage)
     if (page === 'tasks') await loadTasks(state.taskPage)
     if (page === 'saves') await loadSaves()
@@ -1431,6 +1436,7 @@ async function loadResourceMeta() {
     state.resourceMeta = metadata
     renderResourceTypes($('#resource-types'), metadata.types)
     renderResourceTypes($('#mail-resource-types'), metadata.types)
+    renderResourceTypes($('#gift-resource-types'), metadata.types)
     $('#resource-search').elements.category.replaceChildren(
         ...metadata.itemCategories.map((row) => {
             const option = el('option', '', row.name)
@@ -1780,86 +1786,118 @@ function renderTerminalHint() {
                   .join('　')}`
             : '没有匹配的命令。'
 }
-function mailInput() {
-    const form = $('#mail-form').elements
-    return {
-        sender: form.sender.value,
-        title: form.title.value,
-        content: form.content.value,
-        days: Number(form.days.value),
-        attachments: state.attachments.map(({ type, id, count }) => ({ type, id, count })),
+// Attachments and the resource list they are picked from, shared by mails and gift codes.
+// The page's elements carry the same names behind the given prefix.
+function attachmentEditor(prefix, changed) {
+    const part = (name) => $(`#${prefix}-${name}`)
+    const form = part('form').elements
+    let version = 0,
+        limited = false
+    const editor = {
+        items: [],
+        page: 1,
+        input() {
+            return {
+                sender: form.sender.value,
+                title: form.title.value,
+                content: form.content.value,
+                days: Number(form.days.value),
+                attachments: editor.items.map(({ type, id, count }) => ({ type, id, count })),
+            }
+        },
+        fill(input, items) {
+            for (const name of ['sender', 'title', 'content', 'days']) form[name].value = String(input[name])
+            editor.items = items
+            editor.render()
+        },
+        warning() {
+            return editor.items.map((item) => resourceTypeInfo(item.type)?.warning).find(Boolean) ?? ''
+        },
+        // Preview lines for what the player will receive.
+        previewRows(label) {
+            return editor.items.map((item, index) => [
+                index ? '' : label,
+                `${item.name} × ${item.count.toLocaleString('zh-CN')}`,
+            ])
+        },
+        renderCount() {
+            const limits = state.mailLimits
+            part('count').textContent = limits ? `${form.content.value.length} / ${limits.content}` : ''
+            part('attachment-count').textContent =
+                editor.items.length && limits ? `${editor.items.length} / ${limits.attachments} 种` : ''
+        },
+        render() {
+            const rows = editor.items.map(attachmentRow)
+            part('attachments').replaceChildren(...rows)
+            const warning = editor.warning()
+            part('warning').hidden = !warning
+            part('warning').textContent = warning
+            if (!rows.length) empty(part('attachments'), '没有附件。从资源列表点击即可加入。')
+            for (const node of part('resource-list').querySelectorAll('.resource-item'))
+                node.setAttribute(
+                    'aria-pressed',
+                    String(editor.items.some((item) => `${item.type}:${item.id}` === node.dataset.resource)),
+                )
+            editor.renderCount()
+        },
+        add(resource) {
+            const same = (item) => item.type === resource.type && item.id === resource.id
+            if (!editor.items.some(same)) {
+                if (state.mailLimits && editor.items.length >= state.mailLimits.attachments)
+                    throw new Error(`附件不能超过 ${state.mailLimits.attachments} 种。`)
+                const { type, id, name, categoryName, rarity } = resource
+                editor.items.push({ type, id, name, categoryName, rarity, count: 1 })
+                changed()
+                editor.render()
+            }
+            // Choosing an attached resource again goes to its quantity instead of adding a duplicate.
+            part('attachments').children[editor.items.findIndex(same)].querySelector('input').select()
+        },
+        async load(page = 1) {
+            editor.page = page
+            const current = ++version
+            // Attachments restored before this point learn their limits and warnings below.
+            const first = !limited || !state.resourceMeta
+            if (!limited) {
+                state.mailLimits ??= await api('mail-limits')
+                limited = true
+                for (const name of ['sender', 'title', 'content']) form[name].maxLength = state.mailLimits[name]
+            }
+            await loadResourceMeta()
+            if (first) editor.render()
+            if (current !== version) return
+            const type = part('resource-types').value,
+                query = part('resource-search').elements.query.value
+            const list = part('resource-list')
+            const result = await whileLoading(list, '正在读取当前版本资源…', () =>
+                api(`resources?page=${page}&type=${type}&q=${encodeURIComponent(query)}`),
+            )
+            if (current !== version) return
+            list.replaceChildren(
+                ...result.items.map((resource) => {
+                    const node = resourceButton(resource, () => editor.add(resource))
+                    node.dataset.resource = `${resource.type}:${resource.id}`
+                    node.setAttribute(
+                        'aria-pressed',
+                        String(editor.items.some((item) => item.type === resource.type && item.id === resource.id)),
+                    )
+                    return node
+                }),
+            )
+            if (!result.items.length) empty(list, '没有匹配的资源，请调整类别或关键词。')
+            paginate(part('resource-pages'), result, 30, editor.load)
+        },
     }
-}
-function mailToAll() {
-    return $('#mail-form').elements.recipients.value === 'all'
-}
-function renderMailTarget() {
-    $('#mail-target').textContent = mailToAll()
-        ? '发送给服务器上的全部玩家，在线玩家立即收到，其他人下次登录后收到。'
-        : $('#grant-target').textContent.replace(/^发放给/, '发送给')
-}
-function mailLabel(input) {
-    return `邮件「${input.title.trim() || '未填写标题'}」`
-}
-// Everything typed for a mail survives a reload; it stays after sending so the
-// same text can go to another player.
-let mailReady = false
-function saveMail() {
-    if (!mailReady) return
-    const input = mailInput()
-    if (!input.title && !input.content && !state.attachments.length) sessionStorage.removeItem(MAIL_KEY)
-    else
-        sessionStorage.setItem(
-            MAIL_KEY,
-            JSON.stringify({ input, attachments: state.attachments, unsent: state.mailUnsent, all: mailToAll() }),
-        )
-}
-function restoreMail() {
-    if (mailReady) return
-    mailReady = true
-    const saved = JSON.parse(sessionStorage.getItem(MAIL_KEY) ?? 'null')
-    if (!saved) return
-    for (const name of ['sender', 'title', 'content', 'days'])
-        $('#mail-form').elements[name].value = String(saved.input[name])
-    $('#mail-form').elements.recipients.value = saved.all ? 'all' : 'one'
-    state.attachments = saved.attachments
-    state.mailUnsent = saved.unsent
-    renderAttachments()
-}
-function clearMail() {
-    $('#mail-form').reset()
-    $('#mail-form').elements.sender.value = '系统'
-    $('#mail-error').textContent = ''
-    state.attachments = []
-    state.mailUnsent = false
-    renderAttachments()
-    renderMailTarget()
-}
-function mailChanged() {
-    state.mailUnsent = true
-    $('#mail-error').textContent = ''
-    renderMailCount()
-}
-function renderMailCount() {
-    const limits = state.mailLimits
-    $('#mail-count').textContent = limits ? `${$('#mail-form').elements.content.value.length} / ${limits.content}` : ''
-    $('#mail-attachment-count').textContent =
-        state.attachments.length && limits ? `${state.attachments.length} / ${limits.attachments} 种` : ''
-}
-function mailWarning() {
-    return state.attachments.map((item) => resourceTypeInfo(item.type)?.warning).find(Boolean) ?? ''
-}
-function renderAttachments() {
-    const rows = state.attachments.map((item) => {
+    function attachmentRow(item) {
         const row = el('div', 'attachment'),
             copy = el('div'),
             input = el('input'),
             remove = button(
                 '',
                 () => {
-                    state.attachments = state.attachments.filter((other) => other !== item)
-                    mailChanged()
-                    renderAttachments()
+                    editor.items = editor.items.filter((other) => other !== item)
+                    changed()
+                    editor.render()
                 },
                 'icon-remove',
             )
@@ -1879,81 +1917,262 @@ function renderAttachments() {
         input.setAttribute('aria-label', `${item.name} 的数量`)
         input.addEventListener('input', () => {
             item.count = Number(input.value)
-            mailChanged()
+            changed()
         })
         remove.setAttribute('aria-label', `移除 ${item.name}`)
         remove.append(svgIcon('ui-close', 'icon'))
         row.append(copy, input, remove)
         return row
+    }
+    part('form').addEventListener('input', (event) => {
+        if (event.target.name) changed()
     })
-    $('#mail-attachments').replaceChildren(...rows)
-    const warning = mailWarning()
-    $('#mail-warning').hidden = !warning
-    $('#mail-warning').textContent = warning
-    if (!rows.length) empty($('#mail-attachments'), '没有附件。从资源列表点击即可加入。')
-    for (const node of document.querySelectorAll('#mail-resource-list .resource-item'))
-        node.setAttribute(
-            'aria-pressed',
-            String(state.attachments.some((item) => `${item.type}:${item.id}` === node.dataset.resource)),
+    part('resource-search').addEventListener('submit', (event) => {
+        event.preventDefault()
+        editor.load().catch(showError)
+    })
+    part('resource-types').addEventListener('change', () => editor.load().catch(showError))
+    liveSearch(part('resource-search').elements.query, () => editor.load())
+    return editor
+}
+const daysText = (days) => (days ? `${days} 天，过期后无法领取附件` : '永久')
+function checkMailText(content) {
+    if (/\{[^]*?\}/.test(content)) throw new Error('正文不能包含成对的花括号 { }，客户端会隐藏其中的内容。')
+}
+const mailEditor = attachmentEditor('mail', mailChanged)
+function mailToAll() {
+    return $('#mail-form').elements.recipients.value === 'all'
+}
+function renderMailTarget() {
+    $('#mail-target').textContent = mailToAll()
+        ? '发送给服务器上的全部玩家，在线玩家立即收到，其他人下次登录后收到。'
+        : $('#grant-target').textContent.replace(/^发放给/, '发送给')
+}
+function mailLabel(input) {
+    return `邮件「${input.title.trim() || '未填写标题'}」`
+}
+// Everything typed for a mail survives a reload; it stays after sending so the
+// same text can go to another player.
+let mailReady = false
+function saveMail() {
+    if (!mailReady) return
+    const input = mailEditor.input(),
+        attachments = mailEditor.items
+    if (!input.title && !input.content && !attachments.length) sessionStorage.removeItem(MAIL_KEY)
+    else
+        sessionStorage.setItem(
+            MAIL_KEY,
+            JSON.stringify({ input, attachments, unsent: state.mailUnsent, all: mailToAll() }),
         )
-    renderMailCount()
 }
-function addAttachment(resource) {
-    const found = state.attachments.find((item) => item.type === resource.type && item.id === resource.id)
-    if (!found) {
-        if (state.mailLimits && state.attachments.length >= state.mailLimits.attachments)
-            throw new Error(`附件不能超过 ${state.mailLimits.attachments} 种。`)
-        const { type, id, name, categoryName, rarity } = resource
-        state.attachments.push({ type, id, name, categoryName, rarity, count: 1 })
-        mailChanged()
-        renderAttachments()
-    }
-    // Choosing an attached resource again goes to its quantity instead of adding a duplicate.
-    const index = state.attachments.findIndex((item) => item.type === resource.type && item.id === resource.id)
-    $('#mail-attachments').children[index].querySelector('input').select()
+function restoreMail() {
+    if (mailReady) return
+    mailReady = true
+    const saved = JSON.parse(sessionStorage.getItem(MAIL_KEY) ?? 'null')
+    if (!saved) return
+    $('#mail-form').elements.recipients.value = saved.all ? 'all' : 'one'
+    state.mailUnsent = saved.unsent
+    mailEditor.fill(saved.input, saved.attachments)
 }
-let mailSearchVersion = 0
-async function loadMailResources(page = 1) {
-    state.mailPage = page
-    const version = ++mailSearchVersion
-    // Attachments restored before this point learn their limits and warnings below.
-    const first = !state.mailLimits || !state.resourceMeta
-    if (!state.mailLimits) {
-        const limits = await api('mail-limits')
-        if (state.mailLimits === null) {
-            state.mailLimits = limits
-            const form = $('#mail-form').elements
-            for (const name of ['sender', 'title', 'content']) form[name].maxLength = limits[name]
-        }
+function clearMail() {
+    $('#mail-form').reset()
+    $('#mail-form').elements.sender.value = '系统'
+    $('#mail-error').textContent = ''
+    mailEditor.items = []
+    state.mailUnsent = false
+    mailEditor.render()
+    renderMailTarget()
+}
+function mailChanged() {
+    state.mailUnsent = true
+    $('#mail-error').textContent = ''
+    mailEditor.renderCount()
+}
+// The code being added or edited; null while the list is shown.
+let gift = null,
+    giftPage = 1,
+    giftSearchVersion = 0
+const giftEditor = attachmentEditor('gift', () => {
+    $('#gift-error').textContent = ''
+    giftEditor.renderCount()
+})
+const giftStates = { active: '可兑换', pending: '未开始', expired: '已过期', disabled: '已停用' }
+const giftPeriod = ({ startsAt, endsAt }) =>
+    startsAt || endsAt
+        ? `${startsAt ? dateText(startsAt) : '即日起'} 至 ${endsAt ? dateText(endsAt) : '长期'}`
+        : '长期有效'
+const giftLevel = ({ minimumLevel }) => (minimumLevel ? `${minimumLevel} 级以上` : '不限等级')
+function giftInput() {
+    const form = $('#gift-form').elements,
+        time = (input) => (input.value ? readLocalTime(input) : 0)
+    return {
+        code: form.code.value.trim(),
+        startsAt: time(form.startsAt),
+        endsAt: time(form.endsAt),
+        minimumLevel: Number(form.minimumLevel.value),
+        ...giftEditor.input(),
     }
-    await loadResourceMeta()
-    if (first) renderAttachments()
-    if (version !== mailSearchVersion) return
-    const type = $('#mail-resource-types').value,
-        query = $('#mail-resource-search').elements.query.value
-    const list = $('#mail-resource-list')
-    const result = await whileLoading(list, '正在读取当前版本资源…', () =>
-        api(`resources?page=${page}&type=${type}&q=${encodeURIComponent(query)}`),
+}
+function giftChanged() {
+    return !!gift && JSON.stringify(giftInput()) !== gift.saved
+}
+function giftLabel(code) {
+    return `兑换码「${code || '未填写'}」`
+}
+// `row` is the listed code being edited, or null for a new one.
+function openGift(row, input = row, items = row?.attachments ?? []) {
+    const form = $('#gift-form').elements
+    $('#gift-form').reset()
+    $('#gift-error').textContent = ''
+    input ??= { code: '', sender: '系统', title: '', content: '', days: 0, startsAt: 0, endsAt: 0, minimumLevel: 0 }
+    form.code.value = input.code
+    form.code.readOnly = !!row
+    form.minimumLevel.value = String(input.minimumLevel)
+    for (const name of ['startsAt', 'endsAt'])
+        if (input[name]) setLocalTime(form[name], input[name])
+        else form[name].value = ''
+    // Another length than the listed ones must not turn into "permanent".
+    if (![...form.days.options].some((option) => option.value === String(input.days)))
+        form.days.add(new Option(`${input.days} 天`, String(input.days)))
+    giftEditor.fill(
+        input,
+        items.map((item) => ({ ...item })),
     )
-    if (version !== mailSearchVersion) return
-    list.replaceChildren(
-        ...result.items.map((resource) => {
-            const node = resourceButton(resource, () => addAttachment(resource))
-            node.dataset.resource = `${resource.type}:${resource.id}`
-            node.setAttribute(
-                'aria-pressed',
-                String(state.attachments.some((item) => item.type === resource.type && item.id === resource.id)),
-            )
-            return node
+    $('#gift-heading').textContent = row ? '修改兑换码' : '新增兑换码'
+    $('#gift-note').textContent = row
+        ? '修改只影响之后兑换的玩家；兑换过的玩家不能再次兑换。'
+        : '保存后立即可用，每个账号限兑换一次。'
+    gift = { row: row && { id: row.id, revision: row.revision, code: row.code }, saved: '' }
+    gift.saved = JSON.stringify(giftInput())
+    renderGiftView()
+}
+function closeGift() {
+    gift = null
+    $('#gift-form').reset()
+    giftEditor.items = []
+    renderGiftView()
+}
+function renderGiftView() {
+    $('#gift-overview').hidden = !!gift
+    $('#gift-workspace').hidden = !gift
+}
+async function loadGiftPage() {
+    if (gift) await giftEditor.load(giftEditor.page)
+    else await loadGifts(giftPage)
+}
+// An open editor survives a reload together with the values it started from.
+let giftReady = false
+function saveGift() {
+    if (!giftReady) return
+    if (!gift) sessionStorage.removeItem(GIFT_KEY)
+    else
+        sessionStorage.setItem(
+            GIFT_KEY,
+            JSON.stringify({ ...gift, input: giftInput(), items: giftEditor.items, unsaved: giftChanged() }),
+        )
+}
+function restoreGift() {
+    if (giftReady) return
+    giftReady = true
+    const stored = JSON.parse(sessionStorage.getItem(GIFT_KEY) ?? 'null')
+    if (!stored) return
+    openGift(stored.row, stored.input, stored.items)
+    gift.saved = stored.saved
+}
+function giftRow(row) {
+    const node = el('article', 'gift-row'),
+        copy = el('div', 'gift-copy'),
+        head = el('div', 'gift-head'),
+        actions = el('div', 'gift-actions')
+    const shown = row.attachments.slice(0, 4).map((item) => `${item.name} × ${item.count.toLocaleString('zh-CN')}`)
+    head.append(
+        el('strong', '', row.code),
+        el('span', `badge${{ pending: ' task-active', active: '' }[row.status] ?? ' offline'}`, giftStates[row.status]),
+    )
+    copy.append(
+        head,
+        el(
+            'p',
+            '',
+            shown.join('、') + (row.attachments.length > shown.length ? ` 等 ${row.attachments.length} 种` : ''),
+        ),
+        el('small', '', `${giftPeriod(row)} · ${giftLevel(row)} · 邮件「${row.title}」`),
+    )
+    actions.append(
+        button('修改', () => {
+            openGift(row)
+            return giftEditor.load()
         }),
+        button(row.enabled ? '停用' : '启用', () => previewGiftSwitch(row), row.enabled ? 'danger' : 'secondary'),
     )
-    if (!result.items.length) empty(list, '没有匹配的资源，请调整类别或关键词。')
-    paginate($('#mail-resource-pages'), result, 30, loadMailResources)
+    node.append(copy, actions)
+    return node
+}
+async function loadGifts(page = 1) {
+    giftPage = page
+    const version = ++giftSearchVersion,
+        query = $('#gift-search').elements.query.value
+    const result = await whileLoading($('#gift-list'), '正在读取兑换码…', () =>
+        api(`gift-codes?page=${page}&q=${encodeURIComponent(query)}`),
+    )
+    if (version !== giftSearchVersion) return
+    $('#gift-form').elements.minimumLevel.max = String(result.maxLevel)
+    $('#gift-list').replaceChildren(...result.items.map(giftRow))
+    if (!result.items.length)
+        empty($('#gift-list'), query ? '没有匹配的兑换码。' : '还没有兑换码。点击“新增兑换码”开始添加。')
+    paginate($('#gift-pages'), result, 20, loadGifts)
+}
+function previewGiftSwitch(row) {
+    state.draft = {
+        path: 'gift-code',
+        id: row.id,
+        revision: row.revision,
+        enabled: !row.enabled,
+        requestId: requestId(),
+    }
+    previewRows([
+        ['操作', row.enabled ? '停用兑换码' : '启用兑换码'],
+        ['兑换码', row.code],
+        [
+            '生效方式',
+            row.enabled
+                ? '立即生效，之后兑换会提示“兑换码已失效”；已发出的奖励邮件不受影响'
+                : '立即生效，仍受开始、结束时间和等级限制',
+        ],
+    ])
+    openSimplePreview(false)
+}
+function previewGift() {
+    const input = giftInput()
+    if (!input.attachments.length) throw new Error('请至少添加一种奖励。')
+    checkMailText(input.content)
+    if (input.endsAt && input.endsAt <= input.startsAt) throw new Error('结束时间必须晚于开始时间。')
+    const ended = input.endsAt && input.endsAt <= Date.now() / 1000
+    if (ended && !gift.row) throw new Error('结束时间必须晚于现在。')
+    const { id, revision } = gift.row ?? {}
+    state.draft = { path: 'gift-code', id, revision, giftCode: input, requestId: requestId() }
+    const warning = giftEditor.warning()
+    previewRows([
+        ['操作', gift.row ? '修改兑换码' : '新增兑换码'],
+        ['兑换码', input.code],
+        ['兑换时间', giftPeriod(input)],
+        ['等级要求', giftLevel(input)],
+        ['邮件标题', input.title],
+        ['发件人', input.sender],
+        ['邮件有效期', daysText(input.days)],
+        ['正文', input.content || '（无）'],
+        ...giftEditor.previewRows('奖励'),
+        ...(ended ? [['提醒', '结束时间已过，保存后不能再兑换', 'warning']] : []),
+        ...(warning ? [['提醒', warning, 'warning']] : []),
+        ['生效方式', gift.row ? '立即保存，只影响之后兑换的玩家' : '立即保存，每个账号限兑换一次'],
+    ])
+    openSimplePreview(!!warning)
+    if (warning) $('#risk-label').textContent = '确认兑换码奖励的影响'
 }
 const LONG_BAN_END = 4102415999
 // The game's own prompt cannot show anything later (uint32 seconds).
 const LATEST_SHOWN_END = 0xffffffff
-const banEnd = (until) => new Date(until * 1000).toLocaleString('zh-CN')
+const dateText = (seconds) => new Date(seconds * 1000).toLocaleString('zh-CN')
 // A datetime-local field has no time zone: its number is the local time read as UTC.
 // Numbers also cover years beyond 9999, which its text form does not parse back.
 function setLocalTime(input, seconds) {
@@ -1983,7 +2202,7 @@ function renderBan(player) {
     if (Number($('#ban-form').dataset.player) !== player.id) closeBanForm()
     const { ban } = player
     $('#ban-status').hidden = !ban
-    $('#ban-status').textContent = ban ? `账号已封禁，结束时间：${banEnd(ban.until)}\n理由：${ban.reason}` : ''
+    $('#ban-status').textContent = ban ? `账号已封禁，结束时间：${dateText(ban.until)}\n理由：${ban.reason}` : ''
     $('#ban-open').textContent = ban ? '修改封禁' : '封禁账号'
     $('#unban').hidden = !ban
 }
@@ -1999,13 +2218,13 @@ async function previewBan(ban) {
         ...(ban.banned
             ? [
                   ban.until
-                      ? ['到期时间', banEnd(ban.until)]
+                      ? ['到期时间', dateText(ban.until)]
                       : ['封禁时长', $('#ban-form').elements.hours.selectedOptions[0].textContent],
                   ...(ban.until > LATEST_SHOWN_END
                       ? [
                             [
                                 '提醒',
-                                `封禁按所选时间到期，但游戏内的提示最晚只能显示 ${banEnd(LATEST_SHOWN_END)}`,
+                                `封禁按所选时间到期，但游戏内的提示最晚只能显示 ${dateText(LATEST_SHOWN_END)}`,
                                 'warning',
                             ],
                         ]
@@ -2024,9 +2243,9 @@ async function previewBan(ban) {
 }
 async function previewMail() {
     $('#mail-error').textContent = ''
-    const mail = mailInput()
+    const mail = mailEditor.input()
     if (!mail.content.trim() && !mail.attachments.length) throw new Error('正文和附件不能同时为空。')
-    if (/\{[^]*?\}/.test(mail.content)) throw new Error('正文不能包含成对的花括号 { }，客户端会隐藏其中的内容。')
+    checkMailText(mail.content)
     const all = mailToAll()
     if (!all && !state.player) {
         await openPicker('请先选择目标玩家。')
@@ -2055,13 +2274,10 @@ async function previewMail() {
         ['操作', '发送自定义邮件'],
         ['标题', mail.title],
         ['发件人', mail.sender],
-        ['有效期', mail.days ? `${mail.days} 天，过期后无法领取附件` : '永久'],
+        ['有效期', daysText(mail.days)],
         ['正文', mail.content || '（无）'],
-        ...state.attachments.map((item, index) => [
-            index ? '' : '附件',
-            `${item.name} × ${item.count.toLocaleString('zh-CN')}`,
-        ]),
-        ...(mailWarning() ? [['提醒', mailWarning(), 'warning']] : []),
+        ...mailEditor.previewRows('附件'),
+        ...(mailEditor.warning() ? [['提醒', mailEditor.warning(), 'warning']] : []),
         [
             '生效方式',
             all
@@ -2071,7 +2287,7 @@ async function previewMail() {
                   : '下次登录后在邮箱中显示',
         ],
     ])
-    openSimplePreview(all || !!mailWarning())
+    openSimplePreview(all || !!mailEditor.warning())
     if (all) $('#risk-label').textContent = '确认向全部玩家发送这封邮件及其附件'
 }
 function requestId() {
@@ -2144,13 +2360,19 @@ async function execute(event) {
         const account = state.draft.account
         const asset = state.assetSelection,
             task = state.taskSelection
-        const mail = state.draft.mailRequest
+        const mail = state.draft.mailRequest,
+            giftSaved = state.draft.path === 'gift-code',
+            giftEdited = !!state.draft.giftCode
         const result = await api(
-            account ? `players/${state.draft.playerId}/account-commit` : state.draft.ban ? 'ban' : mail || 'execute',
+            account
+                ? `players/${state.draft.playerId}/account-commit`
+                : state.draft.ban
+                  ? 'ban'
+                  : mail || state.draft.path || 'execute',
             state.draft,
         )
         await closePreviewDialog()
-        if (mail === 'mail-all')
+        if (mail === 'mail-all' || giftSaved)
             notice(`${result.repeated ? '已查询到原请求结果\n' : ''}${result.message}`, result.failed > 0)
         else
             notice(
@@ -2166,6 +2388,7 @@ async function execute(event) {
             $('#mail-form').elements.recipients.value = 'one'
             renderMailTarget()
         }
+        if (giftEdited) closeGift()
         if (account) {
             state.accountProfile = null
             $('#account-editor').hidden = true
@@ -2174,6 +2397,7 @@ async function execute(event) {
             resetTaskEditor()
         }
         await refresh()
+        if (giftSaved && state.page === 'gifts') await loadGiftPage()
         if (banned && state.page === 'players') await loadPlayers(state.playerPage)
         if (account && state.page === 'saves') {
             await loadSaves()
@@ -2208,13 +2432,18 @@ const recordLabels = {
     unban: '解除封禁',
     mail: '发送自定义邮件',
     'mail-all': '发送全员邮件',
+    'gift-code-add': '新增兑换码',
+    'gift-code-edit': '修改兑换码',
+    'gift-code-enable': '启用兑换码',
+    'gift-code-disable': '停用兑换码',
 }
 function recordRow(record) {
     const row = el('article', 'record'),
         head = el('div', 'record-head'),
         account = recordLabels[record.command],
         { persisted, sync, message, failed } = record.result,
-        all = record.mode === 'all'
+        // Neither names one player.
+        scope = { all: '全部玩家', server: '全服' }[record.mode]
     const trouble = !persisted || failed > 0 || ['failed', 'pending', 'unknown'].includes(sync)
     head.append(
         el(
@@ -2226,14 +2455,14 @@ function recordRow(record) {
         el(
             'small',
             'record-meta',
-            `${all ? '全部玩家' : `UID ${record.player_id} · ${record.mode === 'online' ? '在线' : '离线'}`} · ${new Date(record.created_at).toLocaleString('zh-CN')}`,
+            `${scope ?? `UID ${record.player_id} · ${record.mode === 'online' ? '在线' : '离线'}`} · ${new Date(record.created_at).toLocaleString('zh-CN')}`,
         ),
     )
     row.append(head)
     const args = record.args.join(' ')
     if (!account) row.append(el('code', '', `/${record.command} ${args}`.trim()))
     row.append(
-        el('p', 'record-message', all ? message : `${message}\n${syncLabels[sync] || sync}`),
+        el('p', 'record-message', scope ? message : `${message}\n${syncLabels[sync] || sync}`),
         el('small', 'record-id', `请求 ${record.request_id}`),
     )
     if (account && args) {
@@ -2272,6 +2501,7 @@ async function enterWorkspace(csrf) {
         }
     for (const id of ['#account-error', '#asset-error', '#task-error']) $(id).textContent = ''
     restoreMail()
+    restoreGift()
     renderPlayer()
     const draft = draftReady ? null : storedDraft()
     let report = null
@@ -2515,9 +2745,6 @@ $('#grant-form').addEventListener('submit', (event) => {
     }
     preview('give', args, `发放 ${state.resource.name}${specialLabel} × ${$('#quantity').value}`).catch(showError)
 })
-$('#mail-form').addEventListener('input', (event) => {
-    if (event.target.name) mailChanged()
-})
 $('#mail-form').addEventListener('submit', (event) => {
     event.preventDefault()
     previewMail().catch((error) => {
@@ -2526,13 +2753,30 @@ $('#mail-form').addEventListener('submit', (event) => {
 })
 for (const node of $('#mail-form').elements.recipients) node.addEventListener('change', renderMailTarget)
 $('#mail-clear').addEventListener('click', clearMail)
-$('#mail-resource-search').addEventListener('submit', (event) => {
-    event.preventDefault()
-    loadMailResources().catch(showError)
-})
-$('#mail-resource-types').addEventListener('change', () => loadMailResources().catch(showError))
-liveSearch($('#mail-resource-search').elements.query, () => loadMailResources())
 clearMail()
+$('#gift-search').addEventListener('submit', (event) => {
+    event.preventDefault()
+    loadGifts().catch(showError)
+})
+liveSearch($('#gift-search').elements.query, () => loadGifts())
+$('#gift-add').addEventListener('click', () => {
+    openGift(null)
+    $('#gift-form').elements.code.focus()
+    giftEditor.load().catch(showError)
+})
+$('#gift-back').addEventListener('click', async () => {
+    if (!(await confirmDiscard('返回列表', ['gift']))) return
+    closeGift()
+    loadGifts(giftPage).catch(showError)
+})
+$('#gift-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    try {
+        previewGift()
+    } catch (error) {
+        $('#gift-error').textContent = error.message
+    }
+})
 $('#ban-open').addEventListener('click', () => {
     const form = $('#ban-form')
     form.dataset.player = String(state.player.id)
@@ -2639,7 +2883,12 @@ try {
 } catch (error) {
     if (error.status !== 401) $('#login-error').textContent = error.message
     const mail = JSON.parse(sessionStorage.getItem(MAIL_KEY) ?? 'null')
-    const labels = [...(storedDraft()?.labels ?? []), ...(mail?.unsent ? [mailLabel(mail.input)] : [])]
+    const storedGift = JSON.parse(sessionStorage.getItem(GIFT_KEY) ?? 'null')
+    const labels = [
+        ...(storedDraft()?.labels ?? []),
+        ...(mail?.unsent ? [mailLabel(mail.input)] : []),
+        ...(storedGift?.unsaved ? [giftLabel(storedGift.input.code)] : []),
+    ]
     if (labels.length && !state.csrf) {
         $('#login-notice').hidden = false
         $('#login-notice').textContent = `登录后会恢复未保存的修改：\n${labels.join('\n')}`

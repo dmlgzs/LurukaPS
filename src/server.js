@@ -14,6 +14,7 @@ import { ProtocolDiagnostics } from './diagnostics.js'
 import { SlowRequests } from './slow-requests.js'
 import { sourceRevision } from './build-info.js'
 import { AccountBans } from './account-bans.js'
+import { ManagedGiftCodes } from './managed-gift-codes.js'
 import { DelayedCrc } from './wire-crc.js'
 import { randomBytes } from 'node:crypto'
 import { ReplayWindow } from './replay.js'
@@ -136,6 +137,7 @@ export async function startServer(config, logger = console) {
             }),
         game = createGame(store)
     game.bans = new AccountBans(store.db)
+    game.giftCodes.managed = new ManagedGiftCodes(store.db)
     if (config.warmUp) {
         await warmUp({ protocol, store, createGame, logger })
         collectStartupGarbage()

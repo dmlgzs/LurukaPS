@@ -1241,7 +1241,7 @@ export class Game {
         registerWorldDifficulty(on)
         registerStamina(on)
         registerMail(on)
-        registerGiftCodes(on, store, giftCodeConfig)
+        this.giftCodes = registerGiftCodes(on, store, giftCodeConfig)
         registerProgression(on)
         this.noviceTasks = registerNoviceTasks(on, tables)
         this.taskManualModel = this.noviceTasks ? 'novice' : 'journey'

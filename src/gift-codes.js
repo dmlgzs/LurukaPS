@@ -79,6 +79,8 @@ export class GiftCodeCatalog {
             'Unsupported gift-code configuration',
         )
         this.byCode = new Map()
+        // Codes from the panel, attached by the server that owns the database.
+        this.managed = null
         const ids = new Set()
         for (const input of source.codes) {
             keys(input, ['id', 'code', 'starts_at', 'ends_at', 'minimum_level', 'mail', 'rewards'])
@@ -129,7 +131,7 @@ export class GiftCodeCatalog {
         const notify = (status_code) => c.push('CSProtoExchangeGiftCodeNtf', { status_code })
         // LOCAL exact, case-sensitive matching. Never trim/normalize into a
         // second alias or contact the official redemption backend.
-        const row = this.byCode.get(request.code)
+        const row = this.byCode.get(request.code) ?? this.managed?.get(request.code)
         if (!row) {
             notify(GiftCodeStatus.Unknown)
             return {}
@@ -140,7 +142,8 @@ export class GiftCodeCatalog {
             return {}
         }
         configError(uint(c.now), 'Gift-code server time is invalid')
-        if (row.ends_at && c.now >= row.ends_at) {
+        // The client words this status as "no longer valid", which also fits a disabled code.
+        if (row.enabled === false || (row.ends_at && c.now >= row.ends_at)) {
             notify(GiftCodeStatus.Expired)
             return {}
         }
@@ -206,4 +209,5 @@ export class GiftCodeCatalog {
 export function registerGiftCodes(on, store, source) {
     const catalog = new GiftCodeCatalog(source)
     on('ExchangeGiftCode', (c, request) => catalog.redeem(c, request, store))
+    return catalog
 }

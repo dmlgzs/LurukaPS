@@ -1329,7 +1329,8 @@ main:focus {
 .mail-title {
     grid-column: 1 / -1;
 }
-#mail-count {
+#mail-count,
+#gift-count {
     display: block;
     margin-top: 0.3rem;
     text-align: right;
@@ -1372,8 +1373,46 @@ main:focus {
     background: #fff3f5;
     color: #ab3e5c;
 }
-#mail-resource-list .resource-item + .resource-item {
+#mail-resource-list .resource-item + .resource-item,
+#gift-resource-list .resource-item + .resource-item {
     margin-top: 0.4rem;
+}
+
+/* Gift codes */
+.gift-list {
+    display: grid;
+    gap: 0.6rem;
+}
+.gift-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem 1.2rem;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.8rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+.gift-copy {
+    flex: 1 1 260px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.gift-copy p {
+    margin: 0.35rem 0 0.2rem;
+}
+.gift-copy small {
+    color: var(--muted);
+}
+.gift-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    align-items: center;
+}
+.gift-actions {
+    display: flex;
+    gap: 0.5rem;
 }
 /* Commands */
 .command-side {

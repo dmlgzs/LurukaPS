@@ -1,5 +1,5 @@
 import { createGMRunner } from './handlers/gm.js'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { syncBattle } from './battle.js'
 import { applyMountUnlocks, ownedMountSaddles } from './mounts.js'
@@ -9,6 +9,7 @@ import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
 import { adminDuelHand, adminTeleportRows } from './admin-points.js'
 import { banNotice } from './account-bans.js'
 import { adminMailLimits, appendAdminMail, parseAdminMail } from './admin-mail.js'
+import { giftCodeLevelLimit, giftCodeView, parseGiftCode } from './admin-gift-codes.js'
 
 export const adminCommands = [
     ['item', '发放物品', ['id', '数量'], ['additem'], false, true],
@@ -323,9 +324,10 @@ export class AdminGM {
     }
     parseMail(input) {
         this.resourceMetadata()
-        return parseAdminMail(this.game.tables, input, (type, id) =>
-            adminResourceTypes.includes(type) ? this.resourceRows(type).find((row) => row.id === id) : undefined,
-        )
+        return parseAdminMail(this.game.tables, input, (type, id) => this.resource(type, id))
+    }
+    resource(type, id) {
+        return adminResourceTypes.includes(type) ? this.resourceRows(type).find((row) => row.id === id) : undefined
     }
     mailWriter(playerId, mail) {
         const { tables } = this.game
@@ -454,6 +456,91 @@ export class AdminGM {
             )
             db.prepare('DELETE FROM admin_mail_deliveries WHERE request_id=?').run(requestId)
         })()
+        return body
+    }
+    giftCodes(query, page) {
+        this.resourceMetadata()
+        const search = query.trim().toLocaleLowerCase(),
+            now = this.game.clock()
+        const rows = this.game.giftCodes.managed
+            .list()
+            .filter((row) => [row.code, row.mail.title].some((text) => text.toLocaleLowerCase().includes(search)))
+            .reverse()
+        return {
+            items: rows
+                .slice((page - 1) * 20, page * 20)
+                .map((row) => giftCodeView(row, now, (type, id) => this.resource(type, id))),
+            total: rows.length,
+            page,
+            maxLevel: giftCodeLevelLimit(this.game.tables),
+        }
+    }
+    // Without an id the code is new. With one, `giftCode` replaces its settings
+    // and `enabled` alone switches it on or off.
+    saveGiftCode({ requestId, id, revision, enabled, giftCode: input }) {
+        if (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId))
+            throw new AdminError(400, '请求 ID 无效')
+        const toggle = input === undefined
+        if (
+            (id === undefined) !== (revision === undefined) ||
+            (id !== undefined && (typeof id !== 'string' || !Number.isSafeInteger(revision))) ||
+            (toggle ? id === undefined || typeof enabled !== 'boolean' : enabled !== undefined)
+        )
+            throw new AdminError(400, '兑换码操作无效')
+        const definition = toggle ? null : parseGiftCode(this.game.tables, input, (mail) => this.parseMail(mail))
+        const command = toggle
+            ? enabled
+                ? 'gift-code-enable'
+                : 'gift-code-disable'
+            : id === undefined
+              ? 'gift-code-add'
+              : 'gift-code-edit'
+        const fingerprint = JSON.stringify([command, id ?? null, revision ?? null, definition])
+        const previous = this.find.get(requestId)
+        if (previous) {
+            if (previous.fingerprint !== fingerprint) throw new AdminError(409, '请求 ID 已用于其他操作')
+            return { ...JSON.parse(previous.result), repeated: true }
+        }
+        if (!this.gmEnabled) throw new AdminError(403, '服务端 GM 已关闭')
+        const { managed, byCode } = this.game.giftCodes,
+            now = this.game.clock()
+        let row
+        if (id === undefined) {
+            if (byCode.has(definition.code) || managed.get(definition.code))
+                throw new AdminError(409, `兑换码「${definition.code}」已存在`)
+            if (definition.ends_at && definition.ends_at <= now) throw new AdminError(400, '结束时间必须晚于现在')
+            row = { ...definition, id: randomUUID(), enabled: true, revision: 1, created_at: now }
+        } else {
+            const current = managed.find(id)
+            if (!current) throw new AdminError(404, '兑换码不存在')
+            if (current.revision !== revision) throw new AdminError(409, '兑换码已被修改，请返回列表重新打开')
+            if (definition && definition.code !== current.code) throw new AdminError(400, '兑换码保存后不能改名')
+            row = { ...current, ...(definition ?? { enabled }), revision: revision + 1 }
+        }
+        const body = {
+            requestId,
+            playerId: 0,
+            mode: 'server',
+            persisted: true,
+            sync: 'done',
+            message: `兑换码「${row.code}」${
+                { 'gift-code-add': '已新增', 'gift-code-edit': '已修改', 'gift-code-enable': '已启用' }[command] ??
+                '已停用，玩家兑换时会提示已失效'
+            }`,
+        }
+        managed.save(row, () =>
+            this.insert.run(
+                requestId,
+                fingerprint,
+                0,
+                'server',
+                command,
+                JSON.stringify([row.code, ...(definition ? [JSON.stringify(definition)] : [])]),
+                Date.now(),
+                200,
+                JSON.stringify(body),
+            ),
+        )
         return body
     }
     setBan({ playerId, requestId, ban: input }) {
