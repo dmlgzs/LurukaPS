@@ -15,6 +15,7 @@ import { ErrorCode } from '../error-codes.js'
 import { recordActiveProgress } from '../daily-active.js'
 import { ensure } from './common.js'
 import { enemyDefinition } from '../enemy-state.js'
+import { wildSlotAppearance } from '../world-enemy-appearance.js'
 import { createPetFromSpecimen, customizedPetData, customizedPetRewardDefinition, petData, petGrade } from '../pets.js'
 import { addItems, spend } from '../inventory.js'
 import { finishCapturedEnemy, retireCapturedEnemy } from './world-combat.js'
@@ -196,6 +197,10 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
             rolled.comprehension = structuredClone(specimen.comprehension)
             rolled.gene_state = Math.ceil(rolled.gene_infos.length / 2)
             rolled.grade = petGrade(c.tables, rolled)
+        }
+        if (!customizedId && !sameSource && BigInt(id) >> 56n === 3n) {
+            const appearance = wildSlotAppearance(c.tables, c.state, enemy, petId)
+            if (appearance) Object.assign(rolled, appearance)
         }
         const flashGenes = finalizeFlashBirthGenes(c.tables, rolled, { fixed: customized?.dnaType === 1 })
         if (flashGenes?.changed) rolled.grade = petGrade(c.tables, rolled)

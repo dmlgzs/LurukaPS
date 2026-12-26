@@ -1,0 +1,64 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { petModelFixture, modelCommand } from './pet-model-fixture.js'
+import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
+
+test('published wild slot keeps its star color from preview through 6517 and capture receipt', () => {
+    const f = petModelFixture('wild-slot-current'),
+        objectId = 6101566,
+        id = String((3n << 56n) | BigInt(objectId)),
+        card = 1000001
+    const read = (name, frames) => {
+        const e = f.protocol.byName.get('CSProto' + name)
+        return f.protocol.decode(e.rsp, frames.find((p) => p.id === e.id).payload)
+    }
+    try {
+        f.store.transact(f.session.id, 0, (s) => qualifyCurrentCombatWorld(f.tables, s))
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.call('MapLoadFinish')
+        f.call('GMCommand', modelCommand('give', [3, card, 1]))
+        f.call('GMCommand', modelCommand('catchalways', []))
+        const manager = f.state().player.group_mgrs.find((r) => r.type === 1)
+        const uuid = manager.groups.find((g) => g.id === manager.cur_group).control
+        const [x, y, z] = f.tables
+            .find('worldmap_100', objectId)
+            .position.split('|')
+            .map((n) => Math.round(Number(n) * 100))
+        f.call('StateUpdate', { move_msg: { map_id: 100, move: [{ uuid, info: { pos: { x, y, z }, angle: 0 } }] } })
+        f.call('TryCreateWorldObj', { objs: [id] })
+        f.store.transact(f.session.id, 0, (s) => {
+            const key = '100:' + objectId
+            s.worldObjects[key] = {
+                ...s.worldObjects[key],
+                obj_id: objectId,
+                active: true,
+                complete: false,
+                expand_data: {
+                    battle_group: {
+                        special_type: 4,
+                        special_index: 0,
+                        color: 0,
+                        colorful: 1014,
+                        world_indexes: [0],
+                        monsters: [{}],
+                    },
+                },
+            }
+        })
+        f.call('GetCatchPetInfo', { tar_id: [id], day_weather: 0 })
+        const before = f.state().petCatchPreviews[id].profile
+        assert.deepEqual([before.config_id, before.special, before.colorful], [500127, 4, 1014])
+        const { catch_key } = read(
+            'CatchPetCard',
+            f.call('CatchPetCard', { is_create: true, item_id: card, client_param: '1' }),
+        )
+        const packets = f.call('CatchPet', { tar_id: id, item_id: card, catch_key, day_weather: 1 })
+        const result = read('CatchPet', packets)
+        assert.equal(result.success, true)
+        const pet = read('PetInfoSync', packets).pet_infos.pets.find((p) => p.guid === result.guid)
+        assert.deepEqual([pet.special, pet.colorful], [4, 1014])
+        assert.equal(f.state().captureTalentProgress.captures[result.guid].appearance.colorful, 1014)
+    } finally {
+        f.store.close()
+    }
+})
