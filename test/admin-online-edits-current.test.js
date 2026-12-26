@@ -577,3 +577,58 @@ test('hero breakthrough and tuning edits keep level and skill requirements and r
         await f.close()
     }
 })
+
+test('stamina edits include recovery, restart it below the cap and reach the online client', async () => {
+    const f = await fixture()
+    try {
+        const { game } = f.server,
+            { clock } = game
+        let now = clock()
+        game.clock = () => now
+        const attribute = (id) => Number(f.state().player.attr_infos.attrs.find((row) => row.attr_id === id)?.attr_val)
+        const profile = async () => (await f.player('profile')).data
+        const save = async (changes) => {
+            const preview = await f.profilePreview(changes)
+            assert.equal(preview.status, 200, JSON.stringify(preview.data))
+            return (await f.commit(preview.data.token)).data
+        }
+        // The balance appears with the first login; other fields stay editable before it.
+        assert.equal((await profile()).staminaCap, null)
+        assert.equal((await f.profilePreview({ stamina: 1 })).status, 409)
+        await save({ gold: 5 })
+        f.edit((state) => {
+            state.player.attr_infos.attrs.push({ attr_id: 3, attr_val: '20' })
+        })
+        const { staminaCap: cap } = await profile(),
+            interval = Number(game.tables.get('game').find((row) => row.title === 'STAMINA_TIME').value)
+        for (const stamina of [-1, 1.5, 0x80000000])
+            assert.equal((await f.profilePreview({ stamina })).status, 400, String(stamina))
+
+        // Above the cap nothing recovers; below it recovery starts at the edit.
+        await save({ stamina: cap + 50 })
+        now += interval * 3
+        assert.equal((await profile()).values.stamina, cap + 50)
+        await save({ stamina: 10 })
+        assert.deepEqual([attribute(3), attribute(200030)], [10, now])
+        now += interval * 2 + 5
+        assert.equal((await profile()).values.stamina, 12)
+        assert.equal(attribute(3), 10, 'reading the profile writes nothing')
+
+        await f.client.login('online-edit-player')
+        assert.equal((await profile()).values.stamina, 12)
+        // Recovery between preview and commit does not block editing another field.
+        const other = await f.profilePreview({ gold: 77 })
+        now += interval
+        assert.equal((await f.commit(other.data.token)).status, 200)
+        const start = f.client.trace.length
+        assert.equal((await save({ stamina: 5 })).sync, 'enqueued')
+        await f.client.barrier()
+        const synced = f.frames(start, 'CSProtoSyncPlayerData').flatMap((packet) => packet.attr_infos?.attrs ?? [])
+        assert.equal(Number(synced.findLast((row) => row.attr_id === 3).attr_val), 5)
+        assert.equal(attribute(3), 5)
+        now += interval
+        assert.equal((await profile()).values.stamina, 6)
+    } finally {
+        await f.close()
+    }
+})

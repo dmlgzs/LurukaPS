@@ -619,7 +619,11 @@ function renderPlayer() {
     $('#import-backup').disabled = !player || player.online || state.accountBusy
     $('#export-backup').disabled = !player || state.accountBusy
     for (const node of document.querySelectorAll('#account-editor input,#account-editor textarea')) {
-        const reason = player?.online ? state.accountProfile?.fieldReasons?.[node.name] : ''
+        const profile = state.accountProfile
+        const reason =
+            node.name === 'stamina' && profile?.staminaCap === null
+                ? '玩家首次登录后才能修改体力'
+                : player?.online && profile?.fieldReasons?.[node.name]
         node.disabled = !player || !!reason
         node.title = reason || ''
         node.readOnly = state.accountBusy
@@ -843,6 +847,11 @@ async function readAccountProfile() {
         for (const [key, value] of Object.entries(profile.values))
             $('#account-editor').elements[key].value = String(value)
         $('#account-editor').elements.level.max = String(profile.maxLevel)
+        const known = profile.staminaCap !== null
+        $('#stamina-label').textContent = known
+            ? `体力（自然恢复至 ${profile.staminaCap}）`
+            : '体力（玩家首次登录后可改）'
+        if (!known) $('#account-editor').elements.stamina.value = ''
         $('#account-editor').hidden = false
     })
 }
@@ -2215,6 +2224,17 @@ function renderBan(player) {
     $('#ban-status').textContent = ban ? `账号已封禁，结束时间：${dateText(ban.until)}\n理由：${ban.reason}` : ''
     $('#ban-open').textContent = ban ? '修改封禁' : '封禁账号'
     $('#unban').hidden = !ban
+    $('#kick').hidden = !player.online
+}
+function previewKick() {
+    const { id, name } = state.player
+    state.draft = { path: 'kick', playerId: id, requestId: requestId() }
+    previewRows([
+        ['目标玩家', `${name || '未命名玩家'} · UID ${id}`],
+        ['操作', '踢下线'],
+        ['生效方式', '立即断开并显示提示，进度会保存，玩家可以马上重新登录'],
+    ])
+    openSimplePreview(false)
 }
 async function previewBan(ban) {
     const { id } = state.player
@@ -2389,7 +2409,8 @@ async function execute(event) {
                 `${result.repeated ? '已查询到原请求结果' : '操作已保存'} · UID ${result.playerId}\n${result.message}\n${syncLabels[result.sync] || result.sync}`,
                 ['failed', 'pending', 'unknown'].includes(result.sync),
             )
-        const banned = !!state.draft.ban
+        const banned = !!state.draft.ban,
+            kicked = state.draft.path === 'kick'
         if (banned) closeBanForm()
         state.draft = null
         if (mail) {
@@ -2408,7 +2429,7 @@ async function execute(event) {
         }
         await refresh()
         if (giftSaved && state.page === 'gifts') await loadGiftPage()
-        if (banned && state.page === 'players') await loadPlayers(state.playerPage)
+        if ((banned || kicked) && state.page === 'players') await loadPlayers(state.playerPage)
         if (account && state.page === 'saves') {
             await loadSaves()
             // Reopen the edited entry so several changes can be made in a row.
@@ -2440,6 +2461,7 @@ const recordLabels = {
     'account-task': '修改任务流程',
     ban: '封禁账号',
     unban: '解除封禁',
+    kick: '踢下线',
     mail: '发送自定义邮件',
     'mail-all': '发送全员邮件',
     'gift-code-add': '新增兑换码',
@@ -2813,6 +2835,7 @@ $('#ban-form').addEventListener('submit', (event) => {
     }
     previewBan({ banned: true, ...end, reason: reason.value.trim() }).catch(showError)
 })
+$('#kick').addEventListener('click', previewKick)
 $('#unban').addEventListener('click', () => previewBan({ banned: false }).catch(showError))
 $('#command-query').addEventListener('input', renderCommandList)
 $('#command-form').addEventListener('submit', (event) => {

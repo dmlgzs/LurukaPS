@@ -132,10 +132,27 @@ test('panel bans refuse entry with the client notice, expel online players and a
     // An expired ban no longer applies.
     server.game.bans.change(id, { until: server.game.clock() - 1, reason: '已过期', createdAt: 1 })
     assert.equal((await player()).ban, null)
+    const kicked = await connect()
+    assert.equal(await kicked.login(name), id)
+
+    // Kicking shows the client's own prompt and leaves the account free to return.
+    const kickRequest = async (requestId) => {
+        const body = JSON.stringify({ playerId: id, requestId })
+        const response = await fetch(origin + '/api/admin/kick', { method: 'POST', headers, body })
+        return { status: response.status, data: await response.json() }
+    }
+    const kickId = randomUUID()
+    assert.equal((await kickRequest(kickId)).status, 200)
+    assert.equal((await kickRequest(kickId)).data.repeated, true)
+    const frame = await kicked.wait(kick.id)
+    assert.equal(frame.error, ErrorCode.KickOffMsg)
+    assert.match(server.protocol.decode(kick.rsp, frame.payload).reason, /重新登录/)
+    assert.equal((await player()).online, false)
+    assert.equal((await kickRequest(randomUUID())).status, 409)
     assert.equal(await (await connect()).login(name), id)
     const records = await (await fetch(origin + '/api/admin/operations', { headers })).json()
     assert.deepEqual(
         records.items.map((row) => row.command),
-        ['ban', 'unban', 'ban', 'ban'],
+        ['kick', 'ban', 'unban', 'ban', 'ban'],
     )
 })

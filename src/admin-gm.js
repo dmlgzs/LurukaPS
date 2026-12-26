@@ -7,7 +7,7 @@ import { petView } from './roster-draft.js'
 import { adminResourceRows, adminResourceTypeInfo, adminResourceTypes } from './admin-resources.js'
 import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
 import { adminDuelHand, adminTeleportRows } from './admin-points.js'
-import { banNotice } from './account-bans.js'
+import { banNotice, kickNotice } from './account-bans.js'
 import { adminMailLimits, appendAdminMail, parseAdminMail } from './admin-mail.js'
 import { giftCodeLevelLimit, giftCodeView, parseGiftCode } from './admin-gift-codes.js'
 
@@ -44,6 +44,8 @@ export const adminCommands = [
 }))
 
 const MAX_BAN_HOURS = 87600
+// Shown to the player by the client's own prompt.
+const KICK_REASON = '管理员已将您移出游戏，您可以重新登录'
 // Last second a JavaScript Date can represent.
 const MAX_DATE = 8.64e12
 
@@ -609,6 +611,49 @@ export class AdminGM {
             } catch (error) {
                 this.logger.warn('Ban notice omitted: ' + error.message)
             }
+        return body
+    }
+    kick({ playerId, requestId }) {
+        if (
+            !Number.isSafeInteger(playerId) ||
+            playerId < 1 ||
+            typeof requestId !== 'string' ||
+            !/^[a-zA-Z0-9-]{16,80}$/.test(requestId)
+        )
+            throw new AdminError(400, '玩家或请求 ID 无效')
+        const fingerprint = JSON.stringify(['kick', playerId])
+        const previous = this.find.get(requestId)
+        if (previous) {
+            if (previous.fingerprint !== fingerprint) throw new AdminError(409, '请求 ID 已用于其他操作')
+            return { ...JSON.parse(previous.result), repeated: true }
+        }
+        if (!this.gmEnabled) throw new AdminError(403, '服务端 GM 已关闭')
+        if (!this.player(playerId).online) throw new AdminError(409, '该玩家当前不在线')
+        const body = {
+            requestId,
+            playerId,
+            mode: 'online',
+            persisted: true,
+            sync: 'done',
+            message: '已踢下线，玩家可以重新登录',
+        }
+        this.insert.run(
+            requestId,
+            fingerprint,
+            playerId,
+            body.mode,
+            'kick',
+            '[]',
+            Date.now(),
+            200,
+            JSON.stringify(body),
+        )
+        // A connection that cannot take the notice is closed anyway.
+        try {
+            this.expel(playerId, kickNotice(this.game, playerId, KICK_REASON))
+        } catch (error) {
+            this.logger.warn('Kick notice omitted: ' + error.message)
+        }
         return body
     }
     push(live, packets) {

@@ -309,6 +309,11 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 json(200, await write(() => gm.setBan(body)))
                 return
             }
+            if (req.method === 'POST' && url.pathname === '/api/admin/kick') {
+                const body = await jsonBody(req)
+                json(200, await write(() => gm.kick(body)))
+                return
+            }
             if (req.method === 'POST' && url.pathname === '/api/admin/gift-code') {
                 const body = await jsonBody(req, 64 * 1024)
                 json(200, await write(() => gm.saveGiftCode(body)))

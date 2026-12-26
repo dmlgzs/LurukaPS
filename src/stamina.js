@@ -142,6 +142,21 @@ export function finishStamina(tables, state, now) {
     if (v.saved.full !== full) state.staminaRecovery = { ...v.saved, full }
 }
 
+// The balance after recovery up to now, without writing anything.
+export function staminaBalance(tables, state, now) {
+    const { attrs, amount, cap, saved, time, config } = view(tables, state, now),
+        anchor = attrs.get(200030)?.value
+    if (!saved || saved.full || anchor === undefined || amount >= cap) return { amount, cap }
+    const ticks = Math.max(0, Math.floor((time - anchor) / config.interval))
+    return { amount: Math.min(cap, amount + ticks), cap }
+}
+
+export function setStamina(tables, state, amount, now) {
+    prepareStamina(tables, state, now)
+    set(state, 3, amount)
+    finishStamina(tables, state, now)
+}
+
 export function staminaAttributes(state) {
     const attrs = state.player?.attr_infos?.attrs
     ensure(Array.isArray(attrs), 'Missing stamina resource attributes', ErrorCode.GameConfig)

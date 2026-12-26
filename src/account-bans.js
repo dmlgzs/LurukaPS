@@ -47,6 +47,15 @@ export class AccountBans {
     }
 }
 
+// The same client path fills the text of error 10056 ("disconnected, reason: …")
+// with Kickout.reason. Nothing stops the player from logging in again.
+export function kickNotice(game, id, reason) {
+    return {
+        ...game.packet('CSProtoKickOffline', { uid: id, uuid: String(id), reason }),
+        error: ErrorCode.KickOffMsg,
+    }
+}
+
 // Client LoginManager.OnReceiveCSProtoKickOffline -> ShowBanNetTip: error 10009
 // formats errorCode 10009 with Kickout.uuid (UID), timestamp and reason, closes
 // the socket and returns to the login screen. An EnterGame reply carrying the

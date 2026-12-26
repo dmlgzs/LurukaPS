@@ -222,6 +222,7 @@
                                     <div class="ban-section">
                                         <p id="ban-status" class="ban-status" hidden></p>
                                         <div class="ban-actions">
+                                            <button id="kick" class="secondary" type="button" hidden>踢下线</button>
                                             <button id="ban-open" class="danger" type="button">封禁账号</button>
                                             <button id="unban" class="secondary" type="button" hidden>解除封禁</button>
                                         </div>
@@ -332,6 +333,16 @@
                                                     ><span>秘虹晶</span
                                                     ><input
                                                         name="diamond"
+                                                        type="number"
+                                                        min="0"
+                                                        max="2147483647"
+                                                        step="1"
+                                                        required
+                                                /></label>
+                                                <label
+                                                    ><span id="stamina-label">体力</span
+                                                    ><input
+                                                        name="stamina"
                                                         type="number"
                                                         min="0"
                                                         max="2147483647"

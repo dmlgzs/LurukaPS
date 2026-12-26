@@ -12,6 +12,7 @@ import { AdminTasks } from './admin-tasks.js'
 import { liveAttributeEditReason, liveAssetFieldReason } from './admin-live-edits.js'
 import { syncBattle } from './battle.js'
 import { markAchievementSource } from './dirty-rows.js'
+import { setStamina, staminaBalance } from './stamina.js'
 
 export const ACCOUNT_BACKUP_LIMIT = 16 * 1024 * 1024
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -20,7 +21,15 @@ const check = (condition, message, status = 400) => {
     if (!condition) throw new AdminError(status, message)
 }
 const integer = (value, max = 0x7fffffff) => Number.isSafeInteger(value) && value >= 0 && value <= max
-const labels = { name: '昵称', sign: '签名', level: '等级', experience: '经验', gold: '尤尼', diamond: '秘虹晶' }
+const labels = {
+    name: '昵称',
+    sign: '签名',
+    level: '等级',
+    experience: '经验',
+    gold: '尤尼',
+    diamond: '秘虹晶',
+    stamina: '体力',
+}
 
 // Imported JSON never becomes executable configuration or a prototype-bearing patch.
 function validateTree(root) {
@@ -59,7 +68,8 @@ export class AdminAccounts {
         return hash([id, account.open_id])
     }
     values(state) {
-        const b = state.player.basic_info
+        const b = state.player.basic_info,
+            stamina = this.stamina(state)
         return {
             name: Buffer.from(b.name ?? '', 'base64').toString('utf8'),
             sign: Buffer.from(b.sign ?? '', 'base64').toString('utf8'),
@@ -67,10 +77,20 @@ export class AdminAccounts {
             experience: b.exp ?? 0,
             gold: b.gold ?? 0,
             diamond: b.diamond ?? 0,
+            ...(stamina ? { stamina: stamina.amount } : {}),
         }
     }
+    // The first login creates the balance; until then there is nothing to edit.
+    stamina(state) {
+        if (!state.player.attr_infos?.attrs?.some((row) => row.attr_id === 3)) return null
+        return staminaBalance(this.gm.game.tables, state, this.gm.game.clock())
+    }
     editVersion(state, kind, operation) {
-        if (kind === 'edit') return hash(this.values(state))
+        if (kind === 'edit') {
+            // Stamina recovers by itself; editTarget still checks it when it is edited.
+            const { stamina, ...values } = this.values(state)
+            return hash(values)
+        }
         if (kind === 'task')
             return hash({
                 tasks: state.tasks,
@@ -147,6 +167,7 @@ export class AdminAccounts {
                   }
                 : {},
             maxLevel: Math.max(...this.gm.game.tables.get('player_level').map((r) => r.id)),
+            staminaCap: this.stamina(state)?.cap ?? null,
         }
     }
     assetList(id, kind, query, page, key) {
@@ -226,13 +247,16 @@ export class AdminAccounts {
                     Object.assign(b, planPlayerRename(tables, state, { name: encoded }, this.gm.game.clock()))
                 else b.sign = validatePlayerSignBytes(tables, encoded)
             }
-        for (const key of ['level', 'experience', 'gold', 'diamond'])
+        for (const key of ['level', 'experience', 'gold', 'diamond', 'stamina'])
             if (Object.hasOwn(changes, key)) {
                 check(integer(changes[key]), `${labels[key]}必须是有效非负整数`)
                 if (key === 'level') {
                     check(changes[key] > 0 && tables.find('player_level', changes[key]), '等级不存在')
                     b.lv = changes[key]
                     if (!Object.hasOwn(changes, 'experience')) b.exp = 0
+                } else if (key === 'stamina') {
+                    check(this.stamina(state), '玩家首次登录后才能修改体力', 409)
+                    setStamina(tables, state, changes[key], this.gm.game.clock())
                 } else b[key === 'experience' ? 'exp' : key] = changes[key]
             }
         const level = tables.find('player_level', b.lv)
