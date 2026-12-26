@@ -20,8 +20,22 @@ test('9974 shares the repeat bonus cap across levels and 10500/10501 keep the cu
             s.taskRecords.push({ task_id: 108016, count: 1, time: 1 })
         })
         f.login()
+        const key = '10001:10101'
+        const wins = () => f.state().repeatEvent?.levels?.[key]?.public_data?.daily_count ?? 0
+        f.begin(10101)
+        f.exit()
+        assert.equal(wins(), 0)
         f.win(10101)
+        assert.equal(wins(), 1, 'victory before any box')
+        const restored = f.login()
+        assert.equal(read(restored, 10500).finished_level_data[0].public_data.daily_count, 1)
+        assert.equal(read(restored, 10501).level_data.public_data.daily_count, 1)
+        assert.equal(read(restored, 10501).extra_reward_data.daily_count, 0)
+        assert.equal(wins(), 1, 'login and first pass delivery do not replay victory')
+        f.win(10101)
+        assert.equal(wins(), 2, 'second victory after skipping first box')
         const first = get(1)
+        assert.equal(read(first, 10501).level_data.public_data.daily_count, 2)
         assert.equal(read(first, 10501).extra_reward_data.daily_count, 1)
         // Existing same-day save with five shares attributed to level one.
         f.edit((s) => {
@@ -44,6 +58,10 @@ test('9974 shares the repeat bonus cap across levels and 10500/10501 keep the cu
         assert(!f.run().chest_claimed)
         const second = get(3)
         assert.deepEqual(read(second, 10501).extra_reward_data, { event_id: 10001, daily_count: 6, last_time: f.now() })
+        const level = read(second, 10501).level_data
+        assert.equal(level.level_id, 10102)
+        assert.equal(level.public_data.daily_count, 1, 'three shares still represent just one victory')
+        assert.equal(level.public_data.frist_pass_reward_fetched, true)
         const reward = read(second, 9974)
         assert.equal(reward.extra_reward.rewards.find((x) => x.itemid === 10011).itemnum, 60)
         // Level 10102 uses base drop 1800002 (17 shards), not 10101's 15.
@@ -51,7 +69,26 @@ test('9974 shares the repeat bonus cap across levels and 10500/10501 keep the cu
         assert.equal(currency(), before + 111n)
         assert.deepEqual(read(get(3), 9974).extra_reward.rewards, [])
         f.exit()
-        assert.equal(read(f.login(), 10500).extra_reward_data.daily_count, 6)
+        const dayEnd = (f.game.activities.day(f.now()) + 1) * 86400 - (8 - f.game.activities.resetHour) * 3600
+        f.time(dayEnd - 1)
+        const today = read(f.login(), 10500)
+        assert.equal(today.extra_reward_data.daily_count, 6)
+        assert.deepEqual(
+            today.finished_level_data.find((r) => r.level_id === 10102),
+            level,
+        )
+        const saved = structuredClone(f.state().repeatEvent)
+        f.time(dayEnd)
+        const next = read(f.login(), 10500)
+        assert.equal(next.extra_reward_data.daily_count, 0)
+        assert.ok(next.finished_level_data.every((row) => row.public_data.daily_count === 0))
+        const projected = next.finished_level_data.find((r) => r.level_id === 10102)
+        assert.equal(projected.public_data.daily_count, 0)
+        assert.equal(projected.public_data.frist_pass_reward_fetched, true)
+        assert.equal(projected.mode_save_data[0].bonus_reward_daily_count, 0)
+        assert.equal(projected.mode_save_data[0].free_stamina_used, true)
+        assert.equal(projected.mode_save_data[0].star_count, level.mode_save_data[0].star_count)
+        assert.deepEqual(f.state().repeatEvent, saved)
         f.time(f.now() + 86400)
         assert.equal(read(f.login(), 10500).extra_reward_data.daily_count, 0)
     } finally {

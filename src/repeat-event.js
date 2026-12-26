@@ -2,6 +2,7 @@ import { readDraftField } from './dirty-rows.js'
 import { ActivityCatalog } from './activities.js'
 import { disabledFormationHeroCount } from './entrust-challenge-goals.js'
 import { campaignElapsedMillis } from './material-campaign-clock.js'
+import policy from '../configs/repeat-event-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { repeatStarTrustedCount, repeatStarWireRecord, sealRepeatStarProgress } from './repeat-star-progress.js'
@@ -55,26 +56,36 @@ export function repeatExtraRewardData(state, calendar, now, eventId) {
     }
     return { event_id: id, daily_count, last_time }
 }
+// 10500 and 10501 overwrite the same client fightNum. Never restore
+// yesterday's count or interpret legacy chest shares as wins.
+export function repeatLevelSnapshot(state, record, calendar, day) {
+    const { victoryDay, public_data, mode_save_data, ...identity } = record
+    const daily_count = day !== undefined && victoryDay === day ? (public_data?.daily_count ?? 0) : 0
+    return {
+        ...identity,
+        public_data: { ...public_data, daily_count },
+        mode_save_data: mode_save_data.map((mode) =>
+            repeatStarWireRecord(
+                state,
+                record.event_id,
+                record.level_id,
+                day !== undefined &&
+                    mode.bonus_reward_fetch_time !== undefined &&
+                    calendar.day(mode.bonus_reward_fetch_time) !== day
+                    ? { ...mode, bonus_reward_daily_count: 0 }
+                    : mode,
+            ),
+        ),
+    }
+}
 export function repeatSnapshot(state, calendar, now) {
     const extra = repeatExtraRewardData(state, calendar, now)
+    const day = calendar && now !== undefined ? calendar.day(now) : undefined
     return {
         ...(extra ? { extra_reward_data: extra } : {}),
-        finished_level_data: Object.values(state.repeatEvent?.levels ?? {}).map((record) => ({
-            ...record,
-            mode_save_data: record.mode_save_data.map((mode) =>
-                repeatStarWireRecord(
-                    state,
-                    record.event_id,
-                    record.level_id,
-                    calendar &&
-                        now !== undefined &&
-                        mode.bonus_reward_fetch_time !== undefined &&
-                        calendar.day(mode.bonus_reward_fetch_time) !== calendar.day(now)
-                        ? { ...mode, bonus_reward_daily_count: 0 }
-                        : mode,
-                ),
-            ),
-        })),
+        finished_level_data: Object.values(state.repeatEvent?.levels ?? {}).map((record) =>
+            repeatLevelSnapshot(state, record, calendar, day),
+        ),
     }
 }
 export function repeatModeRecord(state, eventId, levelId, mode) {
@@ -129,7 +140,7 @@ export function repeatEntryPlan(c, request) {
     )
     return { dungeonId, activity, chapter, level, mode }
 }
-export function recordRepeatVictory(tables, state, run, { freshRepeatVictory = false } = {}) {
+export function recordRepeatVictory(tables, state, run, { freshRepeatVictory = false, repeatDay } = {}) {
     const route = repeatDungeon(tables, run.dungeon_id),
         data = run.repeat_event
     ensure(
@@ -188,11 +199,26 @@ export function recordRepeatVictory(tables, state, run, { freshRepeatVictory = f
         'Repeat clear counter overflow',
         ErrorCode.GameConfig,
     )
-    ledger.levels[key] = {
+    const record = (ledger.levels[key] = {
         event_id: data.activity,
         level_id: data.level,
         mode_save_data: [...modes.filter((row) => row.mode !== data.mode), next],
         public_data: { ...old?.public_data },
+        ...(old?.victoryDay !== undefined ? { victoryDay: old.victoryDay } : {}),
+    })
+    if (freshRepeatVictory && repeatDay !== undefined) {
+        const count = old?.victoryDay === repeatDay ? old.public_data?.daily_count : 0
+        ensure(
+            policy.dailyChallenge?.count === 'fresh-victory-once-per-level-run' &&
+                Number.isSafeInteger(repeatDay) &&
+                Number.isSafeInteger(count) &&
+                count >= 0 &&
+                count < 0xffffffff,
+            'Invalid repeat daily victory counter',
+            ErrorCode.GameConfig,
+        )
+        record.victoryDay = repeatDay
+        record.public_data.daily_count = count + 1
     }
 }
 

@@ -4215,6 +4215,7 @@ export class Game {
         claimRepeatFirstPass({
             state,
             tables: this.tables,
+            activityCatalog: this.activities,
             now,
             randomInt: this.rng,
             pushBefore: (name, value) => repeatRewards.push(this.packet(name, value)),

@@ -1,7 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { repeatDungeon, repeatModeRecord, repeatExtraRewardData } from './repeat-event.js'
-import { repeatStarWireRecord } from './repeat-star-progress.js'
+import { repeatDungeon, repeatModeRecord, repeatExtraRewardData, repeatLevelSnapshot } from './repeat-event.js'
 import { getEntrustCatalog } from './entrust.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { grantRewards, parseRewards } from './rewards.js'
@@ -37,12 +36,7 @@ function update(c, key, record, mode) {
     }
     c.pushBefore('CSProtoRepeatEventLevelModify', {
         extra_reward_data: repeatExtraRewardData(c.state, c.activityCatalog, c.now, record.event_id),
-        level_data: {
-            ...ledger.levels[key],
-            mode_save_data: ledger.levels[key].mode_save_data.map((row) =>
-                repeatStarWireRecord(c.state, record.event_id, record.level_id, row),
-            ),
-        },
+        level_data: repeatLevelSnapshot(c.state, ledger.levels[key], c.activityCatalog, c.activityCatalog?.day(c.now)),
     })
 }
 function merged(rows) {
@@ -77,8 +71,7 @@ export function claimRepeatFirstPass(c) {
         ? repeatFavorRewardContext(c.tables, c.state, 'first-pass')
         : undefined
     const rewards = grantRewards(c.tables, c.state, rolled, 0, { personalFavor })
-    record.public_data = { ...record.public_data, frist_pass_reward_fetched: true }
-    update(c, key, record, mode)
+    update(c, key, { ...record, public_data: { ...record.public_data, frist_pass_reward_fetched: true } }, mode)
     c.pushBefore('CSProtoRepeatEventFirstPassReward', {
         event_id: info.activity,
         level_id: info.level,
@@ -114,8 +107,8 @@ export function claimRepeatChest(c, times = 1) {
         ErrorCode.StaminaBoxExpired,
     )
     claimRepeatFirstPass(c)
-    const record = structuredClone(c.state.repeatEvent.levels[key]),
-        mode = record.mode_save_data.find((row) => row.mode === info.mode)
+    const record = c.state.repeatEvent.levels[key],
+        mode = { ...record.mode_save_data.find((row) => row.mode === info.mode) }
     const free =
         (info.mode === 1 ? route.level.isFreeChestNormal : route.level.isFreeChestHard) === 1 && !mode.free_stamina_used
             ? 1
@@ -205,10 +198,6 @@ export function claimRepeatChest(c, times = 1) {
     mode.free_stamina_used = mode.free_stamina_used || free === 1
     mode.bonus_reward_daily_count = oldExtra + extras
     mode.bonus_reward_fetch_time = c.now
-    record.public_data = {
-        ...record.public_data,
-        daily_count: (sameDay ? (record.public_data?.daily_count ?? 0) : 0) + times,
-    }
     update(c, key, record, mode)
     run.chest_claimed = true
     run.claim_times = times

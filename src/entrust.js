@@ -282,6 +282,7 @@ export function settleEntrustVictory(
         freshMaterialVictory = false,
         freshMainVictory = false,
         freshRepeatVictory = false,
+        repeatDay,
         freshActiveDungeonVictory = false,
         sharedVictory = null,
     } = {},
@@ -341,8 +342,8 @@ export function settleEntrustVictory(
         run.damage_recovered_from_hp = true
     }
     if (run.kind === 'repeat') {
-        recordRepeatVictory(tables, state, run, { freshRepeatVictory })
         const tuple = recordRepeatClear(tables, state, run, config, now, freshRepeatVictory)
+        recordRepeatVictory(tables, state, run, { freshRepeatVictory, repeatDay: tuple ? repeatDay : undefined })
         if (tuple) {
             recordBattlePassRepeatClear(tables, state, tuple, now)
             recordActivityRepeatClear(tables, state, tuple, run, now)
@@ -617,6 +618,7 @@ export function ensureEntrustSceneObjects(
         freshMaterialVictory = false,
         freshMainVictory = false,
         freshRepeatVictory = false,
+        repeatDay,
         freshActiveDungeonVictory = false,
     } = {},
 ) {
@@ -797,6 +799,7 @@ export function ensureEntrustSceneObjects(
             freshMaterialVictory,
             freshMainVictory,
             freshRepeatVictory,
+            repeatDay,
             freshActiveDungeonVictory,
         })
     )

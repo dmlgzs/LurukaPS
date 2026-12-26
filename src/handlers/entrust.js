@@ -203,6 +203,7 @@ export function syncEntrustStage(
         freshMaterialVictory,
         freshMainVictory,
         freshRepeatVictory,
+        repeatDay: freshRepeatVictory ? c.activityCatalog.day(c.now) : undefined,
         freshActiveDungeonVictory,
     })
     if (freshRepeatVictory && repeatActivityBefore !== readDraftField(c.state, 'repeatActivityClearProgress')) {

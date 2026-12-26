@@ -1,4 +1,10 @@
 {
+    "dailyChallenge": {
+        "origin": "LOCAL",
+        "userApproved": true,
+        "count": "fresh-victory-once-per-level-run",
+        "todo": "官服计数时点待核实。按胜利时的活动业务日计数，失败、提前退出和开箱不增加，不以旧开箱份数推算胜场。"
+    },
     "freeSharePolicy": "one-free-rest-paid",
     "playerExperiencePolicy": "existing-per-chest-share",
     "note": "Local compatibility for a custom combined first-box multiplier: one share is free and remaining shares are paid. Native CBT3 initially chooses one; official combined first-free settlement is not captured."
